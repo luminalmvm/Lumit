@@ -1,5 +1,6 @@
 use super::geometry::{
-    densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
+    densified, dist, flatten_path, flatten_within, polyline_path, segment_at, transform_path,
+    Affine,
 };
 use super::gradient::{Field, ALONG, ANGLE, RADIAL};
 use super::ink::{encoded, shade, Ink, Shade, Steps};
@@ -242,26 +243,23 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
         }
     }
     let from = first.item.path_at(t).vertices.first().map(|v| v.pos);
+    let curves: Vec<[(f64, f64); 4]> = run
+        .iter()
+        .flat_map(|art| {
+            let path = art.item.path_at(t);
+            let n = path.vertices.len();
+            (0..n).map(|i| segment_at(&path, i)).collect::<Vec<_>>()
+        })
+        .collect();
     acc.into_iter()
         .map(|mut c| {
             if let Some(from) = from {
-                start_near(&mut c, from);
+                super::start::start_near(&mut c, [from.0, from.1], &curves);
             }
             let around = c.iter().chain(c.first());
             around.map(|&[x, y]| (x, y)).collect()
         })
         .collect()
-}
-
-fn start_near(ring: &mut [[f64; 2]], from: (f64, f64)) {
-    const LEVEL: f64 = 1e-3;
-    let far = |p: &[f64; 2]| (p[0] - from.0).hypot(p[1] - from.1);
-    let least = ring.iter().map(far).fold(f64::INFINITY, f64::min);
-    let place = |p: &[f64; 2]| p[1] + p[0] * 0.37;
-    let start = (0..ring.len())
-        .filter(|&i| far(&ring[i]) <= least + LEVEL)
-        .min_by(|&a, &b| place(&ring[a]).total_cmp(&place(&ring[b])));
-    ring.rotate_left(start.unwrap_or(0));
 }
 
 /// One run of a layer's contents as it is drawn at `t`, before the repeater
