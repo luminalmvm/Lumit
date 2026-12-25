@@ -442,6 +442,28 @@ fn a_linked_edge_is_not_pulled_over_the_neighbour_on_its_own_row() {
 }
 
 #[test]
+fn a_dissolve_over_the_whole_of_a_short_clip_comes_off() {
+    let (_project, comp, top, length) = cut_row(3);
+    let mut clips = row_clips(&top);
+    let (going, short) = (clips[0].id, clips[1].id);
+    clips.swap(1, 2);
+    put(&top, clips);
+    let done = comp.cut_trim(short, length, length + 4, true, false, false, None);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    let dissolve = |frames| {
+        let done = comp.cut_transition(going, true, frames, false);
+        assert_eq!(done.expect("answered"), BridgeCutResult::Done);
+        let clips = row_clips(&top);
+        let of = |id| clips.iter().find(|c| c.id == id).expect("there").clone();
+        (of(going).place_end(), of(short))
+    };
+    let (end, over) = dissolve(12);
+    assert_eq!(end, over.place_end());
+    let (end, off) = dissolve(0);
+    assert_eq!(end, off.place_start);
+}
+
+#[test]
 fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
     let _clipboard = clipboard();
     let (_project, comp, top, length) = cut_row(2);
