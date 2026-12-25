@@ -50,7 +50,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart';
 import '../state/dock.dart' show Panel;
 import '../state/mask_colour.dart';
-import '../state/motion_paths.dart' show motionPathWith;
+import '../state/motion_paths.dart' show motionPathWith, motionPointAt;
 import '../state/settings.dart' show BoxSelect;
 import '../state/staged_edit.dart';
 import '../theme/materials.dart' show Materials;
@@ -2994,11 +2994,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final frames = live.samples.length ~/ 2;
             final on = box.copyWith(motionPath: live);
             if (frames == 0) return on;
-            final i = (widget.uiState.playheadFrame.value - live.firstFrame)
-                .clamp(0, frames - 1);
-            return on.pivotedAt(Offset(box.map.ax, box.map.ay),
-                Offset(live.samples[2 * i], live.samples[2 * i + 1]),
-                z: i < live.depths.length ? live.depths[i] : null);
+            final own =
+                ownFrameOf(box.layer, widget.uiState.playheadFrame.value)
+                    .clamp(live.firstFrame, live.firstFrame + frames - 1)
+                    .toDouble();
+            final (x, y, z) = motionPointAt(live, own)!;
+            return on.pivotedAt(
+                Offset(box.map.ax, box.map.ay), Offset(x, y), z: z);
           }
         default:
           break;
@@ -3659,7 +3661,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         void close() => closeWith(null);
         return [
           viewerRow(l10n.viewerMenuGoToKey,
-              () => widget.uiState.scrubTo(key.frame), close,
+              () => widget.uiState.scrubTo(compFrameOf(box.layer, key.frame,
+                  near: widget.uiState.playheadFrame.value)), close,
               id: 'viewer-key-go'),
           const MenuDivider(),
           viewerRow(l10n.deleteKey, () => _deleteMotionKey(box, key), close,

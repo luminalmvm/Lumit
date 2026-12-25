@@ -143,6 +143,8 @@ pub trait AudioProcessor: Send + Sync {
 
     fn place(&self, _origin: i64, _grid: Option<crate::markers::BeatGrid>) {}
 
+    fn wind(&self, _frame: i64) {}
+
     /// The sentence the most recent refused block carried, where the host kept
     /// one — what the calm badge shows underneath its reason (AP5,
     /// docs/12 §2.3). `None` for a processor that has never refused a block,

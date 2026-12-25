@@ -21,6 +21,7 @@ pub(crate) fn sound_window(
     half: f64,
 ) -> (Vec<f32>, u32) {
     use lumit_core::fx::registry::AudioTap;
+    let comp = &*lumit_core::group::retime::on_own_clock(comp, layer.id);
     let tap = lumit_render::audio_tap::DocumentAudio::new(doc, comp, t);
     let mut window = Vec::new();
     let rate = match &layer.kind {
@@ -152,6 +153,7 @@ pub(crate) fn ahead_of(
         graph: layer.graph.clone(),
         offset_s: layer.start_offset.0.to_f64(),
         base_s: 0.0,
+        clock_s: 0.0,
         jobs: Default::default(),
     };
     let start = (at * f64::from(rate)).round() as i64;

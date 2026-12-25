@@ -143,7 +143,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 (None, r.fetch(uri)?)
             }
             gltf::image::Source::Uri { uri, .. } => {
-                let file = crate::files::find(&r.dir, &crate::files::unescape(uri));
+                let file = crate::files::find(&r.dir, &lumit_ingress::unescape(uri));
                 (file, r.fetch(uri)?)
             }
         };
@@ -521,6 +521,6 @@ pub(crate) fn dependants(r: &mut Reader) -> Vec<std::path::PathBuf> {
     buffers
         .chain(images)
         .filter(|uri| !uri.starts_with("data:"))
-        .filter_map(|uri| crate::files::find(&r.dir, &crate::files::unescape(uri)))
+        .filter_map(|uri| crate::files::find(&r.dir, &lumit_ingress::unescape(uri)))
         .collect()
 }

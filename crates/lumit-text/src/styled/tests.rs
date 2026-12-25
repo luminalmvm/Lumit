@@ -832,3 +832,47 @@ fn a_faux_bold_letters_outline_is_as_thick_as_the_letter() {
     };
     assert!(near(widths(&outlined), &[72.0 * 0.04, 9.0]));
 }
+
+#[test]
+fn a_stroke_in_the_letters_own_colour_leaves_no_gap() {
+    let paragraph = ParagraphStyle::default();
+    let nearly_white = LinearColour([1.0, 1.0, 0.99, 1.0]);
+    for scale in [0.5, 1.0, 3.0] {
+        let window = crate::window::Window {
+            scale,
+            corner: (-8.0, -8.0),
+            size: ((460.0 * scale) as u32, (130.0 * scale) as u32),
+        };
+        for (stroke_over, strokes_together) in
+            [(true, false), (true, true), (false, false), (false, true)]
+        {
+            for stroke_width in [0.6, 2.0, 6.0] {
+                let drawn = |stroke: LinearColour| {
+                    let style = TextStyle {
+                        stroke_on: true,
+                        stroke_width,
+                        stroke,
+                        stroke_over,
+                        strokes_together,
+                        ..kerned()
+                    };
+                    let b = block("Guide.wav", &style, &paragraph);
+                    crate::window::rasterise(&b, &[], None, [0; 4], &window, false)
+                };
+                let (same, apart) = (drawn(WHITE), drawn(nearly_white));
+                let solid = apart.chunks_exact(4).filter(|p| p[3] == 255).count();
+                assert!(solid > 100, "{solid}");
+                let worst = same
+                    .chunks_exact(4)
+                    .zip(apart.chunks_exact(4))
+                    .map(|(a, b)| a[3].abs_diff(b[3]))
+                    .max()
+                    .unwrap();
+                assert!(
+                    worst <= 1,
+                    "{worst} at {scale}, {stroke_width}, {stroke_over}, {strokes_together}"
+                );
+            }
+        }
+    }
+}

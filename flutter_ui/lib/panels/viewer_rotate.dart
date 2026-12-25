@@ -695,7 +695,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final time = widget.uiState.timeOn(box.layer, widget.comp);
     double read(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, time),
+          _ => sampledScalar(s, time, on: box.layer),
         };
     return sampledOrientation(
             d.orientationX, d.orientationY, d.orientationZ, time) ??

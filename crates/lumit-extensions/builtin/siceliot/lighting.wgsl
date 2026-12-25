@@ -77,6 +77,7 @@ fn li_leave(at: vec2<f32>, dir: vec2<f32>, n: f32) -> f32 {
 
 // The most opaque thing from `start` along `toward`, crossing empty squares.
 fn li_block(start: vec2<f32>, toward: vec2<f32>, reach: f32, fade: f32) -> f32 {
+    let size = vec2<f32>(textureDimensions(src));
     let last = vec2<i32>(textureDimensions(pass_squares)) - 1;
     let low = vec2<f32>(lumit.roi_offset);
     let high = low + lumit_size();
@@ -101,10 +102,7 @@ fn li_block(start: vec2<f32>, toward: vec2<f32>, reach: f32, fade: f32) -> f32 {
         } else if (textureLoad(pass_squares, square, 0).r * f <= block) {
             gap = li_leave(at, dir, 4.0);
         } else {
-            let w = fract(at);
-            let above = mix(li_alpha(base), li_alpha(base + vec2<i32>(1, 0)), w.x);
-            let below = mix(li_alpha(base + vec2<i32>(0, 1)), li_alpha(base + vec2<i32>(1, 1)), w.x);
-            block = max(block, mix(above, below, w.y) * f);
+            block = max(block, textureSampleLevel(src, lumit_between, q / size, 0.0).a * f);
         }
         if (s >= reach) {
             break;

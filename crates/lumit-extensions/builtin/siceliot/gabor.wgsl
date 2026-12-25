@@ -1,9 +1,6 @@
-// Gabor: directional noise made of many small wave packets, as Blender's
-// Gabor texture. Each cell scatters a few packets: a short burst of stripes
-// Frequency waves to a packet, faded by a bell. Anisotropy lines the packets
-// up with Orientation; at nought each turns its own way and the noise has no
-// direction. Value is the summed stripes, Intensity their strength, Phase
-// where along a stripe the point is.
+// Gabor: directional noise made of many small wave packets, eight to a cell.
+// Each is a short burst of stripes, Frequency waves to a packet, faded by a
+// bell. Anisotropy lines them up with Orientation.
 
 struct Params {
     /// @slider(4, 1000) @default(80) @unit(px) Packet size
@@ -148,15 +145,93 @@ fn sc_ramp(t_in: f32) -> vec4<f32> {
     }
     return mix(s.low, s.high, f);
 }
-const GB_IMPULSES: i32 = 8;
+const GB_TEXELS: i32 = 6;
+
+fn sx_texel(uv: vec2<f32>) -> vec2<i32> {
+    let at = (uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster();
+    return vec2<i32>(floor(at * vec2<f32>(textureDimensions(dst))));
+}
+
+fn sx_ends() -> vec4<f32> {
+    let from_ = vec2<f32>(lumit.roi_offset);
+    return vec4<f32>(-from_, lumit_raster() - from_) / lumit_size().xyxy;
+}
+
+fn gb_spot(uv: vec2<f32>) -> vec2<f32> {
+    return (lumit_px(uv) - p.offset) / max(p.size, 1.0);
+}
+
+fn gb_first() -> vec2<i32> {
+    return vec2<i32>(floor(gb_spot(sx_ends().xy))) - 1;
+}
+
+// Where a packet is in its cell, down from the middle. Its sign rides on x.
+fn gb_packet(key: u32, s: u32) -> vec2<f32> {
+    let x = max(sx_salted(key, s + 1u), 1e-4);
+    return vec2<f32>(select(-x, x, sx_salted(key, s + 4u) < 0.5), sx_salted(key, s + 2u) - 0.5);
+}
+
+// Six texels to a cell: four of two places each, then two of four turns each.
+fn packets(uv: vec2<f32>) -> vec4<f32> {
+    let at = sx_texel(uv);
+    let key = sx_key(gb_first() + vec2<i32>(at.x / GB_TEXELS, at.y));
+    let slot = u32(at.x % GB_TEXELS);
+    if (slot < 4u) {
+        return vec4<f32>(gb_packet(key, slot * 16u), gb_packet(key, slot * 16u + 8u));
+    }
+    let s = (slot - 4u) * 32u + 3u;
+    return vec4<f32>(sx_salted(key, s), sx_salted(key, s + 8u), sx_salted(key, s + 16u), sx_salted(key, s + 24u)) - 0.5;
+}
+
+fn gb_four(o: vec2<f32>, a: vec4<f32>, b: vec4<f32>, turn: vec4<f32>, lined_up: bool) -> vec2<f32> {
+    let side = vec4<f32>(a.xz, b.xz);
+    let dx = o.x - abs(side);
+    let dy = o.y - 0.5 - vec4<f32>(a.yw, b.yw);
+    let r2 = dx * dx + dy * dy;
+    let near = r2 < vec4<f32>(0.64);
+    if (!any(near)) {
+        return vec2<f32>(0.0);
+    }
+    let orient = radians(p.orientation);
+    var along = dx * cos(orient) + dy * sin(orient);
+    if (!lined_up) {
+        let angle = mix(6.2831853 * (turn + 0.5), vec4<f32>(orient), p.anisotropy / 100.0);
+        along = dx * cos(angle) + dy * sin(angle);
+    }
+    let w = sign(side);
+    let bell = w * select(vec4<f32>(0.0), exp(-3.1415927 * r2 * 4.0) * (1.0 - r2), near);
+    // Evolution slides every packet's stripes along: one turn, one wave, so
+    // it loops.
+    let phase = 6.2831853 * (p.frequency * along + p.evolution / 360.0 * w);
+    if (p.output == 0u) {
+        return vec2<f32>(dot(bell, cos(phase)), 0.0);
+    }
+    return vec2<f32>(dot(bell, cos(phase)), dot(bell, sin(phase)));
+}
+
+// A cell past the packets pass, as when the packets are very small.
+fn gb_searched(o: vec2<f32>, cell: vec2<i32>, lined_up: bool) -> vec2<f32> {
+    let key = sx_key(cell);
+    var sum = vec2<f32>(0.0);
+    for (var half = 0u; half < 2u; half += 1u) {
+        let s = half * 32u;
+        var turn = vec4<f32>(0.0);
+        if (!lined_up) {
+            turn = vec4<f32>(sx_salted(key, s + 3u), sx_salted(key, s + 11u), sx_salted(key, s + 19u), sx_salted(key, s + 27u)) - 0.5;
+        }
+        sum += gb_four(o, vec4<f32>(gb_packet(key, s), gb_packet(key, s + 8u)),
+            vec4<f32>(gb_packet(key, s + 16u), gb_packet(key, s + 24u)), turn, lined_up);
+    }
+    return sum;
+}
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let q = (lumit_px(uv) - p.offset) / max(p.size, 1.0);
+    let q = gb_spot(uv);
     let base = vec2<i32>(floor(q));
     let f = q - floor(q);
     let lined_up = p.anisotropy >= 100.0;
-    let orient = radians(p.orientation);
-    let lined = vec2<f32>(cos(orient), sin(orient));
+    let first = gb_first();
+    let size = vec2<i32>(textureDimensions(pass_packets));
     var sum = vec2<f32>(0.0);
     for (var j = -1; j <= 1; j += 1) {
         for (var i = -1; i <= 1; i += 1) {
@@ -166,33 +241,23 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             if (dot(away, away) >= 0.64) {
                 continue;
             }
-            let key = sx_key(base + vec2<i32>(i, j));
-            for (var k = 0; k < GB_IMPULSES; k += 1) {
-                let s = u32(k) * 8u;
-                let dx = o.x - sx_salted(key, s + 1u);
-                if (dx * dx >= 0.64) {
-                    continue;
-                }
-                let d = vec2<f32>(dx, o.y - sx_salted(key, s + 2u));
-                let r2 = dot(d, d);
-                if (r2 >= 0.64) {
-                    continue;
-                }
-                let bell = exp(-3.1415927 * r2 * 4.0) * (1.0 - r2);
-                var dir = lined;
-                if (!lined_up) {
-                    let a = mix(6.2831853 * sx_salted(key, s + 3u), orient, p.anisotropy / 100.0);
-                    dir = vec2<f32>(cos(a), sin(a));
-                }
-                let w = select(-1.0, 1.0, sx_salted(key, s + 4u) < 0.5);
-                // Evolution slides every packet's stripes along: one turn,
-                // one wave, so it loops.
-                let phase = 6.2831853 * (p.frequency * dot(d, dir) + p.evolution / 360.0 * w);
-                sum.x += w * bell * cos(phase);
-                if (p.output != 0u) {
-                    sum.y += w * bell * sin(phase);
-                }
+            let cell = base + vec2<i32>(i, j);
+            let at = (cell - first) * vec2<i32>(GB_TEXELS, 1);
+            if (any(at < vec2<i32>(0)) || at.x + GB_TEXELS > size.x || at.y >= size.y) {
+                sum += gb_searched(o, cell, lined_up);
+                continue;
             }
+            let a = textureLoad(pass_packets, at, 0);
+            let b = textureLoad(pass_packets, at + vec2<i32>(1, 0), 0);
+            let c = textureLoad(pass_packets, at + vec2<i32>(2, 0), 0);
+            let d = textureLoad(pass_packets, at + vec2<i32>(3, 0), 0);
+            var turn = vec4<f32>(0.0);
+            var turn_2 = vec4<f32>(0.0);
+            if (!lined_up) {
+                turn = textureLoad(pass_packets, at + vec2<i32>(4, 0), 0);
+                turn_2 = textureLoad(pass_packets, at + vec2<i32>(5, 0), 0);
+            }
+            sum += gb_four(o, a, b, turn, lined_up) + gb_four(o, c, d, turn_2, lined_up);
         }
     }
     // Packets add like a random walk: their spread grows as the root of
