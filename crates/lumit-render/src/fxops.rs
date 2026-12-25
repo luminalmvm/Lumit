@@ -490,6 +490,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
     u128::from_le_bytes(k)
 }
 
+#[derive(Clone)]
 pub enum LayerInput {
     Part(Tex, layer_input::Part),
     /// Nothing to read: the effect degrades to its labelled no-op.
@@ -772,8 +773,6 @@ pub fn run_ops(
         let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
         *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
     }
-    // The longest held prefix, found from the *last* op backwards.
-
     // The longest held prefix, found from the *last* op backwards: an edit
     // to the last effect is the common case, and it is answered by the op
     // before it in one lookup.
@@ -1687,7 +1686,7 @@ pub fn run_ops(
         if let (Some(started), Some(into)) = (started, timings.as_mut()) {
             into.end_effect(ctx, started);
         }
-        if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+        if ctx.flush_is_due() || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to

@@ -1,6 +1,8 @@
 use super::{captions, frame, sink, write, ExportFormat, ExportSpec};
 use crate::headless::HeadlessRenderer;
+use glam::{Mat3, Vec3};
 use lumit_core::model::Document;
+use lumit_gpu::yuv_pack::{plane_rows, YuvWeights};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -103,9 +105,6 @@ pub(super) fn packed(
     bytes: &[u8],
     depth: lumit_media::encode::BitDepth,
 ) {
-    if w == 0 || h == 0 || !wanted() {
-        return;
-    }
     use lumit_media::encode::BitDepth;
     let float = matches!(depth, BitDepth::Half | BitDepth::Float);
     let stride = if float {
@@ -113,30 +112,73 @@ pub(super) fn packed(
     } else {
         4 * depth.bytes_per_channel()
     };
+    let light = |n: f32| (n * 255.0).round() as u8;
+    offer(frame, (w, h), |x, y| {
+        let at = (y * w as usize + x) * stride;
+        let p = bytes.get(at..at + stride)?;
+        let mut rgba = [0u8; 4];
+        for (n, (channel, out)) in p.chunks_exact(stride / 4).zip(&mut rgba).enumerate() {
+            *out = if let [a, b, c, d] = channel {
+                let linear = f32::from_le_bytes([*a, *b, *c, *d]).clamp(0.0, 1.0);
+                light(if n == 3 {
+                    linear
+                } else if linear <= 0.0031308 {
+                    linear * 12.92
+                } else {
+                    1.055 * linear.powf(1.0 / 2.4) - 0.055
+                })
+            } else {
+                *channel.last()?
+            };
+        }
+        Some(rgba)
+    });
+}
+
+pub(super) fn planes(frame: usize, size: (u32, u32), bytes: &[u8], weights: &YuvWeights) {
+    offer(frame, size, unpacked(size, bytes, weights));
+}
+
+fn unpacked<'a>(
+    (w, h): (u32, u32),
+    bytes: &'a [u8],
+    weights: &YuvWeights,
+) -> impl Fn(usize, usize) -> Option<[u8; 4]> + 'a {
+    let row = |of: [i32; 3]| Vec3::from(of.map(|n| n as f32 / 32768.0));
+    let back = Mat3::from_cols(row(weights.luma), row(weights.blue), row(weights.red))
+        .transpose()
+        .inverse();
+    let (wide, half) = plane_rows(w);
+    let blue = wide * h as usize;
+    let red = blue + half * (h as usize / 2);
+    move |x, y| {
+        let small = y / 2 * half + x / 2;
+        let from = |at: usize| bytes.get(at).map(|n| f32::from(*n));
+        let yuv = Vec3::new(
+            from(y * wide + x)? - 16.0,
+            from(blue + small)? - 128.0,
+            from(red + small)? - 128.0,
+        );
+        let [r, g, b] = (back * yuv)
+            .to_array()
+            .map(|n| n.round().clamp(0.0, 255.0) as u8);
+        Some([r, g, b, 255])
+    }
+}
+
+fn offer(frame: usize, (w, h): (u32, u32), pixel: impl Fn(usize, usize) -> Option<[u8; 4]>) {
+    if w == 0 || h == 0 || !wanted() {
+        return;
+    }
     let (width, height) = size(w, h);
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
-        let row = (y as usize * h as usize / height as usize) * w as usize;
+        let row = y as usize * h as usize / height as usize;
         for x in 0..width {
-            let at = (row + x as usize * w as usize / width as usize) * stride;
-            let Some(p) = bytes.get(at..at + stride) else {
+            let Some(p) = pixel(x as usize * w as usize / width as usize, row) else {
                 return;
             };
-            for channel in p.chunks_exact(stride / 4) {
-                if let [a, b, c, d] = channel {
-                    let linear = f32::from_le_bytes([*a, *b, *c, *d]).clamp(0.0, 1.0);
-                    let code = if rgba.len() % 4 == 3 {
-                        linear
-                    } else if linear <= 0.0031308 {
-                        linear * 12.92
-                    } else {
-                        1.055 * linear.powf(1.0 / 2.4) - 0.055
-                    };
-                    rgba.push((code * 255.0).round() as u8);
-                } else {
-                    rgba.push(channel[channel.len() - 1]);
-                }
-            }
+            rgba.extend(p);
         }
     }
     publish(Picture {
@@ -179,6 +221,7 @@ pub fn sample(
         span.out_fps,
         false,
         &subtitles,
+        None,
         &tx,
         &AtomicBool::new(false),
         0,
@@ -203,4 +246,42 @@ pub fn sample(
     );
     renderer.set_colour_output(None);
     result.map(|()| (0..span.total).map(|n| span.source(n) as u64).collect())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_made_from_planes_has_the_colours_the_file_was_given() {
+        let weights = YuvWeights {
+            luma: [5983, 20127, 2032],
+            blue: [-3298, -11094, 14392],
+            red: [14392, -13073, -1320],
+        };
+        let (w, h) = (642u32, 362u32);
+        let (wide, half) = plane_rows(w);
+        let sides = [[200, 40, 90], [12, 180, 250]];
+        let part = |row: [i32; 3], rgb: [i32; 3], zero: i32| {
+            let sum: i32 = row.iter().zip(rgb).map(|(a, b)| a * b).sum();
+            (((sum + 16384) >> 15) + zero) as u8
+        };
+        let plane = |row, zero, (across, down, middle): (usize, u32, usize)| -> Vec<u8> {
+            (0..down)
+                .flat_map(|_| (0..across).map(|x| part(row, sides[usize::from(x >= middle)], zero)))
+                .collect()
+        };
+        let mut frame = plane(weights.luma, 16, (wide, h, 321));
+        frame.extend(plane(weights.blue, 128, (half, h / 2, 160)));
+        frame.extend(plane(weights.red, 128, (half, h / 2, 160)));
+        let pixel = unpacked((w, h), &frame, &weights);
+        for (at, rgb) in [((0, 0), sides[0]), ((641, 361), sides[1])] {
+            let got = pixel(at.0, at.1).unwrap();
+            for (n, wanted) in rgb.into_iter().enumerate() {
+                assert!((i32::from(got[n]) - wanted).abs() <= 2, "{at:?}: {got:?}");
+            }
+        }
+        assert!(unpacked((w, h), &frame[..100], &weights)(0, 0).is_none());
+    }
 }

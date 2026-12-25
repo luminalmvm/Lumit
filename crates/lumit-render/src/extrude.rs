@@ -122,7 +122,7 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
     set(&SCENES, SCENE_BYTES, ledger);
     use crate::build::kept_raster::{RASTERS, RASTER_BYTES};
     set(&RASTERS, RASTER_BYTES, ledger);
-    use crate::gpufx::word::{WORDS, WORD_BYTES};
+    use crate::gpufx::type_fill::{WORDS, WORD_BYTES};
     set(&WORDS, WORD_BYTES, ledger);
     use crate::gpufx::{SAMPLED, SAMPLED_BYTES};
     set(&SAMPLED, SAMPLED_BYTES, ledger);

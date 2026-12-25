@@ -101,6 +101,7 @@ impl HeadlessRenderer {
         }
         let key = key.filter(|_| !starved && self.flare_substitutions() == subs_before);
         let texture = std::sync::Arc::new(texture);
+        let handed = self.gpu.hand_over();
         let reach = self.reach_seen;
         let cut = lumit_core::largest_picture::cuts() != cuts_before;
         if let Some(key) = key.filter(|_| cut) {
@@ -116,11 +117,12 @@ impl HeadlessRenderer {
             // to at least 1: a cost of zero would divide the eviction score by
             // nothing at all.
             let cost_ms = started.elapsed().as_millis().clamp(1, u128::from(u32::MAX)) as u32;
-            self.keep_frame_texture(
+            self.keep_made_texture(
                 key,
                 FrameTexture {
                     staged: false,
                     texture: texture.clone(),
+                    handed: handed.clone(),
                     provenance: FrameProvenance {
                         comp: comp_id,
                         frame,
@@ -134,6 +136,7 @@ impl HeadlessRenderer {
         }
         Ok(PreparedFrame {
             texture,
+            handed,
             reach,
             cut,
         })
@@ -150,6 +153,7 @@ impl HeadlessRenderer {
             .upload_display8(&self.gpu, &bytes, width, height, bgra)?;
         Some(PreparedFrame {
             texture: std::sync::Arc::new(texture),
+            handed: self.gpu.hand_over(),
             reach: None,
             cut: false,
         })

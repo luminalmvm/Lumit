@@ -337,3 +337,50 @@ fn a_composition_clip_draws_what_its_footage_drew_whole_fading_and_dissolving() 
     assert_eq!(wanted(r.prefetch_wants(&doc, opened, 45, quality)), [chart]);
     assert_eq!(wanted(r.cut_wants(&doc, both, 30, 60, quality)), [blue]);
 }
+
+#[test]
+fn a_still_saved_over_while_parked_draws_the_new_picture() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let Some(bin) = lumit_media::index::tests_support::ffmpeg_bin() else {
+        eprintln!("skipping: no ffmpeg CLI to write the stills");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a directory");
+    let (mut doc, comp_id, _) = matrix_base(64, 64, LinearColour::BLACK);
+    let item = still_item(
+        &mut doc,
+        dir.path(),
+        bin,
+        "still.png",
+        "color=c=red:s=64x64",
+    );
+    if let Some(c) = doc.comp_mut(comp_id) {
+        c.layers = vec![matrix_layer("Still", LayerKind::Footage { item }, 64, 64)];
+    }
+    let doc = DocumentStore::new(doc).snapshot();
+    let centre = |r: &mut HeadlessRenderer| -> [u8; 3] {
+        let (px, w, h) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("frame 0");
+        let i = ((h / 2 * w + w / 2) * 4) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    };
+    assert!(centre(&mut r)[0] > 200, "the still draws red");
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    still_item(
+        &mut Document::default(),
+        dir.path(),
+        bin,
+        "still.png",
+        "color=c=blue:s=64x64",
+    );
+    let after = centre(&mut r);
+    assert!(
+        after[2] > 200 && after[0] < 50,
+        "the file saved over must draw, got {after:?}"
+    );
+}

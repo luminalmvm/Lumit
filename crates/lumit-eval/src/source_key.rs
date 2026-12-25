@@ -141,6 +141,10 @@ pub(super) fn feed_source(
                 h.update(b"libfont/");
                 h.update(&font);
             }
+            if let Some(font) = stamper.emoji_identity(&style.emoji_family) {
+                h.update(b"emojifont/");
+                h.update(&font);
+            }
             feed_f64(h, document.size);
             for c in document.fill.0 {
                 h.update(&c.to_le_bytes());

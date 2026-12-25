@@ -1,9 +1,11 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
 use crate::profile::viewer::Transfer;
+use lumit_gpu::fx::phys_map::OwnLight;
 
 fn fills_canvas(l: &CompLayerDraw, width: u32, height: u32) -> bool {
-    if l.three_d || l.pre.is_some() || l.rotation_deg != 0.0 {
+    let turned = [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z];
+    if l.three_d || l.pre.is_some() || turned != [0.0; 4] {
         return false;
     }
     let m = lumit_gpu::composite::place_matrix(l.position, l.anchor, l.scale, 0.0, 0.0, 0.0, 0.0);
@@ -14,7 +16,6 @@ fn fills_canvas(l: &CompLayerDraw, width: u32, height: u32) -> bool {
     };
     covers(0, l.natural_size.0, width) && covers(1, l.natural_size.1, height)
 }
-use lumit_gpu::fx::phys_map::OwnLight;
 
 impl Realiser<'_> {
     pub(super) fn linear_resident(
@@ -70,6 +71,21 @@ impl Realiser<'_> {
         )
     }
 
+    pub(super) fn resident_picture(
+        &self,
+        texture: &wgpu::Texture,
+        colour_space: &Option<String>,
+        coverage: Option<&[u8]>,
+        premultiply: bool,
+    ) -> wgpu::Texture {
+        if !premultiply || coverage.is_some() {
+            return self.linear_resident(texture, colour_space, coverage);
+        }
+        let ocio = self.input_transform(colour_space);
+        self.engine
+            .linearise_premultiplied(&self.ctx, texture, ocio, false)
+    }
+
     pub(super) fn blend_adjustment(
         &self,
         camera: Option<lumit_core::model::CameraPose>,
@@ -77,11 +93,11 @@ impl Realiser<'_> {
         l: &CompLayerDraw,
         below: &wgpu::Texture,
         processed: wgpu::Texture,
-        background: [f64; 4],
+        (background, solid): ([f64; 4], bool),
     ) -> wgpu::Texture {
         let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
         let full = l.mask_cov.is_none() && l.matte.is_none() && fills_canvas(l, width, height);
-        if full && opacity == 1.0 && background == [0.0; 4] {
+        if full && opacity == 1.0 && (solid || background == [0.0; 4]) {
             return processed;
         }
         let coverage = (!full).then(|| self.adjustment_coverage(camera, width, height, l));
@@ -109,7 +125,7 @@ impl Realiser<'_> {
         l: &CompLayerDraw,
     ) -> wgpu::Texture {
         let src = match &l.mask_cov {
-            Some((rgba, w, h)) => self.raw_picture(rgba, *w, *h),
+            Some((rgba, w, h)) => self.kept_codes(rgba, *w, *h),
             None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
         };
         let linear = self.engine.linearise(&self.ctx, &src);
@@ -302,59 +318,6 @@ impl Realiser<'_> {
         Ok(texture)
     }
 
-    fn replacing_loop(
-        &self,
-        l: &CompLayerDraw,
-    ) -> Option<(wgpu::Texture, Vec<crate::fxops::LayerInput>)> {
-        use crate::draw::LayerInputDraw;
-        use crate::fxops::LayerInput;
-        use lumit_core::fx::effects::time_loop::TimeLoop;
-        use lumit_core::fx::schema::MIX_ID;
-
-        let DrawSource::Nested {
-            width,
-            height,
-            scale,
-            flow: None,
-            paint,
-            ..
-        } = &l.source
-        else {
-            return None;
-        };
-        let op = l.fx.iter().next()?;
-        if op.def.schema().match_name != "time_loop"
-            || op.params.float(TimeLoop::DERIVED_OWN, 0.0) <= 0.5
-            || op.params.float(MIX_ID, 100.0) != 100.0
-            || lumit_core::fx::cpu::blend_seam(op.def.schema(), op.params).is_some()
-            || !matches!(l.mattes.first(), None | Some(LayerInputDraw::Absent))
-            || !paint.is_empty()
-            || !l.flow_below.is_empty()
-        {
-            return None;
-        }
-        let LayerInputDraw::Several(slots) = l.dof_inputs.first()? else {
-            return None;
-        };
-        if !matches!(slots.first(), Some(LayerInputDraw::Layer(d)) if d.nested.is_some()) {
-            return None;
-        }
-        let k = (self.render_scale * scale)
-            .min(crate::build::raster_scale::most(*width, *height) as f32);
-        let (w, h) = lumit_gpu::composite::scaled_size(*width, *height, k);
-        let inputs = self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
-        let LayerInput::Several(pictures) = inputs.first()? else {
-            return None;
-        };
-        let (LayerInput::Texture(first), _) = pictures.first()? else {
-            return None;
-        };
-        if (first.width(), first.height()) != (w, h) {
-            return None;
-        }
-        Some((first.clone(), inputs))
-    }
-
     /// `l`'s picture before it is lit or placed, how much its effects grew
     /// it, and the depth the mesh pass drew beside it when it is a model,
     /// which takes `shadows` and the comp's environment. `fx_ms` gathers each effect's own time when the
@@ -377,10 +340,19 @@ impl Realiser<'_> {
             return (self.transparent(1, 1), (1.0, 1.0), None);
         }
         let mut model_depth = None;
-        let mut prepared = None;
         let stood_in = self.stood_in();
         let looped = super::looped::looped_at(l);
         let tex = match &l.source {
+            DrawSource::Video(src, _) => {
+                if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
+                    src.clone()
+                } else if l.fx.is_empty() {
+                    self.engine.linearise(&self.ctx, src)
+                } else {
+                    self.engine
+                        .linearise_premultiplied(&self.ctx, src, None, false)
+                }
+            }
             DrawSource::Transition(pair) => self.transition_pair(pair),
             DrawSource::Resident {
                 texture,
@@ -395,7 +367,8 @@ impl Realiser<'_> {
                 {
                     texture.clone()
                 } else {
-                    self.linear_resident(texture, colour_space, coverage.as_deref())
+                    let stacked = !l.fx.is_empty();
+                    self.resident_picture(texture, colour_space, coverage.as_deref(), stacked)
                 }
             }
             DrawSource::Pixels {
@@ -404,34 +377,19 @@ impl Realiser<'_> {
                 tex_h,
                 format,
                 colour_space,
-            } if straight_to_composite(l, camera)
-                && (shadows.2.is_none() || !l.three_d)
-                && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
-                && self.input_transform(colour_space).is_none() =>
-            {
+            } => {
                 // Nothing between here and the composite draw, so the
                 // eight-bit upload goes there as it arrived. The sampler
                 // decodes sRGB in hardware, which is the decode the
                 // linearise pass was asking it for anyway, so the picture
                 // is the same one and the working-format copy is never
                 // made.
+                let raw = straight_to_composite(l, camera)
+                    && (shadows.2.is_none() || !l.three_d)
+                    && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
+                    && self.input_transform(colour_space).is_none();
                 let (w, h) = rgba.dimensions((*tex_w, *tex_h));
-                self.kept_source(rgba, w, h, *format, colour_space, true, |bytes, w, h| {
-                    self.engine.upload_srgb8(&self.ctx, bytes, w, h)
-                })
-            }
-            DrawSource::Pixels {
-                rgba,
-                tex_w,
-                tex_h,
-                format,
-                colour_space,
-            } => {
-                let upload = |rgba: &[u8], w, h| {
-                    self.upload_source(rgba, w, h, *format, colour_space, false)
-                };
-                let (w, h) = rgba.dimensions((*tex_w, *tex_h));
-                self.kept_source(rgba, w, h, *format, colour_space, false, upload)
+                self.kept_source(l, (rgba, l.fx_input_key), w, h, raw)
             }
             DrawSource::Nested {
                 width,
@@ -452,47 +410,35 @@ impl Realiser<'_> {
                 scale,
                 held,
             } => {
-                if let Some((source, inputs)) = self.replacing_loop(l) {
-                    prepared = Some(inputs);
-                    source
+                let at = self.magnified(*scale);
+                let marks = self.nested_marks();
+                let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
+                    at.realise_nested(None, *camera, *width, *height, *background, &[])
+                } else if l.flow_below.is_empty() && !held {
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
                 } else {
-                    let at = self.magnified(*scale);
-                    let marks = self.nested_marks();
-                    let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
-                        at.realise_nested(None, *camera, *width, *height, *background, &[])
-                    } else if l.flow_below.is_empty() && !held {
-                        at.realise_nested(*key, *camera, *width, *height, *background, draws)
-                    } else {
-                        at.realise_shown(*key, *camera, (*width, *height), *background, draws)
-                    };
-                    if let Some(f) = flow {
-                        let then = at.realise_nested(
-                            f.key,
-                            f.camera,
-                            *width,
-                            *height,
-                            *background,
-                            &f.draws,
-                        );
-                        let whole = !crate::cancel::requested() && self.nested_marks() == marks;
-                        let name =
-                            |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
-                        let names = key.zip(f.key).filter(|_| whole);
-                        let names = names.map(|(a, b)| [name(a), name(b)]);
-                        nested =
-                            self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
-                    }
-                    if let Some(ab) = &l.accumulation_below {
-                        nested = at.accumulate_below(*width, *height, *background, ab, &nested);
-                    }
-                    self.paint_over(
-                        nested,
-                        f64::from(*width),
-                        f64::from(*height),
-                        paint,
-                        *paint_time,
-                    )
+                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                };
+                if let Some(f) = flow {
+                    let then =
+                        at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
+                    let whole = !crate::cancel::requested() && self.nested_marks() == marks;
+                    let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
+                    let names = key.zip(f.key).filter(|_| whole);
+                    let names = names.map(|(a, b)| [name(a), name(b)]);
+                    nested =
+                        self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
                 }
+                if let Some(ab) = &l.accumulation_below {
+                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
+                }
+                self.paint_over(
+                    nested,
+                    f64::from(*width),
+                    f64::from(*height),
+                    paint,
+                    *paint_time,
+                )
             }
             // **A node graph composition** (docs/impl/node-graph-comp.md
             // §2.3). Its frame is allocated at the render scale like every
@@ -543,9 +489,11 @@ impl Realiser<'_> {
         } else {
             let key = super::auxiliary_cache::key(
                 &l.fx,
-                (source_w, source_h),
+                (tex.width(), tex.height()),
                 l.premultiplied(),
                 matches!(l.source, DrawSource::Pixels { .. })
+                    && fx_ms.is_none()
+                    && l.mask_cov.is_none()
                     && l.fx_ref_width.is_none()
                     && l.flow_fields.is_empty()
                     && l.neighbours.is_empty()
@@ -559,14 +507,9 @@ impl Realiser<'_> {
                     && l.mattes
                         .iter()
                         .chain(&l.dof_inputs)
-                        .all(|slot| matches!(slot, crate::draw::LayerInputDraw::Absent)),
+                        .all(|slot| matches!(slot, LayerInputDraw::Absent)),
             );
             self.fold_auxiliary(key, tex, |tex, _| {
-                let tex = if l.premultiplied() {
-                    tex
-                } else {
-                    self.fx.premultiply(&self.ctx, &tex)
-                };
                 let (w, h) = (source_w, source_h);
                 // Neighbour source frames a temporal effect (echo) reads;
                 // empty for a plain stack, so this uploads nothing then.
@@ -577,6 +520,7 @@ impl Realiser<'_> {
                 // the pair is compared here. Every other kind takes the decoded
                 // route below, unchanged.
                 let one_by_one = super::neighbour_textures::one_at_a_time(l);
+                let cut = |picture| self.cut(picture, l.mask_cov.as_ref());
                 let fetch = |offset: i32| match &l.source {
                     DrawSource::Nested {
                         width,
@@ -584,12 +528,10 @@ impl Realiser<'_> {
                         background,
                         scale,
                         ..
-                    } => self.magnified(*scale).rebuilt_neighbour(
-                        l,
-                        offset,
-                        (*width, *height),
-                        *background,
-                    ),
+                    } => self
+                        .magnified(*scale)
+                        .rebuilt_neighbour(l, offset, (*width, *height), *background)
+                        .map(cut),
                     _ => self.decoded_neighbour(l, offset),
                 };
                 let (neighbours, flow) = match &l.source {
@@ -607,63 +549,40 @@ impl Realiser<'_> {
                         background,
                         scale,
                         ..
-                    } if !l.flow_below.is_empty() => self.magnified(*scale).measure_below_flow(
-                        l,
-                        &tex,
-                        *width,
-                        *height,
-                        *background,
-                    ),
+                    } if !l.flow_below.is_empty() => {
+                        self.magnified(*scale)
+                            .measure_below_flow(l, &tex, *width, *height, *background)
+                    }
                     _ => {
                         // A neighbour is the same footage at another moment, so it
                         // is read the way the frame it sits beside was: a float
                         // plate stays float and a tagged one goes through its
                         // input transform, or the trail is another colour.
-                        let (format, colour_space) = match &l.source {
-                            DrawSource::Pixels {
-                                format,
-                                colour_space,
-                                ..
-                            } => (*format, colour_space.clone()),
-                            _ => (lumit_media::decode::PixelFormat::Srgb8, None),
-                        };
-                        let upload = |rgba: &[u8], nw, nh| {
-                            self.upload_source(rgba, nw, nh, format, &colour_space, false)
-                        };
-                        let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
-                            Some(kept) if !l.neighbours.is_empty() => {
-                                kept.borrow_mut().neighbours.pictures(
-                                    &self.ctx,
-                                    self.colour_config,
-                                    &l.neighbours,
-                                    format,
-                                    &colour_space,
-                                    upload,
-                                )
-                            }
-                            _ => l
-                                .neighbours
-                                .iter()
-                                .map(|(offset, rgba, nw, nh)| (*offset, upload(rgba, *nw, *nh)))
-                                .collect(),
-                        };
-                        let neighbours = match l.premultiplied() {
-                            true => neighbours,
-                            false => neighbours
-                                .into_iter()
-                                .map(|(offset, t)| (offset, self.fx.premultiply(&self.ctx, &t)))
-                                .collect(),
-                        };
+                        let neighbours = l
+                            .neighbours
+                            .iter()
+                            .map(|(offset, rgba, nw, nh)| {
+                                let rgba = match &l.before {
+                                    Some(before) if *offset == -1 => before.clone(),
+                                    _ => std::sync::Arc::clone(rgba).into(),
+                                };
+                                let (pw, ph) = rgba.dimensions((*nw, *nh));
+                                let then = self.kept_source(l, (&rgba, None), pw, ph, false);
+                                if l.before.is_none() {
+                                    return (*offset, then);
+                                }
+                                let (tw, th) = (tex.width(), tex.height());
+                                (*offset, lumit_gpu::fx::fit_centred(&self.ctx, then, tw, th))
+                            })
+                            .collect();
                         // The dense motion fields, one per offset a
-                        // flow-consuming effect asked for, each uploaded
-                        // as its own texture at the size it was filed at: the
-                        // layer's raster for Motion blur and Datamosh, which
-                        // only bind one that matches it, the measured size for
-                        // Denoise. The confidence rides in the .z channel
-                        // (FX-19).
+                        // flow-consuming effect asked for.
                         (neighbours, self.decoded_fields(l))
                     }
                 };
+                let cut_too = neighbours.into_iter().map(|(offset, p)| (offset, cut(p)));
+                let neighbours: Vec<(i32, wgpu::Texture)> = cut_too.collect();
+                let tex = cut(tex);
                 // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
                 // `lut` ops (§3.11); the same load export uses.
                 let tables = self.load_tables(&l.colour_tables);
@@ -672,9 +591,7 @@ impl Realiser<'_> {
                 // stack's consuming ops (§3.22, §3.28); the same render export
                 // runs.
                 let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-                let layer_inputs = prepared.unwrap_or_else(|| {
-                    self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None)
-                });
+                let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
                 let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
                 let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is
@@ -683,14 +600,10 @@ impl Realiser<'_> {
                 // the same correction the adjustment path applies. `None` —
                 // every other kind — resolved at its own decode scale already,
                 // so nothing moves.
-                let fx_ops = match l.fx_ref_width {
-                    Some(ref_w) if ref_w > 0.0 => {
-                        let mut ops = l.fx.clone();
-                        ops.rescale_spatial(w as f32 / ref_w);
-                        ops
-                    }
-                    _ => l.fx.clone(),
-                };
+                let mut fx_ops = std::borrow::Cow::Borrowed(&l.fx);
+                if let Some(ref_w) = l.fx_ref_width.filter(|&v| v > 0.0 && v != w as f32) {
+                    fx_ops.to_mut().rescale_spatial(w as f32 / ref_w);
+                }
                 // The baked pictures a background analysis filed, each resampled
                 // to the working raster: a roto matte by `roto_texture`, since a
                 // preview tier decodes below the file's size, and a plane by
@@ -718,15 +631,21 @@ impl Realiser<'_> {
                 let late = |slot: usize, points: usize| {
                     self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
                 };
+                let names: Vec<Option<u128>> = (l.dof_inputs.iter())
+                    .map(|slot| match slot {
+                        LayerInputDraw::Layer(d) => d.name_at(self.ctx.working(), (iw, ih), of),
+                        _ => None,
+                    })
+                    .collect();
                 let side = crate::fxops::Side {
-                    names: &[],
                     auxiliary: None,
-                    from: looped.unwrap_or(0),
-                    most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
-                    neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
+                    names: &names,
                     roto: &roto_mattes,
                     planes: &planes,
                     late: Some(&late),
+                    neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
+                    most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
+                    from: looped.unwrap_or(0),
                 };
                 crate::fxops::run_ops(
                     self.fx,

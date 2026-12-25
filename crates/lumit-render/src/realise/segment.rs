@@ -1,6 +1,8 @@
 use super::*;
 
 impl Realiser<'_> {
+    // One more argument than clippy likes. The alternative is a struct that
+    // exists only to be unpacked at the single call site.
     #[allow(clippy::too_many_arguments)]
     /// Composite one adjustment-free run of draws; `seed` (a previous
     /// stage's output) replaces the cleared background when present.
@@ -20,7 +22,6 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
-        self.prepare_sources(layers);
         let in_space =
             camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let whole = capture.is_some() || haze.is_some() || below.is_some();
@@ -58,6 +59,15 @@ impl Realiser<'_> {
         let lets_go = haze.is_none() && scene_depth.is_none() && capture.is_none();
         let mut averaged: Vec<Option<Smear>> = Vec::with_capacity(layers.len());
         for &i in &order {
+            if region.is_none()
+                && self
+                    .profiler
+                    .is_some_and(crate::profile::FrameProfiler::timing)
+                && crate::cancel::requested()
+            {
+                crate::cancel::cut_short();
+                return self.transparent(width, height);
+            }
             let l = &layers[i];
             // One row's own cost: its source uploaded and linearised (or its
             // Precomp realised entire) and then its effect stack. The composite
@@ -201,7 +211,7 @@ impl Realiser<'_> {
                         *grow,
                         size,
                         depth.as_ref(),
-                        whole,
+                        whole || !l.mb.is_empty(),
                     );
                     self.layer_done(l, clock);
                     lit
@@ -222,11 +232,10 @@ impl Realiser<'_> {
         let gas = haze
             .filter(|_| scene_depth.is_none())
             .and_then(|h| self.cloud_gas(h, camera, (width, height), region, environment));
-        // Per-layer motion blur (docs/06 §4): a blurring layer's
-        // fx-processed texture is drawn at each sub-frame placement and
-        // averaged into one comp-sized smear by the shared helper both preview
-        // and export call. The layer's real blend/opacity/matte/mask
-        // then apply once to the averaged image, at the 1:1 composite below.
+        // Layer-space mask textures (Precomp masks — GPU mask pass). No colour
+        // space is applied to one and none ever will be: this raster is a
+        // shape's coverage, drawn here from the mask's own geometry, not image
+        // content that arrived in somebody's colour space.
         let mask_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .zip(&grown)
@@ -275,9 +284,9 @@ impl Realiser<'_> {
                         inverted: l.matte.as_ref().is_some_and(|m| m.inverted),
                     });
                 match mb_tex {
-                    // Motion-blurred: composite the averaged comp-sized smear
-                    // 1:1 (identity placement), the layer's real blend, opacity,
-                    // matte and mask applied once to the averaged image.
+                    // Motion-blurred: composite the averaged smear 1:1 where it
+                    // was drawn, the layer's real blend, opacity and matte
+                    // applied once to the averaged image.
                     Some((avg, at)) => lumit_gpu::composite::CompositeLayer {
                         texture: avg,
                         size: (at.w, at.h),
@@ -395,6 +404,7 @@ impl Realiser<'_> {
                     three_d: true,
                     pre: l.pre,
                     premultiplied: l.picture_premultiplied(in_space),
+                    layer_mask: mask_textures[i].as_ref(),
                     ..c.clone()
                 }
             })
@@ -585,7 +595,7 @@ impl Realiser<'_> {
     pub(super) fn cut(
         &self,
         picture: wgpu::Texture,
-        cov: Option<&(std::sync::Arc<Vec<u8>>, u32, u32)>,
+        cov: Option<&(crate::draw::PicturePixels, u32, u32)>,
     ) -> wgpu::Texture {
         let Some(cov) = cov else {
             return picture;
@@ -596,7 +606,7 @@ impl Realiser<'_> {
 
     pub(super) fn mask_texture(
         &self,
-        (rgba, w, h): &(std::sync::Arc<Vec<u8>>, u32, u32),
+        (rgba, w, h): &(crate::draw::PicturePixels, u32, u32),
         grow: (f32, f32),
     ) -> wgpu::Texture {
         // A grown picture is placed over a wider quad, and the mask is sampled
@@ -607,7 +617,7 @@ impl Realiser<'_> {
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),
         );
-        let src = self.raw_picture(rgba, *w, *h);
+        let src = self.kept_codes(rgba, *w, *h);
         if (mw, mh) == (*w, *h) {
             return src;
         }

@@ -70,11 +70,16 @@ impl HeadlessRenderer {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }
+        let mut quality = quality;
+        if crate::plan::draft_scale().is_some() {
+            quality.draft = true;
+        }
         let _shown = crate::plan::shown_at(composite_scale(quality));
         let _foreground = lumit_gpu::pipeline_cache::foreground(&self.gpu.device);
         let _trace = self.gpu.trace_session();
         let planning = lumit_gpu::GpuContext::trace_cpu_phase("plan");
         let yields = self.gpu.frames_yielded();
+        let model_turns = crate::decode::model_turns();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
         // reason a config edited on disk is picked up without anyone having to
@@ -89,7 +94,14 @@ impl HeadlessRenderer {
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
 
+        let samples = if crate::plan::draft_scale().is_some() {
+            1
+        } else {
+            self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch))
+        };
         let watcher = self.profiler_for(comp_id, frame);
+        let _memo = lumit_eval::key_memo::KeyMemo::enter();
+        self.probe_shown(doc, comp, t, quality);
         let probes = ProbeView {
             doc,
             probes: &self.probes,
@@ -106,6 +118,7 @@ impl HeadlessRenderer {
             stores_pictures,
             self.colour.frame_identity(),
         );
+        let shaders = crate::plan::PlannedShaders::default();
         let jobs = {
             let held = |read: &Arc<Document>,
                         nested: &Composition,
@@ -124,7 +137,6 @@ impl HeadlessRenderer {
                     return false;
                 };
                 let scale = chain.iter().fold(composite_scale(quality), |s, k| s * k);
-                let samples = self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch));
                 parts
                     .fx_cache
                     .borrow_mut()
@@ -134,14 +146,28 @@ impl HeadlessRenderer {
                 parts.fx_cache.borrow_mut().unpin_nested();
                 parts.flow.borrow_mut().next_frame((comp_id, frame));
             }
-            let held: Option<crate::plan::HeldNested<'_>> = stores_pictures.then_some(&held);
-            crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
+            let held: Option<crate::plan::HeldNested<'_>> =
+                (stores_pictures && !self.measuring()).then_some(&held);
+            crate::plan::planned(
+                doc,
+                Some(doc),
+                comp,
+                t,
+                quality,
+                &probes,
+                held,
+                (!cfg!(target_arch = "wasm32")).then_some(&shaders),
+            )
         };
+        if crate::cancel::requested() {
+            return Err(crate::cancel::CANCELLED.into());
+        }
         let jobs = if crate::nearest::active() {
             crate::nearest::stand_in(&self.pool, jobs)?
         } else {
             jobs
         };
+        let shapes = self.make_shapes(&shaders);
         if let Some(w) = &watcher {
             w.planned();
         }
@@ -168,12 +194,17 @@ impl HeadlessRenderer {
                 && r.frame == frame
                 && crate::plan::same_decode(&r.jobs, &jobs)
         );
-        if !reusable {
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let total = jobs.len() as u32;
+        if let Some(w) = watcher.as_ref().filter(|_| total > 0 && !reusable) {
+            w.decoded(0, total);
+        }
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let resident = if reusable {
+            Vec::new()
+        } else {
             let video_jobs = jobs
                 .iter()
                 .filter(|j| eligible.contains(&(j.layer, j.at.to_bits())));
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             self.video_sources.reverse_plan(
                 &self.gpu,
                 frame,
@@ -181,66 +212,27 @@ impl HeadlessRenderer {
                 |id, at, cap| super::prepare_sources::reverse_span(comp, id, at, cap),
                 |at| crate::plan::plan_comp_frame(doc, comp, at as f64 / fps, quality, &probes),
             );
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let resident = self.video_sources.pictures(&self.gpu, frame, video_jobs);
-            if crate::cancel::requested() {
-                return Err(crate::cancel::CANCELLED.into());
-            }
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let pending: Vec<_> = {
-                let ready: std::collections::HashSet<_> = resident
-                    .iter()
-                    .map(|lp| (lp.layer, lp.at.to_bits()))
-                    .collect();
-                jobs.iter()
-                    .filter(|j| !ready.contains(&(j.layer, j.at.to_bits())))
-                    .collect()
-            };
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let cpu_jobs = pending.as_slice();
-            #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-            let cpu_jobs = jobs.as_slice();
-            let total = jobs.len() as u32;
-            let on_gpu = total - cpu_jobs.len() as u32;
-            let stood_in = lumit_media::stand_ins();
-            let pixels = self
-                .pool
-                .decode_jobs(comp_id, frame as usize, cpu_jobs, 0, &|done| {
-                    if let Some(w) = &watcher {
-                        w.decoded(on_gpu + done as u32, total);
-                    }
-                })
-                .map_err(|e| crate::cancel::or_fault(e, "headless preview"))?;
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let pixels = CompFrame {
-                layers: crate::placed::fold(pixels.layers.into_iter().chain(resident).collect()),
-                ..pixels
-            };
-            if on_gpu > 0 && cpu_jobs.is_empty() {
-                if let Some(w) = &watcher {
-                    w.decoded(total, total);
-                }
-            }
-            if self.gpu.frames_yielded() != yields {
-                self.pool.forget_flow();
-                return Err(budget::YIELDED.into());
-            }
-            self.retained = Some(Retained {
-                comp: comp_id,
-                frame,
-                jobs: if lumit_media::stand_ins() == stood_in {
-                    jobs
-                } else {
-                    Vec::new()
-                },
-                pixels,
-            });
+            self.video_sources.pictures(&self.gpu, frame, video_jobs)
+        };
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let ready: std::collections::HashSet<_> = resident
+            .iter()
+            .map(|lp| (lp.layer, lp.at.to_bits()))
+            .collect();
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        let ready = std::collections::HashSet::<(Uuid, u64)>::new();
+        if crate::cancel::requested() {
+            return Err(crate::cancel::CANCELLED.into());
         }
-        let Some(retained) = self.retained.as_ref() else {
-            return Err("headless preview: no decoded pixels".into());
+        #[cfg(not(target_arch = "wasm32"))]
+        let raw = if reusable || ready.len() == jobs.len() || self.measuring() {
+            Default::default()
+        } else {
+            let mut raw = self.video_layers(doc, comp, t, &jobs, quality, present);
+            raw.retain(|id| !ready.iter().any(|(layer, _)| layer == id));
+            raw
         };
         drop(decoding);
-        let building = lumit_gpu::GpuContext::trace_cpu_phase("build");
 
         let Some(parts) = self.parts.take() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
@@ -260,18 +252,7 @@ impl HeadlessRenderer {
         let inputs = (!built.is_empty()).then_some(built);
         let reach = std::cell::Cell::new(None);
         let out = 'frame: {
-            let pixels_by_layer: HashMap<Uuid, &crate::decode::CompLayerPixels> = retained
-                .pixels
-                .layers
-                .iter()
-                .map(|lp| (lp.layer, lp))
-                .collect();
-            // Clone to points' pictures for a stream that is only made during
-            // the render: the walk asks for them here once it has the stream.
-            let late_clones = |spec: &crate::draw::LateClones, points: usize| {
-                crate::build::late_clone_pictures(spec, points, &pixels_by_layer)
-            };
-            let realiser = crate::realise::Realiser {
+            let mut realiser = crate::realise::Realiser {
                 graph_reach: Some(&reach),
                 ctx: self.gpu.clone_handle(),
                 engine: &parts.colour,
@@ -284,26 +265,154 @@ impl HeadlessRenderer {
                 // will actually give. Preview and export both read the
                 // same document field — unlike `render_scale`, which is a
                 // preview-only reduction — so the two stay the same picture.
-                samples: self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch)),
+                samples,
                 profiler: watcher.as_ref(),
                 colour_inputs: inputs.as_ref(),
                 colour_config: self.colour.loaded().filter(|l| l.usable()),
                 flow: Some(&parts.flow),
-                late_clones: Some(&late_clones),
+                late_clones: None,
             };
+            let decoding = lumit_gpu::GpuContext::trace_cpu_phase("decode");
+            #[cfg(not(target_arch = "wasm32"))]
+            let video = if raw.is_empty() {
+                None
+            } else {
+                video::Batch::start(
+                    &realiser.ctx,
+                    &parts.compositor,
+                    &mut self.pool,
+                    (&jobs, &raw),
+                    comp,
+                    realiser.render_scale,
+                    realiser.samples,
+                )
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let sources = video.as_ref().map(|v| &v.sources).filter(|v| !v.is_empty());
+            #[cfg(target_arch = "wasm32")]
+            let sources: Option<&crate::build::walk::Sources> = None;
+            if crate::cancel::requested() {
+                break 'frame Err(crate::cancel::CANCELLED.to_string());
+            }
+            let mut stood_in_moved = false;
+            let mut reusable = reusable;
+            let mut jobs = jobs;
+            if let Some(sources) = sources {
+                jobs.retain(|job| !sources.contains_key(&job.layer));
+                reusable = !jobs.is_empty()
+                    && ready.is_empty()
+                    && matches!(
+                        &self.retained,
+                        Some(r) if r.comp == comp_id
+                            && r.frame == frame
+                            && crate::plan::same_decode(&r.jobs, &jobs)
+                    );
+            }
+            if sources.is_some() && jobs.is_empty() {
+                self.retained = None;
+                if let Some(w) = &watcher {
+                    w.decoded(total, total);
+                }
+            } else if !reusable {
+                let pending: Vec<_> = jobs
+                    .iter()
+                    .filter(|j| !ready.contains(&(j.layer, j.at.to_bits())))
+                    .collect();
+                let on_card = total - pending.len() as u32;
+                let stood_in = lumit_media::stand_ins();
+                probing::take_stills(self.stills_ahead.get_mut(), &mut self.pool, &pending);
+                if sources.is_none() {
+                    self.pool.begin_comp(&pending);
+                }
+                let told = |done: usize| {
+                    if let Some(w) = &watcher {
+                        w.decoded(on_card + done as u32, total);
+                    }
+                };
+                let pixels = self
+                    .pool
+                    .decode_begun(comp_id, frame as usize, &pending, 0, &told)
+                    .map_err(|e| crate::cancel::or_fault(e, "headless preview"));
+                let pixels = match pixels {
+                    Ok(pixels) => pixels,
+                    Err(e) => break 'frame Err(e),
+                };
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                let pixels = CompFrame {
+                    layers: crate::placed::fold(
+                        pixels.layers.into_iter().chain(resident).collect(),
+                    ),
+                    ..pixels
+                };
+                if on_card > 0 && pending.is_empty() {
+                    if let Some(w) = &watcher {
+                        w.decoded(total, total);
+                    }
+                }
+                if self.gpu.frames_yielded() != yields {
+                    self.pool.forget_flow();
+                    break 'frame Err(budget::YIELDED.into());
+                }
+                stood_in_moved = lumit_media::stand_ins() != stood_in;
+                self.retained = Some(Retained {
+                    comp: comp_id,
+                    frame,
+                    jobs: if stood_in_moved { Vec::new() } else { jobs },
+                    pixels,
+                });
+            }
+            drop(decoding);
+            let building = lumit_gpu::GpuContext::trace_cpu_phase("build");
+            let pixels_by_layer: HashMap<Uuid, &crate::decode::CompLayerPixels> = self
+                .retained
+                .iter()
+                .flat_map(|r| &r.pixels.layers)
+                .map(|lp| (lp.layer, lp))
+                .collect();
+            // Clone to points' pictures for a stream that is only made during
+            // the render: the walk asks for them here once it has the stream.
+            let late_clones = |spec: &crate::draw::LateClones, points: usize| {
+                crate::build::late_clone_pictures(spec, points, &pixels_by_layer)
+            };
+
+            realiser.late_clones = Some(&late_clones);
+            let top = realiser.render_scale;
+            let fx_cache = &parts.fx_cache;
+            let served = |key: u128, chain: &[(f32, f32)]| {
+                let scale = chain
+                    .iter()
+                    .fold(top, |s, &(k, most)| if s > most { most * k } else { s * k });
+                let key = crate::fxops::nested_texture_key(key, scale, samples);
+                fx_cache.borrow().pinned(key)
+            };
+            let mut keys = keys;
+            keys.served = Some(&served);
+            let mut visited = vec![comp_id];
             if let Some(w) = &watcher {
                 w.building();
             }
-            let draws = crate::build::build_comp_draws_at(
-                doc,
-                comp,
-                t,
-                t,
-                &pixels_by_layer,
-                &mut vec![comp.id],
-                Some(&keys),
-                false,
-            );
+            let mut build = || {
+                crate::build::walk::with_video(
+                    doc,
+                    comp,
+                    t,
+                    &pixels_by_layer,
+                    &mut visited,
+                    &keys,
+                    sources,
+                )
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let draws = fx.build_with_shaders(&self.gpu, shaders.get(), &mut build);
+            #[cfg(target_arch = "wasm32")]
+            let draws = build();
+            for (name, raster) in &shapes.recv().unwrap_or_default() {
+                crate::build::kept_raster::remember(*name, raster);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::build::ready::draw_waiting(&draws, |name| {
+                parts.flow.borrow_mut().holds_raster(name)
+            });
             drop(building);
             // Asked to stop during the walk: the list may be short a layer, so
             // it is never composited.
@@ -331,6 +440,17 @@ impl HeadlessRenderer {
             // makes the returned texture the region's size regardless, so
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
+            let short = realiser
+                .frame_need(cw, ch, &draws)
+                .saturating_sub(self.gpu.ledger().free(lumit_budget::Tier::Vram));
+            if short > 0
+                && self
+                    .frame_textures
+                    .shed(usize::try_from(short).unwrap_or(usize::MAX))
+                    > 0
+            {
+                self.frame_texture_version += 1;
+            }
             let _ = crate::cancel::drawn_short();
             let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let compositing = lumit_gpu::GpuContext::trace_cpu_phase("composite");
@@ -345,9 +465,17 @@ impl HeadlessRenderer {
                 self.ground,
             );
             parts.fx_cache.borrow_mut().finish_nested();
+            #[cfg(not(target_arch = "wasm32"))]
+            drop(video);
             drop(compositing);
-            if let Some(over) = self.skipped_over_budget(over_before) {
-                break 'frame Err(over.to_string());
+            if stood_in_moved {
+                parts.flow.borrow_mut().let_go_of_pictures();
+            }
+            if crate::decode::model_turns() != model_turns {
+                parts.fx_cache.borrow_mut().clear();
+            }
+            if let Some(why) = self.skipped_over_budget(over_before) {
+                break 'frame Err(why);
             }
             if self.gpu.frames_yielded() != yields {
                 break 'frame Err(budget::YIELDED.into());
@@ -362,7 +490,10 @@ impl HeadlessRenderer {
                 break 'frame Err(why);
             }
             let linear = match roi {
-                Some(r) if linear.width() != r.target_size(realiser.render_scale).0 => {
+                Some(r)
+                    if (linear.width(), linear.height())
+                        != r.target_size(realiser.render_scale) =>
+                {
                     crop::crop_texture(&self.gpu, &linear, r, realiser.render_scale, (cw, ch))
                 }
                 _ => linear,
@@ -422,6 +553,42 @@ impl HeadlessRenderer {
             }
         }
         out.map(|shown| (shown, cw, ch))
+    }
+
+    fn make_shapes(
+        &self,
+        shaders: &crate::plan::PlannedShaders,
+    ) -> std::sync::mpsc::Receiver<Vec<(u128, crate::draw::pixels::Raster)>> {
+        use rayon::prelude::*;
+        let mut arts = std::mem::take(&mut *shaders.shapes.borrow_mut());
+        arts.sort_by_key(|a| a.name());
+        arts.dedup_by_key(|a| a.name());
+        if let Some(parts) = &self.parts {
+            let mut flow = parts.flow.borrow_mut();
+            arts.retain(|a| !flow.holds_raster(a.name()));
+        }
+        let mut room = crate::build::kept_raster::PLANNED_BYTES;
+        arts.retain(|a| {
+            let fits = a.cost() <= room;
+            room -= if fits { a.cost() } else { 0 };
+            fits
+        });
+        let (made, shapes) = std::sync::mpsc::channel();
+        let make = move || {
+            let kept = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                arts.par_iter()
+                    .map(crate::build::kept_raster::ShapeArt::keep)
+                    .collect::<Vec<_>>()
+            }));
+            if let Ok(kept) = kept {
+                let _ = made.send(kept);
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        rayon::spawn(make);
+        #[cfg(target_arch = "wasm32")]
+        make();
+        shapes
     }
 
     pub fn measure_view(&mut self, view: Option<u32>) {

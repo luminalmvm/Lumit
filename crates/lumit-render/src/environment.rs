@@ -48,6 +48,7 @@ pub(crate) fn add(
         matches!(
             d.source,
             DrawSource::Pixels { .. }
+                | DrawSource::Video(..)
                 | DrawSource::Resident { .. }
                 | DrawSource::Nested { .. }
                 | DrawSource::Graph(_)

@@ -220,8 +220,7 @@ impl Picture {
         if !layer.masks.is_empty() {
             draw.mask_cov = Some(super::kept_raster::coverage(
                 &layer.masks,
-                size.0 as u32,
-                size.1 as u32,
+                (size.0 as u32, size.1 as u32),
                 lt,
             ));
         }

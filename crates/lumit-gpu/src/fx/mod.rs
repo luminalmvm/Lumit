@@ -105,7 +105,6 @@ pub mod temporal;
 pub mod timewarp;
 pub mod turbiniu;
 pub mod tv_signal;
-pub mod type_fill;
 pub mod utility;
 pub mod vignette;
 pub mod volumetric;
@@ -307,8 +306,6 @@ pub struct FxEngine {
     bezier_warp: EffectPipeline,
     /// Mesh warp: the picture bent by a grid of points, inverted per pixel
     /// by Newton's method as Bezier warp is.
-    word_spans: EffectPipeline,
-    draw_words: EffectPipeline,
     mesh_warp: EffectPipeline,
     mesh_field: EffectPipeline,
     mesh_sample: EffectPipeline,

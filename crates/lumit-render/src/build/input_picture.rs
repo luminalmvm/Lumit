@@ -1,3 +1,4 @@
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{Composition, Document, Layer, LayerInputSource, LayerKind};
 use lumit_core::sequence::{shown_at, transition, Shown};
 use std::cell::OnceCell;
@@ -7,6 +8,7 @@ use uuid::Uuid;
 pub(super) struct Sources<'a> {
     doc: &'a Document,
     comp: &'a Composition,
+    clocks: &'a GroupClocks<'a>,
     time: f64,
     by_id: OnceCell<HashMap<Uuid, Source<'a>>>,
 }
@@ -19,10 +21,16 @@ struct Source<'a> {
 }
 
 impl<'a> Sources<'a> {
-    pub(super) fn new(doc: &'a Document, comp: &'a Composition, time: f64) -> Self {
+    pub(super) fn new(
+        doc: &'a Document,
+        comp: &'a Composition,
+        clocks: &'a GroupClocks<'a>,
+        time: f64,
+    ) -> Self {
         Self {
             doc,
             comp,
+            clocks,
             time,
             by_id: OnceCell::new(),
         }
@@ -50,12 +58,13 @@ impl<'a> Sources<'a> {
             source
         } else {
             let (layer, clip) = self.comp.layers.iter().find_map(|layer| {
-                lumit_core::sequence::list::picture_clip(layer, id, self.time).map(|c| (layer, c))
+                let at = self.clocks.comp_time(layer.id, self.time);
+                lumit_core::sequence::list::picture_clip(layer, id, at).map(|c| (layer, c))
             })?;
             let LayerKind::Sequence { clips } = &layer.kind else {
                 return None;
             };
-            let lt = lumit_core::time::layer_time(self.time, layer.start_offset.0);
+            let lt = self.clocks.local_time(layer, self.time);
             let slot = usize::from(
                 matches!(shown_at(clips,lt),Shown::Two{incoming,..} if incoming.id==id),
             );
@@ -84,7 +93,7 @@ impl<'a> Sources<'a> {
             return Some(base);
         }
         let effective = source.active.get_or_init(|| {
-            let lt = lumit_core::time::layer_time(self.time, base.start_offset.0);
+            let lt = self.clocks.local_time(base, self.time);
             lumit_core::grade::groups::worn_at(self.doc, base, lt).map(Box::new)
         });
         Some(effective.as_deref().unwrap_or(base))

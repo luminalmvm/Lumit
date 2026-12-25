@@ -3,7 +3,7 @@ use lumit_core::fx::builtins;
 use lumit_core::fx::catalogue::BUILTIN_DEFS;
 use lumit_core::fx::enabled;
 use lumit_core::graph::LayerGraph;
-use lumit_core::model::{EffectInstance, EffectNamespace};
+use lumit_core::model::EffectInstance;
 use uuid::Uuid;
 
 pub(super) fn build(
@@ -16,7 +16,7 @@ pub(super) fn build(
     let mut placed = Vec::new();
     effects
         .iter()
-        .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
+        .filter(|e| super::on_and_ours(e))
         .filter_map(|e| {
             let def = BUILTIN_DEFS.get(&e.effect.match_name)?;
             let param = def.schema().matte.param()?;

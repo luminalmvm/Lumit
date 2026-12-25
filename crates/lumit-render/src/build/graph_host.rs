@@ -155,15 +155,9 @@ impl Host<'_> {
         };
         let times = (moment, self.t.1);
         let found = match row {
-            Some(row) => moments::picture_at(
-                doc,
-                comp,
-                times,
-                self.frame_pixels,
-                self.from.0,
-                by,
-                (e, row),
-            ),
+            Some(row) => {
+                moments::picture_at(doc, comp, times, self.frame_pixels, self.from, by, (e, row))
+            }
             None => {
                 let who = (self.layer, e.id, !at.bounded);
                 moments::own_picture_at(doc, comp, times, self.frame_pixels, self.from, by, who)

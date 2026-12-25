@@ -28,10 +28,11 @@ use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
+mod collect;
 pub(crate) mod comp_clips;
 mod graph;
 mod inputs;
-use graph::{collect_graph_jobs, nested_graph_jobs};
+use graph::{collect_placed_graph, nested_graph_jobs};
 mod graph_time;
 mod media_requirements;
 mod media_source;
@@ -253,7 +254,39 @@ pub type HeldNested<'a> = &'a dyn Fn(
     &[f32],
 ) -> bool;
 
+#[derive(Default)]
+pub(crate) struct PlannedShaders {
+    sources: std::cell::Cell<[Option<&'static str>; 2]>,
+    pub(crate) shapes: std::cell::RefCell<Vec<crate::build::kept_raster::ShapeArt<'static>>>,
+}
+
+impl PlannedShaders {
+    pub(crate) fn get(&self) -> [Option<&'static str>; 2] {
+        self.sources.get()
+    }
+
+    pub(crate) fn set(&self, sources: [Option<&'static str>; 2]) {
+        self.sources.set(sources);
+    }
+
+    pub(crate) fn add_shape(
+        &self,
+        doc: &std::sync::Arc<Document>,
+        (comp, layer, contents): (
+            &Composition,
+            &lumit_core::model::Layer,
+            &[lumit_core::shape::modifier::ShapeEntry],
+        ),
+        t: f64,
+        seen: &crate::build::raster_scale::Seen,
+    ) {
+        let art = crate::build::kept_raster::planned_shape(doc, (comp, layer), contents, t, seen);
+        self.shapes.borrow_mut().extend(art);
+    }
+}
+
 pub struct PlanContext<'a> {
+    pub(crate) shaders: Option<&'a PlannedShaders>,
     pub doc: &'a Document,
     /// `doc` as the renderer shares it, when it does. A copy of a graphics
     /// template is planned in the document its values make, and making one
@@ -311,6 +344,13 @@ pub fn collect_comp_jobs(
     visited: &mut Vec<Uuid>,
     spliced: bool,
 ) {
+    if crate::cancel::requested() {
+        return;
+    }
+    if let Some(graph) = &comp.graph {
+        collect_placed_graph(ctx, (comp, graph), t, moments, jobs, visited);
+        return;
+    }
     collect::walk(ctx, comp, t, moments, jobs, visited, spliced);
 }
 
@@ -322,7 +362,7 @@ pub fn plan_comp_frame(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Vec<CompJob> {
-    plan_frame(doc, None, comp, t, quality, probes, None)
+    planned(doc, None, comp, t, quality, probes, None, None)
 }
 
 /// [`plan_comp_frame`] for the document as the renderer shares it, with the
@@ -337,10 +377,11 @@ pub fn plan_comp_frame_held(
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
 ) -> Vec<CompJob> {
-    plan_frame(doc, Some(doc), comp, t, quality, probes, held)
+    planned(doc, Some(doc), comp, t, quality, probes, held, None)
 }
 
-fn plan_frame(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn planned(
     doc: &Document,
     shared: Option<&std::sync::Arc<Document>>,
     comp: &Composition,
@@ -348,9 +389,11 @@ fn plan_frame(
     quality: Quality,
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
+    shaders: Option<&PlannedShaders>,
 ) -> Vec<CompJob> {
-    let media = media_requirements::MediaRequirements::new(doc);
+    let media = media_requirements::MediaRequirements::new(doc, shaders.is_some());
     let ctx = PlanContext {
+        shaders,
         doc,
         shared,
         quality,
@@ -386,6 +429,7 @@ pub fn same_decode(a: &[CompJob], b: &[CompJob]) -> bool {
                 && x.needs_host == y.needs_host
                 && x.at.to_bits() == y.at.to_bits()
                 && x.item == y.item
+                && x.source == y.source
                 && x.source_frame == y.source_frame
                 && x.target_width == y.target_width
                 && x.slate == y.slate
@@ -473,6 +517,15 @@ impl CompJob {
             h.update(b"pass/");
             h.update(pass.as_bytes());
         }
+        if let Some(layer) = self.source.source_layer {
+            h.update(format!("layer/{layer:?}").as_bytes());
+        }
+        if let Some((len, at)) = self.source.stamp {
+            h.update(b"stamp/");
+            h.update(&len.to_le_bytes());
+            let at = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            h.update(&at.as_nanos().to_le_bytes());
+        }
         h.update(&self.source_frame.to_le_bytes());
         h.update(&self.target_width.unwrap_or(u32::MAX).to_le_bytes());
         h.update(&[u8::from(self.slate)]);
@@ -544,5 +597,3 @@ mod held_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
-
-mod collect;

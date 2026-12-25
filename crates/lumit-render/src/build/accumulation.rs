@@ -11,7 +11,7 @@ use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
     MotionBlur,
 };
-use lumit_core::sequence::{shown_at, Clip, ClipSource, Shown};
+use lumit_core::sequence::{shown_at, ClipSource, Shown};
 use uuid::Uuid;
 
 use super::{below_draws_cloned, repeats, shared_moments};
@@ -30,7 +30,7 @@ pub(super) fn below(
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
     visited: &mut Vec<Uuid>,
-    clone: ((u32, u32), Option<On>),
+    clone: ((u32, u32), Option<On>, f32),
 ) -> Option<AccumulationBelow> {
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t_comp);
@@ -73,7 +73,7 @@ pub(super) fn below(
                 layer: layer.id,
                 times: (tau, frame_t),
                 force: force_mb,
-                clone: (clone.0, clone.1, 1.0),
+                clone,
                 pixels: &at_moment_by_layer,
             };
             moment.once(|| {

@@ -19,6 +19,7 @@ impl HeadlessRenderer {
     pub fn drop_attachments(&mut self) {
         if let Some(parts) = &self.parts {
             parts.compositor.drop_attachment(&self.gpu);
+            parts.colour.drop_pack_room();
         }
     }
 

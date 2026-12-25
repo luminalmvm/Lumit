@@ -25,10 +25,9 @@ pub(super) fn input(
     (rebuild_keys, group): (Option<&dyn NestedKeyer>, Option<u64>),
     with: Walk<'_>,
 ) -> (Arc<Vec<CompLayerDraw>>, Option<u128>) {
-    let named = rebuild_keys.filter(|k| {
-        !with.rebuild
-            || ((with.own_moment || !k.stores_pictures())
-                && rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0))
+    let named = rebuild_keys.filter(|_| {
+        !(with.rebuild || with.apart)
+            || rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, (0, false))
     });
 
     let key = named.filter(|_| !driven_inputs(src)).and_then(|k| {
@@ -57,7 +56,8 @@ pub(super) fn input(
                 frame: frame_slt.to_bits(),
                 scale: with.magnified.to_bits(),
                 rebuild: with.rebuild,
-                own_moment: with.own_moment,
+                apart: with.apart,
+                shifted: with.shifted,
             },
         ))
     });
@@ -69,7 +69,7 @@ pub(super) fn input(
             frame_slt,
             pixels_by_layer,
             &mut path,
-            named,
+            rebuild_keys,
             false,
             with,
             None,

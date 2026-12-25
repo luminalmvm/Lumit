@@ -219,6 +219,11 @@ impl crate::GpuContext {
         self.frame_depth.get() > 0
     }
 
+    #[must_use]
+    pub fn inside_frame(&self) -> bool {
+        self.in_frame() || self.subcomposite
+    }
+
     fn card_full(&self) -> bool {
         let budget = self.ledger.budget(lumit_budget::Tier::Vram);
         let Some((allocated, _)) = self.allocator_bytes() else {

@@ -36,7 +36,7 @@ pub mod lfx;
 pub mod ofx;
 mod stabilise;
 mod turbiniu;
-pub(crate) mod word;
+pub(crate) mod type_fill;
 
 type Tex = wgpu::Texture;
 
@@ -518,7 +518,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &IntersectionPoints,
     &TrackPoints,
     &TextToPoints,
-    &word::LabelPoints,
+    &LabelPoints,
     &type_fill::TypeFill,
     &PointsModifier("vary_points"),
     &PointsModifier("pick_points"),
@@ -614,6 +614,9 @@ impl GpuEffect for Blur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (radius_px, edge, mix) = effects::blur::Blur::read(p).packed();
+        if radius_px <= 0.0 {
+            return tex.clone();
+        }
         // **The blur claims its matte**: it scales the radius per pixel
         // rather than dissolving a finished blur, so the texture goes into the
         // kernel and no dissolve runs beside this op. With no matte bound the
@@ -5172,6 +5175,104 @@ fn label_document(
     d
 }
 
+/// Label points: a piece of text beside every point of a wired stream.
+///
+/// `LabelPoints::labels` says which wording goes where. Each different
+/// wording is drawn once by the text engine, the labels are laid over each
+/// other in one picture the size of the box round them all, and that picture
+/// is stamped over the frame by the shared points draw.
+struct LabelPoints;
+impl GpuEffect for LabelPoints {
+    fn match_name(&self) -> &'static str {
+        "label_points"
+    }
+    fn run(
+        &self,
+        fx: &FxEngine,
+        ctx: &GpuContext,
+        tex: &Tex,
+        w: u32,
+        h: u32,
+        p: Params<'_>,
+        aux: AuxSlot<'_>,
+    ) -> Tex {
+        use lumit_core::fx::effects::label_points::LabelPoints as L;
+        let inst = L::read(p);
+        let px_scale = L::px_scale_of(p);
+        let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
+        let sched = aux.schedule();
+        let (Some(stream), Some(doc), true) = (
+            sched.and_then(|c| c.input.first()),
+            sched.and_then(|c| c.label.as_deref()),
+            mix > 0.0,
+        ) else {
+            return tex.clone();
+        };
+        use lumit_core::fx::effects::label_drawing::{composite, Placed};
+        let labels = inst.labels(stream, inst.template(&doc.text), px_scale, L::time_of(p));
+        // Each label has its own size and turn. A wording is laid
+        // out once per half octave of size, at or just above the sizes it is
+        // drawn at, and every label is resampled from that drawing, so sizes
+        // run smoothly, labels sit between pixels and turn, and nothing is
+        // ever blown up.
+        let octave = |scale: f32| -> Option<i32> {
+            (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
+        };
+        let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
+        let look = type_fill::Look::of(doc);
+        // Labels that read the same at the same octave share one drawing.
+        // Only ever looked up, so the map's order decides nothing.
+        let mut drawn: std::collections::HashMap<(&str, i32), usize> =
+            std::collections::HashMap::new();
+        let mut set = Vec::new();
+        for label in &labels {
+            let Some(k) = octave(label.scale) else {
+                continue;
+            };
+            drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
+                let word = look.label(px_scale * octave_size(k), &label.text);
+                if word.drawing.px.is_empty() {
+                    return usize::MAX;
+                }
+                set.push(word);
+                set.len() - 1
+            });
+        }
+        let anchor = [inst.anchor_along(), inst.anchor_down()];
+        let (draws, placed): (Vec<_>, Vec<Placed<'_>>) = labels
+            .iter()
+            .filter_map(|label| {
+                let k = octave(label.scale)?;
+                let at = *drawn.get(&(label.text.as_str(), k))?;
+                let p = Placed::new(&set.get(at)?.drawing, label, octave_size(k), anchor)?;
+                Some((type_fill::word_draw(at, &p), p))
+            })
+            .unzip();
+        let (mut x0, mut y0, mut x1, mut y1) = (i64::from(w), i64::from(h), 0i64, 0i64);
+        for l in &placed {
+            x0 = x0.min(l.bounds[0]);
+            y0 = y0.min(l.bounds[1]);
+            x1 = x1.max(l.bounds[2]);
+            y1 = y1.max(l.bounds[3]);
+        }
+        let (x0, y0) = (x0.max(0), y0.max(0));
+        let (x1, y1) = (x1.min(i64::from(w)), y1.min(i64::from(h)));
+        if x1 <= x0 || y1 <= y0 {
+            return tex.clone();
+        }
+        let (bw, bh) = (x1 - x0, y1 - y0);
+        let size = [bw as u32, bh as u32];
+        let pictures: Vec<_> = set.iter().map(type_fill::Word::picture).collect();
+        let sprite = fx
+            .words(ctx, &pictures, &draws, [x0, y0], size, None)
+            .unwrap_or_else(|| {
+                let px = composite(&placed, [x0, y0], [bw, bh]);
+                lumit_gpu::fx::common::upload_linear_f32(ctx, &px, size[0], size[1])
+            });
+        stamp_box(fx, ctx, tex, w, h, &sprite, [x0, y0, x1, y1], mix)
+    }
+}
+
 /// `px` (scene-linear, premultiplied, `box` sized: left, top, right, bottom)
 /// stamped over the frame at `mix`, one texel on one pixel: the last step of
 /// Label points and Type fill.
@@ -5182,21 +5283,7 @@ fn stamp_box(
     tex: &Tex,
     w: u32,
     h: u32,
-    px: &[f32],
-    [x0, y0, x1, y1]: [i64; 4],
-    mix: f32,
-) -> Tex {
-    let (bw, bh) = (x1 - x0, y1 - y0);
-    let sprite = lumit_gpu::fx::common::upload_linear_f32(ctx, px, bw as u32, bh as u32);
-    stamp_sprite(fx, ctx, tex, [w, h], &sprite, [x0, y0, x1, y1], mix)
-}
-
-fn stamp_sprite(
-    fx: &FxEngine,
-    ctx: &GpuContext,
-    tex: &Tex,
-    [w, h]: [u32; 2],
-    sprite: &Tex,
+    sprite: &wgpu::Texture,
     [x0, y0, x1, y1]: [i64; 4],
     mix: f32,
 ) -> Tex {
@@ -5241,8 +5328,36 @@ fn stamp_sprite(
     )
 }
 
-mod type_fill;
-
+/// A word laid out by the text engine at `doc`'s look, `k` times its size and
+/// `wide` times its width, as scene-linear premultiplied texels.
+fn word_drawing(
+    doc: &lumit_core::model::TextDocument,
+    k: f32,
+    wide: f32,
+    text: &str,
+) -> lumit_core::fx::effects::label_drawing::LabelDrawing {
+    let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
+    let mut sized = label_document(doc, k);
+    sized.style.scale_x *= f64::from(wide);
+    let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, text), &[]);
+    lumit_core::fx::effects::label_drawing::LabelDrawing {
+        width: r.width as usize,
+        height: r.height as usize,
+        px: r
+            .rgba
+            .chunks_exact(4)
+            .map(|t| {
+                let a = f32::from(t[3]) / 255.0;
+                [
+                    linear[usize::from(t[0])] * a,
+                    linear[usize::from(t[1])] * a,
+                    linear[usize::from(t[2])] * a,
+                    a,
+                ]
+            })
+            .collect(),
+    }
+}
 struct AddGrain;
 impl GpuEffect for AddGrain {
     fn match_name(&self) -> &'static str {
@@ -5943,6 +6058,36 @@ mod tests {
         let twice =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "the stamped draw is not bit-stable");
+
+        let mut whole = vec![0.0f32; 20 * 16 * 4];
+        for (y, row) in sprite_px.chunks(8 * 4).enumerate() {
+            let at = ((y + 3) * 20 + 7) * 4;
+            whole[at..at + 8 * 4].copy_from_slice(row);
+        }
+        let whole = lumit_gpu::fx::common::upload_linear_f32(&ctx, &whole, 20, 16);
+        let part = lumit_gpu::fx::points_draw::Part {
+            at: [7, 3],
+            size: [8, 8],
+            of: [20, 16],
+        };
+        let [whole, part] = [(&whole, None), (&sprite_tex, Some(part))].map(|(sprite, part)| {
+            let sprite = Some(sprite);
+            let op = lumit_gpu::fx::points_draw::PointsDrawOp {
+                sprite,
+                ..runs[0].0
+            };
+            let fit = lumit_gpu::fx::points_draw::SpriteFit { part, ..runs[0].1 };
+            let out = fx.points_draw_runs(&ctx, &tex, w, h, &[(op, fit)]);
+            lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback")
+        });
+        assert!(
+            whole.iter().sum::<f32>() > 1.0,
+            "the wide picture drew nothing"
+        );
+        assert_eq!(
+            whole, part,
+            "a part of a picture is not stamped as the whole is"
+        );
 
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);

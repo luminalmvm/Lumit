@@ -1545,32 +1545,25 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         })
     };
     let stroked = |fx: &EffectInstance| !fx.roto.as_ref().is_none_or(RotoBlock::is_empty);
-    let append = |out: &mut Vec<_>, media, effects: &[EffectInstance]| {
-        if let Some((path, fingerprint)) = source_of(media) {
-            out.extend(
-                lumit_core::roto::brushes(effects)
-                    .filter(|fx| stroked(fx))
-                    .filter_map(|fx| job_for(fx, path.clone(), &fingerprint, false)),
-            );
-        }
-    };
     let mut out = Vec::new();
     for item in &doc.items {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for (source, effects) in comp
-            .layers
-            .iter()
-            .flat_map(lumit_core::planes::sources::shown_by)
-        {
-            match source {
+        for (source, effects) in comp.layers.iter().flat_map(sources::shown_by) {
+            let mut found = brushes(effects).filter(|fx| stroked(fx)).peekable();
+            let media = match source {
+                _ if found.peek().is_none() => continue,
+                ClipSource::Footage(media) => media,
                 ClipSource::Comp(nested) => {
-                    let found = lumit_core::roto::brushes(effects).filter(|fx| stroked(fx));
                     out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
+                    continue;
                 }
-                ClipSource::Footage(media) => append(&mut out, media, effects),
-                _ => {}
+                ClipSource::Solid(_) | ClipSource::Adjustment => continue,
+            };
+            if let Some((path, fingerprint)) = source_of(media) {
+                let job = |fx| job_for(fx, path.clone(), &fingerprint, false);
+                out.extend(found.filter_map(job));
             }
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {

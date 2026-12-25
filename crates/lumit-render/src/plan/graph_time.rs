@@ -422,7 +422,7 @@ impl Hosts<'_> {
             t: self.t,
             between: &between,
         };
-        nested_graph_jobs(ctx, e, from, &times, jobs, visited);
+        nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);
     }
 
     pub(super) fn on_group(
@@ -455,7 +455,7 @@ impl Hosts<'_> {
             between: &between,
         };
         for e in &group.effects {
-            nested_graph_jobs(ctx, e, from, &times, jobs, visited);
+            nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);
         }
     }
 }

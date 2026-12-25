@@ -10,7 +10,6 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::CameraPose;
@@ -142,7 +141,7 @@ pub(crate) fn own_neighbours(
     if effects.is_empty() {
         return Vec::new();
     }
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::moments::stack_offsets(&effects, true, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
@@ -397,8 +396,7 @@ fn clip_coverage(draw: &mut CompLayerDraw, clip: &Clip, lt: f64) {
         let (w, h) = draw.natural_size;
         draw.mask_cov = Some(crate::build::kept_raster::coverage(
             &clip.masks,
-            w as u32,
-            h as u32,
+            (w as u32, h as u32),
             lt - clip.place_start.to_f64(),
         ));
     }
@@ -443,7 +441,7 @@ fn dissolved(
                 continue;
             }
             let mut own = layer.clone();
-            (own.effects, own.styles) = (stack.into_owned(), Vec::new());
+            (own.effects, own.styles, own.switches.fx) = (stack.into_owned(), Vec::new(), true);
             place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
             run(&own, clip, draw);
         }
@@ -494,27 +492,12 @@ fn wiped(
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
         come.extend(swept(Side::In, coming.1));
     }
-    let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
-    let markers = MarkerContext::for_layer(comp, layer);
     let mut run = |draw: &mut CompLayerDraw, stack: Vec<EffectInstance>, clip: &Clip| {
         let mut own = layer.clone();
         clip_coverage(draw, clip, lt);
-        own.effects = stack;
-        own.styles.clear();
+        (own.effects, own.styles, own.switches.fx) = (stack, Vec::new(), true);
         place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
         prepare(&own, clip, draw);
-        let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-            &own.effects,
-            &Default::default(),
-            lt,
-            frame_lt,
-            diag,
-            1.0,
-            &markers,
-            context.clone(),
-        );
-        draw.fx = fx;
-        draw.fx_ids = fx_ids;
     };
     let mut coming = part(layer, coming, natural);
     run(&mut coming, come, incoming);

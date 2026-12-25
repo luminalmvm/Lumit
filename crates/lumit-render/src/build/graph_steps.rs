@@ -87,10 +87,7 @@ impl GraphLower<'_> {
                         // The comp's own name, whichever graph reads it - so a
                         // Read of a comp is cached exactly as a Precomp layer
                         // of it is.
-                        key: self
-                            .keys
-                            .filter(|k| k.stores_pictures())
-                            .and_then(|k| k.nested_key(self.doc, nested, self.t)),
+                        key: read.key,
                         paint: Vec::new(),
                         paint_time: read.t,
                         flow: None,
@@ -104,11 +101,12 @@ impl GraphLower<'_> {
                 lp,
                 crate::colour::footage_colour_space(self.doc, &layer.kind),
             ),
+            LayerKind::Footage { .. } if scope.timed => return None,
             _ => {
                 let (rgba, tex_w, tex_h, natural, format) = (self.pixels_for)(&layer)?;
                 (
                     DrawSource::Pixels {
-                        rgba: rgba.into(),
+                        rgba,
                         tex_w,
                         tex_h,
                         format,
@@ -152,11 +150,11 @@ impl GraphLower<'_> {
         };
         let key = self
             .keys
-            .filter(|_| picture && forced.is_none())
+            .filter(|k| k.stores_pictures() && picture && forced.is_none())
             .filter(|_| {
                 !scope.timed
                     || !at.still()
-                    || rebuilt_as_itself(self.doc, nested, t, frame_t, pixels, 0)
+                    || rebuilt_as_itself(self.doc, nested, t, frame_t, pixels, (0, false))
             });
         let key = key.and_then(|k| k.nested_key(self.doc, nested, t));
         let nested = forced.as_ref().unwrap_or(nested);

@@ -45,6 +45,7 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
+            stills_ahead: RefCell::default(),
             #[cfg(not(target_arch = "wasm32"))]
             graphics_ahead: None,
             pool,
@@ -67,6 +68,7 @@ impl HeadlessRenderer {
             },
             preview_slots: None,
             demotions: Vec::new(),
+            demotion_copies: preview_codec::Copies::default(),
             demotions_failed: 0,
             demotions_dropped: 0,
             upload_pool: Vec::new(),

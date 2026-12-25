@@ -6,7 +6,10 @@ use lumit_media::encode::{
 };
 use std::path::Path;
 use std::sync::Mutex;
-use tempfile::TempDir;
+
+pub mod folder;
+
+use folder::Folder;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -43,6 +46,7 @@ struct Request {
     restart: bool,
     activity: Activity,
     doc: Option<Arc<Document>>,
+    room: Option<u64>,
 }
 
 impl Control {
@@ -65,14 +69,14 @@ impl ExportHandle {
     }
 
     pub fn restart_with(&self, doc: Arc<Document>) -> bool {
-        self.revise(doc, true)
+        self.revise(doc, true, None)
     }
 
-    pub fn resume_with(&self, doc: Arc<Document>) -> bool {
-        self.revise(doc, false)
+    pub fn resume_with(&self, doc: Arc<Document>, room: Option<u64>) -> bool {
+        self.revise(doc, false, room)
     }
 
-    fn revise(&self, doc: Arc<Document>, restart: bool) -> bool {
+    fn revise(&self, doc: Arc<Document>, restart: bool, room: Option<u64>) -> bool {
         let Ok(mut state) = self.control.state.lock() else {
             return false;
         };
@@ -80,6 +84,7 @@ impl ExportHandle {
             return false;
         }
         state.restart = restart;
+        state.room = room;
         state.activity.phase = if restart {
             Phase::Preparing
         } else {
@@ -93,8 +98,8 @@ impl ExportHandle {
     }
 }
 
-struct Completed {
-    folder: TempDir,
+pub(super) struct Completed {
+    folder: Folder,
     document: Arc<Document>,
     span: frame::Span,
     written: usize,
@@ -106,7 +111,8 @@ pub(super) struct Pass<'a> {
     control: &'a Control,
     old: Option<Completed>,
     current: Option<Completed>,
-    folder: Option<TempDir>,
+    folder: Option<Folder>,
+    room: Option<u64>,
     path: PathBuf,
     stills: Vec<PathBuf>,
     incompatible: bool,
@@ -137,7 +143,8 @@ fn file_stamp(path: &Path) -> Option<(u64, std::time::SystemTime)> {
 }
 
 fn probes(doc: &Document, comp: &Composition) -> HashMap<Uuid, crate::source::SourceProbe> {
-    use crate::headless::{footage_source, probe_item, seen};
+    use crate::headless::footage_source;
+    use crate::headless::probing::{probe_item, seen};
     let mut map = HashMap::new();
     for id in lumit_core::model::comp_footage_items(doc, comp) {
         if let Some(ProjectItem::Footage(f)) = doc.item(id) {
@@ -195,6 +202,7 @@ impl Completed {
     fn checkpoints(
         &self,
         limit: usize,
+        total: usize,
         primary: &Path,
         spec: &ExportSpec,
         stop: &dyn Fn() -> bool,
@@ -202,6 +210,7 @@ impl Completed {
         if limit == 0 {
             return 0;
         }
+        let fed = limit.min(total.saturating_sub(1));
         let mut common: Option<Vec<usize>> = None;
         let paths = std::iter::once(primary.to_path_buf())
             .chain(spec.also.iter().map(|o| outputs::path_for(primary, o)));
@@ -211,8 +220,8 @@ impl Completed {
             };
             let file = self.folder.path().join(name);
             if let Some(settings) = settings {
-                let Ok(points) = Prefix::open(&file, settings)
-                    .and_then(|p| p.checkpoints(settings, limit, stop))
+                let Ok(points) =
+                    Prefix::open(&file, settings).and_then(|p| p.checkpoints(settings, fed, stop))
                 else {
                     return 0;
                 };
@@ -224,6 +233,11 @@ impl Completed {
             }
         }
         common.map_or(limit, |v| v.last().copied().unwrap_or(0))
+    }
+
+    fn fits(&self, skip: usize, room: Option<u64>) -> bool {
+        let copied = self.folder.bytes() as f64 * skip as f64 / self.written.max(1) as f64;
+        self.settings.iter().all(Option::is_none) || room.is_none_or(|room| copied < room as f64)
     }
 }
 
@@ -259,7 +273,13 @@ impl Pass<'_> {
         if let Some(old) = &self.old {
             let stop = || cancel.load(Ordering::Relaxed);
             let limit = old.unchanged(doc, comp, span, spec, &stop);
-            self.skip = old.checkpoints(limit, &self.path, spec, &stop);
+            self.skip = old.checkpoints(limit, span.total, &self.path, spec, &stop);
+            if !old.fits(self.skip, self.room) {
+                self.skip = 0;
+            }
+        }
+        if self.skip == 0 {
+            self.old = None;
         }
         self.control.update(|a| {
             a.first = span.first;
@@ -314,6 +334,11 @@ impl Pass<'_> {
             .collect()
     }
 
+    pub(super) fn reused(&mut self) -> Option<Completed> {
+        self.stills.clear();
+        self.old.take()
+    }
+
     pub(super) fn copy_stills(&self, frame: usize) -> Result<(), String> {
         for path in &self.stills {
             let old = self.old.as_ref().ok_or("missing paused sequence")?;
@@ -347,22 +372,27 @@ pub(super) fn run(
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let name = path.file_name().ok_or("missing export filename")?;
+    outputs::check(spec)?;
+    for target in own_footage::files(&doc, comp_id, path, spec)? {
+        folder::replaceable(&target).map_err(|e| folder::could_not_replace(&target, &e))?;
+    }
+    folder::clear_left(dir);
     let mut old = None;
+    let mut room = None;
     let stop = || cancel.load(Ordering::Relaxed);
     loop {
         if stop() {
             return Err("cancelled".into());
         }
-        let folder = tempfile::Builder::new()
-            .prefix(".lumit-export-")
-            .tempdir_in(dir)
-            .map_err(|e| e.to_string())?;
+        own_footage::check(&doc, comp_id, &audio, path, spec)?;
+        let folder = Folder::beside(dir)?;
         let staged = folder.path().join(name);
         let mut pass = Pass {
             control,
             old,
             current: None,
             folder: Some(folder),
+            room,
             path: staged.clone(),
             stills: vec![],
             incompatible: false,
@@ -405,26 +435,18 @@ pub(super) fn run(
                 request.activity.mixing = false;
                 request.activity.kept = 0;
             }
-            request.doc.take().map(|doc| (doc, restart))
+            let room = request.room;
+            request.doc.take().map(|doc| (doc, restart, room))
         };
-        if let Some((latest, restart)) = next {
+        if let Some((latest, restart, free)) = next {
             let _ = tx.send(ExportEvent::Progress { frame: 0, total: 0 });
             old = (!restart).then_some(result);
+            room = free;
             doc = apply_render_overrides(&latest, &spec.render_options()).unwrap_or(latest);
             let comp = doc.comp(comp_id).ok_or("composition missing")?;
             audio = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
         } else {
-            for entry in std::fs::read_dir(result.folder.path()).map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
-                if entry.path() != staged {
-                    std::fs::rename(entry.path(), dir.join(entry.file_name()))
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            if staged.is_file() {
-                std::fs::rename(staged, path).map_err(|e| e.to_string())?;
-            }
-            return Ok(());
+            return result.folder.deliver(path);
         }
     }
 }

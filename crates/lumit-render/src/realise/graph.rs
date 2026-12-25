@@ -1,4 +1,3 @@
-use crate::fxops::LayerInput;
 use std::cell::RefCell;
 
 use super::*;
@@ -61,11 +60,24 @@ impl Realiser<'_> {
             self.fx_cache.borrow_mut().enter_nested(true);
             let made = self.realise(camera, width, height, background, layers);
             self.fx_cache.borrow_mut().enter_nested(false);
+            // Unnamed, so made again every time it is asked for (a rebuild at
+            // another moment, as Time loop's next lap): what it made on the way
+            // is let go now, or a comp with many such Precomps holds every one
+            // of their working pictures until the whole frame is submitted.
             self.ctx.flush();
             return made;
         };
-        if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
-            return held;
+        // A measured walk (docs/13 §7.1) wants a number on every row inside
+        // the Precomp too, so it realises the nested comp whether or not the
+        // picture is held — and still files what it made.
+        if !self.timing() {
+            if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
+                return held;
+            }
+        }
+        if crate::cancel::requested() {
+            crate::cancel::cut_short();
+            return self.transparent(width, height);
         }
         let marks = self.nested_marks();
         self.fx_cache.borrow_mut().enter_nested(true);
@@ -391,6 +403,7 @@ impl Realiser<'_> {
             GraphStep::Read(draw) => {
                 let linear = match &draw.source {
                     DrawSource::Transition(pair) => self.transition_pair(pair),
+                    DrawSource::Video(src, _) => self.engine.linearise(&self.ctx, src),
                     DrawSource::Resident {
                         texture,
                         colour_space,
@@ -403,15 +416,7 @@ impl Realiser<'_> {
                         tex_h,
                         format,
                         colour_space,
-                    } => self.kept_source(
-                        rgba,
-                        *tex_w,
-                        *tex_h,
-                        *format,
-                        colour_space,
-                        false,
-                        |px, w, h| self.upload_source(px, w, h, *format, colour_space, false),
-                    ),
+                    } => self.kept_input(rgba, (*tex_w, *tex_h), *format, colour_space, false),
                     DrawSource::Nested {
                         width,
                         height,

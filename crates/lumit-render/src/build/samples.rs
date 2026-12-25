@@ -1,5 +1,13 @@
 use super::*;
 
+pub(super) fn mask_over(
+    layer: &lumit_core::model::Layer,
+    (w, h): (u32, u32),
+    lt: f64,
+) -> Option<(crate::draw::PicturePixels, u32, u32)> {
+    (!layer.masks.is_empty()).then(|| super::kept_raster::coverage(&layer.masks, (w, h), lt))
+}
+
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
 /// reads (docs/08 §3.2), empty when the layer carries no such effect.
 ///
@@ -26,7 +34,7 @@ pub(super) fn adjustment_flow_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<lumit_core::group::retime::On>),
+    clone: ((u32, u32), Option<lumit_core::group::retime::On>, f32),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Vec<(
     i32,
@@ -90,7 +98,6 @@ pub(super) fn pixels_at_moment<'a>(
     if on.is_none() && t_comp.to_bits() == frame_t.to_bits() {
         return None;
     }
-    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let tag = on.map_or(0.0, |on| on.tag);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let mut out = None;
@@ -113,38 +120,6 @@ pub(super) fn pixels_at_moment<'a>(
                 Some(moment) => out.insert(id, &**moment),
                 None => out.remove(&id),
             };
-        }
-    }
-    // A graph a layer applies files its clips under its own boxes too, and
-    // runs on that layer's clock. The planner fetched them by the offset on
-    // that clock in frames of the graph's own comp, so that is the offset
-    // they are looked up by.
-    for layer in &comp.layers {
-        let mut boxes = Vec::new();
-        graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
-        for (id, graph_dt) in boxes {
-            let offset = crate::plan::moments::moment_offset(
-                clocks.local_time(layer, t_comp),
-                clocks.local_time(layer, frame_t),
-                graph_dt,
-            );
-            // A box with a choice of pixels is settled on its host's clock
-            // ([`crate::placed::pixels_on_clock`]).
-            let lp = pixels_by_layer
-                .get(&id)
-                .filter(|lp| lp.elsewhere.is_empty());
-            let moment = lp.and_then(|lp| {
-                lp.shutter
-                    .iter()
-                    .find(|(o, _)| o.to_bits() == offset.to_bits())
-            });
-            if let Some((_, moment)) = moment {
-                let out = out.get_or_insert_with(|| pixels_by_layer.clone());
-                match moment {
-                    Some(moment) => out.insert(id, &**moment),
-                    None => out.remove(&id),
-                };
-            }
         }
     }
     out
@@ -173,6 +148,17 @@ pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
         })
 }
 
+fn shows_other_moments(layer: &lumit_core::model::Layer) -> bool {
+    layer.switches.fx
+        && layer.effects.iter().filter(|e| e.enabled).any(|e| {
+            let name = e.effect.match_name.as_str();
+            matches!(name, "clone_to_points" | "particulate")
+                || lumit_core::fx::catalogue::BUILTIN_DEFS
+                    .get(name)
+                    .is_some_and(|def| def.shows_own_moments())
+        })
+}
+
 /// Whether `comp`, built again at `t` inside a frame whose own time in it is
 /// `frame_t`, is pixel for pixel the picture its own frame at `t` shows.
 ///
@@ -189,7 +175,7 @@ pub(super) fn rebuilt_as_itself(
     t: f64,
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
-    depth: u32,
+    (depth, shown_apart): (u32, bool),
 ) -> bool {
     use lumit_core::model::LayerKind;
     // A node graph files its clips under its own boxes, a group's effects
@@ -206,10 +192,11 @@ pub(super) fn rebuilt_as_itself(
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let offset = crate::plan::moments::moment_offset(t, frame_t, dt);
-    let any_solo = comp.layers.iter().any(|l| l.switches.solo);
+    let any_solo = lumit_core::model::any_picture_solo(comp);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
+    let shown_apart = shown_apart || comp.layers.iter().any(shows_other_moments);
     comp.layers.iter().enumerate().all(|(idx, layer)| {
-        if layer.audio_only || !layer.occupies_time(t) {
+        if layer.audio_only || !(layer.occupies_time(t) || shown_apart) {
             return true;
         }
         let drawn = layer.switches.visible
@@ -221,7 +208,11 @@ pub(super) fn rebuilt_as_itself(
             .map(|lp| lp.placed_at(t, frame_t));
         // Not drawn and nothing fetched for it: no layer reads it either, so
         // it is nothing in both.
-        if !drawn && fetched.is_none() && !matches!(layer.kind, LayerKind::Precomp { .. }) {
+        if !shown_apart
+            && !drawn
+            && fetched.is_none()
+            && !matches!(layer.kind, LayerKind::Precomp { .. })
+        {
             return true;
         }
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
@@ -234,6 +225,7 @@ pub(super) fn rebuilt_as_itself(
         match &layer.kind {
             // The moment's picture is one whole source frame. The frame's own
             // is too only when nothing blends or synthesises between two.
+            LayerKind::Footage { .. } if shown_apart => false,
             LayerKind::Footage { .. } => fetched.is_some_and(|lp| {
                 offset == 0.0
                     || (matches!(
@@ -260,7 +252,7 @@ pub(super) fn rebuilt_as_itself(
                         lumit_core::model::nested_source_time(layer, nested, lt),
                         lumit_core::model::nested_source_time(layer, nested, frame_lt),
                         pixels_by_layer,
-                        depth + 1,
+                        (depth + 1, shown_apart),
                     )
             }),
             LayerKind::Solid { .. }
@@ -357,7 +349,7 @@ mod tests {
         let mut comp = comp_with(30, vec![held, music]);
         for solo in [false, true] {
             comp.layers[1].switches.solo = solo;
-            let itself = rebuilt_as_itself(&doc, &comp, 0.5, 0.5, &Default::default(), 0);
+            let itself = rebuilt_as_itself(&doc, &comp, 0.5, 0.5, &Default::default(), (0, false));
             assert!(!itself, "solo {solo}");
         }
     }

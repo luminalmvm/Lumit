@@ -58,7 +58,7 @@ impl Realiser<'_> {
         let [now, then] = between;
         let carried = between.map(|t| self.fx_cache.borrow().carries(t));
         if carried != [true; 2] {
-            return self.measure_flow(now, then, false);
+            return self.measure_flow(now, then, 1.0);
         }
         let known = self.flow?.borrow_mut().neighbours.field(now, then);
         if known.is_some() {
@@ -78,10 +78,9 @@ impl Realiser<'_> {
         &self,
         a: &wgpu::Texture,
         b: &wgpu::Texture,
-        turned: bool,
+        scale: f32,
     ) -> Option<wgpu::Texture> {
         let set = neighbour_fields::settings();
-        let scale = if turned { -1.0 } else { 1.0 };
         self.measuring(|engine| engine.field_texture(&self.ctx, a, b, &set, scale))
     }
 
@@ -93,7 +92,6 @@ impl Realiser<'_> {
         measure: impl FnOnce(&mut lumit_flow::FlowEngine) -> Option<T>,
     ) -> Option<T> {
         let cell = self.flow?;
-        self.ctx.flush();
         let mut held = cell.borrow_mut();
         let engine = held.engine.get_or_insert_with(|| {
             lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
@@ -121,31 +119,15 @@ impl Realiser<'_> {
             FlowFieldData::From(now) => now,
         };
         let (_, then, w, h) = l.neighbours.iter().find(|n| n.0 == offset)?;
-        let DrawSource::Pixels {
-            format,
-            colour_space,
-            ..
-        } = &l.source
-        else {
-            return None;
-        };
         let picture = |rgba: &Arc<Vec<u8>>| {
-            self.kept_source(
-                &Arc::clone(rgba).into(),
-                *w,
-                *h,
-                *format,
-                colour_space,
-                false,
-                |pixels, w, h| self.upload_source(pixels, w, h, *format, colour_space, false),
-            )
+            self.kept_source(l, (&Arc::clone(rgba).into(), None), *w, *h, false)
         };
         let (from, to) = (picture(now), picture(then));
         let store = || self.flow?.try_borrow_mut().ok();
         if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
             return Some(field);
         }
-        let field = match self.measure_flow(&from, &to, false) {
+        let field = match self.measure_flow(&from, &to, 1.0) {
             Some(field) => field,
             None if self.measures_on_card() => return None,
             None => {

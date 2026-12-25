@@ -102,7 +102,7 @@ impl Realiser<'_> {
         if let Some((rgba, w, hh)) = &l.mask_cov {
             h.update(&w.to_le_bytes());
             h.update(&hh.to_le_bytes());
-            h.update(rgba);
+            h.update(rgba.as_slice());
         }
         Some(done(h))
     }
@@ -168,6 +168,18 @@ impl Realiser<'_> {
                 h.update(&tex_w.to_le_bytes());
                 h.update(&tex_h.to_le_bytes());
                 h.update(format!("{format:?}").as_bytes());
+            }
+            DrawSource::Video(src, _)
+            | DrawSource::Resident {
+                texture: src,
+                colour_space: None,
+                coverage: None,
+                ..
+            } => {
+                h.update(b"vid");
+                h.update(&src.width().to_le_bytes());
+                h.update(&src.height().to_le_bytes());
+                h.update(format!("{:?}", src.format()).as_bytes());
             }
             DrawSource::Nested {
                 width,
@@ -259,16 +271,8 @@ impl Realiser<'_> {
             n.key.map(named).or_else(below)?
         } else {
             let size = (d.tex_w, d.tex_h);
-            let (w, h) = d.rgba.dimensions(size);
-            let picture = self.kept_source(
-                &d.rgba,
-                w,
-                h,
-                d.format,
-                &d.colour_space,
-                false,
-                |bytes, w, h| self.upload_source(bytes, w, h, d.format, &d.colour_space, false),
-            );
+            let stacked = !d.fx.is_empty();
+            let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
             self.kept_name(&picture)?
         };
         let made = if d.fx.is_empty() {
@@ -344,7 +348,7 @@ impl Realiser<'_> {
         self.segment_key(name, camera, size, background, layers.get(start..)?)
     }
 
-    fn timing(&self) -> bool {
+    pub(super) fn timing(&self) -> bool {
         self.profiler
             .is_some_and(crate::profile::FrameProfiler::timing)
     }

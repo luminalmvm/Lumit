@@ -99,15 +99,16 @@ pub(super) fn clip_picture(
     } = source
     {
         let mut pixels = (
-            std::mem::take(rgba).into_bytes(),
+            std::mem::take(rgba),
             *tex_w,
             *tex_h,
             *natural,
             *format,
         );
         if !clip.paint.is_empty() {
+            let mut bytes = pixels.0.into_bytes();
             let mut linear = (*format == PixelFormat::Srgb16)
-                .then(|| lumit_media::decode::depth::linear_f32_of(&pixels.0));
+                .then(|| lumit_media::decode::depth::linear_f32_of(&bytes));
             let paint = match *format {
                 PixelFormat::Srgb16 | PixelFormat::LinearF32 => {
                     lumit_core::paint::apply_strokes_f32
@@ -117,7 +118,7 @@ pub(super) fn clip_picture(
             paint(
                 linear
                     .as_deref_mut()
-                    .unwrap_or_else(|| Arc::make_mut(&mut pixels.0).as_mut_slice()),
+                    .unwrap_or_else(|| Arc::make_mut(&mut bytes).as_mut_slice()),
                 *tex_w,
                 *tex_h,
                 f64::from(natural.0),
@@ -126,13 +127,14 @@ pub(super) fn clip_picture(
                 local,
             );
             if let Some(linear) = linear {
-                pixels.0 = Arc::new(lumit_media::decode::depth::srgb16_of_linear(&linear));
+                bytes = Arc::new(lumit_media::decode::depth::srgb16_of_linear(&linear));
             }
+            pixels.0 = bytes.into();
         }
         let reference = reference
             .and_then(|lp| {
                 Some((
-                    Arc::clone(lp.source.host()?),
+                    Arc::clone(lp.source.host()?).into(),
                     lp.width,
                     lp.height,
                     (lp.natural_w as f32, lp.natural_h as f32),
@@ -140,15 +142,15 @@ pub(super) fn clip_picture(
                 ))
             })
             .unwrap_or_else(|| pixels.clone());
-        let margin = apply_at(
+        apply_at(
             &mut pixels,
             clip.id,
             clip.puppet.as_deref(),
-            local,
+            (local, true),
             |_| Some(reference),
             true,
         );
-        *rgba = crate::draw::PicturePixels::from(pixels.0).with_margin(margin);
+        *rgba = pixels.0;
     }
     picture
 }
@@ -184,47 +186,46 @@ pub(super) fn active(layer: &lumit_core::model::Layer, lt: f64) -> bool {
 pub(super) fn apply(
     pixels: &mut LayerPixels,
     layer: &lumit_core::model::Layer,
-    lt: f64,
+    (lt, shown): (f64, bool),
     solo_at: &impl Fn(&lumit_core::model::Layer, f64) -> Option<LayerPixels>,
-    expand: bool,
-) -> [u32; 2] {
+) {
     if let Some(clip) = clip_at(layer, lt) {
         let start = clip.place_start.to_f64();
-        let margin = apply_at(
+        apply_at(
             pixels,
             clip.id,
             clip.puppet.as_deref(),
-            lt - start,
+            (lt - start, shown),
             |time| solo_at(layer, start + time),
-            expand && layer.puppet.is_none(),
+            layer.puppet.is_none(),
         );
-        if margin != [0; 2] {
-            return margin;
+        if pixels.0.margin() != [0; 2] {
+            return;
         }
     }
     apply_at(
         pixels,
         layer.id,
         layer.puppet.as_ref(),
-        lt,
+        (lt, shown),
         |time| solo_at(layer, time),
-        expand,
-    )
+        true,
+    );
 }
 
 pub(super) fn apply_at(
     pixels: &mut LayerPixels,
     owner: Uuid,
     block: Option<&lumit_core::puppet::PuppetBlock>,
-    lt: f64,
+    (lt, shown): (f64, bool),
     reference_at: impl FnOnce(f64) -> Option<LayerPixels>,
     expand: bool,
-) -> [u32; 2] {
+) {
     let Some(block) = block else {
-        if let Some((density, expansion)) = crate::puppet::previewing(owner) {
+        if let Some((density, expansion)) = crate::puppet::previewing(owner).filter(|_| shown) {
             preview_puppet(pixels, owner, density, expansion);
         }
-        return [0; 2];
+        return;
     };
     let (_, w, h, natural, _) = pixels;
     let (w, h, natural) = (*w, *h, *natural);
@@ -232,13 +233,13 @@ pub(super) fn apply_at(
     // Nothing pinned warps nothing — unless a puppet tool is armed on this
     // layer, in which case the overlay still wants the mesh to aim the next pin
     // at, and the block's own reference time is where it is cut from.
-    if pins.is_empty() && crate::puppet::previewing(owner).is_none() {
-        return [0; 2];
+    if pins.is_empty() && (!shown || crate::puppet::previewing(owner).is_none()) {
+        return;
     }
     let nw = natural.0.round().max(1.0) as u32;
     let nh = natural.1.round().max(1.0) as u32;
     let Some((reference, rw, rh, _, rfmt)) = reference_at(block.reference_time.to_f64()) else {
-        return [0; 2];
+        return;
     };
     // The reference frame is read for its alpha alone, at whichever width it
     // arrived at — the bitmap that comes out is a silhouette either way.
@@ -256,7 +257,7 @@ pub(super) fn apply_at(
     };
     let Ok(mesh) = PUPPET.mesh(&alpha, nw, nh, block.density, block.expansion) else {
         crate::puppet::forget(owner);
-        return [0; 2];
+        return;
     };
     if pins.is_empty() {
         let deformed = mesh.vertices.clone();
@@ -268,20 +269,22 @@ pub(super) fn apply_at(
                 inert: Vec::new(),
             },
         );
-        return [0; 2];
+        return;
     }
     let factorisation = PUPPET.factorisation(&mesh, &pins);
     let solution = lumit_core::puppet::solve(&mesh, &pins, &factorisation);
     // What the Viewer's wireframe draws is the mesh that drew the pixels, not a
     // second copy of it (docs/impl/puppet.md §5): left here, read by the bridge.
-    crate::puppet::publish(
-        owner,
-        crate::puppet::Ghost {
-            mesh: Arc::clone(&mesh),
-            deformed: solution.vertices.clone(),
-            inert: solution.inert.clone(),
-        },
-    );
+    if shown {
+        crate::puppet::publish(
+            owner,
+            crate::puppet::Ghost {
+                mesh: Arc::clone(&mesh),
+                deformed: solution.vertices.clone(),
+                inert: solution.inert.clone(),
+            },
+        );
+    }
     let margin = if expand {
         margin_of(&mesh, &solution, natural, (w, h))
     } else {
@@ -307,10 +310,8 @@ pub(super) fn apply_at(
         } else {
             bent
         };
-        pixels.0 = Arc::new(bent);
-        return margin;
+        pixels.0 = crate::draw::PicturePixels::from(Arc::new(bent)).with_margin(margin);
     }
-    [0; 2]
 }
 
 /// The unmoved mesh of a layer a puppet tool is armed on but nobody has pinned,

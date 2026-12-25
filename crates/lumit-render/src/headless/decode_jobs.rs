@@ -139,6 +139,20 @@ impl HeadlessRenderer {
         self.pool.hand_over_prefetched();
     }
 
+    pub fn read_ahead_with(&mut self, ahead: &mut crate::prefetch::Prefetcher) {
+        ahead.use_card(&self.gpu);
+        self.pool.read_from(ahead.coming());
+    }
+
+    pub fn read_ahead(
+        &mut self,
+        ahead: &mut crate::prefetch::Prefetcher,
+        wants: Vec<PrefetchWant>,
+    ) {
+        self.read_ahead_with(ahead);
+        ahead.request_from(wants, |want| self.pool.lend(want));
+    }
+
     pub fn keep_decoded(&mut self, item: Uuid, frame: usize, target_width: Option<u32>) {
         self.pool.keep(item, frame, target_width);
     }
@@ -153,6 +167,10 @@ impl HeadlessRenderer {
 
     #[must_use]
     pub fn holds_decoded(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.pool.holds_planes(item, frame, target_width) {
+            return true;
+        }
         self.pool.holds(item, frame, target_width)
     }
 
@@ -161,13 +179,7 @@ impl HeadlessRenderer {
     /// decodes nothing. The key is (item, source frame, decode width), and a
     /// frame read from a source the item no longer reads is let go.
     pub fn preload_decoded(&mut self, done: crate::prefetch::Prefetched) {
-        self.pool.preload(
-            done.item,
-            &done.source,
-            done.frame,
-            done.target_width,
-            done.decoded,
-        );
+        self.pool.file(done);
     }
 
     #[must_use]

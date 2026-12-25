@@ -73,16 +73,15 @@ fn mask_coverage(lp: &CompLayerPixels, layer: &Layer, lt: f64) -> Option<Vec<u8>
         })
 }
 
+pub(super) type Input = (LayerPixels, Option<ResidentInput>);
+
 pub(super) fn input(
     pixels: &PixelsByLayer<'_>,
     layer: &Layer,
     lt: f64,
     masks: bool,
-    picture: impl FnOnce(&Layer) -> Option<LayerPixels<crate::draw::PicturePixels>>,
-) -> Option<(
-    LayerPixels<crate::draw::PicturePixels>,
-    Option<ResidentInput>,
-)> {
+    picture: impl FnOnce(&Layer) -> Option<LayerPixels>,
+) -> Option<Input> {
     let Some(lp) = resident(pixels, layer.id) else {
         let mut bare;
         let src = if masks || layer.masks.is_empty() {
@@ -116,6 +115,7 @@ pub(super) fn shutter_average(
     rgba: &Arc<Vec<u8>>,
     lt: f64,
 ) -> Arc<Vec<u8>> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let offsets = match lumit_core::fx::temporal::stack_accumulation_mb(
         &layer.effects,
         layer.switches.fx,

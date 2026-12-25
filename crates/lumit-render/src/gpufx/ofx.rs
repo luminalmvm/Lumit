@@ -198,7 +198,7 @@ impl GpuEffect for PluginPass {
                     neighbours: offsets.into_iter().zip(frames).collect(),
                 })
         };
-        finish(ctx, tex, instance, (w, h), render())
+        finish(ctx, tex, (self.0.schema().label, instance), (w, h), render())
     }
 }
 
@@ -272,24 +272,30 @@ pub(crate) fn transition(
             to: planes.next().ok_or("missing second input")?,
         })
     };
-    finish(ctx, &from, pair.effect.id, pair.size, render())
+    let label = lumit_core::fx::builtins::def(&pair.effect.effect.match_name)
+        .map_or("Transition", |def| def.schema().label);
+    finish(ctx, &from, (label, pair.effect.id), pair.size, render())
 }
 
 fn finish(
     ctx: &GpuContext,
     source: &Tex,
-    instance: Uuid,
+    (label, instance): (&str, Uuid),
     (w, h): (u32, u32),
     result: Result<Vec<half::f16>, String>,
 ) -> Tex {
+    let failed = |why: String| {
+        miss(label, &why);
+        note(instance, Some(why));
+    };
     match result {
         Ok(pixels) if pixels.len() == (w as usize) * (h as usize) * 4 => {
             note(instance, None);
             return upload_linear_f16(ctx, pixels.reinterpret_cast(), w, h);
         }
-        Ok(_) => note(instance, Some("unexpected plugin output size".to_owned())),
+        Ok(_) => failed("unexpected plugin output size".to_owned()),
         Err(why) if why == lumit_core::fx::registry::STOPPED => crate::cancel::cut_short(),
-        Err(why) => note(instance, Some(why)),
+        Err(why) => failed(why),
     }
     source.clone()
 }
@@ -338,7 +344,10 @@ fn shared(
             return Some(output);
         }
         Err(why) if why == lumit_core::fx::registry::STOPPED => crate::cancel::cut_short(),
-        Err(why) => note(instance, Some(why)),
+        Err(why) => {
+            miss(def.schema().label, &why);
+            note(instance, Some(why));
+        }
     }
     Some(source.clone())
 }
