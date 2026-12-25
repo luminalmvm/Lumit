@@ -248,7 +248,7 @@ impl EffectDef for RandomDef {
 pub fn random(p: &Random, index: u32, lt: f64) -> f32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let step = if p.rate > 0.0 {
-        (lt * f64::from(p.rate)).floor().max(0.0) as u32
+        crate::time::ticks(lt, f64::from(p.rate)).max(0.0) as u32
     } else {
         0
     };

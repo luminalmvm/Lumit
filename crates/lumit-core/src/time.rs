@@ -170,6 +170,11 @@ pub fn on_grid(t: f64) -> f64 {
     layer_time(t, Rational::ZERO)
 }
 
+#[must_use]
+pub fn ticks(t: f64, rate: f64) -> f64 {
+    (t * rate + 1e-6).floor()
+}
+
 fn round_ties_even(x: f64) -> f64 {
     let r = x.round();
     if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
@@ -527,5 +532,21 @@ mod tests {
             assert_eq!(before.to_bits(), after.to_bits());
         }
         assert!(layer_time(f64::NAN, rat(1, 2)).is_nan());
+    }
+
+    #[test]
+    fn a_step_starts_on_the_frame_it_is_due() {
+        for (fps, rate) in [(25, 25), (30, 30), (50, 25), (24, 12), (60, 12)] {
+            let fr = FrameRate::new(fps, 1).unwrap();
+            for frame in 0..20_000i64 {
+                let t = fr.time_of_frame(frame).unwrap().0.to_f64();
+                let due = frame * i64::from(rate) / i64::from(fps);
+                assert_eq!(
+                    ticks(t, f64::from(rate)),
+                    due as f64,
+                    "{fps} {rate} {frame}"
+                );
+            }
+        }
     }
 }

@@ -714,7 +714,7 @@ impl LabelPoints {
         // shows something other than the resting text.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let step = if self.scramble_rate > 0.0 {
-            (lt * f64::from(self.scramble_rate)).floor().max(0.0) as u32 + 1
+            crate::time::ticks(lt, f64::from(self.scramble_rate)).max(0.0) as u32 + 1
         } else {
             1
         };

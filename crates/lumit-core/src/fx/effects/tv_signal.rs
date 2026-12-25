@@ -370,7 +370,7 @@ impl EffectDef for TvSignalDef {
                 .unwrap_or(or)
         };
         let rate = fl("time_rate", 8.0).max(0.0);
-        let step = (cx.lt * rate).floor().clamp(-1e9, 1e9);
+        let step = crate::time::ticks(cx.lt, rate).clamp(-1e9, 1e9);
         push(TvSignal::DERIVED_STEP, Value::Float(step as f32));
         push(TvSignal::DERIVED_TIME, Value::Float(cx.lt as f32));
     }

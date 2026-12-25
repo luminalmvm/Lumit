@@ -172,7 +172,7 @@ impl EffectDef for BlockGlitchDef {
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(
             BlockGlitch::DERIVED_TICK,
-            Value::Int((cx.lt * GLITCH_TICK_HZ).floor() as i32),
+            Value::Int(crate::time::ticks(cx.lt, GLITCH_TICK_HZ) as i32),
         );
     }
 
