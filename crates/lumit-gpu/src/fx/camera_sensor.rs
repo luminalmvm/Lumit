@@ -1,4 +1,5 @@
 use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -68,7 +69,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
         source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source).into()),
     });
     ["camera_sensor", "debayer"].map(|entry| {
-        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("fx-camera-sensor"),
             layout: None,
             module: &module,

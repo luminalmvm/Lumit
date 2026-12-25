@@ -67,6 +67,10 @@ fn picture(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     )
 }
 
+#[cfg(any(
+    test,
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 pub(super) fn build(fx: &Sampled) {
     for kernel in [
         &fx.blur_down,

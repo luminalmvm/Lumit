@@ -23,7 +23,7 @@ impl ColourEngine {
             .ok()
             .and_then(|cache| cache.get(&key).cloned());
         let pipeline = cached.unwrap_or_else(|| {
-            let pipeline = Arc::new(crate::fullscreen_pipeline(
+            let pipeline = Arc::new(crate::colour::fullscreen_pipeline(
                 &ctx.device,
                 layout,
                 &self.shader,

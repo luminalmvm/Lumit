@@ -38,7 +38,14 @@ pub fn sampled_texture(
             value: frame.ready(),
         };
         let image = ash::vk::Image::from_raw(frame.image());
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let (format, views): (_, &[wgpu::TextureFormat]) = if frame.deep() {
+            (wgpu::TextureFormat::Rgba16Float, &[])
+        } else {
+            (
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                &[wgpu::TextureFormat::Rgba8Unorm],
+            )
+        };
         let hal_desc = wgpu::hal::TextureDescriptor {
             label: Some("decoded video"),
             size,
@@ -48,7 +55,7 @@ pub fn sampled_texture(
             format,
             usage: wgpu::hal::TextureUses::RESOURCE,
             memory_flags: wgpu::hal::MemoryFlags::empty(),
-            view_formats: vec![wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: views.to_vec(),
         };
         let owner = std::sync::Mutex::new(frame);
         let mut texture = wgpu::hal::vulkan::Device::texture_from_raw(
@@ -69,7 +76,7 @@ pub fn sampled_texture(
                     dimension: wgpu::TextureDimension::D2,
                     format,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+                    view_formats: views,
                 },
             ))
     }

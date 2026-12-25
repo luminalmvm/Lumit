@@ -61,11 +61,11 @@ impl MediaDevice {
 
     pub(crate) fn for_cpu_reader() -> Option<Self> {
         let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut active = devices
+        devices
             .iter()
-            .filter_map(|(_, weak)| weak.as_ref()?.upgrade());
-        let device = active.next()?;
-        active.next().is_none().then_some(Self(device))
+            .rev()
+            .find_map(|(_, weak)| weak.as_ref()?.upgrade())
+            .map(Self)
     }
 }
 

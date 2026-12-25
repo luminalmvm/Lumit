@@ -18,6 +18,10 @@ fn linear(v: vec3<f32>) -> vec3<f32> {
     return select(v / 12.92, pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v > vec3<f32>(0.04045));
 }
 
+fn codes(v: vec3<f32>) -> vec3<f32> {
+    return select(v * 12.92, 1.055 * pow(v, vec3<f32>(1.0 / 2.4)) - 0.055, v > vec3<f32>(0.0031308));
+}
+
 fn first_fitted(xy: vec2<i32>) -> vec4<f32> {
     let size = vec2<i32>(textureDimensions(first));
     let fit = vec2<i32>(params.rect.xy);
@@ -38,13 +42,13 @@ fn first_fitted(xy: vec2<i32>) -> vec4<f32> {
     let f = fract(p);
     let top = mix(textureLoad(first, lo, 0), textureLoad(first, vec2<i32>(hi.x, lo.y), 0), f.x);
     let bottom = mix(textureLoad(first, vec2<i32>(lo.x, hi.y), 0), textureLoad(first, hi, 0), f.x);
-    return floor(mix(top, bottom, f.y) * 255.0 + 0.5) / 255.0;
+    return mix(top, bottom, f.y);
 }
 
 @fragment
 fn fragment(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let xy = vec2<i32>(p.xy);
-    let a = first_fitted(xy);
+    let a = floor(first_fitted(xy) * 255.0 + 0.5) / 255.0;
     let t = params.weight;
     if params.mode == 2u {
         return vec4<f32>(linear(a.rgb), floor(a.a * t * 255.0 + 0.5) / 255.0);
@@ -63,4 +67,23 @@ fn fragment(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
         alpha > 0.0
     );
     return vec4<f32>(rgb, floor(alpha * 255.0 + 0.5) / 255.0);
+}
+
+@fragment
+fn fragment_codes(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let xy = vec2<i32>(p.xy);
+    let a = first_fitted(xy);
+    let t = params.weight;
+    if params.mode == 2u {
+        return vec4<f32>(a.rgb, a.a * t);
+    }
+    let b = textureLoad(second, xy, 0);
+    if params.mode == 0u {
+        return a * (1.0 - t) + b * t;
+    }
+    let away = a.a * (1.0 - t);
+    let here = b.a * t;
+    let alpha = away + here;
+    let light = (linear(a.rgb) * away + linear(b.rgb) * here) / max(alpha, 1e-6);
+    return vec4<f32>(select(b.rgb, codes(light), alpha > 0.0), alpha);
 }

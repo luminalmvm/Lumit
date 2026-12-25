@@ -584,6 +584,7 @@ pub struct PrefetchWant {
     pub source: lumit_media::sequence::MediaSource,
     pub frame: usize,
     pub target_width: Option<u32>,
+    pub planes: Option<(u32, u32)>,
 }
 
 /// A frame composited and display-encoded but not yet shown, still on the

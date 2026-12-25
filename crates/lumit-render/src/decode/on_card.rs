@@ -26,6 +26,31 @@ fn short() -> bool {
     at != 0 && now_ms().saturating_sub(at) < SOFTWARE_FOR_MS
 }
 
+#[derive(Default)]
+pub(super) struct Target {
+    pub(super) ledger: Option<Arc<Ledger>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) yuv: super::video::Video,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Card {
+    pub(crate) ledger: Option<Arc<Ledger>>,
+}
+
+impl Card {
+    pub(crate) fn follow(&mut self, ctx: &lumit_gpu::GpuContext) -> bool {
+        self.ledger = Some(ctx.ledger()).filter(|l| !l.exports()).cloned();
+        false
+    }
+}
+
+impl super::DecodePool {
+    pub(super) fn use_card(&mut self, ctx: &lumit_gpu::GpuContext) {
+        self.account_against(Arc::clone(ctx.ledger()));
+    }
+}
+
 pub struct Opened {
     decoder: VideoDecoder,
     held: Option<Reservation>,
@@ -47,7 +72,14 @@ impl std::ops::DerefMut for Opened {
 }
 
 pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
-    if let Some(card) = decoders.card.as_ref() {
+    refresh(decoders);
+    if !decoders.open.contains_key(&item) {
+        decoders.make_room(1);
+    }
+}
+
+pub(super) fn refresh(decoders: &mut super::OpenDecoders) {
+    if let Some(card) = decoders.target.ledger.as_ref() {
         let short = short();
         let mut free = card.free(Tier::Vram);
         decoders.open.retain(|_, (_, opened)| {
@@ -68,17 +100,14 @@ pub(super) fn before_open(decoders: &mut super::OpenDecoders, item: Uuid) {
             }
         }
     }
-    if !decoders.open.contains_key(&item) {
-        decoders.make_room(1);
-    }
 }
 
 pub(super) fn open(
-    card: Option<&Arc<Ledger>>,
+    target: &Target,
     source: &MediaSource,
     index: FrameIndex,
 ) -> Result<Opened, lumit_media::MediaError> {
-    let Some(card) = card.filter(|card| !card.exports()) else {
+    let Some(card) = target.ledger.as_ref().filter(|card| !card.exports()) else {
         let decoder = VideoDecoder::open(source, index)?;
         return Ok(Opened {
             decoder,
@@ -123,11 +152,23 @@ fn on_host(card: &Arc<Ledger>, decoder: VideoDecoder) -> Opened {
     }
 }
 
-impl super::OpenDecoders {
-    pub(crate) fn on_card(card: Option<Arc<Ledger>>) -> Self {
-        Self {
-            card,
-            ..Self::default()
+impl super::DecodePool {
+    pub(crate) fn lend(&mut self, want: &crate::headless::PrefetchWant) -> Option<Opened> {
+        if self.sources.get(&want.item) != Some(&want.source) {
+            return None;
         }
+        self.decoders.open.remove(&want.item).map(|(_, o)| o)
+    }
+}
+
+impl super::OpenDecoders {
+    pub(crate) fn borrow(&mut self, item: Uuid, opened: Opened) {
+        self.open.insert(item, (self.frame, opened));
+    }
+
+    pub(crate) fn on_card(card: &Card) -> Self {
+        let mut decoders = Self::default();
+        decoders.target.ledger = card.ledger.clone();
+        decoders
     }
 }

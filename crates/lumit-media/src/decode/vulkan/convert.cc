@@ -15,6 +15,9 @@ namespace {
 constexpr uint32_t shader[] = {
 #include "convert.spv.inc"
 };
+constexpr uint32_t deep_shader[] = {
+#include "convert_deep.spv.inc"
+};
 void check(VkResult result, const char* operation) {
   if (result != VK_SUCCESS)
     throw std::runtime_error(std::string(operation) + " failed (" +
@@ -104,24 +107,6 @@ class Converter {
     pipeline_layout.pPushConstantRanges = &matrix;
     check(vkCreatePipelineLayout(device_, &pipeline_layout, nullptr, &layout_),
           "create pipeline layout");
-    VkShaderModuleCreateInfo module{
-        VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-    module.codeSize = sizeof(shader);
-    module.pCode = shader;
-    VkShaderModule shader_module{};
-    check(vkCreateShaderModule(device_, &module, nullptr, &shader_module),
-          "create colour shader");
-    VkComputePipelineCreateInfo pipeline{
-        VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-    pipeline.layout = layout_;
-    pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-    pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    pipeline.stage.module = shader_module;
-    pipeline.stage.pName = "main";
-    auto result = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
-                                           &pipeline, nullptr, &pipeline_);
-    vkDestroyShaderModule(device_, shader_module, nullptr);
-    check(result, "create colour pipeline");
     VkCommandPoolCreateInfo commands{
         VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     commands.queueFamilyIndex = family_;
@@ -168,7 +153,7 @@ class Converter {
       }
       vkDestroyCommandPool(device_, commands_, nullptr);
       vkDestroyDescriptorPool(device_, descriptors_, nullptr);
-      vkDestroyPipeline(device_, pipeline_, nullptr);
+      for (auto pipeline : pipelines_) vkDestroyPipeline(device_, pipeline, nullptr);
       vkDestroyPipelineLayout(device_, layout_, nullptr);
       vkDestroyDescriptorSetLayout(device_, set_layout_, nullptr);
       vkDestroySampler(device_, sampler_, nullptr);
@@ -178,7 +163,7 @@ class Converter {
   }
 
   uint64_t Convert(AVFrame* input, AVFrame* output, const int32_t* matrix,
-                   int width, int height) {
+                   int width, int height, bool keep_depth) {
     auto* source = pool(input);
     const auto* fmt = av_pix_fmt_desc_get(source->sw_format);
     if (!fmt || source->device_ctx != ff_device_)
@@ -204,7 +189,10 @@ class Converter {
     if (input->crop_left || input->crop_top || input->crop_right ||
         input->crop_bottom)
       throw std::runtime_error("Vulkan input needs cropping");
-    AllocateOutput(width, height, output);
+    const bool wide = fmt->comp[0].depth > 8;
+    const bool deep = wide && keep_depth;
+    auto pipeline = Pipeline(deep);
+    AllocateOutput(width, height, deep, output);
     if (av_frame_copy_props(output, input) < 0) throw std::bad_alloc();
     output->color_range = AVCOL_RANGE_JPEG;
     output->colorspace = AVCOL_SPC_RGB;
@@ -217,7 +205,6 @@ class Converter {
     slot.input = av_frame_clone(input);
     slot.output = av_frame_clone(output);
     if (!slot.input || !slot.output) throw std::bad_alloc();
-    const bool wide = fmt->comp[0].depth > 8;
     const auto single = wide ? VK_FORMAT_R16_UINT : VK_FORMAT_R8_UINT;
     const auto pair = wide ? VK_FORMAT_R16G16_UINT : VK_FORMAT_R8G8_UINT;
     const VkImageAspectFlags aspects[] = {VK_IMAGE_ASPECT_PLANE_0_BIT,
@@ -237,8 +224,9 @@ class Converter {
     }
     if (planar) slot.views[3] = plane_view(2, single);
     if (alpha) slot.views[4] = plane_view(3, single);
-    slot.views[2] = View(image(output)->img[0], VK_FORMAT_R8G8B8A8_UNORM,
-                         VK_IMAGE_ASPECT_COLOR_BIT);
+    slot.views[2] = View(image(output)->img[0],
+                         deep ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM,
+                         VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_USAGE_STORAGE_BIT);
     VkDescriptorImageInfo infos[5]{};
     VkWriteDescriptorSet writes[5]{};
     for (uint32_t i = 0; i < 5; ++i) {
@@ -294,7 +282,7 @@ class Converter {
     vkCmdPipelineBarrier(slot.command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                          VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0,
                          nullptr, count, barriers);
-    vkCmdBindPipeline(slot.command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+    vkCmdBindPipeline(slot.command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(slot.command, VK_PIPELINE_BIND_POINT_COMPUTE,
                             layout_, 0, 1, &slot.set, 0, nullptr);
     vkCmdPushConstants(slot.command, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -372,13 +360,36 @@ class Converter {
     av_frame_free(&slot.output);
     slot.submitted = false;
   }
-  void AllocateOutput(int width, int height, AVFrame* output) {
-    if (!output_pool_ || width_ != width || height_ != height) {
+  VkPipeline Pipeline(bool deep) {
+    auto& kept = pipelines_[deep];
+    if (kept) return kept;
+    VkShaderModuleCreateInfo module{
+        VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    module.codeSize = deep ? sizeof(deep_shader) : sizeof(shader);
+    module.pCode = deep ? deep_shader : shader;
+    VkShaderModule shader_module{};
+    check(vkCreateShaderModule(device_, &module, nullptr, &shader_module),
+          "create colour shader");
+    VkComputePipelineCreateInfo pipeline{
+        VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    pipeline.layout = layout_;
+    pipeline.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    pipeline.stage.module = shader_module;
+    pipeline.stage.pName = "main";
+    auto result = vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1,
+                                           &pipeline, nullptr, &kept);
+    vkDestroyShaderModule(device_, shader_module, nullptr);
+    check(result, "create colour pipeline");
+    return kept;
+  }
+  void AllocateOutput(int width, int height, bool deep, AVFrame* output) {
+    if (!output_pool_ || width_ != width || height_ != height || deep_ != deep) {
       auto* ref = av_hwframe_ctx_alloc(device_ref_);
       if (!ref) throw std::bad_alloc();
       auto* frames = reinterpret_cast<AVHWFramesContext*>(ref->data);
       frames->format = AV_PIX_FMT_VULKAN;
-      frames->sw_format = AV_PIX_FMT_RGBA;
+      frames->sw_format = deep ? AV_PIX_FMT_RGBAF16 : AV_PIX_FMT_RGBA;
       frames->width = width;
       frames->height = height;
       auto* props = static_cast<AVVulkanFramesContext*>(frames->hwctx);
@@ -393,11 +404,13 @@ class Converter {
       output_pool_ = ref;
       width_ = width;
       height_ = height;
+      deep_ = deep;
     }
     if (av_hwframe_get_buffer(output_pool_, output, 0) < 0)
       throw std::runtime_error("allocate Vulkan RGBA image");
   }
-  VkImageView View(VkImage image, VkFormat format, VkImageAspectFlags aspect) {
+  VkImageView View(VkImage image, VkFormat format, VkImageAspectFlags aspect,
+                   VkImageUsageFlags used = VK_IMAGE_USAGE_SAMPLED_BIT) {
     VkImageViewCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     info.image = image;
     info.viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -405,9 +418,7 @@ class Converter {
     info.subresourceRange = {aspect, 0, 1, 0, 1};
     VkImageViewUsageCreateInfo usage{
         VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO};
-    usage.usage = format == VK_FORMAT_R8G8B8A8_UNORM
-                      ? VK_IMAGE_USAGE_STORAGE_BIT
-                      : VK_IMAGE_USAGE_SAMPLED_BIT;
+    usage.usage = used;
     info.pNext = &usage;
     VkImageView view{};
     check(vkCreateImageView(device_, &info, nullptr, &view),
@@ -424,12 +435,13 @@ class Converter {
   VkSampler sampler_{};
   VkDescriptorSetLayout set_layout_{};
   VkPipelineLayout layout_{};
-  VkPipeline pipeline_{};
+  std::array<VkPipeline, 2> pipelines_{};
   VkCommandPool commands_{};
   VkDescriptorPool descriptors_{};
   std::array<Slot, 3> slots_{};
   size_t next_{};
   int width_{}, height_{};
+  bool deep_{};
 };
 }  // namespace
 
@@ -446,12 +458,14 @@ extern "C" void* lumit_vk_colour_create(AVBufferRef* device, char* error,
 }
 extern "C" int lumit_vk_colour_frame(void* converter, AVFrame* input,
                                      AVFrame* output, const int32_t* matrix,
-                                     int width, int height, uint64_t* input_bytes,
+                                     int width, int height, int keep_depth,
+                                     uint64_t* input_bytes,
                                      char* error, size_t capacity) {
   if (!input_bytes) return AVERROR(EINVAL);
   try {
     *input_bytes =
-        static_cast<Converter*>(converter)->Convert(input, output, matrix, width, height);
+        static_cast<Converter*>(converter)->Convert(input, output, matrix, width,
+                                                    height, keep_depth != 0);
     return 0;
   } catch (const std::exception& e) {
     std::snprintf(error, capacity, "%s", e.what());
@@ -472,7 +486,8 @@ extern "C" int lumit_vk_sample_acquire(AVFrame* frame, VkDevice consumer,
     return AVERROR(EINVAL);
   auto* context = pool(frame);
   auto* hw = static_cast<AVVulkanDeviceContext*>(context->device_ctx->hwctx);
-  if (hw->act_dev != consumer || context->sw_format != AV_PIX_FMT_RGBA)
+  if (hw->act_dev != consumer || (context->sw_format != AV_PIX_FMT_RGBA &&
+                                  context->sw_format != AV_PIX_FMT_RGBAF16))
     return AVERROR(EINVAL);
   FrameLock lock(frame);
   auto* surface = lock.surface;

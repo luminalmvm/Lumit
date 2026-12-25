@@ -14,6 +14,7 @@ impl OpenDecoders {
     /// Close `item`'s decoder, if one is open: its file has changed, so the
     /// next decode opens the new one.
     pub fn close(&mut self, item: Uuid) {
+        self.live_stills.remove(&item);
         self.open.remove(&item);
     }
 
@@ -21,6 +22,7 @@ impl OpenDecoders {
     /// counts in. A decoder the last frame did not use lets go of its RGBA frame.
     pub fn next_frame(&mut self) {
         self.frame += 1;
+        self.live_stills.retain(|_, s| s.rgba.strong_count() != 0);
         let idle = self.open.values_mut().filter(|o| o.0 + 1 < self.frame);
         idle.for_each(|(_, dec)| dec.let_go_of_rgba());
     }
@@ -39,7 +41,7 @@ impl OpenDecoders {
                 // index this decoder opens with, so the first frame costs a
                 // read rather than a fresh packet scan of the file.
                 let index = crate::media_index::load_or_build_index(source)?;
-                e.insert((frame, on_card::open(self.card.as_ref(), source, index)?))
+                e.insert((frame, on_card::open(&self.target, source, index)?))
             }
         };
         slot.0 = frame;
@@ -59,6 +61,12 @@ impl OpenDecoders {
     }
 }
 
+impl Default for DecodePool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DecodePool {
     #[must_use]
     pub fn new() -> Self {
@@ -66,10 +74,15 @@ impl DecodePool {
             decoders: OpenDecoders::default(),
             sources: HashMap::new(),
             frame_cache: lumit_cache::ByteLru::new(DEFAULT_DECODE_CACHE_BYTES),
+            #[cfg(not(target_arch = "wasm32"))]
+            planes: lumit_cache::ByteLru::new(DEFAULT_DECODE_CACHE_BYTES),
+            #[cfg(not(target_arch = "wasm32"))]
+            budget: DEFAULT_DECODE_CACHE_BYTES,
             flow_engine: flow_engine::Lazy::default(),
             synthesis: None,
             refuse_substitution: false,
             hand_over: false,
+            coming: None,
             gpu: None,
             flow_cache: flow_store::FlowCache::new(DEFAULT_FLOW_CACHE_BYTES),
             comp_decodes: 0,
@@ -93,7 +106,7 @@ impl DecodePool {
             gpu: Some(lumit_gpu::GpuContext::sharing(ctx)),
             ..Self::new()
         };
-        pool.account_against(std::sync::Arc::clone(ctx.ledger()));
+        pool.use_card(ctx);
         pool
     }
 
@@ -112,9 +125,12 @@ impl DecodePool {
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
         self.frame_cache
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.planes
+            .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
         self.flow_cache
             .account_against(&ledger, lumit_budget::Tier::Ram);
-        self.decoders.card = Some(std::sync::Arc::clone(&ledger));
+        self.decoders.target.ledger = Some(Arc::clone(&ledger));
         self.ledger = Some(ledger);
     }
 
@@ -130,7 +146,11 @@ impl DecodePool {
         if !self.ram_pressure().should_trim() {
             return false;
         }
-        self.frame_cache.evict_cold_half() | self.flow_cache.evict_cold_half()
+        #[cfg(not(target_arch = "wasm32"))]
+        let planes = self.planes.evict_cold_half();
+        #[cfg(target_arch = "wasm32")]
+        let planes = false;
+        planes | self.frame_cache.evict_cold_half() | self.flow_cache.evict_cold_half()
     }
 
     #[must_use]
@@ -180,7 +200,11 @@ impl DecodePool {
     /// a number of them is honest where a number of bytes would be invented.
     #[must_use]
     pub fn memory(&self) -> (usize, usize) {
-        (self.frame_cache.used_bytes(), self.decoders.len())
+        #[cfg(not(target_arch = "wasm32"))]
+        let planes = self.planes.used_bytes();
+        #[cfg(target_arch = "wasm32")]
+        let planes = 0;
+        (self.frame_cache.used_bytes() + planes, self.decoders.len())
     }
 
     #[must_use]
@@ -189,28 +213,45 @@ impl DecodePool {
             .contains_key(&FrameCacheKey::Footage(item, frame, target_width, None))
     }
 
+    pub(crate) fn holds_still(&self, item: Uuid, target_width: Option<u32>) -> bool {
+        self.holds(item, 0, target_width)
+            || self
+                .decoders
+                .live_stills
+                .get(&item)
+                .is_some_and(|s| s.target_width == target_width && s.rgba.strong_count() != 0)
+    }
+
     pub fn set_budget(&mut self, bytes: usize) {
+        #[cfg(target_arch = "wasm32")]
         self.frame_cache.set_budget(bytes);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.budget != bytes {
+            self.budget = bytes;
+            self.share_out(false, 0);
+        }
     }
 
     /// Drop every cached decoded frame, keeping the open decoders (Settings →
     /// Clear cache). There are few of them ([`MAX_OPEN_DECODERS`]) and each is
     /// expensive to open again.
     pub fn clear(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.forget_video();
+            self.try_painting_again();
+            self.planes.clear();
+        }
         self.flow_cache.clear();
         self.frame_cache.clear();
+        self.decoders.live_stills.clear();
     }
 
     /// Note the file `item` is about to be decoded from, and how it is read.
     /// When either is not what it was before, the decoder open on the old one
     /// goes, and every decoded frame with it: they are filed by item and
     /// frame, so the old reading's would be handed back as the new one's.
-    pub(super) fn settle(
-        &mut self,
-        item: Uuid,
-        source: &lumit_media::sequence::MediaSource,
-        slate: bool,
-    ) {
+    fn settle(&mut self, item: Uuid, source: &lumit_media::sequence::MediaSource, slate: bool) {
         if slate {
             return;
         }
@@ -257,7 +298,7 @@ impl DecodePool {
         source: &lumit_media::sequence::MediaSource,
         frame: usize,
         target_width: Option<u32>,
-        decoded: lumit_media::decode::DecodedFrame,
+        decoded: impl Into<crate::prefetch::Decoded>,
     ) {
         match self.sources.get(&item) {
             Some(known) if known != source => return,
@@ -266,6 +307,18 @@ impl DecodePool {
                 self.sources.insert(item, source.clone());
             }
         }
+        let decoded = match decoded.into() {
+            crate::prefetch::Decoded::Picture(picture) => picture,
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::prefetch::Decoded::Planes(planes) => {
+                return self.file_planes((item, frame, target_width), planes);
+            }
+        };
+        if frame == 0 {
+            self.decoders.live_stills.remove(&item);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.share_out(false, decoded.rgba.len());
         self.frame_cache.insert(
             FrameCacheKey::Footage(item, frame, target_width, None),
             CachedFrame {
@@ -294,18 +347,66 @@ impl DecodePool {
     ) -> Result<CompFrame, String> {
         self.decode_jobs(comp, frame, jobs, media_epoch, progress)
     }
-}
 
-/// The content name of a clip's picture at one shutter moment: its frame-time
-/// name and the moment, so the per-effect cache files the two apart.
-pub(super) fn moment_key(source_key: u128, offset: f64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(b"shutter-moment/1/");
-    h.update(&source_key.to_le_bytes());
-    h.update(&offset.to_le_bytes());
-    let mut k = [0u8; 16];
-    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(k)
+    pub(crate) fn decode_jobs(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[impl Borrow<CompJob>],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
+        self.begin_comp(jobs);
+        self.decode_begun(comp, frame, jobs, media_epoch, progress)
+    }
+
+    pub(crate) fn begin_comp(&mut self, jobs: &[impl Borrow<CompJob>]) {
+        self.await_coming(jobs);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.forget_video();
+        self.decoders.next_frame();
+        for job in jobs {
+            self.settle_job(job.borrow());
+        }
+        // Before a byte is decoded: a machine already at its ceiling gives up
+        // the cold half of both stores first, so this frame's rasters land in
+        // room that was made for them rather than on top of a cache nobody is
+        // about to read.
+        self.trim_under_pressure();
+    }
+
+    pub(crate) fn decode_begun(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[impl Borrow<CompJob>],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
+        self.comp_decodes += 1;
+        let ready = self.decode_ahead(jobs);
+        if crate::cancel::requested() {
+            return Err(crate::cancel::CANCELLED.to_owned());
+        }
+        let mut made = decode_comp(
+            &mut self.decoders,
+            &mut self.frame_cache,
+            &mut self.flow_engine,
+            &mut self.synthesis,
+            self.refuse_substitution,
+            &mut None,
+            &mut self.flow_cache,
+            self.gpu.as_ref(),
+            comp,
+            frame,
+            jobs,
+            media_epoch,
+            progress,
+            &ready,
+        )?;
+        made.held = self.charge(&made);
+        Ok(made)
+    }
 }
 
 /// The picture at a moment between two source frames: `a` alone when `blend`
@@ -321,7 +422,7 @@ pub(super) fn moment_key(source_key: u128, offset: f64) -> u128 {
 /// is the count of frames shown in place of one still on its way before `a`
 /// was read.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn combine_pair(
+fn combine_pair(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     flow_engine: &mut flow_engine::Lazy,
@@ -421,7 +522,7 @@ pub(super) fn combine_pair(
 }
 
 #[allow(clippy::too_many_arguments)] // one worker call; bundling would hide it
-pub(super) fn decode_comp(
+fn decode_comp(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     flow_engine: &mut flow_engine::Lazy,
@@ -438,13 +539,11 @@ pub(super) fn decode_comp(
     jobs: &[impl Borrow<CompJob>],
     media_epoch: u64,
     progress: &dyn Fn(usize),
+    ready: &super::ahead::Ready,
 ) -> Result<CompFrame, String> {
-    let _decoding = crate::prefetch::Decoding::begin();
     let decode_started = web_time::Instant::now();
-    #[cfg(not(target_arch = "wasm32"))]
-    read_ahead::read_ahead(cache, jobs);
-    let mut moments: std::collections::HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = Default::default();
     let mut layers = Vec::with_capacity(jobs.len());
+    let mut moments: HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = HashMap::new();
     for (i, job) in jobs.iter().enumerate() {
         let job = job.borrow();
         let stood_in = lumit_media::stand_ins();
@@ -462,7 +561,17 @@ pub(super) fn decode_comp(
         // The last layer this frame that reads these pixels may take
         // them, and any before it copies.
         let last = !job.slate && job.last_read(jobs.get(i + 1..).unwrap_or_default());
-        let px = decode(decoders, cache, &req, last)?;
+        let px = match ready.get(&(job.item, job.source_frame, job.target_width)) {
+            Some(px) if !job.slate && job.channels.is_none() => FramePixels {
+                width: px.width,
+                height: px.height,
+                rgba: Arc::clone(&px.rgba),
+                format: px.format,
+                frame: px.frame,
+                item: px.item,
+            },
+            _ => decode(decoders, cache, &req, last)?,
+        };
         // Neighbour frames for a temporal effect, and the motion fields the
         // stack's flow readers want, measured from the raw current frame
         // before it is consumed into `rgba` below.
@@ -587,6 +696,7 @@ pub(super) fn decode_comp(
                     std::slice::from_ref(other),
                     media_epoch,
                     &|_| {},
+                    &super::ahead::Ready::new(),
                 )
                 .ok()
                 .and_then(|decoded| decoded.layers.into_iter().next())

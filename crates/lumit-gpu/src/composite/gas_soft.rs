@@ -3,7 +3,7 @@ use super::{CompositeLayer, Compositor};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::fx::volumetric::lens::LensFx;
 use crate::mesh::ModelPicture;
-use crate::{own_shader::OwnShaders as _, GpuContext};
+use crate::{own_shader::OwnShaders as _, pipeline_cache::DevicePipelines as _, GpuContext};
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
@@ -129,7 +129,7 @@ impl Soft {
             blend: None,
             write_mask: wgpu::ColorWrites::ALL,
         });
-        let front = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let front = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("cloud-front"),
             layout: Some(&pl),
             vertex: wgpu::VertexState {

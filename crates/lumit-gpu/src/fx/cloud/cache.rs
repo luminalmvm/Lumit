@@ -7,6 +7,7 @@ use crate::fx::environment::{self, EnvironmentLight, EnvironmentMaps};
 use crate::fx::FxEngine;
 use crate::own_shader::OwnShaders as _;
 use crate::pace::Pace;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use bytemuck::Zeroable;
 use std::sync::atomic::Ordering;
@@ -147,7 +148,7 @@ impl Bake {
             push_constant_ranges: &[],
         });
         let make = |e: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(e),
                 layout: Some(&pl),
                 module: &module,

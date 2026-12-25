@@ -2,7 +2,9 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError};
 use std::sync::Arc;
 
-use super::{Job, Prefetched};
+use super::{Decoded, Job, Prefetched};
+use crate::decode::coming::Key;
+use crate::decode::on_card::{Card, Opened};
 use crate::decode::OpenDecoders;
 use crate::headless::PrefetchWant;
 
@@ -10,6 +12,7 @@ const RECENT: usize = 96;
 
 pub(super) struct Reader<'a> {
     done: &'a SyncSender<Prefetched>,
+    settled: &'a dyn Fn(Key),
     ledger: Option<Arc<lumit_budget::Ledger>>,
     // Never more than the one decoder: every want here is for one file.
     decoders: OpenDecoders,
@@ -23,21 +26,27 @@ pub(super) struct Reader<'a> {
     source: Option<lumit_media::sequence::MediaSource>,
     index: Option<lumit_media::index::FrameIndex>,
     recent: VecDeque<(usize, Option<u32>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pictures_only: bool,
 }
 
 impl<'a> Reader<'a> {
     pub(super) fn new(
         done: &'a SyncSender<Prefetched>,
-        ledger: Option<Arc<lumit_budget::Ledger>>,
+        card: Card,
+        settled: &'a dyn Fn(Key),
     ) -> Self {
         Self {
             done,
-            decoders: OpenDecoders::on_card(ledger.clone()),
-            ledger,
+            settled,
+            decoders: OpenDecoders::on_card(&card),
+            ledger: card.ledger,
             read: HashSet::new(),
             source: None,
             index: None,
             recent: VecDeque::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            pictures_only: false,
         }
     }
 
@@ -50,10 +59,42 @@ impl<'a> Reader<'a> {
             self.source = Some(want.source.clone());
             self.index = None;
             self.recent.clear();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.pictures_only = false;
+            }
         }
     }
 
-    pub(super) fn decode(&mut self, want: &PrefetchWant) {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn planes(&mut self, want: &PrefetchWant) -> Option<Decoded> {
+        let size = want.planes.filter(|_| !self.pictures_only)?;
+        match self.decoders.planes_want(want, size) {
+            Ok(planes) => Some(Decoded::Planes(planes)),
+            Err(none) => {
+                self.pictures_only = none.whole_file;
+                None
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn planes(&mut self, _: &PrefetchWant) -> Option<Decoded> {
+        None
+    }
+
+    pub(super) fn frame(&mut self, wants: &[PrefetchWant], lent: Option<Box<Opened>>) {
+        if let (Some(want), Some(opened)) = (wants.first(), lent) {
+            self.follow(want);
+            self.decoders.borrow(want.item, *opened);
+        }
+        for want in wants {
+            self.decode(want);
+            (self.settled)(super::key_of(want));
+        }
+    }
+
+    fn decode(&mut self, want: &PrefetchWant) {
         super::yield_to_render();
         self.follow(want);
         // One layer of a layered file, or an Illustrator document, is
@@ -66,18 +107,20 @@ impl<'a> Reader<'a> {
                 return;
             }
             match lumit_media::read_own(&want.source, want.frame, want.target_width) {
-                Some(Ok(out)) => out,
+                Some(Ok(out)) => Decoded::Picture(out),
                 _ => return,
             }
+        } else if let Some(planes) = self.planes(want) {
+            planes
         } else {
             match self.decoders.decode_want(want) {
-                Some(out) => out,
+                Some(out) => Decoded::Picture(out),
                 None => return,
             }
         };
         let held = match &self.ledger {
             Some(ledger) => {
-                match ledger.try_reserve(lumit_budget::Tier::Ram, decoded.rgba.len() as u64) {
+                match ledger.try_reserve(lumit_budget::Tier::Ram, decoded.bytes() as u64) {
                     Some(held) => Some(held),
                     None => return,
                 }
@@ -123,11 +166,7 @@ impl<'a> Reader<'a> {
         loop {
             loop {
                 match jobs.try_recv() {
-                    Ok(Job::Frame(frame)) => {
-                        for want in frame {
-                            self.decode(&want);
-                        }
-                    }
+                    Ok(Job::Frame(frame, lent)) => self.frame(&frame, lent),
                     Ok(Job::Scrub(newer)) => list = newer.into(),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => return,
@@ -159,6 +198,7 @@ impl<'a> Reader<'a> {
                     source: want.source.clone(),
                     frame,
                     target_width: want.target_width,
+                    planes: want.planes,
                 };
                 if !self.sent(&one) {
                     self.decode(&one);

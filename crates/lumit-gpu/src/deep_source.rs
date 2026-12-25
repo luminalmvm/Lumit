@@ -40,17 +40,23 @@ impl ColourEngine {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        ctx.queue.write_texture(
-            texture.as_image_copy(),
-            data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 8),
-                rows_per_image: None,
-            },
-            size,
-        );
+        ctx.write_staged(&texture, data, width * 8);
         texture
+    }
+
+    /// Decoded footage to linear light: 16-bit pictures hold their codes as
+    /// they are, and 8-bit ones are decoded as they are read.
+    pub fn linearise_video(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        ocio: Option<&OcioArtefact>,
+    ) -> wgpu::Texture {
+        if src.format() == wgpu::TextureFormat::Rgba16Float {
+            self.linearise_codes(ctx, src, ocio)
+        } else {
+            self.linearise_through(ctx, src, ocio)
+        }
     }
 
     pub fn linearise_codes(

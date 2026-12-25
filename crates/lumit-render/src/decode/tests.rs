@@ -1,5 +1,7 @@
 use super::*;
 
+mod ahead_planes;
+mod coming;
 mod make_room;
 
 fn pixels(bytes: usize) -> CompLayerPixels {
@@ -34,6 +36,8 @@ fn a_decoded_frame_weighs_its_neighbours_and_moments_as_well_as_itself() {
 
     let frame = Arc::new(vec![0u8; 100]);
     layer.temporal = vec![(-1, Arc::clone(&frame)), (1, frame)];
+    assert_eq!(weigh(std::slice::from_ref(&layer)), 200);
+    layer.temporal[1].1 = Arc::new(vec![0u8; 100]);
     assert_eq!(
         weigh(std::slice::from_ref(&layer)),
         300,
@@ -230,4 +234,48 @@ fn a_changed_file_is_not_decoded_from_its_old_index() {
         px.frame, 40,
         "a fingerprint mismatch must rebuild the index, never reuse it"
     );
+}
+
+#[test]
+fn a_live_still_never_overrides_a_resize_relink_or_clear() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let mut files = Vec::new();
+    for shade in [0u8, 255] {
+        let file = dir.path().join(format!("{shade}.png"));
+        let mut png = png::Encoder::new(std::fs::File::create(&file)?, 32, 16);
+        png.set_color(png::ColorType::Rgb);
+        png.write_header()?
+            .write_image_data(&[shade; 32 * 16 * 3])?;
+        files.push(lumit_media::sequence::MediaSource::file(file));
+    }
+    let mut pool = DecodePool::new();
+    pool.set_budget(0);
+    let mut req = Request {
+        generation: 0,
+        item: Uuid::now_v7(),
+        source: files.remove(0),
+        frame: 0,
+        target_width: None,
+        slate: None,
+        channels: None,
+    };
+    let original = pool.decode_footage(&req)?;
+    assert!(Arc::ptr_eq(
+        &original.rgba,
+        &pool.decode_footage(&req)?.rgba
+    ));
+    pool.clear();
+    let again = pool.decode_footage(&req)?;
+    assert!(!Arc::ptr_eq(&original.rgba, &again.rgba));
+    req.target_width = Some(16);
+    let small = pool.decode_footage(&req)?;
+    assert_eq!(small.width, 16);
+    req.source = files.remove(0);
+    let changed = pool.decode_footage(&req)?;
+    assert_ne!(small.rgba[0], changed.rgba[0]);
+    let live = Arc::downgrade(&changed.rgba);
+    drop(changed);
+    assert!(live.upgrade().is_none());
+    Ok(())
 }

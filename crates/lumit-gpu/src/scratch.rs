@@ -2,10 +2,13 @@ use crate::{texture_bytes, GpuContext, WORK_USAGE};
 use lumit_budget::{Reservation, Tier};
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use web_time::{Duration, Instant};
+
+const KEEP: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct ScratchTextures {
-    kept: Mutex<VecDeque<StoredTexture>>,
+    kept: Mutex<VecDeque<(StoredTexture, Instant)>>,
 }
 
 pub(crate) struct StoredTexture {
@@ -15,9 +18,9 @@ pub(crate) struct StoredTexture {
 
 impl ScratchTextures {
     pub(super) fn available(&self) -> u64 {
-        self.kept
-            .lock()
-            .map_or(0, |kept| kept.iter().map(|t| t.reservation.bytes()).sum())
+        self.kept.lock().map_or(0, |kept| {
+            kept.iter().map(|(t, _)| t.reservation.bytes()).sum()
+        })
     }
 
     pub(super) fn clear(&self) {
@@ -29,31 +32,42 @@ impl ScratchTextures {
         drop(held);
     }
 
+    pub(super) fn expire(&self, now: Instant) {
+        let Ok(mut kept) = self.kept.lock() else {
+            return;
+        };
+        let fresh = kept.partition_point(|(_, at)| now.duration_since(*at) < KEEP);
+        let expired = kept.split_off(fresh);
+        drop(kept);
+        drop(expired);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn contains(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> bool {
         self.kept
             .lock()
-            .is_ok_and(|kept| kept.iter().any(|entry| matches(&entry.texture)))
+            .is_ok_and(|kept| kept.iter().any(|(entry, _)| matches(&entry.texture)))
     }
 
     pub(crate) fn take(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> Option<StoredTexture> {
         let mut held = self.kept.lock().ok()?;
-        let index = held.iter().position(|entry| matches(&entry.texture))?;
-        held.remove(index)
+        let index = held.iter().position(|(entry, _)| matches(&entry.texture))?;
+        held.remove(index).map(|(entry, _)| entry)
     }
 
     pub(crate) fn store(&self, incoming: impl IntoIterator<Item = StoredTexture>, allowance: u64) {
         let Ok(mut kept) = self.kept.lock() else {
             return;
         };
+        let now = Instant::now();
         for entry in incoming {
-            kept.push_front(entry);
+            kept.push_front((entry, now));
         }
-        let mut used = kept.iter().map(|t| t.reservation.bytes()).sum::<u64>();
+        let mut used = kept.iter().map(|(t, _)| t.reservation.bytes()).sum::<u64>();
         let mut expired = Vec::new();
         while used > allowance {
             let Some(entry) = kept.pop_back() else { break };
-            used -= entry.reservation.bytes();
+            used -= entry.0.reservation.bytes();
             expired.push(entry);
         }
         drop(kept);
@@ -61,7 +75,45 @@ impl ScratchTextures {
     }
 }
 
+pub(crate) fn work_texture_desc(
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::TextureDescriptor<'_> {
+    wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: crate::WORK_USAGE,
+        view_formats: &[],
+    }
+}
+
 impl GpuContext {
+    #[cfg(target_os = "macos")]
+    pub(super) fn unwritten_texture(
+        &self,
+        desc: &wgpu::TextureDescriptor,
+    ) -> Option<wgpu::Texture> {
+        let tex = crate::unwritten::texture(&self.device, desc)?;
+        self.work_made.set(self.work_made.get().saturating_add(1));
+        self.charge_vram(texture_bytes(desc.format, tex.width(), tex.height()));
+        Some(tex)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn unwritten_texture(&self, _: &wgpu::TextureDescriptor) -> Option<wgpu::Texture> {
+        None
+    }
+
     pub(crate) fn scratch_allowance(&self) -> u64 {
         let budget = self.ledger().budget(Tier::Vram);
         budget / 8 + budget / 32
@@ -152,5 +204,143 @@ impl GpuContext {
             used += bytes;
         }
         self.scratch.store(incoming.into_iter().rev(), allowance);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::{work_texture_desc, Instant, KEEP};
+    use lumit_budget::Tier;
+
+    fn new_texture(ctx: &crate::GpuContext, w: u32, h: u32) -> wgpu::Texture {
+        ctx.device
+            .create_texture(&work_texture_desc(w, h, ctx.working(), "reused"))
+    }
+
+    fn white_texture(ctx: &crate::GpuContext, side: u32) -> wgpu::Texture {
+        let tex = new_texture(ctx, side, side);
+        let view = tex.create_view(&Default::default());
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        }));
+        ctx.submit([enc.finish()]);
+        tex
+    }
+
+    fn blank(ctx: &crate::GpuContext, tex: &wgpu::Texture) -> bool {
+        let colour = crate::ColourEngine::new(ctx);
+        let held = colour.readback_linear_f32(ctx, tex).unwrap();
+        held.iter().all(|v| *v == 0.0)
+    }
+
+    #[test]
+    fn a_kept_work_texture_stays_charged_until_the_card_is_short() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        ctx.scratch.clear();
+        let used = || ctx.ledger().used(Tier::Vram);
+        let before = used();
+        let one = crate::texture_bytes(ctx.working(), 64, 36);
+        ctx.begin_frame();
+        ctx.charge_vram(one);
+        ctx.recycle(new_texture(&ctx, 64, 36));
+        ctx.end_frame();
+        assert_eq!(used(), before + one);
+
+        ctx.begin_frame();
+        let again = ctx.recycled_texture(64, 36).expect("kept from last frame");
+        assert_eq!(used(), before + one);
+        ctx.recycle(again);
+        ctx.end_frame();
+        assert_eq!(used(), before + one);
+
+        let was = ctx.ledger().budget(Tier::Vram);
+        ctx.ledger().set_budget(Tier::Vram, used());
+        let room = ctx.reserve_fresh(one);
+        ctx.ledger().set_budget(Tier::Vram, was);
+        drop(room.expect("the kept texture made way"));
+        assert_eq!(used(), before);
+    }
+
+    #[test]
+    fn a_kept_work_texture_goes_once_nothing_asks_for_it() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        ctx.scratch.clear();
+        let before = ctx.ledger().used(Tier::Vram);
+        ctx.begin_frame();
+        ctx.charge_vram(crate::texture_bytes(ctx.working(), 64, 36));
+        ctx.recycle(new_texture(&ctx, 64, 36));
+        ctx.end_frame();
+        ctx.scratch.expire(Instant::now());
+        assert!(ctx.ledger().used(Tier::Vram) > before);
+        ctx.scratch.expire(Instant::now() + KEEP);
+        assert_eq!(ctx.ledger().used(Tier::Vram), before);
+    }
+
+    #[test]
+    fn a_new_texture_never_shows_what_its_memory_held() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        drop(white_texture(&ctx, 97));
+        ctx.device.poll(wgpu::Maintain::Wait);
+        assert!(blank(&ctx, &new_texture(&ctx, 97, 97)));
+    }
+
+    #[test]
+    fn a_reused_texture_is_blank_unless_the_next_pass_fills_it() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let given = [16, 16].map(|side| white_texture(&ctx, side));
+        ctx.begin_frame();
+        given.into_iter().for_each(|t| ctx.recycle(t));
+        let untouched = ctx.cleared_work_texture(16, 16).unwrap();
+        let filled = ctx.recycled_texture(16, 16).unwrap();
+        ctx.end_frame();
+        assert!(blank(&ctx, &untouched));
+        assert!(!blank(&ctx, &filled));
+    }
+
+    #[test]
+    fn a_long_frame_loses_no_upload() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let colour = crate::ColourEngine::new(&ctx);
+        ctx.begin_frame();
+        let pictures: Vec<_> = (0..80u16)
+            .map(|n| {
+                let level = f32::from(n) / 128.0;
+                let data = [level; 8 * 8 * 4].map(f32::to_le_bytes).concat();
+                (level, colour.upload_float_frame(&ctx, &data, 8, 8))
+            })
+            .collect();
+        ctx.end_frame();
+        for (level, picture) in pictures {
+            let read = colour.readback_linear_f32(&ctx, &picture).unwrap();
+            assert!(read.iter().all(|v| *v == level), "{level} was lost");
+        }
     }
 }

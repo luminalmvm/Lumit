@@ -978,7 +978,7 @@ impl GpuContext {
         entry: &str,
     ) -> wgpu::ComputePipeline {
         self.device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout,
                 module,

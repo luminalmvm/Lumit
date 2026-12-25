@@ -2,7 +2,11 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(set = 0, binding = 0) uniform usampler2D luma;
 layout(set = 0, binding = 1) uniform usampler2D chroma;
+#ifdef DEEP
+layout(set = 0, binding = 2, rgba16f) writeonly uniform image2D destination;
+#else
 layout(set = 0, binding = 2, rgba8) writeonly uniform image2D destination;
+#endif
 
 layout(set = 0, binding = 3) uniform usampler2D chromaV;
 layout(set = 0, binding = 4) uniform usampler2D alphaPlane;
@@ -30,27 +34,47 @@ int sampleCode(uint value) {
 }
 vec4 rgbaAt(ivec2 p) {
     if ((m.planes & 8) != 0) {
-        return vec4(round(vec3(texelFetch(luma, p, 0).rgb) * (255.0 / 1023.0)), 255);
+        vec3 rgb = vec3(texelFetch(luma, p, 0).rgb) * (255.0 / 1023.0);
+#ifdef DEEP
+        return vec4(rgb, 255);
+#else
+        return vec4(round(rgb), 255);
+#endif
     }
     int y = sampleCode(texelFetch(luma, p, 0).r);
     ivec2 c = p >> m.subsampling;
     uvec2 raw = texelFetch(chroma, c, 0).rg;
     if ((m.planes & 1) != 0) raw.y = texelFetch(chromaV, c, 0).r;
     ivec2 uv = ivec2(sampleCode(raw.x), sampleCode(raw.y));
+#ifdef DEEP
+    float full = 255.0 / float(sampleCode(uint(m.maximum)));
+    float a = 255.0;
+    if ((m.planes & 2) != 0) a = float(sampleCode(texelFetch(alphaPlane, p, 0).r)) * full;
+#else
     int a = 255;
     if ((m.planes & 2) != 0) {
         a = sampleCode(texelFetch(alphaPlane, p, 0).r);
         if (m.maximum > 255) a = (a * 255 + 2048) >> 12;
     }
+#endif
     if ((m.planes & 4) != 0) {
         vec3 gbr = vec3(uv.y, y, uv.x);
+#ifdef DEEP
+        return vec4(gbr * full, a);
+#else
         return vec4(m.maximum > 255 ? round(gbr * (255.0 / 4095.0)) : gbr, a);
+#endif
     }
     uv -= m.grey;
     int base = y * m.ky + m.oy;
     ivec3 rgb = ivec3(base + m.rv * uv.y, base + m.gu * uv.x + m.gv * uv.y,
-                      base + m.bu * uv.x) >> 16;
-    return vec4(clamp(rgb, 0, 255), a);
+                      base + m.bu * uv.x);
+#ifdef DEEP
+    // The matrix carries half a step for the shift below to round with.
+    return vec4(clamp(vec3(rgb - 32768) / 65536.0, 0.0, 255.0), a);
+#else
+    return vec4(clamp(rgb >> 16, 0, 255), a);
+#endif
 }
 
 // At thumbnail sizes one invocation per output texel would walk thousands

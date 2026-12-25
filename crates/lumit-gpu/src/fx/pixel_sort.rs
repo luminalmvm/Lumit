@@ -38,6 +38,7 @@ struct Kernels {
     working: wgpu::TextureFormat,
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(super) fn build(ctx: &GpuContext) {
     drop(Kernels::new(ctx));
 }

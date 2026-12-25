@@ -4,6 +4,12 @@ use crate::GpuContext;
 use crate::{fx::FxEngine, mesh::MeshFx};
 
 impl Compositor {
+    /// The pipeline set for `samples`, building and keeping it on first use.
+    ///
+    /// A poisoned lock cannot happen (nothing here panics while holding it) but
+    /// must not panic if it somehow did, so the fallback is to build a set and
+    /// not cache it: a slower frame, never a dead engine
+    /// (docs/14-ENGINEERING-RULES.md — no panics in engine crates).
     pub(super) fn pipelines(
         &self,
         ctx: &GpuContext,

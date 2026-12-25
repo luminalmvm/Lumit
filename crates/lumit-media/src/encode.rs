@@ -29,6 +29,18 @@ use std::ffi::CString;
 use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod ahead;
+#[cfg(target_arch = "wasm32")]
+pub mod ahead {
+    pub struct Ahead;
+
+    impl Ahead {
+        pub fn start(_path: &std::path::Path, _video: super::VideoSettings) -> Option<Self> {
+            None
+        }
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
 mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 use audio::{open_audio, pump_audio};
@@ -41,6 +53,8 @@ mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
+#[cfg(not(target_arch = "wasm32"))]
+use ahead::{Ahead, Picked};
 #[cfg(not(target_arch = "wasm32"))]
 use planes::{blank_frame, copy_pixels_into, copy_planar_f32_into, frame_len};
 
@@ -245,7 +259,7 @@ fn stamp_colour(frame: &mut AVFrame, tags: ColourTags) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VideoSettings {
     pub codec: VideoCodec,
     pub width: u32,
@@ -682,11 +696,7 @@ fn write_video_frame(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_video(
-    output: &mut AVFormatContextOutput,
-    video: &VideoSettings,
-    global_header: bool,
-) -> Result<VideoTrack, MediaError> {
+fn pick_encoder(video: &VideoSettings, global_header: bool) -> Option<Picked> {
     // The ladder: prove each rung with a test encode, then open the real
     // context; a rung that proves but won't re-open also falls through.
     let mut opened: Option<(AVCodecContext, Option<Vec<u8>>)> = None;
@@ -708,15 +718,27 @@ fn open_video(
             }
         }
     });
-    let ((ctx, headers), encoder) = match (opened, picked) {
-        (Some(ctx), Some(name)) => (ctx, name),
-        _ => {
-            return Err(MediaError::Ffmpeg(format!(
+    opened
+        .zip(picked)
+        .map(|((ctx, headers), name)| (ctx, name, headers))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_video(
+    output: &mut AVFormatContextOutput,
+    video: &VideoSettings,
+    global_header: bool,
+    ahead: Option<Ahead>,
+) -> Result<VideoTrack, MediaError> {
+    let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
+    let (ctx, encoder, headers) = ready
+        .or_else(|| pick_encoder(video, global_header))
+        .ok_or_else(|| {
+            MediaError::Ffmpeg(format!(
                 "no working {} encoder in this FFmpeg build",
                 video.codec.label()
-            )))
-        }
-    };
+            ))
+        })?;
 
     video_track(
         output,
