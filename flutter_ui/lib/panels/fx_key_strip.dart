@@ -51,7 +51,9 @@ import 'graph_maths.dart'
         axisKeyIndex,
         easyEase,
         keyEaseOf,
+        keyIdsAfter,
         keyWithEase,
+        keysApartInOrder,
         keysWithKeyOnCurve,
         rationalSeconds,
         rowKeysOf,
@@ -425,8 +427,8 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
 
   /// The release of a lane key's drag: every key it carried written where it
   /// travelled, one undo step. Each row rewrites all of its channels, so a
-  /// point's two axes move together, and a row whose times would no longer
-  /// ascend is left as it was.
+  /// point's two axes move together, and a row where two keys would share a
+  /// time is left as it was.
   void _moveKeys(KeyStretch moved) {
     final scope = _scopeValues;
     final rows = _byRow(moved.keys);
@@ -435,6 +437,12 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
       for (final row in rows.entries) {
         final lane = _lanes[row.key];
         if (lane == null) continue;
+        BridgeRational landing(BridgeKeyframe key) => timeOfSubframe(
+            moved.frameOf(laneKeyFrame(key, scope.fps, scope.on, moved.near),
+                whole: true),
+            scope.fpsNum,
+            scope.fpsDen,
+            scope.on);
         final next = <BridgeScalar>[];
         var ok = true;
         for (final scalar in lane.scalars) {
@@ -444,34 +452,36 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
           }
           final keys = scalar.field0;
           final own = _ownKeys(row.value, lane, keys);
-          final retimed = [
+          final retimed = keysApartInOrder([
             for (var i = 0; i < keys.length; i++)
               if (own.contains(i))
                 BridgeKeyframe(
-                  time: timeOfSubframe(
-                      moved.frameOf(
-                          laneKeyFrame(
-                              keys[i], scope.fps, scope.on, moved.near),
-                          whole: true),
-                      scope.fpsNum,
-                      scope.fpsDen,
-                      scope.on),
+                  time: landing(keys[i]),
                   value: keys[i].value,
                   interpIn: keys[i].interpIn,
                   interpOut: keys[i].interpOut,
                 )
               else
                 keys[i],
-          ];
-          for (var i = 1; i < retimed.length; i++) {
-            if (laneKeyFrame(retimed[i], scope.fps) <=
-                laneKeyFrame(retimed[i - 1], scope.fps)) {
-              ok = false;
-            }
+          ]);
+          if (retimed == null) {
+            ok = false;
+            break;
           }
           next.add(BridgeScalar.keyframed(retimed));
         }
-        if (ok) lane.onWrite(next);
+        if (!ok) continue;
+        final rowKeys = rowKeysOf(lane.scalars);
+        final ids = keyIdsAfter(row.key, rowKeys, {
+          for (final i in row.value)
+            if (i < rowKeys.length) i: landing(rowKeys[i]),
+        });
+        final kept = {for (final id in _selection) ids[id] ?? id};
+        lane.onWrite(next);
+        _selection
+          ..clear()
+          ..addAll(kept);
+        _publish();
       }
     });
   }

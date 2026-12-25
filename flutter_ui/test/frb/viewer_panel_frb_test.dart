@@ -2774,7 +2774,7 @@ void main() {
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
       expect(badge, findsOneWidget);
 
-      gone.relink(path: silentWavFile());
+      await tester.runAsync(() => gone.relink(path: silentWavFile()));
       await settleFrb(tester, until: () => badge.evaluate().isEmpty);
       expect(badge, findsNothing);
     });

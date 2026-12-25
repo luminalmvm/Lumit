@@ -60,6 +60,12 @@ fn a_file_is_read_through_the_helper_and_a_helper_that_fails_is_an_error() {
     );
     let paths = lumit_media::ai::read_paths(&cut, 0, Some(1), band).unwrap();
     assert_eq!(paths.len(), 1);
+    let doc = lumit_media::ai::open_shapes(&cut).unwrap();
+    assert_eq!(doc.artboards[0].layers[1].sublayers[0].name, "Band");
+    let objects = Some(lumit_media::ai::OBJECTS);
+    let paths = lumit_media::ai::read_paths(&cut, 0, Some(1), objects).unwrap();
+    assert_eq!(paths.len(), 2);
+    assert_eq!((paths[0].owner, paths[1].owner), (None, Some(0)));
 
     let reason = |result: Result<_, MediaError>| match result {
         Err(MediaError::Ai(reason)) => reason,

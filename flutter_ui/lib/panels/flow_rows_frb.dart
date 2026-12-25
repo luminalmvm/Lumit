@@ -264,13 +264,13 @@ class FlowRowsFrb extends StatelessWidget {
   /// scene's cadence is not always constant.
   Widget _inputRateRow(BuildContext context, LumitTheme t) {
     final rate = layer.getFlowInputRate();
-    // An animated rate shows what the curve reads at the playhead, sampled
-    // engine-side — the same answer the render will use, rather than a second
-    // implementation of the interpolation living in the view.
+    // An animated rate shows what the curve reads at the playhead — the same
+    // answer the render will use, from the one reader every row shares rather
+    // than an interpolation of this row's own.
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
-      // An expression is sampled engine-side too, so it needs no case of its
-      // own here — `sampleScalar` is the one place either is evaluated.
+      // An expression is read the same way, so it needs no case of its own
+      // here — `sampledScalar` is the one place either is evaluated.
       BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
         sampledScalar(rate, timeOfFrame(comp, playheadFrame)),

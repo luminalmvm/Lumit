@@ -61,7 +61,7 @@ pub enum Cmd {
     /// applies to the cache opened on the next `SetRoot`.
     SetCap(u64),
     /// The most this project may hold for the drive's sake, so parking never
-    /// fills it. Remembered across `SetRoot` like the cap.
+    /// fills it. Worked out for the folder open now, so `SetRoot` forgets it.
     SetRoom(u64),
     Clear,
 }
@@ -104,6 +104,8 @@ pub struct DiskIo {
     /// [`Self::park`]. The IO thread removes each one when it has finished with
     /// it, written or dropped.
     pending: Arc<Mutex<ParkQueue>>,
+    roots_sent: u64,
+    roots_opened: Arc<AtomicU64>,
 }
 
 /// The bookkeeping behind [`DiskIo::park`]: which frames are on their way to
@@ -228,6 +230,18 @@ impl DiskIo {
         let entries = self.known.try_lock().map(|k| k.len() as u64).unwrap_or(0);
         (self.used_bytes.load(Ordering::Relaxed), entries)
     }
+
+    pub fn set_root(&mut self, root: Option<PathBuf>) {
+        if self.tx.send(Cmd::SetRoot(root)).is_ok() {
+            self.roots_sent += 1;
+        }
+    }
+
+    #[must_use]
+    pub fn used_once_open(&self) -> Option<u64> {
+        (self.roots_opened.load(Ordering::Acquire) >= self.roots_sent)
+            .then(|| self.used_bytes.load(Ordering::Relaxed))
+    }
 }
 
 fn in_order(
@@ -256,9 +270,11 @@ pub fn spawn() -> DiskIo {
     let known: Arc<Mutex<HashSet<u128>>> = Arc::default();
     let used_bytes: Arc<AtomicU64> = Arc::default();
     let pending: Arc<Mutex<ParkQueue>> = Arc::default();
+    let roots_opened: Arc<AtomicU64> = Arc::default();
     let known_worker = known.clone();
     let used_worker = used_bytes.clone();
     let pending_worker = pending.clone();
+    let opened_worker = roots_opened.clone();
     let (discard_tx, discard) = std::sync::mpsc::sync_channel::<u128>(64);
     std::thread::Builder::new()
         .name("nebula-disk".into())
@@ -307,6 +323,7 @@ pub fn spawn() -> DiskIo {
                         c.remove(hash);
                     }
                 }
+                let opens = matches!(cmd, Cmd::SetRoot(_));
                 match cmd {
                     Cmd::SetRoot(root) => {
                         // Snapshot the index of the cache being closed: its log
@@ -316,6 +333,7 @@ pub fn spawn() -> DiskIo {
                             c.flush_index();
                         }
                         open_root.clone_from(&root);
+                        room = u64::MAX;
                         cache = root.map(|r| {
                             let mut c = lumit_cache::disk::DiskCache::open(r.clone(), cap);
                             others = lumit_cache::disk::make_room_beside(&r, c.used_bytes(), cap);
@@ -448,6 +466,9 @@ pub fn spawn() -> DiskIo {
                     cache.as_ref().map(|c| c.used_bytes()).unwrap_or(0),
                     Ordering::Relaxed,
                 );
+                if opens {
+                    opened_worker.fetch_add(1, Ordering::Release);
+                }
             }
         })
         .ok();
@@ -457,6 +478,8 @@ pub fn spawn() -> DiskIo {
         known,
         used_bytes,
         pending,
+        roots_sent: 0,
+        roots_opened,
     }
 }
 

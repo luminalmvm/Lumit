@@ -38,6 +38,7 @@ fn drawn_again(project: Uuid) {
         item: None,
         layer: None,
         items: false,
+        touched: None,
         local: false,
         converted: None,
         autosave_failed: crate::autosave::unwritten(project),

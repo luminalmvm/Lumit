@@ -199,6 +199,7 @@ SnapResult snapFrame({
   if (!magnet || perFrame <= 0) {
     return (delta: rawFrames.round(), caught: null);
   }
+  if (rawFrames.abs() * perFrame < 0.5) return (delta: 0, caught: null);
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;
@@ -382,7 +383,15 @@ class _LiveTargets extends ListBase<SnapTarget> implements NearTargets {
 }
 
 class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
-  List<SnapTarget> held = const [];
+  List<SnapTarget> Function() _gather = () => const [];
+  List<SnapTarget>? _gathered;
+
+  set gather(List<SnapTarget> Function() gather) {
+    _gather = gather;
+    _gathered = null;
+  }
+
+  List<SnapTarget> get held => _gathered ??= _gather();
 
   @override
   Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>

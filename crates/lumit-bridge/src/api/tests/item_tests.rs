@@ -64,9 +64,8 @@ fn deleting_a_folder_takes_its_footage_and_layers_and_one_undo_restores_them() {
     assert!(filed.name().is_ok());
 }
 
-/// The other direction: filing a loose item into a folder, which is what the
-/// panel's drag onto a folder row and its **Move to folder** menu do. One undo
-/// step, and an unknown folder is a calm error rather than a panic.
+/// The other direction: filing a loose item into a folder. One undo step, and
+/// an unknown folder is a calm error rather than a panic.
 #[test]
 fn move_to_folder_files_the_item_and_refuses_an_unknown_folder() {
     let (project, folder, _filed, loose) = project_with_folder();
@@ -223,6 +222,29 @@ fn relinking_to_another_file_drops_the_proxy() {
     assert!(item.get_proxy().expect("read").is_some(), "the same file");
     item.relink(second).expect("relinked");
     assert!(item.get_proxy().expect("read").is_none(), "another file");
+}
+
+#[test]
+fn cancelling_an_open_edit_keeps_a_relink_made_meanwhile() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, b"one").expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(file("shot.mov")).expect("imported");
+    project.begin_undo_group().expect("begun");
+    let relinking = std::thread::spawn({
+        let (item, moved) = (item.clone(), file("moved.mov"));
+        move || item.relink(moved)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    project.abandon_undo_group().expect("cancelled");
+    relinking.join().expect("ended").expect("relinked");
+    assert!(item.file_path().expect("a path").ends_with("moved.mov"));
+    project.undo().expect("undone");
+    assert!(item.file_path().expect("a path").ends_with("shot.mov"));
 }
 
 #[cfg(feature = "media")]

@@ -529,7 +529,7 @@ class ColumnHeader extends StatelessWidget {
 /// A number written the way the Timeline writes numbers: whole numbers plain, everything else
 /// to two places — the drawing's own `960, 540`, `100`, `1.60`, `0.60`.
 String keysNumberText(double v) =>
-    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+    v == v.roundToDouble() ? v.round().toString() : fixedText(v, 2);
 
 /// The **Key readout row** (§3.3, `GraphMode.dc.html`): pinned at the foot of
 /// Graph mode's outline while exactly one key is selected, reading

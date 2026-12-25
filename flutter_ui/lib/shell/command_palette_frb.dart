@@ -357,7 +357,7 @@ class _PaletteState extends State<_Palette> {
               child: Opacity(opacity: 0.6, child: ProBadge()),
             ),
           if (command.ticked) ...[
-            menuTick(true, colour: t.textMuted),
+            MenuTick(true, colour: t.textMuted),
             const SizedBox(width: 8),
           ],
           if (command.disabled ?? command.shortcut case final note?)
