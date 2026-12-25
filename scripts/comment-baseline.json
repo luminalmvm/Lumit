@@ -1314,7 +1314,7 @@
   "crates/lumit-lottie/src/lottie/assets.rs": 13,
   "crates/lumit-lottie/src/lottie/dotlottie.rs": 9,
   "crates/lumit-lottie/src/lottie/effects.rs": 55,
-  "crates/lumit-lottie/src/lottie/layers.rs": 36,
+  "crates/lumit-lottie/src/lottie/layers.rs": 35,
   "crates/lumit-lottie/src/lottie/mod.rs": 29,
   "crates/lumit-lottie/src/lottie/shapes.rs": 54,
   "crates/lumit-lottie/src/lottie/tests.rs": 5,

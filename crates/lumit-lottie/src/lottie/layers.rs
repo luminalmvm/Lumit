@@ -259,20 +259,20 @@ fn shift(cx: &Ctx, c: &Clock, l: &Layer) -> (f64, f64) {
     }
 }
 
-/// `l`'s parent with its [`shift`]. A child's position is in its parent's
+/// [`shift`] of `l`'s parent. A child's position is in its parent's
 /// pixels, which a player reads in the parent's content coordinates.
-fn lift<'a>(cx: &Ctx, comp: &'a Composition, tb: &Timebase, l: &Layer) -> Lift<'a> {
-    let parent = comp.layers.iter().find(|p| Some(p.id) == l.parent)?;
+fn lift(cx: &Ctx, comp: &Composition, tb: &Timebase, l: &Layer) -> (f64, f64) {
+    let Some(parent) = comp.layers.iter().find(|p| Some(p.id) == l.parent) else {
+        return (0.0, 0.0);
+    };
     let c = Clock::new(cx.doc, comp, parent, tb, cx.host, cx.fmt);
-    Some((parent, shift(cx, &c, parent)))
+    shift(cx, &c, parent)
 }
-
-type Lift<'a> = Option<(&'a Layer, (f64, f64))>;
 
 /// The layer's transform. `shift` is added to the anchor: where the
 /// content's own coordinates put the layer's pixel corner (a Shape layer's
 /// art box, a text layer's baseline). `lift` is added to the position.
-fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
+fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: (f64, f64)) -> Value {
     let tr = &l.transform;
     // A camera or a light has no anchor or scale, as Lumit places it.
     let eye = matches!(l.kind, LayerKind::Camera { .. } | LayerKind::Light { .. });
@@ -288,33 +288,18 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
         c.track(&[&tr.scale_x, &tr.scale_y], &[tolerance::PERCENT; 2])
     };
 
-    // The parent's pixel corner moves with its art.
     let offset = c.offset();
-    let base = lift.map_or((0.0, 0.0), |(_, s)| s);
-    let lifted = |lt: f64| match lift {
-        Some((p, s)) => {
-            let (dx, dy) = art_shift(p, lt + offset - p.start_offset.0.to_f64());
-            (s.0 + dx, s.1 + dy)
-        }
-        None => base,
-    };
-    let lift_moves = lift.is_some()
-        && c.times()
-            .into_iter()
-            .take_while(|_| !c.host.cancelled())
-            .any(|lt| lifted(lt) != base);
     let (px, py) = (&tr.position_x, &tr.position_y);
     let curved = tr.motion_path == MotionPath::Curved && (Clock::moves(px) || Clock::moves(py));
-    let position = if lift_moves || curved {
+    let position = if curved {
         let axis = |p: &Property, d: usize| {
             if matches!(p.animation, Animation::Expression(_)) {
                 c.baked.set(true);
             }
             let track = c.sampled(
                 |lt| {
-                    let by = lifted(lt);
                     let at = motion_path::position(tr, lt, !l.is_3d(), &|p| c.value(p, lt));
-                    vec![if d == 0 { at.0 + by.0 } else { at.1 + by.1 }]
+                    vec![if d == 0 { at.0 + lift.0 } else { at.1 + lift.1 }]
                 },
                 &[tolerance::PIXELS],
             );
@@ -328,9 +313,9 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
                 .map_affine(|_, v| v + by);
             c.write(&track, Class::Px, false, &[])
         };
-        json!({"s": true, "x": axis(px, base.0), "y": axis(py, base.1)})
+        json!({"s": true, "x": axis(px, lift.0), "y": axis(py, lift.1)})
     } else {
-        let (x, y) = (c.value(px, 0.0) + base.0, c.value(py, 0.0) + base.1);
+        let (x, y) = (c.value(px, 0.0) + lift.0, c.value(py, 0.0) + lift.1);
         json!({"a": 0, "k": c.fmt.nums(&[x, y, 0.0], Class::Px)})
     };
 
