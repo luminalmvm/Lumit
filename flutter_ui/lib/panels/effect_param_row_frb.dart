@@ -2087,6 +2087,7 @@ class EffectParamRowFrb extends StatelessWidget {
               ? null
               : (v) => _setLive(live(v)),
           onChangeCancel: onCancelLive,
+          onCancel: onCancelLive ?? EffectStackEditor.abandon,
           onChanged: (v) => write(log ? logSliderValue(v, min, max) : v),
         ),
       ],
