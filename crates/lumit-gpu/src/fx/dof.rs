@@ -282,7 +282,7 @@ impl FxEngine {
         let (kernel, side) = if taps {
             (&self.dof_taps, 8)
         } else {
-            (&self.dof, 16)
+            (&self.dof[version_of(op)], 16)
         };
         let ubuf = ctx
             .device

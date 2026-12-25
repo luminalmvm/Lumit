@@ -450,7 +450,7 @@ pub struct FxEngine {
     /// Shares [`Self::mb_layout`]/`mb_pl` with Motion blur and Datamosh —
     /// its three sampled inputs (source, unprocessed original, depth field)
     /// plus a storage output and a uniform fit the same shape.
-    dof: EffectPipeline,
+    dof: [EffectPipeline; dof::VERSIONS],
     dof_taps: EffectPipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own

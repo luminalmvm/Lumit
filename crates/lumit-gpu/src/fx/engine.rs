@@ -256,11 +256,12 @@ impl FxEngine {
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let builtins = std::cell::RefCell::new(Vec::new());
-        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
+        let pipeline_with = |layout: &wgpu::PipelineLayout,
                                shader: &DeferredModule,
                                name: &'static str,
                                entry: &'static str,
-                               zeroed: bool|
+                               zeroed: bool,
+                               constants: std::collections::HashMap<String, f64>|
          -> EffectPipeline {
             let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
             let pipeline: EffectPipeline =
@@ -271,6 +272,7 @@ impl FxEngine {
                         module: &shader,
                         entry_point: Some(entry),
                         compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &constants,
                             zero_initialize_workgroup_memory: zeroed,
                             ..Default::default()
                         },
@@ -280,6 +282,13 @@ impl FxEngine {
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             builtins.borrow_mut().push(pipeline.clone());
             pipeline
+        };
+        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
+                               shader: &DeferredModule,
+                               name: &'static str,
+                               entry: &'static str,
+                               zeroed: bool| {
+            pipeline_with(layout, shader, name, entry, zeroed, Default::default())
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
                            shader: &DeferredModule,
@@ -669,7 +678,10 @@ impl FxEngine {
         // out", and so no seam of its own.
         let mb_vectors = pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors");
         let datamosh = pipeline_on(&mb_pl, &datamosh_mod, "fx-datamosh", "datamosh");
-        let dof = pipeline_on(&mb_pl, &dof_mod, "fx-dof", "dof");
+        let dof = std::array::from_fn(|version| {
+            let fixed = super::dof::constants(version);
+            pipeline_with(&mb_pl, &dof_mod, "fx-dof", "dof", false, fixed)
+        });
         let adjust = pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend");
         // The generic Matte dissolve. Same three-sampled-inputs shape
         // as the adjustment blend, so it borrows that layout rather than
