@@ -62,6 +62,7 @@ impl AudioEngine {
             }),
             shared,
             device_rate: rate,
+            channels: 2,
             // Waking them does nothing: the filling is done on every turn.
             filler: std::thread::current(),
             racks: std::thread::current(),
