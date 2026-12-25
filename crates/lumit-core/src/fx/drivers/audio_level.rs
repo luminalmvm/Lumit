@@ -224,13 +224,13 @@ fn read_window(
     match source {
         // A row that names no layer is a row that named nothing: silence, the
         // same degrade a dangling reference gives.
-        SOURCE_LAYER => layer.and_then(|l| tap.strip(Some(l), None, half, out)),
+        SOURCE_LAYER => layer.and_then(|l| tap.strip(Some(l), None, cx.from_frame, half, out)),
         SOURCE_CLIP => layer
             .zip(cx.inst.clip_ref("clip"))
-            .and_then(|(l, c)| tap.strip(Some(l), Some(c), half, out)),
+            .and_then(|(l, c)| tap.strip(Some(l), Some(c), cx.from_frame, half, out)),
         // The comp's mix, and the tap centres that window itself: the comp's
         // clock is the host's, not this layer's.
-        _ => tap.mix(half, out),
+        _ => tap.mix(cx.from_frame, half, out),
     }
 }
 

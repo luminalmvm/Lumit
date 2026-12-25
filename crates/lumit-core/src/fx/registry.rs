@@ -167,6 +167,7 @@ pub struct DriverCx<'a> {
     /// footage, a dangling layer reference — reads as silence, which is the
     /// documented degrade rather than a fault.
     pub audio: Option<&'a dyn AudioTap>,
+    pub from_frame: f64,
     /// The value feeding the named **input** port at another layer time, for
     /// the drivers that read their input over a window rather than at a point.
     /// `None` when the port is unwired or the evaluation budget is spent.
@@ -210,10 +211,10 @@ pub trait AudioTap: Sync {
 
     /// Mono samples of the comp's mix restricted to `layer` and, within it, to
     /// `clip`, each `None` meaning everything, over `half` seconds either side
-    /// of the frame being drawn. Post-fader, **pre-rack**: the layers' audio
-    /// insert chains are not run, so this is the dry sound at the layer's own
-    /// fader. A driver is asked once a picture frame, and a plugin cannot
-    /// answer a window of a track thousands of times in a render.
+    /// of the moment `by` seconds after the frame being drawn. Post-fader,
+    /// **pre-rack**: the layers' audio insert chains are not run, so this is
+    /// the dry sound at the layer's own fader. A plugin cannot answer a window
+    /// of a track thousands of times in a render.
     ///
     /// One reading with three filters rather than three readings
     /// (docs/impl/audio-nodes.md §2): the comp's mix, one layer of it and one
@@ -230,18 +231,19 @@ pub trait AudioTap: Sync {
         &self,
         layer: Option<uuid::Uuid>,
         clip: Option<uuid::Uuid>,
+        by: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
-        let _ = (layer, clip, half, out);
+        let _ = (layer, clip, by, half, out);
         None
     }
 
     /// The **whole composition's mix**: [`Self::strip`] with neither filter
     /// set. Kept as its own name because that is what a driver left on *This
     /// comp* asks for, and because it read this way before the filters existed.
-    fn mix(&self, half: f64, out: &mut Vec<f32>) -> Option<f64> {
-        self.strip(None, None, half, out)
+    fn mix(&self, by: f64, half: f64, out: &mut Vec<f32>) -> Option<f64> {
+        self.strip(None, None, by, half, out)
     }
 
     /// The onsets in the sound [`Self::strip`] would filter to, as comp
@@ -281,7 +283,9 @@ pub trait AudioTap: Sync {
 
     fn stretch(&self, want: Stretch, out: &mut Vec<f32>) -> Option<f64> {
         match (want.reach, want.channel) {
-            (Reach::Around(half), Channel::Both) => self.strip(want.layer, want.clip, half, out),
+            (Reach::Around(half), Channel::Both) => {
+                self.strip(want.layer, want.clip, 0.0, half, out)
+            }
             _ => None,
         }
     }

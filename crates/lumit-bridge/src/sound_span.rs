@@ -28,7 +28,7 @@ pub(crate) fn sound_window(
         lumit_core::model::LayerKind::Footage { .. } => {
             tap.samples(layer.id, lt - half, lt + half, &mut window)
         }
-        _ => tap.strip(Some(layer.id), None, half, &mut window),
+        _ => tap.strip(Some(layer.id), None, 0.0, half, &mut window),
     };
     match rate {
         Some(rate) if rate > 0.0 => (window, rate.round() as u32),
