@@ -307,7 +307,7 @@ impl Realiser<'_> {
         let Some(name) = named.flatten() else {
             return make();
         };
-        if let Some(held) = self.fx_cache.borrow_mut().nested(name) {
+        if let Some(held) = self.fx_cache.borrow_mut().moment(name) {
             return LayerInput::Named(held, name);
         }
         let marks = self.nested_marks();
@@ -358,7 +358,7 @@ impl Realiser<'_> {
             true => None,
             false => self.composite_name(camera, (width, height), background, draws),
         };
-        if let Some(held) = name.and_then(|name| self.fx_cache.borrow_mut().nested(name)) {
+        if let Some(held) = name.and_then(|name| self.fx_cache.borrow_mut().moment(name)) {
             return held;
         }
         if crate::cancel::requested() {
@@ -413,7 +413,7 @@ impl Realiser<'_> {
         make: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
         let lent = slot.filter(|_| again && !self.timing());
-        if let Some(held) = lent.and_then(|key| self.fx_cache.borrow_mut().nested(key)) {
+        if let Some(held) = lent.and_then(|key| self.fx_cache.borrow_mut().moment(key)) {
             return held;
         }
         let made = self.stored_segment(slot, make);

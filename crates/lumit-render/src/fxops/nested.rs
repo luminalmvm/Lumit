@@ -23,6 +23,12 @@ impl AheadMeta {
 
 impl FxCache {
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
+        let held = self.moment(key);
+        self.nested_made += u64::from(held.is_none());
+        held
+    }
+
+    pub(crate) fn moment(&mut self, key: u128) -> Option<Tex> {
         let meta = &mut self.ahead_meta;
         if !meta.asked.insert(key) || meta.asked_before.contains(&key) {
             meta.again.insert(key);
@@ -37,11 +43,7 @@ impl FxCache {
         if let Some(found) = &held {
             self.carry(key, found);
         }
-        if held.is_some() {
-            self.nested_served += 1;
-        } else {
-            self.nested_made += 1;
-        }
+        self.nested_served += u64::from(held.is_some());
         held
     }
 
