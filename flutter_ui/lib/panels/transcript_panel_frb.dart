@@ -463,7 +463,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
     _shownThreshold = _pauseThreshold;
     _model = _unfiltered.withPauses(_shownThreshold);
-    _layout?.dispose();
+    _layoutBefore = _layout ?? _layoutBefore;
     _layout = null;
     // The words moved under the selection: each range finds its frames
     // again and keeps only while it starts and ends on the same words, or
