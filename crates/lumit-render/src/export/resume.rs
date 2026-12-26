@@ -276,7 +276,10 @@ impl Pass<'_> {
             let stop = || cancel.load(Ordering::Relaxed);
             let limit = old.unchanged(doc, comp, span, spec, &stop);
             self.skip = old.checkpoints(limit, span.total, &self.path, spec, &stop);
-            if !old.fits(self.skip, self.room.and_then(|free| free(old.folder.path()))) {
+            if !old.fits(
+                self.skip,
+                self.room.and_then(|free| free(old.folder.path())),
+            ) {
                 self.skip = 0;
             }
         }

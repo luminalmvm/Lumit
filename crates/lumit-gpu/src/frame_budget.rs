@@ -55,7 +55,10 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
-    #[cfg(any(test, all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+    #[cfg(any(
+        test,
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     pub(crate) fn for_renderer(&self) -> Self {
         Self {
             starved: self.starved.clone(),

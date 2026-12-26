@@ -196,7 +196,12 @@ impl Divisions {
         let copy = CopyMap::renew(&mut right);
         self.separate(&mut right, edge);
         if let Some(group) = right.group {
-            right.group = Some(*self.groups.entry((group, edge)).or_insert_with(Uuid::now_v7));
+            right.group = Some(
+                *self
+                    .groups
+                    .entry((group, edge))
+                    .or_insert_with(Uuid::now_v7),
+            );
         }
         self.copies.push(copy.coupled(prior, &right));
         Some((left, right))
@@ -308,11 +313,7 @@ impl Divisions {
         }
     }
 
-    fn regroup_later(
-        &self,
-        rows: &mut [super::edit::Row],
-        shown: Option<(Rational, &[Rational])>,
-    ) {
+    fn regroup_later(&self, rows: &mut [super::edit::Row], shown: Option<(Rational, &[Rational])>) {
         for (r, row) in rows.iter_mut().enumerate().filter(|(_, row)| !row.locked) {
             for i in 0..row.clips.len() {
                 let clip = &row.clips[i];
