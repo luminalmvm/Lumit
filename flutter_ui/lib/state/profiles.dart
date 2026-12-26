@@ -732,6 +732,13 @@ class ProfilesState extends ChangeNotifier {
       // settings file is read as decoded JSON and nothing else.
       workspace.loadUserWorkspaces();
       workspace.applyJson(jsonDecode(jsonEncode(live)) as Map<String, dynamic>);
+      if (whole && workspace.keymapJson == null && settings['shortcuts'] is Map) {
+        final preferences = settings['preferences'];
+        if (preferences is Map && preferences['interface'] is Map) {
+          workspace.earlierShortcuts =
+              !(preferences['interface'] as Map).containsKey('speech_model');
+        }
+      }
       // Reading settings in fronts the Project panel, as a launch does.
       // Unless the layout itself changed, the panels stay as they were.
       if (!layout) {
