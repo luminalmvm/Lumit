@@ -156,7 +156,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   void _focusSearch() {
-    if (bound.searchRequestIsFor(Panel.project)) focus.requestFocus();
+    if (bound.searchRequestIsFor(Panel.project)) {
+      _focusBrowserSearch(b, focus, _redraw);
+    }
   }
 
   void _selectAll() {

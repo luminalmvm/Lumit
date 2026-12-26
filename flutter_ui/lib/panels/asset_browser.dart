@@ -234,6 +234,18 @@ const double _treeRoom = 400;
 double _browserRowHeight(LumitTheme t) =>
     math.max(Segment.height, t.density.timelineChromeControl ?? 0.0);
 
+void _focusBrowserSearch(_Browse b, FocusNode focus, VoidCallback redraw) {
+  if (focus.context != null) {
+    focus.requestFocus();
+    return;
+  }
+  b.searching = true;
+  redraw();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (focus.context?.mounted == true) focus.requestFocus();
+  });
+}
+
 Widget _browserHeader(
   BuildContext context,
   _Browse b,
@@ -287,12 +299,8 @@ Widget _browserHeader(
       field
     else ...[
       Expanded(child: _placeButton(context, b, place, places, go)),
-      _button(t, l10n.assetsSearchTip, LumitIcons.search, (_) {
-        b.searching = true;
-        redraw();
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => focus.requestFocus());
-      }),
+      _button(t, l10n.assetsSearchTip, LumitIcons.search,
+          (_) => _focusBrowserSearch(b, focus, redraw)),
     ],
     const SizedBox(width: 6),
     if (width >= 250)

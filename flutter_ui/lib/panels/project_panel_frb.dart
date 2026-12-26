@@ -574,7 +574,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _onSearchRequested() {
     if (!mounted || _library) return;
     if (_boundUi?.searchRequestIsFor(Panel.project) ?? false) {
-      _searchFocus.requestFocus();
+      _focusBrowserSearch(_browse, _searchFocus, _redraw);
     }
   }
 
@@ -643,11 +643,15 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // A per-panel binding is live in the *focused* panel (docs/07 §15); this
     // handler hears every key wherever it lands, so the panel checks that it
     // is the active one itself.
-    if(_inLibrary)return _libraryState?._onKey(event.logicalKey)??false;
+    if (FocusManager.instance.primaryFocus is ControlFocusNode) return false;
+    if (_inLibrary) return _libraryState?._onKey(event.logicalKey) ?? false;
     if (!_keysAreOurs) return false;
-    {
-      final key=event.logicalKey;
-      if(key==LogicalKeyboardKey.enter&&_picked.length==1&&_picked.first is ItemReference_Folder){
+    final keys = HardwareKeyboard.instance;
+    final modified = keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed;
+    if (!modified) {
+      final key = event.logicalKey;
+      if (key == LogicalKeyboardKey.enter && !keys.isShiftPressed &&
+          _picked.length == 1 && _picked.first is ItemReference_Folder) {
         _enterFolder(projectItemId(_picked.first),0);
         return true;
       }
@@ -659,6 +663,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final action = ui.keymap.actionFor(BridgeKeyContext.project, event);
     if (action == 'item.rename' ||
         action == null &&
+            !modified && !keys.isShiftPressed &&
             event.logicalKey == LogicalKeyboardKey.f2 &&
             ui.keymap.actionFor(BridgeKeyContext.global, event) == null) {
       if (_selectedIds.length != 1 || _renamingId != null) return false;
