@@ -3,6 +3,7 @@ import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/place.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart' show BridgeSourceDrag;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../shell/model_settings_dialog.dart' show modelLightNames;
@@ -18,6 +19,7 @@ List<LayerReference> placeItems(
   (double, double)? position,
   bool endToEnd = false,
   bool audioOnly = false,
+  BridgeSourceDrag? sourceDrag,
 }) {
   try {
     return comp.placeItems(
@@ -30,6 +32,7 @@ List<LayerReference> placeItems(
         lightNames: modelLightNames(),
         endToEnd: endToEnd,
         audioOnly: audioOnly,
+        sourceDrag: sourceDrag,
       ),
     );
   } on BridgeError catch (error) {

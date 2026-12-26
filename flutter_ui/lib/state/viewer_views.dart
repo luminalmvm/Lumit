@@ -89,6 +89,7 @@ class ViewerSurface {
   set itemId(String? value) {
     _itemId = value;
     library = null;
+    sourceWaveform = false;
   }
 
   ({String name, String path, bool package, LibrarySource source, BridgeMediaInfo facts})? library;
@@ -106,6 +107,7 @@ class ViewerSurface {
   /// Not written down anywhere: where a clip was left mid-scrub is not project
   /// content, and a view opens at its start.
   int sourceFrame = 0;
+  bool sourceWaveform = false;
 
   /// The In and Out marks on a footage view, in the item's own frames: the
   /// stretch that Insert and Overwrite place. Out is the last frame kept.

@@ -5,9 +5,10 @@ import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
+import '../src/rust/api/footage.dart' show BridgeFootageTrim;
 import 'workspace.dart';
 
-enum AssetKind { folder, external, media, composition, graph, arrangement }
+enum AssetKind { folder, external, media, composition, graph }
 
 String assetName(String path) =>
     path.split(RegExp(r'[/\\]')).where((s) => s.isNotEmpty).lastOrNull ?? path;
@@ -31,10 +32,7 @@ class LibraryAsset {
       this.poster = 0,
       this.tags = ''});
   bool get folder => kind == AssetKind.folder || kind == AssetKind.external;
-  bool get package =>
-      kind == AssetKind.composition ||
-      kind == AssetKind.graph ||
-      kind == AssetKind.arrangement;
+  bool get package => kind == AssetKind.composition || kind == AssetKind.graph;
   bool get managed => path.startsWith('media/') || packed;
   bool get packed => path.startsWith('edits/');
   Map<String, dynamic> toJson() => {
@@ -50,16 +48,20 @@ class LibraryAsset {
         'poster': poster,
         'tags': tags
       };
-  factory LibraryAsset.fromJson(Map<String, dynamic> v) =>
-      LibraryAsset(v['id'], v['name'], AssetKind.values.byName(v['kind']),
-          parent: v['parent'] ?? '',
-          path: v['path'] ?? '',
-          favourite: v['favourite'] ?? false,
-          recent: v['recent'] ?? 0,
-          seconds: (v['seconds'] as num? ?? 0).toDouble(),
-          input: v['input'] ?? false,
-          poster: v['poster'] ?? 0,
-          tags: v['tags'] ?? '');
+  factory LibraryAsset.fromJson(Map<String, dynamic> v) => LibraryAsset(
+      v['id'],
+      v['name'],
+      v['kind'] == 'arrangement'
+          ? AssetKind.composition
+          : AssetKind.values.byName(v['kind']),
+      parent: v['parent'] ?? '',
+      path: v['path'] ?? '',
+      favourite: v['favourite'] ?? false,
+      recent: v['recent'] ?? 0,
+      seconds: (v['seconds'] as num? ?? 0).toDouble(),
+      input: v['input'] ?? false,
+      poster: v['poster'] ?? 0,
+      tags: v['tags'] ?? '');
 }
 
 typedef _Catalogue = ({List<LibraryAsset> read, List<Object?> unread});
@@ -123,9 +125,20 @@ class MediaLibrary extends ChangeNotifier {
   final progress = ValueNotifier<double>(0);
   void Function()? _stop;
 
-  /// The part of a file marked to bring in, in seconds, by its path. Kept
-  /// until Lumit closes; in a project the clip holds its own.
-  final marks = <String, ({double from, double to})>{};
+  final marks = <String, BridgeFootageTrim>{};
+  final markChanges = ValueNotifier<String?>(null);
+
+  void mark(String path, BridgeFootageTrim? range) {
+    if (range == null || range.trimIn == null && range.trimOut == null) {
+      if (marks.remove(path) == null) return;
+    } else {
+      if (marks[path] == range) return;
+      marks[path] = range;
+    }
+    markChanges.value = path;
+    markChanges.value = null;
+  }
+
   static String newId() => const Uuid().v4();
   String _whole(String path) =>
       assetJoin(root, path.replaceAll('/', Platform.pathSeparator));
@@ -136,8 +149,7 @@ class MediaLibrary extends ChangeNotifier {
   (DateTime, int)? _read;
 
   bool lost(String parent) =>
-      parent.isNotEmpty &&
-      _unread.any((v) => v is Map && v['id'] == parent);
+      parent.isNotEmpty && _unread.any((v) => v is Map && v['id'] == parent);
 
   Future<void> _load() async {
     try {
@@ -209,8 +221,8 @@ class MediaLibrary extends ChangeNotifier {
 
   Future<void> _withFileLock(Future<void> Function() action) async {
     await Directory(root).create(recursive: true);
-    final lock = await File(assetJoin(root, 'catalog.lock'))
-        .open(mode: FileMode.append);
+    final lock =
+        await File(assetJoin(root, 'catalog.lock')).open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.blockingExclusive);
       await action();
@@ -225,13 +237,15 @@ class MediaLibrary extends ChangeNotifier {
       await ready;
       await _locked(() async {
         final (:read, :unread) = await _stored();
-        final before = {for (final e in read) if (e.packed) e.path};
+        final before = {
+          for (final e in read)
+            if (e.packed) e.path
+        };
         final next = {for (final e in read) e.id: e};
         action(next);
         final temp = File('${_file.path}.${newId()}.tmp');
         try {
-          await temp.writeAsString(
-              await _encode(next.values.toList(), unread),
+          await temp.writeAsString(await _encode(next.values.toList(), unread),
               flush: true);
           if (await _file.exists()) await _file.copy(_backup.path);
           await temp.rename(_file.path);

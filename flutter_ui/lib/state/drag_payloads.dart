@@ -31,7 +31,8 @@ class FootageDragData {
 
   final String label;
   final List<ItemReference> items;
-  const FootageDragData(this.footage, this.label, {this.items = const []});
+  final BridgeSourceDrag? sourceDrag;
+  const FootageDragData(this.footage, this.label, {this.items = const [], this.sourceDrag});
 }
 
 /// A composition dragged from the Project panel onto another comp's Timeline,
@@ -79,26 +80,29 @@ class ProjectItemsDragData {
   const ProjectItemsDragData(this.items, this.label);
 }
 
-/// A graphics template dragged from the library in Effects & presets. It is
-/// brought into the project where it lands, and then placed as a composition
-/// dragged from the Project panel would be.
 class LibraryDragData {
   final List<String> paths;
   final List<String> ids;
   final String label;
-  final bool arrangement;
   final double seconds;
-  const LibraryDragData(this.paths,this.ids,this.label,{this.seconds=0,this.arrangement=false});
+  final BridgeSourceDrag? sourceDrag;
+  const LibraryDragData(this.paths,this.ids,this.label,{this.seconds=0,this.sourceDrag});
 }
 
+BridgeSourceDrag? sourceDragOf(Object? data) => switch (data) {
+  FootageDragData(:final sourceDrag) || LibraryDragData(:final sourceDrag) => sourceDrag,
+  _ => null,
+};
+
 class TemplateDragData {
+  final bool unpackable;
   final bool pictureInput;
   final String path;
 
   final String label;
 
   final double seconds;
-  const TemplateDragData(this.path, this.label, {this.seconds = 0, this.pictureInput = false});
+  const TemplateDragData(this.path, this.label, {this.seconds = 0, this.unpackable = false, this.pictureInput = false});
 }
 
 class EffectDragData {

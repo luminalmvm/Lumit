@@ -10,6 +10,7 @@ class SourceTimeline extends StatefulWidget {
     required this.detached,
     this.markers = const [],
     this.audioPath,
+    this.bottomInset = 0,
     this.onMenu,
   });
 
@@ -19,6 +20,7 @@ class SourceTimeline extends StatefulWidget {
   final ValueChanged<int> onSeek;
   final List<int> markers;
   final String? audioPath;
+  final double bottomInset;
   final void Function(Offset at, int? near)? onMenu;
   final bool detached;
 
@@ -47,7 +49,11 @@ class _SourceTimelineState extends State<SourceTimeline> {
     widget.onSeek(frame);
     final path = widget.audioPath;
     if (moved && path != null && !context.read<LumitUiState>().playing.value) {
-      scrubSource(path: path, frame: frame);
+      final facts = widget.facts;
+      scrubSource(
+          path: path,
+          frame: frame,
+          rate: BridgeSequenceRate(fpsNum: facts.fpsNum, fpsDen: facts.fpsDen));
     }
   }
 
@@ -143,6 +149,7 @@ class _SourceTimelineState extends State<SourceTimeline> {
               frames: count,
               width: box.maxWidth,
               inset: TimelineAxis.padFor(t));
+          final rulerTop = math.max(0.0, box.maxHeight - ruler);
           final span = preview ?? region;
           final at = axis.xOf(widget.view.sourceFrame);
           int? markerAt(double x) {
@@ -196,7 +203,7 @@ class _SourceTimelineState extends State<SourceTimeline> {
                       Positioned(
                           left: 0,
                           right: 0,
-                          top: 0,
+                          top: rulerTop,
                           height: ruler,
                           child: RepaintBoundary(
                               child: CustomPaint(
@@ -212,13 +219,16 @@ class _SourceTimelineState extends State<SourceTimeline> {
                                       label: t.mono.copyWith(
                                           fontSize: 9, color: t.textMuted))))),
                       if (path != null &&
-                          box.maxHeight > ruler + 10 &&
+                          rulerTop > 12 &&
                           facts.duration.den > 0)
                         Positioned(
                             left: axis.inset,
                             right: axis.inset,
-                            top: ruler + 4,
-                            bottom: 8,
+                            top: 6,
+                            bottom: ruler +
+                                (rulerTop > widget.bottomInset + 24
+                                    ? widget.bottomInset + 6
+                                    : 6),
                             child: MediaWaveform(
                                 key: ValueKey(path),
                                 path: path,
@@ -227,7 +237,7 @@ class _SourceTimelineState extends State<SourceTimeline> {
                       for (final m in widget.markers)
                         Positioned(
                             left: axis.xOf(m) - 1,
-                            top: 0,
+                            top: rulerTop,
                             height: ruler / 2,
                             width: 2,
                             child: ColoredBox(color: t.marker)),
@@ -242,7 +252,7 @@ class _SourceTimelineState extends State<SourceTimeline> {
                             left: 0,
                             right: 0,
                             height: 12,
-                            top: ruler - 12,
+                            bottom: 0,
                             child: IgnorePointer(
                                 child:
                                     RegionHandles(axis: axis, region: span))),

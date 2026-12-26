@@ -46,11 +46,11 @@ class _FootagePreview {
 }
 
 extension _CutLandings on _CutTimelinePanelFrbState {
-  int _itemFrames(LumitUiState ui, ItemReference item) {
+  int _itemFrames(LumitUiState ui, ItemReference item, [BridgeSourceDrag? sourceDrag]) {
     final still = (5 * ui.model.fps).round();
     return switch (item) {
       ItemReference_Footage(:final field0) =>
-        ui.footageFramesHere(field0) ?? still,
+        ui.footageFramesHere(field0, sourceDrag: sourceDrag) ?? still,
       ItemReference_Composition(:final field0) => ui.framesHere(field0),
       ItemReference_Solid() => still,
       _ => 0,
@@ -134,10 +134,10 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     }
   }
 
-  _FootagePlan _planFootage(LumitUiState ui, CutLanding landing, Offset global) {
+  _FootagePlan _planFootage(LumitUiState ui, CutLanding landing, Offset global, [BridgeSourceDrag? sourceDrag]) {
     final track = landing.track == null ? null : _tracks[landing.track!];
     final at = _pointOnLanes(global);
-    if (track != null && at != null && HardwareKeyboard.instance.isAltPressed) {
+    if (sourceDrag == null && track != null && at != null && HardwareKeyboard.instance.isAltPressed) {
       final (on, x) = cutAxisAt(track, _laneAxis, at.dx);
       final clip = cutClipGrabAt(track, on, x)?.clip;
       if (clip != null) return (footage) => BridgeSelectionEdit.takes(clip: clip.id, footage: footage);
@@ -152,13 +152,46 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       target: target,
       atFrame: landing.frame,
       across: across,
+      insert: false,
       soundOnly: soundOnly,
+      sourceDrag: sourceDrag,
       linked: linked,
       arrival: arrival,
     );
   }
 
+  UuidValue? _unpackTrack(CutLanding landing) => landing.track == null
+      ? null : _tracks[landing.track!].entry.layer.internallayerId;
+
   void _previewDrop(CompositionReference comp, Object data, CutLanding? landing, Offset global) {
+    if (landing != null && unpackDrop(data)) {
+      _footagePreview.clear();
+      _landing.value = const [];
+      _unpackAnchor = (y: global.dy, track: landing.track);
+      _unpackPreview.show(comp, data, landing.frame, _unpackTrack(landing), (rows) {
+        final space = <int, double>{};
+        if (rows.any((r) => r.insertAt != null)) {
+          final order = {for (final (i, entry) in _ui!.model.layers.indexed)
+            entry.layer.internallayerId: i};
+          final split = _pictureCount > 0 && _pictureCount < _tracks.length;
+          for (final pane in _panes(_laneHeight)) {
+            final indices = [for (var i = pane.first; i < pane.end; i++)
+              if (_tracks[i].kind != CutTrackKind.layerSound) i];
+            final slots = unpackSlots(rows, [for (final i in indices)
+                _tracks[i].entry.layer.internallayerId], order,
+                audio: split ? pane.audio : null);
+            for (final slot in slots.entries) {
+              if (indices.isEmpty || slot.key == 0 && pane.fromBottom) continue;
+              final after = slot.key == 0 ? -1 : indices[slot.key - 1];
+              space[after] = _trackHeight * slot.value.length;
+            }
+          }
+        }
+        if (!mapEquals(space, _unpackSpace.value)) _unpackSpace.value = space;
+      });
+      return;
+    }
+    _unpackPreview.clear();
     final ui = _ui;
     final revision = _tracksRevision;
     if (data is! FootageDragData || ui == null || revision == null || landing == null ||
@@ -167,7 +200,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       _landing.value = [if (landing != null) landing];
       return;
     }
-    final action = _planFootage(ui, landing, global)(data.footage);
+    final action = _planFootage(ui, landing, global, data.sourceDrag)(data.footage);
     if (action is! BridgeSelectionEdit_Place) {
       _footagePreview.clear();
       _landing.value = [landing];

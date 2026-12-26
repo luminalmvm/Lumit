@@ -351,6 +351,7 @@ Future<CompositionReference?> showNewCompositionFrb({
               target: comp.getLayers().first,
               atFrame: 0,
               across: false,
+              insert: false,
               soundOnly: false,
               linked: true,
               arrival: arrival ?? BridgeStreamsArrival.first,

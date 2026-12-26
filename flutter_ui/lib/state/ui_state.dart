@@ -45,6 +45,7 @@ import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
 import 'timeline_selection.dart';
 import 'animation_targets.dart';
+import 'media_library.dart' show MediaLibrary;
 import 'drag_payloads.dart' show EffectDragData;
 import 'playhead_drag.dart' show PlayheadScrub;
 import 'ripple_playhead.dart';
@@ -69,7 +70,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/extensions.dart'
     show stopPlugins;
 import 'package:lumit_flutter/src/rust/api/footage.dart'
-    show BridgeFootageTrim, BridgeMediaInfo, FootageReference;
+    show BridgeSourceDrag, BridgeSourceStreams, BridgeFootageTrim, BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/multicam.dart'
     show BridgeFootageMarker, BridgeMulticam, BridgeMulticamAt;
 import 'package:lumit_flutter/src/rust/api/graph.dart'
@@ -1753,6 +1754,7 @@ class LumitUiState extends ChangeNotifier {
       _askForAngles(view, force: force);
       return;
     }
+    if (view.sourceWaveform) return;
     final draw = view.library?.source.renderView ?? footageOf(view)?.renderView;
     if (draw == null) return;
     final facts = factsOfSource(view);
@@ -4206,6 +4208,7 @@ class LumitUiState extends ChangeNotifier {
     _forgetSources();
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
+    _library?.markChanges.removeListener(_libraryMarks);
     _app.historyMoved.removeListener(_onHistory);
     _app.removeListener(_sourceMarkers.clear);
     _app.removeListener(_followMulticam);
@@ -4456,7 +4459,7 @@ class LumitUiState extends ChangeNotifier {
   void openFootageView(FootageReference footage) {
     final into = _beginSource(footage.internalid.toString());
     if (into == null) return;
-    views.front(into.id);
+    _focusSource(into);
     _withSourceFacts(footage, (facts) {
       if (into.itemId != footage.internalid.toString()) return;
       _readTrim(into, footage, facts);
@@ -4469,10 +4472,20 @@ class LumitUiState extends ChangeNotifier {
 
   int _sourceRequest = 0;
 
+  void _focusSource(ViewerSurface view) {
+    views.front(view.id);
+    for (final entry in views.paneViews.entries) {
+      if (!entry.value.contains(view.id)) continue;
+      final pane = entry.key;
+      if (activatePanelTab(split, pane.panel, pane: pane)) workspace.touch();
+      activePane.value = pane;
+      return;
+    }
+  }
+
   ViewerSurface? _beginSource(String? item) {
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
-    frontPanel(Panel.viewer);
     showSourceView();
     final view = _viewForOpening(prefer: ViewMode.footage);
     if (view == null) return null;
@@ -4496,8 +4509,10 @@ class LumitUiState extends ChangeNotifier {
       final view = _beginSource(null);
       if (view == null) return;
       view.library = (name: name, path: path, package: package,
-          source: result.source, facts: _sourceClock(result.facts));
-      views.front(view.id);
+          source: result.source, facts: sourceClock(result.facts));
+      final library = _library ??= MediaLibrary.current..markChanges.addListener(_libraryMarks);
+      _restoreMarks(view, view.library!.facts, library.marks[path]);
+      _focusSource(view);
       _askForView(view, force: true);
       views.touch();
       notifyListeners();
@@ -4582,7 +4597,7 @@ class LumitUiState extends ChangeNotifier {
     return footage == null ? null : sourceFacts(footage);
   }
 
-  BridgeMediaInfo _sourceClock(BridgeMediaInfo info) {
+  static BridgeMediaInfo sourceClock(BridgeMediaInfo info) {
     if (info.audioCodec == null || info.videoCodec != null) return info;
     return BridgeMediaInfo(width: 0, height: 0, fpsNum: 30, fpsDen: 1,
         duration: info.duration, audioCodec: info.audioCodec, channels: info.channels,
@@ -4615,9 +4630,9 @@ class LumitUiState extends ChangeNotifier {
       try {
         info = await footage.mediaInfo();
         if (generation!=_factsGeneration || appProject == null || appProject != _app.project) return null;
-        if (info != null && info.audioCodec != null && info.videoCodec == null) {
+        if (info != null && info.audioCodec != null) {
           _soundPaths[id] = libraryPath(appProject, footage);
-          _audioClocks[id] = _sourceClock(info);
+          if (info.videoCodec == null) _audioClocks[id] = sourceClock(info);
         }
       } catch (_) {
         info = null;
@@ -4689,19 +4704,20 @@ class LumitUiState extends ChangeNotifier {
     return frames < 1 ? 1 : frames;
   }
 
-  int? footageFramesHere(FootageReference footage) {
+  int? footageFramesHere(FootageReference footage, {BridgeSourceDrag? sourceDrag}) {
     final facts = itemFacts(footage);
-    if (facts == null || facts.isStill || facts.duration.num <= 0) return null;
-    double seconds(BridgeRational? at) => at == null ? 0 : at.num / at.den;
-    BridgeFootageTrim? trim;
-    if (facts.videoCodec != null) {
-      try {
-        trim = footage.trim();
-      } catch (_) {}
-    }
-    final length =
-        seconds(trim?.trimOut ?? facts.duration) - seconds(trim?.trimIn);
-    return max(1, (length * model.fps).round());
+    if (facts?.isStill == true) return null;
+    BridgeFootageTrim? trim = sourceDrag?.trim;
+    try {
+      trim ??= footage.trim();
+    } catch (_) {}
+    final seconds = markedSeconds(trim, facts);
+    return seconds <= 0 ? null : max(1, (seconds * model.fps).round());
+  }
+
+  static double markedSeconds(BridgeFootageTrim? trim, BridgeMediaInfo? facts) {
+    double seconds(BridgeRational? t) => t == null || t.den <= 0 ? 0 : t.num / t.den;
+    return seconds(trim?.trimOut ?? facts?.duration) - seconds(trim?.trimIn);
   }
 
   int framesHere(CompositionReference comp) {
@@ -4719,6 +4735,13 @@ class LumitUiState extends ChangeNotifier {
     if (view.sourceFrame == frame) return;
     view.sourceFrame = frame;
     _askForView(view);
+    views.touch();
+  }
+
+  void showSourceWaveform(ViewerSurface view, bool waveform) {
+    if (view.sourceWaveform == waveform || waveform && soundPath(view) == null) return;
+    view.sourceWaveform = waveform;
+    if (!waveform) _askForItem(view, force: true);
     views.touch();
   }
 
@@ -4896,34 +4919,71 @@ class LumitUiState extends ChangeNotifier {
       return;
     }
     _seenTrims[view.id] = trim;
-    if (facts.fpsNum <= 0) return;
+    _restoreMarks(view, facts, trim);
+  }
+
+  MediaLibrary? _library;
+
+  void _libraryMarks() {
+    final library = _library!;
+    final path = library.markChanges.value;
+    if (path == null) return;
+    for (final view in views.views) {
+      if (view.library?.path != path) continue;
+      _restoreMarks(view, view.library!.facts, library.marks[path]);
+      views.touch();
+    }
+  }
+
+  static ({int? start, int? end}) sourceBounds(BridgeMediaInfo facts, BridgeFootageTrim? trim) {
+    int? frame(BridgeRational? t) => t == null || t.den <= 0 || facts.fpsDen <= 0
+        ? null : (t.num * facts.fpsNum / (t.den * facts.fpsDen)).round();
+    return (start: frame(trim?.trimIn), end: frame(trim?.trimOut));
+  }
+
+  void _restoreMarks(ViewerSurface view, BridgeMediaInfo facts, BridgeFootageTrim? trim) {
     final last = framesOf(facts) - 1;
-    int frameOf(BridgeRational t) =>
-        t.den <= 0 ? 0 : (t.num * facts.fpsNum) ~/ (t.den * facts.fpsDen);
-    final markIn = trim.trimIn;
-    final markOut = trim.trimOut;
-    view.sourceIn = markIn == null ? null : frameOf(markIn).clamp(0, last);
+    final (start: markIn, end: markOut) = sourceBounds(facts, trim);
+    view.sourceIn = markIn?.clamp(0, last);
     // Out on the item is where the stretch stops, on the view the last frame
     // kept.
     view.sourceOut = markOut == null
         ? null
-        : (frameOf(markOut) - 1).clamp(view.sourceIn ?? 0, last);
+        : (markOut - 1).clamp(view.sourceIn ?? 0, last);
   }
 
-  /// Write a footage view's marks onto its item, so they stay with it: the
-  /// next time it is opened, and when it is placed in a composition.
-  void _writeTrim(ViewerSurface view) {
-    final footage = footageOf(view);
-    final facts = footage == null ? null : sourceFacts(footage);
-    if (footage == null || facts == null || facts.fpsNum <= 0) return;
-    BridgeRational? seconds(int? frame) => frame == null
-        ? null
-        : BridgeRational(num: frame * facts.fpsDen, den: facts.fpsNum);
-    final out = view.sourceOut;
-    final trim = BridgeFootageTrim(
-      trimIn: seconds(view.sourceIn),
-      trimOut: seconds(out == null ? null : out + 1),
+  static BridgeFootageTrim sourceTrim(BridgeMediaInfo facts, int? start, int? end) {
+    BridgeRational? seconds(int? frame) => frame == null || facts.fpsNum <= 0
+        ? null : BridgeRational(num: frame * facts.fpsDen, den: facts.fpsNum);
+    return BridgeFootageTrim(
+      trimIn: seconds(start),
+      trimOut: end != null && facts.videoCodec == null && end == framesOf(facts)
+          ? facts.duration : seconds(end),
     );
+  }
+
+  BridgeFootageTrim viewTrim(ViewerSurface view, BridgeMediaInfo facts) =>
+      sourceTrim(facts, view.sourceIn, view.sourceOut == null ? null : view.sourceOut! + 1);
+
+  BridgeSourceDrag sourcePlacement(ViewerSurface view, BridgeMediaInfo facts,
+      {BridgeSourceStreams? streams}) {
+    final waveform = view.sourceWaveform || facts.width <= 0 || facts.height <= 0;
+    return BridgeSourceDrag(
+      streams: streams ?? (waveform ? BridgeSourceStreams.audio : BridgeSourceStreams.all),
+      trim: viewTrim(view, facts),
+    );
+  }
+
+  void _writeTrim(ViewerSurface view) {
+    final facts = factsOfSource(view);
+    if (facts == null || facts.fpsNum <= 0) return;
+    final trim = viewTrim(view, facts);
+    if (view.library case final source?) {
+      MediaLibrary.current.mark(source.path, trim);
+      return;
+    }
+    final footage = footageOf(view);
+    if (footage == null) return;
     try {
       footage.setTrim(trimIn: trim.trimIn, trimOut: trim.trimOut);
     } catch (_) {
@@ -5806,34 +5866,32 @@ class LumitUiState extends ChangeNotifier {
   /// Put a footage view's marked stretch into the fronted composition at the
   /// playhead: the source side's Insert and Overwrite. Unmarked ends read as
   /// the item's own.
-  ///
-  /// It lands on the selected layer when that is a picture Sequence layer,
-  /// else on the lowest one the composition has, else on a new one. The
-  /// playhead moves to the end of what was placed, ready for the next.
   void placeSource(ViewerSurface view, {required bool insert}) {
     if (view.angles) {
       _placeAngles(view, insert: insert);
       return;
     }
     final comp = _selectedComp;
-    final marked = _marked(view);
-    if (comp == null || marked == null) return;
+    final facts = factsOfSource(view);
+    if (comp == null || facts == null || view.previewingPackage) return;
+    final source = sourcePlacement(view, facts);
     final at = playheadFrame.value;
-    final target = _sourceTarget();
+    final target = _sourceTarget(audio: source.streams == BridgeSourceStreams.audio);
+    final seconds = facts.isStill ? 5.0 : markedSeconds(source.trim, facts);
+    final placed = max(1, (seconds * model.fps).round());
     _withSourceItem(view, (footage) {
-      final done = _sourceEdit(() => comp.cutPlace(
-            target: target,
-            footage: footage,
-            sourceIn: marked.from,
-            sourceOut: marked.to,
-            atFrame: at,
-            insert: insert,
-            linked: cutLinked.value,
-            arrival: streamsArrival,
-          ));
-      if (!done) return;
-      final placed = (marked.seconds * model.fps).round();
-      seekAfterEdit(at + placed);
+      final done = commitClipEdit(BridgeSelectionEdit.place(
+        footage: [footage],
+        target: target,
+        atFrame: at,
+        across: false,
+        soundOnly: false,
+        insert: insert,
+        sourceDrag: source,
+        linked: cutLinked.value,
+        arrival: streamsArrival,
+      ), revision: comp.documentRevision());
+      if (done) seekAfterEdit(at + placed);
     });
   }
 
@@ -5920,27 +5978,18 @@ class LumitUiState extends ChangeNotifier {
     final frames = framesOf(facts);
     final first = (view.sourceIn ?? 0).clamp(0, frames - 1);
     final last = (view.sourceOut ?? frames - 1).clamp(first, frames - 1);
-    // A frame count over the item's rate is its time in seconds, exactly.
-    BridgeRational seconds(int frame) =>
-        BridgeRational(num: frame * facts.fpsDen, den: facts.fpsNum);
-    final end = facts.videoCodec == null && last == frames-1 ? facts.duration : seconds(last+1);
-    return (
-      from: seconds(first),
-      to: end,
-      seconds: end.num/end.den-first*facts.fpsDen/facts.fpsNum,
-    );
+    final trim = sourceTrim(facts, first, last + 1);
+    return (from: trim.trimIn!, to: trim.trimOut!, seconds: markedSeconds(trim, facts));
   }
 
-  /// Where the source side puts a clip: the selected layer when it is a
-  /// Sequence layer, else the lowest one, else none, for a new one.
-  LayerReference? _sourceTarget() {
-    // Top of the stack first, so the last one found is the lowest.
-    LayerReference? target;
+  LayerReference? _sourceTarget({bool audio = false}) {
+    final kind = audio ? BridgeLayerKind.audio : BridgeLayerKind.sequence;
     final selected = selectedLayer.value?.internallayerId;
+    LayerReference? target;
     for (final entry in model.layers) {
-      if (entry.info.kind != BridgeLayerKind.sequence) continue;
-      target = entry.layer;
-      if (entry.layer.internallayerId == selected) break;
+      if (entry.info.kind != kind) continue;
+      if (entry.layer.internallayerId == selected) return entry.layer;
+      if (!audio || target == null) target = entry.layer;
     }
     return target;
   }
@@ -6167,7 +6216,7 @@ class LumitUiState extends ChangeNotifier {
   final Map<String, int> projectPosters = {};
   final List<String> recentProjectItems = [];
   String projectFolder = '';
-  List<String> projectTabs = const [];
+  List<String> projectPins = const [];
 
   /// Goes up each time a project's saved session is taken on.
   int projectSession = 0;
@@ -6993,7 +7042,7 @@ class LumitUiState extends ChangeNotifier {
         posters: Map.of(projectPosters),
         recentItems: List.of(recentProjectItems),
         projectFolder: projectFolder,
-        projectTabs: projectTabs,
+        projectPins: projectPins,
         folds: folds.toJson());
   }
 
@@ -7112,7 +7161,7 @@ class LumitUiState extends ChangeNotifier {
       projectPosters.clear();
       recentProjectItems.clear();
       projectFolder = '';
-      projectTabs = const [];
+      projectPins = const [];
       projectSession++;
       // The views go with the project: what each was showing is a reference to
       // project content, and their engine ids belong to a worker that has
@@ -7164,7 +7213,7 @@ class LumitUiState extends ChangeNotifier {
       projectPosters.addAll(session.posters);
       recentProjectItems.addAll(session.recentItems);
       projectFolder = session.projectFolder;
-      projectTabs = session.projectTabs;
+      projectPins = session.projectPins;
       final forSetup = session.setupDocks[displaySetup];
       final dock =
           forSetup != null && (_floats(forSetup) || _floats(session.dock))

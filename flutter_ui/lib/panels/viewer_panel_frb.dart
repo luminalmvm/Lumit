@@ -71,7 +71,7 @@ import 'viewer_strips.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_zoom.dart';
 import 'angle_viewer_frb.dart';
-import 'timeline_extras_frb.dart' show showMenuAt, TimelineAxis, TimelineTicksPainter, PlayheadMarker;
+import 'timeline_extras_frb.dart' show showMenuAt, TimelineAxis, TimelineTicksPainter, PlayheadMarker, Segment, SegmentOption;
 import 'timeline_time_selection.dart';
 import 'timeline_snap.dart' show PlayheadSnap, SnapTarget, SnapKind;
 import 'place_items.dart';
@@ -84,6 +84,7 @@ export 'viewer_stage.dart';
 export 'viewer_strips.dart';
 
 part 'source_timeline.dart';
+part 'source_media.dart';
 
 // --- The project's own picture ----------------------------------------------
 //
@@ -1183,7 +1184,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     final items = droppedProjectItems(data);
     if (items == null) return;
     final placed = placeItems(context.read<LumitState>(), ui, comp, items,
-        row: 0, position: at);
+        row: 0, position: at, sourceDrag: sourceDragOf(data));
     if (placed.isEmpty) return;
     ui.model.refresh();
     ui.selectPlacedLayers(placed);
@@ -1510,11 +1511,19 @@ class FootageStageFrb extends StatelessWidget {
               id: 'source-menu-clear-markers'),
           ],
         ];
-    final audioPath = facts.videoCodec == null ? ui.soundPath(view) : null;
+    final hasVideo = facts.width > 0 && facts.height > 0;
+    final path = facts.audioCodec == null ? null : ui.soundPath(view);
+    final audioPath = !hasVideo || view.sourceWaveform ? path : null;
+    final controls = !view.previewingPackage && view.sourceKey != null;
+    final both = hasVideo && path != null;
+    final drag = _SourceMedia(ui, view, facts);
+    final gutter = round ? t.tokens.tileGap : 0.0;
+    final handleOffset = 8.0 + (audioPath == null ? 0 : t.density.ruler + gutter);
     final strip = SourceTimeline(
       key: ValueKey((view.id,view.sourceKey)),
       facts: facts,
       audioPath: audioPath,
+      bottomInset: controls ? gutter + 8 + _SourceMedia.height : 0,
       view: view,
       frames: frames,
       detached: round,
@@ -1545,25 +1554,35 @@ class FootageStageFrb extends StatelessWidget {
       child: LayoutBuilder(
         key: const ValueKey('footage-view-picture'),
         builder: (context, box) {
-          if (audioPath != null) return strip;
-          final drawn = _fitted(box, facts);
-          // How much of the item's own resolution is actually on screen, which
-          // is what the picture is asked for at. Reported after the frame, not
-          // during it: a render asked for from a layout would rebuild the tree
-          // it is measuring.
-          WidgetsBinding.instance.addPostFrameCallback(
-              (_) => ui.reportViewerScale(drawn.width / facts.width));
-          return Stack(
-            children: [
-              Center(
-                child: SizedBox(
-                  width: drawn.width,
-                  height: drawn.height,
-                  child: _FootagePicture(uiState: ui, view: view),
-                ),
+          final Widget content;
+          if (audioPath != null) {
+            content = strip;
+          } else {
+            final drawn = _fitted(box, facts);
+            if (facts.width > 0) {
+              WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => ui.reportViewerScale(drawn.width / facts.width));
+            }
+            final image = SizedBox.fromSize(
+              size: drawn,
+              child: _FootagePicture(uiState: ui, view: view),
+            );
+            content = Center(
+              child: controls && hasVideo ? drag.picture(t, image, both) : image,
+            );
+          }
+          final room = box.maxHeight - (audioPath == null ? 0 : t.density.ruler + gutter);
+          return Stack(fit: StackFit.expand, children: [
+            content,
+            if (controls && (hasVideo || path != null) &&
+                box.maxWidth >= (both ? 86 : 44) && room >= _SourceMedia.height + 8)
+              Positioned(
+                bottom: handleOffset,
+                left: 0,
+                right: 0,
+                child: Center(child: drag.buttons(t, video: hasVideo, audio: path != null)),
               ),
-            ],
-          );
+          ]);
         },
       ),
     );
@@ -1777,6 +1796,19 @@ class _SourceBarState extends State<SourceBar>
 
   /// The In and Out marks and the length between them, beside the playhead's
   /// time: all three where they fit, the length alone where only it does.
+  final _buttonWidths = <(TextStyle, String), double>{};
+
+  double _pairWidth(LumitTheme t, String left, String right) {
+    final text = '$left$right';
+    return _buttonWidths.putIfAbsent((t.bodyStrong, text), () {
+      final painter = TextPainter(text: TextSpan(text: text, style: t.bodyStrong),
+          textDirection: TextDirection.ltr)..layout();
+      final width = painter.width.ceilToDouble() + 30 + viewerHeaderGap;
+      painter.dispose();
+      return width;
+    });
+  }
+
   Widget _marks(LumitTheme t) {
     final from = view.sourceIn, to = view.sourceOut;
     if (from == null && to == null) return const SizedBox.shrink();
@@ -1854,10 +1886,21 @@ class _SourceBarState extends State<SourceBar>
       padding: EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)),
       child: LayoutBuilder(builder: (context, box) {
       final height = viewerStripHeightFor(t);
-      final stacked = canPlace && box.maxWidth < 568;
-      final steps = box.maxWidth >= (canPlace && !stacked ? 672 : 362);
+      final available = box.maxWidth;
+      final insertWidth = _pairWidth(t, l10n.sourceInsert, l10n.sourceOverwrite);
+      final fitWidth = _pairWidth(t, l10n.sourceReplace, l10n.sourceFitToFill) + viewerHeaderGap;
+      final insert = canPlace && available >= insertWidth;
+      final fit = insert && !view.angles && available >= insertWidth + fitWidth;
+      final editsWidth = (insert ? insertWidth : 0) + (fit ? fitWidth : 0);
+      final clock = monoSlotWidth(t.mono.copyWith(fontSize: viewerTimecodeSize),
+          timecodeChars(facts.fpsNum, facts.fpsDen)) + readoutPadding.horizontal + 2;
+      final basic = clock + viewerBarIconSize + 2 * viewerMarkEdge + viewerBarGap;
+      final marked = basic + viewerBarGap + _pairWidth(t, l10n.sourceMarkIn, l10n.sourceMarkOut);
+      final stacked = canPlace && available < editsWidth + marked + 2 * viewerBarGap;
+      final room = stacked || !canPlace ? box.maxWidth : available - editsWidth - 2 * viewerBarGap;
+      final steps = room >= marked + 4 * (viewerBarIconSize + viewerTransportGap);
       final edits = <Widget>[
-        if (canPlace && box.maxWidth >= 168) ...[
+        if (insert) ...[
           button('insert', l10n.sourceInsert, l10n.sourceInsertTip,
               () => ui.placeSource(view, insert: true),
               action: 'cut.insert'),
@@ -1865,7 +1908,7 @@ class _SourceBarState extends State<SourceBar>
           button('overwrite', l10n.sourceOverwrite, l10n.sourceOverwriteTip,
               () => ui.placeSource(view, insert: false),
               action: 'cut.overwrite'),
-          if (box.maxWidth >= 306 && !view.angles)
+          if (fit)
             ListenableBuilder(
               listenable: Listenable.merge(
                   [ui.model, ui.cutClip, ui.cutTimeSelection, ui.workspace]),
@@ -1937,7 +1980,7 @@ class _SourceBarState extends State<SourceBar>
             mark('go-out', LumitIcon.toEnd, l10n.sourceGoToOut, view.sourceOut,
                 action: 'cut.goto.out'),
           ],
-          if (box.maxWidth >= 224) ...[
+          if (room >= marked) ...[
           const SizedBox(width: viewerBarGap),
           button('mark-in', l10n.sourceMarkIn, l10n.sourceMarkInTip,
               () => ui.markSource(view, markIn: true),
@@ -1953,7 +1996,7 @@ class _SourceBarState extends State<SourceBar>
           ],
           Expanded(child: _marks(t)),
           const SizedBox(width: viewerBarGap),
-          if(box.maxWidth >= 136) TimeReadout(
+          if (room >= basic) TimeReadout(
             key: ValueKey(('source-timecode', view.sourceKey, view.compId)),
             frame: view.sourceFrame,
             format: (frame) => timecodeOfRate(frame + start, n, d,

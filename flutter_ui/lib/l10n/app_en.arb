@@ -11918,6 +11918,18 @@
   "@sourceInsert": {
     "description": "Button that places the marked stretch of the source at the playhead and moves the clips after it later."
   },
+  "sourceDragVideo": "Show video · Drag video only",
+  "@sourceDragVideo": {
+    "description": "Tooltip on the Source video drag handle."
+  },
+  "sourceDragAudio": "Show waveform · Drag audio only",
+  "@sourceDragAudio": {
+    "description": "Tooltip on the Source audio drag handle."
+  },
+  "sourceDragBoth": "Drag video and audio",
+  "@sourceDragBoth": {
+    "description": "Tooltip on a Source picture with sound."
+  },
   "sourceInsertTip": "Insert at the playhead",
   "@sourceInsertTip": {
     "description": "Tooltip for the source side's Insert button."
@@ -41328,13 +41340,17 @@
   "@assetsDescending": {
     "description": "Project and Library browser: sort order, largest or latest first."
   },
-  "assetsOpenTab": "Open in new tab",
-  "@assetsOpenTab": {
-    "description": "Project and Library browser: open a folder in its own tab at the top of the panel."
+  "assetsPinFolder": "Pin folder",
+  "@assetsPinFolder": {
+    "description": "Keep a folder at the top of the Project panel navigator."
   },
-  "assetsCloseTab": "Close tab",
-  "@assetsCloseTab": {
-    "description": "Project and Library browser: close a folder that was opened in its own tab."
+  "assetsUnpinFolder": "Unpin folder",
+  "@assetsUnpinFolder": {
+    "description": "Remove a shortcut without changing its folder."
+  },
+  "assetsSelectionStrip": "Selection filmstrip",
+  "@assetsSelectionStrip": {
+    "description": "Show a filmstrip for the selected item below the media."
   },
   "assetsSearchTip": "Search",
   "@assetsSearchTip": {
@@ -41408,9 +41424,9 @@
   "@assetsConnect": {
     "description": "Project and Library browser. Connect folder."
   },
-  "assetsSave": "Save arrangement…",
+  "assetsSave": "Save selection as composition…",
   "@assetsSave": {
-    "description": "Project and Library browser. Save arrangement."
+    "description": "Project and Library browser. Save selection as composition."
   },
   "assetsNew": "New folder",
   "@assetsNew": {
@@ -41444,9 +41460,9 @@
   "@assetsRemoveAsk": {
     "description": "Project and Library browser. Remove the selection from Library? Files on disk will be kept.."
   },
-  "assetsRemoveSavedAsk": "Remove the selection from Library? Saved compositions and arrangements will be deleted. Other files on disk will be kept.",
+  "assetsRemoveSavedAsk": "Remove the selection from Library? Saved compositions and node graphs will be deleted. Other files on disk will be kept.",
   "@assetsRemoveSavedAsk": {
-    "description": "Confirmation before removing Library items when some are compositions, node graphs or arrangements the Library holds the only copy of."
+    "description": "Confirmation before removing Library items when some are compositions or node graphs the Library holds the only copy of."
   },
   "libraryUnused": "Unused copies",
   "@libraryUnused": {
@@ -41501,9 +41517,13 @@
   "@assetsDisconnect": {
     "description": "Project and Library browser. Disconnect folder."
   },
-  "assetsArrangement": "Arrangement",
-  "@assetsArrangement": {
-    "description": "Project and Library browser. Arrangement."
+  "decomposeInPlace": "Decompose in place",
+  "@decomposeInPlace": {
+    "description": "Timeline menu command to replace this composition instance with editable layers."
+  },
+  "cannotUnpackComposition": "Can’t unpack this composition without changing the result. Check effects, timing and layer links.",
+  "@cannotUnpackComposition": {
+    "description": "Notice when a composition cannot be safely expanded on the timeline."
   },
   "assetsManaged": "Library copy",
   "@assetsManaged": {
@@ -41537,8 +41557,8 @@
   "@assetsFiles": {
     "description": "Project and Library browser. Add files."
   },
-  "assetsArrangeMissing": "The selection depends on a layer outside it",
-  "@assetsArrangeMissing": {
+  "assetsSelectionMissing": "The selection depends on a layer outside it",
+  "@assetsSelectionMissing": {
     "description": "Notice when a selection can't be saved to the Library because a parent or matte it uses isn't selected."
   },
   "assetsExternal": "Connected folder",
