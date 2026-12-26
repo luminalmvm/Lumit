@@ -69,7 +69,7 @@ class _LibraryContents extends StatefulWidget {
 }
 
 class _LibraryContentsState extends State<_LibraryContents> {
-  late MediaLibrary lib;
+  late final MediaLibrary lib;
   late final _Browse b;
   Set<String> get selected => b.selection;
   String? anchor, cursor;
@@ -947,24 +947,6 @@ class _LibraryContentsState extends State<_LibraryContents> {
     context
         .select<LumitUiState, CompositionReference?>((ui) => ui.selectedComp);
     context.select<LumitState, ProjectReference?>((app) => app.project);
-    final now =
-        context.select<LumitUiState, MediaLibrary>((_) => MediaLibrary.current);
-    if (now != lib) {
-      lib.removeListener(_catalogChanged);
-      lib = now..addListener(_catalogChanged);
-      _forgetFolders();
-      watcher?.cancel();
-      listed = const [];
-      external.clear();
-      b
-        ..back.clear()
-        ..forward.clear()
-        ..offsets.clear()
-        ..folder = b.root;
-      _clear();
-      _listing = null;
-      _open();
-    }
     return _browserPane(
         b,
         _enter,

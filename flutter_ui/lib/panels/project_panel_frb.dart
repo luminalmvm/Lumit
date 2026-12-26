@@ -1285,6 +1285,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     context.select<LumitState,ProjectReference?>((state)=>state.project);
+    if (!kIsWeb) context.select<LumitUiState, String?>((_) => Workspace.libraryHome);
     _syncTabs();
     if (_library) {
       return _LibraryContents(

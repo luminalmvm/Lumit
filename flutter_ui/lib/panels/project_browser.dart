@@ -179,6 +179,27 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     }
     final lib = kIsWeb ? null : MediaLibrary.current;
     if (_heardLibrary != lib) {
+      if (_heardLibrary != null) {
+        final showingLibrary = _shown.library;
+        final old = _tabs.where((b) => b.library).toList();
+        _tabs.removeWhere((b) => b.library);
+        final home = _Browse(ui.workspace, library: true);
+        _tabs.insert(1, home);
+        if (showingLibrary) _shown = home;
+        final saved = ui.workspace.assetBrowser['library_tabs'];
+        if (saved is List) {
+          for (final id in saved.whereType<String>().toSet()) {
+            if (id.isNotEmpty) {
+              _tabs.add(_Browse(ui.workspace, library: true, root: id, like: home));
+            }
+          }
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          for (final b in old) {
+            b.zoom.dispose();
+          }
+        });
+      }
       _heardLibrary?.removeListener(_redraw);
       _heardLibrary = lib;
       lib?.addListener(_redraw);

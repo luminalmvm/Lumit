@@ -243,7 +243,10 @@ class LumitUiState extends ChangeNotifier {
   late final ProfilesState profiles =
       ProfilesState(workspace, account, afterApply: _afterProfile)
         ..beforeSwitch = (() => library.pause())
-        ..afterSwitch = (() => library.resume());
+        ..afterSwitch = (() {
+          library.resume();
+          notifyListeners();
+        });
 
   late final LibraryState library = LibraryState(
     account: account,
