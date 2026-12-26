@@ -440,7 +440,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         on_disk::sync(&file)?;
         #[cfg(unix)]
         on_disk::keep_marks(path, &tmp);
-        manifest.keep_earlier(doc, path)?;
+        manifest.keep_earlier(Some(&json), path)?;
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
