@@ -896,7 +896,18 @@ diff --git a/src/vulkan/instance.rs b/src/vulkan/instance.rs
 index 2c88013..28a0678 100644
 --- a/src/vulkan/instance.rs
 +++ b/src/vulkan/instance.rs
-@@ -1092,6 +1092,7 @@ impl crate::Surface for super::Surface {
+@@ -814,4 +814,10 @@
+                 validation_features = vk::ValidationFeaturesEXT::default()
+                     .enabled_validation_features(&validation_feature_list);
++                #[cfg(windows)]
++                {
++                    validation_features = validation_features.disabled_validation_features(&[
++                        vk::ValidationFeatureDisableEXT::UNIQUE_HANDLES,
++                    ]);
++                }
+                 create_info = create_info.push_next(&mut validation_features);
+             }
+@@ -1092,6 +1098,7 @@ impl crate::Surface for super::Surface {
          let texture = super::SurfaceTexture {
              index,
              texture: super::Texture {

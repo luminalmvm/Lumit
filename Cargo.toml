@@ -172,4 +172,4 @@ gpu-alloc = { path = ".lumit-deps/gpu-alloc-0.6.2-d6aae0b5ca5c" }
 naga = { path = ".lumit-deps/naga-24.0.0-65de17e1f792" }
 # Use the public codec configuration API with both FFmpeg 8 and 9.
 rsmpeg = { path = ".lumit-deps/rsmpeg-0.18.0+ffmpeg.8.0-e3deb4807da3" }
-wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-4b9e8f860bcd" }
+wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-620926c600d8" }
