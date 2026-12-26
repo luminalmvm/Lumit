@@ -2560,16 +2560,19 @@ class Workspace extends ChangeNotifier {
     if (wanted.isEmpty || wanted == from) return from;
     final renamed =
         UserWorkspace(availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
+    if (!_writeUserWorkspace(renamed)) return from;
     final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
     if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
-    if (renamed.name.toLowerCase() == from.toLowerCase()) {
-      _deleteUserWorkspaceFile(from);
-      _writeUserWorkspace(renamed);
-    } else if (_writeUserWorkspace(renamed)) {
-      _deleteUserWorkspaceFile(from);
-    }
+    try {
+      final old = userWorkspaceFile(from);
+      if (old.existsSync() &&
+          !FileSystemEntity.identicalSync(
+              old.path, userWorkspaceFile(renamed.name).path)) {
+        old.deleteSync();
+      }
+    } on FileSystemException {}
     _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
   }

@@ -97,6 +97,15 @@ void main() {
           ['MINE', 'Mine 2', 'mine 3']);
     });
 
+    test('a failed change of capitals keeps the saved workspace', () {
+      final w = _workspace('user-workspace-rename');
+      w.saveWorkspaceAs('Mine');
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.next').createSync();
+      expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
+      expect(w.activeUserWorkspace, 'Mine');
+      expect(_reopened().userWorkspaces.single.name, 'Mine');
+    });
+
     test('dragging the panels writes back to the workspace in force', () {
       final w = _workspace('user-workspace-drag');
       w.saveWorkspaceAs('Mine');
