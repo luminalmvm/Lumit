@@ -915,11 +915,7 @@ fn work_texture_as(
     format: wgpu::TextureFormat,
     label: &str,
 ) -> wgpu::Texture {
-    if format == ctx.working() {
-        work_texture(ctx, w, h, label)
-    } else {
-        new_texture_as(ctx, w, h, format, label)
-    }
+    ctx.working_in(format, || work_texture(ctx, w, h, label))
 }
 
 fn new_texture_as(
