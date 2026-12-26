@@ -218,6 +218,37 @@ fn a_plain_footage_layer_goes_straight_to_the_composite() {
     );
 }
 
+#[test]
+fn deep_video_is_linearised_for_compositing_and_effects() {
+    use lumit_gpu::fx::common::{f16_bits, upload_linear_f16};
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let pixel = [0.5, 0.5, 0.5, 1.0].map(f16_bits);
+    let texture = upload_linear_f16(&ctx, &pixel.repeat((W * H) as usize), W, H);
+    let mut layer = draw(&plate());
+    layer.source = DrawSource::Resident {
+        texture: texture.clone(),
+        colour_space: None,
+        coverage: None,
+        neighbours: Vec::new(),
+        motion: Vec::new(),
+    };
+    let (plain, _) = made_once(&ctx, &|| {
+        realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&layer))
+    });
+    let (stacked, _) = made_once(&ctx, &|| {
+        realiser.resident_picture(&texture, &None, None, true)
+    });
+    for pixels in [plain, stacked] {
+        assert!((pixels[0] - 0.214_041).abs() < 0.001, "{}", pixels[0]);
+    }
+}
+
 /// **An Echo trail on a float plate is the plate's own colour.** The
 /// neighbour frames come out of the same decode as the frame they sit beside,
 /// so a float plate's neighbours are floats too, and they were uploaded as
