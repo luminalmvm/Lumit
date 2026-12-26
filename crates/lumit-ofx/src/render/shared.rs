@@ -3,19 +3,30 @@ use super::*;
 use crate::gpu::{cuda::shared::Mapping, GpuApi, GpuRender};
 use std::os::windows::io::OwnedHandle;
 
+pub struct Planes {
+    pub handle: OwnedHandle,
+    pub size: (u32, u32),
+    pub allocation: u64,
+    pub stride: u64,
+    pub uuid: [u8; 16],
+}
+
 pub fn draw(
     plugin: &PluginRef,
     instance: &Instance,
     time: f64,
     token: &EpochToken,
     gpu: GpuRender,
-    handle: OwnedHandle,
-    (w, h): (u32, u32),
-    allocation: u64,
-    stride: u64,
-    uuid: [u8; 16],
+    planes: Planes,
     offsets: &[i32],
 ) -> Option<u32> {
+    let Planes {
+        handle,
+        size: (w, h),
+        allocation,
+        stride,
+        uuid,
+    } = planes;
     if gpu.api != GpuApi::Cuda
         || check(token).is_err()
         || w == 0
@@ -36,7 +47,7 @@ pub fn draw(
     };
     let size = stride.checked_mul(count + 1)?;
     if stride < u64::from(w).checked_mul(u64::from(h))?.checked_mul(16)?
-        || stride % 256 != 0
+        || !stride.is_multiple_of(256)
         || size > allocation
     {
         return None;

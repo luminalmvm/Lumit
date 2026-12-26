@@ -333,11 +333,13 @@ impl Session {
                         time,
                         &epoch.token(),
                         live.gpu?,
-                        handle,
-                        (width, height),
-                        allocation,
-                        stride,
-                        uuid,
+                        lumit_ofx::render::shared::Planes {
+                            handle,
+                            size: (width, height),
+                            allocation,
+                            stride,
+                            uuid,
+                        },
                         &offsets,
                     )
                 })();
