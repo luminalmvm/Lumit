@@ -97,7 +97,7 @@ impl SampleStream for ChildStream {
         let prior = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         let mut run = match prior {
             Some((at, run)) if (first..=start).contains(&at) => run,
-            _ => Render::at_frame(Arc::clone(&self.plan), self.rate, true, exact, first),
+            _ => Render::nested(Arc::clone(&self.plan), self.rate, exact, first),
         };
         let mut samples = vec![0.0; frames * 2];
         if !run.advance_to(start, &mut samples, cancel) || !run.fill_until(&mut samples, cancel) {

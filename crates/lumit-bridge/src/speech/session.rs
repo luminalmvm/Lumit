@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const KEEP: Duration = Duration::from_secs(30 * 60);
+const KEEP: Duration = Duration::from_secs(5 * 60);
 type Task = Box<dyn FnOnce(&mut Session) + Send>;
 static WORKER: OnceLock<Option<mpsc::SyncSender<Task>>> = OnceLock::new();
 static IDLE: AtomicBool = AtomicBool::new(false);

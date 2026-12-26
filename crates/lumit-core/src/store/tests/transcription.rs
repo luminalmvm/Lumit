@@ -91,4 +91,27 @@ fn a_running_transcription_is_one_step_under_the_edits_made_meanwhile() {
     assert_eq!(store.applied_steps(), 3);
     store.undo().unwrap();
     assert_eq!(words(&store), Some(5));
+
+    let fixed = |text: &str| Op::EditTranscript {
+        item: id,
+        edit: Box::new(TranscriptEdit::Words {
+            at: 0,
+            remove: 1,
+            words: vec![Word::new(
+                text,
+                SourceTime(Rational::ZERO),
+                SourceTime(Rational::ONE),
+                1.,
+            )],
+        }),
+    };
+    let first = |store: &DocumentStore| store.snapshot().transcripts[&id].words[0].text.clone();
+    store.commit_apart(passage(id, 5, Some(6))).unwrap();
+    store.commit(fixed("mine")).unwrap();
+    store.commit(passage(id, 6, Some(7))).unwrap();
+    assert_eq!((store.applied_steps(), words(&store)), (4, Some(7)));
+    store.undo().unwrap();
+    assert_eq!((first(&store).as_str(), words(&store)), ("w0", Some(7)));
+    store.undo().unwrap();
+    assert_eq!(words(&store), Some(5));
 }

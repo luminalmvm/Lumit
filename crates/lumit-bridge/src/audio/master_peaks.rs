@@ -2,10 +2,14 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use lumit_render::mix::peaks::{MixPeaks, MixPeaksWriter};
 
 use super::Loaded;
+
+/// How long an edited mix is left alone before it is drawn again.
+const SETTLE: Duration = Duration::from_millis(300);
 
 struct Analysis {
     stamp: String,
@@ -21,6 +25,7 @@ struct Demand {
     through: usize,
     running: bool,
     expected: Option<String>,
+    edited: Option<Instant>,
 }
 
 static WORK: LazyLock<(Mutex<Demand>, Condvar)> = LazyLock::new(Default::default);
@@ -38,6 +43,7 @@ pub(crate) fn retain(expected: Option<String>) {
             }
             state.plan = None;
             state.through = 0;
+            state.edited = expected.is_some().then(Instant::now);
         }
         state.expected = expected;
     }
@@ -146,6 +152,22 @@ fn write(
         .filter(|(_, n)| n.bus)
         .map(|(i, _)| i as u16)
         .collect();
+    let (state, wake) = &*WORK;
+    let current = |d: &Demand| {
+        d.analysis
+            .as_ref()
+            .is_some_and(|a| Arc::ptr_eq(a, analysis))
+    };
+    let pause = |time: Duration| {
+        let held = state.lock().map(|held| {
+            let _ = wake.wait_timeout_while(held, time, |d| current(d));
+        });
+        held.map_err(|_| io::Error::other("master peak worker"))
+    };
+    let edited = state.lock().ok().and_then(|held| held.edited);
+    if let Some(left) = edited.and_then(|at| SETTLE.checked_sub(at.elapsed())) {
+        pause(left)?;
+    }
     let (index, mut writer) = if let Some((index, writer)) = previous {
         writer.restart(index, &buses, plan.plan, plan.rate)?
     } else {
@@ -154,12 +176,6 @@ fn write(
         (index, writer)
     };
     let index = analysis.index.get_or_init(|| index);
-    let (state, wake) = &*WORK;
-    let current = |d: &Demand| {
-        d.analysis
-            .as_ref()
-            .is_some_and(|a| Arc::ptr_eq(a, analysis))
-    };
     loop {
         let held = state
             .lock()
@@ -172,6 +188,10 @@ fn write(
         }
         let through = held.through;
         drop(held);
+        let began = Instant::now();
         writer.step_until(index, through, &analysis.cancel)?;
+        if super::lock().playing {
+            pause(began.elapsed() * 2)?;
+        }
     }
 }

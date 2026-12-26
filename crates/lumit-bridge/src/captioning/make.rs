@@ -302,9 +302,8 @@ pub(crate) fn create(
     let mut cues_out = Vec::new();
     for (item, words) in &heard {
         let mut groups = std::collections::BTreeMap::new();
-        for w in words {
-            let group = groups.entry(w.speaker).or_insert_with(Vec::new);
-            group.push(w.clone());
+        for w in words.clone() {
+            groups.entry(w.speaker).or_insert_with(Vec::new).push(w);
         }
         let mut groups: Vec<Vec<CueWord>> = groups.into_values().collect();
         if limits.speaker_labels == SpeakerLabels::Dashes {

@@ -11,6 +11,8 @@ use crate::headless::tests::{push_comp, push_footage_item, push_layer, seed_has_
 use crate::headless::AudioJobsBuilder;
 use lumit_core::model::LayerKind;
 
+mod nested;
+
 #[test]
 fn a_clip_that_is_not_playing_is_not_decoded() {
     let mut late = racked_job(None, None);

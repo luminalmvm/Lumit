@@ -22,7 +22,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::analysis::ResultSlot;
-use super::bake::{file_badge, open_links, place, rows_of};
+use super::bake::{file_badge, open_links, place, rows_of, wind};
 use super::jobs::AudioChain;
 use super::rack_preview::RackPreview;
 
@@ -390,6 +390,7 @@ impl RackStream for NodeStream {
                 ),
             };
             place(chain, link.processor.as_ref(), at - *steady, *rate);
+            wind(chain, link.processor.as_ref(), at, *rate);
             let mut effective = values.as_ref();
             if let Some(preview) = preview {
                 preview.values(link.id, overrides);

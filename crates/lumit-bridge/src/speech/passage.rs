@@ -1,25 +1,156 @@
 use super::*;
 
-pub(super) fn publish(
+/// One file's transcription landing in the project, a passage at a time and
+/// then whole.
+pub(super) struct Landing<'a> {
     project: Uuid,
-    plan: &job::Plan,
-    expected: Option<&Arc<Transcript>>,
-    mut next: Transcript,
-    cancel: &AtomicBool,
-) -> Result<Arc<Transcript>, BridgeError> {
-    let before = document(project)?;
-    let current = before.transcripts.get(&plan.item);
-    if current != expected {
-        let cursor =
-            |t: Option<&Arc<Transcript>>| t.and_then(|t| t.extra.get("resume_sample")?.as_u64());
-        if plan.restart
-            || cursor(expected).is_none()
-            || cursor(expected) != cursor(current)
-            || current.is_none_or(|t| t.stream != plan.stream)
+    plan: &'a job::Plan,
+    cancel: &'a AtomicBool,
+    /// The transcript as this run last left it.
+    left: Option<Arc<Transcript>>,
+    stopped: bool,
+}
+
+fn cursor(transcript: &Transcript) -> Option<u64> {
+    transcript.extra.get("resume_sample")?.as_u64()
+}
+
+impl<'a> Landing<'a> {
+    pub(super) fn new(project: Uuid, plan: &'a job::Plan, cancel: &'a AtomicBool) -> Self {
+        Self {
+            project,
+            plan,
+            cancel,
+            left: None,
+            stopped: false,
+        }
+    }
+
+    /// Add the words heard since the last passage. Once the transcript has
+    /// been undone or replaced under the run, no more are written until the
+    /// whole of it is.
+    pub(super) fn passage(
+        &mut self,
+        next: Transcript,
+        voices: &voices::Voices,
+    ) -> Result<(), BridgeError> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.publish(|landing, current| {
+            let goes_on = match (&landing.left, current) {
+                (None, _) => current == landing.plan.previous.as_ref(),
+                (Some(left), Some(now)) => now.stream == left.stream && cursor(now) == cursor(left),
+                (Some(_), None) => false,
+            };
+            if !goes_on {
+                landing.stopped = true;
+                return Ok(None);
+            }
+            let added = landing.left.is_some();
+            let mut merged = merge(landing.plan, current, next, added)?;
+            let kept = voices.kept(&merged.speakers);
+            if !kept.is_empty() {
+                merged.extra.insert(voices::KEPT.into(), kept.into());
+            }
+            Ok(Some(merged))
+        })
+    }
+
+    /// Put the whole of what was heard in place, whatever became of the
+    /// transcript meanwhile.
+    pub(super) fn finish(&mut self, next: Transcript) -> Result<(), BridgeError> {
+        self.publish(|landing, current| {
+            let plan = landing.plan;
+            let resumed = plan.previous.as_ref().and_then(|t| cursor(t)) == Some(plan.from);
+            let holds = |now: &&Arc<Transcript>| {
+                let reached = now.stream == plan.stream && cursor(now) >= Some(plan.from);
+                reached || plan.to.is_some() || (landing.left.is_none() && !resumed)
+            };
+            let base = current
+                .filter(holds)
+                .or(landing.left.as_ref())
+                .or(plan.previous.as_ref());
+            merge(plan, base, next, false).map(Some)
+        })
+    }
+
+    fn publish(
+        &mut self,
+        next: impl FnOnce(
+            &mut Self,
+            Option<&Arc<Transcript>>,
+        ) -> Result<Option<Transcript>, BridgeError>,
+    ) -> Result<(), BridgeError> {
+        let project = {
+            let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
+            projects.get(&self.project).cloned()
+        }
+        .ok_or(BridgeError::InvalidProject)?;
+        let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        let live = state.store.snapshot();
+        let item = self.plan.item;
+        let Some(ProjectItem::Footage(f)) = live.item(item) else {
+            return Err(BridgeError::InvalidItem);
+        };
+        if self.cancel.load(Ordering::Relaxed)
+            || FootageReference::resolve_path(&state, f).as_ref() != Some(&self.plan.path)
         {
             return Err(BridgeError::InvalidItem);
         }
+        let current = live.transcripts.get(&item);
+        let Some(next) = next(self, current)? else {
+            return Ok(());
+        };
+        if current.is_none_or(|now| **now != next) {
+            let edit = match current {
+                Some(now) => spliced(now, next),
+                None => TranscriptEdit::Set(Some(Arc::new(next))),
+            };
+            let op = Op::EditTranscript {
+                item,
+                edit: Box::new(edit),
+            };
+            if self.left.is_some() {
+                state.store.commit(op)
+            } else {
+                state.store.commit_apart(op)
+            }
+            .map_err(BridgeError::OpError)?;
+        }
+        self.left = state.store.snapshot().transcripts.get(&item).cloned();
+        Ok(())
     }
+}
+
+/// The edit that makes `next` of `now`, carrying only the words that differ.
+fn spliced(now: &Transcript, mut next: Transcript) -> TranscriptEdit {
+    let mut words = std::mem::take(&mut next.words);
+    let same = |(a, b): &(&Word, &Word)| a == b;
+    let at = now.words.iter().zip(&words).take_while(same).count();
+    let after = now.words[at..]
+        .iter()
+        .rev()
+        .zip(words[at..].iter().rev())
+        .take_while(same)
+        .count();
+    words.truncate(words.len() - after);
+    TranscriptEdit::Passage {
+        at,
+        remove: now.words.len() - after - at,
+        words: words.split_off(at),
+        rest: Box::new(next),
+    }
+}
+
+/// `next` over `current`: with what it covers replaced, or, when `added`, put
+/// beside everything already there.
+fn merge(
+    plan: &job::Plan,
+    current: Option<&Arc<Transcript>>,
+    mut next: Transcript,
+    added: bool,
+) -> Result<Transcript, BridgeError> {
     let mut other = current
         .and_then(|t| t.extra.get("other_streams")?.as_object())
         .cloned()
@@ -55,21 +186,24 @@ pub(super) fn publish(
             0
         };
         let from = grid(plan.from.max(prefix))?;
-        if prefix > plan.from {
+        if prefix > plan.from && !added {
             next.words.retain(|w| w.end.0 > from);
         }
         let to = plan.to.map(grid).transpose()?;
         let partial = plan.from > 0 || to.is_some();
         if partial && plan.to.is_some() {
-            if let Some(sample) = old.extra.get("resume_sample") {
-                next.extra.insert("resume_sample".into(), sample.clone());
+            for key in ["resume_sample", voices::KEPT] {
+                if let Some(value) = old.extra.get(key) {
+                    next.extra.insert(key.into(), value.clone());
+                }
             }
         }
         let mut preserved = old
             .words
             .into_iter()
             .filter(|w| {
-                w.end.0 <= from
+                added
+                    || w.end.0 <= from
                     || to.is_some_and(|t| w.start.0 >= t)
                     || (to.is_none()
                         && (w.extra.contains_key("corrected")
@@ -83,9 +217,13 @@ pub(super) fn publish(
                 .or_insert_with(Vec::new)
                 .push((p.start, p.end));
         }
-        next.words.retain(|w| {
+        next.words.retain_mut(|w| {
             occupied.get(&w.speaker).is_none_or(|v| {
                 let i = v.partition_point(|p| p.1 <= w.start);
+                if added && v.last().is_some_and(|p| p.0 <= w.start && p.1 < w.end) {
+                    w.start = w.start.max(v[v.len() - 1].1);
+                    return true;
+                }
                 v.get(i).is_none_or(|p| w.end <= p.0)
             })
         });
@@ -102,7 +240,7 @@ pub(super) fn publish(
             next.language = old.language
         }
         for (key, value) in old.extra {
-            if key != "other_streams" && key != "resume_sample" {
+            if !["other_streams", "resume_sample", voices::KEPT].contains(&key.as_str()) {
                 next.extra.entry(key).or_insert(value);
             }
         }
@@ -110,29 +248,6 @@ pub(super) fn publish(
     if !other.is_empty() {
         next.extra.insert("other_streams".into(), other.into());
     }
-    let next = Arc::new(next);
-    let unchanged = current == Some(&next);
-    let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-    let state = projects.get(&project).ok_or(BridgeError::InvalidProject)?;
-    let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-    let live = state.store.snapshot();
-    let Some(ProjectItem::Footage(f)) = live.item(plan.item) else {
-        return Err(BridgeError::InvalidItem);
-    };
-    if cancel.load(Ordering::Relaxed)
-        || FootageReference::resolve_path(&state, f).as_ref() != Some(&plan.path)
-        || live.transcripts.get(&plan.item) != current
-    {
-        return Err(BridgeError::InvalidItem);
-    }
-    if unchanged {
-        return Ok(next);
-    }
-    let op = Op::EditTranscript {
-        item: plan.item,
-        edit: Box::new(TranscriptEdit::Set(Some(next.clone()))),
-    };
-    state.store.commit(op).map_err(BridgeError::OpError)?;
     Ok(next)
 }
 
@@ -188,3 +303,7 @@ fn keep_speakers(old: &Transcript, next: &mut Transcript) {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

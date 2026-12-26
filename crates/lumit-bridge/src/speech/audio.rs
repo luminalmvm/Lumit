@@ -1,6 +1,6 @@
 use super::{AtomicBool, Ordering, PathBuf, RATE};
 use crate::timeline_cache::{Generation, SPEECH};
-use lumit_media::audio::AudioReader;
+use lumit_media::audio::{SoundReader, SoundSource};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -27,6 +27,7 @@ impl Pages {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?;
         let mut key = blake3::Hasher::new();
+        key.update(b"placed");
         key.update(fingerprint.head_tail_hash.as_bytes());
         key.update(&modified.as_nanos().to_le_bytes());
         key.update(&stream.to_le_bytes());
@@ -151,7 +152,7 @@ pub(super) struct Source {
     path: PathBuf,
     stream: u32,
     pages: Option<Pages>,
-    reader: Option<AudioReader>,
+    reader: Option<SoundReader>,
     held: Option<(u64, Vec<f32>)>,
 }
 
@@ -173,8 +174,8 @@ impl Source {
                 data
             } else {
                 if self.reader.is_none() {
-                    self.reader =
-                        Some(AudioReader::open_stream(&self.path, self.stream, RATE).ok()?);
+                    let sound = SoundSource::streams_of(&self.path, &[self.stream]);
+                    self.reader = Some(SoundReader::open(&sound, RATE).ok()?);
                 }
                 let (stereo, _) = self
                     .reader

@@ -116,6 +116,17 @@ fn bake_one(
         );
         at += n;
     }
+    let loud = std::iter::once(&input)
+        .chain(sidechains.iter().map(|key| &key.samples))
+        .filter_map(|s| s.iter().rposition(|s| s.abs() > QUIET))
+        .max()
+        .unwrap_or(0)
+        / 2;
+    let kept = frames.min(loud.max(sounds as usize) + rate as usize) * 2;
+    input.truncate(kept);
+    for key in &mut sidechains {
+        key.samples.truncate(kept);
+    }
     let mut hasher = blake3::Hasher::new();
     hasher.update(&fingerprint(&input));
     for key in &sidechains {
