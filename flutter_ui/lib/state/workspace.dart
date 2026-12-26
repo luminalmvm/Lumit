@@ -2567,14 +2567,7 @@ class Workspace extends ChangeNotifier {
     if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
-    try {
-      final old = userWorkspaceFile(from);
-      if (old.existsSync() &&
-          !FileSystemEntity.identicalSync(
-              old.path, userWorkspaceFile(renamed.name).path)) {
-        old.deleteSync();
-      }
-    } on FileSystemException {}
+    _deleteUserWorkspaceFile(from, keep: renamed.name);
     _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
   }
@@ -2600,11 +2593,18 @@ class Workspace extends ChangeNotifier {
     _userWorkspaceIsNow(name, null);
   }
 
-  static void _deleteUserWorkspaceFile(String name) {
+  static void _deleteUserWorkspaceFile(String name, {String? keep}) {
     try {
       final f = userWorkspaceFile(name);
-      if (f.existsSync()) f.deleteSync();
-    } catch (_) {}
+      if (!f.existsSync()) return;
+      if (keep != null &&
+          FileSystemEntity.identicalSync(f.path, userWorkspaceFile(keep).path)) {
+        return;
+      }
+      f.deleteSync();
+    } on FileSystemException {
+      return;
+    }
   }
 
   /// Take an imported workspace in. Returns the name it landed under, which
