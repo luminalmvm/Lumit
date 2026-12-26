@@ -94,7 +94,7 @@ void main() {
     ]);
     await first.refresh();
     expect(first.entries, hasLength(6));
-  }, skip: Platform.isWindows ? false : 'only holds off other processes here');
+  });
 
   test('removing a saved item frees its package and nothing else', () async {
     final library = MediaLibrary.current;

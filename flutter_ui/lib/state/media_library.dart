@@ -179,16 +179,20 @@ class MediaLibrary extends ChangeNotifier {
     }
   }
 
-  Future<void> _locked(Future<void> Function() action) async {
+  static Future<void> _writes = Future.value();
+
+  Future<void> _locked(Future<void> Function() action) {
+    final done = _writes.then((_) => _withFileLock(action));
+    _writes = done.catchError((Object _) {});
+    return done;
+  }
+
+  Future<void> _withFileLock(Future<void> Function() action) async {
     await Directory(root).create(recursive: true);
     final lock = await File(assetJoin(root, 'catalog.lock'))
         .open(mode: FileMode.append);
     try {
-      try {
-        await lock.lock(FileLock.blockingExclusive);
-      } on FileSystemException {
-        // Some network drives have no locks.
-      }
+      await lock.lock(FileLock.blockingExclusive);
       await action();
     } finally {
       await lock.close();
