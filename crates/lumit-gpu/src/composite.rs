@@ -741,7 +741,7 @@ impl Compositor {
                     push_constant_ranges: &[],
                 });
         let accumulation = |label, entry, format| {
-            crate::fullscreen_pipeline(
+            crate::colour::fullscreen_pipeline(
                 &ctx.device,
                 &accum_pipeline_layout,
                 &shader,

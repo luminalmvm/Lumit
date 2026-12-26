@@ -61,7 +61,6 @@ pub(crate) fn publish(snapshot: lumit_budget::Snapshot, overdrawn: u64) {
     OVERDRAWN.store(overdrawn, Ordering::Relaxed);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn publish_machine() {
     lumit_budget::set_machine(
         crate::api::system::video_memory_bytes(),

@@ -2721,6 +2721,7 @@ dependencies = [
  "libloading 0.8.9",
  "lumit-budget",
  "lumit-core",
+ "lumit-gpu",
  "lumit-ingress",
  "lumit-tether",
  "miniz_oxide",
@@ -2733,6 +2734,7 @@ dependencies = [
  "thiserror 2.0.18",
  "wasm-bindgen",
  "web-time",
+ "wgpu",
  "zune-jpeg",
 ]
 

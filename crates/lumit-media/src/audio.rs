@@ -22,6 +22,7 @@ use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::swresample::SwrContext;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -227,6 +228,7 @@ pub struct AudioReader {
     lossless: bool,
     /// The timestamp of the first frame a decode from the top hands out,
     /// which is sample nought.
+    first: Option<i64>,
     origin: Option<i64>,
     /// Output frames the resampler has made, counted from the top of the file.
     produced: u64,
@@ -334,6 +336,7 @@ impl AudioReader {
             prefix_samples: 0,
             lands: continuous.is_some() && in_rate > 0 && time_base.num > 0 && time_base.den > 0,
             lossless,
+            first: None,
             origin: None,
             produced: 0,
             wanted_from: 0,
@@ -636,6 +639,7 @@ impl AudioReader {
     /// landing does not check out against this frame.
     fn placed(&mut self, frame: &AVFrame) -> Option<usize> {
         if self.landing.is_none() {
+            self.first.get_or_insert(frame.pts);
             if self.lands && self.origin.is_none() {
                 let (num, den) = self.time_base;
                 let scale = i128::from(num) * i128::from(self.in_rate);
