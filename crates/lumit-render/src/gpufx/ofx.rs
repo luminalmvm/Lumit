@@ -168,7 +168,6 @@ impl GpuEffect for PluginPass {
             None,
             aux.neighbours(),
             (w, h),
-            instance,
             lumit_core::fx::registry::working::Operation::Filter {
                 instance,
                 local: lt,
@@ -253,7 +252,6 @@ pub(crate) fn transition(
             Some(&to),
             &[],
             pair.size,
-            pair.effect.id,
             lumit_core::fx::registry::working::Operation::Transition {
                 effect: &pair.effect,
                 local: pair.local,
@@ -314,10 +312,14 @@ fn shared(
     target: Option<&Tex>,
     neighbours: &[(i32, Tex)],
     size: (u32, u32),
-    instance: Uuid,
     job: lumit_core::fx::registry::working::Operation<'_>,
 ) -> Option<Tex> {
+    use lumit_core::fx::registry::working::Operation;
     let pass = def.device_pass()?;
+    let instance = match &job {
+        Operation::Filter { instance, .. } => *instance,
+        Operation::Transition { effect, .. } => effect.id,
+    };
     let mut inputs = vec![source];
     inputs.extend(target);
     let mut offsets = Vec::with_capacity(neighbours.len());
