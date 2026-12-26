@@ -1709,7 +1709,6 @@ fn comp_walk(
             // Effects and masks: the stack its own picture runs, as a track
             // matte's, at its decode scale so its px@comp radii stay honest.
             let slt = clocks.local_time(src, t_comp);
-            let src = &*groups::seen_at(doc, src, slt);
             let (fx, colour_tables, flare_lens_files) = if mode.folds_effects() {
                 let comp_diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
                 let scale = tex_w as f32 / natural_w.max(1.0);
@@ -1969,7 +1968,6 @@ fn comp_walk(
             .filter(|_| !input.fx.is_empty());
         if let Some(src) = src {
             let slt = clocks.local_time(src, t_comp);
-            let src = &*groups::seen_at(doc, src, slt);
             // The frame's own time, so a comp the graph reads finds its clips.
             let frame_slt = clocks.local_time(src, frame_t);
             input.graph_fx = graph_fx_with(
@@ -1991,12 +1989,12 @@ fn comp_walk(
     // the layer as the effects above that one leave it, where it is, for an
     // effect that shows its own input at another moment.
     let own_picture = |owner: uuid::Uuid, upto: Option<uuid::Uuid>| -> Option<DofInputDraw> {
-        let (idx, src) = comp
+        let (idx, stored) = comp
             .layers
             .iter()
             .enumerate()
             .find(|(_, l)| l.id == owner)?;
-        let src = sources.layer(src.id, Default::default())?;
+        let src = sources.layer(owner, Default::default())?;
         let below = match (src.is_adjustment(), upto) {
             (true, None) => return None,
             (true, Some(_)) => Some(moments::below_picture(
@@ -2011,8 +2009,8 @@ fn comp_walk(
             (false, _) => None,
         };
         let slt = clocks.local_time(src, t_comp);
-        let stored = src;
-        let src = &*groups::seen_at(doc, src, slt);
+        let seen = upto.map(|_| groups::seen_at(doc, stored, slt));
+        let src = seen.as_deref().unwrap_or(src);
         let last = upto.map(|id| moments::index_of(id, src, stored));
         let context = context_of(src.id);
         let place = upto.is_none().then(|| {
@@ -2670,7 +2668,8 @@ fn comp_walk(
         // dropdown chose a source that gated nothing at all.
         let matte = MatteDraw::chain(comp, layer, |mr, src| {
             let mlt = clocks.local_time(src, t_comp);
-            let src = &*groups::seen_at(doc, src, mlt);
+            let worn = groups::worn_at(doc, src, mlt);
+            let src = worn.as_ref().unwrap_or(src);
             let context = context_of(src.id);
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the

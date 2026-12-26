@@ -14,6 +14,7 @@ use lumit_core::fx::temporal::FlowWant;
 use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::CameraPose;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use lumit_core::sequence::effect_stack::is_intrinsic;
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
@@ -384,7 +385,8 @@ fn canvas(
     (outgoing, incoming): (&Clip, &Clip),
     size: (f32, f32),
 ) -> (f32, f32) {
-    if [outgoing, incoming].iter().any(|c| c.placement.is_some()) {
+    let placed = |c: &&Clip| c.placement.is_some() || c.effects.iter().any(is_intrinsic);
+    if [outgoing, incoming].iter().any(placed) {
         (comp.width as f32, comp.height as f32)
     } else {
         size
