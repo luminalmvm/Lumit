@@ -922,6 +922,9 @@ void main() {
 
     testWidgets('every composition picked and dropped becomes a layer',
         (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       final p = withComp();
       final made = [
         for (final name in ['One', 'Two'])
@@ -937,7 +940,7 @@ void main() {
         ),
         state: p.state,
         uiState: p.uiState,
-        size: const Size(1400, 700),
+        size: const Size(1400, 900),
       ));
       await tester.pump();
       Finder row(int i) =>

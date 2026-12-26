@@ -28,6 +28,7 @@ import '../shell/create_captions_dialog_frb.dart' show createCaptionsFrb;
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../shell/stretch_dialog_frb.dart';
 import 'layer_source_menu.dart';
+import 'template_place.dart' show decomposeInPlace;
 import 'text_animation_presets.dart' show textPresetRows;
 import '../state/beats_notice.dart' show detectCompBeats;
 import '../state/dock.dart';
@@ -191,6 +192,11 @@ List<MenuEntry> layerMenuEntries(
   return [
     if (source case final ItemReference_Composition precomp)
       MenuEntry(l10n.projectOpen, () => ui.openNestedComp(layer, precomp.field0)),
+    if (!many && (kind == BridgeLayerKind.precomp ||
+        (info.clips.length == 1 && info.clips.single.sourceIsComp &&
+            info.clips.single.angle == null && info.clips.single.artworkLabel == null)))
+      MenuEntry(l10n.decomposeInPlace, locked ? null : () =>
+          decomposeInPlace(app, ui, comp, layer)),
     if (onRename != null)
       MenuEntry(l10n.rename, many || locked ? null : onRename,
           action: 'layer.rename'),

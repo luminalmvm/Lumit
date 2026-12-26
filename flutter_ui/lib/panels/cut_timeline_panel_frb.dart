@@ -63,7 +63,8 @@ import 'cut_buses.dart';
 import 'cut_insert.dart';
 import 'artwork_target.dart';
 import 'cut_kinds.dart';
-import 'template_place.dart' show placeTemplateInCut, graphEffectDrop, applyGraphDrop;
+import 'template_place.dart' show placeTemplateInCut, graphEffectDrop, applyGraphDrop, unpackDrop, UnpackPreview, decomposeInPlace;
+import 'unpack_preview.dart';
 import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
     enableClipRetime, freezeAtPlayhead, setRetime,
     RetimeClip, retimeClips, setClipsSpeed;
@@ -420,6 +421,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// clip that is not there yet. The drop puts it down exactly there.
   final _landing = ValueNotifier<List<CutLanding>>(const []);
   final _footagePreview = _FootagePreview();
+  final _unpackPreview = UnpackPreview();
+  final _unpackSpace = ValueNotifier<Map<int, double>>(const {});
+  ({double y, int? track})? _unpackAnchor;
   final ValueNotifier<({Offset at, int row, String text})?> _hint =
       ValueNotifier<({Offset at, int row, String text})?>(null);
   final ValueNotifier<CutHover?> _hover = ValueNotifier<CutHover?>(null);
@@ -635,6 +639,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _caught.dispose();
     _playheadCaught.dispose();
     _footagePreview.clear();
+    _unpackSpace.dispose();
+    _unpackPreview.dispose();
     _landing.dispose();
     _hint.dispose();
     _hover.dispose();
@@ -3968,16 +3974,28 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final ui = _ui;
     final at = _pointOnLanes(global, dropping: true);
     if (ui == null || at == null) return null;
-    final index = cutTrackAt(_tracks, at.dy, _tops);
-    if (index != null && at.dy >= _tops[index] + _heightOf(_tracks[index])) return null;
+    final unpack = data != null && unpackDrop(data);
+    final held = unpack && _unpackAnchor?.y == global.dy;
+    final index = held ? _unpackAnchor?.track : cutTrackAt(_tracks, at.dy, _tops);
+    if (index != null &&
+        (index >= _tracks.length ||
+            !held && at.dy >= _tops[index] + _heightOf(_tracks[index]))) {
+      return null;
+    }
     final fps = ui.model.fps;
     final still = (5 * fps).round();
+    final source = sourceDragOf(data);
+    final stream = switch (source?.streams) {
+      BridgeSourceStreams.video => CutTrackKind.picture,
+      BridgeSourceStreams.audio => CutTrackKind.sound,
+      _ => null,
+    };
     final (length, label, picture) = switch (data) {
       FootageDragData(:final label) ||
       CompDragData(:final label) ||
       SolidDragData(:final label) => (
           droppedProjectItems(data)!
-              .fold<int>(0, (n, item) => n + _itemFrames(ui, item)),
+              .fold<int>(0, (n, item) => n + _itemFrames(ui, item, source)),
           label,
           data is! FootageDragData,
         ),
@@ -3993,11 +4011,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     };
     if (length < 0 || cutOverBus(_tracks, _tops, at)) return null;
     final kind = index == null ? null : _tracks[index].kind;
-    final fits = picture
+    if (stream != null && (widget.audio && stream != CutTrackKind.sound ||
+        kind != null && kind != stream)) {
+      return null;
+    }
+    final fits = unpack || (picture
         ? kind == CutTrackKind.picture
         : kind != null &&
             kind != CutTrackKind.plain &&
-            kind != CutTrackKind.layerSound;
+            kind != CutTrackKind.layerSound);
     final axis = _laneAxis;
     final snapped = snappedDelta(
       rawFrames: at.dx < 0 ? ui.playheadFrame.value.toDouble() : axis.frameAtExact(at.dx),
@@ -4009,10 +4031,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     );
     return (
       track: fits ? index : null,
-      sound: widget.audio || !picture && kind == CutTrackKind.sound,
+      sound: unpack
+          ? index != null && _tracks[index].below
+          : widget.audio || !picture && (stream ?? kind) == CutTrackKind.sound,
       fresh: 0,
       frame: max(0, snapped.delta),
-      length: length,
+      length: unpack && index == null ? 0 : length,
       label: label,
       caught: snapped.caught,
     );
@@ -4200,7 +4224,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final heights = <double>[];
     for (final (i, track) in _tracks.indexed) {
       final height = _heightOf(track);
-      heights.add(height + _layout.size(track.id).details);
+      heights.add(height + _layout.size(track.id).details + (_unpackSpace.value[i] ?? 0));
       if (i < _pictureCount) {
         video += height;
       } else {
@@ -4305,12 +4329,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 details.data is EffectDragData && !(details.data is PresetDrag && (details.data as PresetDrag).item.kind == PresetKind.transitions),
             onMove: (details) {
               final data = details.data;
+              if (!unpackDrop(data)) _unpackAnchor = null;
               final target = switch (data) {
                 EffectDragData() => _effectTargetAt(details.offset, effect: data),
                 _ when graphEffectDrop(data) => _effectTargetAt(details.offset),
                 _ => null,
               };
               if (data is EffectDragData || target != null) {
+                _unpackPreview.clear();
                 _landing.value = const [];
                 _caught.value = null;
                 _dropOn.value = graphEffectDrop(data) && target != null &&
@@ -4324,6 +4350,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               }
             },
             onLeave: (_) {
+              _unpackAnchor = null;
+              _unpackPreview.clear();
               _footagePreview.clear();
               _landingSnap.reset(from: null);
               _dropOn.value = null;
@@ -4336,10 +4364,18 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               _dropOn.value = null;
               final landing = target == null ? _landingOf(details.data, details.offset) : null;
               final frame = landing?.frame;
+              _unpackAnchor = null;
               _footagePreview.clear();
               _landingSnap.reset(from: null);
               _landing.value = const [];
               _caught.value = null;
+              if (landing != null && unpackDrop(details.data)) {
+                _unpackSpace.value = const {};
+                await _unpackPreview.drop(context.read<LumitState>(), ui, comp, details.data,
+                    landing.frame, _unpackTrack(landing));
+                return;
+              }
+              _unpackPreview.clear();
               if (target != null) {
                 final layer = target.track.entry.layer;
                 final clip = target.clip?.id;
@@ -4358,14 +4394,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               switch (details.data) {
                 case final LibraryDragData drag:
                   if(landing==null)return;
-                  final plan=_planFootage(ui,landing,details.offset);
-                  final files=await resolveLibraryDrop(context.read<LumitState>(),ui,comp,drag,landing.frame);
+                  final plan=_planFootage(ui,landing,details.offset,drag.sourceDrag);
+                  final files=await resolveLibraryDrop(context.read<LumitState>(),drag);
                   if(!mounted||ui.selectedComp!=comp)return;
-                  if(files.isNotEmpty){await _dropFootage(comp,files,plan);}else if(drag.arrangement){_afterWrite();}
+                  if(files.isNotEmpty){await _dropFootage(comp,files,plan);}
                 case FootageDragData() || CompDragData() || SolidDragData():
                   if (landing != null) {
                     await _dropItems(comp, droppedProjectItems(details.data)!,
-                        details.offset, landing);
+                        details.offset, landing, place: _planFootage(ui, landing, details.offset, sourceDragOf(details.data)));
                   }
                 case TemplateDragData(:final path):
                   await _dropTemplate(comp, path, details.offset,
@@ -4390,7 +4426,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       data is TemplateDragData && !graphEffectDrop(data)),
               child: LayoutBuilder(
                 builder: (context, box) => AnimatedBuilder(
-                  animation: _layout.clock,
+                  animation: Listenable.merge([_layout.clock, _unpackSpace]),
                   builder: (context, _) {
                   final heights = _layoutRows();
                   final outlineWidth = min(
@@ -4845,6 +4881,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                               ],
                             ),
                           ))),
+                          if (_unpackSpace.value[i] case final space?) SizedBox(height: space),
                         ]), surface: t.m.panel);
                       },
                     ),
@@ -4886,7 +4923,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   List<CutTrackPane> _panes(double height) => cutTrackPanes(
       _tops, _pictureCount, height, _settings.cutVideoFraction,
-      pictureLeading: _pictureFoldLeading, trackHeights: _trackHeights);
+      pictureLeading: _pictureFoldLeading, forwardLeading: _unpackSpace.value[-1] ?? 0,
+      trackHeights: _trackHeights);
 
   void _showLayer(UuidValue layer) {
     final id = layer.toString();
@@ -5819,6 +5857,26 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       : _landingBoxes(t, axis, pane, boxes),
                                 ),
                               )),
+                              Positioned.fill(child: IgnorePointer(
+                                child: ListenableBuilder(
+                                  listenable: _unpackPreview,
+                                  builder: (context, _) {
+                                    if (_unpackPreview.value.isEmpty) return const SizedBox.shrink();
+                                    final top = pane.contentTop(positionOf(controller)?.pixels ?? 0) + pane.shift;
+                                    return unpackGhosts(t, axis, _unpackPreview.value, [
+                                      for (var i = pane.first; i < pane.end; i++)
+                                        if (_tracks[i].kind != CutTrackKind.layerSound)
+                                          (id: _tracks[i].entry.layer.internallayerId,
+                                           top: _tops[i] + pane.shift, height: _heightOf(_tracks[i]),
+                                           bottom: _tops[i + 1] + pane.shift - (_unpackSpace.value[i] ?? 0)),
+                                    ], order: {for (final (i, entry) in ui.model.layers.indexed)
+                                        entry.layer.internallayerId: i},
+                                        top: top, bottom: top + pane.viewport, rowHeight: _trackHeight,
+                                        fromBottom: pane.fromBottom,
+                                        audio: _pictureCount > 0 && _pictureCount < _tracks.length ? pane.audio : null);
+                                  },
+                                ),
+                              )),
                               ValueListenableBuilder<SnapTarget?>(
                                 valueListenable: _playheadCaught,
                                 builder: (context, target, _) {
@@ -6088,6 +6146,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                             _propertyRows!.lanes(track.id, axis, _snap, _snapTargets,
                                                 _placements(track)),
                                       ),
+                                      if (_unpackSpace.value[pane.first + local] case final space?)
+                                        SizedBox(height: space),
                                     ]));
                                   },
                                 )),

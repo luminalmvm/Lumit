@@ -996,6 +996,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 ),
                 child: MenuLabel(l10n.cutAddNodeGraph, ticked: false),
               ),
+          if (one && clip.sourceIsComp && clip.artworkLabel == null && clip.angle == null)
+            _row(close, 'ctl-menu-decompose', l10n.decomposeInPlace,
+                () => decomposeInPlace(context.read<LumitState>(), ui, comp, track.entry.layer, clip.id),
+                enabled: !track.entry.info.switches.locked),
           if (one && clip.sourceIsComp && clip.angle == null)
             _row(close, 'ctl-menu-independent', l10n.cutMakeIndependent,
                 () => ui.commitClipEdit(BridgeSelectionEdit.makeIndependent(clip: clip.id)),

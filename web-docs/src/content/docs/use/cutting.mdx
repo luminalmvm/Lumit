@@ -329,6 +329,14 @@ source playhead moves to its start. Drag the edges to change **In** and **Out**.
 Hold `Shift` while dragging to bypass snapping. Right-click and choose **Clear marks**
 to use the whole file again. The region in the composition stays where you left it.
 
+Source and the Project or Library filmstrip share the same marks. In the Source picture,
+click the audio icon to see the waveform. Click the video icon to go back to the picture.
+Both views keep the same frame and region.
+
+- Drag the picture onto the timeline to bring in video and audio together.
+- Drag the video or audio icon onto a matching track to bring in only that stream.
+- Drag inside the marked filmstrip in Project or Library to bring in both streams.
+
 <Shot file="use-cutting-source-view.webp" caption="The source view, with In and Out marked on the ruler under the picture." />
 
 | Control | What it does |
@@ -357,8 +365,13 @@ with the source view in front. The ruler shows the markers. **Add marker** and *
 markers** are on the source view's right-click menu, and right-clicking a marker on the ruler
 offers **Delete marker**. The menu also has **Reveal in Project panel** and **Close source**.
 
-With no marks set, the whole item is placed. The clip lands on the selected picture track,
-or the lowest one, or a new track when the composition has none. The playhead moves to the
+**Insert** and **Overwrite** follow the active Source view, including when you use
+their shortcuts. The picture brings in video with its audio. The waveform brings
+in audio alone. With no marks set, the whole item is placed.
+
+Select a video track for the picture or an audio track for the waveform. If the
+selection doesn't match, Lumit uses the lowest video track or the first audio
+track and creates a track if needed. The playhead moves to the
 end of the placed clip.
 
 **Replace** keeps the clip's effects, fades, gain, animation and speed curve. With
@@ -954,6 +967,29 @@ A composition you precompose in place appears in NLE as the same kind of clip as
 composition dragged in from Project. You can split it, move it between picture layers,
 ripple delete it or edit its speed. Each placement has its own timing. Opening either
 half of a split takes you into the same editable source composition.
+
+To turn one instance back into editable pieces, right-click the composition clip
+or precomp layer and choose **Decompose in place**. Lumit keeps the part between
+the instance’s trims, including its linked sound. The source composition and
+its other instances stay intact. Undo restores the nested instance in one step.
+
+Lumit places the lowest video layer on the original track when it fits, then
+looks for free tracks above it. Linked audio starts on its own track and works
+downwards. Lumit skips locked tracks and conflicting clips. It adds tracks
+only when it runs out of space or a layer needs its own settings. New tracks
+keep custom names. For default names, Lumit uses the next free video or
+audio track number in the destination.
+
+This unpacks one level. If an effect, time change or layer link on the instance
+can’t be carried across, Lumit leaves it in place. To start with the original
+contents instead, hold `Alt` and drag the composition from Project or Library.
+The preview shows the individual clips, their gaps and the tracks they’ll use.
+Move the pointer to try another placement. Leaving the timeline cancels the
+preview without adding anything to the project.
+
+The track under the pointer is the starting track. Lumit uses the same placement
+rules as **Decompose in place**, leaving existing clips untouched. Drop outside
+the tracks to start from the lowest video track and the first audio track.
 
 In NLE, **Layer → Precompose** packs the selected clips into a composition at their
 original position. With **Linked** on, their linked sound comes with them. Other clips

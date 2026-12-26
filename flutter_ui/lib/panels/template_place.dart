@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:lumit_flutter/src/rust/api/cut/fold/decompose.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
@@ -33,6 +35,186 @@ Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
   } catch (_) {
     app.postNotice(l10n.templatePlaceFailed, error: true);
     return null;
+  }
+}
+
+bool unpackDrop(Object data) =>
+    HardwareKeyboard.instance.isAltPressed &&
+    switch (data) {
+      NodeGraphDragData() => false,
+      CompDragData(:final items) => items.length <= 1,
+      TemplateDragData(:final unpackable) => unpackable,
+      _ => false,
+    };
+
+typedef _Location = ({int frame, UuidValue? track});
+
+class _UnpackSession {
+  final CompositionReference comp;
+  final Object data;
+  final Future<UnpackDrag?> source;
+  _Location? location;
+  Future<void>? running;
+
+  _UnpackSession(this.comp, this.data, _Location at)
+      : source = comp.prepareUnpack(
+            action: switch (data) {
+          CompDragData(:final comp) => BridgeUnpack.project(
+              composition: comp.internalid, frame: at.frame, track: at.track),
+          TemplateDragData(:final path) =>
+            BridgeUnpack.library_(path: path, frame: at.frame, track: at.track),
+          _ => throw ArgumentError.value(data),
+        });
+
+  Future<void> close() async {
+    location = null;
+    await running;
+    try {
+      (await source)?.dispose();
+    } catch (_) {}
+  }
+}
+
+class UnpackPreview extends ValueNotifier<List<BridgeUnpackRow>> {
+  UnpackPreview() : super(const []);
+  _UnpackSession? _session;
+  void Function(List<BridgeUnpackRow>)? _reserve;
+
+  _UnpackSession _open(CompositionReference target, Object data, _Location at) {
+    final current = _session;
+    if (current != null && current.comp == target && current.data == data) {
+      return current;
+    }
+    clear();
+    return _session = _UnpackSession(target, data, at);
+  }
+
+  void show(CompositionReference target, Object data, int frame,
+      UuidValue? track, void Function(List<BridgeUnpackRow>) reserve) {
+    final at = (frame: frame, track: track);
+    final session = _open(target, data, at);
+    _reserve = reserve;
+    if (session.location == at) return;
+    if (session.location?.track != track) value = const [];
+    session.location = at;
+    session.running ??= _preview(session);
+  }
+
+  Future<void> _preview(_UnpackSession session) async {
+    try {
+      final drag = await session.source;
+      if (drag == null) return;
+      while (session.location != null) {
+        final at = session.location!;
+        final rows = await drag.landings(frame: at.frame, track: at.track);
+        if (session.location == at) {
+          _reserve?.call(rows);
+          value = rows;
+          break;
+        }
+      }
+    } catch (_) {
+      if (_session == session) {
+        _reserve?.call(const []);
+        value = const [];
+      }
+    } finally {
+      session.running = null;
+    }
+  }
+
+  Future<void> drop(
+      LumitState app,
+      LumitUiState ui,
+      CompositionReference target,
+      Object data,
+      int frame,
+      UuidValue? track) async {
+    final session = _open(target, data, (frame: frame, track: track));
+    _session = null;
+    _reserve = null;
+    session.location = null;
+    value = const [];
+    try {
+      await _unpack(app, ui, target, () async {
+        await session.running;
+        final drag = await session.source;
+        if (drag == null) return BridgeCutResult.nestingLoop;
+        if (ui.selectedComp != target) return BridgeCutResult.stale;
+        return drag.placeAt(frame: frame, track: track);
+      });
+    } finally {
+      await session.close();
+    }
+  }
+
+  void clear() {
+    _reserve?.call(const []);
+    _reserve = null;
+    _session?.close();
+    _session = null;
+    value = const [];
+  }
+
+  @override
+  void dispose() {
+    _session?.close();
+    _session = null;
+    super.dispose();
+  }
+}
+
+Future<void> decomposeInPlace(LumitState app, LumitUiState ui,
+        CompositionReference target, LayerReference layer, [UuidValue? clip]) =>
+    _unpack(
+        app,
+        ui,
+        target,
+        () => target.unpackComposition(
+            action: clip == null
+                ? BridgeUnpack.layer(layer: layer.internallayerId)
+                : BridgeUnpack.clip(clip: clip)));
+
+Future<void> _unpack(
+    LumitState app,
+    LumitUiState ui,
+    CompositionReference target,
+    Future<BridgeCutResult> Function() commit) async {
+  if (ui.selectedComp != target) return;
+  final project = app.project;
+  final before = {
+    for (final e in ui.model.layers) e.layer.internallayerId: e.info.clips,
+  };
+  try {
+    final result = await commit();
+    if (app.project != project) return;
+    if (result != BridgeCutResult.done) {
+      ui.reportCut(result);
+      return;
+    }
+    app.notifyDocumentChanged();
+    if (ui.selectedComp != target) return;
+    ui.model.refresh();
+    final layers = <LayerReference>[];
+    final placed = <String>{};
+    for (final entry in ui.model.layers) {
+      final previous = before[entry.layer.internallayerId];
+      if (identical(previous, entry.info.clips)) continue;
+      final existing = previous?.map((c) => c.id).toSet();
+      final added =
+          entry.info.clips.where((c) => existing?.contains(c.id) != true);
+      if (previous != null && added.isEmpty) continue;
+      layers.add(entry.layer);
+      placed.addAll(added.map((c) => c.id.toString()));
+    }
+    if (placed.isEmpty) {
+      ui.selectPlacedLayers(layers);
+    } else {
+      ui.setSelection(layers);
+      ui.selectTimelineClips(placed, selectLayer: false);
+    }
+  } catch (_) {
+    app.postNotice(l10n.cannotUnpackComposition, error: true);
   }
 }
 

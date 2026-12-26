@@ -123,7 +123,8 @@ import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'timeline_shape_rows_frb.dart' show deleteShapeEntriesAt;
-import 'template_place.dart' show placeTemplateInTimeline;
+import 'template_place.dart' show placeTemplateInTimeline, unpackDrop, UnpackPreview;
+import 'unpack_preview.dart';
 import '../widgets/row_marquee.dart' show RowMarquee;
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
@@ -2347,6 +2348,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// it: where in the stack the pointer let go is where the footage lands.
   final GlobalKey _dropArea = GlobalKey();
   final GlobalKey _laneContent = GlobalKey();
+  final _unpackPreview = UnpackPreview();
   final ValueNotifier<_DropLanding?> _dropLanding = ValueNotifier(null);
   List<SnapTarget>? _dropSnap;
   int? _dropCompFrames;
@@ -4109,6 +4111,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _laneKeys.dispose();
     _laneMarquee.dispose();
     _markerPreview.dispose();
+    _unpackPreview.dispose();
     _dropLanding.dispose();
     _vOutline.dispose();
     _vLane.dispose();
@@ -4683,7 +4686,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   _DropLanding? _dropLandingOf(LumitUiState ui, Object? data, Offset global,
       List<double> heights, List<SnapTarget> Function() snap,
-      DensityTokens density) {
+      DensityTokens density, {int? anchor}) {
     final box = _laneContent.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final fps = ui.model.fps;
@@ -4693,7 +4696,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         data is FootageDragData &&
         data.footage.length > 1;
     int footageFrames(FootageReference f) =>
-        ui.footageFramesHere(f) ?? (run ? still : frames);
+        ui.footageFramesHere(f, sourceDrag: sourceDragOf(data)) ?? (run ? still : frames);
 
     final (length, label) = switch (data) {
       FootageDragData(:final footage, :final label) => (
@@ -4717,7 +4720,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (length < 0) return null;
     final local = box.globalToLocal(global);
     final scrolled = _vLane.hasClients ? _vLane.offset : 0.0;
-    final slot = layerDropSlot(heights, local.dy - density.ruler + scrolled);
+    final slot = anchor ?? layerDropSlot(heights, local.dy - density.ruler + scrolled);
     final top = heights.take(slot).fold<double>(0, (a, h) => a + h) - scrolled;
     final axis = TimelineAxis(
         frames: _laneFrames, width: _laneViewport * _zoom, inset: _axisPad);
@@ -4739,6 +4742,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       length: length,
       top: top,
       label: label,
+      unpack: data != null && unpackDrop(data),
       caught: snapped.caught,
     );
   }
@@ -4751,7 +4755,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final caught = landing.caught;
     return Stack(
       children: [
-        Positioned.fill(
+        if (!landing.unpack) Positioned.fill(
           child: ClipRect(
             clipper: LayerGapClip(_layerDrag, heights, _vLane),
             child: Stack(
@@ -4793,7 +4797,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     );
   }
 
-  BridgeLayerEntry? _layerUnder(List<LayerRow> rows,
+  int? _rowUnder(List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return null;
@@ -4805,7 +4809,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     var bottom = 0.0;
     for (var i = 0; i < rows.length; i++) {
       bottom += heights[i];
-      if (y < bottom) return rows[i].bodyDrawn ? rows[i].entry : null;
+      if (y < bottom) return rows[i].bodyDrawn ? i : null;
     }
     return null;
   }
@@ -5176,26 +5180,46 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             onWillAcceptWithDetails: (details) => _canInsertAsset(details.data),
             onMove: (details) {
               if (!_canInsertAsset(details.data)) return;
-              final over = HardwareKeyboard.instance.isAltPressed
-                  ? _layerUnder(rows, blockHeights, details.offset, t.density)
+              final unpack = unpackDrop(details.data);
+              final row = HardwareKeyboard.instance.isAltPressed
+                  ? _rowUnder(rows, blockHeights, details.offset, t.density)
                   : null;
-              final id = over?.layer.internallayerId.toString();
+              final id = unpack || row == null
+                  ? null : rows[row].entry.layer.internallayerId.toString();
               if (id != _replacing) {
                 setState(() => _highlighted = _replacing = id);
               }
               _dropLanding.value = id != null
                   ? null
                   : _dropLandingOf(ui, details.data, details.offset,
-                      blockHeights, dropSnap, t.density);
-              _layerDrag.room(id != null
-                  ? null
-                  : (
-                      slot:
-                          _dropSlot(blockHeights, details.offset, t.density),
-                      height: t.density.laneRow,
-                    ));
+                      blockHeights, dropSnap, t.density, anchor: row);
+              final landing = _dropLanding.value;
+              if (unpack && landing != null) {
+                _unpackPreview.show(comp, details.data, landing.frame,
+                    row == null ? null : rows[row].entry.layer.internallayerId, (preview) {
+                  final entries = [for (final (i, row) in rows.indexed)
+                    if (row.bodyDrawn) (i, row.entry.layer.internallayerId)];
+                  final slots = unpackSlots(preview, [for (final e in entries) e.$2], {
+                    for (final (i, entry) in ui.model.layers.indexed) entry.layer.internallayerId: i,
+                  });
+                  _layerDrag.roomFor([
+                    for (final slot in slots.entries)
+                      if (slot.key < entries.length)
+                        (slot: entries[slot.key].$1, height: slot.value.length * t.density.laneRow),
+                  ]);
+                });
+              } else {
+                _unpackPreview.clear();
+              }
+              if (!unpack) {
+                _layerDrag.room(id != null
+                    ? null
+                    : (slot: _dropSlot(blockHeights, details.offset, t.density),
+                        height: t.density.laneRow));
+              }
             },
             onLeave: (_) {
+              _unpackPreview.clear();
               _landingSnap.reset(from: null);
               _layerDrag.room(null);
               _dropLanding.value = null;
@@ -5216,9 +5240,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               _dropLanding.value = null;
               _dropSnap = null;
               _dropCompFrames = null;
+              final at = _dropIndex(
+                  ui, rows, blockHeights, details.offset, t.density);
+              final app = context.read<LumitState>();
+              if (!unpackDrop(details.data)) _unpackPreview.clear();
               if (HardwareKeyboard.instance.isAltPressed) {
-                final over = _layerUnder(
-                    rows, blockHeights, details.offset, t.density);
+                final row = _rowUnder(rows, blockHeights, details.offset, t.density);
+                final over = row == null ? null : rows[row].entry;
+                if (unpackDrop(details.data)) {
+                  await _unpackPreview.drop(app, ui, comp, details.data, frame, over?.layer.internallayerId);
+                  return;
+                }
                 final item = droppedProjectItems(details.data)?.firstOrNull;
                 if (over != null && item != null) {
                   final picked = ui.selectedLayerIds
@@ -5236,12 +5268,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                   return;
                 }
               }
-              // Where the pointer let go, not the top of the stack: dropping
-              // between two layers means "here", and a stack that ignores it
-              // has to be re-sorted by hand after every drop.
-              final at = _dropIndex(
-                  ui, rows, blockHeights, details.offset, t.density);
-              final app = context.read<LumitState>();
               if(details.data case final LibraryDragData drag){
                 await placeLibraryDrop(app,ui,comp,drag,frame,row:at);
                 return;
@@ -5253,6 +5279,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               final items = droppedProjectItems(details.data);
               if (items == null) return;
               final inserted = placeItems(app, ui, comp, items, row: at,
+                  sourceDrag: sourceDragOf(details.data),
                   frame: frame, endToEnd: !HardwareKeyboard.instance.isShiftPressed);
               if (inserted.isEmpty) return;
               showDroppedModelSettingsFrb(context, inserted);
@@ -6288,6 +6315,33 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                     Positioned.fill(
                       top: t.density.ruler,
                       child: IgnorePointer(
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([_unpackPreview, _layerDrag.seams, _vLane]),
+                          builder: (context, _) {
+                            if (_unpackPreview.value.isEmpty) return const SizedBox.shrink();
+                            var y = -(positionOf(_vLane)?.pixels ?? 0.0);
+                            final lanes = <UnpackLane>[];
+                            for (final (i, row) in rows.indexed) {
+                              final end = y + blockHeights[i];
+                              if (row.bodyDrawn) {
+                                final shift = _layerDrag.seams.value[i] ?? 0;
+                                lanes.add((id: row.entry.layer.internallayerId, top: y + shift,
+                                    height: t.density.laneRow, bottom: end + shift));
+                              }
+                              y = end;
+                            }
+                            return LayoutBuilder(builder: (_, size) => unpackGhosts(
+                                t, axis, _unpackPreview.value, lanes,
+                                order: {for (final (i, entry) in ui.model.layers.indexed)
+                                  entry.layer.internallayerId: i},
+                                top: 0, bottom: size.maxHeight, rowHeight: t.density.laneRow));
+                          },
+                        ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      top: t.density.ruler,
+                      child: IgnorePointer(
                         child: ClipRect(
                           child: ValueListenableBuilder<_DropLanding?>(
                             valueListenable: _dropLanding,
@@ -6386,6 +6440,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 }
 
 typedef _DropLanding = ({
+  bool unpack,
   int frame,
   int length,
   double top,
