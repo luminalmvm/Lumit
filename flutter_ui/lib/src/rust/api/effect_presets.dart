@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_effects`, `fit_preset`, `own_time`, `preset_size`, `record_preset_size`, `stack_preset`, `stack_raster`
+// These functions are ignored because they are not marked as `pub`: `apply_effects`, `edge_effect`, `fit_preset`, `own_time`, `preset_size`, `record_preset_size`, `stack_preset`, `stack_raster`
 
 /// The saved presets that hold one effect of the kind `name` and nothing
 /// else, in the library's order: what that effect's own menu can apply.

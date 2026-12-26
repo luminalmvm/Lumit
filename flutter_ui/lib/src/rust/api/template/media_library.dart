@@ -3,14 +3,18 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../../api.dart';
 import '../../frb_generated.dart';
+import '../composition.dart';
 import '../effect.dart';
 import '../footage.dart';
 import '../layer.dart';
 import '../state.dart';
+import 'library.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `arrange`, `isolate`
+// These functions are ignored because they are not marked as `pub`: `arrange`, `isolate`, `write_library_asset`
 
 Future<BridgeMediaInfo?> libraryMediaInfo({required String path}) =>
     BridgeLib.instance.api
@@ -38,3 +42,23 @@ Future<BridgeAudioPeaks> sourceWaveform(
 
 void scrubSource({required String path, int? frame}) => BridgeLib.instance.api
     .crateApiTemplateMediaLibraryScrubSource(path: path, frame: frame);
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LibrarySave>>
+abstract class LibrarySave implements RustOpaqueInterface {
+  void cancel();
+
+  static Future<LibrarySave> default_() =>
+      BridgeLib.instance.api.crateApiTemplateMediaLibraryLibrarySaveDefault();
+
+  factory LibrarySave() =>
+      BridgeLib.instance.api.crateApiTemplateMediaLibraryLibrarySaveNew();
+
+  Future<BridgeLibraryTemplate?> save(
+      {required CompositionReference composition,
+      required String path,
+      required String name,
+      required List<UuidValue> clips,
+      required List<UuidValue> layers,
+      required bool linked,
+      RustStreamSink<double>? onProgress});
+}

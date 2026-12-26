@@ -181,6 +181,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions;
 
   CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_LibrarySavePtr => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave;
+
+  CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_LibrarySourcePtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource;
 
@@ -260,6 +264,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   Expressions
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
+          dynamic raw);
+
+  @protected
+  LibrarySave
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
           dynamic raw);
 
   @protected
@@ -363,6 +372,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  LibrarySave
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          dynamic raw);
+
+  @protected
   LibrarySource
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           dynamic raw);
@@ -457,6 +471,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   Expressions
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
+          dynamic raw);
+
+  @protected
+  LibrarySave
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
           dynamic raw);
 
   @protected
@@ -809,6 +828,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLibraryFont dco_decode_box_autoadd_bridge_library_font(dynamic raw);
+
+  @protected
+  BridgeLibraryTemplate dco_decode_box_autoadd_bridge_library_template(
+      dynamic raw);
 
   @protected
   BridgeLightChannels dco_decode_box_autoadd_bridge_light_channels(dynamic raw);
@@ -3896,6 +3919,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeLibraryTemplate? dco_decode_opt_box_autoadd_bridge_library_template(
+      dynamic raw);
+
+  @protected
   BridgeLightChannels? dco_decode_opt_box_autoadd_bridge_light_channels(
       dynamic raw);
 
@@ -4449,6 +4476,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  LibrarySave
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          SseDeserializer deserializer);
+
+  @protected
   LibrarySource
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           SseDeserializer deserializer);
@@ -4549,6 +4581,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  LibrarySave
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          SseDeserializer deserializer);
+
+  @protected
   LibrarySource
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           SseDeserializer deserializer);
@@ -4644,6 +4681,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   Expressions
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
+          SseDeserializer deserializer);
+
+  @protected
+  LibrarySave
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
           SseDeserializer deserializer);
 
   @protected
@@ -5047,6 +5089,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLibraryFont sse_decode_box_autoadd_bridge_library_font(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLibraryTemplate sse_decode_box_autoadd_bridge_library_template(
       SseDeserializer deserializer);
 
   @protected
@@ -8721,6 +8767,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLibraryTemplate? sse_decode_opt_box_autoadd_bridge_library_template(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLightChannels? sse_decode_opt_box_autoadd_bridge_light_channels(
       SseDeserializer deserializer);
 
@@ -9330,6 +9380,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          LibrarySave self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           LibrarySource self, SseSerializer serializer);
 
@@ -9430,6 +9485,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          LibrarySave self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           LibrarySource self, SseSerializer serializer);
 
@@ -9524,6 +9584,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           Expressions self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          LibrarySave self, SseSerializer serializer);
 
   @protected
   void
@@ -9926,6 +9991,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_library_font(
       BridgeLibraryFont self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_library_template(
+      BridgeLibraryTemplate self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_light_channels(
@@ -13828,6 +13897,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLibraryFont? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_library_template(
+      BridgeLibraryTemplate? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_light_channels(
       BridgeLightChannels? self, SseSerializer serializer);
 
@@ -14479,6 +14552,18 @@ class BridgeLibWire implements BaseWire {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
               ptr);
 
+  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          int ptr) =>
+      wasmModule
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+              ptr);
+
+  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          int ptr) =>
+      wasmModule
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+              ptr);
+
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySource(
           int ptr) =>
       wasmModule
@@ -14680,6 +14765,14 @@ extension type BridgeLibWasmModule._(JSObject _) implements JSObject {
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
+          int ptr);
+
+  external void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
+          int ptr);
+
+  external void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibrarySave(
           int ptr);
 
   external void
