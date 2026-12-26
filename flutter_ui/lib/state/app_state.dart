@@ -414,33 +414,27 @@ class LumitState extends ChangeNotifier {
   /// [ask] false skips the question about unsaved changes, for a project that
   /// holds nothing of the user's.
   Future<void> newProject({bool ask = true, bool blank = false}) async {
-    if (_makingNew) return;
+    if (opening.value || recoveryPending) return;
     if (ask && unsavedNeedsAsking && !await askBeforeLeaving()) return;
+    if (opening.value || recoveryPending) return;
     final template = blank ? null : projectTemplate?.call();
     if (template != null) {
-      // Reading the template takes a moment, and the engine lets go of every
-      // open project once it has. The card is up until then.
-      if (opening.value) return;
-      _makingNew = opening.value = true;
-      openIsImport = false;
-      try {
-        final outcome = await LumitBridgeState.newProjectFrom(
-            path: template, onChangeStream: _changeSink());
-        if (outcome
-            case BridgeOpened_Opened(project: final made, :final converted)) {
-          _adopt(made);
-          return _sayConverted(converted);
-        }
-      } catch (_) {
-      } finally {
-        _makingNew = opening.value = false;
+      final outcome = await _readProject((progress) =>
+          LumitBridgeState.newProjectFrom(
+              path: template,
+              onChangeStream: _changeSink(),
+              onProgressStream: progress));
+      if (outcome
+          case BridgeOpened_Opened(project: final made, :final converted)) {
+        _adopt(made);
+        return _sayConverted(converted);
       }
+      _openFailed();
+      if (_openCancelled) return;
       postNotice(l10n.templateNotOpened, error: true);
     }
     _adopt(LumitBridgeState.newProject(onChangeStream: _changeSink()));
   }
-
-  bool _makingNew = false;
 
   final ShareState share = ShareState();
 
@@ -539,10 +533,10 @@ class LumitState extends ChangeNotifier {
       String? password,
       String? footage}) async {
     // One at a time, for [openProject]'s reason.
-    if (opening.value) return null;
+    if (opening.value || recoveryPending) return null;
     // Joining puts the open project away, like every other way out of one.
     if (unsavedNeedsAsking && !await askBeforeLeaving()) return null;
-    if (opening.value) return null;
+    if (opening.value || recoveryPending) return null;
     opening.value = true;
     _openProgressWatch?.cancel();
     _openProgressWatch = null;
@@ -579,7 +573,7 @@ class LumitState extends ChangeNotifier {
         _sayShare(l10n.shareLookJoined, sticky: true);
       }
     } else {
-      opening.value = false;
+      _openFailed();
     }
     return outcome;
   }
@@ -1026,7 +1020,7 @@ class LumitState extends ChangeNotifier {
   /// The first frame saying how far it has got, 0..1.
   void previewProgress(double fraction) {
     final last = openProgress.value;
-    if (!opening.value || last == null) return;
+    if (!opening.value || _pendingSink != null || last == null) return;
     if (!_firstFrame.isRunning) {
       _previewFrom = last.fraction;
       _firstFrame.start();
@@ -1049,6 +1043,7 @@ class LumitState extends ChangeNotifier {
   /// Take a phase report, but never let the bar go backwards — a late report
   /// arriving behind a later one would otherwise pull the fill back.
   void _reportOpenProgress(OpenProgress progress) {
+    if (!opening.value) return;
     final reached = openProgress.value?.fraction ?? -1;
     if (progress.fraction >= reached) openProgress.value = progress;
   }
@@ -1126,7 +1121,7 @@ class LumitState extends ChangeNotifier {
   /// on it (a project whose first render faults must not leave the interface
   /// covered), and by the session restore when it has no frame to ask for.
   void previewReady() {
-    if (!opening.value) return;
+    if (!opening.value || _pendingSink != null) return;
     _firstFrame
       ..stop()
       ..reset();
@@ -1203,6 +1198,36 @@ class LumitState extends ChangeNotifier {
     return real(here) == real(path);
   }
 
+  Future<T?> _readProject<T>(
+      Future<T> Function(RustStreamSink<OpenProgress>) start,
+      {bool importing = false}) async {
+    openIsImport = importing;
+    _openProgressWatch?.cancel();
+    openProgress.value =
+        OpenProgress(phase: OpenPhase.readingFile, fraction: 0);
+    opening.value = true;
+    final offer = _offerOpenCancel();
+    try {
+      final progress = RustStreamSink<OpenProgress>();
+      final pending = start(progress);
+      _openProgressWatch = progress.stream.listen(_reportOpenProgress);
+      return await pending;
+    } catch (_) {
+      return null;
+    } finally {
+      offer.cancel();
+      openCancel.value = null;
+    }
+  }
+
+  void _openFailed() {
+    _pendingSink = null;
+    _openProgressWatch?.cancel();
+    _openProgressWatch = null;
+    openProgress.value = null;
+    opening.value = false;
+  }
+
   /// [recover] false opens the file as it is, for the recovery dialogue's own
   /// opens, which must not ask the question again.
   ///
@@ -1221,45 +1246,16 @@ class LumitState extends ChangeNotifier {
     // Asked again, because another open can have started while the question
     // was up.
     if (opening.value || recoveryPending) return;
-    opening.value = true;
-    openIsImport = false;
     final clock = Stopwatch()..start();
-    final offer = _offerOpenCancel();
-    // Determinate from the first frame, before the engine has had a turn to
-    // say so: the card must not flip from a sweeping bar to a filling one a
-    // millisecond in. Nothing is claimed here — the fill is zero, and the
-    // engine's own first report replaces this as it starts reading.
-    openProgress.value =
-        OpenProgress(phase: OpenPhase.readingFile, fraction: 0);
-    // The engine's running commentary on the read. **Not cancelled when
-    // the call returns**: a phase report crosses to Dart on an event-loop turn
-    // of its own, so a subscription dropped the moment `openProject` resolved
-    // would take every report still in flight with it and leave the bar stuck
-    // at nought. It is let go at the start of the next open instead, by which
-    // time the engine has long finished talking about this one.
-    final progress = RustStreamSink<OpenProgress>();
-    // The call is *started* before the sink is listened to, and that order is
-    // not a style choice: a `RustStreamSink` has no stream until it has been
-    // handed to a call, and asking for one early throws. Handing it over is
-    // what opens the port; nothing is lost in between, because the stream
-    // buffers what arrives before the first listener (`listenAndBuffer`). The
-    // change sink beside it is attached the same way, after its own call.
     final shareEvents = RustStreamSink<BridgeShareEvent>();
-    final pending = LumitBridgeState.openProject(
-        path: path,
-        onChangeStream: _changeSink(),
-        onProgressStream: progress,
-        shareEvents: shareEvents);
-    _openProgressWatch?.cancel();
-    _openProgressWatch = progress.stream.listen(_reportOpenProgress);
-    // Anything but opened leaves the previous project loaded, rather than the
-    // app being left with none.
-    final outcome = await _orNull(pending);
-    offer.cancel();
-    openCancel.value = null;
+    final outcome = await _readProject((progress) =>
+        LumitBridgeState.openProject(
+            path: path,
+            onChangeStream: _changeSink(),
+            onProgressStream: progress,
+            shareEvents: shareEvents));
     if (outcome is! BridgeOpened_Opened) {
-      openProgress.value = null;
-      opening.value = false;
+      _openFailed();
       if (outcome is BridgeOpened_OpenElsewhere) {
         // Another Lumit window has this project, and it has come forward
         // where the system allows. A Lumit started only to open it has
@@ -1342,9 +1338,9 @@ class LumitState extends ChangeNotifier {
   Future<BridgeImportReport?> importAeBundle(String path) async {
     // One at a time, for [openProject]'s reason: `_pendingSink` is a single
     // field and two adoptions in flight would have the second take the first's.
-    if (opening.value) return null;
+    if (opening.value || recoveryPending) return null;
     if (unsavedNeedsAsking && !await askBeforeLeaving()) return null;
-    if (opening.value) return null;
+    if (opening.value || recoveryPending) return null;
     // Forgiveness before the engine sees the path: people naturally pick the
     // folder *containing* the bundle, not the bundle itself. One unambiguous
     // `.lum-bundle` child is what they meant. Presentation routing only — the
@@ -1363,29 +1359,15 @@ class LumitState extends ChangeNotifier {
     } catch (_) {
       // Unreadable folder: the engine's own refusal will say so.
     }
-    opening.value = true;
-    openIsImport = true;
-    final offer = _offerOpenCancel();
-    // Determinate from the first frame and reported as an open is, for
-    // [openProject]'s reasons.
-    openProgress.value =
-        OpenProgress(phase: OpenPhase.readingFile, fraction: 0);
-    final progress = RustStreamSink<OpenProgress>();
-    final pending = LumitBridgeState.importAeBundle(
-        path: target,
-        onChangeStream: _changeSink(),
-        onProgressStream: progress);
-    _openProgressWatch?.cancel();
-    _openProgressWatch = progress.stream.listen(_reportOpenProgress);
-    final imported = await _orNull(pending);
-    offer.cancel();
-    openCancel.value = null;
-    if (imported == null && _openCancelled) {
-      openProgress.value = null;
-      opening.value = false;
-      return null;
-    }
+    final imported = await _readProject(
+        (progress) => LumitBridgeState.importAeBundle(
+            path: target,
+            onChangeStream: _changeSink(),
+            onProgressStream: progress),
+        importing: true);
     if (imported == null) {
+      _openFailed();
+      if (_openCancelled) return null;
       // Three misses, three answers. An `.aep` the parser could not read is
       // the one the direct route made possible and the one worth being calm
       // about: a newer After Effects may store something this build has not
@@ -1408,20 +1390,11 @@ class LumitState extends ChangeNotifier {
                   ? l10n.aeBundleFromAep
                   : l10n.aeCouldNotImport(path),
           error: true);
-      opening.value = false;
       return null;
     }
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(imported.project);
     return imported.report;
-  }
-
-  Future<T?> _orNull<T>(Future<T> call) async {
-    try {
-      return await call;
-    } catch (_) {
-      return null;
-    }
   }
 
   /// The sink Rust pushes scoped document changes down. Held for the call so

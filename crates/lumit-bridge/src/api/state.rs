@@ -573,6 +573,26 @@ pub(crate) fn report_phase(sink: Option<&OpenProgressStream>, phase: OpenPhase) 
     }
 }
 
+fn packed_progress(on_progress: Option<&OpenProgressStream>) -> impl FnMut(f64) + '_ {
+    let mut sent = -1.0_f64;
+    move |copied| {
+        // The copy fills the bar from this phase's start to the next one's.
+        let from = phase_fraction(OpenPhase::ReadingPackedMedia);
+        let to = phase_fraction(OpenPhase::ResolvingMedia);
+        let fraction = from + (to - from) * copied;
+        if fraction - sent < 0.005 {
+            return;
+        }
+        sent = fraction;
+        if let Some(sink) = on_progress {
+            let _ = sink.add(OpenProgress {
+                phase: OpenPhase::ReadingPackedMedia,
+                fraction,
+            });
+        }
+    }
+}
+
 // The open projects, and the change stream each one publishes to.
 //
 // Two registries rather than one struct, because the change observer needs the
@@ -778,9 +798,6 @@ impl LumitBridgeState {
     /// beside the template, as it is when the template is opened.
     ///
     /// Not sync, for the reason [`Self::open_project`] is not.
-    // ponytail: footage packed inside the template is not unpacked, since
-    // there is no project folder yet to unpack it into. Unpack to a temporary
-    // folder if templates turn out to carry footage.
     pub fn new_project_from(
         path: &str,
         on_change_stream: Option<CallbackStream>,
@@ -795,8 +812,8 @@ impl LumitBridgeState {
             return Ok(BridgeOpened::NotOpened);
         };
         let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
-        doc.id = Uuid::now_v7();
         let beside = path.parent().unwrap_or_else(|| Path::new(""));
+        crate::packing::from_template(&mut doc, &path, beside, packed_progress(progress));
         let Some((project, _missing)) = adopt(doc, None, beside, on_change_stream, progress)?
         else {
             return Ok(BridgeOpened::NotOpened);
@@ -808,14 +825,6 @@ impl LumitBridgeState {
 
 /// Make `doc` the open project: relink its media, hand every project already
 /// open its farewell, and register this one in its place.
-///
-/// **The one road into the registry for a document that came from outside**,
-/// shared by [`LumitBridgeState::open_project`] and by the After Effects import
-/// (`api::import`). Import is an open — a whole new document replacing whatever
-/// was loaded — and the half of an open that is easy to leave out is not the
-/// insert but the *departure*: every displaced project's media cache, its
-/// change sink, and above all its render worker, which holds a whole GPU device
-/// and never stops on its own.
 ///
 /// `saved_at` is where the document lives on disk, or `None` for one that has
 /// no file yet — an import, whose project is unsaved until somebody chooses a
@@ -854,23 +863,7 @@ pub(crate) fn adopt(
     // Packed footage first, so the resolver finds those items already placed
     // and does not go looking for files that were never sent.
     if let Some(archive) = saved_at.as_deref() {
-        let mut sent = -1.0_f64;
-        crate::packing::restore(&mut doc, archive, media_root, |copied| {
-            // The copy fills the bar from this phase's start to the next one's.
-            let from = phase_fraction(OpenPhase::ReadingPackedMedia);
-            let to = phase_fraction(OpenPhase::ResolvingMedia);
-            let fraction = from + (to - from) * copied;
-            if fraction - sent < 0.005 {
-                return;
-            }
-            sent = fraction;
-            if let Some(sink) = on_progress {
-                let _ = sink.add(OpenProgress {
-                    phase: OpenPhase::ReadingPackedMedia,
-                    fraction,
-                });
-            }
-        });
+        crate::packing::restore(&mut doc, archive, media_root, packed_progress(on_progress));
     }
     if crate::packing::cancelled() {
         return Ok(None);

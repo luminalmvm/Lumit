@@ -338,6 +338,27 @@ fn a_packed_project_keeps_its_footage_when_the_original_goes() {
         b"not really a movie"
     );
 
+    let (mut copy, _) = lumit_project::open(&lum).expect("template");
+    let template = copy.id;
+    use lumit_core::model::packed_id;
+    let Some(ProjectItem::Footage(item)) = copy.item(footage.id) else {
+        panic!("template footage");
+    };
+    copy.colour.config = Some(item.media.clone());
+    let packed = copy.packed[&footage.id].clone();
+    copy.packed.insert(packed_id(template), packed);
+    copy.auto_pack = true;
+    crate::packing::from_template(&mut copy, &lum, dir.path(), |_| {});
+    assert_ne!(copy.id, template);
+    assert!(!copy.auto_pack);
+    assert!(!copy.packed.contains_key(&packed_id(template)));
+    assert!(copy.packed.contains_key(&packed_id(copy.id)));
+    for id in [footage.id, packed_id(copy.id)] {
+        let path = std::path::Path::new(copy.packed_path(id).expect("copy"));
+        assert!(path.starts_with(crate::packing::read_out_dir(copy.id)));
+        assert_eq!(std::fs::read(path).expect("copied"), b"not really a movie");
+    }
+
     let unpacked = project.unpack(None).expect("unpacked");
     assert_eq!((unpacked.written, unpacked.kept), (1, 0));
     assert_eq!(
