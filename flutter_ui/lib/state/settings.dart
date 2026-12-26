@@ -6,10 +6,19 @@
 // reset to the default on every launch. The keymap blob in `Workspace` is the
 // same arrangement: the settings file ferries it, Rust decides what it does.
 
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
     show LabelCase, WireStyle;
+
+const adaptiveResolutionLimits = [0, 1, 2, 4, 8, 16];
+
+String adaptiveResolutionLabel(int divisor) => switch (divisor) {
+      0 => l10n.menuAuto,
+      1 => l10n.settingsDisableAdaptiveResolution,
+      _ => '1/$divisor',
+    };
 
 /// Which of the two playback behaviours the Viewer uses (docs/13 §B5).
 ///
@@ -78,9 +87,8 @@ class PerformanceSettings {
   /// whose machine can afford it, not a better default.
   bool fullResDragPreviews;
 
-  /// The **Adaptive resolution limit**: how coarse a drag may go when its
-  /// frames come slower than 50 ms. 0 is Auto (down to an eighth); 2, 4, 8 or
-  /// 16 cap it there, as After Effects CS6 had it.
+  /// The maximum divisor for adaptive playback, scrubbing and live edits.
+  /// Auto is 0 and 1 keeps the Viewer's chosen resolution.
   int dragResolutionLimit;
 
   /// **Wireframe while dragging**: a drag draws each layer as the outline of
@@ -183,7 +191,7 @@ class PerformanceSettings {
         // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,
         // Absent, or anything but a limit offered, is Auto.
-        dragResolutionLimit: const [2, 4, 8, 16].contains(j['drag_resolution_limit'])
+        dragResolutionLimit: adaptiveResolutionLimits.contains(j['drag_resolution_limit'])
             ? j['drag_resolution_limit'] as int
             : 0,
         wireframeDrags: j['wireframe_drags'] == true,

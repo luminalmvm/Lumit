@@ -12730,7 +12730,11 @@
   },
   "settingsAdaptiveResolutionLimit": "Adaptive resolution limit",
   "@settingsAdaptiveResolutionLimit": {
-    "description": "Settings window: how coarse a drag preview may go when its frames come slowly. Auto, or 1/2 to 1/16."
+    "description": "Viewer and Performance settings. Limits automatic resolution changes during playback, scrubbing and edits."
+  },
+  "settingsDisableAdaptiveResolution": "Disable",
+  "@settingsDisableAdaptiveResolution": {
+    "description": "Keep the resolution chosen in the Viewer during playback, scrubbing and edits."
   },
   "settingsWireframeWhileDragging": "Wireframe while dragging",
   "@settingsWireframeWhileDragging": {

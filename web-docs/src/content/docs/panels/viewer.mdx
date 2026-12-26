@@ -67,7 +67,6 @@ When the strip narrows, the pickers wrap onto extra rows alongside the compositi
 | Control | Does |
 | --- | --- |
 | **Transparency board** | Draws a chequerboard behind alpha. Off, the mark is filled and the composition's background shows. |
-| **Guides** | One menu for everything drawn over the picture: the grid, title and action safe, layer controls, the region of interest, and the composition background. In a 3D composition it adds **3D ground** and **3D axes**. In a node graph, **Picture bounds** outlines how far the picture reaches past the frame, with its size in pixels. The outline is in the warning colour where it reached as far as a box keeps. **File ▸ Project settings… ▸ Node graph overscan** lets a box keep more, at the cost of memory. |
 | **Channel** | RGB, red, green, blue, or alpha. |
 | **3D view** | With something in depth in the composition. What the picture is looked through: the active camera, Front, Back, Left, Right, Top, Bottom, or Custom 1 to 3. With two or four views, each keeps its own, and on a 3D composition new views open on Top, Front and Right. |
 | **Take snapshot** | Photographs the picture. |
@@ -109,7 +108,6 @@ bottom strip to arrange the strips.
 | The playback speed | **1×**, **0.5×**, **0.25×**. |
 | The colour pipeline | The rows its click opens. |
 | The transparency board | **Transparency grid**, **Composition background…**. |
-| **Guides** | The rows its click opens. |
 | The channel | **RGB**, **Red**, **Green**, **Blue**, **Alpha**. |
 | The 3D view | The rows its click opens. |
 | The snapshot marks | **Take snapshot**, **Show snapshot**, **Clear snapshot**. |
@@ -158,7 +156,7 @@ about playing sits in a strip under it:
 | **Loop** | As on the bar. |
 | **Shown size** | Switches **Decode footage at shown size**. Lit while it is on. See [Preview and playback](/use/preview/#footage-at-shown-size). |
 | **Wireframe drags** | Switches **Wireframe while dragging**. Lit while it is on. |
-| **Adaptive resolution limit** | How coarse a slow drag may be drawn: Auto, or 1/2 to 1/16. |
+| **Adaptive resolution limit** | Choose **Disable** to keep the selected resolution during scrubbing, edits and adaptive playback. **Auto** and the fractions allow smaller previews. |
 | **Suspend updates** | An eye. A press keeps the Viewer on the picture it has, and the eye turns red and shut. Another press, **Resume updates**, draws the frame. See [Preview and playback](/use/preview/#suspend-updates). |
 | **Mute** | Silences the sound output. It is not remembered between launches. |
 | **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. The percentage updates as frames are cached. |
@@ -371,7 +369,6 @@ Right-click the picture, with any tool.
 | **Align** | Moves each selected layer so an edge or the middle of its box meets the composition's: **Left**, **Centre**, **Right**, **Top**, **Middle**, **Bottom**. **Selection ▸** lines the selected layers up with each other, and **Distribute across** and **Distribute down** space them evenly. See [Align](/panels/align/). |
 | **New**, **Paste** | The **Layer ▸ New** rows, and the clipboard. |
 | **Add marker at playhead** | Adds a composition marker. |
-| **Guides** | **Add vertical guide** and **Add horizontal guide** at the pointer, **Snap to guides**, **Snap to grid**, **Snap to layers**, **Lock guides**, **Clear guides**. |
 | **Copy frame**, **Save frame as…** | The frame at the playhead at the composition's full size, on the clipboard or as a PNG. **Save frame as…** is also in the Composition menu, on `Ctrl`+`Alt`+`Shift`+`M`. On Linux, **Copy frame** needs `wl-copy` or `xclip`. |
 | **Snapshot** | **Take snapshot**, **Show snapshot**, **Clear snapshot**. |
 | **Zoom**, **Resolution**, **Channel view** | The same choices as the strips'. |

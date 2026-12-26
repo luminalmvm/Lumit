@@ -4299,9 +4299,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             _dropdown<int>(
               key: 'settings-drag-limit',
               value: ui.workspace.performance.dragResolutionLimit,
-              options: const [0, 2, 4, 8, 16],
+              options: adaptiveResolutionLimits,
               width: _ddWide,
-              label: (d) => d == 0 ? l10n.menuAuto : '1/$d',
+              label: adaptiveResolutionLabel,
               onChanged: (d) =>
                   setState(() => ui.setAdaptiveResolutionLimit(d)),
             ),

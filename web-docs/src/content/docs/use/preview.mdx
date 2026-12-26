@@ -162,9 +162,8 @@ Zooming the picture does not change the resolution it is rendered at.
 Lumit also has two playback options, under **Playback** in the Viewer's
 [preview quality](/panels/viewer/#the-strip-above) menu. **Every frame** will
 render each frame in the composition, pausing audio if playback isn't realtime.
-**Adaptive res** will instead dynamically alter the resolution to try and maintain
-realtime playback; if even quarter resolution isn't enough, it will only display frames it
-manages to render in time.
+**Adaptive res** can lower the resolution to keep time. If playback is still slow at
+the chosen limit, it skips frames.
 
 The same choice is **Edit ▸ Settings ▸ Preview and cache ▸ When the machine cannot keep
 up**. **Quality tier** beside it reads the resolution adaptive playback has settled on, and
@@ -221,8 +220,12 @@ and a typed time are always drawn at the Viewer's own resolution. A drag of the 
 may show the [nearest frame](/panels/viewer/#notices) of footage until the exact one is
 read.
 
-- **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
-  eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
+- Set **Adaptive resolution limit** to **Disable** to keep the Viewer's selected resolution
+  while scrubbing, editing and playing back. At **Half**, for example, the picture stays at
+  half resolution. Adaptive playback can still skip frames to keep time.
+  **Auto** allows drags down to an eighth and playback down to a quarter.
+  **1/2**, **1/4**, **1/8** and **1/16** limit the reduction from the selected resolution.
+  Playback always stops reducing at a quarter or sooner.
 - **Wireframe while dragging**: a drag draws each layer as the outline of its rectangle,
   with no effects, layer styles, mattes or motion blur. Off by default.
 - **Live update**: on by default. Off, a drag draws no frame and the Viewer keeps the last

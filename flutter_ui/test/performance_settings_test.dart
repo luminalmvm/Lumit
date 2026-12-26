@@ -36,6 +36,8 @@ void main() {
         decodeAtShownSize: false);
     final back = PerformanceSettings.fromJson(p.toJson());
     expect(back.dragResolutionLimit, 8);
+    final fixed = PerformanceSettings(dragResolutionLimit: 1);
+    expect(PerformanceSettings.fromJson(fixed.toJson()).dragResolutionLimit, 1);
     expect(back.wireframeDrags, isTrue);
     expect(back.capsLockSuspends, isFalse);
     expect(back.decodeAtShownSize, isFalse);

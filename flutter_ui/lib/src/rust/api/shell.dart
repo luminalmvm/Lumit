@@ -43,9 +43,8 @@ BridgePlaybackTier resetRealtime() =>
 void setFullResDragPreviews({required bool fullRes}) => BridgeLib.instance.api
     .crateApiShellSetFullResDragPreviews(fullRes: fullRes);
 
-/// The **Adaptive resolution limit** (Settings → Performance): how coarse a
-/// drag may go when its frames come slower than 50 ms. 0 is Auto (down to an
-/// eighth); 2, 4, 8 or 16 cap it there. Held as the drag setting above is.
+/// The **Adaptive resolution limit** for scrubbing, edits and adaptive playback.
+/// Zero is Auto, one disables reductions and 2, 4, 8 or 16 cap the divisor.
 void setDragResolutionLimit({required int divisor}) => BridgeLib.instance.api
     .crateApiShellSetDragResolutionLimit(divisor: divisor);
 

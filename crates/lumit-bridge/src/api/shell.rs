@@ -105,9 +105,8 @@ pub fn set_full_res_drag_previews(full_res: bool) {
     crate::realtime::set_full_res_drags(full_res);
 }
 
-/// The **Adaptive resolution limit** (Settings → Performance): how coarse a
-/// drag may go when its frames come slower than 50 ms. 0 is Auto (down to an
-/// eighth); 2, 4, 8 or 16 cap it there. Held as the drag setting above is.
+/// The **Adaptive resolution limit** for scrubbing, edits and adaptive playback.
+/// Zero is Auto, one disables reductions and 2, 4, 8 or 16 cap the divisor.
 #[frb(sync)]
 pub fn set_drag_resolution_limit(divisor: u32) {
     crate::realtime::set_drag_limit(divisor);
