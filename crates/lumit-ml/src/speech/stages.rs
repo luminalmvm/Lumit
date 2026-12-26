@@ -1,4 +1,4 @@
-use super::{run::native::Passage, Arch, Heard, MlError, Options, Report, Run, Speech};
+use super::{run::native::Passage, Heard, MlError, Options, Report, Run, Speech};
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicBool;
 
@@ -7,6 +7,8 @@ pub struct Draft {
     pub(super) spans: VecDeque<Passage>,
     pub(super) dialogue: Option<Box<super::dialogue::Plan>>,
     pub(super) samples: usize,
+    voiced: Vec<(usize, usize)>,
+    language: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,8 +35,9 @@ pub enum Stream<'a> {
 
 impl Stream<'_> {
     pub fn enable_checkpoints(&mut self) {
-        if let Self::Single(run) = self {
-            run.enable_checkpoints();
+        match self {
+            Self::Single(run) => run.enable_checkpoints(),
+            Self::Dialogue(run) => run.enable_checkpoints(),
         }
     }
     pub fn feed_with_progress(
@@ -66,12 +69,12 @@ impl Speech {
     pub fn steps(&mut self, options: &Options) -> Result<Vec<Step>, MlError> {
         self.release();
         self.provider = None;
-        self.cacheable = true;
+        self.cacheable = self.failed.is_empty();
         if options.language.is_none() {
             self.prepare_russian()?;
         }
         let detect = options.language.is_none() && self.russian.is_some();
-        let align = self.timing.is_some() && !matches!(self.primary.arch, Arch::Whisper(_));
+        let align = self.timing.is_some() && !options.translate;
         let n = 1 + usize::from(detect) + usize::from(align);
         let mut phases = Vec::new();
         if options.speakers != super::Speakers::Off {
@@ -117,7 +120,7 @@ impl Speech {
             ))));
         }
         let mut run = self.begin(options, Some(cancel), Some(step))?;
-        run.state.batch.input = std::mem::take(draft);
+        run.carry_on(draft);
         Ok(Stream::Single(run))
     }
 
@@ -127,6 +130,13 @@ impl Speech {
 }
 
 impl Run<'_> {
+    pub(super) fn carry_on(&mut self, draft: &mut Draft) {
+        let state = &mut self.state;
+        state.batch.input = std::mem::take(draft);
+        state.voiced = std::mem::take(&mut state.batch.input.voiced);
+        state.language = state.language.take().or(state.batch.input.language.take());
+    }
+
     pub fn finish_step(
         mut self,
         draft: &mut Draft,
@@ -139,10 +149,19 @@ impl Run<'_> {
         if step.last {
             return self.finish_with_progress(report).map(Some);
         }
-        self.native(true, report)?;
+        if self.hears_windows() {
+            self.write_rest()?;
+            self.state.batch.output.spans = self.written();
+        } else {
+            self.native(true, report)?;
+        }
         self.check_cancel()?;
-        *draft = std::mem::take(&mut self.state.batch.output);
-        draft.samples = self.state.received;
+        *draft = Draft {
+            samples: self.state.received,
+            voiced: std::mem::take(&mut self.state.voiced),
+            language: self.state.language.take(),
+            ..std::mem::take(&mut self.state.batch.output)
+        };
         Ok(None)
     }
 }
