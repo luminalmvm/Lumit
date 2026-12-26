@@ -30,7 +30,7 @@ fn first_fitted(xy: vec2<i32>) -> vec4<f32> {
     }
     let local = xy - vec2<i32>(params.rect.zw);
     if any(local < vec2<i32>(0)) || any(local >= fit) {
-        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        return vec4<f32>(0.0);
     }
     let p = clamp(
         (vec2<f32>(local) + 0.5) * vec2<f32>(size) / vec2<f32>(fit) - 0.5,
