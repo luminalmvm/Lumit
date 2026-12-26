@@ -156,16 +156,27 @@ impl TimeMap {
         new: Rational,
         frame: Rational,
     ) -> Result<Self, TimeError> {
-        let mut steps = Vec::with_capacity(changes.len());
-        let mut shift = Rational::ZERO;
-        for (edge, delta) in changes.into_iter().rev() {
+        let mut kept = vec![(None, None, Rational::ZERO)];
+        for (edge, delta) in changes {
             let start = edge.checked_add(delta.min(Rational::ZERO))?;
-            if steps.last().is_some_and(|&(_, end, _)| end > start) {
-                return Err(TimeError::NotRepresentable);
+            let mut next = Vec::with_capacity(kept.len() + 1);
+            for (from, to, shift) in kept {
+                let (cut, on) = (start.checked_sub(shift)?, edge.checked_sub(shift)?);
+                let end = to.map_or(cut, |to: Rational| to.min(cut));
+                if from.is_none_or(|from| from < end) {
+                    next.push((from, Some(end), shift));
+                }
+                let begin = from.map_or(on, |from: Rational| from.max(on));
+                if to.is_none_or(|to| begin < to) {
+                    next.push((Some(begin), to, shift.checked_add(delta)?));
+                }
             }
-            shift = shift.checked_add(delta)?;
-            steps.push((start, edge, shift));
+            kept = next;
         }
+        let steps = kept
+            .windows(2)
+            .filter_map(|w| Some((w[0].1?, w[1].0?, w[1].2)));
+        let steps = steps.collect();
         Ok(Self {
             old,
             new,
@@ -492,6 +503,29 @@ mod tests {
             interp_in: SideInterp::Linear,
             interp_out: SideInterp::Linear,
         }
+    }
+
+    #[test]
+    fn keys_follow_changes_made_in_any_order() -> Result<(), TimeError> {
+        let s = |n: i64| Rational::new(n, 1);
+        let moved = |changes: &[(i64, i64)], keys: [i64; 5]| {
+            let changes = changes.iter().map(|&(a, b)| Ok((s(a)?, s(b)?)));
+            let changes = changes.collect::<Result<Vec<_>, TimeError>>()?;
+            let map = TimeMap::new(changes, Rational::ZERO, Rational::ZERO, s(1)?)?;
+            keys.iter()
+                .map(|&k| Ok(map.key(s(k)?)?.map(|t| t.num())))
+                .collect::<Result<Vec<_>, TimeError>>()
+        };
+        let all = [0, 2, 4, 6, 8];
+        let two_in = moved(&[(0, 1), (1, 3)], all)?;
+        assert_eq!(two_in, [4, 6, 8, 10, 12].map(Some));
+        let taken_then_put = moved(&[(3, -2), (5, 2)], all)?;
+        assert_eq!(taken_then_put, [Some(0), None, Some(2), Some(4), Some(8)]);
+        let latest_first = moved(&[(7, -2), (3, -2)], all)?;
+        assert_eq!(latest_first, [Some(0), None, Some(2), None, Some(4)]);
+        let across = moved(&[(3, -2), (4, -3)], all)?;
+        assert_eq!(across, [Some(0), None, None, Some(1), Some(3)]);
+        Ok(())
     }
 
     #[test]
