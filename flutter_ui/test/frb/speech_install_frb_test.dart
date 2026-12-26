@@ -193,11 +193,11 @@ void main() {
 
   testWidgets('each model opens to the languages it hears', (tester) async {
     await open(tester, _options(language: 'en'));
-    expect(find.text('Russian'), findsNothing);
+    expect(find.text('Русский'), findsNothing);
     await tester.tap(
         find.byKey(const ValueKey('speech-install-languages-gigaam-v4')));
     await tester.pumpAndSettle();
-    expect(find.text('Russian'), findsOneWidget);
+    expect(find.text('Русский'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
     expect(find.text('2 languages'), findsOneWidget);
     // Told apart by voice, so there is no language to list.
@@ -208,7 +208,7 @@ void main() {
     await tester.tap(
         find.byKey(const ValueKey('speech-install-languages-gigaam-v4')));
     await tester.pumpAndSettle();
-    expect(find.text('Russian'), findsNothing);
+    expect(find.text('Русский'), findsNothing);
   });
 
   testWidgets('a model that times no words brings one that does',
@@ -245,7 +245,7 @@ void main() {
     await tester.tap(tick('whisper-small'));
     await tester.tap(tick('gigaam-v4'));
     await tester.pumpAndSettle();
-    expect(find.text('Nothing ticked hears Hebrew'), findsOneWidget);
+    expect(find.text('Nothing ticked hears עברית'), findsOneWidget);
     expect(go(tester).onPressed, isNull);
   });
 
