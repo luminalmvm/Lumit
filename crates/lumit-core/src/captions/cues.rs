@@ -359,10 +359,12 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
             .start
             .checked_sub(words[i - 1].end)
             .map_or(0.0, Rational::to_f64);
-        let new_speaker = limits.split_on_speaker && words[i].speaker != words[i - 1].speaker;
+        let new_speaker = words[i].speaker != words[i - 1].speaker;
+        let dashed = new_speaker && limits.speaker_labels == SpeakerLabels::Dashes;
         if (limits.pause > Rational::ZERO && pause >= limits.pause.to_f64())
-            || new_speaker
-            || punctuation_break(&words[i - 1].text, limits.split_punctuation)
+            || !dashed
+                && (limits.split_on_speaker && new_speaker
+                    || punctuation_break(&words[i - 1].text, limits.split_punctuation))
         {
             out.push((from, i));
             from = i;
@@ -671,8 +673,9 @@ pub(super) fn reading_end(
     if let Ok(longest) = cue.start.checked_add(limits.max_duration) {
         end = end.min(longest.max(spoken_end));
     }
-    if let Some(room) = next.and_then(|t| t.checked_sub(limits.gap).ok()) {
-        end = end.min(room.max(spoken_end));
+    if let Some(next) = next {
+        let room = next.checked_sub(limits.gap).unwrap_or(next);
+        end = end.min(room.max(spoken_end.min(next)));
     }
     end.max(cue.start)
 }
@@ -752,6 +755,20 @@ mod tests {
     }
 
     #[test]
+    fn words_said_over_each_other_still_give_one_caption_at_a_time() {
+        let mut all = words("One two. Three four.", 600);
+        all[1].end = Rational::new(1500, 1000).unwrap();
+        let cues = build(&all, &Limits::default(), &|_| None);
+        for pair in cues.windows(2) {
+            assert!(pair[0].end <= pair[1].start, "{cues:?}");
+        }
+        let limits = Limits::default();
+        let next = Some(all[2].start);
+        let end = reading_end(&cues[0], all[1].end, &limits, next);
+        assert_eq!(end, all[2].start);
+    }
+
+    #[test]
     fn speakers_are_named_and_kept_apart() {
         let (ann, bob) = (Uuid::now_v7(), Uuid::now_v7());
         let mut all = words("Are you coming? Yes, now.", 300);
@@ -792,7 +809,6 @@ mod tests {
 
         let dashed = Limits {
             speaker_labels: SpeakerLabels::Dashes,
-            split_on_speaker: false,
             ..Limits::default()
         };
         let cues = build(&all, &dashed, &names);
