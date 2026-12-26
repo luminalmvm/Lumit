@@ -24287,6 +24287,18 @@
   "@fxTruePeak": {
     "description": "Effect controls: a switch on the Limiter. Measures between the samples as well as on them, which is what a converter will hear."
   },
+  "fxPitchShift": "Pitch shift",
+  "@fxPitchShift": {
+    "description": "Audio effect that changes pitch while keeping duration."
+  },
+  "fxSemitones": "Semitones",
+  "@fxSemitones": {
+    "description": "Pitch shift control in musical half steps."
+  },
+  "fxCents": "Cents",
+  "@fxCents": {
+    "description": "Fine pitch adjustment in hundredths of a semitone."
+  },
   "fxVibrato": "Vibrato",
   "@fxVibrato": {
     "description": "Effect controls: the name of an audio effect, which rocks the pitch up and down."

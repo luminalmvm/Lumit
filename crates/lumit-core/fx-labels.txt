@@ -418,6 +418,7 @@ Centre Y
 Centre Z
 Centre bias
 Centre line
+Cents
 Change
 Change above
 Change by itself
@@ -1974,6 +1975,7 @@ Pitch C (nm)
 Pitch at white (nm)
 Pitch jitter
 Pitch map
+Pitch shift
 Pivot
 Pixel melt
 Pixel motion
@@ -2343,6 +2345,7 @@ Segments
 Selectivity
 Sema
 Semicircle
+Semitones
 Sensitivity
 Sensor
 Sensor dust
