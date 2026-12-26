@@ -90,6 +90,16 @@ fn captions_from_a_transcript_edit_and_write_out() {
     assert!((seconds(first.words[1].start) - 0.95).abs() < 1e-9);
 
     layer
+        .set_switch(crate::api::layer::BridgeLayerSwitch::Locked, true)
+        .expect("locked");
+    assert!(matches!(
+        layer.set_cue_text(0, "Changed".into()),
+        Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked))
+    ));
+    assert_eq!(texts(&layer), made);
+    project.undo().expect("unlock");
+
+    layer
         .set_cue_text(0, "Hello there, friend.".into())
         .expect("retyped");
     let retyped = &layer.captions().unwrap().unwrap().cues[0];

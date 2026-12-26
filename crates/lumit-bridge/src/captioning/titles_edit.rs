@@ -76,6 +76,13 @@ pub(crate) fn inherit(text: &mut TextDocument, old: &TextDocument, next: &TextDo
         vertical, orientation);
 }
 
+fn editable(row: &Layer) -> Result<(), BridgeError> {
+    if row.switches.locked {
+        return Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked));
+    }
+    Ok(())
+}
+
 pub(crate) fn preview(
     doc: &mut Document,
     layer: &LayerReference,
@@ -98,6 +105,7 @@ pub(crate) fn preview(
     let Some(text) = request.take() else {
         return Ok(());
     };
+    editable(row)?;
     let next = crate::api::assets::document::text_document_of(text, row.start_offset.0)?;
     let time = comp
         .frame_rate
@@ -189,6 +197,7 @@ pub(crate) fn style(
         .iter()
         .find(|l| l.id == layer.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
+    editable(row)?;
     if let Some(document) = titles::kept_layer(row) {
         let mut next = document.clone();
         if let Some(text) = text {
@@ -276,6 +285,7 @@ pub(super) fn commit(
     mut data: Captions,
 ) -> Result<(), BridgeError> {
     let row = &held.layer;
+    editable(row)?;
     if titles::kept_layer(row).is_some() {
         data.cues.retain(|cue| !cue.words.is_empty());
         return layer.commit(Op::EditCaptions {
