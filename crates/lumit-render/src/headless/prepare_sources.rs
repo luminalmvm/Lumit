@@ -105,6 +105,7 @@ impl HeadlessRenderer {
         let missing = {
             let mut visits = std::collections::HashMap::<Uuid, usize>::new();
             let prepare = !self.gpu.vram_pressure().should_trim();
+            let mut seen = std::collections::HashSet::new();
             let sources = &mut self.video_sources;
             let probes = self.probes.borrow();
             let moving = move |job: &CompJob| {
@@ -125,7 +126,12 @@ impl HeadlessRenderer {
                 let mut tail = under.is_some();
                 if resident.contains(&(job.layer, job.at.to_bits())) {
                     let visit = visits.entry(job.layer).or_default();
-                    if prepare {
+                    if prepare
+                        && jobs.len() > 1
+                        && crate::vulkan_sources::single_frame(job).is_some_and(|k| !seen.insert(k))
+                    {
+                        head = false;
+                    } else if prepare {
                         let before = previous
                             .and_then(|before| {
                                 before
@@ -212,11 +218,40 @@ impl HeadlessRenderer {
         through: u64,
         quality: Quality,
     ) -> Vec<PrefetchWant> {
+        self.upcoming_cuts(doc, comp_id, after, through, quality, true)
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn prime_playback(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        after: u64,
+        through: u64,
+        quality: Quality,
+    ) {
+        if self.video_sources.decoder_count() > 0 && !self.gpu.vram_pressure().should_trim() {
+            self.upcoming_cuts(doc, comp_id, after, through, quality, false);
+        }
+    }
+
+    fn upcoming_cuts(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        after: u64,
+        through: u64,
+        quality: Quality,
+        playing: bool,
+    ) -> Vec<PrefetchWant> {
         let Some(comp) = doc.comp(comp_id) else {
             return Vec::new();
         };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let further = through.saturating_add(fps.round() as u64);
+        let further = if playing {
+            through.saturating_add(comp.frame_rate.fps().round().max(1.0) as u64)
+        } else {
+            through
+        };
         let sequence_rate = if comp.frame_rate.num() < comp.frame_rate.den() {
             FrameRate::new(1, 1).unwrap_or(comp.frame_rate)
         } else {
@@ -283,7 +318,7 @@ impl HeadlessRenderer {
                 if first > after && first <= through {
                     starts.push(first);
                 }
-                if first > after && first <= further {
+                if playing && first > after && first <= further {
                     let items = match clip.source {
                         lumit_core::sequence::ClipSource::Footage(item) => vec![item],
                         lumit_core::sequence::ClipSource::Comp(nested) => {
@@ -324,10 +359,12 @@ impl HeadlessRenderer {
                 }
             }
         }
-        if let Ok(mut probes) = self.probes.try_borrow_mut() {
-            self.probe_ahead
-                .get_or_insert_with(ProbeAhead::start)
-                .turn(&mut probes, &coming);
+        if playing {
+            if let Ok(mut probes) = self.probes.try_borrow_mut() {
+                self.probe_ahead
+                    .get_or_insert_with(ProbeAhead::start)
+                    .turn(&mut probes, &coming);
+            }
         }
         starts.sort_unstable();
         starts.dedup();

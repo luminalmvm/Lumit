@@ -2,7 +2,7 @@ use super::{ahead::Ahead, CompJob, Decoder, ReaderKey, Stream, VideoSources};
 use lumit_budget::{Reservation, Tier};
 use lumit_gpu::GpuContext;
 use lumit_media::{decode::vulkan::DecodedPicture, MediaError};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub(super) struct Span {
     first: usize,
-    frames: Vec<DecodedPicture>,
+    frames: VecDeque<DecodedPicture>,
     held: Reservation,
 }
 
@@ -19,13 +19,40 @@ impl Span {
         n.checked_sub(self.first)
             .is_some_and(|i| i < self.frames.len())
     }
-    fn take(&mut self, n: usize) -> Option<DecodedPicture> {
-        let wanted = n.checked_sub(self.first)?;
-        if wanted >= self.frames.len() {
-            return None;
+    fn frame(&self, n: usize) -> Option<DecodedPicture> {
+        self.frames.get(n.checked_sub(self.first)?).cloned()
+    }
+    fn retain(
+        window: &mut Option<Self>,
+        ctx: &GpuContext,
+        n: usize,
+        frame: &DecodedPicture,
+        plan: Plan,
+    ) {
+        if plan.count == 0 {
+            return;
         }
-        self.frames.truncate(wanted + 1);
-        self.frames.pop()
+        if let Some(span) = window.as_mut() {
+            if span.first.checked_add(span.frames.len()) == Some(n)
+                && span.held.bytes() >= plan.bytes * plan.count as u64
+            {
+                while span.frames.len() >= plan.count {
+                    span.frames.pop_front();
+                    span.first += 1;
+                }
+                span.frames.push_back(frame.clone());
+                return;
+            }
+        }
+        *window = None;
+        *window = ctx
+            .ledger()
+            .try_reserve(Tier::Vram, plan.bytes * plan.count as u64)
+            .map(|held| Self {
+                first: n,
+                frames: VecDeque::from([frame.clone()]),
+                held,
+            });
     }
 }
 
@@ -56,9 +83,9 @@ impl Window {
         reader: &mut Decoder,
         cancelled: impl Fn() -> bool,
     ) -> Result<Span, MediaError> {
-        let mut frames = Vec::with_capacity(self.last - self.first + 1);
+        let mut frames = VecDeque::with_capacity(self.last - self.first + 1);
         for i in self.first..=self.last {
-            frames.push(reader.video.frame_until(i, &cancelled)?);
+            frames.push_back(reader.video.frame_until(i, &cancelled)?);
         }
         crate::profile::viewer::mark(
             "reverse_span",
@@ -111,6 +138,15 @@ pub(super) enum Reader {
 }
 
 impl Reader {
+    pub(super) fn waiting_for(&self, n: usize) -> Option<usize> {
+        match self {
+            Self::Pending(ticket) if ticket.range.contains(&n) => {
+                Some(n - ticket.range.start() + 1)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn idle(self) -> Option<Box<Decoder>> {
         match self {
             Self::Ready(d) => Some(d),
@@ -189,7 +225,10 @@ impl Stream {
         let trim = ctx.vram_pressure().should_trim();
         let plan = plan.filter(|_| !trim);
         if !trim {
-            if let Some(frame) = self.backwards.as_mut().and_then(|span| span.take(n)) {
+            if let Some(frame) = self.backwards.as_ref().and_then(|span| span.frame(n)) {
+                if let Some(p) = plan {
+                    self.start_return(ctx, ahead, n, p);
+                }
                 return Ok(frame);
             }
         }
@@ -208,8 +247,17 @@ impl Stream {
         if let Some(p) = plan {
             match p.action {
                 Action::Keep => {
+                    if let Some(first) = decoder.video.sequential_start(n) {
+                        if n - first < p.count {
+                            for index in first..n {
+                                let picture =
+                                    decoder.video.frame_until(index, crate::cancel::requested)?;
+                                Span::retain(&mut self.backwards, ctx, index, &picture, p);
+                            }
+                        }
+                    }
                     let frame = decoder.video.frame_until(n, crate::cancel::requested)?;
-                    self.retain_frame(ctx, n, &frame, p);
+                    Span::retain(&mut self.backwards, ctx, n, &frame, p);
                     return Ok(frame);
                 }
                 Action::Turn => {
@@ -228,19 +276,12 @@ impl Stream {
                 };
             }
         }
-        let Some(frame) = ready.as_mut().and_then(|span| span.take(n)) else {
+        let Some(frame) = ready.as_ref().and_then(|span| span.frame(n)) else {
             return decoder.video.frame_until(n, crate::cancel::requested);
         };
         self.backwards = ready;
-        if let (Some(span), Some(p)) = (&self.backwards, plan) {
-            let next = match p.action {
-                Action::Read(Next::Earlier(count)) => span.first.checked_sub(1).map(|n| (n, count)),
-                Action::Read(Next::AcrossCut(n, count)) => Some((n, count)),
-                _ => None,
-            };
-            if let Some((last, count)) = next {
-                self.read_before(ctx, ahead, last, count, p.bytes);
-            }
+        if let Some(p) = plan {
+            self.start_return(ctx, ahead, n, p);
         }
         Ok(frame)
     }
@@ -261,26 +302,6 @@ impl Stream {
         }
     }
 
-    fn retain_frame(&mut self, ctx: &GpuContext, n: usize, frame: &DecodedPicture, plan: Plan) {
-        if let Some(span) = self.backwards.as_mut() {
-            if span.first.checked_add(span.frames.len()) == Some(n)
-                && span.frames.len() < plan.count
-                && span.held.bytes() >= plan.bytes * (span.frames.len() + 1) as u64
-            {
-                span.frames.push(frame.clone());
-                return;
-            }
-        }
-        self.backwards = ctx
-            .ledger()
-            .try_reserve(Tier::Vram, plan.bytes * plan.count as u64)
-            .map(|held| Span {
-                first: n,
-                frames: vec![frame.clone()],
-                held,
-            });
-    }
-
     pub(super) fn start_return(
         &mut self,
         ctx: &GpuContext,
@@ -288,17 +309,30 @@ impl Stream {
         n: usize,
         plan: Plan,
     ) {
-        if !matches!(plan.action, Action::Turn) || !matches!(self.decoder, Some(Reader::Ready(_))) {
+        if !matches!(self.decoder, Some(Reader::Ready(_))) {
             return;
         }
-        let first = self
-            .backwards
-            .as_ref()
-            .filter(|s| n > 0 && s.contains(n - 1))
-            .map_or(n, |s| s.first);
-        if let Some(last) = first.checked_sub(1) {
-            self.read_before(ctx, ahead, last, plan.count, plan.bytes);
-        }
+        let next = match plan.action {
+            Action::Read(next) => next,
+            Action::Turn => Next::Earlier(plan.count),
+            Action::Keep => return,
+        };
+        let (last, count) = match next {
+            Next::Earlier(count) => {
+                let first = self
+                    .backwards
+                    .as_ref()
+                    .filter(|s| s.contains(n) || n > 0 && s.contains(n - 1))
+                    .map_or(n, |s| s.first);
+                let Some(last) = first.checked_sub(1) else {
+                    return;
+                };
+                (last, count)
+            }
+            Next::AcrossCut(last, count) => (last, count),
+            Next::End => return,
+        };
+        self.read_before(ctx, ahead, last, count, plan.bytes);
     }
 }
 
@@ -407,10 +441,33 @@ impl VideoSources {
                 continue;
             }
             let n = job.source_frame;
-            if stream.is_some_and(|s| s.backwards.as_ref().is_some_and(|span| span.contains(n))) {
+            let last = stream.and_then(|s| s.last.as_ref()).map(|v| v.0);
+            let held = stream
+                .and_then(|s| s.backwards.as_ref())
+                .filter(|span| span.contains(n));
+            let scrub = reach == 0 && last.is_some_and(|prev| prev != n && prev.abs_diff(n) <= cap);
+            if scrub && last.is_some_and(|prev| prev < n) {
+                if held.is_none() {
+                    forecast.frames.insert(
+                        reader,
+                        Plan {
+                            count: cap,
+                            action: Action::Keep,
+                            bytes,
+                        },
+                    );
+                }
                 continue;
             }
-            let last = stream.and_then(|s| s.last.as_ref()).map(|v| v.0);
+            if held.is_some()
+                && (!scrub
+                    || !matches!(
+                        stream.and_then(|s| s.decoder.as_ref()),
+                        Some(Reader::Ready(_))
+                    ))
+            {
+                continue;
+            }
             let upcoming = |hints: &HashMap<ReaderKey, (uuid::Uuid, usize)>| {
                 let &(item, next) = hints.get(&reader)?;
                 (item == job.item && next.abs_diff(n) <= cap).then_some(next)
@@ -448,18 +505,15 @@ impl VideoSources {
                 continue;
             }
             let steady = hint.is_none_or(|next| n.abs_diff(next) as u64 == reach);
-            let (count, next) = if reverse && steady {
-                let waiting =
-                    stream
-                        .and_then(|s| s.decoder.as_ref())
-                        .and_then(|reader| match reader {
-                            Reader::Pending(ticket) if ticket.range.contains(&n) => {
-                                Some(n - ticket.range.start() + 1)
-                            }
-                            _ => None,
-                        });
-                let first_batch = cap.min(16);
-                let (count, end) = length(job.layer, frame, waiting.unwrap_or(first_batch));
+            let (count, next) = if (reverse && steady) || scrub {
+                let waiting = stream
+                    .and_then(|s| s.decoder.as_ref())
+                    .and_then(|r| r.waiting_for(n));
+                let batch = held
+                    .map(|span| n - span.first + 1)
+                    .or(waiting)
+                    .unwrap_or(if scrub { cap } else { cap.min(16) });
+                let (count, end) = length(job.layer, frame, batch);
                 let adjacent = frame.checked_sub(count as u64).map_or(Next::End, |at| {
                     let (size, _) = length(job.layer, at, cap);
                     if !end {
@@ -471,6 +525,7 @@ impl VideoSources {
                         .filter(|job| job.layer == reader.0)
                         .nth(reader.1)
                         .filter(|target| target.source == job.source)
+                        .or_else(|| future.iter().find(|target| target.source == job.source))
                         .map_or(Next::End, |target| {
                             Next::AcrossCut(target.source_frame, size)
                         })

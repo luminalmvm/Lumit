@@ -47,11 +47,13 @@ impl Stream {
 impl VideoSources {
     pub(super) fn open_together(&mut self, jobs: &[(&CompJob, usize)]) {
         let Some(device) = &self.device else { return };
+        let mut seen = HashSet::new();
         let cold: Vec<_> = jobs
             .iter()
             .filter_map(|&(job, instance)| {
                 let reader = (job.layer, instance, false);
-                if self.active.contains_key(&reader)
+                if single_frame(job).is_some_and(|key| !seen.insert(key))
+                    || self.active.contains_key(&reader)
                     || self.idle.iter().any(|(_, s)| s.source == job.source)
                     || self
                         .ahead

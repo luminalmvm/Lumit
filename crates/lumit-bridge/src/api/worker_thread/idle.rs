@@ -257,6 +257,8 @@ pub(super) fn republish(
 pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     if !crate::framecache::preview_enabled() {
         state.fill_exhausted = true;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        ahead::prime_playback(state);
         return;
     }
     // Any request stops the fill's frame, which is made again next turn.
