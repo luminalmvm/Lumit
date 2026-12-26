@@ -885,6 +885,7 @@ pub struct Near {
     pub middles: Vec<Option<[f32; 2]>>,
     pub caption: Option<CaptionSpan>,
     pub targets: Vec<(uuid::Uuid, [f32; 2])>,
+    pub(super) by_letter: bool,
 }
 
 impl Near {
@@ -915,7 +916,7 @@ pub fn near_of(
         .collect();
     ids.sort_unstable();
     ids.dedup();
-    let local = crate::time::layer_time(t_comp, layer.start_offset.0);
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
     if ids.is_empty()
         && !document.animators.iter().any(|a| {
             a.enabled
@@ -925,15 +926,14 @@ pub fn near_of(
                         SelectorBasis::Words | SelectorBasis::Lines
                     )
                     || a.selectors.iter().any(|s| s.mode.whole_caption()))
-                && (a.scale_x.value_at(local) != 100.
-                    || a.scale_y.value_at(local) != 100.
-                    || a.rotation.value_at(local) != 0.
-                    || a.skew.value_at(local) != 0.)
+                && (a.scale_x.value_at(lt) != 100.
+                    || a.scale_y.value_at(lt) != 100.
+                    || a.rotation.value_at(lt) != 0.
+                    || a.skew.value_at(lt) != 0.)
         })
     {
         return Near::default();
     }
-    let lt = crate::time::layer_time(own, layer.start_offset.0);
     let context = crate::expression::ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
@@ -955,6 +955,7 @@ pub fn near_of(
         .collect();
     Near {
         caption: None,
+        by_letter: super::pivot::by_letter(document),
         middles: super::GLYPH_MIDDLES
             .get()
             .map(|middles| middles(layer, document, line, lt))

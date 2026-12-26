@@ -95,7 +95,7 @@ pub(crate) fn decode_frame(
 }
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-fn small_frame(
+pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
@@ -110,7 +110,7 @@ fn small_frame(
 }
 
 #[cfg(all(feature = "media", target_arch = "wasm32"))]
-fn small_frame(
+pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
@@ -153,7 +153,14 @@ pub(crate) fn thumb_decode(
     // taller than `max_edge`, which the box filter below still trims.
     let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
     let (width, height) = (decoded.width, decoded.height);
-    let rgba = srgb8(decoded);
+    let mut rgba = srgb8(decoded);
+    for px in rgba.chunks_exact_mut(4) {
+        if let [r, g, b, a] = px {
+            for c in [r, g, b] {
+                *c = ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
+            }
+        }
+    }
     Some(downscale_to_max_edge(width, height, &rgba, max_edge))
 }
 

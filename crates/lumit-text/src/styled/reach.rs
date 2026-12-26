@@ -79,7 +79,7 @@ pub(crate) fn swashes(block: &TextBlock<'_>) -> [u32; 4] {
     let size = (w as f32, h as f32);
     let mut ink = [0.0, 0.0, size.0, size.1];
     for (i, matrix, _) in placements(&laid, &run, &[], style.faux_italic) {
-        let Some(glyph) = laid.glyphs.get(i) else {
+        let Some(glyph) = laid.glyphs.get(i).filter(|g| g.emoji.is_none()) else {
             continue;
         };
         let path = glyph_path(&outlines, &laid, glyph, LocationRef::new(at));

@@ -67,7 +67,6 @@ impl Edit<'_> {
         let at = self.time_on(Some(self.rows[r].id), at_frame)?;
         let hold = self.time(hold_frames)?;
         let tied = self.with_linked(&[clip], linked)?;
-        let mut razored = vec![r];
         for i in 0..self.rows.len() {
             for j in 0..self.rows[i].clips.len() {
                 let held = &self.rows[i].clips[j];
@@ -76,7 +75,6 @@ impl Edit<'_> {
                     continue;
                 }
                 self.rows[i].clips[j] = self.clocked(held)?;
-                razored.push(i);
             }
         }
         let this = self.rows[r].clips[c].clone();
@@ -104,8 +102,11 @@ impl Edit<'_> {
         frozen.takes.clear();
         frozen.transition = None;
         self.rows[r].exclude_from_ripple = false;
-        self.razor(&[r], at, linked)?;
-        self.ripple(at, hold)?;
+        let mut cut = self.under_razor(&[r], at);
+        cut.push(clip);
+        let cut: std::collections::HashSet<_> = self.chosen(&cut, linked)?.into_iter().collect();
+        self.cut_picked(at, |_, clip| cut.contains(&clip.id))?;
+        self.ripple_from(Some(self.rows[r].id), at, hold)?;
         self.rows[r].clips.push(frozen);
         self.commit()
     }

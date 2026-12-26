@@ -373,7 +373,7 @@ impl BridgeEffectValue {
             // As a shape gradient's stops, held to its cap and its ranges.
             (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
                 use crate::api::layer::clamped_property;
-                *target = stops
+                let written = stops
                     .iter()
                     .take(lumit_core::shape::MAX_GRADIENT_STOPS)
                     .map(|s| {
@@ -384,6 +384,7 @@ impl BridgeEffectValue {
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
+                *target = crate::expr_notes::keep(target, written);
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),

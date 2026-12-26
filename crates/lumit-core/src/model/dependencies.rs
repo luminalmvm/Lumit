@@ -1,5 +1,6 @@
 use super::{Composition, Document, EffectInstance, Layer, LayerKind, ProjectItem};
 use crate::comp_graph::{CompGraph, GraphNode, NODE_GRAPH};
+use crate::fx::effects::template;
 use crate::sequence::{Clip, ClipSource};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -40,6 +41,16 @@ pub(crate) fn applied(inst: &EffectInstance) -> Option<Edge> {
     })
 }
 
+fn pictures(inputs: &Option<EffectInstance>) -> impl Iterator<Item = Edge> + '_ {
+    let shown = inputs.iter().flat_map(template::pictures);
+    shown.map(|(_, id)| (id, Reference::Dependency))
+}
+
+pub(crate) fn inputs(inputs: &EffectInstance) -> impl Iterator<Item = Edge> + '_ {
+    let shown = template::pictures(inputs).map(|(_, id)| (id, Reference::Dependency));
+    applied(inputs).into_iter().chain(shown)
+}
+
 pub(crate) fn graph(graph: &CompGraph) -> impl Iterator<Item = Edge> + '_ {
     graph.nodes.iter().filter_map(|node| match node {
         GraphNode::Read { item, .. } => Some((*item, Reference::Dependency)),
@@ -62,7 +73,9 @@ pub(crate) fn clip(c: &Clip) -> impl Iterator<Item = Edge> + '_ {
             ClipSource::Solid(id) => Some((id, Reference::Asset)),
             ClipSource::Adjustment => None,
         });
-    sources.chain(c.stored_effects().filter_map(applied))
+    sources
+        .chain(c.stored_effects().filter_map(applied))
+        .chain(pictures(&c.inputs))
 }
 
 pub(crate) fn kind(kind: &LayerKind) -> impl Iterator<Item = Edge> + '_ {
@@ -85,7 +98,9 @@ pub(crate) fn kind(kind: &LayerKind) -> impl Iterator<Item = Edge> + '_ {
 }
 
 fn layer(layer: &Layer) -> impl Iterator<Item = Edge> + '_ {
-    kind(&layer.kind).chain(layer.stored_effects().filter_map(applied))
+    kind(&layer.kind)
+        .chain(layer.stored_effects().filter_map(applied))
+        .chain(pictures(&layer.graph_inputs))
 }
 
 pub(crate) fn references(comp: &Composition) -> impl Iterator<Item = Edge> + '_ {
@@ -160,14 +175,20 @@ impl Document {
     }
 
     pub(crate) fn would_cycle(&self, parent: Uuid, edges: impl IntoIterator<Item = Edge>) -> bool {
+        let comps = |(id, edge): Edge| {
+            let reach = (id, edge == Reference::Preview, edge.feeds_picture());
+            edge.may_be_comp().then_some(reach)
+        };
+        let mut added: HashSet<_> = edges.into_iter().filter_map(comps).collect();
+        if let Some(comp) = self.comp(parent).filter(|_| !added.is_empty()) {
+            for held in references(comp).filter_map(comps) {
+                added.remove(&held);
+            }
+        }
         let mut seen = HashSet::new();
         let mut pending = Vec::new();
-        for (root, edge) in edges {
-            if !edge.may_be_comp() {
-                continue;
-            }
-            let preview = edge == Reference::Preview;
-            pending.push((root, edge.feeds_picture()));
+        for (root, preview, fed) in added {
+            pending.push((root, fed));
             while let Some((id, fed)) = pending.pop() {
                 if id == parent {
                     if !(preview && fed) {

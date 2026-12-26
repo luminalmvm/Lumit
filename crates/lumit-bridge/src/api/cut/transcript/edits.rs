@@ -109,7 +109,8 @@ impl Edit<'_> {
     /// length, and each piece on the row it came from, counted among rows of
     /// its kind, as a paste with a target lands them.
     pub(super) fn insert_held(self, held: Vec<Held>, at: Rational, end_frame: &mut i64) -> Cut {
-        self.insert_clipboard(held, at, None, None, end_frame)
+        let at_frame = self.comp.frame_rate.nearest_frame_at(CompTime(at));
+        self.insert_clipboard(held, at_frame, None, None, end_frame)
     }
 
     /// A drag of words to `to_frame`, as

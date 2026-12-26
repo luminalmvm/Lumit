@@ -170,15 +170,12 @@ impl LayerReference {
         let Some(i) = mask.path_keys.iter().position(|k| k.time == from) else {
             return Ok(false);
         };
-        for (j, key) in mask.path_keys.iter().enumerate() {
-            if j == i {
-                continue;
-            }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
-                return Ok(false);
-            }
+        let taken = |(j, key): (usize, &lumit_core::mask::PathKeyframe)| j != i && key.time == to;
+        if mask.path_keys.iter().enumerate().any(taken) {
+            return Ok(false);
         }
         mask.path_keys[i].time = to;
+        mask.path_keys.sort_by_key(|k| k.time);
         self.commit_masks(masks)?;
         Ok(true)
     }
@@ -211,6 +208,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -218,7 +216,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &masks[at].path_keys[i]
+                &masks[at].path_keys[order[i]]
             } else {
                 match masks[at].path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,
@@ -427,7 +425,7 @@ impl LayerReference {
             .iter()
             .position(|s| s.id == stroke.id)
             .ok_or(BridgeError::NoSuchStroke)?;
-        strokes[at] = stroke.write_at(offset)?;
+        strokes[at] = crate::expr_notes::keep(&strokes[at], stroke.write_at(offset)?);
         self.commit_paint(strokes)
     }
 
@@ -501,6 +499,7 @@ impl LayerReference {
                             pin.keep_rest_from(was);
                         }
                     }
+                    written = crate::expr_notes::keep(existing, written);
                 }
                 Some(written)
             }
@@ -543,7 +542,7 @@ impl LayerReference {
         let mut written = pin.write_at(offset)?;
         written.extra = block.pins[at].extra.clone();
         written.keep_rest_from(&block.pins[at]);
-        block.pins[at] = written;
+        block.pins[at] = crate::expr_notes::keep(&block.pins[at], written);
         self.commit_puppet(Some(block))
     }
 

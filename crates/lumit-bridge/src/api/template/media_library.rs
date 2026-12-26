@@ -3,13 +3,16 @@ use crate::api::{
     composition::CompositionReference, footage::BridgeMediaInfo, state::BridgeRenderedFrame,
     BridgeError,
 };
+use crate::frb_generated::StreamSink;
+use flutter_rust_bridge::frb;
 use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{self, transfer::Clock};
 use lumit_core::time::{CompTime, Duration, Rational};
-use lumit_project::template_file;
+use lumit_project::{template_file, ProjectError};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -104,6 +107,59 @@ fn isolate(
     Ok(())
 }
 
+#[frb(opaque)]
+pub struct LibrarySave {
+    cancelled: AtomicBool,
+}
+
+impl LibrarySave {
+    #[frb(sync)]
+    pub fn new() -> Self {
+        Self {
+            cancelled: AtomicBool::new(false),
+        }
+    }
+
+    #[frb(sync)]
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn save(
+        &self,
+        composition: &CompositionReference,
+        path: String,
+        name: String,
+        clips: Vec<Uuid>,
+        layers: Vec<Uuid>,
+        linked: bool,
+        on_progress: Option<StreamSink<f64>>,
+    ) -> Result<Option<BridgeLibraryTemplate>, BridgeError> {
+        let mut told = 0.0;
+        composition.write_library_asset(path, name, clips, layers, linked, &mut |done, total| {
+            let fraction = if total == 0 {
+                0.0
+            } else {
+                done as f64 / total as f64
+            };
+            if fraction - told >= 0.01 {
+                told = fraction;
+                if let Some(sink) = &on_progress {
+                    let _ = sink.add(fraction);
+                }
+            }
+            !self.cancelled.load(Ordering::Acquire)
+        })
+    }
+}
+
+impl Default for LibrarySave {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CompositionReference {
     pub fn save_library_asset(
         &self,
@@ -113,6 +169,20 @@ impl CompositionReference {
         layers: Vec<Uuid>,
         linked: bool,
     ) -> Result<BridgeLibraryTemplate, BridgeError> {
+        LibrarySave::new()
+            .save(self, path, name, clips, layers, linked, None)?
+            .ok_or(BridgeError::WriteFailed)
+    }
+
+    fn write_library_asset(
+        &self,
+        path: String,
+        name: String,
+        clips: Vec<Uuid>,
+        layers: Vec<Uuid>,
+        linked: bool,
+        carry_on: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<Option<BridgeLibraryTemplate>, BridgeError> {
         let file = PathBuf::from(path);
         let root = file.parent().ok_or(BridgeError::NoProjectPath)?;
         if file.exists() || file.extension().is_none_or(|x| x != "lumt") {
@@ -147,17 +217,16 @@ impl CompositionReference {
         let sources = crate::packing::sources(&held, &beside, true);
         let pictures = library::pictures(&held, &mut info, false);
         std::fs::create_dir_all(root).map_err(|_| BridgeError::WriteFailed)?;
-        template_file::write_from(
-            &file,
-            &held,
-            &info,
-            &pictures,
-            &[],
-            &sources,
-            &mut |_, _| {},
-        )
-        .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
-        Ok(library::listed(root, &file, info))
+        match template_file::write_from(&file, &held, &info, &pictures, &[], &sources, carry_on) {
+            Ok(()) => {}
+            Err(ProjectError::Cancelled) => return Ok(None),
+            Err(e) => return Err(BridgeError::ExportFailed(e.to_string())),
+        }
+        if !carry_on(1, 1) {
+            std::fs::remove_file(&file).map_err(|_| BridgeError::WriteFailed)?;
+            return Ok(None);
+        }
+        Ok(Some(library::listed(root, &file, info)))
     }
 
     pub fn insert_arrangement(&self, path: String, frame: i64) -> Result<(), BridgeError> {

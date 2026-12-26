@@ -399,29 +399,24 @@ impl ProjectReference {
     ) -> Result<BridgeRecovery, BridgeError> {
         crate::packing::begin();
         let path = lumit_project::behind_link(std::path::PathBuf::from(project_path));
-        let (mut doc, _manifest) =
-            lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
-
-        let journal = crate::api::state::journal_file(doc.id, Some(&path));
-        let ops = match &journal {
-            Some(journal) => journal.read().map_err(|_| BridgeError::ReadFailed)?,
-            None => Vec::new(),
-        };
-        let found = ops.len() as u32;
-        let mut replayed = 0_u32;
         let mut report = crate::packing::progress(|fraction| {
             if let Some(sink) = &on_progress {
                 let _ = sink.add(fraction);
             }
         });
-        for op in &ops {
-            if !report(u64::from(replayed), u64::from(found))
-                || lumit_core::ops::apply(&mut doc, op).is_err()
-            {
-                break;
-            }
-            replayed += 1;
-        }
+        let mut journal = None;
+        let (mut doc, found, replayed) = lumit_project::recover(
+            &path,
+            |id| {
+                journal = crate::api::state::journal_file(id, Some(&path));
+                journal
+                    .as_ref()
+                    .map_or_else(|| Ok(Vec::new()), |j| j.read())
+            },
+            |done, of| report(done as u64, of as u64),
+        )
+        .map_err(|_| BridgeError::ReadFailed)?;
+        let (found, replayed) = (found as u32, replayed as u32);
         // The switch for packing every save, as an open leaves it: believed
         // only when this machine switched it on for this file.
         let auto_pack_here = doc.auto_pack && crate::packing::auto_packs(doc.id, &path);

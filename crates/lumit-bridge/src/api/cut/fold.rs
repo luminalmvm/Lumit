@@ -93,12 +93,7 @@ impl Edit<'_> {
     /// effects, masks and keys still act on the clips as they did, its clips
     /// the chosen ones and its zero moved so they fall from the composition's
     /// start.
-    fn folded_rows(
-        &self,
-        doc: &lumit_core::model::Document,
-        chosen: &HashSet<Uuid>,
-        from: Rational,
-    ) -> Cut<Vec<Layer>> {
+    fn folded_rows(&self, chosen: &HashSet<Uuid>, from: Rational) -> Cut<Vec<Layer>> {
         let mut inner = Vec::new();
         for row in &self.rows {
             let clips: Vec<Clip> = row
@@ -118,11 +113,7 @@ impl Edit<'_> {
                 continue;
             };
             let zero = row.offset.checked_sub(from)?;
-            let mut copy = lumit_core::edits::layer_copy(layer)
-                .ok_or(Stop::Failed(BridgeError::InvalidLayer))?;
-            lumit_render::passes::follow_copy(doc, layer, &mut copy);
-            copy.parent = None;
-            copy.matte = None;
+            let mut copy = layer.clone();
             copy.start_offset = CompTime(zero);
             copy.in_point = CompTime(zero.checked_add(start)?);
             copy.out_point = CompTime(zero.checked_add(end)?);
@@ -186,7 +177,7 @@ impl Edit<'_> {
                 *issue = Some(why);
                 return Err(BridgeCutResult::Nothing.into());
             }
-            let mut inner = self.folded_rows(&doc, &chosen, from)?;
+            let mut inner = self.folded_rows(&chosen, from)?;
             let mut audio = lumit_render::headless::AudioJobsBuilder::new();
             let has_audio = inner.iter().any(|layer| {
                 layer.switches.audible
@@ -224,6 +215,8 @@ impl Edit<'_> {
                         made.layers.clone_from(&inner);
                         made.background = lumit_core::model::LinearColour([0.0; 4]);
                         made.motion_blur = self.comp.motion_blur;
+                        made.lighting = self.comp.lighting;
+                        made.blending = self.comp.blending;
                         lumit_render::passes::fresh_ids_keeping_parts(
                             &doc,
                             std::slice::from_mut(made),

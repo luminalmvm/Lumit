@@ -313,61 +313,31 @@ pub fn apply_strokes(
     strokes: &[PaintStroke],
     t: f64,
 ) {
-    StrokeBuffer::default().paint(rgba, (w, h), (natural_w, natural_h), strokes, t);
-}
+    if strokes.is_empty() || w == 0 || h == 0 {
+        return;
+    }
+    // The one length check every stroke rides on: a raster that does not match
+    // its stated size paints nothing, calmly, rather than slicing past the end
+    // (docs/14: engine crates do not panic). Everything below may then index
+    // by row arithmetic without further guards.
+    if rgba.len() != (w as usize) * (h as usize) * 4 {
+        return;
+    }
+    let sx = f64::from(w) / natural_w.max(1.0);
+    let sy = f64::from(h) / natural_h.max(1.0);
+    // Only taken when something actually clones: a copy of the layer is not
+    // cheap, and most strokes are not clones.
+    let source = strokes
+        .iter()
+        .any(|s| s.mode == PaintMode::Clone)
+        .then(|| rgba.to_vec());
 
-#[derive(Default)]
-pub(crate) struct StrokeBuffer {
-    coverage: Vec<u8>,
-}
-
-impl StrokeBuffer {
-    pub(crate) fn paint(
-        &mut self,
-        rgba: &mut [u8],
-        (w, h): (u32, u32),
-        (natural_w, natural_h): (f64, f64),
-        strokes: &[PaintStroke],
-        t: f64,
-    ) {
-        if strokes.is_empty() || w == 0 || h == 0 {
-            return;
-        }
-        // The one length check every stroke rides on: a raster that does not match
-        // its stated size paints nothing, calmly, rather than slicing past the end
-        // (docs/14: engine crates do not panic). Everything below may then index
-        // by row arithmetic without further guards.
-        if rgba.len() != (w as usize) * (h as usize) * 4 {
-            return;
-        }
-        let sx = f64::from(w) / natural_w.max(1.0);
-        let sy = f64::from(h) / natural_h.max(1.0);
-        // Only taken when something actually clones: a copy of the layer is not
-        // cheap, and most strokes are not clones.
-        let source = strokes
-            .iter()
-            .any(|s| s.mode == PaintMode::Clone)
-            .then(|| rgba.to_vec());
-
-        // One coverage buffer for the whole pass: allocating a full raster per
-        // stroke was most of a paint frame's memory traffic. Each stroke clears
-        // and writes only its own bounds rectangle.
-        self.coverage.resize((w as usize) * (h as usize), 0);
-        for stroke in strokes {
-            let Some(rect) = fill_coverage(&mut self.coverage, stroke, w, h, sx, sy, t) else {
-                continue;
-            };
-            composite(
-                rgba,
-                source.as_deref(),
-                w,
-                sx,
-                sy,
-                stroke,
-                &self.coverage,
-                rect,
-            );
-        }
+    let mut coverage = Coverage::default();
+    for stroke in strokes {
+        let Some(()) = coverage.fill(stroke, w, h, sx, sy, t) else {
+            continue;
+        };
+        composite(rgba, source.as_deref(), w, sx, sy, stroke, &coverage);
     }
 }
 
@@ -401,113 +371,155 @@ pub fn apply_strokes_f32(
         .any(|s| s.mode == PaintMode::Clone)
         .then(|| rgba.to_vec());
 
-    let mut coverage = vec![0u8; (w as usize) * (h as usize)];
+    let mut coverage = Coverage::default();
     for stroke in strokes {
-        let Some(rect) = fill_coverage(&mut coverage, stroke, w, h, sx, sy, t) else {
+        let Some(()) = coverage.fill(stroke, w, h, sx, sy, t) else {
             continue;
         };
-        composite_f32(rgba, source.as_deref(), w, sx, sy, stroke, &coverage, rect);
+        composite_f32(rgba, source.as_deref(), w, sx, sy, stroke, &coverage);
     }
 }
 
-/// The 0..255 coverage a stroke's brush leaves on a `w`×`h` raster, or `None`
-/// when it cannot touch it at all.
-///
-/// Public because the same numbers answer "did this stroke mark this pixel",
-/// which is what the tests ask and what a GPU path would upload.
-pub fn coverage_of(
-    stroke: &PaintStroke,
-    w: u32,
-    h: u32,
-    sx: f64,
-    sy: f64,
-    t: f64,
-) -> Option<Vec<u8>> {
-    let mut coverage = vec![0u8; (w as usize) * (h as usize)];
-    fill_coverage(&mut coverage, stroke, w, h, sx, sy, t)?;
-    Some(coverage)
+#[derive(Clone, Copy)]
+struct Span {
+    left: u32,
+    right: u32,
+    offset: usize,
 }
 
-/// [`coverage_of`] into a reused buffer: clears the stroke's own bounds
-/// rectangle and stamps into it, returning that rectangle as inclusive raster
-/// coordinates `(x0, y0, x1, y1)` so the composite can visit only the pixels
-/// the stroke can have touched. `coverage` must be `w × h`.
-#[allow(clippy::too_many_arguments)]
-fn fill_coverage(
-    coverage: &mut [u8],
-    stroke: &PaintStroke,
-    w: u32,
-    h: u32,
-    sx: f64,
-    sy: f64,
-    t: f64,
-) -> Option<(u32, u32, u32, u32)> {
-    if stroke.points.is_empty() || stroke.width <= 0.0 || stroke.opacity <= 0.0 {
-        return None;
-    }
-    // The piece drawn at this frame. Measured and dabbed from the
-    // trimmed path, so a write-on's box grows with it rather than reserving
-    // the whole stroke from the first frame.
-    let (points, pressures) = stroke.drawn_pressed_at(t);
-    let (min_x, min_y, max_x, max_y) = bounds_of(&points, stroke.width)?;
-    if max_x * sx < 0.0
-        || max_y * sy < 0.0
-        || min_x * sx > f64::from(w)
-        || min_y * sy > f64::from(h)
-    {
-        return None;
+#[derive(Default)]
+struct Coverage {
+    top: u32,
+    spans: Vec<Span>,
+    bytes: Vec<u8>,
+}
+
+impl Coverage {
+    fn rows(&self) -> impl Iterator<Item = (u32, u32, &[u8])> {
+        self.spans
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.left < s.right)
+            .map(|(i, s)| {
+                let len = (s.right - s.left) as usize;
+                (
+                    self.top + i as u32,
+                    s.left,
+                    &self.bytes[s.offset..s.offset + len],
+                )
+            })
     }
 
-    // The brush is round in *layer* space; a layer raster is scaled the same
-    // way in both axes in every path that exists today, so one radius is
-    // enough. Taking the smaller of the two keeps a stroke from bleeding if
-    // that ever stops being true.
-    let scale = sx.min(sy);
-    // The brush at full pressure. Every dab is this scaled by how hard the
-    // stylus was pressed there; with no pressures that factor is 1.0
-    // at every dab and the numbers below are the ones the rasteriser has always
-    // used, to the bit.
-    let radius = (stroke.width / 2.0 * scale).max(0.5);
-    let hardness = stroke.hardness.clamp(0.0, 1.0);
-
-    // The raster rectangle this stroke can reach: its bounds scaled onto the
-    // raster, grown by the brush radius — the same floor/ceil `stamp` uses per
-    // dab, so every dab lands inside the cleared area.
-    let x0 = (min_x * sx - radius).floor().max(0.0) as u32;
-    let y0 = (min_y * sy - radius).floor().max(0.0) as u32;
-    let x1 = (max_x * sx + radius).ceil().clamp(0.0, f64::from(w) - 1.0) as u32;
-    let y1 = (max_y * sy + radius).ceil().clamp(0.0, f64::from(h) - 1.0) as u32;
-    for y in y0..=y1 {
-        let row = (y as usize) * (w as usize);
-        coverage[row + x0 as usize..=row + x1 as usize].fill(0);
-    }
-    // The dabs are walked in layer units, so on a raster drawn larger than the
-    // layer (a shape layer scaled up) the radius they are spaced by is the
-    // layer's, or they would stand apart and scallop the edge. On a smaller
-    // raster the raster's radius is the smaller, and keeps them close.
-    for (cx, cy, pressure) in dabs(&points, &pressures, radius.min(radius / scale.max(1e-9))) {
-        // Nothing pressed is nothing drawn — the stylus lifted, or a tablet
-        // reporting a zero on the way down.
-        if pressure <= 0.0 {
-            continue;
+    fn fill(
+        &mut self,
+        stroke: &PaintStroke,
+        w: u32,
+        h: u32,
+        sx: f64,
+        sy: f64,
+        t: f64,
+    ) -> Option<()> {
+        if w == 0
+            || h == 0
+            || stroke.points.is_empty()
+            || stroke.width <= 0.0
+            || stroke.opacity <= 0.0
+        {
+            return None;
         }
-        let r = (radius * pressure).max(0.5);
-        let feather = (r * (1.0 - hardness)).max(MIN_FEATHER);
-        stamp(
-            coverage,
-            w,
-            h,
-            cx * sx,
-            cy * sy,
-            Dab {
+        // The piece drawn at this frame. Measured and dabbed from the
+        // trimmed path, so a write-on's box grows with it rather than reserving
+        // the whole stroke from the first frame.
+        let trimmed;
+        let (points, pressures) = if is_static_zero(&stroke.start) && is_static_full(&stroke.end) {
+            (&stroke.points, &stroke.pressures)
+        } else {
+            trimmed = stroke.drawn_pressed_at(t);
+            (&trimmed.0, &trimmed.1)
+        };
+        let (min_x, min_y, max_x, max_y) = bounds_of(points, stroke.width)?;
+        if max_x * sx < 0.0
+            || max_y * sy < 0.0
+            || min_x * sx > f64::from(w)
+            || min_y * sy > f64::from(h)
+        {
+            return None;
+        }
+
+        // The brush is round in *layer* space; a layer raster is scaled the same
+        // way in both axes in every path that exists today, so one radius is
+        // enough. Taking the smaller of the two keeps a stroke from bleeding if
+        // that ever stops being true.
+        let scale = sx.min(sy);
+        // The brush at full pressure. Every dab is this scaled by how hard the
+        // stylus was pressed there; with no pressures that factor is 1.0
+        // at every dab and the numbers below are the ones the rasteriser has always
+        // used, to the bit.
+        let radius = (stroke.width / 2.0 * scale).max(0.5);
+        let hardness = stroke.hardness.clamp(0.0, 1.0);
+
+        let bottom = ((max_y * sy + radius).ceil() as u32)
+            .saturating_add(1)
+            .min(h);
+        self.top = ((min_y * sy - radius).floor() as u32).min(bottom);
+        self.spans.clear();
+        self.spans.resize(
+            (bottom - self.top) as usize,
+            Span {
+                left: w,
+                right: 0,
+                offset: 0,
+            },
+        );
+        // The dabs are walked in layer units, so on a raster drawn larger than the
+        // layer (a shape layer scaled up) the radius they are spaced by is the
+        // layer's, or they would stand apart and scallop the edge. On a smaller
+        // raster the raster's radius is the smaller, and keeps them close.
+        let marks = dabs(points, pressures, radius.min(radius / scale.max(1e-9))).filter_map(
+            |(x, y, pressure)| {
+                if pressure <= 0.0 {
+                    return None;
+                }
+                let (cx, cy) = (x * sx, y * sy);
+                let r = (radius * pressure).max(0.5);
+                let left = (cx - r).floor() as u32;
+                let right = ((cx + r).ceil() as u32).min(w);
+                let top = ((cy - r).floor() as u32).max(self.top);
+                let end = ((cy + r).ceil() as u32).min(bottom);
+                (left < right && top < end).then_some((cx, cy, r, left..right, top..end))
+            },
+        );
+        for (_, _, _, xs, ys) in marks.clone() {
+            for y in ys {
+                let s = &mut self.spans[(y - self.top) as usize];
+                s.left = s.left.min(xs.start);
+                s.right = s.right.max(xs.end);
+            }
+        }
+        let mut len = 0usize;
+        for s in &mut self.spans {
+            s.offset = len;
+            len = len.checked_add(s.right.saturating_sub(s.left) as usize)?;
+        }
+        self.bytes.clear();
+        self.bytes.resize(len, 0);
+        for (cx, cy, r, xs, ys) in marks {
+            let feather = (r * (1.0 - hardness)).max(MIN_FEATHER);
+            let dab = Dab {
                 radius: r,
                 solid: (r - feather).max(0.0),
                 feather,
                 shape: stroke.shape,
-            },
-        );
+            };
+            for y in ys {
+                let s = self.spans[(y - self.top) as usize];
+                let first = s.offset + (xs.start - s.left) as usize;
+                let row = &mut self.bytes[first..first + xs.len()];
+                stamp(row, xs.start, cx, f64::from(y) + 0.5 - cy, dab);
+            }
+        }
+        Some(())
     }
-    Some((x0, y0, x1, y1))
 }
 
 /// Where the dabs along a stroke's polyline go, in layer coordinates, and how
@@ -522,36 +534,37 @@ fn fill_coverage(
 /// line wherever the hand went light. The lighter of the segment's two ends is
 /// what it is measured from, and never below a tenth, so a pressure sliding
 /// towards nothing cannot ask for an unbounded number of invisible dabs.
-fn dabs(points: &[(f64, f64)], pressures: &[f64], radius_px: f64) -> Vec<(f64, f64, f64)> {
-    let mut out = Vec::new();
-    let Some(&first) = points.first() else {
-        return out;
-    };
-    out.push((first.0, first.1, pressure_at(pressures, 0)));
-    if points.len() == 1 {
-        return out;
-    }
-    for (i, pair) in points.windows(2).enumerate() {
-        let (x0, y0) = pair[0];
-        let (x1, y1) = pair[1];
-        let dx = x1 - x0;
-        let dy = y1 - y0;
-        let length = (dx * dx + dy * dy).sqrt();
-        if length <= f64::EPSILON {
-            continue;
-        }
-        let (p0, p1) = (pressure_at(pressures, i), pressure_at(pressures, i + 1));
-        // The step is measured in layer units: the radius is in raster pixels,
-        // so a stroke on a layer being drawn small still gets dabs close enough
-        // together to join up.
-        let step = (radius_px * p0.min(p1).max(0.1) * DAB_SPACING).max(0.25);
-        let count = (length / step).ceil().min(4096.0) as usize;
-        for j in 1..=count {
-            let t = j as f64 / count as f64;
-            out.push((x0 + dx * t, y0 + dy * t, p0 + (p1 - p0) * t));
-        }
-    }
-    out
+fn dabs<'a>(
+    points: &'a [(f64, f64)],
+    pressures: &'a [f64],
+    radius_px: f64,
+) -> impl Iterator<Item = (f64, f64, f64)> + Clone + 'a {
+    let first = points
+        .first()
+        .map(|&(x, y)| (x, y, pressure_at(pressures, 0)));
+    first
+        .into_iter()
+        .chain(points.windows(2).enumerate().flat_map(move |(i, pair)| {
+            let (x0, y0) = pair[0];
+            let (x1, y1) = pair[1];
+            let dx = x1 - x0;
+            let dy = y1 - y0;
+            let length = (dx * dx + dy * dy).sqrt();
+            let (p0, p1) = (pressure_at(pressures, i), pressure_at(pressures, i + 1));
+            // The step is measured in layer units: the radius is in raster pixels,
+            // so a stroke on a layer being drawn small still gets dabs close enough
+            // together to join up.
+            let step = (radius_px * p0.min(p1).max(0.1) * DAB_SPACING).max(0.25);
+            let count = if length <= f64::EPSILON {
+                0
+            } else {
+                (length / step).ceil().min(4096.0) as usize
+            };
+            (1..=count).map(move |j| {
+                let t = j as f64 / count as f64;
+                (x0 + dx * t, y0 + dy * t, p0 + (p1 - p0) * t)
+            })
+        }))
 }
 
 /// One dab's measurements: everything about the brush that does not move as it
@@ -569,74 +582,53 @@ struct Dab {
     shape: BrushShape,
 }
 
-impl Dab {
-    /// How far a pixel at `(dx, dy)` from the dab's centre counts as being,
-    /// **in the brush's own idea of distance** — a straight line for a round
-    /// brush, the greater of the two axes for a square one.
-    ///
-    /// That one substitution is the whole of the shape: everything downstream —
-    /// the radius, the hardness ramp, the bounding box, the dab spacing — is
-    /// written in terms of this number and needs no case of its own. A square
-    /// brush therefore softens exactly as a round one does, outwards from a
-    /// flat-sided core rather than a circular one.
-    fn distance(&self, dx: f64, dy: f64) -> f64 {
-        match self.shape {
-            BrushShape::Round => (dx * dx + dy * dy).sqrt(),
-            BrushShape::Square => dx.abs().max(dy.abs()),
-        }
-    }
-}
-
 /// One dab into the coverage buffer, taking the greatest coverage at each
 /// pixel rather than adding.
 ///
 /// Greatest, not sum: the dabs along a stroke overlap heavily by design, and
 /// adding them would make the middle of a slow stroke opaque and its ends thin.
 /// A stroke's *own* opacity is applied once, when it is composited.
-fn stamp(coverage: &mut [u8], w: u32, h: u32, cx: f64, cy: f64, dab: Dab) {
+fn stamp(row: &mut [u8], left: u32, cx: f64, dy: f64, dab: Dab) {
     let Dab {
         radius,
         solid,
         feather,
         ..
     } = dab;
-    let x0 = ((cx - radius).floor()).max(0.0) as u32;
-    let y0 = ((cy - radius).floor()).max(0.0) as u32;
-    let x1 = ((cx + radius).ceil()).min(f64::from(w) - 1.0);
-    let y1 = ((cy + radius).ceil()).min(f64::from(h) - 1.0);
-    if x1 < 0.0 || y1 < 0.0 {
+    let dy2 = dy * dy;
+    let solid2 = solid * solid;
+    let radius2 = radius * radius;
+    if dy2 > radius2 {
         return;
     }
-    let x1 = x1 as u32;
-    let y1 = y1 as u32;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let dx = f64::from(x) + 0.5 - cx;
-            let dy = f64::from(y) + 0.5 - cy;
-            let d = dab.distance(dx, dy);
-            let a = if d <= solid {
-                1.0
-            } else if d >= radius {
-                0.0
-            } else {
-                (radius - d) / feather
-            };
-            if a <= 0.0 {
-                continue;
+    for (x, slot) in (left..).zip(row) {
+        if *slot == 255 {
+            continue;
+        }
+        let dx = f64::from(x) + 0.5 - cx;
+        let d = match dab.shape {
+            BrushShape::Round => {
+                let d2 = dx * dx + dy2;
+                if d2 > radius2 {
+                    continue;
+                }
+                if d2 < solid2 {
+                    *slot = 255;
+                    continue;
+                }
+                d2.sqrt()
             }
-            let value = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-            let slot = &mut coverage[(y as usize) * (w as usize) + (x as usize)];
-            *slot = (*slot).max(value);
+            BrushShape::Square => dx.abs().max(dy.abs()),
+        };
+        if d <= solid {
+            *slot = 255;
+        } else if d < radius {
+            let a = (radius - d) / feather;
+            *slot = (*slot).max((a.clamp(0.0, 1.0) * 255.0).round() as u8);
         }
     }
 }
 
-/// Put one stroke's coverage into the pixels, by its mode. Visits only the
-/// stroke's own `(x0, y0, x1, y1)` rectangle — the rest of the raster is
-/// pixels this stroke cannot have marked. `apply_strokes` has already checked
-/// `rgba` is `w × h × 4`, and the rows are walked as `chunks_exact_mut(4)`, so
-/// nothing here can slice out of bounds.
-#[allow(clippy::too_many_arguments)]
 fn composite(
     rgba: &mut [u8],
     source: Option<&[u8]>,
@@ -644,8 +636,7 @@ fn composite(
     sx: f64,
     sy: f64,
     stroke: &PaintStroke,
-    coverage: &[u8],
-    (x0, y0, x1, y1): (u32, u32, u32, u32),
+    coverage: &Coverage,
 ) {
     let opacity = (stroke.opacity.clamp(0.0, 100.0) / 100.0) as f32;
     let colour = crate::pixels::solid_rgba(stroke.colour);
@@ -660,6 +651,25 @@ fn composite(
             .position(|m| *m == stroke.blend)
             .unwrap_or(0) as u32
     });
+    if stroke.mode == PaintMode::Paint && blend.is_none() {
+        let rgb = [colour[0], colour[1], colour[2]];
+        let opaque = opacity == 1.0 && colour[3] == 255;
+        for (y, x0, cov_row) in coverage.rows() {
+            let start = (y as usize * w as usize + x0 as usize) * 4;
+            let pixels = rgba[start..start + cov_row.len() * 4].chunks_exact_mut(4);
+            for (px, &cov) in pixels.zip(cov_row) {
+                if cov == 0 {
+                    continue;
+                }
+                if opaque && (cov == 255 || px[3] == 0) {
+                    px.copy_from_slice(&[rgb[0], rgb[1], rgb[2], cov]);
+                } else {
+                    over(px, rgb, (f32::from(cov) / 255.0) * opacity * colour_alpha);
+                }
+            }
+        }
+        return;
+    }
     // Lay `rgb` down on `px` at coverage-alpha `a`, by the stroke's blend.
     //
     // The blend runs in the domains the compositor and the effect Blend run in
@@ -687,47 +697,40 @@ fn composite(
         std::array::from_fn(|c| crate::pixels::srgb_encode(src[c] * (1.0 - met) + b[c] * met))
     };
 
-    for y in y0..=y1 {
-        let row = (y as usize) * (w as usize);
-        let px_row = &mut rgba[(row + x0 as usize) * 4..(row + x1 as usize + 1) * 4];
-        let cov_row = &coverage[row + x0 as usize..=row + x1 as usize];
-        for (block, (chunk, values)) in px_row.chunks_mut(256).zip(cov_row.chunks(64)).enumerate() {
-            if values.len() == 64 && values == [0; 64] {
+    for (y, x0, cov_row) in coverage.rows() {
+        let row = (y as usize) * (w as usize) + x0 as usize;
+        let px_row = &mut rgba[row * 4..(row + cov_row.len()) * 4];
+        for ((x, px), &cov) in (x0..).zip(px_row.chunks_exact_mut(4)).zip(cov_row) {
+            let c = f32::from(cov) / 255.0;
+            if c <= 0.0 {
                 continue;
             }
-            let start = x0 + (block * 64) as u32;
-            for ((x, px), &cov) in (start..).zip(chunk.chunks_exact_mut(4)).zip(values) {
-                let c = f32::from(cov) / 255.0;
-                if c <= 0.0 {
-                    continue;
+            match stroke.mode {
+                PaintMode::Paint => {
+                    let a = c * opacity * colour_alpha;
+                    let rgb = marked(px, [colour[0], colour[1], colour[2]]);
+                    over(px, rgb, a);
                 }
-                match stroke.mode {
-                    PaintMode::Paint => {
-                        let a = c * opacity * colour_alpha;
-                        let rgb = marked(px, [colour[0], colour[1], colour[2]]);
-                        over(px, rgb, a);
+                PaintMode::Erase => {
+                    // No colour to blend: an erase takes alpha away, which is
+                    // what makes it reversible by lowering its opacity later.
+                    let keep = 1.0 - c * opacity;
+                    px[3] = (f32::from(px[3]) * keep).round().clamp(0.0, 255.0) as u8;
+                }
+                PaintMode::Clone => {
+                    let Some(source) = source else { continue };
+                    let ox = f64::from(x) + stroke.clone_offset.0 * sx;
+                    let oy = f64::from(y) + stroke.clone_offset.1 * sy;
+                    // Off the layer there is nothing to copy; a clone that ran
+                    // off the edge used to wrap, which reads as a bug.
+                    if ox < 0.0 || oy < 0.0 || ox >= f64::from(w) || oy >= h as f64 {
+                        continue;
                     }
-                    PaintMode::Erase => {
-                        // No colour to blend: an erase takes alpha away, which is
-                        // what makes it reversible by lowering its opacity later.
-                        let keep = 1.0 - c * opacity;
-                        px[3] = (f32::from(px[3]) * keep).round().clamp(0.0, 255.0) as u8;
-                    }
-                    PaintMode::Clone => {
-                        let Some(source) = source else { continue };
-                        let ox = f64::from(x) + stroke.clone_offset.0 * sx;
-                        let oy = f64::from(y) + stroke.clone_offset.1 * sy;
-                        // Off the layer there is nothing to copy; a clone that ran
-                        // off the edge used to wrap, which reads as a bug.
-                        if ox < 0.0 || oy < 0.0 || ox >= f64::from(w) || oy >= h as f64 {
-                            continue;
-                        }
-                        let j = (oy as usize) * (w as usize) + (ox as usize);
-                        let src = &source[j * 4..j * 4 + 4];
-                        let a = c * opacity * (f32::from(src[3]) / 255.0);
-                        let rgb = marked(px, [src[0], src[1], src[2]]);
-                        over(px, rgb, a);
-                    }
+                    let j = (oy as usize) * (w as usize) + (ox as usize);
+                    let src = &source[j * 4..j * 4 + 4];
+                    let a = c * opacity * (f32::from(src[3]) / 255.0);
+                    let rgb = marked(px, [src[0], src[1], src[2]]);
+                    over(px, rgb, a);
                 }
             }
         }
@@ -741,7 +744,6 @@ fn composite(
 /// the answer back, because what it holds are sRGB codes; here both sides are
 /// already linear light, so the round trip is simply absent — and with it the
 /// clipping that round trip does to anything above white.
-#[allow(clippy::too_many_arguments)]
 fn composite_f32(
     rgba: &mut [u8],
     source: Option<&[u8]>,
@@ -749,8 +751,7 @@ fn composite_f32(
     sx: f64,
     sy: f64,
     stroke: &PaintStroke,
-    coverage: &[u8],
-    (x0, y0, x1, y1): (u32, u32, u32, u32),
+    coverage: &Coverage,
 ) {
     let opacity = (stroke.opacity.clamp(0.0, 100.0) / 100.0) as f32;
     // The brush colour is stored linear, so it is used as stored — the byte
@@ -776,10 +777,9 @@ fn composite_f32(
         std::array::from_fn(|c| rgb[c] * (1.0 - met) + b[c] * met)
     };
 
-    for y in y0..=y1 {
+    for (y, x0, cov_row) in coverage.rows() {
         let row = (y as usize) * (w as usize);
-        let cov_row = &coverage[row + x0 as usize..=row + x1 as usize];
-        for (x, &cov) in (x0..=x1).zip(cov_row) {
+        for (x, &cov) in (x0..).zip(cov_row) {
             let c = f32::from(cov) / 255.0;
             if c <= 0.0 {
                 continue;

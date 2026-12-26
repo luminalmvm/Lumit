@@ -537,60 +537,15 @@ const RETIRED: &[(KeyContext, &str, &str)] =
 #[must_use]
 pub fn with_new_defaults(stored: Keymap) -> Keymap {
     let mut out = stored;
-    let knows_fine = out
-        .bindings
-        .iter()
-        .any(|b| b.action.0.starts_with("playback.shuttle.fine."))
-        || out
-            .unbound
-            .iter()
-            .any(|(_, a)| a.0.starts_with("playback.shuttle.fine."));
-    if !knows_fine {
-        let ae = out
-            .unbound
-            .contains(&(KeyContext::Global, "playback.shuttle.forward".into()));
-        if ae {
-            for id in [
-                "playback.shuttle.fine.reverse",
-                "playback.shuttle.fine.forward",
-            ] {
-                out.unbound.push((KeyContext::Global, id.into()));
-            }
-        }
-        for (context, action, old, new) in [
-            (KeyContext::Timeline, "reveal.audio", "L", "Alt+Shift+L"),
-            (
-                KeyContext::Timeline,
-                "reveal.audio",
-                "Shift+L",
-                "Alt+Shift+L",
-            ),
-            (
-                KeyContext::Cut,
-                "cut.linked.toggle",
-                "Shift+L",
-                "Mod+Shift+U",
-            ),
+    let no_shuttle = (KeyContext::Global, "playback.shuttle.forward".into());
+    if out.unbound.contains(&no_shuttle) {
+        for id in [
+            "playback.shuttle.fine.reverse",
+            "playback.shuttle.fine.forward",
         ] {
-            if ae && context == KeyContext::Timeline {
-                continue;
-            }
-            let (Ok(old), Ok(new)) = (old.parse::<Chord>(), new.parse::<Chord>()) else {
-                continue;
-            };
-            if out.lookup(context, &new).is_some_and(|a| a.0 != action) {
-                continue;
-            }
-            if out
-                .bindings
-                .iter()
-                .any(|b| b.context == context && b.action.0 == action && b.chord == old)
-            {
-                out.bindings
-                    .retain(|b| !(b.context == context && b.action.0 == action && b.chord == old));
-                if out.binding_for(context, &action.into()).is_none() {
-                    out.bind(context, new, action.into());
-                }
+            let fine = (KeyContext::Global, ActionId::from(id));
+            if out.binding_for(fine.0, &fine.1).is_none() && !out.unbound.contains(&fine) {
+                out.unbound.push(fine);
             }
         }
     }
@@ -628,55 +583,6 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         if let Ok(chord) = chord.parse::<Chord>() {
             out.bindings
                 .retain(|b| !(b.context == *context && b.chord == chord && b.action.0 == *action));
-        }
-    }
-    if let Ok(chord) = "R".parse::<Chord>() {
-        out.bindings.retain(|b| {
-            !(b.context == KeyContext::Cut && b.chord == chord && b.action.0 == "marker.add.region")
-        });
-    }
-    if let (Ok(reveal), Ok(slide)) = ("U".parse::<Chord>(), "Shift+Y".parse::<Chord>()) {
-        if out.lookup(KeyContext::Timeline, &reveal) == Some(&"reveal.animated".into())
-            && out.lookup(KeyContext::Cut, &slide).is_none()
-        {
-            for binding in &mut out.bindings {
-                if binding.context == KeyContext::Cut
-                    && binding.chord == reveal
-                    && binding.action.0 == "cut.tool.slide"
-                {
-                    binding.chord = slide.clone();
-                }
-            }
-        }
-    }
-    let knows_cursor = out
-        .bindings
-        .iter()
-        .any(|b| b.action.0 == "cut.playhead.cursor")
-        || out
-            .unbound
-            .iter()
-            .any(|(_, a)| a.0 == "cut.playhead.cursor");
-    if let (false, Ok(c)) = (knows_cursor, "C".parse::<Chord>()) {
-        out.bindings.retain(|b| {
-            !(b.chord == c
-                && matches!(
-                    (b.context, b.action.0.as_str()),
-                    (KeyContext::Cut, "cut.tool.razor") | (KeyContext::Tools, "tool.razor")
-                ))
-        });
-    }
-    if let (Ok(paste), Ok(select)) = ("Mod+Shift+V".parse::<Chord>(), "Shift+V".parse::<Chord>()) {
-        let ripple: ActionId = "cut.paste.ripple".into();
-        if out.lookup(KeyContext::Cut, &select) == Some(&"cut.tool.select".into())
-            && out.binding_for(KeyContext::Cut, &ripple).is_none()
-            && !out.unbound.contains(&(KeyContext::Cut, ripple))
-        {
-            out.bindings.retain(|b| {
-                !(b.context == KeyContext::Cut
-                    && b.chord == paste
-                    && b.action.0 == "cut.paste.attributes")
-            });
         }
     }
     for (context, action) in UNBOUND {
@@ -718,6 +624,36 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         }
     }
     out
+}
+
+#[must_use]
+pub fn earlier_keymap() -> Keymap {
+    let mut km = default_keymap();
+    for (context, action, chords) in [
+        (KeyContext::Tools, "tool.razor", &["C"][..]),
+        (KeyContext::Timeline, "reveal.audio", &["L", "Shift+L"]),
+        (KeyContext::Cut, "cut.playhead.cursor", &[]),
+        (KeyContext::Cut, "cut.tool.razor", &["C"]),
+        (KeyContext::Cut, "cut.tool.slide", &["U"]),
+        (KeyContext::Cut, "cut.linked.toggle", &["Shift+L"]),
+        (KeyContext::Cut, "marker.add.region", &["R"]),
+    ] {
+        let action = ActionId::from(action);
+        km.bindings
+            .retain(|b| !(b.context == context && b.action == action));
+        km.unbound.retain(|(c, a)| !(*c == context && *a == action));
+        if chords.is_empty() {
+            km.unbound.push((context, action.clone()));
+        }
+        km.bindings.extend(
+            (chords.iter().filter_map(|chord| chord.parse().ok())).map(|chord| Binding {
+                context,
+                chord,
+                action: action.clone(),
+            }),
+        );
+    }
+    km
 }
 
 /// The "After Effects" muscle-memory preset (docs/07 §15).

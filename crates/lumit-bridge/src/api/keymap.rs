@@ -381,6 +381,11 @@ pub fn keymap_load_preset(preset: BridgeKeymapPreset) -> Vec<BridgeKeymapGroup> 
     keymap_groups()
 }
 
+pub fn keymap_load_earlier() -> Vec<BridgeKeymapGroup> {
+    with_keymap(|km| *km = lumit_keymap::defaults::earlier_keymap());
+    keymap_groups()
+}
+
 #[frb(ignore)]
 fn preset_map(preset: BridgeKeymapPreset) -> Keymap {
     match preset {

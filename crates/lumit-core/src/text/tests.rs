@@ -191,6 +191,7 @@ fn a_proximity_selector_reaches_the_letters_near_its_target() {
             None,
         ],
         targets: vec![(target, [0.0, 0.0])],
+        ..Near::default()
     };
     let ramp = glyph_xforms_near(
         &[proximity(100.0, SelectorShape::Ramp, target)],

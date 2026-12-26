@@ -240,7 +240,7 @@ pub fn layer_glyph_xforms(
         inputs: None,
     });
     let _on = crate::expression::OnLayer::at(context.clone(), lt);
-    let mut near = super::selector::near_of(doc, comp, layer, document, line, (lt, t_comp));
+    let mut near = super::selector::near_of(doc, comp, layer, document, line, (own, t_comp));
     if document
         .animators
         .iter()
@@ -254,7 +254,7 @@ pub fn layer_glyph_xforms(
             let interval = if crate::captions::titles::timed(captions) {
                 Some((layer.in_point.0.to_f64(), layer.out_point.0.to_f64()))
             } else {
-                crate::captions::show::interval(doc, comp, captions, t_comp, offset)
+                crate::captions::show::interval(doc, comp, captions, own, offset)
             };
             near.caption = interval.map(|(start, end)| super::selector::CaptionSpan {
                 start: edge(start),

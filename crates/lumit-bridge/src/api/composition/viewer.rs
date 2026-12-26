@@ -29,10 +29,14 @@ impl CompositionReference {
             .frame_rate
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
+        let at = time.0.to_f64();
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
+        let context = lumit_core::model::comp_context(&self.document()?, &comp, at);
+        let _on = lumit_core::expression::OnLayer::at(context, at);
         let mut out = Vec::new();
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
-            let local = time.0.checked_sub(layer.start_offset.0).unwrap_or(time.0);
+            let local = clocks.local_time(layer, at);
             let mut push =
                 |owner: Uuid, id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
                     out.push(BridgeAnimatedMaskPath {
@@ -55,27 +59,24 @@ impl CompositionReference {
                 };
             for mask in &layer.masks {
                 if !mask.path_keys.is_empty() {
-                    push(layer.id, mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
+                    push(layer.id, mask.id, &mask.path_at(local), (0.0, 0.0));
                 }
             }
             if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
                 use lumit_core::sequence::{shown_at, Shown};
                 let mut visit = |clip: &lumit_core::sequence::Clip| {
-                    let at = local
-                        .checked_sub(clip.place_start)
-                        .map_err(|_| BridgeError::InvalidTime)?;
+                    let at = local - clip.place_start.to_f64();
                     for mask in clip.masks.iter().filter(|m| !m.path_keys.is_empty()) {
-                        push(clip.id, mask.id, &mask.path_at(at.to_f64()), (0.0, 0.0));
+                        push(clip.id, mask.id, &mask.path_at(at), (0.0, 0.0));
                     }
-                    Ok::<_, BridgeError>(())
                 };
-                match shown_at(clips, local.to_f64()) {
-                    Shown::One { clip, .. } => visit(clip)?,
+                match shown_at(clips, local) {
+                    Shown::One { clip, .. } => visit(clip),
                     Shown::Two {
                         outgoing, incoming, ..
                     } => {
-                        visit(outgoing)?;
-                        visit(incoming)?;
+                        visit(outgoing);
+                        visit(incoming);
                     }
                     Shown::Nothing => {}
                 }
@@ -84,10 +85,19 @@ impl CompositionReference {
                 let mut shift = None;
                 for item in lumit_core::shape::modifier::items(contents) {
                     if item.path_is_animated() {
-                        let shift = *shift.get_or_insert_with(|| {
-                            lumit_core::model::art_shift(layer, local.to_f64())
-                        });
-                        push(layer.id, item.id, &item.path_at(local.to_f64()), shift);
+                        let shift = *shift
+                            .get_or_insert_with(|| lumit_core::model::art_shift(layer, local));
+                        push(layer.id, item.id, &item.path_at(local), shift);
+                    }
+                }
+                if shift.is_none() {
+                    let shift = lumit_core::model::art_shift(layer, local);
+                    if shift != (0.0, 0.0) {
+                        let none = lumit_core::mask::BezierPath {
+                            vertices: Vec::new(),
+                            closed: false,
+                        };
+                        push(layer.id, Uuid::nil(), &none, shift);
                     }
                 }
             }

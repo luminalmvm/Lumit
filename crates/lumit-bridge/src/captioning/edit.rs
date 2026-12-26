@@ -218,7 +218,9 @@ pub(crate) fn raise(
     raised: bool,
 ) -> Result<(), BridgeError> {
     let held = held(layer)?;
-    let document = titles::template(&held.doc, &held.layer).ok_or(BridgeError::NotCaptions)?;
+    let document = titles::template(&held.doc, &held.layer)
+        .or_else(|| titles::kept_layer(&held.layer).cloned())
+        .ok_or(BridgeError::NotCaptions)?;
     // The caption box's bottom sits at the layer's position; its top is a box
     // height above. The same margin it keeps from the bottom, kept from the top.
     // The move is in the layer's own pixels, so a scaled layer is allowed for.

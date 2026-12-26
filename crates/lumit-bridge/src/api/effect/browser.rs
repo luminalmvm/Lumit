@@ -2,17 +2,6 @@ use super::*;
 
 #[frb(ignore)]
 pub(super) fn presets_in(dir: &std::path::Path, extension: &str) -> Vec<BridgePresetInfo> {
-    #[derive(serde::Deserialize)]
-    struct Named {
-        name: Option<String>,
-        // Presence is the "is this actually one of ours" check — an effect
-        // preset carries `effects`, a node group carries `nodes`. What is in
-        // them is parsed properly at load time.
-        effects: Option<serde_json::Value>,
-        nodes: Option<serde_json::Value>,
-        transform: Option<serde_json::Value>,
-        animators: Option<serde_json::Value>,
-    }
     let mut out: Vec<BridgePresetInfo> = Vec::new();
     for folder in crate::api::presets::folders_under(dir) {
         let Some(group) = crate::api::presets::group_of(dir, &folder) else {
@@ -22,53 +11,26 @@ pub(super) fn presets_in(dir: &std::path::Path, extension: &str) -> Vec<BridgePr
             continue;
         };
         out.extend(entries.filter_map(|entry| {
-            let path = entry.ok()?.path();
+            let entry = entry.ok()?;
+            let path = entry.path();
             if !path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
             {
                 return None;
             }
-            let text = std::fs::read_to_string(&path).ok()?;
-            // It must at least be one of our documents with its list in it; the
-            // saved display name wins, the file's stem stands in without one.
-            let named: Named = serde_json::from_str(&text).ok()?;
-            if !named
-                .effects
-                .as_ref()
-                .or(named.nodes.as_ref())
-                .is_some_and(serde_json::Value::is_array)
-            {
-                return None;
-            }
-            let name = named
-                .name
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))?;
-            let audio_only = named.effects.as_ref().and_then(|v| v.as_array()).map(|fx| {
-                !fx.is_empty()
-                    && fx.iter().all(|effect| {
-                        effect
-                            .pointer("/effect/match_name")
-                            .and_then(|n| n.as_str())
-                            .is_some_and(lumit_core::fx::builtins::is_audio_effect)
-                    })
-            });
+            let facts = crate::preset_facts::of(&entry, &path)?;
             Some(BridgePresetInfo {
-                audio_only,
-                has_animators: named
-                    .animators
-                    .as_ref()
-                    .and_then(|v| v.as_array())
-                    .map(|a| !a.is_empty()),
-                name,
+                audio_only: facts.audio_only,
+                has_animators: facts.has_animators,
+                name: facts.name,
                 path: path.to_string_lossy().into_owned(),
                 group: group.clone(),
-                keyed: named.transform.is_some() || named.animators.is_some(),
+                keyed: facts.keyed,
             })
         }));
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_cached_key(|preset| preset.name.to_lowercase());
     out
 }
 

@@ -1,4 +1,26 @@
-use super::{unit_indices, Near, SelectorBasis};
+use super::{is_static, unit_indices, Near, SelectorBasis, TextAnimator};
+use crate::model::TextDocument;
+
+const LETTERS: &str = "letter_pivots";
+
+pub fn keep_letters(document: &mut TextDocument) {
+    let turns = |a: &TextAnimator| {
+        matches!(
+            a.selector.basis,
+            SelectorBasis::Words | SelectorBasis::Lines
+        ) && !(is_static(&a.scale_x, 100.0)
+            && is_static(&a.scale_y, 100.0)
+            && is_static(&a.rotation, 0.0)
+            && is_static(&a.skew, 0.0))
+    };
+    if document.animators.iter().any(turns) {
+        document.extra.insert(LETTERS.into(), true.into());
+    }
+}
+
+pub(super) fn by_letter(document: &TextDocument) -> bool {
+    document.extra.get(LETTERS).and_then(|v| v.as_bool()) == Some(true)
+}
 
 pub(super) fn offsets(
     text: &str,
@@ -9,7 +31,8 @@ pub(super) fn offsets(
     let basis = selector.basis;
     let whole = selector.mode.whole_caption() && selector.caption_stagger.is_none();
     if near.middles.is_empty()
-        || (!whole && !matches!(basis, SelectorBasis::Words | SelectorBasis::Lines))
+        || (!whole
+            && (near.by_letter || !matches!(basis, SelectorBasis::Words | SelectorBasis::Lines)))
         || (sx == 1. && sy == 1. && r == 0. && k == 0.)
     {
         return Vec::new();

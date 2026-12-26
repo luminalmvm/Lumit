@@ -97,9 +97,6 @@ impl FrameChange {
             let outer = c
                 .parent_of(l)
                 .is_none_or(|parent| canvas_layers.contains(&parent.id));
-            if !outer && !canvas {
-                continue;
-            }
             let mut moves = Vec::new();
             let mut change = |prop, gain, shift| {
                 if gain == 1. && shift == 0. {
@@ -122,15 +119,37 @@ impl FrameChange {
                 change(PositionY, self.gain, self.offset.1);
                 change(PoiX, self.gain, self.offset.0);
                 change(PoiY, self.gain, self.offset.1);
+                if l.is_3d() {
+                    change(PositionZ, self.gain, 0.);
+                    change(PoiZ, self.gain, 0.);
+                }
             }
             if canvas {
                 change(AnchorX, self.gain, self.offset.0);
                 change(AnchorY, self.gain, self.offset.1);
+                if l.is_3d() {
+                    change(AnchorZ, self.gain, 0.);
+                }
             }
             if outer != canvas {
                 let scale = if outer { self.gain } else { 1. / self.gain };
                 change(ScaleX, scale, 0.);
                 change(ScaleY, scale, 0.);
+                if l.is_3d() {
+                    change(ScaleZ, scale, 0.);
+                }
+            }
+            for length in [
+                Zoom,
+                FocusDistance,
+                Aperture,
+                LightRadius,
+                FalloffDistance,
+                LightWidth,
+                LightHeight,
+                ShadowDiffusion,
+            ] {
+                change(length, self.gain, 0.);
             }
             let gain = (self.gain, self.gain);
             if canvas {

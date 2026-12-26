@@ -126,8 +126,9 @@ fn caption_layer(
     use lumit_core::model::TransformGroup;
     let mut groups: Vec<(Option<Uuid>, Vec<Cue>)> = Vec::new();
     let mut captions = captions;
+    let together = captions.limits.speaker_labels == SpeakerLabels::Dashes;
     for cue in std::mem::take(&mut captions.cues) {
-        let speaker = cue.words.first().and_then(|w| w.speaker);
+        let speaker = (cue.words.first().and_then(|w| w.speaker)).filter(|_| !together);
         if let Some((_, group)) = groups.iter_mut().find(|(id, _)| *id == speaker) {
             group.push(cue);
         } else {
@@ -149,7 +150,7 @@ fn caption_layer(
         };
         let mut captions = captions.clone();
         captions.cues = cues;
-        captions.speakers.retain(|s| Some(s.id) == id);
+        captions.speakers.retain(|s| together || Some(s.id) == id);
         let lines = captions.limits.lines;
         let mut document = placed_look(
             comp,
@@ -305,9 +306,14 @@ pub(crate) fn create(
             let group = groups.entry(w.speaker).or_insert_with(Vec::new);
             group.push(w.clone());
         }
+        let mut groups: Vec<Vec<CueWord>> = groups.into_values().collect();
+        if limits.speaker_labels == SpeakerLabels::Dashes {
+            groups = vec![groups.concat()];
+            groups[0].sort_by_key(|w| w.start);
+        }
         for mut cue in groups
-            .into_values()
-            .flat_map(|group| cues::build(&group, &limits, &names))
+            .iter()
+            .flat_map(|group| cues::build(group, &limits, &names))
         {
             cue.item = Some(*item);
             if let Some(t) = doc.transcripts.get(item) {

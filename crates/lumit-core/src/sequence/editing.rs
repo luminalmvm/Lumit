@@ -184,7 +184,7 @@ impl Clip {
         let first = *speeds.first()?;
         speeds
             .iter()
-            .all(|v| (v - first).abs() < 1e-9)
+            .all(|v| (v - first).abs() < 1e-6)
             .then_some(first)
     }
 
@@ -379,11 +379,6 @@ impl Clip {
         copy.renew();
         copy.group = None;
         copy
-    }
-
-    pub fn instances_mut(&mut self) -> impl Iterator<Item = &mut EffectInstance> {
-        let data = &mut **self;
-        data.effects.iter_mut().chain(&mut data.inputs)
     }
 
     pub fn renew(&mut self) {

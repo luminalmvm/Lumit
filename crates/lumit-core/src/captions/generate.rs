@@ -1,5 +1,5 @@
 use super::{
-    cues::{self, CueWord},
+    cues::{self, CueWord, SpeakerLabels},
     Captions, Cue, Document, LayerKind, Uuid,
 };
 use crate::{
@@ -131,9 +131,10 @@ pub fn generate(
         }
     }
     let mut groups = BTreeMap::new();
+    let together = captions.limits.speaker_labels == SpeakerLabels::Dashes;
     for word in heard {
         groups
-            .entry(word.word.speaker)
+            .entry(word.word.speaker.filter(|_| !together))
             .or_insert_with(Vec::new)
             .push(word);
     }

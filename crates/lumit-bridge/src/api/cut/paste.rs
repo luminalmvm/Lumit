@@ -7,7 +7,7 @@ impl Edit<'_> {
     pub(super) fn insert_clipboard(
         self,
         held: Vec<Held>,
-        at: Rational,
+        at_frame: i64,
         target: Option<LayerReference>,
         duration: Option<Rational>,
         end_frame: &mut i64,
@@ -20,12 +20,13 @@ impl Edit<'_> {
         let of_kind: Vec<usize> = (0..self.rows.len())
             .filter(|r| self.rows[*r].audio_only == sound)
             .collect();
-        let end = self.frame_up(at.checked_add(length)?)?;
+        let end = at_frame.saturating_add(self.frame_up(length)?);
         let target = target.or_else(|| {
             of_kind
                 .get(lane)
                 .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id))
         });
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame)?;
         self.paste_held(held, at, target, Some(length), end_frame)?;
         *end_frame = end;
         Ok(())
@@ -60,6 +61,7 @@ impl Edit<'_> {
         insert: Option<Rational>,
         end_frame: &mut i64,
     ) -> Cut {
+        let on = target.as_ref().map(LayerReference::id);
         for h in &mut held {
             h.clip.place_start = h.clip.place_start.checked_add(at)?;
         }
@@ -206,8 +208,8 @@ impl Edit<'_> {
             let open: Vec<_> = (0..self.rows.len())
                 .filter(|r| self.rows[*r].ripples())
                 .collect();
-            self.razor(&open, at, false)?;
-            self.ripple(at, length)?;
+            self.razor_each(self.on_rows(on, &open, at)?, false)?;
+            self.ripple_from(on, at, length)?;
         }
         sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
         self.land(lifted, false)?;

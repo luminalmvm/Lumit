@@ -345,7 +345,7 @@ fn moved_back<const N: usize>(
         .collect()
 }
 
-fn effect_points_moved_back(
+pub(crate) fn effect_points_moved_back(
     effects: &[EffectInstance],
     corner: (f64, f64),
 ) -> Option<Vec<EffectInstance>> {

@@ -2,6 +2,8 @@ use super::shape::{Setting, Shaped};
 use super::{DrawSettings, Face, Fill, LocationRef, Path, Size, Transform};
 use lumit_core::text::{emoji::presentation, Caps};
 use skrifa::{raw::TableProvider, GlyphId, MetadataProvider};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use unicode_segmentation::UnicodeSegmentation;
 use zeno::{Command, Point};
 
@@ -52,6 +54,7 @@ pub(super) fn mixed(
                     caps: Caps::Normal,
                     size: setting.size,
                     emoji_family: "",
+                    own_emoji: None,
                     unit: setting.size / f32::from(face.shaper.units_per_em()).max(1.0),
                     script_scale: setting.script_scale,
                     scale: setting.scale,
@@ -65,7 +68,11 @@ pub(super) fn mixed(
                 }
                 run
             };
-            let run = shape(setting.emoji_family);
+            let own = setting.own_emoji.and_then(|face| {
+                let run = setting.run(slice, Some(false));
+                drawn_by(face, &run).then_some(run)
+            });
+            let run = own.unwrap_or_else(|| shape(setting.emoji_family));
             if !setting.emoji_family.is_empty()
                 && (run.glyphs.is_empty() || run.glyphs.iter().any(|g| g.glyph == 0))
             {
@@ -100,16 +107,83 @@ pub(super) enum Art {
     Mono(Vec<Command>),
 }
 
-#[derive(Default)]
-pub(super) struct Images(std::collections::HashMap<(*const Face, u32), Option<Art>>);
+const KEPT_BYTES: usize = 32 << 20;
 
-impl Images {
-    pub(super) fn get(&mut self, face: &Face, id: u32) -> Option<&Art> {
-        self.0
-            .entry((std::ptr::from_ref(face), id))
-            .or_insert_with(|| Art::load(face, id))
-            .as_ref()
+struct Kept {
+    _face: Arc<Face>,
+    art: Option<Arc<Art>>,
+    used: u64,
+}
+
+#[derive(Default)]
+struct Images {
+    kept: HashMap<(usize, u32), Kept>,
+    bytes: usize,
+    clock: u64,
+}
+
+fn images() -> MutexGuard<'static, Images> {
+    static IMAGES: LazyLock<Mutex<Images>> = LazyLock::new(Mutex::default);
+    IMAGES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn art(face: &Arc<Face>, id: u32) -> Option<Arc<Art>> {
+    let key = (Arc::as_ptr(face) as usize, id);
+    {
+        let mut images = images();
+        images.clock += 1;
+        let clock = images.clock;
+        if let Some(kept) = images.kept.get_mut(&key) {
+            kept.used = clock;
+            return kept.art.clone();
+        }
     }
+    let art = Art::load(face, id).map(Arc::new);
+    let mut images = images();
+    let used = images.clock;
+    let kept = Kept {
+        _face: Arc::clone(face),
+        art: art.clone(),
+        used,
+    };
+    images.bytes += kept.bytes();
+    if let Some(was) = images.kept.insert(key, kept) {
+        images.bytes -= was.bytes();
+    }
+    while images.bytes > KEPT_BYTES && images.kept.len() > 1 {
+        let oldest = (images.kept.iter())
+            .filter(|(k, _)| **k != key)
+            .min_by_key(|(_, kept)| kept.used)
+            .map(|(k, _)| *k);
+        let Some(gone) = oldest.and_then(|k| images.kept.remove(&k)) else {
+            break;
+        };
+        images.bytes -= gone.bytes();
+    }
+    art
+}
+
+impl Kept {
+    fn bytes(&self) -> usize {
+        let path = |p: &Vec<Command>| std::mem::size_of_val(p.as_slice());
+        let art = match self.art.as_deref() {
+            None => 0,
+            Some(Art::Layers(layers)) => layers.iter().map(|(p, _)| path(p)).sum(),
+            Some(Art::Pixels(image)) => image.rgba.len(),
+            Some(Art::Mono(p)) => path(p),
+        };
+        art + std::mem::size_of::<Self>()
+    }
+}
+
+fn drawn_by(face: &Face, run: &Shaped) -> bool {
+    let Some(font) = face.font() else {
+        return false;
+    };
+    let outlines = font.outline_glyphs();
+    !run.glyphs.is_empty()
+        && (run.glyphs.iter())
+            .all(|g| g.glyph != 0 && outlines.get(GlyphId::new(g.glyph)).is_some())
 }
 
 impl Art {

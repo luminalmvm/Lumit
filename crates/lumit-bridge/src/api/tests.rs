@@ -2251,6 +2251,12 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
         .expect("slid past the second");
     row.add_effect("audio_compressor".into())
         .expect("a rack on the row");
+    plain.set_audio_gain_db(-12.0).expect("gain");
+    row.set_audio_gain_db(-6.0).expect("gain");
+    let bus = comp.add_bus_layer(Some(2)).expect("bus");
+    plain
+        .set_audio_routes(Some(bus.layer_id), Vec::new())
+        .expect("routed");
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -4434,7 +4440,7 @@ fn conversion_places_the_clip_at_the_layers_in_point() {
 /// second in and slid half a second back. Every frame the panel hands an edit
 /// is a comp frame, so this is the row that catches an edit that forgot the
 /// row's own start offset.
-fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference) {
+fn offset_audio_layer() -> (ProjectReference, CompositionReference, LayerReference) {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
     let footage = project
@@ -4450,6 +4456,11 @@ fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference
             start_offset: crate::api::effect::BridgeRational { num: 1, den: 2 },
         })
         .expect("trimmed and slid");
+    (project, comp, layer)
+}
+
+fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference) {
+    let (project, comp, layer) = offset_audio_layer();
     materialize(&layer).expect("a row of clips");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
@@ -5053,7 +5064,10 @@ fn a_clip_made_a_composition_shows_what_it_showed() {
 
 #[test]
 fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
-    let (_project, comp, layer, footage) = audio_row();
+    let (project, comp, layer) = sequenced_layer();
+    let footage = project
+        .import_footage("C:/clips/other.mov".into())
+        .expect("imported");
     layer.add_effect("blur".into()).expect("an effect");
     let mut staged = layer.get_effects().expect("stack");
     let key = |num: i64, value: f64| crate::api::effect::BridgeKeyframe {
@@ -5096,7 +5110,7 @@ fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
 /// (docs/impl/audio-timeline.md §2).
 #[test]
 fn a_clips_effects_round_trip_through_the_instance_lookup() {
-    let (_project, _comp, layer, _footage) = audio_row();
+    let (_project, _comp, layer) = sequenced_layer();
     let clip = layer.get_clips().expect("clips").remove(0);
 
     layer

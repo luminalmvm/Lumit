@@ -736,6 +736,32 @@ fn emoji_ink_and_clusters() {
 }
 
 #[test]
+fn text_set_in_an_emoji_font_keeps_that_font() {
+    let paragraph = ParagraphStyle::default();
+    let face = crate::fonts::emoji("Noto Emoji");
+    let picked = |family: &str| TextStyle {
+        family: "Noto Emoji".into(),
+        emoji_family: family.into(),
+        ..TextStyle::default()
+    };
+    for (style, own) in [(picked(""), true), (picked("Noto Color Emoji"), false)] {
+        let laid = lay(&block("✨", &style, &paragraph), &face);
+        assert_eq!(laid.glyphs[0].emoji.is_none(), own);
+    }
+    let style = TextStyle::default();
+    let laid = lay(&block("✨", &style, &paragraph), &crate::fonts::builtin());
+    assert!(laid.glyphs[0].emoji.is_some());
+}
+
+#[test]
+fn an_emoji_is_decoded_once() {
+    let face = crate::fonts::emoji("");
+    let first = super::emoji::art(&face, 5).expect("a glyph");
+    let again = super::emoji::art(&face, 5).expect("a glyph");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+}
+
+#[test]
 fn a_letter_on_a_rising_path_leans_with_it() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let path = MaskPolyline {

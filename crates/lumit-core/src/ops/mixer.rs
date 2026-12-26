@@ -131,7 +131,8 @@ pub(super) fn replace_effects(
     }
     if !l.graph.is_empty() {
         let graph = Box::new(l.graph.clone());
-        if l.graph.prune_to(&l.effects) {
+        let boxes = l.graph.prune_to(&l.effects);
+        if l.graph.prune_rows(&l.effects) | boxes {
             restore.push(Op::SetLayerGraph { comp, layer, graph });
         }
     }

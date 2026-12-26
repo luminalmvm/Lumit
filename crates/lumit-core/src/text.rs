@@ -12,7 +12,7 @@ pub mod emoji;
 pub mod keys;
 pub mod number;
 pub mod orientation;
-mod pivot;
+pub mod pivot;
 pub mod ports;
 pub mod selector;
 mod spoken;

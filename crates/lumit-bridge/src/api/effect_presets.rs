@@ -274,7 +274,7 @@ impl LayerReference {
             .collect();
         lumit_core::fx::effects::particulate::systems::detach(&mut taken);
         self.record_preset_size(&mut taken, self.graph_clip)?;
-        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, &taken, &effects));
+        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, stack, &effects));
         let text = lumit_core::preset::to_json_wired(&name, &taken, wiring)
             .map_err(|_| BridgeError::InvalidPreset)?;
         let transform = match &clip {
@@ -579,9 +579,19 @@ impl LayerReference {
         } else {
             None
         };
-        let (stack, graph) = match &clip {
-            Some(c) => (&c.effects, c.graph.as_deref()),
-            None => (&layer.effects, Some(&layer.graph)),
+        let apart = match &clip {
+            None if !ids.is_empty() && !layer.effects.iter().any(|fx| ids.contains(&fx.id)) => {
+                match self.group_stack_holding(ids)? {
+                    Some(stack) => Some(stack),
+                    None => edge_effect(&layer, ids).map(|fx| vec![fx]),
+                }
+            }
+            _ => None,
+        };
+        let (stack, graph) = match (&clip, &apart) {
+            (Some(c), _) => (&c.effects, c.graph.as_deref()),
+            (_, Some(stack)) => (stack, None),
+            _ => (&layer.effects, Some(&layer.graph)),
         };
         let ids = lumit_core::fx::effects::particulate::systems::with_members(stack, ids);
         let mut taken: Vec<_> = stack
@@ -599,10 +609,23 @@ impl LayerReference {
             .unwrap_or_default();
         let ids: Vec<_> = taken.iter().map(|fx| fx.id).collect();
         self.record_preset_size(&mut taken, clip.as_ref().map(|c| c.id))?;
-        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, &taken, &ids));
+        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, stack, &ids));
         lumit_core::preset::to_json_wired(&name, &taken, wiring)
             .map_err(|_| BridgeError::InvalidPreset)
     }
+}
+
+fn edge_effect(layer: &lumit_core::model::Layer, ids: &[Uuid]) -> Option<EffectInstance> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    clips
+        .iter()
+        .flat_map(|c| {
+            (c.transition.iter()).chain(c.edges.iter().flatten().map(std::convert::AsRef::as_ref))
+        })
+        .find(|fx| ids.contains(&fx.id))
+        .cloned()
 }
 
 use lumit_core::fx::spatial;

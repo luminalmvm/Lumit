@@ -53,19 +53,13 @@ pub struct BridgeEffectInfo {
 
 #[frb(sync)]
 pub fn list_effects() -> Vec<BridgeEffectInfo> {
-    let disabled = lumit_aplug::ipc::broker::session_disabled()
-        .lock()
-        .map(|list| list.clone())
-        .unwrap_or_default();
     catalogue(|category, name| {
         category != lumit_core::fx::schema::FxCategory::Compositing
             && name != lumit_core::comp_graph::NODE_GRAPH
     })
     .into_iter()
-    .filter(|entry| {
-        lumit_core::fx::builtins::audio_plugin_id(&entry.name)
-            .is_none_or(|id| !disabled.contains(id))
-    })
+    .filter(|entry| entry.name != "custom_controls")
+    .filter(|entry| !browser::switched_off(&entry.name))
     .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
     .filter(|entry| entry.name != lumit_core::fx::effects::grade_group::GRADE_GROUP)
     .collect()

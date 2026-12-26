@@ -572,8 +572,9 @@ impl Edit<'_> {
                 for (id, peers) in &selected.targets {
                     let (r, i) = selected.locate(id)?;
                     let clip = &self.rows[r].clips[i];
-                    let frames =
-                        rate.nearest_frame_at(CompTime(clip.place_duration.checked_mul(factor)?));
+                    let frames = rate
+                        .nearest_frame_at(CompTime(clip.place_duration.checked_mul(factor)?))
+                        .max(1);
                     let length = self.time(frames)?;
                     let begin = if from_start && !ripple {
                         clip.place_end().checked_sub(length)?
@@ -599,7 +600,8 @@ impl Edit<'_> {
                     }
                     if ripple {
                         let edge = before.place_end();
-                        self.splice_around(&primary, edge, end.checked_sub(edge)?, edge)?;
+                        let on = Some(self.rows[r].id);
+                        self.splice_around(&primary, on, edge, end.checked_sub(edge)?, edge)?;
                     }
                 }
             }

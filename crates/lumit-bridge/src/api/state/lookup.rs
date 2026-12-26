@@ -6,7 +6,8 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock, Weak};
 use uuid::Uuid;
 
 pub(crate) type State = RwLock<LumitBridgeState>;
-static STAGES: LazyLock<Mutex<BTreeMap<Uuid, (Weak<State>, bool)>>> = LazyLock::new(Mutex::default);
+type Stages = BTreeMap<Uuid, (Weak<State>, bool)>;
+static STAGES: LazyLock<Mutex<Stages>> = LazyLock::new(Mutex::default);
 
 #[frb(ignore)]
 pub(crate) fn project(id: Uuid) -> Result<Arc<State>, BridgeError> {

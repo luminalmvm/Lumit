@@ -445,31 +445,21 @@ pub(crate) fn last_known(src: &MediaSource) -> Option<Probed> {
     (matches!(known, Probed::Ready(_)) || jobs().is_some()).then_some(known)
 }
 
-pub(crate) fn drawn_length(
-    state: &crate::api::state::LumitBridgeState,
-    doc: &lumit_core::model::Document,
-    source: lumit_core::sequence::ClipSource,
-) -> Option<lumit_core::time::Rational> {
-    #[cfg(feature = "media")]
-    if let lumit_core::sequence::ClipSource::Footage(id) = source {
-        let lumit_core::model::ProjectItem::Footage(f) = doc.item(id)? else {
-            return None;
-        };
-        let place = FootageReference::stored_path(state.path.as_deref(), f)?;
-        let stored = FootageReference::source_file(place, f);
-        let found = match last_known(&stored) {
-            Some(Probed::Unreadable) => None,
-            Some(Probed::Ready(info)) if !f.media.absolute_path.is_empty() => Some(info),
-            _ => FootageReference::resolve_source(state, f).and_then(held_or_probed),
-        };
-        if found.is_none() {
-            request(stored);
-        }
-        return lumit_core::time::Rational::from_f64_on_grid(found?.duration_seconds, 1000).ok();
+#[cfg(feature = "media")]
+pub(crate) fn drawn(
+    project: Option<&std::path::Path>,
+    f: &lumit_core::model::FootageItem,
+) -> Option<Arc<lumit_media::probe::MediaProbe>> {
+    let stored = FootageReference::source_file(FootageReference::stored_path(project, f)?, f);
+    let found = match last_known(&stored) {
+        Some(Probed::Unreadable) => None,
+        Some(Probed::Ready(info)) if !f.media.absolute_path.is_empty() => Some(info),
+        _ => FootageReference::source_at(project, f).and_then(held_or_probed),
+    };
+    if found.is_none() {
+        request(stored);
     }
-    crate::editorial_placement::sources::Source::read(state.path.as_deref(), doc, source)
-        .span
-        .duration()
+    found
 }
 
 #[cfg(feature = "media")]

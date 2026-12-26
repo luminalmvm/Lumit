@@ -250,7 +250,7 @@ fn a_stored_keymap_keeps_the_defaults_for_actions_it_never_heard_of() {
 }
 
 #[test]
-fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset() {
+fn a_stored_keymap_keeps_the_keys_the_new_defaults_moved() {
     let mut old = vegas_preset();
     old.rebind_action(KeyContext::Cut, &"cut.tool.slide".into(), chord("U"));
     old.bindings.retain(|b| {
@@ -260,26 +260,27 @@ fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset(
         )
     });
     old.bind(KeyContext::Cut, chord("C"), "cut.tool.razor".into());
+    old.bind(KeyContext::Cut, chord("R"), "marker.add.region".into());
     old.bind(
         KeyContext::Cut,
         chord("Mod+Shift+V"),
         "cut.paste.attributes".into(),
     );
-    let migrated = with_new_defaults(old.clone());
-    assert_eq!(
-        migrated.lookup(KeyContext::Cut, &chord("C")),
-        Some(&"cut.playhead.cursor".into())
-    );
-    assert_eq!(
-        migrated.lookup(KeyContext::Cut, &chord("Mod+Shift+V")),
-        Some(&"cut.paste.ripple".into())
-    );
-    assert!(migrated.conflicts().is_empty());
-    assert_eq!(
-        migrated.lookup(KeyContext::Cut, &chord("Shift+Y")),
-        Some(&"cut.tool.slide".into())
-    );
-    assert_eq!(migrated.lookup(KeyContext::Cut, &chord("U")), None);
+    let kept = with_new_defaults(old.clone());
+    for (key, action) in [
+        ("C", "cut.tool.razor"),
+        ("U", "cut.tool.slide"),
+        ("R", "marker.add.region"),
+        ("Mod+Shift+V", "cut.paste.attributes"),
+    ] {
+        assert_eq!(
+            kept.lookup(KeyContext::Cut, &chord(key)),
+            Some(&action.into()),
+            "{key}"
+        );
+    }
+    assert!(kept.conflicts().is_empty());
+    assert_eq!(with_new_defaults(kept.clone()), kept);
 
     old.bind(KeyContext::Cut, chord("C"), "cut.group".into());
     old.bind(KeyContext::Cut, chord("Alt+J"), "cut.tool.razor".into());
@@ -297,6 +298,29 @@ fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset(
         None
     );
     assert_eq!(with_new_defaults(migrated.clone()), migrated);
+}
+
+#[test]
+fn the_earlier_keymap_is_the_old_keys_and_loads_back_unchanged() {
+    let km = earlier_keymap();
+    for (context, key, action) in [
+        (KeyContext::Cut, "C", "cut.tool.razor"),
+        (KeyContext::Cut, "U", "cut.tool.slide"),
+        (KeyContext::Cut, "R", "marker.add.region"),
+        (KeyContext::Cut, "Shift+L", "cut.linked.toggle"),
+        (KeyContext::Timeline, "L", "reveal.audio"),
+        (KeyContext::Timeline, "Shift+L", "reveal.audio"),
+        (KeyContext::Viewer, "L", "playback.shuttle.forward"),
+        (KeyContext::Tools, "C", "tool.razor"),
+    ] {
+        assert_eq!(
+            km.lookup(context, &chord(key)),
+            Some(&action.into()),
+            "{key}"
+        );
+    }
+    assert!(km.conflicts().is_empty());
+    assert_eq!(with_new_defaults(km.clone()), km);
 }
 
 #[test]

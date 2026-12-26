@@ -1,4 +1,7 @@
 pub(crate) mod read;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;
 pub(crate) mod write;
 
 use lumit_core::time::{FrameRate, Rational};
@@ -131,7 +134,10 @@ fn range(value: &Value) -> Result<(Rational, Rational)> {
 }
 
 fn time_json(time: Rational, rate: FrameRate) -> Value {
-    json!({"OTIO_SCHEMA": "RationalTime.1", "rate": rate.fps(), "value": time.to_f64() * rate.fps()})
+    let value = Rational::new(rate.num().into(), rate.den().into())
+        .and_then(|rate| time.checked_mul(rate))
+        .map_or_else(|_| time.to_f64() * rate.fps(), Rational::to_f64);
+    json!({"OTIO_SCHEMA": "RationalTime.1", "rate": rate.fps(), "value": value})
 }
 
 fn range_json(start: Rational, duration: Rational, rate: FrameRate) -> Value {

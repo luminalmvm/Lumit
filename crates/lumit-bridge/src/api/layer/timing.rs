@@ -1,6 +1,6 @@
 use super::*;
 use lumit_core::anim::SideInterp;
-use lumit_core::model::LayerKind;
+use lumit_core::model::{Composition, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::time::{Duration, FrameRate, SourceTime};
 
@@ -66,18 +66,26 @@ impl LayerReference {
         let Some((in_point, out_point, start_offset)) = self.reanchored_span(layer) else {
             return removal;
         };
-        lumit_core::ops::Op::Batch {
-            ops: vec![
-                removal,
-                lumit_core::ops::Op::SetLayerSpan {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    in_point,
-                    out_point,
-                    start_offset,
-                },
-            ],
-        }
+        let mut ops = vec![removal];
+        ops.extend(self.keys_held(layer.start_offset, start_offset));
+        ops.push(Op::SetLayerSpan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            in_point,
+            out_point,
+            start_offset,
+        });
+        Op::Batch { ops }
+    }
+
+    #[frb(ignore)]
+    fn keys_held(&self, was: CompTime, now: CompTime) -> Option<Op> {
+        let by = was.0.checked_sub(now.0).ok()?;
+        (!by.is_zero()).then_some(Op::MoveLayerKeys {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            by,
+        })
     }
 
     #[frb(ignore)]
@@ -182,14 +190,34 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    pub(crate) fn stretch_op(&self, layer: &Layer, speed_percent: f64) -> Result<Op, BridgeError> {
+    pub(crate) fn stretch_op(
+        &self,
+        layer: &Layer,
+        rate: FrameRate,
+        speed_percent: f64,
+    ) -> Result<Op, BridgeError> {
         if !speed_percent.is_finite() || speed_percent <= 0.0 {
             return Err(BridgeError::InvalidTime);
         }
 
-        let k = Rational::from_f64_on_grid(100.0 / speed_percent, Rational::FLICK_DEN)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        self.stretch_by(layer, k, Rational::ZERO)
+        let bad = |_| BridgeError::InvalidTime;
+        let span = layer
+            .out_point
+            .0
+            .checked_sub(layer.in_point.0)
+            .map_err(bad)?;
+        let frames = span.to_f64() * 100.0 / speed_percent * rate.fps();
+        let whole = (rate.time_of_frame((frames.round() as i64).max(1)))
+            .and_then(|length| length.0.checked_div(span))
+            .map_err(bad)?;
+        if (frames - frames.round()).abs() < 1e-3 {
+            return self.stretch_by(layer, whole, Rational::ZERO);
+        }
+        Rational::from_f64_on_grid(speed_percent, 1000)
+            .and_then(|percent| Rational::new(100, 1)?.checked_div(percent))
+            .map_err(bad)
+            .and_then(|k| self.stretch_by(layer, k, Rational::ZERO))
+            .or_else(|_| self.stretch_by(layer, whole, Rational::ZERO))
     }
 
     #[frb(sync)]
@@ -281,8 +309,8 @@ impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn freeze_op(
         &self,
+        comp: &Composition,
         layer: &Layer,
-        rate: FrameRate,
         frame: i64,
         hold_frames: i64,
     ) -> Result<Op, BridgeError> {
@@ -293,6 +321,8 @@ impl LayerReference {
         if hold_frames < 1 {
             return Err(BridgeError::InvalidTime);
         }
+        let rate = comp.frame_rate;
+        let frame = lumit_core::group::retime::shown_frame(comp, layer.id, frame);
         let at = rate.time_of_frame(frame).map_err(bad)?;
         let local = |t: CompTime| t.0.checked_sub(layer.start_offset.0).map_err(bad);
         let (in_local, out_local, at_local) =
@@ -305,11 +335,15 @@ impl LayerReference {
 
         let mut map = Self::editable_map(layer)?;
 
-        map.insert_key_preserving_shape(at_local);
+        map.cut_preserving_shape(at_local);
         let Animation::Keyframed(keys) = &mut map.animation else {
             return Err(BridgeError::NotRetimed);
         };
-        let Some(i) = keys.iter().position(|k| k.time == at_local) else {
+        let split = at_local.to_f64();
+        let Some(i) = keys
+            .iter()
+            .position(|k| (k.time.to_f64() - split).abs() < 1e-12)
+        else {
             return Err(BridgeError::InvalidTime);
         };
 
@@ -330,7 +364,7 @@ impl LayerReference {
         );
 
         if keys.last().is_some_and(|k| k.time > out_local) {
-            map.insert_key_preserving_shape(out_local);
+            map.cut_preserving_shape(out_local);
             if let Animation::Keyframed(keys) = &mut map.animation {
                 keys.retain(|k| k.time <= out_local);
             }

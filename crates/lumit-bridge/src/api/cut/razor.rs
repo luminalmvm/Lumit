@@ -13,8 +13,19 @@ pub(crate) enum Boundary {
 }
 
 impl Edit<'_> {
-    fn split_rows(&mut self, rows: &[usize], at: Rational, linked: bool) -> Cut<usize> {
-        self.split_clips(&self.under_razor(rows, at), Boundary::Time(at), linked)
+    fn split_rows(&mut self, rows: &[usize], at_frame: i64, linked: bool) -> Cut<usize> {
+        let mut timed = Vec::with_capacity(rows.len());
+        for &r in rows {
+            timed.push((self.time_on(Some(self.rows[r].id), at_frame)?, r));
+        }
+        timed.sort_unstable();
+        let mut made = 0;
+        for same in timed.chunk_by(|a, b| a.0 == b.0) {
+            let at = same[0].0;
+            let rows: Vec<usize> = same.iter().map(|(_, r)| *r).collect();
+            made += self.split_clips(&self.under_razor(&rows, at), Boundary::Time(at), linked)?;
+        }
+        Ok(made)
     }
 
     fn split_clips(&mut self, clips: &[Uuid], boundary: Boundary, linked: bool) -> Cut<usize> {
@@ -154,7 +165,6 @@ impl Edit<'_> {
         at_frame: i64,
         linked: bool,
     ) -> Cut {
-        let at = self.time(at_frame)?;
         let rows: Vec<usize> = if layers.is_empty() {
             (0..self.rows.len()).collect()
         } else {
@@ -163,7 +173,7 @@ impl Edit<'_> {
                 .filter_map(|layer| self.row_of(layer.id()))
                 .collect()
         };
-        if self.split_rows(&rows, at, linked)? == 0 {
+        if self.split_rows(&rows, at_frame, linked)? == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         Ok(())
@@ -247,7 +257,6 @@ impl CompositionReference {
     ) -> Result<Vec<LayerReference>, BridgeError> {
         let mut made = Vec::new();
         let result = cut(self, |mut edit| {
-            let at = edit.time(frame)?;
             let doc = edit.base.as_deref().ok_or(BridgeError::InvalidComp)?;
             let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
             let mut ids = std::collections::BTreeSet::new();
@@ -270,6 +279,7 @@ impl CompositionReference {
                 if matches!(layer.kind, LayerKind::Sequence { .. }) {
                     rows.push(edit.row_of(layer.id).ok_or(BridgeError::NotSequence)?);
                 } else {
+                    let at = edit.time_on(Some(layer.id), frame)?;
                     let (tail, ops) = self.split_layer_ops(doc, index, layer, CompTime(at))?;
                     made.push(tail);
                     edit.first.extend(ops);
@@ -281,7 +291,7 @@ impl CompositionReference {
             let cuts = if rows.is_empty() {
                 0
             } else {
-                edit.split_rows(&rows, at, false)?
+                edit.split_rows(&rows, frame, false)?
             };
             if made.is_empty() && cuts == 0 {
                 return Err(BridgeCutResult::Nothing.into());

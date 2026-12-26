@@ -81,7 +81,7 @@ impl<'a> TextBlock<'a> {
         unstyled
             && !self.boxed
             && !self.text.contains(lumit_core::text::emoji::candidate)
-            && !self.text.contains(['\n', '\r'])
+            && !self.text.contains(['\n', '\r', '\t'])
     }
 }
 

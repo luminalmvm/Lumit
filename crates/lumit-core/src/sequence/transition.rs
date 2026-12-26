@@ -902,9 +902,15 @@ pub fn read_for_picture(
     } = picture
     {
         if drawn_apart(doc, layer, outgoing, incoming) {
-            let mut effects = stack_of(doc, layer, outgoing).into_owned();
-            effects.extend(stack_of(doc, layer, incoming).into_owned());
-            for clip in [outgoing, incoming] {
+            let clips = [outgoing, incoming];
+            let mut effects = Vec::new();
+            if layer.switches.fx {
+                effects = clips.map(|clip| stack_of(doc, layer, clip)).concat();
+            }
+            let mut swept = Vec::from_iter(incoming.drawn_transition().cloned());
+            crate::preset::shift_keys(&mut swept, incoming.place_start);
+            effects.append(&mut swept);
+            for clip in clips {
                 for mut mask in clip.masks.iter().cloned() {
                     super::geometry::shift_mask(&mut mask, clip.place_start)?;
                     worn.get_or_insert_with(|| layer.clone()).masks.push(mask);
@@ -912,8 +918,10 @@ pub fn read_for_picture(
             }
             if !effects.is_empty() {
                 let read = worn.get_or_insert_with(|| layer.clone());
-                effects.append(&mut read.effects);
-                read.effects = effects;
+                if layer.switches.fx {
+                    effects.append(&mut read.effects);
+                }
+                (read.effects, read.switches.fx) = (effects, true);
             }
         }
     }

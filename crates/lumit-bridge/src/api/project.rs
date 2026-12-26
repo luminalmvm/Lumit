@@ -175,6 +175,8 @@ impl ProjectReference {
 
     #[frb(sync)]
     pub fn start_worker(&self, on_reponse: WorkerResponseStream) {
+        #[cfg(not(any(test, target_arch = "wasm32")))]
+        crate::timeline_cache::start();
         worker_thread::run_worker(self.clone(), on_reponse);
     }
 
