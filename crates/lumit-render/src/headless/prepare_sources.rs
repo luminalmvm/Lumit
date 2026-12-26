@@ -67,7 +67,7 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        crate::plan::plan_comp_frame(
+        crate::plan::plan_comp_frame_held(
             doc,
             comp,
             t,
@@ -76,6 +76,7 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
+            None,
         )
     }
 
