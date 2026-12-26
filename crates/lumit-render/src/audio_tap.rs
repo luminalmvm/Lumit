@@ -430,8 +430,10 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
 
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
-    let jobs = crate::headless::AudioJobsBuilder::folded().audio_jobs(doc, comp);
-    fingerprint(doc, comp, &jobs)
+    held::fingerprint(doc, comp, || {
+        let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
+        (fingerprint(doc, comp, &jobs), files)
+    })
 }
 
 fn fingerprint(doc: &Arc<Document>, comp: &Composition, jobs: &[AudioJob]) -> u64 {

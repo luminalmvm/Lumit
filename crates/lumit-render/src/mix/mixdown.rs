@@ -244,14 +244,22 @@ pub(super) fn read_retimed(
     Some((start_frame, grid.play(reading, cancel)?))
 }
 
-/// The two ends of everything a map is heard over, each as the output frame,
-/// the source second it reads and how far that moves a frame. The sound either
-/// side of an end leans on what comes just past it, so a map that stops there
-/// is carried on at the speed it had.
+/// The two ends of everything a map is heard over, or of its keyframes where
+/// they reach further, each as the output frame, the source second it reads
+/// and how far that moves a frame. The sound either side of an end leans on
+/// what comes just past it, so a map that stops there is carried on at the
+/// speed it had.
 struct Ends([(f64, f64, f64); 2]);
 
 impl Ends {
-    fn of(retimed: &Retimed, (from, to): (f64, f64), r: f64) -> Self {
+    fn of(retimed: &Retimed, (mut from, mut to): (f64, f64), r: f64) -> Self {
+        if let lumit_core::anim::Animation::Keyframed(keys) = &retimed.map.animation {
+            let frame = |key: &lumit_core::anim::Keyframe| {
+                ((key.time.to_f64() + retimed.origin_s) * r).round()
+            };
+            from = keys.first().map_or(from, |key| from.min(frame(key)));
+            to = keys.last().map_or(to, |key| to.max(frame(key)));
+        }
         let step = (lumit_audio::speed::STEP as f64).min((to - from) / 2.0);
         let end = |frame: f64, step: f64| {
             let here = retimed.source_at(frame / r);
