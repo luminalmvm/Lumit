@@ -1369,7 +1369,7 @@
   "crates/lumit-project/src/lib.rs": 554,
   "crates/lumit-project/src/library_home.rs": 16,
   "crates/lumit-project/src/open_claim.rs": 15,
-  "crates/lumit-project/src/pack.rs": 190,
+  "crates/lumit-project/src/pack.rs": 177,
   "crates/lumit-project/src/plugins.rs": 41,
   "crates/lumit-project/src/template_file.rs": 102,
   "crates/lumit-project/src/tests/refused.rs": 16,
