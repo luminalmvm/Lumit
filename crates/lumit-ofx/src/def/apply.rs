@@ -193,6 +193,10 @@ impl EffectDef for OfxEffectDef {
         self.host.frames_needed(inst.id, frame, &params)
     }
 
+    fn build(&self) -> u64 {
+        self.build
+    }
+
     fn last_error(&self) -> Option<String> {
         LAST_ERROR.with(|slot| slot.borrow_mut().take())
     }
