@@ -17,22 +17,31 @@ pub struct SharedGpu {
 
 #[derive(Default)]
 pub struct EffectEngines {
-    eight: OnceLock<FxEngine>,
-    sixteen: OnceLock<FxEngine>,
-    thirty_two: OnceLock<FxEngine>,
+    eight: OnceLock<Arc<FxEngine>>,
+    sixteen: OnceLock<Arc<FxEngine>>,
+    thirty_two: OnceLock<Arc<FxEngine>>,
     deferred: AtomicBool,
 }
 
 impl EffectEngines {
     pub fn drop_project_textures(&mut self) {
-        for fx in [&mut self.eight, &mut self.sixteen, &mut self.thirty_two] {
-            if let Some(engine) = fx.get_mut() {
+        if let Some(eight) = self.eight.get_mut().and_then(Arc::get_mut) {
+            eight.return_headroom();
+        }
+        for fx in [&mut self.sixteen, &mut self.thirty_two, &mut self.eight] {
+            if let Some(engine) = fx.get_mut().and_then(Arc::get_mut) {
                 engine.drop_project_textures();
             }
         }
+        if let (Some(eight), Some(wide)) = (
+            self.eight.get_mut().and_then(Arc::get_mut),
+            self.sixteen.get(),
+        ) {
+            eight.lend_headroom(Arc::clone(wide));
+        }
     }
 
-    fn slot(&self, format: wgpu::TextureFormat) -> &OnceLock<FxEngine> {
+    fn slot(&self, format: wgpu::TextureFormat) -> &OnceLock<Arc<FxEngine>> {
         match format {
             wgpu::TextureFormat::Rgba8Unorm => &self.eight,
             wgpu::TextureFormat::Rgba32Float => &self.thirty_two,
@@ -41,13 +50,29 @@ impl EffectEngines {
     }
 
     pub fn get(&self, format: wgpu::TextureFormat) -> Option<&FxEngine> {
-        self.slot(format).get()
+        self.slot(format).get().map(AsRef::as_ref)
     }
 
     pub fn for_gpu(&self, ctx: &GpuContext) -> &FxEngine {
-        let fx = self.slot(ctx.working()).get_or_init(|| FxEngine::new(ctx));
+        let fx = self.slot(ctx.working()).get_or_init(|| {
+            let mut fx = FxEngine::new(ctx);
+            if ctx.working() == wgpu::TextureFormat::Rgba8Unorm {
+                fx.lend_headroom(Arc::clone(self.wide(ctx)));
+            }
+            Arc::new(fx)
+        });
         fx.set_deferred_flare_bakes(self.deferred.load(Ordering::Acquire));
         fx
+    }
+
+    fn wide(&self, ctx: &GpuContext) -> &Arc<FxEngine> {
+        self.sixteen.get_or_init(|| {
+            ctx.working_in(WORKING_FORMAT, || {
+                let fx = FxEngine::new(ctx);
+                fx.set_deferred_flare_bakes(self.deferred.load(Ordering::Acquire));
+                Arc::new(fx)
+            })
+        })
     }
 
     pub fn set_deferred(&self, deferred: bool) {
@@ -61,6 +86,7 @@ impl EffectEngines {
         [&self.eight, &self.sixteen, &self.thirty_two]
             .into_iter()
             .filter_map(OnceLock::get)
+            .map(AsRef::as_ref)
     }
 }
 
