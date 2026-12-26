@@ -61,6 +61,7 @@ import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind
 import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show newLayerFrb;
+import 'package:lumit_flutter/panels/sequence_edges.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix, puppetPinCopy;
 import 'package:lumit_flutter/state/clip_key_times.dart';
@@ -1362,7 +1363,12 @@ void main() {
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const TimelinePanelFrb()));
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('seq-clip-$left')), findsOneWidget);
+    final compact = tester
+        .widgetList<SequenceEdges>(find.byType(SequenceEdges))
+        .expand((strip) => strip.edges)
+        .where((edge) => edge.clip.id == left);
+    final full = find.byKey(ValueKey('seq-clip-$left')).evaluate();
+    expect(compact.length + full.length, 1);
     final titleWords = find.descendant(
         of: find.byKey(ValueKey('tl-keys-prop-$prefix/artwork/text/words')),
         matching: find.byType(EditableText));
