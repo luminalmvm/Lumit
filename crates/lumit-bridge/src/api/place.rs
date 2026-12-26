@@ -8,11 +8,11 @@ use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Duration, Rational};
 
 use crate::api::{
-    BridgeError,
-    composition::{CompositionReference, insert_row},
+    composition::{insert_row, CompositionReference},
     layer::LayerReference,
     project_item::ItemReference,
     streams::BridgeStreamsArrival,
+    BridgeError,
 };
 
 /// What marks the Key light a first 3D model brought.
