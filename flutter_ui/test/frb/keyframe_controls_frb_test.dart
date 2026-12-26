@@ -110,7 +110,7 @@ void main() {
       expect([for (final k in keys.value) k.value], [10, 30]);
     });
 
-    testWidgets('a key dragged past the playhead catches on it',
+    testWidgets('a key dragged near the playhead catches on it',
         (tester) async {
       final p = withLayer();
       p.uiState.playheadFrame.value = 160;
@@ -152,7 +152,7 @@ void main() {
           tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
           kind: PointerDeviceKind.mouse);
       await hand.moveBy(const Offset(3, 0));
-      await hand.moveBy(const Offset(160, 0));
+      await hand.moveBy(const Offset(161, 0));
       await hand.up();
       await tester.pump();
       final landed = written!.single.time;
