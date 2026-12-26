@@ -352,6 +352,7 @@ impl HeadlessRenderer {
 
     fn upload_preview(&mut self, frame: Promotion<'_>, staged: bool) -> Option<PreparedFrame> {
         let upload = Transfer::start();
+        let starved = self.gpu.starved();
         let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
         lumit_cache::preview::Picture::from_bytes(frame.bytes, frame.width, frame.height)?;
         let texture = match self.take_pooled(frame.width, frame.height, format) {
@@ -366,25 +367,25 @@ impl HeadlessRenderer {
             self.preview_codec
                 .as_mut()?
                 .decode(&self.gpu, body, &texture)?;
-        } else {
-            if !self.parts.as_ref()?.colour.write_display8(
-                &self.gpu,
-                &texture,
-                frame.bytes,
-                frame.width,
-                frame.height,
-            ) {
-                return None;
-            }
-            self.gpu.submit([]);
+        } else if !self.parts.as_ref()?.colour.write_display8(
+            &self.gpu,
+            &texture,
+            frame.bytes,
+            frame.width,
+            frame.height,
+        ) {
+            return None;
         }
         let handed = self.gpu.hand_over();
+        if self.gpu.starved() != starved || self.gpu.device_lost() {
+            return None;
+        }
         upload.record(
             "upload_ram",
             frame.bytes.len() as u64,
             frame.provenance.frame,
         );
-        self.keep_frame_texture(
+        let kept = self.keep_frame_texture(
             (frame.key, frame.bgra),
             FrameTexture {
                 staged,
@@ -395,6 +396,9 @@ impl HeadlessRenderer {
                 cost_ms: frame.cost_ms.max(1),
             },
         );
+        if staged && !kept {
+            return None;
+        }
         Some(PreparedFrame {
             texture,
             handed,
