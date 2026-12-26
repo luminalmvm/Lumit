@@ -1,7 +1,7 @@
-use super::{Decoder, MediaDevice, MediaSource, ReaderKey};
+use super::{Decoder, DecoderBudget, MediaDevice, MediaSource, ReaderKey};
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
@@ -35,7 +35,7 @@ impl Request {
     fn open(
         mut self,
         device: &MediaDevice,
-        count: &Arc<AtomicUsize>,
+        budget: &Arc<DecoderBudget>,
         cache: Option<&Path>,
     ) -> Self {
         let t = &self.ticket;
@@ -49,7 +49,7 @@ impl Request {
             self.decoder = crate::media_index::load_until(&t.source, cache, || t.stopped())
                 .ok()
                 .filter(|_| !t.stopped())
-                .and_then(|index| Decoder::open(device, count, &t.source, index));
+                .and_then(|index| Decoder::open(device, budget, &t.source, index));
         }
         self
     }
@@ -92,7 +92,7 @@ pub(super) struct Ahead {
 }
 
 impl Ahead {
-    pub(super) fn start(device: MediaDevice, open: Arc<AtomicUsize>) -> Option<Self> {
+    pub(super) fn start(device: MediaDevice, open: Arc<DecoderBudget>) -> Option<Self> {
         let index_cache = crate::media_index::cache_dir();
         let (requests, jobs) = mpsc::sync_channel::<Request>(SLOTS);
         let (gpu, actions) = mpsc::sync_channel(SLOTS + super::MAX_IDLE_STREAMS);

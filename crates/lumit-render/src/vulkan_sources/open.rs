@@ -4,25 +4,39 @@ use lumit_media::index::FrameIndex;
 impl Decoder {
     pub(super) fn open(
         device: &MediaDevice,
-        count: &Arc<AtomicUsize>,
+        budget: &Arc<DecoderBudget>,
         source: &MediaSource,
         index: FrameIndex,
     ) -> Option<Box<Self>> {
         let video = VulkanVideoDecoder::open(source, index, &device.reference()).ok()?;
-        Some(Self::new(video, count))
+        let held = if budget.ledger.exports() {
+            None
+        } else {
+            Some(
+                budget
+                    .ledger
+                    .try_reserve(lumit_budget::Tier::Vram, video.card_bytes())?,
+            )
+        };
+        budget.count.fetch_add(1, Ordering::Relaxed);
+        Some(Box::new(Self {
+            video,
+            budget: budget.clone(),
+            _held: held,
+        }))
     }
 }
 
 impl Stream {
     pub(super) fn open(
         device: &MediaDevice,
-        count: &Arc<AtomicUsize>,
+        budget: &Arc<DecoderBudget>,
         source: &MediaSource,
         index: FrameIndex,
     ) -> Self {
         Self {
             source: source.clone(),
-            decoder: Decoder::open(device, count, source, index).map(reverse::Reader::Ready),
+            decoder: Decoder::open(device, budget, source, index).map(reverse::Reader::Ready),
             last: None,
             backwards: None,
             surface_bytes: 0,
@@ -55,7 +69,7 @@ impl VideoSources {
             return;
         }
         let cache = crate::media_index::cache_dir();
-        let count = &self.open;
+        let budget = &self.open;
         let last = cold.len() - 1;
         std::thread::scope(|scope| {
             let mut opening = Vec::new();
@@ -73,10 +87,10 @@ impl VideoSources {
                 crate::profile::viewer::mark("reader_open", frame as u64, 0, 0);
                 if i == last {
                     self.active
-                        .insert(key, Stream::open(device, count, source, index));
+                        .insert(key, Stream::open(device, budget, source, index));
                 } else if let Ok(task) = std::thread::Builder::new()
                     .name("lumit-video-open".into())
-                    .spawn_scoped(scope, move || Stream::open(device, count, source, index))
+                    .spawn_scoped(scope, move || Stream::open(device, budget, source, index))
                 {
                     opening.push((key, task));
                 }

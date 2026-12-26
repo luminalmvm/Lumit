@@ -47,6 +47,11 @@ impl VulkanVideoDecoder {
         Ok(Self(reader))
     }
 
+    #[must_use]
+    pub fn card_bytes(&self) -> u64 {
+        self.0.card_bytes()
+    }
+
     pub fn frame(&mut self, n: usize) -> Result<DecodedPicture, MediaError> {
         self.0.decode_exact(n).map(DecodedPicture)
     }
