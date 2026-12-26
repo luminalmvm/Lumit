@@ -193,7 +193,15 @@ impl Store {
         for file in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
             let name = file.file_name();
             let name = name.to_string_lossy();
-            if name.contains(SNAPSHOT) && !self.held.iter().any(|(_, held)| *held == name) {
+            let snapshot = name
+                .strip_prefix('.')
+                .and_then(|temp| temp.rsplit_once(".tmp-"))
+                .filter(|(_, pid)| pid.parse::<u32>().is_ok())
+                .map_or(name.as_ref(), |(file, _)| file);
+            let ours = snapshot
+                .strip_suffix(SNAPSHOT)
+                .is_some_and(|id| Uuid::try_parse(id).is_ok());
+            if ours && !self.held.iter().any(|(_, held)| *held == name) {
                 let _ = std::fs::remove_file(file.path());
             }
         }
