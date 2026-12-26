@@ -300,8 +300,14 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
         .frame_key(&document, comp, 0, quality)
         .expect("a solid is nameable");
 
-    super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
+    let prepared = super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
         .expect("the frame before the loss");
+    let mut playback = super::schedule_tests::playback(BridgePlaybackMode::EveryFrame, 10);
+    playback.comp = CompositionReference::new(state.project.id, comp);
+    playback.next = 1;
+    let queued = super::playback_picture::PlaybackPicture::new(&mut state.renderer, prepared, 1, 0);
+    playback.ring.push_back((0, queued));
+    state.playback = Some(playback);
     state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 0, 1.0));
 
     state.renderer.simulate_device_loss();
@@ -315,6 +321,9 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
         !state.renderer.device_lost(),
         "the turn must leave a healthy renderer behind"
     );
+    let playback = state.playback.as_ref().expect("playback resumes");
+    assert!(playback.ring.is_empty());
+    assert_eq!(playback.next, 0, "draw the queued frame on the new card");
     assert_eq!(
         state.card_cache.applied, None,
         "the card's budget is applied again to the new device"
