@@ -644,10 +644,6 @@
   "@columnModes": {
     "description": "Timeline column heading, over the per-layer render modes (flow, effects, motion blur, 3D). Also the label of that column's show/hide toggle in the Timeline's bottom bar."
   },
-  "columnLane": "Lane",
-  "@columnLane": {
-    "description": "Column header in the Audio timeline panel over the chip that picks what each track's lane draws (Wave or Spectral). One word, sentence case; the panel draws it in capitals."
-  },
   "columnTrack": "Track",
   "@columnTrack": {
     "description": "Column header in the Audio timeline panel over the track names. The Audio timeline is the one place a row is called a track. One word, sentence case; the panel draws it in capitals."
@@ -2219,10 +2215,6 @@
   "easingBounces": "Bounces",
   "@easingBounces": {
     "description": "Field for a bounce keyframe shape: how many times it bounces before it settles."
-  },
-  "easingBounceAndElastic": "Bounce and elastic",
-  "@easingBounceAndElastic": {
-    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
   },
   "easeLinear": "Linear",
   "@easeLinear": {
@@ -9647,14 +9639,6 @@
   "@keyTurnQuantiseToFramesOnOrOff": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
-  "keyLiftTheWorkArea": "Lift the work area",
-  "@keyLiftTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut. An editing term: delete the clips inside the work area and leave the gap."
-  },
-  "keyExtractTheWorkArea": "Extract the work area",
-  "@keyExtractTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut. An editing term: delete the clips inside the work area and close the gap."
-  },
   "keyMatchFrame": "Match frame",
   "@keyMatchFrame": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut. An editing term: open the source file at the frame under the playhead."
@@ -10572,14 +10556,6 @@
   "@menuComposition": {
     "description": "Menu item."
   },
-  "menuConvertToFootageLayer": "Convert to footage layer",
-  "@menuConvertToFootageLayer": {
-    "description": "Menu item: turn a Sequence layer back into a plain Footage layer."
-  },
-  "menuConvertToSequenceLayer": "Convert to sequence layer",
-  "@menuConvertToSequenceLayer": {
-    "description": "Menu item: turn a Footage layer into a Sequence layer, whose clips can be cut and retimed."
-  },
   "menuCopy": "Copy",
   "@menuCopy": {
     "description": "Menu item."
@@ -11128,10 +11104,6 @@
   "@menuSeparateDimensions": {
     "description": "Menu item."
   },
-  "menuSequence": "Sequence",
-  "@menuSequence": {
-    "description": "Menu item."
-  },
   "menuSetKeyframe": "Set keyframe",
   "@menuSetKeyframe": {
     "description": "Menu item."
@@ -11627,10 +11599,6 @@
   "panelEasing": "Easing",
   "@panelEasing": {
     "description": "The name of the panel holding the easing editor, where a curve is shaped and applied to selected keyframes. A panel name, so a noun."
-  },
-  "panelEffectsAndPresets": "Effects",
-  "@panelEffectsAndPresets": {
-    "description": "The name of the panel listing every effect and saved preset."
   },
   "panelGrade": "Grade",
   "@panelGrade": {
@@ -12285,10 +12253,6 @@
   "@tipProjectUndecodable": {
     "description": "Tooltip on the unreadable badge of a Project panel footage item: the file is on disk but Lumit can't decode it."
   },
-  "projectPreviewPlay": "Play this file",
-  "@projectPreviewPlay": {
-    "description": "Tooltip on the button that stands in the Project panel preview card where a picture would be, for a sound file. Pressing it plays the file from the start."
-  },
   "projectPreviewStop": "Stop",
   "@projectPreviewStop": {
     "description": "Tooltip on the same button while the sound file is playing. Pressing it silences the preview."
@@ -12651,10 +12615,6 @@
   "searchProject": "Search project",
   "@searchProject": {
     "description": "Placeholder in the Project panel's search box."
-  },
-  "searchTracks": "Search tracks",
-  "@searchTracks": {
-    "description": "Placeholder in the Audio timeline panel's search box, which narrows the list to the tracks whose names carry what is typed. The Audio timeline is the one place a row is called a track."
   },
   "selectACompositionFirst": "No composition selected",
   "@selectACompositionFirst": {
@@ -13090,10 +13050,6 @@
   "@settingsShapeEasesInAPopup": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsVideoArrivesAsASequence": "Video arrives as a Sequence layer",
-  "@settingsVideoArrivesAsASequence": {
-    "description": "Settings window: the name of one setting."
-  },
   "settingsSeveralAudioStreamsArriveAs": "Several audio streams arrive as",
   "@settingsSeveralAudioStreamsArriveAs": {
     "description": "Settings window, Timeline, Editing: the name of the row choosing what a file with more than one audio stream becomes when it is added to a composition. The three choices follow it in a dropdown."
@@ -13122,25 +13078,13 @@
   "@cutNoSoundToDetach": {
     "description": "One line in the status bar, after Detach audio in the NLE timeline found no picture clip with sound of its own among those picked. Calm, not an error."
   },
-  "cutNoSoundToAttach": "No sound clip still lines up with that clip.",
-  "@cutNoSoundToAttach": {
-    "description": "One line in the status bar, after Attach audio in the NLE timeline found no linked sound clip covering the same stretch as the picked picture clip, because it was trimmed or moved. Calm, not an error."
-  },
   "settingsCutTracksInAnyOrder": "NLE tracks in any order",
   "@settingsCutTracksInAnyOrder": {
     "description": "Settings window, Timeline, Editing: a switch. On, the NLE timeline shows its tracks in the composition's layer order, sound tracks among picture tracks, with no dividing line between them. Off, picture tracks stand above the line and sound tracks below it."
   },
-  "settingsVideoSoundInCut": "Video sound in NLE",
-  "@settingsVideoSoundInCut": {
-    "description": "Settings window, Timeline, Editing: the name of the row choosing where a video's sound goes when the video is placed in the NLE timeline. The two choices follow it in a dropdown."
-  },
   "cutSoundOnItsOwnTrack": "On its own track",
   "@cutSoundOnItsOwnTrack": {
     "description": "A choice for the setting Video sound in NLE: the sound goes on a linked clip on a sound track below the picture. What a fresh install has."
-  },
-  "cutSoundWithPicture": "With the picture",
-  "@cutSoundWithPicture": {
-    "description": "A choice for the setting Video sound in NLE: the sound stays on the picture clip, on the same track, and is cut with it."
   },
   "settingsViewerBars": "Viewer bars",
   "@settingsViewerBars": {
@@ -13997,14 +13941,6 @@
   "@tipResetParameter": {
     "description": "Tooltip on the arrow at the end of a property row that puts the parameter back to its default."
   },
-  "tipSoundMixFold": "Hide layers",
-  "@tipSoundMixFold": {
-    "description": "Tooltip on the Sound mix row's twirl while the audio layers are shown in the stack: pressing it hides them behind the row again. Short."
-  },
-  "tipSoundMixUnfold": "Show layers",
-  "@tipSoundMixUnfold": {
-    "description": "Tooltip on the Sound mix row's twirl while the audio layers are folded behind it: pressing it shows them in the stack. Short."
-  },
   "tipHoldKeyframes": "Hold keyframes",
   "@tipHoldKeyframes": {
     "description": "Tooltip on the graph editor's Hold button. One or two words."
@@ -14299,10 +14235,6 @@
   "tipValueGraph": "Value graph",
   "@tipValueGraph": {
     "description": "Tooltip: show value against time. One or two words."
-  },
-  "tipCacheFrames": "Cache frames",
-  "@tipCacheFrames": {
-    "description": "Tooltip on the Viewer deck's mark that keeps finished frames for replay: lit while frames are kept on the graphics card, in memory and on disk; off, every frame is drawn again."
   },
   "tipViewerCacheReady": "Cache ready",
   "@tipViewerCacheReady": {
@@ -16041,14 +15973,6 @@
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."
   },
-  "cutLiftWorkArea": "Lift work area",
-  "@cutLiftWorkArea": {
-    "description": "NLE timeline, ruler menu: take out what is inside the work area, leaving an empty gap where it was."
-  },
-  "cutExtractWorkArea": "Extract work area",
-  "@cutExtractWorkArea": {
-    "description": "NLE timeline, ruler menu: take out what is inside the work area and close the gap, so what follows moves earlier."
-  },
   "cutSplitAllTracks": "Split all tracks",
   "@cutSplitAllTracks": {
     "description": "NLE timeline, ruler menu: cut every clip under the playhead in two, on every track."
@@ -16140,10 +16064,6 @@
   "cutUngroup": "Ungroup",
   "@cutUngroup": {
     "description": "NLE timeline, clip right-click menu: take the picked clips out of their group. One word."
-  },
-  "cutSpeedMenu": "Speed",
-  "@cutSpeedMenu": {
-    "description": "NLE timeline, clip right-click menu: the submenu holding the clip's speed commands. One word."
   },
   "cutCopySpeed": "Copy speed",
   "@cutCopySpeed": {
@@ -16304,14 +16224,6 @@
       }
     }
   },
-  "insertAudioLayer": "Insert audio layer",
-  "@insertAudioLayer": {
-    "description": "NLE and Audio timelines, right-click on the empty ground below the rows: adds an empty layer for sound clips."
-  },
-  "insertVideoLayer": "Insert Sequence layer",
-  "@insertVideoLayer": {
-    "description": "NLE timeline, right-click on the empty ground below the rows: adds an empty Sequence layer for picture clips."
-  },
   "insertTitle": "Insert title",
   "@insertTitle": {
     "description": "NLE timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
@@ -16323,10 +16235,6 @@
   "insertSolid": "Insert solid",
   "@insertSolid": {
     "description": "NLE timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
-  },
-  "insertAdjustmentLayer": "Insert adjustment layer",
-  "@insertAdjustmentLayer": {
-    "description": "NLE timeline, right-click on the empty ground below the rows: adds an Adjustment layer."
   },
   "cutCloseGap": "Close gap",
   "@cutCloseGap": {
@@ -16352,52 +16260,9 @@
   "@cutResetLevel": {
     "description": "NLE timeline, menu on a picture track's Level slider and on its header: put the track's opacity back to 100%."
   },
-  "cutPanCropTitle": "Pan/Crop",
-  "@cutPanCropTitle": {
-    "description": "NLE timeline: title of the window that sets which part of a clip's picture fills the frame, as Vegas's Pan/Crop window."
-  },
-  "cutPanCropX": "X",
-  "@cutPanCropX": {
-    "description": "NLE timeline, Pan/Crop window: label beside the across position of the box's centre, in pixels."
-  },
-  "cutPanCropY": "Y",
-  "@cutPanCropY": {
-    "description": "NLE timeline, Pan/Crop window: label beside the up-and-down position of the box's centre, in pixels."
-  },
-  "cutPanCropWidth": "Width",
-  "@cutPanCropWidth": {
-    "description": "NLE timeline, Pan/Crop window: label beside the width of the box, the part of the picture that fills the frame, in pixels."
-  },
-  "cutPanCropHeight": "Height",
-  "@cutPanCropHeight": {
-    "description": "NLE timeline, Pan/Crop window: label beside the height of the box, in pixels."
-  },
-  "cutPanCropRotation": "Rotation",
-  "@cutPanCropRotation": {
-    "description": "NLE timeline, Pan/Crop window: label beside how far the box is turned, in degrees."
-  },
-  "cutPanCropCentre": "Centre",
-  "@cutPanCropCentre": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box back in the middle of the picture, keeping its size and rotation."
-  },
-  "cutPanCropResetRotation": "Reset rotation",
-  "@cutPanCropResetRotation": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box's rotation back to none."
-  },  "cutPanCropLockAspect": "Lock aspect",
-  "@cutPanCropLockAspect": {
-    "description": "NLE timeline, Pan/Crop window: checkbox that keeps the box's width and height in proportion while it is resized."
-  },
-  "cutPanCropFill": "Fill frame",
-  "@cutPanCropFill": {
-    "description": "NLE timeline, Pan/Crop window: button that puts the box back over the whole picture, unturned, so the clip fills the frame as it was."
-  },
   "cutOpenInSource": "Open in Source",
   "@cutOpenInSource": {
     "description": "NLE timeline, clip menu: load this clip's footage into the Viewer's source side."
-  },
-  "cutPanCropMenu": "Pan/Crop…",
-  "@cutPanCropMenu": {
-    "description": "NLE timeline, clip menu: open the Pan/Crop window on this clip."
   },
   "cutTrimMenu": "Trim to playhead",
   "@cutTrimMenu": {
@@ -16494,10 +16359,6 @@
   "envelopePastePan": "Paste pan",
   "@envelopePastePan": {
     "description": "Pan envelope, right-click the line: give this track the pan line copied last."
-  },
-  "cutSpeedLineHere": "Speed line",
-  "@cutSpeedLineHere": {
-    "description": "NLE timeline, a picture clip's Speed submenu: show or hide the line across this one clip that draws and edits its speed, as Vegas's velocity envelope on one event. Ticked while shown."
   },
   "cutTakeMenu": "Take",
   "@cutTakeMenu": {
@@ -20335,23 +20196,6 @@
   "@timelineSoundMix": {
     "description": "The name of the row pinned at the foot of the Timeline that stands for the composition's whole mix: every audio layer through its fader, the master fader and the limiter. Once a composition has been mixed its audio layers fold away behind this row. Also the name given to the nested composition that Convert to precomp makes, and the name of the undo step that marks a composition mixed. Sentence case, two words."
   },
-  "timelineSoundMixFolded": "{count, plural, =1{1 layer} other{{count} layers}}",
-  "@timelineSoundMixFolded": {
-    "description": "Small caption on the Sound mix row saying how many audio layers are folded away behind it. {count} is that number.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "soundMixOpenWorkspace": "Open Audio workspace",
-  "@soundMixOpenWorkspace": {
-    "description": "First entry in the right-click menu on the Timeline's Sound mix row: it switches to the Audio workspace, where the mix is made. A double click on the row does the same. Sentence case."
-  },
-  "soundMixConvertToPrecomp": "Convert to precomp",
-  "@soundMixConvertToPrecomp": {
-    "description": "Second entry in the right-click menu on the Timeline's Sound mix row: it packs the composition's audio layers into one nested composition and leaves a precomp layer in their place, which takes the row away for good. Sentence case."
-  },
   "mixerMaster": "Master",
   "@mixerMaster": {
     "description": "The Mixer panel's right-hand strip: the fader over the summed mix, ahead of the limiter. A mixing-desk term."
@@ -20507,10 +20351,6 @@
   "audioAddEffect": "Add audio effect",
   "@audioAddEffect": {
     "description": "Right-click menu on a sound layer or clip: opens the list of audio effects to add to it."
-  },
-  "audioTracksResetHeights": "Reset all heights",
-  "@audioTracksResetHeights": {
-    "description": "Right-click menu on the Audio timeline's column header: puts every track back to its usual height."
   },
   "mixerLimiter": "Limiter",
   "@mixerLimiter": {
@@ -23004,10 +22844,6 @@
   "@speechInstallNoneOffered": {
     "description": "The speech model dialog when the list of addons has none to install."
   },
-  "transcribeLoading": "Loading the speech model",
-  "@transcribeLoading": {
-    "description": "Status line and Captions panel while a transcription opens the speech model."
-  },
   "transcribeListening": "Transcribing {file}",
   "@transcribeListening": {
     "description": "Status line and Captions panel while a file's speech is written down. {file} is the file's name.",
@@ -23811,14 +23647,6 @@
       }
     }
   },
-  "clipFadeIn": "Fade in",
-  "@clipFadeIn": {
-    "description": "Audio timeline, clip menu: the submenu of shapes for the fade at the clip's start."
-  },
-  "clipFadeOut": "Fade out",
-  "@clipFadeOut": {
-    "description": "Audio timeline, clip menu: the submenu of shapes for the fade at the clip's end."
-  },
   "clipFadeLinear": "Linear",
   "@clipFadeLinear": {
     "description": "Audio timeline, fade shape: the level rises in a straight line."
@@ -24581,10 +24409,6 @@
   "@nodeNoRows": {
     "description": "The Node panel's empty state when the picked box carries no values at all, which is the Output box of a node graph. One line under the panel's name."
   },
-  "projectTypeNodeGraph": "Node graph",
-  "@projectTypeNodeGraph": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a composition whose picture is made by boxes and wires rather than a layer stack. Lower case on purpose, like the other type words."
-  },
   "newNodeGraph": "New node graph",
   "@newNodeGraph": {
     "description": "Menu item, command palette row and Project panel context menu row: create a node graph composition. It opens the same settings dialogue New composition does."
@@ -25226,10 +25050,6 @@
         "type": "String"
       }
     }
-  },
-  "viewerGpuMismatch": "The preview can't be shown, because Lumit is rendering on the NVIDIA graphics card and drawing its window with the other one. Switch to NVIDIA Performance mode, or start Lumit with PRIME render offload.",
-  "@viewerGpuMismatch": {
-    "description": "Shown in the middle of the Viewer, in place of the picture, on a Linux laptop with two graphics cards when the picture and the window have ended up on different cards and cannot be shared. 'NVIDIA Performance mode' and 'PRIME render offload' are the names the NVIDIA driver and Linux desktops use for the two fixes, so keep them recognisable."
   },
   "viewerPictureCut": "Cut to the largest picture",
   "@viewerPictureCut": {
@@ -33677,10 +33497,6 @@
   "@templateEditFailed": {
     "description": "Status line when the engine turns down an edit made in the Graphics template panel."
   },
-  "graphicsTemplates": "Graphics templates",
-  "@graphicsTemplates": {
-    "description": "Heading of the group of saved graphics templates in the Effects & presets panel, shown as tiles. Also the top of the library in the Move to submenu and in the Save graphics template dialogue's Group list."
-  },
   "templatesFolder": "Graphics templates",
   "@templatesFolder": {
     "description": "Name of the Project panel folder that graphics templates placed from the library are filed in."
@@ -33696,10 +33512,6 @@
   "templateOpen": "Open",
   "@templateOpen": {
     "description": "Menu row on a graphics template's tile in Effects & presets: brings the template into the project and opens its composition for editing."
-  },
-  "templateLibraryNewGroup": "New group…",
-  "@templateLibraryNewGroup": {
-    "description": "Row at the end of the Move to submenu on a graphics template's tile: moves it into a new group, whose name is then typed."
   },
   "templateDeleteQuestion": "Delete the graphics template {name}?",
   "@templateDeleteQuestion": {
@@ -34280,25 +34092,9 @@
   "@transcriptDetectLanguage": {
     "description": "Transcript panel empty state: the language dropdown's first option, leaving it to the transcription to hear which language is spoken. The dropdown has no label beside it, so the option names what it is about."
   },
-  "transcriptDetectSpeakers": "Detect speakers",
-  "@transcriptDetectSpeakers": {
-    "description": "Transcript panel empty state: the speakers dropdown's first option, leaving it to the transcription to hear how many people speak. The dropdown has no label beside it, so the option names what it is about."
-  },
   "transcriptSpeakersOne": "One speaker",
   "@transcriptSpeakersOne": {
     "description": "Transcript panel empty state, speakers dropdown: one speaker."
-  },
-  "transcriptSpeakersTwo": "Two speakers",
-  "@transcriptSpeakersTwo": {
-    "description": "Transcript panel empty state, speakers dropdown: two speakers."
-  },
-  "transcriptSpeakersThree": "Three speakers",
-  "@transcriptSpeakersThree": {
-    "description": "Transcript panel empty state, speakers dropdown: three speakers."
-  },
-  "transcriptSpeakersFour": "Four speakers",
-  "@transcriptSpeakersFour": {
-    "description": "Transcript panel empty state, speakers dropdown: four speakers."
   },
   "transcriptFailed": "Transcription failed",
   "@transcriptFailed": {
