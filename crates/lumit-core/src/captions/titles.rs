@@ -314,7 +314,7 @@ pub fn title(
         sound_mix: false,
         groups: vec![],
         beat_grid: None,
-        motion_blur: comp.motion_blur.clone(),
+        motion_blur: comp.motion_blur,
         extra: Default::default(),
     };
     artwork.extra.insert(ARTWORK.into(), true.into());

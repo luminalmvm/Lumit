@@ -248,6 +248,70 @@ pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Cue>, CaptionsError> {
     read_file(name, &crate::text_file::text_of(bytes))
 }
 
+pub(crate) fn repointed(comp: Uuid, layer: &Layer, from: &[Uuid], to: Uuid) -> Option<Op> {
+    let LayerKind::Text { document } = &layer.kind else {
+        return None;
+    };
+    let captions = document.captions.as_ref()?;
+    captions.source.filter(|s| *s != to && from.contains(s))?;
+    Some(Op::EditCaptions {
+        comp,
+        layer: layer.id,
+        edit: Box::new(CaptionsEdit::Set(Some(Arc::new(Captions {
+            source: Some(to),
+            ..(**captions).clone()
+        })))),
+    })
+}
+pub fn follow_split(
+    doc: &Document,
+    split: &[Op],
+    comp: Uuid,
+    (head, tail): (Uuid, Uuid),
+    at: CompTime,
+) -> Result<Vec<Op>, OpError> {
+    let mut doc = doc.clone();
+    for op in split {
+        crate::ops::apply(&mut doc, op)?;
+    }
+    let mut ops = Vec::new();
+    let layers = doc.comp(comp).map(|c| c.layers.clone());
+    for layer in layers.unwrap_or_default() {
+        let Some(follow) = repointed(comp, &layer, &[head], tail) else {
+            continue;
+        };
+        if layer.out_point <= at {
+            continue;
+        }
+        let mut then = vec![follow];
+        if layer.in_point < at {
+            let mut copy = crate::edits::layer_copy(&layer).ok_or(OpError::UnknownLayer)?;
+            copy.in_point = at;
+            then = vec![Op::SetLayerSpan {
+                comp,
+                layer: layer.id,
+                in_point: layer.in_point,
+                out_point: at,
+                start_offset: layer.start_offset,
+            }];
+            if let LayerKind::Text { document } = &mut copy.kind {
+                if let Some(captions) = &mut document.captions {
+                    Arc::make_mut(captions).source = Some(tail);
+                }
+            }
+            let now = doc.comp(comp).ok_or(OpError::UnknownComp)?;
+            then.push(crate::group::order::GroupOrder::add_above(
+                now, layer.id, copy,
+            )?);
+        }
+        for op in crate::edits::comp_settings::through_lock(comp, &layer, then) {
+            crate::ops::apply(&mut doc, &op)?;
+            ops.push(op);
+        }
+    }
+    Ok(ops)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -443,68 +507,4 @@ mod tests {
         assert_eq!(spans, vec![(s(0), s(2000)), (s(2000), s(3000))]);
         assert_eq!(tidied[0].words, speech);
     }
-}
-
-pub(crate) fn repointed(comp: Uuid, layer: &Layer, from: &[Uuid], to: Uuid) -> Option<Op> {
-    let LayerKind::Text { document } = &layer.kind else {
-        return None;
-    };
-    let captions = document.captions.as_ref()?;
-    captions.source.filter(|s| *s != to && from.contains(s))?;
-    Some(Op::EditCaptions {
-        comp,
-        layer: layer.id,
-        edit: Box::new(CaptionsEdit::Set(Some(Arc::new(Captions {
-            source: Some(to),
-            ..(**captions).clone()
-        })))),
-    })
-}
-pub fn follow_split(
-    doc: &Document,
-    split: &[Op],
-    comp: Uuid,
-    (head, tail): (Uuid, Uuid),
-    at: CompTime,
-) -> Result<Vec<Op>, OpError> {
-    let mut doc = doc.clone();
-    for op in split {
-        crate::ops::apply(&mut doc, op)?;
-    }
-    let mut ops = Vec::new();
-    let layers = doc.comp(comp).map(|c| c.layers.clone());
-    for layer in layers.unwrap_or_default() {
-        let Some(follow) = repointed(comp, &layer, &[head], tail) else {
-            continue;
-        };
-        if layer.out_point <= at {
-            continue;
-        }
-        let mut then = vec![follow];
-        if layer.in_point < at {
-            let mut copy = crate::edits::layer_copy(&layer).ok_or(OpError::UnknownLayer)?;
-            copy.in_point = at;
-            then = vec![Op::SetLayerSpan {
-                comp,
-                layer: layer.id,
-                in_point: layer.in_point,
-                out_point: at,
-                start_offset: layer.start_offset,
-            }];
-            if let LayerKind::Text { document } = &mut copy.kind {
-                if let Some(captions) = &mut document.captions {
-                    Arc::make_mut(captions).source = Some(tail);
-                }
-            }
-            let now = doc.comp(comp).ok_or(OpError::UnknownComp)?;
-            then.push(crate::group::order::GroupOrder::add_above(
-                now, layer.id, copy,
-            )?);
-        }
-        for op in crate::edits::comp_settings::through_lock(comp, &layer, then) {
-            crate::ops::apply(&mut doc, &op)?;
-            ops.push(op);
-        }
-    }
-    Ok(ops)
 }
