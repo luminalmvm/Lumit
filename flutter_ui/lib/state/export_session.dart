@@ -31,7 +31,12 @@ Future<void> openExportPage({
   ({int start, int end})? timeRange,
 }) async {
   final ui = context.read<LumitUiState>();
-  final cut = ui.isCutEditing;
+  final panels = panelsIn(ui.split);
+  final nle = panels.contains(Panel.cutTimeline) ||
+      panels.contains(Panel.audioTimeline);
+  final cut = ui.workspace.activePreset == WorkspacePreset.cut ||
+      ui.workspace.activePreset == WorkspacePreset.audio ||
+      nle && (!panels.contains(Panel.timeline) || ui.isCutEditing);
   if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
   if (cut && ui.workspace.activePreset != WorkspacePreset.export) {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
@@ -57,17 +62,20 @@ Future<void> openExportPage({
 /// workspace leaves the rest of it where it was.
 void revealExportPanel(LumitUiState ui, Panel panel) {
   final dock = ui.split;
-  if (!panelVisible(dock, panel)) {
-    final timeline = panesIn(dock)
-        .where((pane) => pane.panel == Panel.timeline)
-        .firstOrNull;
-    if (timeline != null) {
-      movePanel(dock, (panel: panel, instance: 0), timeline, DropPosition.stack,
-          added: true);
-      ui.workspace.touch();
-    }
+  final panes = panesIn(dock);
+  final timeline = panes.where((p) => p.panel == Panel.timeline).firstOrNull;
+  final existing = panes.where((p) => p.panel == panel).firstOrNull;
+  final pane = existing ?? panel.pane();
+  if (timeline != null &&
+      ui.workspace.activePreset != WorkspacePreset.export &&
+      groupOf(dock, timeline)?.children.any((p) => p.id == pane) != true) {
+    movePanel(dock, pane, timeline, DropPosition.stack, added: existing == null);
+    ui.workspace.touch();
   }
   ui.revealPanel(panel);
+  if (!shownMaximised(dock, ui.maximisedPane.value, pane)) {
+    ui.maximisedPane.value = null;
+  }
 }
 
 Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {

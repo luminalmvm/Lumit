@@ -1414,6 +1414,21 @@ void main() {
       expect(front(), Panel.exportSettings);
       expect(beside(), hasLength(3));
 
+      movePanel(ui.split, Panel.exportSettings.pane(), Panel.viewer.pane(),
+          DropPosition.stack);
+      ui.maximisedPane.value = Panel.viewer.pane();
+      await openExportPage(context: context, comp: comp);
+      expect(front(), Panel.exportSettings);
+      expect(beside(), hasLength(3));
+      expect(ui.maximisedPane.value, isNull);
+
+      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
+        ui.workspace.applyWorkspacePreset(preset);
+        ui.workspace.activePreset = null;
+        ui.activePane.value = Panel.viewer.pane();
+        await openExportPage(context: context, comp: comp);
+        expect(ui.workspace.activePreset, WorkspacePreset.export);
+      }
       for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
         ui.workspace.applyWorkspacePreset(preset);
         await openExportPage(context: context, comp: comp);
