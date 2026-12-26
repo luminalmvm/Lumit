@@ -198,11 +198,6 @@ impl PeakCache {
     }
 }
 
-/// How many sources' spectrograms to keep. The grid is a few kilobytes per
-/// second of audio, so the byte ceiling below is the binding one.
-#[cfg(feature = "media")]
-const MAX_SPECTRA_ENTRIES: usize = 4;
-
 /// The spectrogram cache's own byte ceiling: ~4.5 KB/s means a five-minute
 /// song is under 2 MB, so this holds every file a session plausibly opens.
 #[cfg(feature = "media")]
@@ -263,7 +258,7 @@ pub(crate) fn spectrogram_for(
             grid: Arc::clone(&grid),
             used: tick,
         });
-        while held.entries.len() > MAX_SPECTRA_ENTRIES
+        while held.entries.len() > MAX_ENTRIES
             || held.entries.iter().map(|e| e.grid.bytes()).sum::<usize>() > MAX_SPECTRA_BYTES
         {
             let Some(stalest) = held
