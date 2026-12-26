@@ -420,7 +420,10 @@ void main() {
       await tester.tapAt(clipAt(tester, layer, 60));
       await tester.pump(const Duration(seconds: 1));
       final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
-      bar.hScroll.jumpTo(bar.hScroll.position.maxScrollExtent);
+      final scroll = bar.hScroll.position;
+      final centre = painterOf(tester, layer).axis.xOf(400);
+      bar.hScroll.jumpTo((centre - scroll.viewportDimension / 2)
+          .clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
       await tester.pumpAndSettle();
       final lane = tester.getRect(laneOf(layer));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
