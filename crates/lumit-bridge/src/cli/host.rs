@@ -38,9 +38,6 @@ const SCRIPT_TIME: Duration = Duration::from_secs(60);
 pub struct Headless {
     store: Arc<DocumentStore>,
     path: RefCell<Option<PathBuf>>,
-    /// The file the project was opened from. A save copies the footage it
-    /// packs out of this one.
-    archive: Option<PathBuf>,
     /// The files this program is saving to, so Lumit does not open one of
     /// them meanwhile. Let go when the program ends.
     claims: RefCell<Vec<OpenClaim>>,
@@ -111,10 +108,15 @@ impl Headless {
         }
         let (mut doc, _) = lumit_project::open(&path)
             .map_err(|e| format!("{} could not be opened: {e}.", path.display()))?;
-        let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+        let owner = lumit_project::pack::autosave_owner(&path);
+        let dir = owner
+            .as_deref()
+            .unwrap_or(&path)
+            .parent()
+            .unwrap_or(Path::new("."));
         // Packed footage first, so the resolver finds those items placed.
-        let read_out = read_out_packed(&mut doc, &path, &dir);
-        let (_, missing) = lumit_project::resolve_all_media(&mut doc, &dir, &[]);
+        let read_out = read_out_packed(&mut doc, &path, dir);
+        let (_, missing) = lumit_project::resolve_all_media(&mut doc, dir, &[]);
         let host = Self::with(doc, Some(path), read_out);
         // What an open in Lumit reads back besides the document: the solves,
         // mattes and planes its analyses made, and where its simulations are
@@ -129,7 +131,6 @@ impl Headless {
         Self {
             saved: Cell::new(path.is_some().then(|| store.revision())),
             store,
-            archive: path.clone(),
             path: RefCell::new(path),
             claims: RefCell::default(),
             exports: RefCell::default(),
@@ -436,9 +437,7 @@ fn read_out_packed(doc: &mut Document, archive: &Path, dir: &Path) -> Option<Fil
         .parent()
         .and_then(|root| lumit_project::pack::hold_read_out(root, doc.id, !doc.packed.is_empty()));
     if !doc.packed.is_empty() {
-        let archives: Vec<PathBuf> = std::iter::once(archive.to_path_buf())
-            .chain(lumit_project::pack::autosave_owner(archive))
-            .collect();
+        let archives = crate::packing::archives(archive);
         // An item that could not be read out is left for the resolver.
         let _ = lumit_project::pack::restore_packed(doc, &archives, dir, &dest, &mut |_, _| true);
     }
@@ -524,11 +523,15 @@ impl Host for Headless {
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
-            // What the project packs comes over from the file it was opened
-            // from. Nothing new is packed: that is a choice made in Lumit.
-            let previous = self.archive.as_deref();
-            lumit_project::pack::save_packed(&doc, &target, previous, &[], &mut |_, _| true)
-                .map(|_| ())
+            let previous = self.path();
+            lumit_project::pack::save_packed(
+                &doc,
+                &target,
+                previous.as_deref(),
+                &[],
+                &mut |_, _| true,
+            )
+            .map(|_| ())
         };
         saved.map_err(|e| {
             ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()))
@@ -835,7 +838,24 @@ mod tests {
         lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" })).unwrap();
         host.save(None).unwrap();
 
-        let (mut saved, _) = lumit_project::open(&lum).unwrap();
+        let autosave = lumit_project::autosave(&host.store.snapshot(), &lum, 2).unwrap();
+        let (recovered, missing) = Headless::open(&autosave).unwrap();
+        assert!(missing.is_empty());
+        let rescued = recovered
+            .save(Some(&dir.path().join("rescued.lum")))
+            .unwrap();
+        assert!(lumit_project::open(&rescued)
+            .unwrap()
+            .0
+            .packed
+            .contains_key(&id));
+
+        let moved = dir.path().join("moved.lum");
+        host.save(Some(&moved)).unwrap();
+        std::fs::remove_file(&lum).unwrap();
+        host.save(None).unwrap();
+
+        let (mut saved, _) = lumit_project::open(&moved).unwrap();
         assert!(saved.items.iter().any(|item| match item {
             ProjectItem::Composition(c) => c.name == "Added",
             _ => false,
@@ -844,7 +864,7 @@ mod tests {
         let out = dir.path().join("read-out");
         let restored = lumit_project::pack::restore_packed(
             &mut saved,
-            std::slice::from_ref(&lum),
+            std::slice::from_ref(&moved),
             dir.path(),
             &out,
             &mut |_, _| true,

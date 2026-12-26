@@ -271,7 +271,7 @@ pub(crate) fn save_packed_with(
     ));
 
     let result = (|| -> Result<Packed, ProjectError> {
-        let previous: Vec<PathBuf> = previous.map(Path::to_path_buf).into_iter().collect();
+        let previous = previous.map(archives).unwrap_or_default();
         let (mut zips, held) = open_archives(&previous);
         let plan::Plan {
             folders: plan,
@@ -952,6 +952,13 @@ fn idle(path: &Path) -> bool {
     fs::symlink_metadata(path)
         .and_then(|meta| meta.modified())
         .is_ok_and(|at| at.elapsed().is_ok_and(|age| age >= IDLE))
+}
+
+#[must_use]
+pub fn archives(path: &Path) -> Vec<PathBuf> {
+    std::iter::once(path.to_path_buf())
+        .chain(autosave_owner(path))
+        .collect()
 }
 
 /// The project an autosave was written beside:

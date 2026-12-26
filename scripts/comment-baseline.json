@@ -241,7 +241,7 @@
   "crates/lumit-bridge/src/cdl.rs": 16,
   "crates/lumit-bridge/src/claim.rs": 32,
   "crates/lumit-bridge/src/cli.rs": 62,
-  "crates/lumit-bridge/src/cli/host.rs": 63,
+  "crates/lumit-bridge/src/cli/host.rs": 59,
   "crates/lumit-bridge/src/cli/interrupt.rs": 12,
   "crates/lumit-bridge/src/cli/job.rs": 16,
   "crates/lumit-bridge/src/cli/relay.rs": 15,

@@ -212,9 +212,7 @@ fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
 /// for an autosave the project it was written beside, since an autosave
 /// carries the document and not the footage.
 pub(crate) fn archives(path: &Path) -> Vec<PathBuf> {
-    std::iter::once(path.to_path_buf())
-        .chain(lumit_project::pack::autosave_owner(path))
-        .collect()
+    lumit_project::pack::archives(path)
 }
 
 /// Where a document's packed footage is read out to on this machine. The
