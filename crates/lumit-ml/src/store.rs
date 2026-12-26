@@ -262,7 +262,7 @@ pub fn identity_on(manifest: &Manifest, provider: &str) -> [u8; 32] {
         {
             (runtime::speech_provider(arch), None)
         }
-        _ => (runtime::provider(), None),
+        _ => (provider, None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;
     let parts = [manifest.id.as_str(), manifest.version.as_str(), provider];
