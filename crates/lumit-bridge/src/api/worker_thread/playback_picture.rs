@@ -51,17 +51,19 @@ impl PlaybackPicture {
                 format: "Vulkan",
             })
         });
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        let shown = staged.unwrap_or_else(|| renderer.present_prepared(prepared, view));
         #[cfg(any(
             all(target_os = "macos", feature = "shared-texture-macos"),
             target_arch = "wasm32"
         ))]
-        let staged = None;
+        let shown = renderer.present_prepared(prepared, view);
         #[cfg(any(
             all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
             all(target_os = "macos", feature = "shared-texture-macos"),
             target_arch = "wasm32"
         ))]
-        match staged.unwrap_or_else(|| renderer.present_prepared(prepared, view)) {
+        match shown {
             Ok(shared) => notify(
                 stream,
                 prepared,
