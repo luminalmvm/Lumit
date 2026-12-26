@@ -13,6 +13,13 @@ mod tails;
 const BLOCK_FRAMES: usize = 1024;
 const BLOCK_BYTES: usize = BLOCK_FRAMES * 2 * size_of::<f32>();
 const BATCH_BLOCKS: usize = 32;
+/// What an index past [`MixPeaks::room`] keeps of a block in place of its
+/// samples: a summary of every so many frames.
+const COARSE_FRAMES: usize = 64;
+const COARSE_BYTES: usize = BLOCK_FRAMES / COARSE_FRAMES * size_of::<Coarse>();
+const ROOM_BYTES: u64 = 2 << 30;
+
+type Coarse = [f32; 3];
 
 #[derive(Clone, Copy)]
 struct Summary {
@@ -50,6 +57,7 @@ impl Summary {
 struct Block {
     offset: u64,
     bytes: usize,
+    coarse: bool,
 }
 
 #[derive(Default)]
@@ -196,6 +204,7 @@ impl<'a> SampleReads<'a> {
             });
         }
         if self.loaded != Some(block.offset) {
+            self.loaded = None;
             self.packed.resize(block.bytes, 0);
             {
                 let mut file = self
@@ -205,9 +214,16 @@ impl<'a> SampleReads<'a> {
                 file.0.seek(SeekFrom::Start(block.offset))?;
                 file.0.read_exact(&mut self.packed)?;
             }
-            lz4_flex::block::decompress_into(&self.packed, &mut self.unpacked)
-                .map_err(io::Error::other)?;
+            if block.coarse {
+                self.unpacked[..block.bytes].copy_from_slice(&self.packed);
+            } else {
+                lz4_flex::block::decompress_into(&self.packed, &mut self.unpacked)
+                    .map_err(io::Error::other)?;
+            }
             self.loaded = Some(block.offset);
+        }
+        if block.coarse {
+            return Ok(self.coarse(first % BLOCK_FRAMES, last - first));
         }
         let offset = first % BLOCK_FRAMES * 8;
         let len = (last - first) * 8;
@@ -219,11 +235,31 @@ impl<'a> SampleReads<'a> {
         }
         Ok(summary)
     }
+
+    fn coarse(&self, first: usize, count: usize) -> Summary {
+        let mut summary = Summary::default();
+        let held = self.unpacked[..COARSE_BYTES].chunks_exact(size_of::<Coarse>());
+        for (at, part) in held.enumerate() {
+            let [low, high, energy]: Coarse = bytemuck::pod_read_unaligned(part);
+            let from = (at * COARSE_FRAMES).max(first);
+            let to = ((at + 1) * COARSE_FRAMES).min(first + count);
+            if from < to {
+                summary.add(Summary {
+                    low,
+                    high,
+                    energy: f64::from(energy) * (to - from) as f64,
+                });
+            }
+        }
+        summary
+    }
 }
 
 pub struct MixPeaks {
     master: Signal,
     buses: std::collections::BTreeMap<u16, Signal>,
+    /// How many bytes of samples it keeps on disk before it keeps summaries.
+    room: u64,
 }
 
 impl MixPeaks {
@@ -234,7 +270,17 @@ impl MixPeaks {
                 .into_iter()
                 .map(|n| Ok((n, Signal::new()?)))
                 .collect::<io::Result<_>>()?,
+            room: ROOM_BYTES,
         })
+    }
+
+    fn has_room(&self) -> bool {
+        let kept = std::iter::once(&self.master)
+            .chain(self.buses.values())
+            .filter_map(|signal| signal.spool.lock().ok())
+            .map(|spool| spool.1)
+            .sum::<u64>();
+        kept < self.room
     }
 
     pub fn read(
@@ -314,6 +360,7 @@ impl MixPeaksWriter {
             return Ok(());
         }
         let end = self.frames + len;
+        let whole = index.has_room();
         for (&node, index) in &index.buses {
             let input = self
                 .render
@@ -322,10 +369,10 @@ impl MixPeaksWriter {
             let samples = input
                 .get(..mixed.len())
                 .ok_or_else(|| io::Error::other("incomplete bus tap"))?;
-            index.store(samples, &mut self.packed, end)?;
+            index.store(samples, &mut self.packed, end, whole)?;
             input.drain(..mixed.len());
         }
-        index.master.store(mixed, &mut self.packed, end)?;
+        index.master.store(mixed, &mut self.packed, end, whole)?;
         self.frames = end;
         self.checkpoint(index);
         Ok(())
@@ -333,7 +380,7 @@ impl MixPeaksWriter {
 }
 
 impl Signal {
-    fn store(&self, mixed: &[f32], packed: &mut [u8], end: usize) -> io::Result<()> {
+    fn store(&self, mixed: &[f32], packed: &mut [u8], end: usize, whole: bool) -> io::Result<()> {
         let mut batch = Vec::with_capacity(mixed.len().div_ceil(BLOCK_FRAMES * 2));
         for block in mixed.chunks(BLOCK_FRAMES * 2) {
             let mut summary = Summary::default();
@@ -344,10 +391,29 @@ impl Signal {
                 Block {
                     bytes: 0,
                     offset: 0,
+                    coarse: false,
                 }
             } else {
-                let bytes = lz4_flex::block::compress_into(bytemuck::cast_slice(block), packed)
-                    .map_err(io::Error::other)?;
+                let bytes = if whole {
+                    lz4_flex::block::compress_into(bytemuck::cast_slice(block), packed)
+                        .map_err(io::Error::other)?
+                } else {
+                    packed[..COARSE_BYTES].fill(0);
+                    let parts = block.chunks(COARSE_FRAMES * 2);
+                    for (to, part) in packed.chunks_exact_mut(size_of::<Coarse>()).zip(parts) {
+                        let mut summary = Summary::default();
+                        for pair in part.chunks_exact(2) {
+                            summary.sample(pair[0], pair[1]);
+                        }
+                        let mean = summary.energy / (part.len() / 2) as f64;
+                        to.copy_from_slice(bytemuck::bytes_of::<Coarse>(&[
+                            summary.low,
+                            summary.high,
+                            mean as f32,
+                        ]));
+                    }
+                    COARSE_BYTES
+                };
                 let mut file = self
                     .spool
                     .lock()
@@ -356,7 +422,11 @@ impl Signal {
                 file.0.seek(SeekFrom::Start(offset))?;
                 file.0.write_all(&packed[..bytes])?;
                 file.1 += bytes as u64;
-                Block { offset, bytes }
+                Block {
+                    offset,
+                    bytes,
+                    coarse: !whole,
+                }
             };
             batch.push((location, summary));
         }
@@ -482,6 +552,54 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn an_index_out_of_room_keeps_summaries_that_hold_every_peak(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let rate = 48_000;
+        let frames = BLOCK_FRAMES * 70 + 317;
+        let samples = (0..frames)
+            .flat_map(|at| [(at as f32 * 0.091).sin(), (at as f32 * 0.031).cos()])
+            .collect();
+        let plan = Arc::new(MixPlan::single(
+            vec![PlacedClip {
+                source: Source::whole(Arc::new(AudioBuffer { rate, samples })),
+                start_frame: 0,
+                src_start: 0,
+                len: frames,
+                gain: [0.5; 2],
+                envelope: None,
+                node: 0,
+                silent: false,
+            }],
+            frames,
+        ));
+        let index = |room: u64| -> io::Result<MixPeaks> {
+            let mut index = MixPeaks::new([])?;
+            index.room = room;
+            let mut writer = index.writer(Arc::clone(&plan), rate);
+            while writer.frames < frames {
+                writer.step(&index, frames)?;
+            }
+            Ok(index)
+        };
+        let spool = |index: &MixPeaks| index.master.spool.lock().map_or(0, |s| s.1);
+        let (exact, coarse) = (index(ROOM_BYTES)?, index(1)?);
+        assert!(spool(&coarse) < spool(&exact) * 3 / 4);
+        let seconds = |frame: usize| frame as f64 / f64::from(rate);
+        for (first, last, count) in [(0, frames, 40), (31_000, 71_000, 61), (70_000, 70_800, 9)] {
+            let read = |index: &MixPeaks| {
+                index.read(None, seconds(first), seconds(last), count, rate, frames)
+            };
+            let (want, got) = (read(&exact)?, read(&coarse)?);
+            assert_eq!(want.len(), got.len());
+            for (want, got) in want.chunks_exact(3).zip(got.chunks_exact(3)) {
+                assert!(got[0] <= want[0] && got[1] >= want[1]);
+                assert!((got[2] - want[2]).abs() < 0.12, "{got:?} {want:?}");
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn pre_fader_bus_and_master_share_the_mix_through_cancellation_and_mutes(
     ) -> Result<(), Box<dyn std::error::Error>> {
