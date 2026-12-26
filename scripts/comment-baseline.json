@@ -278,7 +278,7 @@
   "crates/lumit-bridge/src/note.rs": 18,
   "crates/lumit-bridge/src/outlines.rs": 21,
   "crates/lumit-bridge/src/packing.rs": 60,
-  "crates/lumit-bridge/src/peaks.rs": 77,
+  "crates/lumit-bridge/src/peaks.rs": 75,
   "crates/lumit-bridge/src/playback.rs": 121,
   "crates/lumit-bridge/src/presence.rs": 26,
   "crates/lumit-bridge/src/probe.rs": 143,
