@@ -71,17 +71,24 @@ fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn s
             layout: lumit_core::mixer::AudioChannelLayout::Mono,
         })
         .is_err());
-    for action in [
-        Edit::NewBus { row: None },
-        Edit::Gain { db: -3.0 },
-        Edit::Remove,
-    ] {
+    for action in [Edit::NewBus { row: None }, Edit::Gain { db: -3.0 }] {
         assert!(comp
             .edit_layers(selected.clone(), action, Some(frozen))
             .is_err());
     }
+    assert!(comp
+        .edit_layers(vec![source.id()], Edit::Remove, Some(frozen))
+        .is_err());
     assert_eq!(comp.document_revision()?, frozen);
     assert_eq!(original.item()?.audio_gain_db, 0.0);
+    comp.edit_layers(selected.clone(), Edit::Remove, Some(frozen))?;
+    assert!(original.item().is_err());
+    assert!(source.item()?.switches.locked);
+    project.undo()?;
+    assert_eq!(
+        original.item()?.audio_routes.sidechain_for(effect),
+        Some(source.id())
+    );
     project.undo()?;
     assert!(matches!(
         comp.edit_layers(selected.clone(), Edit::Duplicate, Some(at)),
