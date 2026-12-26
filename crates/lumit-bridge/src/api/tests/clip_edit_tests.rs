@@ -683,7 +683,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
     Ok(())
 }
 
-mod lengths;
+mod length_tests;
 mod ownership;
 #[cfg(feature = "media")]
 mod transfer;
