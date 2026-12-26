@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::captions::CaptionsEdit;
 use lumit_core::model::ProjectItem;
 use lumit_core::sequence::{Clip, ClipSource};
 use std::collections::{HashMap, HashSet};
@@ -188,6 +189,21 @@ pub(crate) fn style(
         .iter()
         .find(|l| l.id == layer.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
+    if let Some(document) = titles::kept_layer(row) {
+        let mut next = document.clone();
+        if let Some(text) = text {
+            apply(&mut next, &text);
+        }
+        if next == *document {
+            return Ok(());
+        }
+        return layer.commit(Op::SetTextDocument {
+            comp: comp.id,
+            layer: row.id,
+            document: next,
+            graph: None,
+        });
+    }
     let LayerKind::Sequence { clips } = &row.kind else {
         return Err(BridgeError::NotCaptions);
     };
@@ -260,6 +276,14 @@ pub(super) fn commit(
     mut data: Captions,
 ) -> Result<(), BridgeError> {
     let row = &held.layer;
+    if titles::kept_layer(row).is_some() {
+        data.cues.retain(|cue| !cue.words.is_empty());
+        return layer.commit(Op::EditCaptions {
+            comp: held.comp.id,
+            layer: row.id,
+            edit: Box::new(CaptionsEdit::Set(Some(Arc::new(data)))),
+        });
+    }
     let LayerKind::Sequence { clips } = &row.kind else {
         return Err(BridgeError::NotCaptions);
     };

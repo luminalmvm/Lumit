@@ -226,7 +226,7 @@ pub(crate) fn caption_layers(
     Ok(found
         .layers
         .iter()
-        .filter(|l| titles::is_row(l))
+        .filter(|l| titles::is_row(l) || titles::kept_layer(l).is_some())
         .map(|l| LayerReference::new(comp.project, comp.id, l.id))
         .collect())
 }
