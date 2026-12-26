@@ -177,6 +177,12 @@ impl HeadlessRenderer {
         let retained_eligible = true;
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let eligible = crate::vulkan_sources::eligible_jobs(&jobs);
+        #[cfg(all(test, feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let eligible = if self.pool.probing_yuv() {
+            Default::default()
+        } else {
+            eligible
+        };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let retained_eligible = self.retained.as_ref().is_none_or(|r| {
             r.pixels

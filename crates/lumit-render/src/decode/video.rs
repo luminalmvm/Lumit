@@ -14,7 +14,7 @@ pub(super) struct Video {
     unpainted: HashSet<Uuid>,
     made: u128,
     #[cfg(test)]
-    pub(super) bypass: bool,
+    pub(super) bypass: Option<bool>,
     #[cfg(test)]
     pub(super) conversions: usize,
 }
@@ -181,13 +181,18 @@ impl DecodePool {
 
     #[cfg(test)]
     pub(crate) fn skip_video(&self) -> bool {
-        self.decoders.target.yuv.bypass
+        self.decoders.target.yuv.bypass == Some(true)
+    }
+
+    #[cfg(all(test, feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn probing_yuv(&self) -> bool {
+        self.decoders.target.yuv.bypass.is_some()
     }
 
     #[cfg(test)]
     pub(crate) fn probe_video(&mut self, bypass: bool) -> usize {
         let video = &mut self.decoders.target.yuv;
-        video.bypass = bypass;
+        video.bypass = Some(bypass);
         video.conversions
     }
 }
