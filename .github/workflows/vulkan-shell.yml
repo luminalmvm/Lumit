@@ -28,9 +28,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ inputs.os }}-shell-${{ inputs.mode }}
-          path: |
-            .lumit-deps/flutter-shell/*/${{ inputs.mode }}/libflutter_linux_gtk.so
-            .lumit-deps/flutter-shell/*/${{ inputs.mode }}/flutter_windows.dll
+          path: .lumit-deps/flutter-shell/${{ inputs.os == 'windows' && 'win32' || 'linux' }}/${{ inputs.mode }}/${{ inputs.os == 'windows' && 'flutter_windows.dll' || 'libflutter_linux_gtk.so' }}
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 2
