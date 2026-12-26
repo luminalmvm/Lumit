@@ -258,8 +258,15 @@ mod tests {
         let one = crate::texture_bytes(ctx.working(), 64, 36);
         ctx.begin_frame();
         ctx.charge_vram(one);
+        ctx.settle();
+        assert_eq!(used(), before + one);
         ctx.recycle(new_texture(&ctx, 64, 36));
         ctx.end_frame();
+        assert_eq!(used(), before + one);
+
+        ctx.charge_vram(one);
+        assert_eq!(used(), before + 2 * one);
+        ctx.settle();
         assert_eq!(used(), before + one);
 
         ctx.begin_frame();

@@ -196,6 +196,9 @@ impl GpuContext {
         }
         let done = self.device.poll(wgpu::Maintain::Wait);
         self.forget_finished(done);
+        if !self.inside_frame() && self.frame_charge.borrow().is_some() {
+            self.release_frame_memory();
+        }
     }
 
     /// Start batching: from here until the matching [`Self::end_frame`], every
