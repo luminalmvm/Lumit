@@ -467,21 +467,15 @@ impl Edit<'_> {
         linked: bool,
     ) -> Cut {
         let mut actions = Vec::new();
-        let rate = self.comp.frame_rate;
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
         for layer in layers {
             let Some(r) = self.row_of(*layer) else {
                 continue;
             };
             let row = &self.rows[r];
-            let end = row
-                .clips
-                .iter()
-                .find(|c| rate.frame_at(CompTime(c.place_end())) == frame);
-            let start = || {
-                row.clips
-                    .iter()
-                    .find(|c| rate.frame_at(CompTime(c.place_start)) == frame)
-            };
+            let at = clocks::edge_at(&self.comp, &clocks, *layer, frame);
+            let end = row.clips.iter().find(|c| at(c.place_end()));
+            let start = || row.clips.iter().find(|c| at(c.place_start));
             let Some(clip) = end.or_else(start) else {
                 continue;
             };

@@ -85,6 +85,47 @@ impl Edit<'_> {
     }
 }
 
+pub(super) fn edge_at(
+    comp: &Composition,
+    clocks: &GroupClocks,
+    layer: Uuid,
+    frame: i64,
+) -> impl Fn(Rational) -> bool {
+    let rate = comp.frame_rate;
+    let fps = rate.fps();
+    let groups = clocks.groups(layer);
+    let plain = groups.is_empty();
+    let from = frame as f64;
+    let mut runs = Vec::new();
+    if !plain {
+        let table = clock_table(groups, comp.duration.0.to_f64(), 1.0 / fps);
+        for pair in table.windows(2) {
+            let ([a, x], [b, y]) = (pair[0], pair[1]);
+            if b > a && b * fps >= from && a * fps < from + 1.0 {
+                runs.push((a * fps, b * fps, x * fps, y * fps));
+            }
+        }
+    }
+    move |edge| {
+        let own = rate.frame_at(CompTime(edge));
+        if plain {
+            return own == frame;
+        }
+        let own = own as f64;
+        runs.iter().any(|&(a, b, x, y)| {
+            if (y - x).abs() < 1e-9 {
+                return (own - x).abs() < 1e-3;
+            }
+            if own < x.min(y) - 1e-7 || own > x.max(y) + 1e-7 {
+                return false;
+            }
+            let shown = a + (own - x) * (b - a) / (y - x);
+            let tolerance = (6e-4 * (b - a) / (y - x).abs()).clamp(1e-3, 0.45);
+            (shown + tolerance).floor() == from
+        })
+    }
+}
+
 pub(super) fn share_clock(clocks: &GroupClocks, a: Option<Uuid>, b: Uuid) -> bool {
     let groups = a.map_or(&[][..], |a| clocks.groups(a));
     let ids = |groups: &[&LayerGroup]| groups.iter().map(|g| g.id).collect::<Vec<_>>();
