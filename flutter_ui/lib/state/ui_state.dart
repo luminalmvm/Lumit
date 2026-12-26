@@ -3797,6 +3797,7 @@ class LumitUiState extends ChangeNotifier {
     // refreshed already, and a second wave for the same document is a rebuild
     // of every panel that finds nothing new to draw.
     _changes = state.onChange.listen((event) {
+      if (event.project != state.project) return;
       clearCompTimeCache(rate: event.items, keepRuler: selectedComp);
       model.refreshIfMoved(sourcesChanged: event.items);
       if (event.items) {
@@ -4939,7 +4940,12 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void _restoreHistoryPlayhead() {
-    final restored = _app.project?.takeHistoryPlayhead();
+    final (UuidValue, int)? restored;
+    try {
+      restored = _app.project?.takeHistoryPlayhead();
+    } on BridgeError {
+      return;
+    }
     if (restored != null) {
       if (restored.$1 == selectedComp?.internalid) {
         _seekWithEdit(restored.$2);
