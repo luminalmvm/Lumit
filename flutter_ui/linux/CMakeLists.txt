@@ -81,6 +81,11 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+set_property(TARGET desktop_drop_plugin PROPERTY SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/runner/file_drop.cc")
+target_include_directories(desktop_drop_plugin PRIVATE
+  "$<TARGET_PROPERTY:desktop_drop_plugin,INTERFACE_INCLUDE_DIRECTORIES>")
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build

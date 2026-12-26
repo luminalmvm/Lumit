@@ -64,6 +64,11 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+set_property(TARGET desktop_drop_plugin PROPERTY SOURCES
+  "${CMAKE_CURRENT_SOURCE_DIR}/runner/file_drop.cpp")
+target_include_directories(desktop_drop_plugin PRIVATE
+  "$<TARGET_PROPERTY:desktop_drop_plugin,INTERFACE_INCLUDE_DIRECTORIES>")
+
 # The libraries ship in lib\ rather than beside the exe, so the install folder
 # is not a wall of DLLs. Windows only looks beside the exe for the ones named
 # in its import table, so those are delay-loaded instead: nothing asks for
