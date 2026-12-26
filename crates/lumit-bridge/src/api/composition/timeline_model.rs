@@ -78,7 +78,7 @@ impl CompositionReference {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
-        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        let mut sources = crate::editorial_placement::sources::Sources::drawn(state.path.clone());
         drop(state);
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         Ok(comp
@@ -114,7 +114,7 @@ impl CompositionReference {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let mut read = state.store.timeline(self.id, since);
-        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        let mut sources = crate::editorial_placement::sources::Sources::drawn(state.path.clone());
         drop(state);
         let doc = read.snapshot;
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {

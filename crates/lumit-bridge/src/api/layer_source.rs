@@ -267,6 +267,14 @@ pub(super) fn replacement(
     let kind = targets.source(source)?;
     let comp = selected.composition;
     let new_size = size_of(file.as_deref(), doc, comp, &kind);
+    let streams = match source {
+        ProjectItem::Footage(f) => {
+            crate::editorial_placement::sources::Source::footage(file.as_deref(), f)
+                .streams()
+                .len()
+        }
+        _ => 0,
+    };
     let mut ops = Vec::new();
     for &(_, layer) in &selected.rows {
         let was = source_of(&layer.kind);
@@ -282,12 +290,24 @@ pub(super) fn replacement(
             LayerKind::Precomp { comp } => crate::edits::graph_inputs_for(doc, comp),
             _ => None,
         };
-        if layer.graph_inputs.is_some() || inputs.is_some() {
+        let graph = lumit_core::comp_graph::NODE_GRAPH;
+        let had = (layer.graph_inputs.as_ref()).is_some_and(|i| i.effect.match_name == graph);
+        if had || inputs.is_some() {
             ops.push(Op::SetLayerGraphInputs {
                 comp: comp.id,
                 layer: layer.id,
                 inputs: inputs.map(Box::new),
             });
+        }
+        if let LayerKind::Footage { .. } = kind {
+            let streams = crate::streams::kept(&layer.audio_streams, streams);
+            if streams != layer.audio_streams {
+                ops.push(Op::SetLayerAudioStreams {
+                    comp: comp.id,
+                    layer: layer.id,
+                    streams,
+                });
+            }
         }
         if !layer.audio_only && layer.switches.audible && !matches!(kind, LayerKind::Solid { .. }) {
             ops.push(Op::SetLayerAudible {
