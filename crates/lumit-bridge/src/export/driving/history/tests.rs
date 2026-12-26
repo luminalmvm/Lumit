@@ -140,6 +140,9 @@ fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
     let run = run_with(vec![item(1, &doc, comp, ItemState::Waiting)]);
     store.save(Queue::capture(&run)).unwrap();
     assert_eq!(store.load().jobs.len(), 1);
+    let backup = dir.path().join("edit.queued.lum.backup");
+    std::fs::write(&backup, b"mine").unwrap();
     store.save(Queue::default()).unwrap();
     assert_eq!(snapshots(dir.path()), 0);
+    assert_eq!(std::fs::read(backup).unwrap(), b"mine");
 }
