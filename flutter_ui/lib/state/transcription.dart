@@ -117,13 +117,13 @@ class TranscriptionState extends ChangeNotifier {
   Future<BridgeTranscribeOutcome?> start(
     List<FootageReference> items,
     BridgeTranscribeOptions options, {
-    required Future<bool> Function() install,
+    required Future<BridgeTranscribeOptions?> Function() install,
   }) async {
     final project = _project;
     if (project == null || running || items.isEmpty) return null;
     final ready = speechReady();
-    bool installed() =>
-        (options.speakers == 1 || speechReady().speakers) &&
+    final installed = ready.runtime &&
+        (options.speakers == 1 || ready.speakers) &&
         speechPackFor(
               language: options.language,
               model: options.model,
@@ -131,9 +131,10 @@ class TranscriptionState extends ChangeNotifier {
               translate: options.translate,
             ) !=
             null;
-    if (!ready.runtime || !installed()) {
-      if (!await install()) return null;
-      if (!installed()) return null;
+    if (!installed) {
+      final fitted = await install();
+      if (fitted == null) return null;
+      options = fitted;
     }
     if (running || !identical(project, _project)) return null;
     try {

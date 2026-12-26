@@ -21,6 +21,7 @@ AddonService createAddonService() => AddonService(
       remove: _remove,
       runtime: _runtime,
       folder: addonsDir,
+      space: addonSpace,
     );
 
 List<Addon> _list() => [for (final addon in addonList()) _addon(addon)];

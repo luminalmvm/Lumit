@@ -3760,20 +3760,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   String _addonsMessage(AddonService service) {
     final why = service.failure;
-    return why == null ? '' : _addonFailure(why);
+    return why == null ? '' : addonFailureText(why);
   }
-
-  String _addonFailure(AddonFailure why) => switch (why) {
-        AddonFailure.network => l10n.settingsAddonsFailedNetwork,
-        AddonFailure.catalogue => l10n.settingsAddonsFailedCatalogue,
-        AddonFailure.manifest => l10n.settingsAddonsFailedManifest,
-        AddonFailure.unsupported => l10n.settingsAddonsFailedUnsupported,
-        AddonFailure.incomplete => l10n.settingsAddonsFailedIncomplete,
-        AddonFailure.checksum => l10n.settingsAddonsFailedChecksum,
-        AddonFailure.busy => l10n.settingsAddonsFailedBusy,
-        AddonFailure.refused => l10n.settingsAddonsFailedRefused,
-        AddonFailure.removeRefused => l10n.settingsAddonsFailedRemove,
-      };
 
   Future<void> _installAddonFromFile(AddonService service) async {
     final manifest = await pickAddonManifest();

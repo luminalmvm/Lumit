@@ -81,6 +81,9 @@ enum AddonFailure {
 
   checksum,
 
+  /// The disk has no room for the files.
+  room,
+
   busy,
 
   refused,
@@ -221,6 +224,9 @@ typedef RuntimeReader = RuntimeStatus Function();
 /// about the folder. Null on a machine with no home directory.
 typedef AddonsFolder = String? Function();
 
+/// Bytes free where addons are kept, or null when the disk will not say.
+typedef AddonSpace = int? Function();
+
 /// The catalogue, what is installed, and one install at a time.
 ///
 /// One instance while Lumit is running, on [LumitUiState], because the Settings
@@ -232,6 +238,7 @@ class AddonService extends ChangeNotifier {
   final AddonRemover _remove;
   final RuntimeReader _readRuntime;
   final AddonsFolder _folderOf;
+  final AddonSpace? _space;
   final TextFetcher _fetch;
   final AssetDownloader _download;
 
@@ -243,6 +250,7 @@ class AddonService extends ChangeNotifier {
     required AddonRemover remove,
     required RuntimeReader runtime,
     required AddonsFolder folder,
+    AddonSpace? space,
     AddonAcceptor? accepts,
     TextFetcher? fetch,
     AssetDownloader? download,
@@ -253,6 +261,7 @@ class AddonService extends ChangeNotifier {
         _remove = remove,
         _readRuntime = runtime,
         _folderOf = folder,
+        _space = space,
         _fetch = fetch ?? fetchText,
         _download = download ?? downloadAsset,
         platformKey = platformKey ?? defaultPlatformKey();
@@ -608,6 +617,13 @@ class AddonService extends ChangeNotifier {
     _cancelRequested = true;
   }
 
+  bool hasRoom(int bytes) => bytes <= (_space?.call() ?? bytes);
+
+  /// ENOSPC, and Windows' two names for it.
+  static bool _diskFull(Object e) =>
+      e is FileSystemException &&
+      const {28, 39, 112}.contains(e.osError?.errorCode);
+
   Future<void> _fetchAndInstall(
     Addon entry,
     Map<String, dynamic> manifest,
@@ -633,6 +649,15 @@ class AddonService extends ChangeNotifier {
     try {
       folder.createSync(recursive: true);
       final whole = downloads.fold<int>(0, (sum, d) => sum + _size(d));
+      var here = 0;
+      for (var i = 0; i < downloads.length; i++) {
+        final started = File('${folder.path}$sep$i');
+        if (downloadStarted(started)) here += started.lengthSync();
+      }
+      if (!hasRoom(whole - here)) {
+        _fail(AddonFailure.room);
+        return;
+      }
       var behind = 0;
       for (var i = 0; i < downloads.length; i++) {
         final download = downloads[i];
@@ -695,7 +720,7 @@ class AddonService extends ChangeNotifier {
       }
     } catch (e) {
       if (_cancelRequested || e is FileSystemException) _discard(files);
-      _fail(AddonFailure.network);
+      _fail(_diskFull(e) ? AddonFailure.room : AddonFailure.network);
       return;
     }
 

@@ -135,6 +135,7 @@ void main() {
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
+    int? Function()? space,
   }) =>
       AddonService(
         list: () => scan,
@@ -149,6 +150,7 @@ void main() {
         },
         runtime: () => const RuntimeStatus(state: RuntimeState.present),
         folder: () => scratch.path,
+        space: space,
         fetch: fetch ?? (url) async => indexJson(),
         download: download ?? chunked(),
         platformKey: 'windows-x86_64',
@@ -218,6 +220,33 @@ void main() {
       expect(File(installs.single.files.single).existsSync(), isFalse,
           reason: 'the temporary file goes once the engine has it');
       expect(service.working, isNull);
+    });
+
+    test('a download the disk cannot hold is never started', () async {
+      var asked = 0;
+      int? free = 2047;
+      final service = serviceWith(
+        space: () => free,
+        download: (url, into, {required onProgress, required cancelled}) {
+          asked++;
+          return chunked()(url, into,
+              onProgress: onProgress, cancelled: cancelled);
+        },
+      );
+      await service.check();
+
+      await service.install('rife');
+      expect(service.failure, AddonFailure.room);
+      expect(asked, 0);
+
+      free = 2048;
+      await service.install('rife');
+      expect(service.failure, isNull);
+
+      free = null;
+      await service.install('rife');
+      expect(service.failure, isNull, reason: 'the disk would not say');
+      expect(asked, 2);
     });
 
     test('an interrupted GPU install keeps the shared runtime usable',

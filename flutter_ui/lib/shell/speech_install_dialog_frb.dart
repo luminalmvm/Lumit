@@ -15,13 +15,14 @@ import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:provider/provider.dart';
 
+import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/addons.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 import 'speech_choices_frb.dart';
-import 'settings_rows.dart' show byteSize;
+import 'settings_rows.dart' show addonFailureText, byteSize;
 
 /// Hear [items], asking to install the speech model first when it is missing.
 /// What [TranscriptionState.start] returns: null when nothing ran.
@@ -210,33 +211,59 @@ Future<BridgeTranscribeOutcome?> transcribeWithPrompt(
   );
 }
 
-/// Offer the runtime and a speech pack, and install what is picked. True once
-/// both are in place.
-Future<bool> showSpeechInstallDialog(
+/// Offer the speech models, and install what is ticked. [options] as the models
+/// now installed can carry them out, or null when they can't.
+Future<BridgeTranscribeOptions?> showSpeechInstallDialog(
   BuildContext context, {
-  BridgeTranscribeOptions? options,
+  required BridgeTranscribeOptions options,
 }) async {
   final service = context.read<LumitUiState>().addons;
   final done = await showLumitModal<bool>(
     context: context,
+    id: 'speech-install',
     builder: (close) =>
         SpeechInstallBody(service: service, onClose: close, options: options),
   );
-  return done ?? false;
+  return done == true ? _withInstalled(options) : null;
 }
 
-bool hasSpeechPack(AddonService service) =>
-    service.packs.any((pack) => pack.task == 'speech' && !pack.broken);
+/// A model asked for and left unticked gives way to one that is installed.
+BridgeTranscribeOptions? _withInstalled(BridgeTranscribeOptions options) {
+  bool has(String model, [String? aligner]) =>
+      speechPackFor(
+          language: options.language,
+          model: model,
+          translate: options.translate,
+          aligner: aligner) !=
+      null;
+  final model = has(options.model) ? options.model : '';
+  final aligner = has(model, options.aligner) ? options.aligner : null;
+  if (!has(model, aligner)) return null;
+  return BridgeTranscribeOptions(
+    model: model,
+    aligner: aligner,
+    language: options.language,
+    speakers: speechReady().speakers ? options.speakers : 1,
+    separateOverlap: options.separateOverlap,
+    stream: options.stream,
+    translate: options.translate,
+    speakerName: options.speakerName,
+    vocabulary: options.vocabulary,
+    restart: options.restart,
+    start: options.start,
+    end: options.end,
+  );
+}
 
 /// The dialogue's body, apart from where it is shown so a test can hand it a
 /// service of its own.
 class SpeechInstallBody extends StatefulWidget {
   final AddonService service;
-  final BridgeTranscribeOptions? options;
+  final BridgeTranscribeOptions options;
   final void Function(bool installed) onClose;
   const SpeechInstallBody({
     super.key,
-    this.options,
+    required this.options,
     required this.service,
     required this.onClose,
   });
@@ -248,129 +275,154 @@ class SpeechInstallBody extends StatefulWidget {
 class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   AddonService get _service => widget.service;
 
-  String? _pack;
+  final _names = {for (final l in transcriptionLanguages()) l.code: l.name};
+  List<BridgeSpeechModel> _models = const [];
+  Object? _entries;
 
+  /// The models to fetch. Filled with the set this transcription does best
+  /// with, until somebody ticks a list of their own.
+  final Set<String> _ticked = {};
+  final Set<String> _open = {};
+  bool _chosen = false;
+  bool _heard = false;
+  bool _room = true;
   bool _installing = false;
 
   @override
   void initState() {
     super.initState();
-    _service.addListener(_heard);
+    _service.addListener(_changed);
     _service.refresh();
-    _refreshChoice();
+    _read();
     if (_service.entries.isEmpty) unawaited(_service.check());
   }
 
   @override
   void dispose() {
-    _service.removeListener(_heard);
+    _service.removeListener(_changed);
     super.dispose();
   }
 
-  void _heard() {
-    if (mounted) setState(_refreshChoice);
+  void _changed() {
+    if (mounted) setState(_read);
   }
 
-  bool _packMissing = true;
-  List<String>? _matching;
-  Object? _entries;
-  void _refreshChoice() {
-    final o = widget.options;
-    if (o == null) {
-      _packMissing = !hasSpeechPack(_service);
-      return;
+  /// What the catalogue offers and what is installed, read when either changes.
+  void _read() {
+    final now = (_service.entries, _service.installed);
+    if (_entries == now) return;
+    _entries = now;
+    final order = {
+      for (final route in speechRoutes()) ...[...route.models, ...route.aligners],
+    }.toList();
+    int place(BridgeSpeechModel model) {
+      final at = order.indexOf(model.id);
+      return at < 0 ? order.length : at;
     }
-    _packMissing = speechPackFor(
-          language: o.language,
-          model: o.model,
-          translate: o.translate,
-        ) ==
-        null;
-    if (!identical(_entries, _service.entries)) {
-      _entries = _service.entries;
-      _matching = speechCatalogue(
-        manifests: [
-          for (final entry in _service.entries)
-            if (entry.task == 'speech' && entry.manifest != null)
-              jsonEncode(entry.manifest),
-        ],
-        language: o.language,
-        model: o.model,
-        translate: o.translate,
-      );
+
+    _models = speechModels(manifests: _manifests(null))
+      ..sort((a, b) => place(a).compareTo(place(b)));
+    _ticked.removeWhere((id) => !_models.any((m) => m.id == id && !m.installed));
+    if (!_chosen) _tickBest();
+    _weigh();
+  }
+
+  List<String> _manifests(Set<String>? only) => [
+        for (final entry in _service.entries)
+          if (entry.manifest case final manifest?
+              when only == null || only.contains(entry.id))
+            jsonEncode(manifest),
+      ];
+
+  List<String> _fits(String model, [Set<String>? only]) => speechCatalogue(
+      manifests: _manifests(only),
+      language: widget.options.language,
+      model: model,
+      translate: widget.options.translate);
+
+  bool _installed(String model) =>
+      speechPackFor(
+          language: widget.options.language,
+          model: model,
+          translate: widget.options.translate) !=
+      null;
+
+  Iterable<BridgeSpeechModel> _of(BridgeSpeechGroup group) =>
+      _models.where((model) => model.group == group);
+
+  bool _has(String id) =>
+      _ticked.contains(id) || _models.any((m) => m.id == id && m.installed);
+
+  void _tickBest() {
+    final o = widget.options;
+    _ticked.clear();
+    if (!_installed(o.model)) {
+      if (_fits(o.model).firstOrNull case final best?) _ticked.add(best);
+    }
+    final timing = _of(BridgeSpeechGroup.wordTiming);
+    if (o.aligner case final id?
+        when timing.any((m) => m.id == id && !m.installed)) {
+      _ticked.add(id);
+    }
+    _tickNeeded();
+    final speakers = _of(BridgeSpeechGroup.speakers);
+    if (o.speakers != 1 && !speakers.any((m) => m.installed)) {
+      if (speakers.firstOrNull case final model?) _ticked.add(model.id);
     }
   }
+
+  /// A model that leaves the timing to another brings one with it.
+  void _tickNeeded() {
+    for (final model in _models) {
+      if (!_ticked.contains(model.id) ||
+          model.needs.isEmpty ||
+          model.needs.any(_has)) {
+        continue;
+      }
+      final offered = model.needs
+          .where((id) => _models.any((m) => m.id == id))
+          .firstOrNull;
+      if (offered != null) _ticked.add(offered);
+    }
+  }
+
+  /// Whether what is ticked or installed hears the language asked for, and
+  /// whether the disk has room for it.
+  void _weigh() {
+    _heard = _installed('') || _fits('', _ticked).isNotEmpty;
+    _room = _service.hasRoom(_bytes);
+  }
+
+  void _tick(BridgeSpeechModel model, bool on) => setState(() {
+        _chosen = true;
+        if (on) {
+          _ticked.add(model.id);
+          _tickNeeded();
+        } else {
+          _ticked.remove(model.id);
+          _ticked.removeWhere((id) => _models.any((m) =>
+              m.id == id && m.needs.isNotEmpty && !m.needs.any(_has)));
+        }
+        _weigh();
+      });
 
   bool get _runtimeMissing => !_service.hasRuntime;
 
-  /// The speech packs on offer, the largest first.
-  List<Addon> get _packs => [
-        for (final entry in _service.entries)
-          if (entry.kind == AddonKind.model &&
-              entry.task == 'speech' &&
-              (_matching?.contains(entry.id) ?? true))
-            entry,
-      ]..sort((a, b) {
-          final ids = _matching;
-          return ids == null
-              ? b.sizeBytes.compareTo(a.sizeBytes)
-              : ids.indexOf(a.id).compareTo(ids.indexOf(b.id));
-        });
-
-  Addon? get _picked {
-    final packs = _packs;
-    for (final pack in packs) {
-      if (pack.id == _pack) return pack;
-    }
-    return packs.firstOrNull;
-  }
-
-  String? get _missingAligner {
-    final id = widget.options?.aligner;
-    if (id == null ||
-        id == 'native' ||
-        _service.packs.any((p) => p.id == id && !p.broken)) {
-      return null;
-    }
-    return id;
-  }
-
-  Addon? get _alignment {
-    final id = _missingAligner;
-    return id == null
-        ? null
-        : _service.entries
-            .where((e) => e.id == id && e.task == 'alignment')
-            .firstOrNull;
-  }
-
-  bool get _needsSpeakers =>
-      widget.options != null &&
-      widget.options!.speakers != 1 &&
-      !_service.packs.any((p) => p.task == 'diarization' && !p.broken);
-  Addon? get _speakers => _needsSpeakers
-      ? _service.entries
-          .where((e) => e.task == 'diarization' && e.manifest != null)
-          .firstOrNull
-      : null;
-
+  /// The runtime first, as every model is run by it.
   List<Addon> get _wanted => [
-        if (_runtimeMissing)
+        if (_ticked.isNotEmpty && _runtimeMissing)
           if (_service.runtimeOffered case final runtime?) runtime,
-        if (_packMissing)
-          if (_picked case final pack?) pack,
-        if (_alignment case final alignment?) alignment,
-        if (_speakers case final speakers?) speakers,
+        for (final entry in _service.entries)
+          if (_ticked.contains(entry.id)) entry,
       ];
 
-  bool get _ready =>
-      !_runtimeMissing &&
-      !_packMissing &&
-      _missingAligner == null &&
-      !_needsSpeakers;
+  int get _bytes => _wanted.fold(0, (sum, addon) => sum + addon.sizeBytes);
 
   Future<void> _install() async {
-    setState(() => _installing = true);
+    setState(() {
+      _installing = true;
+      _chosen = true;
+    });
     for (final addon in _wanted) {
       await _service.install(addon.id);
       if (!mounted) return;
@@ -380,7 +432,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
       }
     }
     setState(() => _installing = false);
-    if (_ready) widget.onClose(true);
+    widget.onClose(true);
   }
 
   void _cancel() {
@@ -388,142 +440,88 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     widget.onClose(false);
   }
 
-  String _failure(AddonFailure why) => switch (why) {
-        AddonFailure.network => l10n.settingsAddonsFailedNetwork,
-        AddonFailure.catalogue => l10n.settingsAddonsFailedCatalogue,
-        AddonFailure.manifest => l10n.settingsAddonsFailedManifest,
-        AddonFailure.unsupported => l10n.settingsAddonsFailedUnsupported,
-        AddonFailure.incomplete => l10n.settingsAddonsFailedIncomplete,
-        AddonFailure.checksum => l10n.settingsAddonsFailedChecksum,
-        AddonFailure.busy => l10n.settingsAddonsFailedBusy,
-        AddonFailure.refused => l10n.settingsAddonsFailedRefused,
-        AddonFailure.removeRefused => l10n.settingsAddonsFailedRemove,
-      };
+  /// Why what is ticked can't hear the recording.
+  String get _unheard {
+    if (widget.options.translate) return l10n.speechInstallNoEnglish;
+    final name = _names[widget.options.language];
+    return name == null
+        ? l10n.speechInstallNoDetect
+        : l10n.speechInstallNotHeard(name);
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final checking = _service.stage == AddonStage.checking;
-    final runtime = _service.runtimeOffered;
-    final packs = _packs;
-    final picked = _picked;
     final wanted = _wanted;
-    final whole = wanted.fold<int>(0, (sum, a) => sum + a.sizeBytes);
     final failure = _service.failure;
     final busy = _installing || _service.busy;
-    final working = _service.working;
-    Addon? coming;
-    for (final addon in wanted) {
-      if (addon.id == working) coming = addon;
-    }
-
-    Widget size(int bytes) => Text(byteSize(bytes), style: dialogMono(t));
+    final coming =
+        wanted.where((addon) => addon.id == _service.working).firstOrNull;
     final none = !checking &&
-        ((_packMissing && packs.isEmpty) ||
-            (_missingAligner != null && _alignment == null) ||
-            (_needsSpeakers && _speakers == null) ||
-            (_runtimeMissing && runtime == null));
+        (_of(BridgeSpeechGroup.recognition).isEmpty ||
+            (_runtimeMissing && _service.runtimeOffered == null));
+    final ready = !busy && _heard && _room && wanted.isNotEmpty;
 
-    final rows = <Widget>[
-      if (_runtimeMissing && runtime != null)
-        dialogRow(
-          t,
-          runtime.name.isNotEmpty ? runtime.name : l10n.settingsAddonsRuntime,
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: size(runtime.sizeBytes),
-          ),
-          labelColumn: 220,
-          key: const ValueKey('speech-install-runtime'),
-        ),
-      if (_packMissing)
-        for (final pack in packs)
-          _packRow(t, pack, selected: pack.id == picked?.id, enabled: !busy),
-      for (final alignment in [_alignment, _speakers].whereType<Addon>())
-        dialogRow(
-            t,
-            alignment.name,
-            Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: size(alignment.sizeBytes)),
-            labelColumn: 220),
-      if (none)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(l10n.speechInstallNoneOffered,
-              key: const ValueKey('speech-install-none'), style: t.body),
-        ),
-      if (checking)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Text(l10n.speechInstallChecking, style: t.small),
-        ),
-      if (coming != null) ...[
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                coming.name.isEmpty ? coming.id : coming.name,
-                overflow: TextOverflow.ellipsis,
-                style: t.small,
-              ),
-            ),
-            const SizedBox(width: 8),
-            _service.stage == AddonStage.downloading
-                ? Text('${(_service.fraction * 100).floor()}%',
-                    style: dialogMono(t))
-                : const DoneMark(done: false),
-          ],
-        ),
-        const SizedBox(height: 4),
-        HouseProgressBar(
-            key: const ValueKey('speech-install-progress'),
-            fraction: _service.fraction),
-      ],
-    ];
+    Widget group(String title, BridgeSpeechGroup of) => dialogSection(
+        t, title, [for (final model in _of(of)) _row(t, model, busy: busy)]);
 
     return dialogEnter(
       onEnter: () {
-        if (!busy && wanted.isNotEmpty) unawaited(_install());
+        if (ready) unawaited(_install());
       },
       child: DialogFrame(
-        width: 420,
+        width: 460,
         children: [
           dialogTitleBar(t,
               title: l10n.speechInstallTitle,
               onClose: _cancel,
               keyPrefix: 'speech-install'),
-          Padding(
-            padding: dialogBodyPadding,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            ),
-          ),
-          dialogFooter(
-            t,
-            keyPrefix: 'speech-install',
-            summary: failure != null
-                ? _failure(failure)
-                : whole > 0
-                    ? byteSize(whole)
-                    : '',
-            actions: [
-              dialogPlainAction(t,
-                  key: const ValueKey('speech-install-cancel'),
-                  label: none ? l10n.close : l10n.cancel,
-                  onPressed: _cancel),
-              if (!none)
-                dialogFilledAction(t,
-                    key: const ValueKey('speech-install-go'),
-                    label: l10n.settingsAddonsInstall,
-                    onPressed: busy ||
-                            wanted.isEmpty ||
-                            (_packMissing && picked == null)
-                        ? null
-                        : () => unawaited(_install())),
+          if (none || checking && _models.isEmpty)
+            Padding(
+              padding: dialogBodyPadding,
+              child: checking
+                  ? Text(l10n.speechInstallChecking, style: t.small)
+                  : Text(l10n.speechInstallNoneOffered,
+                      key: const ValueKey('speech-install-none'),
+                      style: t.body),
+            )
+          else ...[
+            group(l10n.addonTaskSpeech, BridgeSpeechGroup.recognition),
+            if (_of(BridgeSpeechGroup.wordTiming).isNotEmpty)
+              group(l10n.speechWordTiming, BridgeSpeechGroup.wordTiming),
+            if (_of(BridgeSpeechGroup.speakers).isNotEmpty)
+              group(l10n.captionsSpeakers, BridgeSpeechGroup.speakers),
+          ],
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (coming != null) _progress(t, coming),
+              dialogFooter(
+                t,
+                keyPrefix: 'speech-install',
+                summary: failure != null
+                    ? addonFailureText(failure)
+                    : none || checking
+                        ? ''
+                        : !_heard
+                            ? _unheard
+                            : !_room && !busy
+                                ? addonFailureText(AddonFailure.room)
+                                : byteSize(_bytes),
+                actions: [
+                  dialogPlainAction(t,
+                      key: const ValueKey('speech-install-cancel'),
+                      label: none ? l10n.close : l10n.cancel,
+                      onPressed: _cancel),
+                  if (!none)
+                    dialogFilledAction(t,
+                        key: const ValueKey('speech-install-go'),
+                        label: l10n.settingsAddonsInstall,
+                        onPressed: ready ? () => unawaited(_install()) : null),
+                ],
+              ),
             ],
           ),
         ],
@@ -531,45 +529,137 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     );
   }
 
-  Widget _packRow(LumitTheme t, Addon pack,
-          {required bool selected, required bool enabled}) =>
-      HoverMark(
-        key: ValueKey<String>('speech-install-pack-${pack.id}'),
-        cursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
-        builder: (context, lit) => GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => setState(() => _pack = pack.id) : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _progress(LumitTheme t, Addon coming) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+            dialogPadding, 0, dialogPadding, dialogPadding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                HouseRadio(
-                  selected: selected,
-                  enabled: enabled,
-                  onChanged: () => setState(() => _pack = pack.id),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(pack.name.isEmpty ? pack.id : pack.name,
-                          style: t.body.copyWith(
-                              color: Color.lerp(
-                                  t.body.color, t.textPrimary, lit))),
-                      if (pack.notes.isNotEmpty)
-                        Text(pack.notes, style: t.small),
-                    ],
+                  child: Text(
+                    coming.name.isEmpty ? coming.id : coming.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small,
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(byteSize(pack.sizeBytes), style: dialogMono(t)),
+                _service.stage == AddonStage.downloading
+                    ? Text('${(_service.fraction * 100).floor()}%',
+                        style: dialogMono(t))
+                    : const DoneMark(done: false),
               ],
             ),
-          ),
+            const SizedBox(height: 4),
+            HouseProgressBar(
+                key: const ValueKey('speech-install-progress'),
+                fraction: _service.fraction),
+          ],
         ),
       );
+
+  static const double _twirl = 18;
+  static const double _tickWidth = 20;
+
+  Widget _row(LumitTheme t, BridgeSpeechModel model, {required bool busy}) {
+    final open = _open.contains(model.id);
+    final languages = model.languages;
+    void turn() => setState(
+        () => open ? _open.remove(model.id) : _open.add(model.id));
+    return Column(
+      key: ValueKey<String>('speech-install-model-${model.id}'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: dialogControlHeight,
+          child: Row(
+            children: [
+              SizedBox(
+                width: _twirl,
+                child: languages.isEmpty
+                    ? null
+                    : HouseButton(
+                        key: ValueKey<String>(
+                            'speech-install-languages-${model.id}'),
+                        small: true,
+                        frameless: true,
+                        padding: EdgeInsets.zero,
+                        onPressed: turn,
+                        child: Semantics(
+                          label: l10n.speechInstallLanguagesOf(model.name),
+                          expanded: open,
+                          child: TwirlTurn(
+                            open: open,
+                            child: lumitIcon(
+                                open
+                                    ? LumitIcon.twirlOpen
+                                    : LumitIcon.twirlClosed,
+                                size: iconSize,
+                                color: t.textMuted),
+                          ),
+                        ),
+                      ),
+              ),
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseCheckbox(
+                    key: ValueKey<String>('speech-install-tick-${model.id}'),
+                    value: model.installed || _ticked.contains(model.id),
+                    label: model.name.isEmpty ? model.id : model.name,
+                    onChanged: busy || model.installed
+                        ? null
+                        : (on) => _tick(model, on),
+                  ),
+                ),
+              ),
+              if (languages.isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: turn,
+                  child: Text(l10n.speechInstallLanguages(languages.length),
+                      style: t.small),
+                ),
+              SizedBox(
+                width: 72,
+                child: Text(
+                  model.installed
+                      ? l10n.speechInstallInstalled
+                      : byteSize(model.size),
+                  textAlign: TextAlign.end,
+                  style: model.installed ? t.small : dialogMono(t),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (open)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+                start: _twirl + _tickWidth, bottom: 6),
+            child: LayoutBuilder(
+              builder: (context, box) => Wrap(
+                children: [
+                  for (final code in languages)
+                    SizedBox(
+                      width: (box.maxWidth / 3).floorToDouble(),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                            end: 8, bottom: 3),
+                        child: Text(_names[code] ?? code,
+                            overflow: TextOverflow.ellipsis, style: t.small),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 String transcriptionStep(BridgeTranscribeEvent event, String file,

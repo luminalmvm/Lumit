@@ -22832,13 +22832,52 @@
   "@captionStyleSample": {
     "description": "Three short words drawn in each caption style's tile, to show the look. The second word is drawn as the one being said. Keep it to three short words."
   },
-  "speechInstallTitle": "Speech model",
+  "speechInstallTitle": "Speech models",
   "@speechInstallTitle": {
     "description": "Title of the dialog that installs what Lumit needs to hear speech."
   },
   "speechInstallChecking": "Looking for the speech model…",
   "@speechInstallChecking": {
     "description": "The speech model dialog while the list of addons is fetched."
+  },
+  "speechInstallLanguages": "{count, plural, =1{1 language} other{{count} languages}}",
+  "@speechInstallLanguages": {
+    "description": "Speech models dialog: how many languages a model hears, beside its name.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechInstallLanguagesOf": "Languages of {name}",
+  "@speechInstallLanguagesOf": {
+    "description": "Speech models dialog: what a screen reader says for the arrow that lists the languages a model hears.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechInstallInstalled": "Installed",
+  "@speechInstallInstalled": {
+    "description": "Speech models dialog: stands in place of the download size of a model that is already installed."
+  },
+  "speechInstallNotHeard": "Nothing ticked hears {language}",
+  "@speechInstallNotHeard": {
+    "description": "Speech models dialog, at the foot: none of the ticked models knows the language of the recording.",
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "speechInstallNoDetect": "Nothing ticked detects the language",
+  "@speechInstallNoDetect": {
+    "description": "Speech models dialog, at the foot: the language was left to be detected and none of the ticked models can."
+  },
+  "speechInstallNoEnglish": "Nothing ticked translates into English",
+  "@speechInstallNoEnglish": {
+    "description": "Speech models dialog, at the foot: a translation into English was asked for and none of the ticked models can write one."
   },
   "speechInstallNoneOffered": "No speech model is offered for this computer.",
   "@speechInstallNoneOffered": {
@@ -24583,6 +24622,10 @@
   "settingsAddonsFailedChecksum": "The download is not the file that was published.",
   "@settingsAddonsFailedChecksum": {
     "description": "Settings window, Addons: shown when a fetched file's digest is not the published one. Nothing is installed."
+  },
+  "settingsAddonsFailedRoom": "There is not enough room on the disk.",
+  "@settingsAddonsFailedRoom": {
+    "description": "Settings window, Addons, and the speech models dialog: shown when the disk cannot hold the download. Nothing is fetched."
   },
   "settingsAddonsFailedBusy": "Another addon is installing.",
   "@settingsAddonsFailedBusy": {
