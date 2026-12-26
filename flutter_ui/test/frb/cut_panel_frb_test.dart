@@ -114,13 +114,13 @@ void main() {
 
       await tester.tapAt(clipAt(tester, layer, 120));
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, hasLength(2));
+      expect(painterOf(tester, layer).currentSelection(), hasLength(2));
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.tapAt(clipAt(tester, layer, 120));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, isEmpty);
+      expect(painterOf(tester, layer).currentSelection(), isEmpty);
     });
 
     testWidgets('Cropping preserves the mirrored clip scale', (tester) async {
@@ -428,7 +428,7 @@ void main() {
           lane.top + cutOpacityY(1, lane.height)));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, hasLength(2));
+      expect(painterOf(tester, layer).currentSelection(), hasLength(2));
     });
   }, skip: !engineAvailable);
 }
