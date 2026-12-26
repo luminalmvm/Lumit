@@ -14,21 +14,29 @@ impl LayerReference {
     ) -> Result<(lumit_core::puppet::PuppetBlock, Rational, Uuid), BridgeError> {
         let layer = self.graph_subject()?;
         let offset = layer.start_offset.0;
-        let local = self
-            .composition()?
+        let comp = self.composition()?;
+        let local = comp
             .frame_rate
-            .time_of_frame(frame)
+            .time_of_frame(lumit_core::group::retime::shown_frame(
+                &comp, layer.id, frame,
+            ))
             .map_err(|_| BridgeError::InvalidTime)?
             .0
             .checked_sub(offset)
             .map_err(|_| BridgeError::InvalidTime)?;
-        let mut block = layer
-            .puppet
-            .unwrap_or_else(|| lumit_core::puppet::PuppetBlock::new(local));
+        let owner = self.graph_clip.unwrap_or(self.layer_id);
+        let mut block = layer.puppet.unwrap_or_else(|| {
+            let mut block = lumit_core::puppet::PuppetBlock::new(local);
+            if let Some((density, expansion)) = lumit_render::puppet::previewing(owner) {
+                (block.density, block.expansion) = (density, expansion);
+            }
+            block
+        });
         let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
         let deformed = (at[0] - rest[0]).abs() > 1e-6 || (at[1] - rest[1]).abs() > 1e-6;
         let reference = block.reference_time;
         if deformed && local != reference {
+            pin.rest = Some(rest);
             let key = |time, value| Keyframe {
                 time,
                 value,

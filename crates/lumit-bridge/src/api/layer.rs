@@ -2521,7 +2521,7 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn group_stack_holding(
+    pub(crate) fn group_stack_holding(
         &self,
         ids: &[Uuid],
     ) -> Result<Option<Vec<EffectInstance>>, BridgeError> {
@@ -2566,7 +2566,7 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        let mut sources = Sources::new(state.path.clone());
+        let mut sources = Sources::drawn(state.path.clone());
         drop(state);
         Ok(read::info(
             self.project_id,
@@ -3047,7 +3047,7 @@ impl LayerReference {
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.comp_id) else {
             return Err(BridgeError::InvalidItem);
         };
-        let mut sources = Sources::new(state.path.clone());
+        let mut sources = Sources::drawn(state.path.clone());
         drop(state);
         Ok(clips
             .iter()
@@ -3152,7 +3152,7 @@ impl LayerReference {
         let source = lumit_core::sequence::ClipSource::Footage(item);
         // The media's own length, or the comp's when it will not probe - the
         // fallback every other placement path takes.
-        let duration = {
+        let (source_in, source_out, length) = {
             let proj = self.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
@@ -3161,13 +3161,19 @@ impl LayerReference {
             }
             let file = state.path.clone();
             drop(state);
-            Source::read(file.as_deref(), &doc, source).span.duration()
-        }
-        .unwrap_or(comp.duration.0);
+            let read = Source::read(file.as_deref(), &doc, source);
+            let whole = read.span.duration().unwrap_or(comp.duration.0);
+            let marked = read.runs().then(|| {
+                crate::api::composition::CompositionReference::marked_stretch(
+                    &doc, &comp, item, whole,
+                )
+            });
+            marked.flatten().unwrap_or((Rational::ZERO, whole, whole))
+        };
 
         let mut clips = clips.to_vec();
         let (at, zero) = zero_before(&comp, &layer, &mut clips, at_frame)?;
-        let clip = lumit_core::sequence::Clip::new(source, Rational::ZERO, duration, at, duration);
+        let clip = lumit_core::sequence::Clip::new(source, source_in, source_out, at, length);
         let dropped = clip.id;
         clips.push(clip);
         self.commit_clips_with_offset(placed(clips, dropped, overlap), zero)
@@ -3583,10 +3589,7 @@ impl LayerReference {
             .enumerate()
             .find(|(_, l)| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        let t = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let t = shown_moment(comp, self.layer_id, frame)?;
         let host =
             crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
         let (tail, ops) = host.split_layer_ops(&doc, index, layer, t)?;
@@ -3795,8 +3798,9 @@ impl LayerReference {
         let Some(clip) = placement::from_layer(layer).map_err(|_| BridgeError::InvalidTime)? else {
             return Ok(None);
         };
+        let shown = lumit_core::group::retime::shown_frame(outer, layer.id, outer_frame);
         NestedClock::new(outer, layer, &clip, inner)
-            .and_then(|clock| clock.source_frame(outer_frame))
+            .and_then(|clock| clock.source_frame(shown))
             .map(Some)
             .ok_or(BridgeError::InvalidTime)
     }

@@ -951,7 +951,7 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
     let ended = project
         .import_while(
             paths,
-            Vec::new(),
+            vec!["Shoot/Art".into(), String::new()],
             None,
             crate::api::project::BridgeAiImport::Layers,
             &mut |_, _| true,
