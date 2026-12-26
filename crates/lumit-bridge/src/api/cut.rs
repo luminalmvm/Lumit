@@ -739,8 +739,14 @@ impl CompositionReference {
                 .then(|| edit.held_region(start, end, include))
                 .transpose()?;
             if remove {
-                let rows = (0..edit.rows.len())
-                    .filter(|&r| include(&edit.rows[r]))
+                let rows = edit
+                    .rows
+                    .iter_mut()
+                    .enumerate()
+                    .filter_map(|(r, row)| {
+                        row.locked = !include(row);
+                        (!row.locked).then_some(r)
+                    })
                     .collect::<Vec<_>>();
                 if rows.is_empty() {
                     return Err(BridgeCutResult::Nothing.into());
