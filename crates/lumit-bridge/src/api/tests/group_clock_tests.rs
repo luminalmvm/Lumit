@@ -219,6 +219,15 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
         assert_eq!((row_clips(&slow), row_clips(&plain)), before);
     }
 
+    let at = 4 * length + 12;
+    let added = comp
+        .cut_insert_adjustment(Some(slow.id()), at, Some(at + 24))
+        .expect("adjustment");
+    assert_eq!(added.layer.id(), slow.id());
+    assert_eq!(row_frames(&slow)[2], (at / 2, at / 2 + 12));
+    project.undo().expect("undo adjustment");
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
     let tied = Uuid::now_v7();
     slow.set_clip_group(clips[1].id, Some(tied)).expect("group");
     plain

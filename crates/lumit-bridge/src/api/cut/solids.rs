@@ -72,10 +72,8 @@ impl CompositionReference {
                     at.checked_add(Rational::new(SOLID_SECONDS, 1)?)?,
                 )))?,
             };
+            let (row, at, end) = edit.overlay_row(target, at, end)?;
             let length = end.checked_sub(at)?;
-            if length <= Rational::ZERO {
-                return Err(BridgeError::InvalidTime.into());
-            }
             let (width, height) = (definition.width.max(1), definition.height.max(1));
             let doc = self.document()?;
             let (source, _, mut ops) = crate::edits::white_solid_ops(&doc, width, height);
@@ -89,8 +87,6 @@ impl CompositionReference {
                     }
                 }
             }
-            let row =
-                edit.overlay_row_for_size(target, at, end, edit.comp.width, edit.comp.height)?;
             let mut clip = Clip::new(
                 ClipSource::Solid(source),
                 Rational::ZERO,
