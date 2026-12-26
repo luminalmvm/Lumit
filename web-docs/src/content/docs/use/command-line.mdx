@@ -101,8 +101,10 @@ lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file> [
 - **--project**: the project to open. Without it, a new empty one.
 - **--save**: save over the project when the script has finished. Needs **--project**.
 - **--save-as**: save it as this file instead. A name with no extension is given `.lum`.
+  Not with **--save**. A [packed project](/use/projects/#packed-projects) keeps its
+  footage in the new file, including on later saves. If you open an autosave, keep the
+  project beside its `autosaves` folder so Lumit can copy the packed footage.
 - **--overwrite** lets **--save-as** replace a file.
-  Not with **--save**.
 - **--arg**: text for the script, read as `lumit.args`. Repeat it for more. A file named this
   way can be read by the script.
 
