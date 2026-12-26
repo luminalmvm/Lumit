@@ -4748,7 +4748,15 @@ fn paste_attributes_gives_the_look_and_keeps_the_place() {
     let done = attributes::paste(&comp, ids[0], vec![ids[1]], true);
     assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
     let b = row_clips(&top).remove(1);
-    assert_eq!((b.placement.as_ref().map(|p|p.transform.opacity.value_at(0.)), b.constant_speed()), (Some(50.), Some(2.0)));
+    assert_eq!(
+        (
+            b.placement
+                .as_ref()
+                .map(|p| p.transform.opacity.value_at(0.)),
+            b.constant_speed()
+        ),
+        (Some(50.), Some(2.0))
+    );
     assert_eq!(
         b.source_in,
         lumit_core::time::Rational::new(1, 1).expect("1 s")

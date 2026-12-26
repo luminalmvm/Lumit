@@ -253,9 +253,14 @@ impl Edit<'_> {
                 return row.id == id;
             }
             (!row.audio_only || routes.is_master())
-                && self.comp.layers.iter().find(|l| l.id == row.id).is_some_and(|l| {
-                    plain_row(l, &self.comp) && !lumit_core::captions::titles::is_row(l)
-                })
+                && self
+                    .comp
+                    .layers
+                    .iter()
+                    .find(|l| l.id == row.id)
+                    .is_some_and(|l| {
+                        plain_row(l, &self.comp) && !lumit_core::captions::titles::is_row(l)
+                    })
         };
         let target = first.and_then(|r| {
             if available(r) {
@@ -264,10 +269,25 @@ impl Edit<'_> {
             if sound_only {
                 return None;
             }
-            let at = self.comp.layers.iter().position(|l| l.id == self.rows[r].id)?;
-            let above = self.comp.layers[..at].iter().rev().find(|l| !l.audio_only)?;
-            if self.comp.groups.iter().any(|g| g.members.contains(&above.id))
-                || self.comp.layers.iter().any(|l| l.matte.as_ref().is_some_and(|m| m.layer == above.id))
+            let at = self
+                .comp
+                .layers
+                .iter()
+                .position(|l| l.id == self.rows[r].id)?;
+            let above = self.comp.layers[..at]
+                .iter()
+                .rev()
+                .find(|l| !l.audio_only)?;
+            if self
+                .comp
+                .groups
+                .iter()
+                .any(|g| g.members.contains(&above.id))
+                || self
+                    .comp
+                    .layers
+                    .iter()
+                    .any(|l| l.matte.as_ref().is_some_and(|m| m.layer == above.id))
             {
                 return None;
             }

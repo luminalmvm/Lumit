@@ -28,7 +28,10 @@ impl BridgeAnimationLane {
             return Err(BridgeError::InvalidKeyframes);
         }
         let curve = |s: &BridgeScalar| -> Result<Property, BridgeError> {
-            let mut p = Property { animation: s.animation_at(offset)?, extra: Default::default() };
+            let mut p = Property {
+                animation: s.animation_at(offset)?,
+                extra: Default::default(),
+            };
             if let BridgeScalar::Expression(_, language, _) = s {
                 p.set_expression_language(language.read());
                 if let Some(keys) = s.keys_under_at(offset) {
@@ -55,7 +58,12 @@ impl BridgeAnimationLane {
 
 impl BridgeScalar {
     #[frb(ignore)]
-    pub(crate) fn over(&self, before: &Animation, mut next: Animation, offset: Rational) -> Animation {
+    pub(crate) fn over(
+        &self,
+        before: &Animation,
+        mut next: Animation,
+        offset: Rational,
+    ) -> Animation {
         if !matches!(self, Self::Layered(..)) {
             return before.with_base(next);
         }

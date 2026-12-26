@@ -206,7 +206,7 @@ pub(super) fn bridge_clip<'a>(
                 |(_, text)| text.text.replace('\n', " "),
             ),
         every_frame_speed: source.every_frame_speed(comp.frame_rate),
-        opacity: crate::api::cut::attributes::picture_level(doc,layer,clip),
+        opacity: crate::api::cut::attributes::picture_level(doc, layer, clip),
         takes: match clip.takes.is_empty() {
             true => Vec::new(),
             false => std::iter::once(clip.source)

@@ -1,7 +1,7 @@
 use super::{evaluate, Animation, Property, Rational, SideInterp};
 use crate::expression::ExpressionContext;
-use std::sync::Arc;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,7 +34,10 @@ fn read_curve<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Property, D:
     }
     Ok(match Curve::deserialize(input)? {
         Curve::Property(p) => p,
-        Curve::Animation(animation) => Property { animation, extra: Default::default() },
+        Curve::Animation(animation) => Property {
+            animation,
+            extra: Default::default(),
+        },
     })
 }
 
@@ -105,7 +108,10 @@ impl Animation {
 }
 
 impl Property {
-    fn map_clock(&mut self, keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>) -> Option<()> {
+    fn map_clock(
+        &mut self,
+        keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>,
+    ) -> Option<()> {
         self.animation.map_clock(keys)?;
         if let Some(mut kept) = self.keys_under_expression() {
             keys(&mut kept)?;
@@ -135,7 +141,12 @@ impl Property {
 
     pub fn value_in(&self, t: f64, context: &Arc<ExpressionContext>) -> f64 {
         let base = self.animation.base().sample(t, &|expression| {
-            crate::expression::evaluate_property_at(expression, Some(context.clone()), &self.extra, t)
+            crate::expression::evaluate_property_at(
+                expression,
+                Some(context.clone()),
+                &self.extra,
+                t,
+            )
         });
         match &self.animation {
             Animation::Layered(stack) => stack.apply(base, &|p| p.value_in(t, context)),
@@ -148,9 +159,14 @@ impl Animation {
     pub fn has_expression(&self) -> bool {
         match self {
             Self::Expression(_) => true,
-            Self::Layered(s) => s.base.has_expression() || s.lanes.iter().any(|l| {
-                l.enabled && (l.value.animation.has_expression() || l.weight.animation.has_expression())
-            }),
+            Self::Layered(s) => {
+                s.base.has_expression()
+                    || s.lanes.iter().any(|l| {
+                        l.enabled
+                            && (l.value.animation.has_expression()
+                                || l.weight.animation.has_expression())
+                    })
+            }
             _ => false,
         }
     }

@@ -592,8 +592,14 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         }
     }
     for (context, action) in UNBOUND {
-        let known = out.bindings.iter().any(|b| b.context == *context && b.action.0 == *action)
-            || out.unbound.iter().any(|(c, a)| c == context && a.0 == *action);
+        let known = out
+            .bindings
+            .iter()
+            .any(|b| b.context == *context && b.action.0 == *action)
+            || out
+                .unbound
+                .iter()
+                .any(|(c, a)| c == context && a.0 == *action);
         if !known {
             out.unbound.push((*context, (*action).into()));
         }

@@ -22,7 +22,8 @@ pub fn is_row(layer: &Layer) -> bool {
 }
 
 pub fn has_captions(layer: &Layer) -> bool {
-    is_row(layer) || matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(is_caption))
+    is_row(layer)
+        || matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(is_caption))
 }
 
 pub fn kept_layer(layer: &Layer) -> Option<&TextDocument> {
