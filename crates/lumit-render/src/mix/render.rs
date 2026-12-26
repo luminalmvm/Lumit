@@ -50,6 +50,14 @@ impl Render {
         }
     }
 
+    /// A mix heard inside another, left at whatever level it came to: the
+    /// outermost one is limited.
+    pub(super) fn nested(plan: Arc<MixPlan>, rate: u32, offline: bool, at: usize) -> Self {
+        let mut run = Self::at_frame(plan, rate, false, offline, at);
+        run.work.set_open(true);
+        run
+    }
+
     /// The next frames of the mix into `out` (interleaved stereo,
     /// overwritten).
     pub fn fill(&mut self, out: &mut [f32]) {
