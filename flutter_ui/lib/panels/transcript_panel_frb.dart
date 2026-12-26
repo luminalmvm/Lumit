@@ -1714,6 +1714,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       );
       if (ok != true || !mounted || b != _bridge) return;
     }
+    if (current) _find.passCurrent(_model);
     await _correctSource(edits);
   }
 
