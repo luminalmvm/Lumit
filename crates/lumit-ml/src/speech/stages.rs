@@ -29,7 +29,7 @@ pub enum Phase {
 }
 
 pub enum Stream<'a> {
-    Single(Run<'a>),
+    Single(Box<Run<'a>>),
     Dialogue(Box<super::dialogue::Stream<'a>>),
 }
 
@@ -121,7 +121,7 @@ impl Speech {
         }
         let mut run = self.begin(options, Some(cancel), Some(step))?;
         run.carry_on(draft);
-        Ok(Stream::Single(run))
+        Ok(Stream::Single(Box::new(run)))
     }
 
     pub fn end_step(&mut self) {

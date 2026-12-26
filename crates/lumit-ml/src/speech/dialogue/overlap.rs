@@ -92,16 +92,17 @@ fn match_gain(stems: &mut [Vec<f32>], x: &[f32]) {
         if d.abs() < 1e-12 {
             continue;
         }
-        for j in i..=n {
-            m[i][j] /= d;
+        for value in &mut m[i][i..=n] {
+            *value /= d;
         }
-        for k in 0..n {
+        let pivot = m[i];
+        for (k, row) in m[..n].iter_mut().enumerate() {
             if k == i {
                 continue;
             }
-            let ratio = m[k][i];
-            for j in i..=n {
-                m[k][j] -= ratio * m[i][j];
+            let ratio = row[i];
+            for (value, &coefficient) in row[i..=n].iter_mut().zip(&pivot[i..=n]) {
+                *value -= ratio * coefficient;
             }
         }
     }
