@@ -34,8 +34,10 @@ fn a_card_lost_mid_submit_does_not_hold_the_thread() {
     std::thread::spawn(move || {
         ctx.submit([copies(&ctx)]);
         let work = copies(&ctx);
+        let before = wgpu::core::FAILED_SUBMISSIONS.get();
         wgpu::core::LOSE_NEXT_SUBMIT.set(true);
         ctx.submit([work]);
+        assert_eq!(wgpu::core::FAILED_SUBMISSIONS.get(), before + 1);
         let _ = tell.send(ctx.device_lost());
     });
     assert_eq!(
