@@ -8,6 +8,7 @@ struct Item {
     plan: Plan,
     cached: Option<Heard>,
     draft: Draft,
+    speakers: Vec<Uuid>,
 }
 
 impl Item {
@@ -22,8 +23,33 @@ impl Item {
             plan,
             cached,
             draft: Draft::default(),
+            speakers: Vec::new(),
         }
     }
+}
+
+/// How much sound goes through every pass before the next files start: twenty
+/// minutes, so stopping a long list loses no more than that, and no model is
+/// opened again for less.
+const BATCH: f64 = 20.0 * 60.0;
+
+fn batches(work: &[Option<Item>], passes: usize) -> Vec<std::ops::Range<usize>> {
+    let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut held = 0.0;
+    for (index, slot) in work.iter().enumerate() {
+        let seconds = slot.as_ref().map_or(0.0, |item| item.plan.seconds);
+        match out.last_mut() {
+            Some(batch) if passes == 1 || held + seconds <= BATCH => {
+                batch.end = index + 1;
+                held += seconds;
+            }
+            _ => {
+                out.push(index..index + 1);
+                held = seconds;
+            }
+        }
+    }
+    out
 }
 
 pub(super) struct Plan {
@@ -36,7 +62,7 @@ pub(super) struct Plan {
     pub(super) from: u64,
     pub(super) to: Option<u64>,
     #[cfg(feature = "media")]
-    stamp: Option<(u64, std::time::SystemTime)>,
+    pub(super) stamp: Option<(u64, std::time::SystemTime)>,
     pub(super) restart: bool,
     pub(super) previous: Option<Arc<Transcript>>,
     pub(super) cache: Option<PathBuf>,
@@ -115,8 +141,15 @@ pub(super) fn run(
     if work.iter().flatten().any(|item| item.cached.is_none()) {
         session.clear();
     }
-    'steps: for (pass, step) in steps.into_iter().enumerate() {
-        for (index, slot) in work.iter_mut().enumerate() {
+    let batches = batches(&work, count);
+    let passes = batches.iter().flat_map(|batch| {
+        let steps = steps.iter().copied().enumerate();
+        steps.map(move |(pass, step)| (batch.clone(), pass, step))
+    });
+    'steps: for (batch, pass, step) in passes {
+        let finishes = step.last && batch.end == work.len();
+        for index in batch {
+            let slot = &mut work[index];
             let item = items.get(index).copied().unwrap_or_else(Uuid::nil);
             if cancel.load(Ordering::Relaxed) {
                 outcome.cancelled = true;
@@ -149,27 +182,32 @@ pub(super) fn run(
             };
             say(event(item, behind / total, phase, 0., 0.));
             let mut last_report = -1.0f64;
-            let mut expected = plan.previous.clone();
+            let speakers = &mut pending.speakers;
+            let mut landing = super::passage::Landing::new(project, plan, cancel);
+            if step.last && plan.from > 0 {
+                if let Some(old) = &plan.previous {
+                    voices.remember(old);
+                }
+            }
             let mut report = |seconds_in: f64,
                               passage: Option<lumit_ml::speech::Checkpoint>|
              -> Result<(), Stop> {
                 if let Some(part) = passage {
-                    let mut transcript =
-                        transcript_of_heard(plan, part.heard, &model, options, &mut voices);
+                    let mut transcript = transcript_of_heard(
+                        plan,
+                        part.heard,
+                        &model,
+                        options,
+                        &mut voices,
+                        speakers,
+                    );
                     let cursor = plan.from.saturating_add(part.sample);
                     transcript
                         .extra
                         .insert("resume_sample".into(), cursor.into());
-                    expected = Some(
-                        super::passage::publish(
-                            project,
-                            plan,
-                            expected.as_ref(),
-                            transcript,
-                            cancel,
-                        )
-                        .map_err(|_| Stop::Failed)?,
-                    );
+                    landing
+                        .passage(transcript, &voices)
+                        .map_err(|_| Stop::Failed)?;
                     say(event(
                         item,
                         (behind + seconds_in) / total,
@@ -245,10 +283,9 @@ pub(super) fn run(
                 save(plan, &heard);
             }
             behind += plan.seconds;
-            let transcript = transcript_of_heard(plan, heard, &model, options, &mut voices);
-            let landed =
-                super::passage::publish(project, plan, expected.as_ref(), transcript, cancel);
-            if landed.is_ok() {
+            let transcript =
+                transcript_of_heard(plan, heard, &model, options, &mut voices, speakers);
+            if landing.finish(transcript).is_ok() {
                 outcome.done += 1;
                 say(event(
                     item,
@@ -268,7 +305,7 @@ pub(super) fn run(
                 ));
             }
         }
-        if step.last && outcome.done > 0 {
+        if finishes && outcome.done > 0 {
             if let Some(model) = speech.take_aligner() {
                 session.retain(model);
             }
@@ -501,11 +538,11 @@ fn cache_path(
         0
     };
     let version = if options.speakers == 1 {
-        10
+        15
     } else if options.separate_overlap == Some(false) {
-        13
+        16
     } else {
-        14
+        17
     };
     let name = format!(
         "v{version}-{secondary:x}-0-{end}-{hash}-{size}-{stream}-{pack:x}-{language}-{task}-{voices}-{words:016x}.json",
@@ -677,12 +714,11 @@ fn transcript_of_heard(
     model: &str,
     options: &BridgeTranscribeOptions,
     voices: &mut super::voices::Voices,
+    known: &mut Vec<Uuid>,
 ) -> Transcript {
-    let by_voice = if options.speakers == 1 {
-        Vec::new()
-    } else {
-        voices.speakers_for(heard.voices, &options.speaker_name)
-    };
+    if options.speakers != 1 {
+        voices.speakers_for(heard.voices, &options.speaker_name, known);
+    }
     let only = (options.speakers == 1).then(|| {
         let prior = plan
             .previous
@@ -715,7 +751,7 @@ fn transcript_of_heard(
         }
         let mut start = grid(w.start);
         let mut end = grid(w.end);
-        let speaker = only.or_else(|| w.voice.and_then(|v| by_voice.get(v).copied()));
+        let speaker = only.or_else(|| w.voice.and_then(|v| known.get(v).copied()));
         let prior = ends.entry(speaker).or_insert(start);
         start = start.max(*prior);
         end = end.max(start);
@@ -726,7 +762,7 @@ fn transcript_of_heard(
             w.confidence.clamp(0.01, 1.0)
         };
         let mut word = Word::new(text, start, end, confidence);
-        if confidence < 0.08 {
+        if confidence > 0.0 && confidence < 0.08 {
             word.extra.insert("review".into(), true.into());
         }
         word.speaker = speaker;
