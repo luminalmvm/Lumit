@@ -200,6 +200,24 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     project.undo().expect("undo");
     assert_eq!((row_clips(&slow), row_clips(&plain)), before);
 
+    let tied = Uuid::now_v7();
+    slow.set_clip_group(clips[1].id, Some(tied)).expect("group");
+    plain
+        .set_clip_group(before.1[0].id, Some(tied))
+        .expect("group");
+    let cut = 2 * length + 12;
+    let done = comp.cut_razor(vec![slow.clone()], cut, true);
+    assert_eq!(done.expect("split"), Done);
+    assert_eq!(starts(&slow), [0, length, length + 6]);
+    assert_eq!(starts(&plain), [2 * length, cut]);
+    let tail = row_clips(&slow)[2].group;
+    assert!(tail.is_some() && tail != Some(tied));
+    assert_eq!(row_clips(&plain)[1].group, tail);
+    for _ in 0..3 {
+        project.undo().expect("undo");
+    }
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
     let done = comp.cut_trim(first, 0, length - 6, true, false, false, None);
     assert_eq!(done.expect("trimmed"), Done);
     assert_eq!(starts(&slow), [0, length - 6]);

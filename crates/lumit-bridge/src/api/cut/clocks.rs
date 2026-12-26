@@ -69,19 +69,43 @@ impl Edit<'_> {
         shown.map_or_else(|| self.time(frame), |shown| Ok(shown.0))
     }
 
+    pub(super) fn row_times(&self, from: Option<Uuid>, at: Rational) -> Cut<Vec<Rational>> {
+        let clocks = GroupClocks::new(&self.comp);
+        self.rows
+            .iter()
+            .map(|row| self.on_clock(&clocks, from, row.id, at))
+            .collect()
+    }
+
     pub(super) fn razor_each(
         &mut self,
-        mut rows: Vec<(usize, Rational)>,
+        from: Option<Uuid>,
+        rows: &[usize],
+        at: Rational,
         linked: bool,
     ) -> Cut<usize> {
-        rows.sort_by_key(|(_, at)| *at);
-        let mut made = 0;
-        for rows in rows.chunk_by(|a, b| a.1 == b.1) {
-            let at = rows[0].1;
-            let rows: Vec<usize> = rows.iter().map(|(r, _)| *r).collect();
-            made += self.razor(&rows, at, linked)?;
+        let times = self.row_times(from, at)?;
+        let mut clips = Vec::new();
+        for &r in rows {
+            clips.extend(self.under_razor(&[r], times[r]));
         }
-        Ok(made)
+        let picked: std::collections::HashSet<_> =
+            self.chosen(&clips, linked)?.into_iter().collect();
+        let pieces = self.cut_on(at, &times, |_, c| picked.contains(&c.id))?;
+        Ok(pieces.len())
+    }
+
+    pub(super) fn cut_on(
+        &mut self,
+        at: Rational,
+        times: &[Rational],
+        picks: impl Fn(usize, &Clip) -> bool,
+    ) -> Cut<Vec<sequence::ownership::Division>> {
+        self.divisions
+            .split_on(&mut self.rows, Some((at, times)), |r, c| {
+                picks(r, c).then_some(times[r])
+            })
+            .ok_or(BridgeCutResult::Uncuttable.into())
     }
 }
 

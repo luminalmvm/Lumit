@@ -64,10 +64,12 @@ impl Edit<'_> {
             return Err(BridgeCutResult::Nothing.into());
         }
         let (r, c) = self.find(clip)?;
-        let at = self.time_on(Some(self.rows[r].id), at_frame)?;
+        let shown = self.time(at_frame)?;
+        let times = self.row_times(None, shown)?;
+        let at = times[r];
         let hold = self.time(hold_frames)?;
         let tied = self.with_linked(&[clip], linked)?;
-        for i in 0..self.rows.len() {
+        for (i, &at) in times.iter().enumerate() {
             for j in 0..self.rows[i].clips.len() {
                 let held = &self.rows[i].clips[j];
                 let under = held.place_start <= at && at < held.place_end();
@@ -105,7 +107,7 @@ impl Edit<'_> {
         let mut cut = self.under_razor(&[r], at);
         cut.push(clip);
         let cut: std::collections::HashSet<_> = self.chosen(&cut, linked)?.into_iter().collect();
-        self.cut_picked(at, |_, clip| cut.contains(&clip.id))?;
+        self.cut_on(shown, &times, |_, clip| cut.contains(&clip.id))?;
         self.ripple_from(Some(self.rows[r].id), at, hold)?;
         self.rows[r].clips.push(frozen);
         self.commit()

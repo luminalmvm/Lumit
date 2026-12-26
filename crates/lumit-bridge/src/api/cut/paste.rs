@@ -208,7 +208,7 @@ impl Edit<'_> {
             let open: Vec<_> = (0..self.rows.len())
                 .filter(|r| self.rows[*r].ripples())
                 .collect();
-            self.razor_each(self.on_rows(on, &open, at)?, false)?;
+            self.razor_each(on, &open, at, false)?;
             self.ripple_from(on, at, length)?;
         }
         sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);

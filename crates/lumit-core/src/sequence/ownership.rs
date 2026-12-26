@@ -1,6 +1,7 @@
 use super::Clip;
 use crate::model::dependencies::{references, Reference};
 use crate::model::{Composition, Document, ProjectItem};
+use crate::time::Rational;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -187,15 +188,15 @@ impl Divisions {
         }
     }
 
-    fn split(&mut self, clip: &Clip, at: crate::time::Rational) -> Option<(Clip, Clip)> {
+    fn split(&mut self, clip: &Clip, at: Rational, edge: Rational) -> Option<(Clip, Clip)> {
         let (mut left, mut right) = clip.halves(at)?;
         let prior = (clip.link, clip.group);
         self.copies
             .push(CopyMap::renew(&mut left).coupled(prior, &left));
         let copy = CopyMap::renew(&mut right);
-        self.separate(&mut right, at);
+        self.separate(&mut right, edge);
         if let Some(group) = right.group {
-            right.group = Some(*self.groups.entry((group, at)).or_insert_with(Uuid::now_v7));
+            right.group = Some(*self.groups.entry((group, edge)).or_insert_with(Uuid::now_v7));
         }
         self.copies.push(copy.coupled(prior, &right));
         Some((left, right))
@@ -205,6 +206,15 @@ impl Divisions {
         &mut self,
         rows: &mut [super::edit::Row],
         boundary: impl Fn(usize, &Clip) -> Option<crate::time::Rational>,
+    ) -> Option<Vec<Division>> {
+        self.split_on(rows, None, boundary)
+    }
+
+    pub fn split_on(
+        &mut self,
+        rows: &mut [super::edit::Row],
+        shown: Option<(Rational, &[Rational])>,
+        boundary: impl Fn(usize, &Clip) -> Option<Rational>,
     ) -> Option<Vec<Division>> {
         let mut pieces = Vec::new();
         let mut heads = HashMap::new();
@@ -218,7 +228,8 @@ impl Divisions {
                 if clip.place_start >= at || clip.place_end() <= at {
                     continue;
                 }
-                let (left, right) = self.split(clip, at)?;
+                let edge = shown.map_or(at, |(edge, _)| edge);
+                let (left, right) = self.split(clip, at, edge)?;
                 heads.insert(clip.id, left.id);
                 tails.insert(clip.id, right.id);
                 if row.audio_only {
@@ -244,7 +255,7 @@ impl Divisions {
             row.clips.splice(i..=i, [left, right]);
         }
         if !self.groups.is_empty() {
-            self.regroup_later(rows);
+            self.regroup_later(rows, shown);
         }
         if !self.links.is_empty() {
             self.relink_whole(rows, &changes);
@@ -297,11 +308,23 @@ impl Divisions {
         }
     }
 
-    fn regroup_later(&self, rows: &mut [super::edit::Row]) {
-        for row in rows.iter_mut().filter(|row| !row.locked) {
+    fn regroup_later(
+        &self,
+        rows: &mut [super::edit::Row],
+        shown: Option<(Rational, &[Rational])>,
+    ) {
+        for (r, row) in rows.iter_mut().enumerate().filter(|(_, row)| !row.locked) {
             for i in 0..row.clips.len() {
                 let clip = &row.clips[i];
                 let Some(group) = clip.group else { continue };
+                if let Some((edge, times)) = shown {
+                    if times.get(r).is_some_and(|&at| clip.place_start >= at) {
+                        if let Some(&new) = self.groups.get(&(group, edge)) {
+                            row.clips[i].group = Some(new);
+                        }
+                    }
+                    continue;
+                }
                 let until = (group, clip.place_start);
                 let later = self.groups.range(..=until).next_back();
                 if let Some((_, &new)) = later.filter(|((old, _), _)| *old == group) {

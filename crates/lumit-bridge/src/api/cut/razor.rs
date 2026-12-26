@@ -14,27 +14,30 @@ pub(crate) enum Boundary {
 
 impl Edit<'_> {
     fn split_rows(&mut self, rows: &[usize], at_frame: i64, linked: bool) -> Cut<usize> {
-        let mut timed = Vec::with_capacity(rows.len());
+        let at = self.time(at_frame)?;
+        let times = self.row_times(None, at)?;
+        let mut clips = Vec::new();
         for &r in rows {
-            timed.push((self.time_on(Some(self.rows[r].id), at_frame)?, r));
+            clips.extend(self.under_razor(&[r], times[r]));
         }
-        timed.sort_unstable();
-        let mut made = 0;
-        for same in timed.chunk_by(|a, b| a.0 == b.0) {
-            let at = same[0].0;
-            let rows: Vec<usize> = same.iter().map(|(_, r)| *r).collect();
-            made += self.split_clips(&self.under_razor(&rows, at), Boundary::Time(at), linked)?;
-        }
-        Ok(made)
+        self.split_clips(&clips, Boundary::Time(at), linked, Some(&times))
     }
 
-    fn split_clips(&mut self, clips: &[Uuid], boundary: Boundary, linked: bool) -> Cut<usize> {
+    fn split_clips(
+        &mut self,
+        clips: &[Uuid],
+        original: Boundary,
+        linked: bool,
+        shown: Option<&[Rational]>,
+    ) -> Cut<usize> {
         let picked: HashSet<_> = self.chosen(clips, linked)?.into_iter().collect();
         let mut captions = HashMap::new();
         let mut times = HashMap::new();
-        for row in &self.rows {
+        for (r, row) in self.rows.iter().enumerate() {
+            let boundary = shown.map(|times| Boundary::Time(times[r]));
+            let boundary = boundary.as_ref().unwrap_or(&original);
             for clip in row.clips.iter().filter(|c| picked.contains(&c.id)) {
-                if let Boundary::Time(t) = boundary {
+                if let Boundary::Time(t) = *boundary {
                     if t <= clip.place_start || t >= clip.place_end() {
                         continue;
                     }
@@ -53,15 +56,19 @@ impl Edit<'_> {
                     .as_ref()
                     .and_then(|c| c.cues.first())
                     .ok_or(BridgeError::NotCaptions)?;
-                if let Some((at, word)) = self.word_boundary(clip, cue, &boundary)? {
+                if let Some((at, word)) = self.word_boundary(clip, cue, boundary)? {
                     times.insert(clip.id, at);
                     captions.insert(clip.id, word);
                 }
             }
         }
+        let edge = match original {
+            Boundary::Time(at) => shown.map(|times| (at, times)),
+            Boundary::Word { .. } => None,
+        };
         let pieces = self
             .divisions
-            .split_at(&mut self.rows, |_, clip| times.get(&clip.id).copied())
+            .split_on(&mut self.rows, edge, |_, clip| times.get(&clip.id).copied())
             .ok_or(BridgeCutResult::Uncuttable)?;
         if !captions.is_empty() {
             let doc = self.base.as_deref().ok_or(BridgeError::InvalidComp)?;
@@ -146,7 +153,7 @@ pub(crate) fn split_caption(layer: &LayerReference, boundary: Boundary) -> Resul
                 .map(|c| c.id),
         }
         .ok_or(BridgeError::NothingToSplit)?;
-        if edit.split_clips(&[clip], boundary, false)? == 0 {
+        if edit.split_clips(&[clip], boundary, false, None)? == 0 {
             return Err(BridgeError::NothingToSplit.into());
         }
         edit.commit()

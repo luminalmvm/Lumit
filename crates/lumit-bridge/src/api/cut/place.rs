@@ -581,7 +581,7 @@ impl Edit<'_> {
             for r in &rows {
                 self.rows[*r].exclude_from_ripple = false;
             }
-            self.razor_each(timed.clone(), linked)?;
+            self.razor_each(on, &rows, at, linked)?;
             self.ripple_from(on, at, fills)?;
         }
         let link = (rows.len() > 1).then(Uuid::now_v7);
