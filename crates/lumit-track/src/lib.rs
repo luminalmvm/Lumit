@@ -798,7 +798,8 @@ impl Tracker {
         let resp = &self.scratch.resp;
         // The floor is relative to this frame's best response (§2), so a dim
         // frame is not simply refused features.
-        let best = resp.iter().copied().fold(0.0f32, f32::max);
+        let margin = self.settings.half_window + 2;
+        let best = detect::best_response(resp, &grid, margin, &self.masks);
         let floor = best * self.settings.quality;
         let occupied: Vec<[f64; 2]> = self.live.iter().map(|l| l.pos).collect();
         let half = self.settings.half_window as i64;
@@ -807,7 +808,7 @@ impl Tracker {
             &grid,
             &need,
             floor,
-            self.settings.half_window + 2,
+            margin,
             self.settings.min_separation,
             &occupied,
             &self.masks,
