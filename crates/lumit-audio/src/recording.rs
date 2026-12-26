@@ -214,6 +214,7 @@ pub fn input_devices() -> Vec<String> {
 }
 
 #[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
 fn refused() -> bool {
     use objc2::{class, msg_send, runtime::AnyObject};
     #[link(name = "AVFoundation", kind = "framework")]
