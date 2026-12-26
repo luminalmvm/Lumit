@@ -22,6 +22,12 @@ impl lumit_cache::ByteSized for FrameTexture {
 }
 
 impl HeadlessRenderer {
+    #[must_use]
+    pub fn frame_texture_bytes(width: u32, height: u32, quality: Quality) -> usize {
+        let (w, h) = lumit_gpu::composite::scaled_size(width, height, composite_scale(quality));
+        FrameTexture::storage_size(w, h)
+    }
+
     pub fn disk_io(&self) -> crate::diskio::DiskIo {
         let limit = self
             .preview_codec
