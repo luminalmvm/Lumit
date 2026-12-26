@@ -1947,7 +1947,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           : null,
       onImport: hasProject ? _import : null,
       onImportFolder: hasProject ? _importFolder : null,
-      onSaveArrangement:ui.selectedCutPlacements.isEmpty&&ui.selectedLayers.value.isEmpty?null:()=>_saveSelection(context,''),
+      onSaveArrangement: kIsWeb ||
+              ui.selectedCutPlacements.isEmpty && ui.selectedLayers.value.isEmpty
+          ? null
+          : () => _saveSelection(context, ''),
       onPaste: _pasteAction(),
       onSelectAll: _visibleIds.isEmpty ? null : _selectAll,
       sort: _sortColumn,

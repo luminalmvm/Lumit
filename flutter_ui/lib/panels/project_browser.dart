@@ -46,7 +46,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   }
 
   LibraryAsset? _libraryMatch(ItemReference item) {
-    if (item is! ItemReference_Footage) return null;
+    if (kIsWeb || item is! ItemReference_Footage) return null;
     final project = context.read<LumitState>().project;
     if (project == null) return null;
     final path = libraryPath(project, item.field0);
@@ -161,7 +161,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       final open = {for (final b in _tabs) b.root};
       for (final (id, library) in [
         for (final id in ui.projectTabs) (id, false),
-        if (saved is List)
+        if (!kIsWeb && saved is List)
           for (final id in saved.whereType<String>()) (id, true),
       ]) {
         if (id.isEmpty || !open.add(id)) continue;
@@ -170,20 +170,24 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       }
       if (!_tabsRead) {
         _tabsRead = true;
-        _shown = _tabs.where((b) => b._key == shown).firstOrNull ?? _shown;
+        _shown = _tabs
+                .where((b) => b._key == shown && (!kIsWeb || !b.library))
+                .firstOrNull ??
+            _shown;
         if (!_shown.library) _browse = _shown;
       }
     }
-    final lib = MediaLibrary.current;
+    final lib = kIsWeb ? null : MediaLibrary.current;
     if (_heardLibrary != lib) {
       _heardLibrary?.removeListener(_redraw);
-      _heardLibrary = lib..addListener(_redraw);
+      _heardLibrary = lib;
+      lib?.addListener(_redraw);
     }
     if (_tabs.length == 2) return;
     final folders = {for (final f in _folders()) projectItemId(f)};
     for (final b in _tabs.skip(2).toList()) {
       if (b.library
-          ? !lib.loaded || lib.entries.containsKey(b.root)
+          ? lib != null && (!lib.loaded || lib.entries.containsKey(b.root))
           : folders.contains(b.root)) {
         continue;
       }
@@ -210,13 +214,13 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   }
 
   List<_Tab> _tabList() {
-    final lib = MediaLibrary.current;
+    final lib = _heardLibrary;
     final folders = _tabs.any((b) => b.own && !b.library)
         ? {for (final f in _folders()) projectItemId(f): f}
         : const <String, ItemReference>{};
     String name(_Browse b) => b.library
         ? b.own
-            ? lib.entries[b.root]?.name ?? ''
+            ? lib?.entries[b.root]?.name ?? ''
             : l10n.assetsLibrary
         : b.own
             ? _names[b.root] ??= switch (folders[b.root]) {
