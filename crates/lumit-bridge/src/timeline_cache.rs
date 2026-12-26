@@ -108,6 +108,59 @@ fn directory(path: &Path) -> io::Result<bool> {
     }
 }
 
+#[cfg(not(any(test, target_arch = "wasm32")))]
+const LIMIT: u64 = 8 << 30;
+
+#[cfg(not(any(test, target_arch = "wasm32")))]
+pub(crate) fn start() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("lumit-timeline-cache".into())
+            .spawn(|| lumit_project::media_index_dir().map(|root| trim(&root, LIMIT)));
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn trim(root: &Path, limit: u64) -> io::Result<()> {
+    if !directory(root)? {
+        return Ok(());
+    }
+    let mut kept = Vec::new();
+    let mut total = 0u64;
+    for folder in ["", WAVEFORMS, COLOURS, SPEECH] {
+        let dir = root.join(folder);
+        if !directory(&dir)? {
+            continue;
+        }
+        for entry in fs::read_dir(dir)?.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if !belongs(folder, &path) || !meta.is_file() || is_link(&meta) {
+                continue;
+            }
+            let used = meta.modified().ok().max(meta.accessed().ok());
+            total = total.saturating_add(meta.len());
+            kept.push((used, meta.len(), path));
+        }
+    }
+    if total <= limit {
+        return Ok(());
+    }
+    kept.sort_unstable();
+    for (_, size, path) in kept {
+        if total <= limit {
+            break;
+        }
+        if fs::remove_file(path).is_ok() {
+            total -= size;
+        }
+    }
+    Ok(())
+}
+
 type Usage = (u64, Option<(u64, u64)>);
 
 #[cfg(unix)]
@@ -276,6 +329,34 @@ mod tests {
             assert_eq!(fs::read(path)?, b"keep");
         }
         assert!(!strip.exists() && !peaks.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn the_oldest_files_go_first_once_the_limit_is_passed() -> io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let waves = tmp.path().join(WAVEFORMS);
+        fs::create_dir(&waves)?;
+        let now = std::time::SystemTime::now();
+        let made = |name: &str, hours: u64| -> io::Result<std::path::PathBuf> {
+            let path = waves.join(name);
+            fs::write(&path, [1; 1000])?;
+            let used = now - std::time::Duration::from_secs(hours * 3600);
+            let times = fs::FileTimes::new().set_modified(used).set_accessed(used);
+            fs::File::options()
+                .write(true)
+                .open(&path)?
+                .set_times(times)?;
+            Ok(path)
+        };
+        let old = made("old.peaks", 9)?;
+        let movie = made("movie.mp4", 20)?;
+        let recent = [made("a.peaks", 2)?, made("b.peaks", 1)?];
+        trim(tmp.path(), 3000)?;
+        assert!(old.exists());
+        trim(tmp.path(), 2500)?;
+        assert!(!old.exists() && movie.exists());
+        assert!(recent.iter().all(|path| path.exists()));
         Ok(())
     }
 }
