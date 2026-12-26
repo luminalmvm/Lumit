@@ -145,6 +145,11 @@ void GtkCompositor::Tell(Notice notice) {
       GINT_TO_POINTER(static_cast<gint32>(notice)));
 }
 void GtkCompositor::Missed(View& view, VkResult status) {
+  if (first_window_ && status == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+    lost_ = true;
+    Tell(Notice::kUnavailable);
+    return;
+  }
   if (status == VK_ERROR_DEVICE_LOST) {
     // Flutter's own images were on the device, so nothing can be drawn again
     // in this process. The runner reopens Lumit.
