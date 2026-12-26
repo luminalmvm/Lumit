@@ -428,6 +428,7 @@ mod tests {
             None,
         )
         .unwrap();
+        assert!(plan.prepare(frame, frame + 1, true, &AtomicBool::new(false)));
         plan.frame_at(frame).0
     }
 
