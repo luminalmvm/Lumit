@@ -28,9 +28,6 @@ impl Item {
     }
 }
 
-/// How much sound goes through every pass before the next files start: twenty
-/// minutes, so stopping a long list loses no more than that, and no model is
-/// opened again for less.
 const BATCH: f64 = 20.0 * 60.0;
 
 fn batches(work: &[Option<Item>], passes: usize) -> Vec<std::ops::Range<usize>> {

@@ -244,11 +244,10 @@ pub(super) fn read_retimed(
     Some((start_frame, grid.play(reading, cancel)?))
 }
 
-/// The two ends of everything a map is heard over, or of its keyframes where
-/// they reach further, each as the output frame, the source second it reads
-/// and how far that moves a frame. The sound either side of an end leans on
-/// what comes just past it, so a map that stops there is carried on at the
-/// speed it had.
+/// The ends of the audible span, extended to include the map's keyframes.
+/// Each holds the output frame, the source second it reads and how far that
+/// moves a frame. The sound either side of an end leans on what comes just
+/// past it, so a map that stops there carries on at the speed it had.
 struct Ends([(f64, f64, f64); 2]);
 
 impl Ends {

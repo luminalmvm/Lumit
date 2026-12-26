@@ -8,7 +8,6 @@ use lumit_render::mix::peaks::{MixPeaks, MixPeaksWriter};
 
 use super::Loaded;
 
-/// How long an edited mix is left alone before it is drawn again.
 const SETTLE: Duration = Duration::from_millis(300);
 
 struct Analysis {

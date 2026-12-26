@@ -12,8 +12,6 @@ pub(super) struct Voices {
     one: Option<Uuid>,
 }
 impl Voices {
-    /// The speakers of one file's voices, the first of which are `known` from
-    /// an earlier passage of it.
     pub(super) fn speakers_for(
         &mut self,
         voices: Vec<lumit_ml::speech::Voice>,
@@ -46,8 +44,6 @@ impl Voices {
         }));
     }
 
-    /// What a transcript cut short keeps of its speakers' voices, so the rest
-    /// of the recording puts the same people to the same names.
     pub(super) fn kept(&self, speakers: &[Speaker]) -> serde_json::Map<String, serde_json::Value> {
         let whole = |v: &f32| (v * 1000.0).round() as i32;
         self.profiles

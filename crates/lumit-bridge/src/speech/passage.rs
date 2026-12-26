@@ -1,12 +1,9 @@
 use super::*;
 
-/// One file's transcription landing in the project, a passage at a time and
-/// then whole.
 pub(super) struct Landing<'a> {
     project: Uuid,
     plan: &'a job::Plan,
     cancel: &'a AtomicBool,
-    /// The transcript as this run last left it.
     left: Option<Arc<Transcript>>,
     stopped: bool,
 }
@@ -26,9 +23,6 @@ impl<'a> Landing<'a> {
         }
     }
 
-    /// Add the words heard since the last passage. Once the transcript has
-    /// been undone or replaced under the run, no more are written until the
-    /// whole of it is.
     pub(super) fn passage(
         &mut self,
         next: Transcript,
@@ -57,8 +51,6 @@ impl<'a> Landing<'a> {
         })
     }
 
-    /// Put the whole of what was heard in place, whatever became of the
-    /// transcript meanwhile.
     pub(super) fn finish(&mut self, next: Transcript) -> Result<(), BridgeError> {
         self.publish(|landing, current| {
             let plan = landing.plan;
@@ -123,7 +115,6 @@ impl<'a> Landing<'a> {
     }
 }
 
-/// The edit that makes `next` of `now`, carrying only the words that differ.
 fn spliced(now: &Transcript, mut next: Transcript) -> TranscriptEdit {
     let mut words = std::mem::take(&mut next.words);
     let same = |(a, b): &(&Word, &Word)| a == b;
@@ -143,8 +134,6 @@ fn spliced(now: &Transcript, mut next: Transcript) -> TranscriptEdit {
     }
 }
 
-/// `next` over `current`: with what it covers replaced, or, when `added`, put
-/// beside everything already there.
 fn merge(
     plan: &job::Plan,
     current: Option<&Arc<Transcript>>,

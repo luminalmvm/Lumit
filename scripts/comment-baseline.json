@@ -226,7 +226,7 @@
   "crates/lumit-bridge/src/api/web_files.rs": 15,
   "crates/lumit-bridge/src/api/wire_tie.rs": 9,
   "crates/lumit-bridge/src/api/wireframes.rs": 116,
-  "crates/lumit-bridge/src/api/worker_thread.rs": 411,
+  "crates/lumit-bridge/src/api/worker_thread.rs": 409,
   "crates/lumit-bridge/src/api/worker_thread/bar_strip_tests.rs": 48,
   "crates/lumit-bridge/src/api/worker_thread/cache_bar.rs": 170,
   "crates/lumit-bridge/src/api/worker_thread/cut.rs": 51,

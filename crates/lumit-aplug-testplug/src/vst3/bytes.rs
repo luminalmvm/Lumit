@@ -1,5 +1,3 @@
-//! Reading and writing a host's stream, and filling its fixed-size text.
-
 use std::ffi::{c_char, c_void};
 
 use vst3::ComRef;

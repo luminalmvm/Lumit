@@ -13,8 +13,6 @@ mod tails;
 const BLOCK_FRAMES: usize = 1024;
 const BLOCK_BYTES: usize = BLOCK_FRAMES * 2 * size_of::<f32>();
 const BATCH_BLOCKS: usize = 32;
-/// What an index past [`MixPeaks::room`] keeps of a block in place of its
-/// samples: a summary of every so many frames.
 const COARSE_FRAMES: usize = 64;
 const COARSE_BYTES: usize = BLOCK_FRAMES / COARSE_FRAMES * size_of::<Coarse>();
 const ROOM_BYTES: u64 = 2 << 30;
@@ -258,7 +256,6 @@ impl<'a> SampleReads<'a> {
 pub struct MixPeaks {
     master: Signal,
     buses: std::collections::BTreeMap<u16, Signal>,
-    /// How many bytes of samples it keeps on disk before it keeps summaries.
     room: u64,
 }
 

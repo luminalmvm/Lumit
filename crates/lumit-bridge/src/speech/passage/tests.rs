@@ -12,7 +12,6 @@ fn begin() -> (ProjectReference, FootageReference, job::Plan) {
     (project, footage, plan)
 }
 
-/// What the job would do with the footage as it stands.
 fn plan_of(project: &ProjectReference, footage: &FootageReference) -> job::Plan {
     let previous = held(project, footage);
     job::Plan {
@@ -41,8 +40,6 @@ fn said(project: &ProjectReference, footage: &FootageReference) -> String {
     words.join(" ")
 }
 
-/// `words` a second each from the second `from` on, cut short there when
-/// `until` says where the run had got to.
 fn heard(words: &[&str], from: u64, until: Option<u64>) -> Transcript {
     let at = |s: usize| SourceTime(Rational::new((from as usize + s) as i64, 1).unwrap());
     let mut extra = serde_json::Map::new();

@@ -188,8 +188,7 @@ fn whole_transcript(op: &Op, after: &Document) -> Option<Op> {
 }
 
 /// The step holding the transcription `next` carries on, so a whole run is one
-/// step however many passages it lands in and whatever is edited meanwhile,
-/// its own words included.
+/// step even if its words are edited between passages.
 fn begun_transcription(journal: &Journal, next: &JournalEntry) -> Option<usize> {
     let set = |op: &Op| match op {
         Op::EditTranscript { item, edit } => match edit.as_ref() {
