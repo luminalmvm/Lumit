@@ -2266,13 +2266,10 @@ impl ProjectReference {
         });
         Ok(footage
             .map(|footage| {
-                let (here, bytes) = match crate::footage::here(footage) {
-                    Here::Original(path) => {
-                        let bytes = std::fs::metadata(path).map_or(0, |file| file.len());
-                        (BridgeFootageHere::Original, bytes)
-                    }
-                    Here::StandIn(_) => (BridgeFootageHere::StandIn, 0),
-                    Here::Missing => (BridgeFootageHere::Missing, 0),
+                let (here, bytes) = match crate::footage::sized_here(footage) {
+                    (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
+                    (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
+                    (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
                 };
                 BridgeOnlineFootage {
                     item: FootageReference::new(self.id, footage.id),
