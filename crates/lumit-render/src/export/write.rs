@@ -191,6 +191,7 @@ pub(super) fn frames(
                         }
                         _ => {}
                     }
+                    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
                     for (n, ((sink, subtitles, _), rgba)) in
                         writers.iter_mut().zip(packed).enumerate()
                     {
@@ -323,6 +324,7 @@ pub(super) fn frames(
                        src: usize,
                        packs: &[&frame::Pack]|
          -> Result<Vec<Picture>, String> {
+            #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
             let (pending, reason, planes) =
                 match frame {
                     Rendered::Bytes(packed) => return Ok(packed),
