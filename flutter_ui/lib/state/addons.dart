@@ -225,7 +225,7 @@ typedef RuntimeReader = RuntimeStatus Function();
 typedef AddonsFolder = String? Function();
 
 /// Bytes free where addons are kept, or null when the disk will not say.
-typedef AddonSpace = int? Function();
+typedef AddonSpace = Future<int?> Function();
 
 /// The catalogue, what is installed, and one install at a time.
 ///
@@ -619,7 +619,8 @@ class AddonService extends ChangeNotifier {
     _cancelRequested = true;
   }
 
-  bool hasRoom(int bytes) => bytes <= (_space?.call() ?? bytes);
+  Future<bool> hasRoom(int bytes) async =>
+      bytes <= (await _space?.call() ?? bytes);
 
   /// ENOSPC, and Windows' two names for it.
   static bool _diskFull(Object e) =>
@@ -649,14 +650,21 @@ class AddonService extends ChangeNotifier {
 
     final files = <File>[];
     try {
-      folder.createSync(recursive: true);
+      await folder.create(recursive: true);
       final whole = downloads.fold<int>(0, (sum, d) => sum + _size(d));
       var here = 0;
       for (var i = 0; i < downloads.length; i++) {
         final started = File('${folder.path}$sep$i');
-        if (downloadStarted(started)) here += started.lengthSync();
+        if (downloads[i]['sha256'] is! String) continue;
+        final bytes = await downloadedBytes(started);
+        if (bytes <= _size(downloads[i])) here += bytes;
       }
-      if (!hasRoom(whole - here)) {
+      final room = await hasRoom(whole - here);
+      if (_cancelRequested) {
+        _idle();
+        return;
+      }
+      if (!room) {
         _fail(AddonFailure.room);
         return;
       }

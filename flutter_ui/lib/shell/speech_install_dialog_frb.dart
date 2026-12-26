@@ -294,7 +294,8 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   final Set<String> _open = {};
   bool _chosen = false;
   bool _heard = false;
-  bool _room = true;
+  int _roomCheck = 0;
+  bool? _room;
   bool _installing = false;
 
   @override
@@ -420,7 +421,13 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
               translate: widget.options.translate) !=
           null;
     }
-    _room = _service.hasRoom(_bytes);
+    _room = null;
+    unawaited(_checkRoom(++_roomCheck));
+  }
+
+  Future<void> _checkRoom(int check) async {
+    final room = await _service.hasRoom(_bytes);
+    if (mounted && check == _roomCheck) setState(() => _room = room);
   }
 
   void _tick(BridgeSpeechModel model, bool on) => setState(() {
@@ -497,7 +504,8 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     final none = !checking &&
         (!_heard && _of(BridgeSpeechGroup.recognition).isEmpty ||
             (_runtimeMissing && _service.runtimeOffered == null));
-    final ready = !none && !busy && _heard && _room && wanted.isNotEmpty;
+    final ready =
+        !none && !busy && _heard && _room == true && wanted.isNotEmpty;
 
     Widget group(String title, BridgeSpeechGroup of) => dialogSection(
         t, title, [for (final model in _of(of)) _row(t, model, busy: busy)]);
@@ -543,7 +551,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
                         ? ''
                         : !_heard
                             ? _unheard
-                            : !_room && !busy
+                            : _room == false && !busy
                                 ? addonFailureText(AddonFailure.room)
                                 : byteSize(_bytes),
                 actions: [

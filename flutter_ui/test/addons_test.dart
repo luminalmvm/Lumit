@@ -135,7 +135,7 @@ void main() {
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
-    int? Function()? space,
+    AddonSpace? space,
   }) =>
       AddonService(
         list: () => scan,
@@ -226,7 +226,7 @@ void main() {
       var asked = 0;
       int? free = 2047;
       final service = serviceWith(
-        space: () => free,
+        space: () async => free,
         download: (url, into, {required onProgress, required cancelled}) {
           asked++;
           return chunked()(url, into,

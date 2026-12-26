@@ -130,7 +130,7 @@ void main() {
         remove: (_) {},
         runtime: () => const RuntimeStatus(state: RuntimeState.present),
         folder: () => scratch.path,
-        space: () => free,
+        space: () async => free,
         fetch: (_) async => _catalogue,
         download: (url, into, {required onProgress, required cancelled}) async {
           into.writeAsBytesSync(_body);

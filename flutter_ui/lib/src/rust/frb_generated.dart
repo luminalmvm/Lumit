@@ -600,7 +600,7 @@ abstract class BridgeLibApi extends BaseApi {
 
   void crateApiAddonsAddonSetDevice({required String name});
 
-  int? crateApiAddonsAddonSpace();
+  Future<int?> crateApiAddonsAddonSpace();
 
   String? crateApiAddonsAddonsDir();
 
@@ -8613,11 +8613,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
-  int? crateApiAddonsAddonSpace() {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
+  Future<int?> crateApiAddonsAddonSpace() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 107)!;
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 107, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_CastedPrimitive_u_64,
