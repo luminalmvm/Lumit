@@ -35,16 +35,13 @@ pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
 fn pick(instance: &wgpu::Instance, power: wgpu::PowerPreference) -> Option<wgpu::Adapter> {
     let low = power == wgpu::PowerPreference::LowPower;
     let mut adapters = instance.enumerate_adapters(wgpu::Backends::VULKAN);
-    adapters.sort_by_key(|adapter| {
-        let kind = match adapter.get_info().device_type {
-            wgpu::DeviceType::IntegratedGpu if low => 0,
-            wgpu::DeviceType::DiscreteGpu if !low => 0,
-            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu => 1,
-            wgpu::DeviceType::Other => 2,
-            wgpu::DeviceType::VirtualGpu => 3,
-            wgpu::DeviceType::Cpu => 4,
-        };
-        kind
+    adapters.sort_by_key(|adapter| match adapter.get_info().device_type {
+        wgpu::DeviceType::IntegratedGpu if low => 0,
+        wgpu::DeviceType::DiscreteGpu if !low => 0,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu => 1,
+        wgpu::DeviceType::Other => 2,
+        wgpu::DeviceType::VirtualGpu => 3,
+        wgpu::DeviceType::Cpu => 4,
     });
     adapters.into_iter().next()
 }

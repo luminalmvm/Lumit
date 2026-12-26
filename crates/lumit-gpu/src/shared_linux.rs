@@ -530,8 +530,7 @@ pub(crate) fn plain_device(
 ) -> Result<(wgpu::Device, wgpu::Queue), crate::GpuError> {
     note!("lumit-gpu: {why}");
     let _ = REFUSED.set(why);
-    pollster::block_on(adapter.request_device(descriptor, None))
-        .map_err(|e| crate::GpuError::Device(e.to_string()))
+    crate::device::request(adapter, descriptor)
 }
 
 /// See [`REFUSED`]. `None` when export works or no context exists yet.

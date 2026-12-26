@@ -47,7 +47,7 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
                             || lumit_gpu::device::quitting()
                     };
                     kernels.into_iter().all(|kernel| {
-                        let go = lumit_gpu::pipeline_cache::background_ready(&ctx, &quit);
+                        let go = lumit_gpu::pipeline_cache::background_ready(&ctx, quit);
                         if go {
                             let _opening = lumit_gpu::device::opening();
                             kernel(&quit);

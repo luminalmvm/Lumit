@@ -289,28 +289,27 @@ pub fn readback_linear_f32(
     w: u32,
     h: u32,
 ) -> Result<Vec<f32>, GpuError> {
+    if tex.format() != wgpu::TextureFormat::Rgba16Float {
+        return crate::colour_readback::read_floats(ctx, tex);
+    }
     read_planes(ctx, &[tex], w, h, |row, dst| row.convert_to_f32_slice(dst))?
         .pop()
         .ok_or_else(|| GpuError::Readback("missing plane".into()))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_working_frames(
     ctx: &GpuContext,
     texs: &[&wgpu::Texture],
     w: u32,
     h: u32,
 ) -> Result<Vec<Vec<half::f16>>, GpuError> {
-    read_planes(ctx, texs, w, h, |row, dst| dst.copy_from_slice(row))
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn read_working_frames(
-    ctx: &GpuContext,
-    texs: &[&wgpu::Texture],
-    w: u32,
-    h: u32,
-) -> Result<Vec<Vec<half::f16>>, GpuError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if texs
+        .iter()
+        .all(|tex| tex.format() == wgpu::TextureFormat::Rgba16Float)
+    {
+        return read_planes(ctx, texs, w, h, |row, dst| dst.copy_from_slice(row));
+    }
     texs.iter()
         .map(|tex| {
             let pixels = readback_linear_f32(ctx, tex, w, h)?;
@@ -539,7 +538,10 @@ mod tests {
             ] {
                 let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
                 assert_eq!(out.len(), src.len());
-                for (got, want) in out.iter().zip(&src) {
+                let held = read_working_frames(&ctx, &[&tex, &tex], w, h).unwrap();
+                assert!(held.len() == 2 && held.iter().all(|f| f.len() == src.len()));
+                let held = held.iter().flatten().map(|v| v.to_f32());
+                for (got, want) in out.iter().copied().chain(held).zip(src.iter().cycle()) {
                     assert!((got - want).abs() < 6e-4, "{bits} bits: {got} for {want}");
                 }
             }
