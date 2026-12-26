@@ -329,8 +329,8 @@ impl<'a> Joins<'a> {
                 row[0] = f64::from(product(self.tail.at(0, points), head));
                 known = from.end;
             }
-            for a in known..from.end {
-                row[a] = f64::from(product(self.tail.at(a, points), head));
+            for (a, value) in row.iter_mut().enumerate().take(from.end).skip(known) {
+                *value = f64::from(product(self.tail.at(a, points), head));
             }
             let level = self.head.level[b];
             let so_far = self.score.iter().zip(&self.tail.level);
