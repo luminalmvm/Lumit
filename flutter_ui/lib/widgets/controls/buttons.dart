@@ -21,6 +21,68 @@ const Map<ShortcutActivator, Intent> _activateShortcuts = {
       ActivateIntent(),
 };
 
+class ControlTap extends StatefulWidget {
+  final VoidCallback onTap;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureTapUpCallback? onTertiaryTapUp;
+  final double? radius;
+  final Widget child;
+
+  const ControlTap({
+    super.key,
+    required this.onTap,
+    this.onSecondaryTapUp,
+    this.onTertiaryTapUp,
+    this.radius,
+    required this.child,
+  });
+
+  @override
+  State<ControlTap> createState() => _ControlTapState();
+}
+
+class _ControlTapState extends State<ControlTap> {
+  final _focus = ControlFocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return FocusableActionDetector(
+      focusNode: _focus,
+      shortcuts: _activateShortcuts,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      child: ListenableBuilder(
+        listenable: _focus,
+        builder: (context, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _focus.hasPrimaryFocus
+              ? m.focusRing(radius: widget.radius ?? m.rSm, inset: true)
+              : const BoxDecoration(),
+          child: child,
+        ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
+          onTertiaryTapUp: widget.onTertiaryTapUp,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 /// The house button, in the faces the materials give it:
 ///
 /// - The default: a raised face with a ring and a small shadow. `frameless`

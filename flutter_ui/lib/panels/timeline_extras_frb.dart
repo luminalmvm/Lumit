@@ -513,7 +513,7 @@ class Segment extends StatelessWidget {
   }
 }
 
-class SegmentOption extends StatefulWidget {
+class SegmentOption extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final Widget child;
@@ -528,28 +528,18 @@ class SegmentOption extends StatefulWidget {
       this.focusable = false});
 
   @override
-  State<SegmentOption> createState() => _SegmentOptionState();
-}
-
-class _SegmentOptionState extends State<SegmentOption> {
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final m = t.m;
     final radius = max(0.0, m.trayRadius - Segment._pad(t));
     final slides = SlideTray.around(context);
-    final face = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: SlideTarget(
-        active: widget.active,
-        child: HoverMark(
+    final face = SlideTarget(
+      active: active,
+      child: HoverMark(
         builder: (context, lit) => Container(
-          padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           alignment: Alignment.center,
-          decoration: widget.active
+          decoration: active
               ? (slides
                   ? null
                   : m.raisedBox(context, const {}, radius: radius))
@@ -557,24 +547,13 @@ class _SegmentOptionState extends State<SegmentOption> {
                   color: m.wash.withValues(alpha: m.wash.a * lit),
                   borderRadius: BorderRadius.circular(radius),
                 ),
-          foregroundDecoration:
-              _focused ? m.focusRing(radius: radius, inset: true) : null,
-          child: widget.child,
-        ),
+          child: child,
         ),
       ),
     );
-    if (!widget.focusable) return face;
-    return FocusableActionDetector(
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-          widget.onTap();
-          return null;
-        }),
-      },
-      onShowFocusHighlight: (on) => setState(() => _focused = on),
-      child: face,
-    );
+    if (focusable) return ControlTap(onTap: onTap, radius: radius, child: face);
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: onTap, child: face);
   }
 }
 

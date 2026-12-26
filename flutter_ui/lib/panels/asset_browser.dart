@@ -405,9 +405,8 @@ Widget _tabRow(BuildContext context, List<_Tab> tabs, _Browse shown,
                           const SizedBox(width: 6),
                           LumitTooltip(
                               message: l10n.assetsCloseTab,
-                              child: GestureDetector(
+                              child: ControlTap(
                                   key: ValueKey('asset-close-${browse._key}'),
-                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => close(browse),
                                   child: HoverMark(
                                       builder: (_, lit) => glyph.LumitIcon(
@@ -473,12 +472,13 @@ class _Places extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: t.kicker)));
           }
-          return _row(context, t,
-              shown[firstSmart >= 0 && i > firstSmart ? i - 1 : i]);
+          final place = shown[firstSmart >= 0 && i > firstSmart ? i - 1 : i];
+          return LayoutBuilder(
+              builder: (context, box) => _row(context, t, place, box.maxWidth));
         });
   }
 
-  Widget _row(BuildContext context, LumitTheme t, _Place place) {
+  Widget _row(BuildContext context, LumitTheme t, _Place place, double width) {
     final on = b.folder == place.id;
     final folder = place.id.isNotEmpty && !place.id.startsWith('~');
     final row = Semantics(
@@ -488,9 +488,8 @@ class _Places extends StatelessWidget {
         child: HoverFill(
             selected: on,
             inset: true,
-            child: GestureDetector(
+            child: ControlTap(
                 key: ValueKey('asset-place-${place.id}'),
-                behavior: HitTestBehavior.opaque,
                 onTap: () {
                   final keys = HardwareKeyboard.instance;
                   if (folder &&
@@ -508,14 +507,14 @@ class _Places extends StatelessWidget {
                     : null,
                 child: Padding(
                     padding: EdgeInsetsDirectional.only(
-                        start: 5 + math.min(place.depth, 5) * 12, end: 9),
+                        start: 5 + math.min(place.depth * 12.0,
+                            (width - 104).clamp(0.0, 60.0)), end: 9),
                     child: Row(children: [
                       SizedBox(
                           width: 14,
                           child: place.folds
-                              ? GestureDetector(
+                              ? ControlTap(
                                   key: ValueKey('asset-fold-${place.id}'),
-                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => fold(place.id),
                                   child: Center(
                                       child: Caret(
@@ -542,7 +541,10 @@ class _Places extends StatelessWidget {
                                       on ? t.textPrimary : t.textSecondary))),
                       if (place.count case final count?) ...[
                         const SizedBox(width: 6),
-                        Text('$count', style: projectMetaStyle(t)),
+                        ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: width * .3),
+                            child: Text('$count', style: projectMetaStyle(t),
+                                maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ],
                     ])))));
     return drop == null || place.id.startsWith('~')
