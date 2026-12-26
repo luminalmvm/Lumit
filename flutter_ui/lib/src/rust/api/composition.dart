@@ -16,6 +16,7 @@ import 'composition/groups.dart';
 import 'composition/layer_edit.dart';
 import 'composition/timeline_model.dart';
 import 'cut.dart';
+import 'cut/attributes.dart';
 import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place.dart';
@@ -941,6 +942,13 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceArtworkLayer(
               that: this, layer: layer, clip: clip);
 
+  BridgeAttributeSheet attributeSheet(
+          {required AttributeCopy source,
+          required BridgeAttributeTargets targets}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAttributeSheet(
+              that: this, source: source, targets: targets);
+
   void audioFinishEffectPreview(
           {required UuidValue effect, required bool committed}) =>
       BridgeLib.instance.api
@@ -1161,6 +1169,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCompositionUseCount(
         that: this,
       );
+
+  AttributeCopy copyAttributes(
+          {required BridgeAttributeTargets targets, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCopyAttributes(
+              that: this, targets: targets, frame: frame);
 
   BridgeArtworkPlacement createArtwork(
           {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
@@ -1580,15 +1594,6 @@ class CompositionReference {
   BridgeCutPaste cutPaste({required int atFrame, LayerReference? target}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutPaste(
           that: this, atFrame: atFrame, target: target);
-
-  /// **Paste attributes**: give each of `clips` the effects, fx switch,
-  /// gain, opacity, blend mode and fades of the first clip copied, and its
-  /// speed line laid along each one's length. `Nothing` when nothing is
-  /// copied in this project.
-  BridgeCutResult cutPasteAttributes({required List<UuidValue> clips}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutPasteAttributes(
-              that: this, clips: clips);
 
   /// Put a span of a footage item down at `at_frame`: the Cut workspace's
   /// insert and overwrite, and the drop from its Source viewer.
@@ -2055,6 +2060,18 @@ class CompositionReference {
           linked: linked,
           overlap: overlap,
           transition: transition);
+
+  (BridgeCutResult, int) cutTrimSpan(
+          {required int playhead,
+          required bool before,
+          required List<LayerReference> layers,
+          required bool ripple}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutTrimSpan(
+          that: this,
+          playhead: playhead,
+          before: before,
+          layers: layers,
+          ripple: ripple);
 
   BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
       BridgeLib.instance.api
@@ -2896,6 +2913,19 @@ class CompositionReference {
   LayerReference pasteLayer({required String text, int? atFrame}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayer(
           that: this, text: text, atFrame: atFrame);
+
+  bool pasteSelectedAttributes(
+          {required AttributeCopy source,
+          required BridgeAttributeTargets targets,
+          required int revision,
+          required BridgeAttributeOptions options}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePasteSelectedAttributes(
+              that: this,
+              source: source,
+              targets: targets,
+              revision: revision,
+              options: options);
 
   /// Where the circle at (`x`, `y`) with `radius`, comp pixels, sits on
   /// hue curve `curve` (its row id) of `node`, for the curve editor to put

@@ -32,7 +32,7 @@ use crate::api::{
     BridgeError,
 };
 
-mod attributes;
+pub mod attributes;
 mod clocks;
 mod commit;
 mod editing;
@@ -668,8 +668,29 @@ impl CompositionReference {
         ripple: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |edit| {
-            edit.remove_span(start_frame, end_frame, &layers, ripple)
+            let (start, end) = (edit.time(start_frame)?, edit.time(end_frame)?);
+            edit.remove_span(start, end, &layers, ripple)
         })
+    }
+
+    #[frb(sync)]
+    pub fn cut_trim_span(
+        &self,
+        playhead: i64,
+        before: bool,
+        layers: Vec<LayerReference>,
+        ripple: bool,
+    ) -> Result<(BridgeCutResult, i64), BridgeError> {
+        let mut follow = playhead;
+        let result = cut(self, |edit| {
+            let at = edit.time(playhead)?;
+            let edge = edit.nearest_edge(&layers, at, before)?;
+            let from = at.min(edge);
+            follow = edit.comp.frame_rate.frame_at(CompTime(from));
+            let targets = if ripple { &[][..] } else { layers.as_slice() };
+            edit.remove_span(from, at.max(edge), targets, ripple)
+        })?;
+        Ok((result, follow))
     }
 
     /// Copy clips, and with `linked` the clips linked to them, for
@@ -751,7 +772,7 @@ impl CompositionReference {
                 if rows.is_empty() {
                     return Err(BridgeCutResult::Nothing.into());
                 }
-                let gone = edit.take_frames(start_frame.max(0), end_frame, &rows)?;
+                let gone = edit.take_interval(start, end, &rows)?;
                 let by = start.checked_sub(end)?;
                 if ripple && audio_only {
                     edit.ripple_sound(end, by)?;
@@ -790,15 +811,6 @@ impl CompositionReference {
             edit.insert_clipboard(held, at_frame.max(0), target, length, &mut end_frame)
         })?;
         Ok(BridgeCutPaste { result, end_frame })
-    }
-
-    /// **Paste attributes**: give each of `clips` the effects, fx switch,
-    /// gain, opacity, blend mode and fades of the first clip copied, and its
-    /// speed line laid along each one's length. `Nothing` when nothing is
-    /// copied in this project.
-    #[frb(sync)]
-    pub fn cut_paste_attributes(&self, clips: Vec<Uuid>) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.paste_attributes(&clips))
     }
 
     /// Match frame: the footage item and the moment of it that the clip

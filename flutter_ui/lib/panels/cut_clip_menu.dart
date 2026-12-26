@@ -178,26 +178,18 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   void _trimSpanToPlayhead(LumitUiState ui, CompositionReference comp,
       {required bool start, required bool ripple}) {
     final at = ui.playheadFrame.value;
-    final tracks = cutPicked.isEmpty ? _unlockedTracks() : _candidateTracks();
-    int? edge;
-    for (final track in tracks) {
-      final frame = cutEditPointNear(track, at, before: start);
-      if (frame == null) continue;
-      if (edge == null || (start ? frame > edge : frame < edge)) edge = frame;
-    }
-    if (edge == null) {
-      ui.reportCut(BridgeCutResult.nothing);
-      return;
-    }
-    final from = start ? edge : at;
-    final result = _cut(() => comp.cutRemoveSpan(
-          startFrame: from,
-          endFrame: start ? at : edge!,
-          layers: ripple || cutPicked.isEmpty
-              ? const []
-              : [for (final track in tracks) track.entry.layer],
-          ripple: ripple,
-        ));
+    final tracks = cutPicked.isEmpty ? const <CutTrack>[] : _candidateTracks();
+    var from = at;
+    final result = _cut(() {
+      final (status, cutFrame) = comp.cutTrimSpan(
+        playhead: at,
+        before: start,
+        layers: [for (final track in tracks) track.entry.layer],
+        ripple: ripple,
+      );
+      from = cutFrame;
+      return status;
+    });
     if (result == BridgeCutResult.done && ripple) ui.followEdit(from);
     _afterCut(result);
   }
@@ -388,14 +380,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     ));
   }
 
-  bool _copyPicked(LumitUiState ui, CompositionReference comp) {
-    final result =
-        _cut(() => comp.cutCopy(clips: pickedClipIds(), linked: _linkedPicks));
-    ui.reportCut(result);
-    if (result != BridgeCutResult.done) return false;
-    cutClipsCopiedIn = Provider.of<LumitState>(context, listen: false).project;
-    return true;
-  }
+  bool _copyPicked(LumitUiState ui, CompositionReference comp) =>
+      copyTimelineClips(Provider.of<LumitState>(context, listen: false), ui,
+          comp, pickedClipIds(), linked: _linkedPicks);
 
   bool get _clipsHeld => cutClipsHeld(
       Provider.of<LumitState>(context, listen: false).project);
@@ -1030,10 +1017,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               close,
               'ctl-menu-paste-attributes',
               l10n.cutPasteAttributes,
-              () => _afterCut(
-                  _cut(() => comp.cutPasteAttributes(clips: pickedClipIds()))),
+              () => pasteAttributes(context, ui, clips: pickedClipIds()),
               action: 'cut.paste.attributes',
-              enabled: _clipsHeld),
+              enabled: ui.clipboard.attributes != null),
+          if (ui.clipboard.lastAttributes != null)
+            _row(close, 'ctl-menu-paste-last', l10n.pasteLastAttributes,
+                () => pasteAttributes(context, ui, clips: pickedClipIds(), repeat: true),
+                action: 'cut.paste.lastAttributes', enabled: ui.clipboard.attributes != null),
           const MenuDivider(),
           if (extra != null) ...[...extra(close), const MenuDivider()],
           if (hasLink || linkable)

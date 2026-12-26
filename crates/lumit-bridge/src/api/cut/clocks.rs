@@ -92,6 +92,49 @@ impl Edit<'_> {
             .collect()
     }
 
+    pub(super) fn nearest_edge(
+        &self,
+        layers: &[LayerReference],
+        at: Rational,
+        before: bool,
+    ) -> Cut<Rational> {
+        let clocks = GroupClocks::new(&self.comp);
+        let rate = self.comp.frame_rate;
+        let mut nearest = None;
+        for row in &self.rows {
+            if row.locked || (!layers.is_empty() && !layers.iter().any(|l| l.id() == row.id)) {
+                continue;
+            }
+            let groups = clocks.groups(row.id);
+            let table = (!groups.is_empty())
+                .then(|| clock_table(groups, self.comp.duration.0.to_f64(), 1.0 / rate.fps()));
+            let mut offer = |edge: Rational| {
+                if (before && edge < at && nearest.is_none_or(|old| edge > old))
+                    || (!before && edge > at && nearest.is_none_or(|old| edge < old))
+                {
+                    nearest = Some(edge);
+                }
+            };
+            for clip in &row.clips {
+                for edge in [clip.place_start, clip.place_end()] {
+                    if let Some(table) = &table {
+                        for pair in table.windows(2) {
+                            let ([a, x], [b, y]) = (pair[0], pair[1]);
+                            let t = edge.to_f64();
+                            if x != y && (x.min(y)..=x.max(y)).contains(&t) {
+                                let shown = a + (b - a) * (t - x) / (y - x);
+                                offer(self.time((shown * rate.fps()).round() as i64)?);
+                            }
+                        }
+                    } else {
+                        offer(edge);
+                    }
+                }
+            }
+        }
+        nearest.ok_or(BridgeCutResult::Nothing.into())
+    }
+
     pub(super) fn razor_each(
         &mut self,
         from: Option<Uuid>,

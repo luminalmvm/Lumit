@@ -137,6 +137,14 @@ together. Switch to **Layers** to return to the same expanded track.
 Press `U` to see the selected clips' keyed properties, or press it twice quickly to
 see all changed properties. Press `U` again after half a second to restore the previous rows.
 
+When you drag several clips, snapping uses the earliest start and latest end of
+the whole selection, including linked clips that move with it. You can grab any
+of the selected clips.
+
+**Effect Controls** groups selected clips by picture and sound. You can change
+a shared Transform property across the selected pictures and **Gain** across
+the selected audio clips. Locked tracks keep their settings.
+
 Select several clips on one track and press `U` to see matching animated properties
 on one row. For example, if two shots animate the same blur, both sets of keys
 share that row. Click the property name to select both sets,
@@ -158,6 +166,10 @@ name and start time. You can drag either key even when both share a frame.
 Open any selected clip's chevron to see one set of common controls for that
 track. Use **Add effect** there to apply an effect to those clips. Close any
 selected chevron to collapse the set. Select just one shot for its own controls.
+
+**Effect Controls** groups shared controls by media type. For example, select
+picture and sound together to change Transform and Gain separately. Select
+several Text clips to adjust their transforms together. Locked clips stay unchanged.
 
 The value field shows the shot under the playhead. Changing a shared value
 edits the participating clips together. For example, change a blur key 12 frames
@@ -588,7 +600,7 @@ the Audio timeline and Audio layers in the Timeline follow it.
 
 | Key | What it does |
 | --- | --- |
-| `Q`, `W` | Removes the clip's start, or its end, up to the playhead and closes the cut. With nothing selected it acts across every track, to the nearest edit point. |
+| `Q`, `W` | Removes the clip's start, or its end, up to the playhead and closes the cut. With nothing selected it acts across unlocked tracks, up to the exact edit point even when the media ends between frames. |
 | `Alt`+`Q`, `Alt`+`W` | The same, leaving the gap. |
 | `Shift`+`Q`, `Shift`+`W` | Rolls the previous, or the next, edit point to the playhead. |
 | `Ctrl`+`K` | Cuts the selected clips' tracks at the playhead, or every track with nothing selected. The pieces stay selected. |
@@ -618,6 +630,8 @@ the Audio timeline and Audio layers in the Timeline follow it.
   source. **Join** on the clip menu does the same. Both sides must have matching
   settings and effects, with no fade or retime at the cut. If they cannot be
   joined, both clips stay put. Press **Esc** to clear the cut selection.
+- Click the empty space between two clips to select that gap. Press **Delete** or
+  **Ripple delete** to close it. Click the same gap again or press **Esc** to clear the selection. Dragging still box-selects clips.
 - Right-click a gap for **Paste**, **Close gap**, **Insert footage…**, **Insert title**, **Insert rectangle**, **Insert solid**,
   **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
@@ -820,9 +834,13 @@ curve like a [volume envelope](#envelopes). Its menu has **Reset gain** and no *
 volume** or **Paste volume**. The keys move with the clip. A cut keeps the curve across
 both halves. Removing the last key leaves the clip at that key's level.
 
-A picture clip's opacity is the same line along its top edge. Drag it down to make the clip
+The line along a picture clip's top edge controls **Transform > Opacity**. Drag it down to make the clip
 see-through, and double-click it to put it back at full. Below full the line shows across
 the clip.
+
+The sound clip's line edits **Audio > Gain**. Expand the clip or open Effect controls
+to set an exact value or keyframe it. On a sound layer, **Gain** is applied before
+effects, while **Volume** and **Pan** control its mix.
 
 ## Takes
 
@@ -842,11 +860,23 @@ visible speed curve before switching.
 
 ## Paste attributes
 
-**Paste attributes** on a clip's menu, or `Ctrl`+`Alt`+`V`, gives the selected clips the
-copied clip's effects, whether they are bypassed, gain, opacity, blend mode, fades and speed.
-A fade longer than a clip is held to the clip's length, and the speed line is laid along it
-at the same speeds. Copy the clip first with `Ctrl`+`C`. With several clips copied, the
-first one's are given.
+Copy a clip or layer with **Ctrl+C**. Select one or more destinations and press
+**Ctrl+Alt+V** or choose **Paste attributes**. Ordinary **Ctrl+V** keeps its usual behaviour.
+With several sources, Lumit takes the first picture and first sound separately.
+Only compatible properties appear. A count beside a choice shows when it applies to
+part of the selection. Locked layers stay as they are.
+
+- Expand a heading to pick individual properties. **Modified only** hides defaults.
+  Pasting text style leaves the words and their timings alone. Select **Retime**
+  explicitly to copy speed.
+- **Append** adds the selected effects. **Update matching** changes an existing instance
+  or adds a missing one. Expand an effect to choose between repeated instances.
+  **Replace stack** removes the destination's applied effects before adding the chosen ones.
+- **Include animation** keeps keyframes. Preserve their timing from the start, fit them
+  to the destination duration, or align them to its end. Turn it off to take values
+  from the frame where you copied.
+- **Paste last attributes** repeats the previous choices on compatible destinations.
+  You can assign it a shortcut. One undo restores the entire selection.
 
 ## Envelopes
 
@@ -954,7 +984,8 @@ current workspace. Its first clip plays the original composition and follows its
 With more than one clip picked, the row reads **New composition from selection**. The clips
 move into a new composition as long as their span, on the same tracks with their effects, fades
 and speed, and their linked sound comes too. One clip playing it takes their place. It goes on
-the first of their tracks if nothing there would act on it twice, and on a new track otherwise.
+the top selected Video track when there is room and its effects would not be applied twice.
+Otherwise Lumit tries the Video track immediately above it, then creates a track if needed.
 Parent and matte links between layers moved together follow them inside. When you nest
 all the clips on one otherwise plain picture layer, its external matte or parent can
 stay live on the placement. Editing the original matte still changes the nested picture.
@@ -1089,7 +1120,7 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 | `Ctrl`+`Shift`+`E` | Turns **Speed** on and off. |
 | `V`, `P` | Shows and hides the volume and the pan envelope. |
 | `Shift`+`V` | Picks **Select**. |
-| `Ctrl`+`Shift`+`V` | Pastes a clip's attributes onto the selected clips. |
+| `Ctrl`+`Alt`+`V` | Opens Paste attributes for the selection. |
 | `G`, `U` | Groups and ungroups the selected clips. |
 | `Q` | Turns looping on and off. |
 | `Enter` | Stops playback and leaves the playhead there. `Space` stops and goes back. |

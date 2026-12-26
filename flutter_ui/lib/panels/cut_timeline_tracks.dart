@@ -261,13 +261,6 @@ class CutMoveRows {
   return (frame, ticks / ticksPerFrame);
 }
 
-/// The project clips were last copied in, which is as far as a paste of them
-/// reaches.
-Object? cutClipsCopiedIn;
-
-bool cutClipsHeld(Object? project) =>
-    project != null && identical(project, cutClipsCopiedIn);
-
 /// How far a copy of [picked] lands from them: straight after them, or at the
 /// far end of the [tracks] they sit on where something is in the way, since a
 /// clip that lands on another overwrites it.
@@ -396,11 +389,12 @@ List<TimelineAxis> cutAxesOf(CutTrack track, TimelineAxis axis) =>
 
 (TimelineAxis, double) cutAxisAt(
     CutTrack? track, TimelineAxis axis, double x) {
-  if (track == null || cutClock(track) == null) return (axis, x);
+  final clock = track == null ? null : cutClock(track);
+  if (clock == null || axis is ClockedAxis) return (axis, x);
   final frame = axis.frameAtExact(x);
-  final all = cutAxesOf(track, axis).cast<ClockedAxis>();
-  final on = all.lastWhere((on) => on.run.from <= frame,
-      orElse: () => all.first);
+  final run = clock.runs.lastWhere((run) => run.from <= frame,
+      orElse: () => clock.runs.first);
+  final on = ClockedAxis(axis, clock, run, mirrored: run.backwards);
   return (on, on.mirrored ? axis.width - x : x);
 }
 
@@ -444,7 +438,8 @@ num cutOpens(BridgeClip clip, (num, num) span, CutDrag? held,
 /// keeps the earlier clip's tail reachable under the later clip of a
 /// crossfade. Only the clips near [x] are looked at.
 ({BridgeClip clip, BarGrab grab})? cutClipGrabAt(
-    CutTrack track, TimelineAxis axis, double x) {
+    CutTrack track, TimelineAxis timeline, double at) {
+  final (axis, x) = cutAxisAt(track, timeline, at);
   final frame = axis.frameAtExact(x);
   final slack = axis.framesOfPx(8).ceil();
   final (lo, hi) = track.window(frame.floor() - slack, frame.ceil() + slack);

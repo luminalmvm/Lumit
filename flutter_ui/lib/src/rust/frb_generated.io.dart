@@ -24,6 +24,7 @@ import 'api/composition/groups.dart';
 import 'api/composition/layer_edit.dart';
 import 'api/composition/timeline_model.dart';
 import 'api/cut.dart';
+import 'api/cut/attributes.dart';
 import 'api/cut/fold.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/place.dart';
@@ -152,6 +153,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           ._rust_arc_decrement_strong_count_RustOpaque_crateapilayerproperty_editPendingPropertiesPtr;
 
   CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_AttributeCopyPtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopyPtr;
+
+  CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_AudioPluginEditorPtr => wire
           ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioPluginEditorPtr;
 
@@ -228,6 +233,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
+
+  @protected
+  AttributeCopy
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          dynamic raw);
 
   @protected
   AudioPluginEditor
@@ -340,6 +350,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  AttributeCopy
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          dynamic raw);
+
+  @protected
   AudioPluginEditor
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioPluginEditor(
           dynamic raw);
@@ -432,8 +447,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   Map<String, String> dco_decode_Map_String_String_None(dynamic raw);
 
   @protected
+  Map<String, int> dco_decode_Map_String_u_32_None(dynamic raw);
+
+  @protected
   PendingProperties
       dco_decode_RustOpaque_crateapilayerproperty_editPendingProperties(
+          dynamic raw);
+
+  @protected
+  AttributeCopy
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
           dynamic raw);
 
   @protected
@@ -600,6 +623,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   UuidValue dco_decode_Uuid(dynamic raw);
 
   @protected
+  AttributeMode dco_decode_attribute_mode(dynamic raw);
+
+  @protected
+  AttributeTiming dco_decode_attribute_timing(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
@@ -637,6 +666,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeArtworkSpan dco_decode_box_autoadd_bridge_artwork_span(dynamic raw);
+
+  @protected
+  BridgeAttributeOptions dco_decode_box_autoadd_bridge_attribute_options(
+      dynamic raw);
+
+  @protected
+  BridgeAttributeTargets dco_decode_box_autoadd_bridge_attribute_targets(
+      dynamic raw);
 
   @protected
   BridgeAudioEditorChrome dco_decode_box_autoadd_bridge_audio_editor_chrome(
@@ -1313,6 +1350,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAssembled dco_decode_bridge_assembled(dynamic raw);
+
+  @protected
+  BridgeAttributeOptions dco_decode_bridge_attribute_options(dynamic raw);
+
+  @protected
+  BridgeAttributeRow dco_decode_bridge_attribute_row(dynamic raw);
+
+  @protected
+  BridgeAttributeSheet dco_decode_bridge_attribute_sheet(dynamic raw);
+
+  @protected
+  BridgeAttributeTargets dco_decode_bridge_attribute_targets(dynamic raw);
 
   @protected
   BridgeAudioChannelLayout dco_decode_bridge_audio_channel_layout(dynamic raw);
@@ -3052,6 +3101,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeAnimatorAxis> dco_decode_list_bridge_animator_axis(dynamic raw);
 
   @protected
+  List<BridgeAttributeRow> dco_decode_list_bridge_attribute_row(dynamic raw);
+
+  @protected
   List<BridgeAudioDevice> dco_decode_list_bridge_audio_device(dynamic raw);
 
   @protected
@@ -3683,6 +3735,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
+
+  @protected
+  List<(String, int)> dco_decode_list_record_string_u_32(dynamic raw);
 
   @protected
   List<(UuidValue, BridgeScalar)> dco_decode_list_record_uuid_bridge_scalar(
@@ -4344,6 +4399,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  (BridgeCutResult, int)
+      dco_decode_record_bridge_cut_result_casted_primitive_i_64(dynamic raw);
+
+  @protected
   (BridgeMarker, int) dco_decode_record_bridge_marker_casted_primitive_i_64(
       dynamic raw);
 
@@ -4394,6 +4453,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
+  (String, int) dco_decode_record_string_u_32(dynamic raw);
+
+  @protected
   (int, int) dco_decode_record_u_32_u_32(dynamic raw);
 
   @protected
@@ -4437,6 +4499,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  AttributeCopy
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          SseDeserializer deserializer);
 
   @protected
   AudioPluginEditor
@@ -4549,6 +4616,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  AttributeCopy
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          SseDeserializer deserializer);
+
+  @protected
   AudioPluginEditor
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioPluginEditor(
           SseDeserializer deserializer);
@@ -4642,8 +4714,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  Map<String, int> sse_decode_Map_String_u_32_None(
+      SseDeserializer deserializer);
+
+  @protected
   PendingProperties
       sse_decode_RustOpaque_crateapilayerproperty_editPendingProperties(
+          SseDeserializer deserializer);
+
+  @protected
+  AttributeCopy
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
           SseDeserializer deserializer);
 
   @protected
@@ -4817,6 +4898,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   UuidValue sse_decode_Uuid(SseDeserializer deserializer);
 
   @protected
+  AttributeMode sse_decode_attribute_mode(SseDeserializer deserializer);
+
+  @protected
+  AttributeTiming sse_decode_attribute_timing(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
@@ -4859,6 +4946,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeArtworkSpan sse_decode_box_autoadd_bridge_artwork_span(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeOptions sse_decode_box_autoadd_bridge_attribute_options(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeTargets sse_decode_box_autoadd_bridge_attribute_targets(
       SseDeserializer deserializer);
 
   @protected
@@ -5673,6 +5768,22 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAssembled sse_decode_bridge_assembled(SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeOptions sse_decode_bridge_attribute_options(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeRow sse_decode_bridge_attribute_row(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeSheet sse_decode_bridge_attribute_sheet(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAttributeTargets sse_decode_bridge_attribute_targets(
+      SseDeserializer deserializer);
 
   @protected
   BridgeAudioChannelLayout sse_decode_bridge_audio_channel_layout(
@@ -7706,6 +7817,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeAttributeRow> sse_decode_list_bridge_attribute_row(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeAudioDevice> sse_decode_list_bridge_audio_device(
       SseDeserializer deserializer);
 
@@ -8498,6 +8613,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<(String, int)> sse_decode_list_record_string_u_32(
+      SseDeserializer deserializer);
+
+  @protected
   List<(UuidValue, BridgeScalar)> sse_decode_list_record_uuid_bridge_scalar(
       SseDeserializer deserializer);
 
@@ -9241,6 +9360,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  (BridgeCutResult, int)
+      sse_decode_record_bridge_cut_result_casted_primitive_i_64(
+          SseDeserializer deserializer);
+
+  @protected
   (BridgeMarker, int) sse_decode_record_bridge_marker_casted_primitive_i_64(
       SseDeserializer deserializer);
 
@@ -9293,6 +9417,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (String, int) sse_decode_record_string_u_32(SseDeserializer deserializer);
+
+  @protected
   (int, int) sse_decode_record_u_32_u_32(SseDeserializer deserializer);
 
   @protected
@@ -9340,6 +9467,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_AnyhowException(
       AnyhowException self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          AttributeCopy self, SseSerializer serializer);
 
   @protected
   void
@@ -9453,6 +9585,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          AttributeCopy self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAudioPluginEditor(
           AudioPluginEditor self, SseSerializer serializer);
 
@@ -9545,8 +9682,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       Map<String, String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_Map_String_u_32_None(
+      Map<String, int> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_RustOpaque_crateapilayerproperty_editPendingProperties(
       PendingProperties self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+          AttributeCopy self, SseSerializer serializer);
 
   @protected
   void
@@ -9714,6 +9860,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_Uuid(UuidValue self, SseSerializer serializer);
 
   @protected
+  void sse_encode_attribute_mode(AttributeMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_attribute_timing(
+      AttributeTiming self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
@@ -9757,6 +9910,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_artwork_span(
       BridgeArtworkSpan self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_attribute_options(
+      BridgeAttributeOptions self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_attribute_targets(
+      BridgeAttributeTargets self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_audio_editor_chrome(
@@ -10580,6 +10741,22 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_assembled(
       BridgeAssembled self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_attribute_options(
+      BridgeAttributeOptions self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_attribute_row(
+      BridgeAttributeRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_attribute_sheet(
+      BridgeAttributeSheet self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_attribute_targets(
+      BridgeAttributeTargets self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_audio_channel_layout(
@@ -12829,6 +13006,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeAnimatorAxis> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_attribute_row(
+      List<BridgeAttributeRow> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_audio_device(
       List<BridgeAudioDevice> self, SseSerializer serializer);
 
@@ -13635,6 +13816,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<(String, String)> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_string_u_32(
+      List<(String, int)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_record_uuid_bridge_scalar(
       List<(UuidValue, BridgeScalar)> self, SseSerializer serializer);
 
@@ -14356,6 +14541,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       (BridgeAnalysisStatus, int, Uint8List) self, SseSerializer serializer);
 
   @protected
+  void sse_encode_record_bridge_cut_result_casted_primitive_i_64(
+      (BridgeCutResult, int) self, SseSerializer serializer);
+
+  @protected
   void sse_encode_record_bridge_marker_casted_primitive_i_64(
       (BridgeMarker, int) self, SseSerializer serializer);
 
@@ -14400,6 +14589,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_string_string(
       (String, String) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_string_u_32(
+      (String, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_u_32_u_32((int, int) self, SseSerializer serializer);
@@ -14493,6 +14686,38 @@ class BridgeLibWire implements BaseWire {
           'frbgen_lumit_flutter_rust_arc_decrement_strong_count_RustOpaque_crateapilayerproperty_editPendingProperties');
   late final _rust_arc_decrement_strong_count_RustOpaque_crateapilayerproperty_editPendingProperties =
       _rust_arc_decrement_strong_count_RustOpaque_crateapilayerproperty_editPendingPropertiesPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy');
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopyPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy');
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopy =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAttributeCopyPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

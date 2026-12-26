@@ -15,6 +15,8 @@ import '../state/os_keys.dart';
 import '../state/group_clock.dart';
 import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
+import 'paste_attributes.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'timeline_captions_row_frb.dart';
 import 'dart:math';
 
@@ -115,6 +117,7 @@ import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
 import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
 import 'cut_silence.dart';
+import 'cut_clipboard.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_edit_motion.dart';
 import 'cut_row_motion.dart';
@@ -369,6 +372,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// in the document. Delete takes them while this panel holds the keys.
   Set<String> _selected = {};
   (BridgeClip, BridgeClip)? _cutSelection;
+  ({String row, int start, int end})? _gapSelection;
 
   (BridgeClip, BridgeClip)? _cutAt(CutTrack? track,
       ({BridgeClip clip, BarGrab grab})? hit, TimelineAxis axis, double x) {
@@ -654,7 +658,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _captionEdgesChanged() {
-    if (mounted) setState(() => _snapInputs = null);
+    if (!mounted) return;
+    setState(() {
+      _wordRows.removeWhere((id) => _ui?.captionTracks.track(id)?.speech.isNotEmpty != true);
+      _snapInputs = null;
+    });
   }
 
   void _onToolChanged() {
@@ -699,6 +707,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final before = _selected;
     super.setState(() {
       _cutSelection = null;
+      _gapSelection = null;
       _selected = visible;
       _lastPressed = ui.cutClip.value?.clip.toString();
     });
@@ -727,6 +736,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _animatePick(Set<String> previous) {
+    if (_selected.isNotEmpty) _gapSelection = null;
     if (identical(previous, _selected)) return;
     final rows = <int, Set<String>>{};
     for (final id in previous.followedBy(_selected)) {
@@ -770,7 +780,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Another layer picked anywhere lets the clips go: Effect controls is
   /// then showing that layer, and a clip still lit here would say otherwise.
   void _onLayerPicked() {
-    if (mounted && _cutSelection != null && _press == null) setState(() => _cutSelection = null);
+    if (mounted && (_cutSelection != null || _gapSelection != null) && _press == null) {
+      setState(() { _cutSelection = null; _gapSelection = null; });
+    }
     final ui = _ui;
     final overlap = ui?.cutOverlap.value;
     if (overlap != null &&
@@ -966,8 +978,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// Escape with clips picked lets them go, and nothing else.
   bool _escapeClaim() {
-    if (mounted && _cutSelection != null) {
-      setState(() => _cutSelection = null);
+    if (mounted && (_cutSelection != null || _gapSelection != null)) {
+      setState(() { _cutSelection = null; _gapSelection = null; });
       return true;
     }
     if (_propertyTarget case final editor?) {
@@ -1065,9 +1077,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (comp == null || _selected.isEmpty) return true;
         _afterCut(_cut(() => comp.cutNextTake(
             clips: pickedClipIds(), back: action == 'cut.take.prev')));
-      case 'cut.paste.attributes':
-        if (comp == null || _selected.isEmpty) return true;
-        _afterCut(_cut(() => comp.cutPasteAttributes(clips: pickedClipIds())));
+      case 'cut.paste.attributes' || 'cut.paste.lastAttributes':
+        pasteAttributes(context, ui, repeat: action == 'cut.paste.lastAttributes');
       case 'cut.tracks.minimise':
         _minimiseTracks();
       case 'cut.envelope.volume':
@@ -1254,7 +1265,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         startFrame: range.start, endFrame: range.end, audioOnly: widget.audio,
         copy: copy, remove: remove, ripple: ripple));
     if (result == BridgeCutResult.done) {
-      if (copy) cutClipsCopiedIn = project;
+      if (copy) {
+        ui.clipboard.attributes = null;
+        cutClipsCopiedIn = project;
+      }
       if (remove) {
         ui.cutTimeSelection.value = null;
         if (ripple) ui.followEdit(afterRemovals(ui.playheadFrame.value, [(range.start, range.end)]));
@@ -1282,6 +1296,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return true;
     }
     if (_editRegion(ui, ripple: ripple)) return true;
+    if (_gapSelection case final gap?) {
+      final track = _tracks.where((t) => t.id == gap.row).firstOrNull;
+      final comp = ui.selectedComp;
+      if (track != null && comp != null && _gapAt(track, gap.start) == gap) {
+        _closeGap(ui, comp, track, gap.start, gap.end);
+      }
+      return true;
+    }
     if (deletePickedCaptions()) return true;
     if (_selected.isEmpty) return !_headPicked;
     return _deleteSelected(ripple: ripple);
@@ -1610,7 +1632,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         }
       }
     }
-    if (revision != _tracksRevision || comp != _tracksComp) _cutSelection = null;
+    if (revision != _tracksRevision || comp != _tracksComp) {
+      _cutSelection = null;
+      _gapSelection = null;
+    }
     _tracksRevision = revision;
     _audioGeneration = model.media.generation;
     _tracksComp = comp;
@@ -1760,19 +1785,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void _refreshPictures() {
     final ui = _ui;
     if (ui == null || _trackHeight <= 0 || _laneViewport <= 0) return;
-    final axis = _laneAxis;
+    final timeline = _laneAxis;
     final fps = ui.model.heldFps;
-    if (axis.perFrame <= 0 || fps <= 0) return;
-    final viewLeft = _hLane.hasClients ? _hLane.offset : 0.0;
-    final viewRight = viewLeft + _laneViewport;
+    if (timeline.perFrame <= 0 || fps <= 0) return;
+    final scroll = _hLane.hasClients ? _hLane.offset : 0.0;
+    final scrollEnd = scroll + _laneViewport;
     if (_tops.length != _tracks.length + 1 || _laneHeight <= 0) return;
     final windows = _panes(_laneHeight).map(_visibleRows).toList();
     final mediaRevision = context.read<LumitState>().itemsRevision;
     // A pick, focus change or toolbar rebuild does not move source samples.
     // Async strip discovery explicitly reopens this window when it has data.
     final multiwave = ui.workspace.interface.multiwaveWaveforms;
-    final window = (_tracks, _edits.clock.isAnimating, mediaRevision, multiwave, ui.model.heldRevision, viewLeft,
-        viewRight, axis.perFrame, fps, windows.first, windows.last, _drag.value);
+    final window = (_tracks, _edits.clock.isAnimating, mediaRevision, multiwave, ui.model.heldRevision, scroll,
+        scrollEnd, timeline.perFrame, fps, windows.first, windows.last, _drag.value);
     if (_lastPictureWindow == window) return;
     _lastPictureWindow = window;
     final clipsInView = <String>{};
@@ -1783,20 +1808,20 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _mix.show(ui.selectedComp,ui.model.heldRevision,{
       if(widget.audio)null,
       for(final track in visibleTracks) if(track.bus)track.entry.layer.internallayerId,
-    },start:axis.frameAtExact(viewLeft)/fps,end:axis.frameAtExact(viewRight)/fps,
+    },start:timeline.frameAtExact(scroll)/fps,end:timeline.frameAtExact(scrollEnd)/fps,
       pixels:_laneViewport,duration:ui.model.heldDurationFrames/fps);
     for (final track in visibleTracks) {
       if(track.bus){
         clipsInView.add(track.id);
         continue;
       }
-      for (final on in cutAxesOf(track, axis)) {
-        _refreshTrack(ui, track, on, viewLeft, viewRight, fps, mediaRevision, multiwave, clipsInView);
+      for (final on in cutAxesOf(track, timeline)) {
+        _refreshTrack(ui, track, on, scroll, scrollEnd, fps, mediaRevision, multiwave, clipsInView);
       }
     }
     for (final track in visibleTracks) {
       for (final clip in _edits.removed(track.id)) {
-        for (final on in cutAxesOf(track, axis)) {
+        for (final on in cutAxesOf(track, timeline)) {
           clipsInView.add(runId(on, clip.id.toString()));
         }
       }
@@ -1866,7 +1891,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // Audio can begin between frames, so allow for both rounded endpoints.
     final slack = track.sound || _soundOnPicture.isNotEmpty ? 1 : 0;
     if (_drag.value == null &&
-        (track.longestClip + slack) * axis.perFrame <= 2) {
+        (track.longestClip + slack) * axis.perFrame <= clipDetailWidth) {
       return;
     }
     final (lo, hi) = track.window(axis.frameAtExact(viewLeft).floor(),
@@ -1882,7 +1907,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           locked: rippleHeld);
       final (left, width) =
           cutPreviewBox(axis, clip, span, drag, sound: sound);
-      if (width <= 2) continue;
+      if (width <= clipDetailWidth) continue;
       final slip = cutSourceShift(clip, drag) / fps;
       final a = max(left, viewLeft);
       final b = min(left + width, viewRight);
@@ -2170,6 +2195,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// a drag copies the selection, so the clip leaves it only if the press
   /// turns out to be a click.
   String? _toggleOnUp;
+  bool _dismissGap = false;
 
   /// Where a razor cut at lane x lands: the one answer the blade's line and
   /// the cut both read.
@@ -2184,8 +2210,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _flight.stop();
     if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
-    if (_cutSelection != null) setState(() => _cutSelection = null);
     if (_press != null) return;
+    final previousGap = _gapSelection;
+    if (_cutSelection != null || previousGap != null) {
+      setState(() { _cutSelection = null; _gapSelection = null; });
+    }
     _endCursorScrub();
     if (VolumeBandState.claimed == event.pointer) return;
     // Pressing a clip puts Effect controls back on it, off an overlap's rows.
@@ -2195,6 +2224,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final index = cutTrackAt(_tracks, at.dy, _tops);
     final track = index == null ? null : _tracks[index];
     final (on, x) = cutAxisAt(track, _laneAxis, at.dx);
+    final pressedFrame = on.frameAt(x);
+    _dismissGap = previousGap != null && track?.id == previousGap.row &&
+        pressedFrame >= previousGap.start && pressedFrame < previousGap.end;
     var hit = track == null ? null : cutClipGrabAt(track, on, x);
     final secondary = event.buttons == kSecondaryMouseButton;
     if (!secondary && event.buttons != kPrimaryMouseButton) return;
@@ -2250,9 +2282,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
-      ui.cutTimeSelection.value = null;
-      setState(() => _selected = _withMates(id));
-      if ((ctrlHeld()) &&
+      _changePick(() => _selected = _withMates(id));
+  if ((ctrlHeld()) &&
           _heard(track, hit.clip)) {
         _plantGain(track, hit.clip, at);
         return;
@@ -2426,7 +2457,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         ? (held.clip.gainDb -
                 travelled / (tall - 2) * (clipGainTopDb - volumeBandFloorDb))
             .clamp(volumeBandFloorDb, clipGainTopDb)
-        : (held.clip.opacity - travelled / (tall - 2)).clamp(0.0, 1.0);
+        : (held.clip.opacity - travelled / tall).clamp(0.0, 1.0);
     _gainHeld = (
       track: held.track,
       clip: held.clip,
@@ -2749,6 +2780,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return;
     }
     if (_cutSelection != null) return;
+    if (!held.moved && held.tool == CutTool.select && held.marquee) {
+      ui.cutTimeSelection.value = null;
+      if (_selected.isNotEmpty) _changePick(() => _selected = {});
+      final row = held.track;
+      if (row != null && row < _tracks.length && !held.additive && !_dismissGap) {
+        final (axis, x) = cutAxisAt(_tracks[row], _laneAxis, held.from.dx);
+        final gap = _gapAt(_tracks[row], axis.frameAt(x));
+        if (gap != null) setState(() => _gapSelection = gap);
+      }
+      _lastPressed = null;
+    }
     if (!held.moved &&
         held.track != null &&
         _lastPressed != null &&
@@ -2781,14 +2823,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _changePick(() => _selected = alone, isolated: held.isolated);
       }
     }
-    if (!held.moved && held.tool == CutTool.select && held.marquee) {
-      ui.cutTimeSelection.value = null;
-    }
     if (ui.workspace.interface.cutVegasDrags && !held.moved && held.tool == CutTool.select && !_ranging) {
       ui.scrubTo(_razorFrameAt(held.from.dx).round().clamp(0, max(0, ui.model.durationFrames - 1)));
-    }
-    if (held.marquee && !held.moved && _selected.isNotEmpty) {
-      _changePick(() => _selected = {});
     }
   }
 
@@ -2868,12 +2904,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   Object? _boundsKey;
-  late ({double earliest, Set<int> rows, int left, int right}) _bounds;
+  late ({double earliest, int start, int end, Set<int> rows, int left, int right}) _bounds;
 
   void _readDragBounds(Object key, Set<String> ids, CutTool tool) {
     if (_boundsKey == key) return;
     final rows = <int>{};
     var earliest = double.infinity;
+    var start = 1 << 60, end = -1 << 60;
     var left = -1 << 30, right = 1 << 30;
     for (final id in ids) {
       final row = _trackOfClip[id];
@@ -2883,6 +2920,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       rows.add(row);
       // startExact already includes the sequence layer's compositing offset.
       earliest = min(earliest, clip.startExact);
+      start = min(start, clip.startFrame);
+      end = max(end, clip.endFrame);
       if (tool == CutTool.slide) {
         if (_clipBefore(track, clip) case final before?) {
           left = max(left, (before.startFrame - before.endFrame).toInt() + 1);
@@ -2892,7 +2931,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         }
       }
     }
-    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows, left:left, right:right);
+    _bounds = (start: start, end: end, earliest: earliest.isFinite ? earliest : 0, rows: rows, left:left, right:right);
     _boundsKey = key;
   }
 
@@ -2936,10 +2975,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // shared edit point remains a snap target.
     final delta = held.at - held.from;
     final edge = switch (held.fade) {
-      final into? => () {
-          final length = cutFadeFrames(clip, _ui?.model.heldFps ?? 0, into: into);
-          return into ? from + length : to - length;
-        }(),
+      final into? => clipFadeEdge(clip, into: into, fps: _ui?.model.heldFps ?? 0),
       null => held.grab == BarGrab.trimOut ? to : from,
     };
     final rawFrames = axis.travel(axis.xOf(edge), axis.drag(delta.dx));
@@ -2986,6 +3022,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _verticalMove = false;
       }
     }
+    if (held.track != null && tool != CutTool.slip) {
+      _readDragBounds((_tracks, _selected, id, tool, held.grab, linked), clips, tool);
+    }
     final holdTime = plainMove && _verticalMove == true;
     // A slip moves frames inside the box, so nothing on the axis is a place
     // for it to land.
@@ -2993,6 +3032,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       rawFrames: holdTime ? 0 : rawFrames,
       perFrame: axis.perFrame,
       sources: switch (held.grab) {
+        BarGrab.move when plainMove && held.track != null && _bounds.rows.isNotEmpty =>
+          [_bounds.start.toDouble(), _bounds.end.toDouble()],
         BarGrab.move => [from.toDouble(), to.toDouble()],
         BarGrab.trimIn => [from.toDouble()],
         BarGrab.trimOut => [to.toDouble()],
@@ -3014,7 +3055,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             ? min(snapped.delta, to - from - 1)
             : max(snapped.delta, -(to - from - 1));
     if (held.track != null && tool != CutTool.slip) {
-      _readDragBounds((_tracks, _selected, id, tool, held.grab, linked), clips, tool);
       if (held.grab == BarGrab.trimIn && (held.stretch || tool == CutTool.select)) {
         final part = clip.startExact - clip.startFrame.toInt();
         final least = (part - _bounds.earliest - 1e-6).ceil();
@@ -3633,12 +3673,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               }
               if (!_wordRows.contains(track.id)) _toggleWords(track.id);
             }, enabled: !track.entry.info.switches.locked),
-            if (track.entry.info.captionRow)
+            if (isCaptionLayer(track.entry))
               _row(close, 'ctl-title-reset-style', l10n.captionsUseTrackStyle, () {
                 track.entry.layer.resetCaptionStyle(clip: clip.id);
                 _afterCut(BridgeCutResult.done);
               }, enabled: !track.entry.info.switches.locked),
-            if (timed)
+            if (timed && isCaptionLayer(track.entry))
               _row(close, 'ctl-title-style', l10n.captionsStyleAll, () {
                 track.entry.layer.applyCaptionStyle(document: text);
                 _afterCut(BridgeCutResult.done);
@@ -3726,10 +3766,34 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
   }
 
+  ({String row, int start, int end})? _gapAt(CutTrack track, int frame, {bool leading = false}) {
+    if (!track.takesClips || track.entry.info.switches.locked) return null;
+    int? start;
+    for (final clip in track.clips) {
+      final (a, b) = (clip.startFrame.toInt(), clip.endFrame.toInt());
+      if (a > frame) {
+        if (start == null && !leading) return null;
+        return (row: track.id, start: start ?? 0, end: a);
+      }
+      if (b > frame) return null;
+      start = max(start ?? 0, b);
+    }
+    return null;
+  }
+
+  void _closeGap(LumitUiState ui, CompositionReference comp, CutTrack track, int start, int end) {
+    final result = _cut(() => comp.cutCloseGap(layer: track.entry.layer, atFrame: start + (end - start) ~/ 2));
+    if (result == BridgeCutResult.done) {
+      ui.followEdit(_headAfter(track, ui.playheadFrame.value, [(start, end)]));
+      setState(() => _gapSelection = null);
+    }
+    _afterCut(result);
+  }
+
   Future<void> _gapMenu(LumitUiState ui, CompositionReference comp,
       CutTrack track, int frame, Offset global) {
     final own = cutClock(track)?.ownAt(frame.toDouble()).floorNear ?? frame;
-    final isGap = track.clips.any((clip) => clip.startFrame.toInt() > own);
+    final gap = _gapAt(track, own, leading: true);
     return showMenuAt<void>(
       context: context,
       position: global,
@@ -3747,20 +3811,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             'ctl-menu-close-gap',
             l10n.cutCloseGap,
             () {
-              final result = _cut(() => comp.cutCloseGap(layer: track.entry.layer, atFrame: own));
-              if (result == BridgeCutResult.done) {
-                var start = 0;
-                for (final clip in track.clips) {
-                  if (clip.startFrame > own) {
-                    ui.followEdit(_headAfter(track, ui.playheadFrame.value, [(start, clip.startFrame)]));
-                    break;
-                  }
-                  start = max(start, clip.endFrame);
-                }
-              }
-              _afterCut(result);
+              if (gap != null) _closeGap(ui, comp, track, gap.start, gap.end);
             },
-            enabled: isGap),
+            enabled: gap != null),
         const MenuDivider(),
         if (!widget.audio) ...cutInsertRows(context, ui, comp,
             close: () => close(null),
@@ -5175,7 +5228,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final sound = track.below;
     final room = height - _headTop(t) - 4;
     final inline = sound && room < CutTrackMix.heightFor(true);
-    final mix = !ui.captionTracks.has(track.id) && room >= CutTrackMix.heightFor(sound, inline: inline)
+    final mix = !isCaptionLayer(track.entry) && room >= CutTrackMix.heightFor(sound, inline: inline)
         ? CutTrackMix(
             key: ValueKey<String>('ctl-mix-${track.id}'),
             comp: onClock(comp, track.entry.layer),
@@ -5577,9 +5630,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final look = ClipLook(context, m);
     final soundLook = ClipLook(context, m, sound: true);
     final chip = m.raisedBox(context, const {}, radius: m.rSm);
-    final repaint =
-        Listenable.merge(
-            [_drag, _hover, _overClip, _hLane, _pictures, _dropOn, _gainLive]);
     final blendNames = _blendLabels;
     final layerBars = razor || _toolOf(ui) == CutTool.select;
     final explicitSpeedRows = {
@@ -5666,6 +5716,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       height >= audioClipHeader * 2 + cutClipInset * 2;
                                   final feedback = _rowFeedback.putIfAbsent(track.id, () => ClipSelectionMotion(this));
                                   CutTrackPainter painterOn(TimelineAxis axis) => CutTrackPainter(
+                                    gap: _gapSelection?.row == track.id ? _gapSelection : null,
                                     tops: _tops,
                                     selectionMotion: feedback,
                                     motion: _edits,
@@ -5712,7 +5763,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     gain: _gainLive,
                                     blendNames: blendNames,
                                     repaint: Listenable.merge([
-                                      repaint,
+                                      _hLane,
+                                      _drag,
+                                      if (!track.sound) _pictures,
                                       if (_edits.affects(track.id)) _edits.clock,
                                       if (_layout.clock.isAnimating) _layout.clock,
                                       feedback,

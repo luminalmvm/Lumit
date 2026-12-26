@@ -10,6 +10,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 
 import 'frb_test_support.dart';
@@ -40,8 +41,13 @@ void main() {
     ));
     await tester.pump();
 
-    await tester.tap(
-        find.byKey(ValueKey('tl-twirl-clips-${layer.internallayerId}')));
+    final name = find.descendant(
+      of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+      matching: find.text(layer.getName()),
+    );
+    await tester.tap(name);
+    await tester.pump(kDoubleTapMinTime);
+    await tester.tap(name);
     await tester.pumpAndSettle();
 
     var clips = layer.getClips()
@@ -76,11 +82,8 @@ void main() {
         .firstWhere((c) => c.id == outgoing.id)
         .endFrame
         .toInt();
-    final perFrame = (tester
-                .getRect(find.byKey(const ValueKey('tl-ruler')))
-                .width -
-            12) /
-        comp.durationFrames();
+    final perFrame =
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.perFrame;
     final gesture = await tester.startGesture(
       tester.getCenter(outHandle),
       kind: PointerDeviceKind.mouse,

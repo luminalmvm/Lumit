@@ -727,12 +727,11 @@ impl<'a> Edit<'a> {
 
     pub(super) fn remove_span(
         mut self,
-        start_frame: i64,
-        end_frame: i64,
+        start: Rational,
+        end: Rational,
         layers: &[LayerReference],
         ripple: bool,
     ) -> Cut {
-        let (start, end) = (self.time(start_frame)?, self.time(end_frame)?);
         if end <= start {
             return Err(BridgeCutResult::Nothing.into());
         }
@@ -745,7 +744,7 @@ impl<'a> Edit<'a> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
-        let gone = self.take_frames(start_frame, end_frame, &rows)?;
+        let gone = self.take_interval(start, end, &rows)?;
         if ripple {
             self.ripple_from(None, end, start.checked_sub(end)?)?;
         } else if gone == 0 {
@@ -754,16 +753,18 @@ impl<'a> Edit<'a> {
         self.commit()
     }
 
-    pub(super) fn take_frames(
+    pub(super) fn take_interval(
         &mut self,
-        start_frame: i64,
-        end_frame: i64,
+        start: Rational,
+        end: Rational,
         rows: &[usize],
     ) -> Cut<usize> {
         let mut spans: Vec<(Rational, Rational, usize)> = Vec::new();
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
         for &r in rows {
-            let id = Some(self.rows[r].id);
-            let (from, to) = (self.time_on(id, start_frame)?, self.time_on(id, end_frame)?);
+            let id = self.rows[r].id;
+            let from = self.on_clock(&clocks, None, id, start)?;
+            let to = self.on_clock(&clocks, None, id, end)?;
             if from != to {
                 spans.push((from.min(to), from.max(to), r));
             }
