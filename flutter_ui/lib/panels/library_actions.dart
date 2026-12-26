@@ -434,9 +434,10 @@ extension _AssetActions on _LibraryContentsState {
     await _change(() async {
       if (!await File(path).exists()) throw FileSystemException();
       if (!mounted || app.project != project) return;
-      target.field0.relink(path: path);
+      await app.relink(target.field0, path);
+      if (app.project != project) return;
       app.notifyDocumentChanged();
-      bound.model.refresh();
+      if (mounted) bound.model.refresh();
     });
   }
 
