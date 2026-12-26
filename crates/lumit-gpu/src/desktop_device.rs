@@ -84,6 +84,13 @@ impl DesktopDevice {
                 .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
                     let device =
                         device.ok_or_else(|| GpuError::Device("Vulkan device lost".into()))?;
+                    let fence = wgpu::hal::Device::create_fence(device)
+                        .map_err(|e| GpuError::Device(format!("Vulkan Viewer fence: {e:?}")))?;
+                    let timeline = matches!(&fence, wgpu::hal::vulkan::Fence::TimelineSemaphore(_));
+                    wgpu::hal::Device::destroy_fence(device, fence);
+                    if !timeline {
+                        return Err(GpuError::Device("Vulkan timeline unavailable".into()));
+                    }
                     let instance = device.shared_instance();
                     let properties = instance
                         .raw_instance()
