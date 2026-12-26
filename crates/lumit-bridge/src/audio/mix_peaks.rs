@@ -33,16 +33,13 @@ fn prepared_mix<'a>(
     {
         return Some(PreparedMix::Silent);
     }
-    let loaded = st.loaded_plan.as_ref()?;
-    if st.loaded_comp != Some(comp)
-        || !loaded
-            .doc
-            .as_ref()
-            .is_some_and(|held| Arc::ptr_eq(held, doc))
-    {
-        return None;
+    if super::holds_doc(st, comp, doc) {
+        return Some(PreparedMix::Plan(st.loaded_plan.as_ref()?, st.loaded_sig?));
     }
-    Some(PreparedMix::Plan(loaded, st.loaded_sig?))
+    st.unheard
+        .as_ref()
+        .filter(|(of, _, mix)| *of == comp && mix.is_of(doc))
+        .map(|(_, signature, mix)| PreparedMix::Plan(mix, *signature))
 }
 
 pub(crate) fn mix_stamp(comp: Uuid, doc: &Arc<Document>) -> Option<String> {

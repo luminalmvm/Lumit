@@ -3,8 +3,9 @@ use super::{
     automation, clear_sidechain_monitor, engine, ensure_device, forget, lock, master_peaks,
     mix_peaks, rack_stamp, send, sidechain_route, AudioState, Cmd, Loaded,
 };
-use lumit_core::model::Document;
+use lumit_core::model::{Composition, Document};
 use lumit_render::mix::graph::{build_graph, GraphPrev};
+use lumit_render::mix::jobs::AudioJob;
 use lumit_render::mix::rack_preview::RackPreview;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -190,6 +191,7 @@ fn prepare_once(
     // Resolve the device (first use builds the engine; may block this worker
     // briefly — never a caller).
     let Some((tx, rate, generation)) = ensure_device() else {
+        prepare_unheard(c, doc, jobs, sig, cancel);
         return false;
     };
 
@@ -332,11 +334,74 @@ fn prepare_once(
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
     }
+    st.unheard = None;
     st.loaded_extra = extra;
     st.loaded_rough = rough;
     master_peaks::retain(Some(mix_peaks::stamp(comp, sig, rate)));
     queue_analysis(&mut st, analysis);
     rough
+}
+
+pub(super) fn prepare_unheard(
+    comp: &Composition,
+    doc: &Arc<Document>,
+    jobs: Vec<AudioJob>,
+    sig: u64,
+    cancel: &AtomicBool,
+) {
+    const RATE: u32 = 48_000;
+    let mut bakes = {
+        let mut st = lock();
+        if let Some((of, held, mix)) = st.unheard.as_mut() {
+            if *of == comp.id && *held == sig {
+                mix.doc = Some(Arc::clone(doc));
+                return;
+            }
+        }
+        std::mem::take(&mut st.bakes)
+    };
+    let effect_preview = Arc::new(RackPreview::default());
+    bakes.set_preview(Arc::clone(&effect_preview));
+    bakes.soon = None;
+    bakes.stand_ins = false;
+    bakes.stamped(rack_stamp());
+    bakes.defer_clip_analysis(true);
+    let pool = lumit_audio::stream::pool();
+    let built = build_graph(
+        doc,
+        comp,
+        jobs,
+        &|job| Some(pool.source(&job.sound, RATE)),
+        RATE,
+        comp.duration.0.to_f64(),
+        &mut bakes,
+        None,
+        false,
+        cancel,
+        None,
+    );
+    let analysis = bakes.take_clip_analysis();
+    let mut st = lock();
+    st.bakes = bakes;
+    let Ok((plan, info)) = built else { return };
+    if cancel.load(std::sync::atomic::Ordering::Acquire)
+        || matches!(st.device, super::Device::Ready { .. })
+    {
+        return;
+    }
+    st.unheard = Some((
+        comp.id,
+        sig,
+        Loaded {
+            plan: Arc::new(plan),
+            rate: RATE,
+            info: Arc::new(info),
+            effect_preview,
+            doc: Some(Arc::clone(doc)),
+        },
+    ));
+    master_peaks::retain(Some(mix_peaks::stamp(comp.id, sig, RATE)));
+    queue_analysis(&mut st, analysis);
 }
 
 pub(super) fn starting(
@@ -370,6 +435,15 @@ pub(crate) fn close(id: Uuid) {
     }
     if st.silent_mix.as_ref().is_some_and(|(_, doc)| belongs(doc)) {
         st.silent_mix = None
+    }
+    if st
+        .unheard
+        .as_ref()
+        .and_then(|(_, _, mix)| mix.doc.as_ref())
+        .is_some_and(|doc| doc.id == id)
+    {
+        st.unheard = None;
+        master_peaks::retain(None);
     }
     if (loaded || queued || building)
         && st.pending_prepare.is_none()

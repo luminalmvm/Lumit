@@ -890,3 +890,28 @@ fn sound_can_be_built_again_after_a_build_that_crashed() {
     let st = lock();
     assert!(!st.worker_busy && !st.polishing && st.build.is_none());
 }
+
+#[test]
+fn a_mix_with_no_output_is_drawn_but_never_counts_as_loaded() {
+    let _one = state_tests();
+    let (doc, comp) = bare();
+    lock().device = Device::Unavailable(Instant::now());
+    prepare_mix::prepare_unheard(
+        &comp,
+        &doc,
+        vec![job("a.wav", 0.0, 1.0, 0.0)],
+        7,
+        &AtomicBool::new(false),
+    );
+    let held = mix_peaks::mix_stamp(comp.id, &doc);
+    let edited = mix_peaks::mix_stamp(comp.id, &Arc::new(Document::new()));
+    let mut st = lock();
+    let loaded = st.loaded_comp.is_some() || holds_doc(&st, comp.id, &doc);
+    st.device = Device::Untried;
+    forget(&mut st);
+    drop(st);
+    assert_eq!(held, Some(mix_peaks::stamp(comp.id, 7, 48_000)));
+    assert_eq!(edited, None);
+    assert!(!loaded);
+    assert_eq!(mix_peaks::mix_stamp(comp.id, &doc), None);
+}

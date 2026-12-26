@@ -213,6 +213,7 @@ struct AudioState {
     /// The plan the engine is playing and what it was built from. Goes with
     /// `loaded_comp`; a node's meter slot is its place in the plan.
     loaded_plan: Option<Loaded>,
+    unheard: Option<(Uuid, u64, Loaded)>,
     live: automation::Live,
     scrub_held: Option<scrub::Pending>,
     start_held: Option<f64>,
@@ -252,6 +253,7 @@ impl AudioState {
             starved_ms: 0,
             device_changes: 0,
             loaded_plan: None,
+            unheard: None,
             live: automation::Live::default(),
             scrub_held: None,
             start_held: None,
@@ -271,6 +273,12 @@ pub(crate) struct Loaded {
     /// The document the plan was built from, where each fader is read now.
     /// None for a footage preview.
     pub doc: Option<Arc<Document>>,
+}
+
+impl Loaded {
+    fn is_of(&self, doc: &Arc<Document>) -> bool {
+        self.doc.as_ref().is_some_and(|held| Arc::ptr_eq(held, doc))
+    }
 }
 
 /// The session audio state — its OWN lock, separate from the document lock and
@@ -454,7 +462,12 @@ fn send(st: &AudioState, cmd: Cmd) {
 /// Kick the prepare worker for `comp` (or park the request in the mailbox
 /// while one runs). Callers hold the state lock.
 fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
-    if st.device.just_failed() {
+    if st.device.just_failed()
+        && st
+            .unheard
+            .as_ref()
+            .is_some_and(|(of, _, mix)| *of == comp && mix.is_of(&doc))
+    {
         return;
     }
     let seq = automation::edits();
@@ -490,6 +503,7 @@ fn forget(st: &mut AudioState) {
     st.loaded_preview = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
+    st.unheard = None;
     st.silent_mix = None;
     master_peaks::retain(None);
     clear_sidechain_monitor(st);
@@ -545,8 +559,7 @@ fn holds_doc(st: &AudioState, comp: Uuid, doc: &Arc<Document>) -> bool {
         && st
             .loaded_plan
             .as_ref()
-            .and_then(|l| l.doc.as_ref())
-            .is_some_and(|d| Arc::ptr_eq(d, doc))
+            .is_some_and(|loaded| loaded.is_of(doc))
 }
 
 pub(crate) fn refresh_effect_mix(doc: Arc<Document>) {
