@@ -244,6 +244,37 @@ impl Art {
         Some(Self::Mono(outline(gid)?))
     }
 
+    pub(super) fn bounds(&self, matrix: Transform) -> Option<[f32; 4]> {
+        let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+        let mut cover = |p: Point| {
+            let p = matrix.transform_point(p);
+            b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+        };
+        match self {
+            Self::Layers(layers) => {
+                for (path, _) in layers {
+                    for cmd in path {
+                        match *cmd {
+                            Command::MoveTo(p) | Command::LineTo(p) => cover(p),
+                            Command::QuadTo(a, b) => [a, b].into_iter().for_each(&mut cover),
+                            Command::CurveTo(a, b, c) => [a, b, c].into_iter().for_each(&mut cover),
+                            Command::Close => {}
+                        }
+                    }
+                }
+            }
+            Self::Pixels(image) => {
+                for x in [0., image.width as f32] {
+                    for y in [0., image.height as f32] {
+                        cover(image.units.transform_point(Point::new(x, y)));
+                    }
+                }
+            }
+            Self::Mono(_) => return None,
+        }
+        (b[0] < b[2] && b[1] < b[3]).then_some(b)
+    }
+
     pub(super) fn colour(
         &self,
         rgba: &mut [u8],

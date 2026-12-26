@@ -719,6 +719,13 @@ fn emoji_ink_and_clusters() {
             .chunks_exact(4)
             .any(|p| p[3] > 128 && p[0] != p[2]);
         assert_eq!(colour, family != "Noto Emoji", "{family} palette");
+        let window=crate::window::Window{scale:1.,corner:(0.,0.),size:(512,256)};
+        for deep in [false,true] {
+            let px=crate::window::rasterise(&block("A\u{2728}B",&style,&paragraph),&[],None,[0;4],&window,deep);
+            if family!="Noto Emoji" {
+                assert!(px.chunks_exact(if deep{8}else{4}).any(|p|if deep{p[7]>128&&p[1]!=p[5]}else{p[3]>128&&p[0]!=p[2]}),"{family} missing from window");
+            }
+        }
         colours.push(raster.rgba);
         let b = block("a👩‍💻b", &style, &paragraph);
         let laid = lay(&b, &face_of(&b));
