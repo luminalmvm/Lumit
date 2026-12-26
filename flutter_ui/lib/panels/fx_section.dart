@@ -25,6 +25,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../icons/icons.dart';
+import '../icons/lumit_icons.dart';
+import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
@@ -1248,3 +1250,36 @@ Widget fxDragChip(LumitTheme t, String title) => Container(
       ),
       child: Text(title, style: t.small),
     );
+
+class AxisLinkButton extends StatelessWidget {
+  final bool linked;
+  final VoidCallback onToggle;
+
+  const AxisLinkButton({super.key, required this.linked, required this.onToggle});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return LumitTooltip(
+      message: linked ? l10n.tipUnlinkPair : l10n.tipLinkPair,
+      child: HoverMark(
+        swells: true,
+        builder: (context, lit) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onToggle,
+          child: SizedBox.square(
+            dimension: 18,
+            child: Center(
+              child: ToggleGlyph(LumitIcons.link,
+                  on: linked,
+                  size: iconSize,
+                  colour: linked
+                      ? t.textPrimary
+                      : Color.lerp(t.textMuted, t.textPrimary, lit)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

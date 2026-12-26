@@ -710,11 +710,11 @@ fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
     speed(&comp, ids[0], 200.0);
     comp.cut_copy(vec![ids[0]], false).expect("copied");
     let sound = row_clips(&below);
-    let done = comp.cut_paste_attributes(vec![ids[1], sound[0].id]);
+    let done = attributes::paste(&comp, ids[0], vec![ids[1], sound[0].id], true);
     assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
     assert_eq!(row_clips(&top)[1].constant_speed(), Some(2.0));
     assert_eq!(row_clips(&below), sound);
-    let done = comp.cut_paste_attributes(vec![sound[0].id]);
+    let done = attributes::paste(&comp, ids[0], vec![sound[0].id], true);
     assert_eq!(done.expect("answered"), BridgeCutResult::Nothing);
 }
 
@@ -726,7 +726,7 @@ fn pasted_attributes_from_a_backwards_clip_stay_inside_the_footage() {
     speed(&comp, ids[0], -100.0);
     comp.cut_copy(vec![ids[0]], false).expect("copied");
     let before = row_clips(&top).remove(1);
-    let done = comp.cut_paste_attributes(vec![ids[1]]);
+    let done = attributes::paste(&comp, ids[0], vec![ids[1]], true);
     assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
     let after = row_clips(&top).remove(1);
     assert_eq!(

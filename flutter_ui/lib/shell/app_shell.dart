@@ -1,3 +1,4 @@
+import '../panels/paste_attributes.dart';
 import '../panels/transition_lane.dart';
 
 import 'dart:async' show Timer, unawaited;
@@ -1367,6 +1368,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         } else {
           compSettingsFrb(context, state);
         }
+      case 'cut.paste.attributes' || 'cut.paste.lastAttributes':
+        pasteAttributes(context, ui, repeat: action == 'cut.paste.lastAttributes');
       case 'edit.copy':
         handled = copySelectionFrb(ui);
       case 'grade.copy':

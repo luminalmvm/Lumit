@@ -584,7 +584,7 @@ List<LayerRow> layerRows({
   Set<UuidValue> audioOnly = const {},
   Map<String, double> sequenceExtra = const {},
   Map<String, List<BridgeClip>> cutClips = const {},
-  ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip)? clipArtwork,
+  ClipArtworkReader? clipArtwork,
   Map<String, ClipRevealRows> cutClipReveal = const {},
   bool cutLayout = false,
   Map<String, NamedReveal> namedReveals = const {},
@@ -635,7 +635,7 @@ List<LayerRow> layerRows({
       return query != null && query.action != 'reveal.effects' && query.action != 'reveal.masks';
     });
     if (manual) {
-      list.common([for (final clip in clips) (entry: entry, clip: clip)], open.contains, heading: true);
+      list.common([for (final clip in clips) (entry: entry, clip: clip)], open.contains, heading: true, read: clipArtwork);
     }
     for (final placement in manual ? const <BridgeClip>[] : clips) {
       final prefix = clipFoldPrefix(placement.id);

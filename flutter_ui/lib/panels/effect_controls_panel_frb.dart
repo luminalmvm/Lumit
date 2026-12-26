@@ -36,6 +36,7 @@
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
+import '../panels/paste_attributes.dart';
 import '../shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
@@ -92,6 +93,7 @@ import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
 import 'shader_editor.dart';
 import 'fx_key_strip.dart';
+import 'audio_controls.dart';
 import 'fx_section.dart';
 import 'project_graph_drop.dart';
 import 'template_place.dart';
@@ -307,6 +309,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     },
                     enabled: pastable,
                   ),
+                if (target != null)
+                  row('paste-attributes',
+                    MenuLabel(l10n.cutPasteAttributes, action: 'cut.paste.attributes',
+                        enabled: ui.clipboard.attributes != null),
+                    () => pasteAttributes(context, ui), enabled: ui.clipboard.attributes != null),
                 if (target != null && effects.isNotEmpty)
                   row(
                     'select-all',
@@ -664,9 +671,21 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   bool _editsLayers(LumitUiState ui) =>
       ui.activePanel == Panel.effectControls && !ui.model.isNodeGraph;
 
+  void _readSelectedArtwork() {
+    final ui = _boundUi;
+    final comp = ui?.selectedComp;
+    if (ui == null || comp == null || !editsSeveralClips(ui)) return;
+    for (final p in selectedEffectClips(ui)) {
+      if (clipHasAuthoredLayer(p.clip)) {
+        ui.artworkTargets.read(comp, ui.model, (layer: p.entry.layer, clip: p.clip.id));
+      }
+    }
+  }
+
   void _readClipSelection() {
+    _readSelectedArtwork();
     final ui = _boundUi!;
-    ui.model.showControls(this, editsSeveralClips(ui)
+    ui.model.showControls(this, ui.timelineClipIds.value.length > 1 || ui.cutClip.value == null
         ? {for (final p in selectedEffectClips(ui)) p.clip.id} : const {});
   }
 
@@ -796,6 +815,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 
   void _readDriven() {
     if (!mounted) return;
+    _readSelectedArtwork();
     final picked = _boundUi?.graphLayer;
     final layer = picked ?? _lastLayer;
     BridgeLayerGraph? graph;
@@ -1062,8 +1082,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _effects.clipInputs = null;
     return ListenableBuilder(listenable: ui.model, builder: (context, _) {
       final placements = selectedEffectClips(ui);
-      final targets = [for (final p in placements) (layer: p.entry.layer, clip: p.clip.id)];
-      final copies = _clipCopies(ui, placements);
+      final editable = placements.where((p) => !p.entry.info.switches.locked).toList();
+      final targets = [for (final p in editable) (layer: p.entry.layer, clip: p.clip.id)];
+      final copies = _clipCopies(ui, editable);
       final layers = {for (final p in placements) p.clip.id: p.entry.layer};
       final audio = placements.where((p) => p.entry.info.kind == BridgeLayerKind.audio).length;
       final picture = placements.length - audio;
@@ -1073,10 +1094,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       final height = ThemeScope.of(context).theme.density.laneRow;
       final controls = <Widget>[];
       for (final kind in [BridgeLayerKind.sequence, BridgeLayerKind.audio]) {
-        final group = placements.where((p) => p.entry.info.kind == kind &&
-            !p.entry.info.switches.locked).toList();
-        if (group.length < 2 || group.any((p) => !p.clip.controlsLoaded)) continue;
-        final owner = commonClipProperties(group, _isOpen, height);
+        final group = editable.where((p) => p.entry.info.kind == kind).toList();
+        if (group.isEmpty || group.any((p) => !p.clip.controlsLoaded)) continue;
+        final owner = commonClipProperties(group, _isOpen, height, (entry, clip) {
+          final source = ui.artworkTargets.held(comp, ui.model, (layer: entry.layer, clip: clip.id));
+          return source == null ? null : ClipArtworkBinding.read(ui, source);
+        });
         for (final row in owner.drawnRows) {
           final paths = (owner.shared[row] ?? [row]).map(owner.pathOf).toList();
           controls.add(PropertyPick.rows(ui.selectedProperties, paths).controls(context, ui.pickControlProperties,
@@ -1098,7 +1121,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       final start = ui.model.startFrame;
       void add(String name) => addEffectsToTargets(context.read<LumitState>(), ui, targets, name);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Header(layerName: title, onAdd: add,
+        _Header(layerName: title, onAdd: targets.isEmpty ? null : add,
             onMenu: (at) => _showStackMenu(context, at, effects: const [], onAdd: add)),
         Expanded(child: ListView.builder(itemCount: controls.length + placements.length + (copies.isEmpty ? 0 : 1),
             itemBuilder: (context, index) {
@@ -1109,9 +1132,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               }
               final p = placements[index - (copies.isEmpty ? 0 : 1)];
               final at = timecodeOfRate(p.clip.startFrame.toInt() + start, num, den);
-              return MenuRow(onPressed: () => ui.selectTimelineClips({p.clip.id.toString()}),
+              return MenuRow(onPressed: () => ui.selectTimelineClip(p.entry.layer, p.clip.id),
                   child: Text('${shownClipName(p.clip)} · ${p.entry.info.name} · $at',
-                      maxLines: 1, overflow: TextOverflow.ellipsis));
+                      style: ThemeScope.of(context).theme.body, maxLines: 1, overflow: TextOverflow.ellipsis));
             })),
       ]);
     });
@@ -1331,6 +1354,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
+                        if (entry.info.kind == BridgeLayerKind.audio)
+                          AudioControls(comp: comp, entry: entry, clip: clip,
+                              filter: _filter.needle, onChanged: changed),
                         if ((clip.placementTransform != null || clip.artworkLabel != null) && copy == null)
                           ClipArtworkControls(
                             key: ValueKey(('clip-artwork', clipId)),
@@ -1925,7 +1951,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     // the *layer*, and this panel is about the effects on it.
                     // Settings → Interface brings them back together. The
                     // filter reaches Transform's rows either way.
-                    if (hasAuthoredProperties(info))
+                    if (entry != null && (info.kind == BridgeLayerKind.audio || info.kind == BridgeLayerKind.bus))
+                      AudioControls(comp: comp, entry: entry, filter: _filter.needle,
+                          onChanged: ui.model.refresh)
+                    else if (hasAuthoredProperties(info))
                       LayerPropertySections(
                         entry: entry!,
                         comp: comp,
@@ -3911,6 +3940,7 @@ class _EffectSection extends StatelessWidget {
         onLive: onLive,
         onCancelLive: onCancelLive,
         onWritePair: onWritePair,
+        pairSource: info,
         twoColumn: true,
         enabled: !disabled.contains(param.id),
         disabledReason: whyDisabled[param.id],
@@ -4534,8 +4564,9 @@ class TransformCard extends StatelessWidget {
         onSelect: () => ui.focusPictureProperty(path),
         pick: PropertyPick(ui.selectedProperties, path),
         onToggle: onToggle,
-        onContextMenu: artwork != null || placement != null ? null : (at) =>
-            showTransformMenu(context, at, layer, onChanged: onChanged),
+        onContextMenu: (at) => showTransformMenu(context, at,
+            placement == null ? layer : layer.forGraph(placement!.id),
+            artwork: artwork, onChanged: onChanged),
         // A solve-linked camera says so where its numbers are, because that is
         // where the surprise would otherwise be: the rows below are still
         // editable, but what they hold is a correction on top of the solve

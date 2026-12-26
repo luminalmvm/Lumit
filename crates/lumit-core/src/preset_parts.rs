@@ -42,6 +42,8 @@ pub struct KeyedRow {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PresetParts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_space: Option<[(f64, f64); 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transform: Vec<KeyedRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -51,10 +53,14 @@ pub struct PresetParts {
 /// The keyed rows of `group`, and nothing that only holds a value.
 #[must_use]
 pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
+    transform_rows(group, true)
+}
+
+pub fn transform_rows(group: &TransformGroup, keyed_only: bool) -> Vec<KeyedRow> {
     ROWS.iter()
         .filter_map(|&prop| {
             let property = group.get(prop)?;
-            property.is_animated().then(|| KeyedRow {
+            (!keyed_only || property.is_animated()).then(|| KeyedRow {
                 prop,
                 animation: property.animation.clone(),
             })
@@ -115,7 +121,7 @@ macro_rules! animator_properties {
     }};
 }
 
-pub(crate) fn animator_rows(a: &mut TextAnimator) -> Vec<&mut Property> {
+pub fn animator_rows(a: &mut TextAnimator) -> Vec<&mut Property> {
     animator_properties!(a, iter_mut, mut)
 }
 
@@ -206,6 +212,7 @@ mod tests {
         assert!(PresetParts::from_json(&plain).is_empty());
 
         let parts = PresetParts {
+            transform_space: None,
             transform: vec![KeyedRow {
                 prop: TransformProp::Opacity,
                 animation: Animation::Keyframed(Vec::new()),
@@ -235,6 +242,7 @@ mod tests {
         second.start.animation = Animation::Keyframed(vec![key(0)]);
         animator.selectors.push(second);
         let mut parts = PresetParts {
+            transform_space: None,
             transform: Vec::new(),
             animators: vec![animator],
         };

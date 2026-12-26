@@ -75,9 +75,16 @@ final class FoldAnimationRow extends LayerFoldRow {
 
 List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
   FoldTransformRow(:final group,:final transform)=>[
-    for(final a in group.isLinked ? group.axes.take(1) : group.axes)read(transform,a.prop)
+    for(final a in group.axes)read(transform,a.prop)
   ],
   FoldEffectParamRow(driven: _?)=> const [],
+  FoldEffectParamRow(:final info,:final param,value:BridgeEffectValue_Float(:final field0))=>[
+    field0,
+    for (final pair in cachedListPairs(info.name))
+      if (pair.x == param.id && info.linkedPairs.contains(pair.stem))
+        for (final value in info.values)
+          if (value.id == pair.y) if (value.value case BridgeEffectValue_Float(:final field0)) field0
+  ],
   FoldEffectParamRow(value:BridgeEffectValue_Colour(:final field0))=>[field0.r,field0.g,field0.b,field0.a],
   FoldEffectParamRow(value:BridgeEffectValue_Point(:final field0))=>[field0.x,field0.y],
   FoldEffectParamRow(value:BridgeEffectValue_Seed(:final field0))=>[field0],
@@ -288,7 +295,8 @@ final class FoldVolumeRow extends LayerFoldRow {
   /// carried here so the row draws without a bridge call. Null only
   /// for a caller that supplied none, which the panel never is.
   final BridgeScalar? scalar;
-  const FoldVolumeRow({this.scalar, required int depth}) : super(depth);
+  final UuidValue? clip;
+  const FoldVolumeRow({this.scalar, this.clip, required int depth}) : super(depth);
 }
 
 /// The layer's Pan, keyed like Volume, from full left at -100 to full right
@@ -1707,7 +1715,7 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
           group: stroke.name, label: strokeValueLabel(value)),
       FoldPuppetValueRow(:final pin, :final value) => (
           group: pin.name, label: puppetValueLabel(value)),
-      FoldVolumeRow() => (group: null, label: l10n.volume),
+      FoldVolumeRow(:final clip) => (group: null, label: clip == null ? l10n.volume : l10n.audioGain),
       FoldPanRow() => (group: null, label: l10n.audioPan),
       FoldGainRow() => (group: null, label: l10n.audioGain),
       FoldSendRow(:final bus) => (group: l10n.audioSends, label: bus),
@@ -2580,8 +2588,12 @@ bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
     {UuidValue Function(UuidValue)? member}) {
   layer = row.toolOwner(layer);
   switch (row) {
-    case FoldVolumeRow():
-      layer.setVolumeDb(value: next);
+    case FoldVolumeRow(:final clip):
+      if (clip == null) {
+        layer.setVolumeDb(value: next);
+      } else {
+        layer.setClipGainKeys(clip: clip, value: next);
+      }
     case FoldPanRow():
       layer.setPan(value: next);
     case FoldSendRow(:final send):
@@ -2959,7 +2971,8 @@ String _foldPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldEffectParamRow(:final info, :final param, :final style) =>
         '${style ? stylePath(layerId, info.id.toString()) : effectPath(layerId, info.id.toString())}'
             '/${param.id}',
-      FoldVolumeRow() => '${audioPath(layerId)}/volume',
+      FoldVolumeRow(:final clip) => clip == null
+          ? '${audioPath(layerId)}/volume' : '${audioPath(clipFoldPrefix(clip))}/gain',
       FoldPanRow() => '${audioPath(layerId)}/pan',
       FoldGainRow() => '${audioPath(layerId)}/gain',
       FoldSendRow(:final send) => '${sendsPath(layerId)}/${send.bus}',
@@ -3368,6 +3381,11 @@ List<LayerFoldRow> clipFoldRows({
     }
   }
 
+  if (placement != null && (placement.entry.cutInfo ?? placement.entry.info).kind == BridgeLayerKind.audio) {
+    final path = audioPath(cid);
+    rows.add(FoldGroupRow(path: path, label: l10n.attrAudio, open: open.contains(path), depth: 2));
+    if (open.contains(path)) rows.add(FoldVolumeRow(scalar: clip.gain, clip: clip.id, depth: 3));
+  }
   if (placement != null && !clip.sourceIsAdjustment
       && (!nativeArtwork || clip.transformEffect != null)
       && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {

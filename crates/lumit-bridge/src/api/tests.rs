@@ -8,6 +8,7 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
+mod attributes;
 mod clip_edit_tests;
 mod comp_settings_tests;
 
@@ -4734,22 +4735,20 @@ fn a_transition_overlaps_two_clips_and_its_edge_drags() {
 /// leaves its place and its trim in.
 #[test]
 fn paste_attributes_gives_the_look_and_keeps_the_place() {
-    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
-    let (_project, comp, top, join) = cut_row(2);
+    let (project, comp, top, join) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
-    let nothing = comp.cut_paste_attributes(vec![ids[1]]);
-    assert_eq!(nothing.expect("answered"), BridgeCutResult::Nothing);
     top.set_clip_opacity(ids[0], 0.5).expect("opacity");
     clip_edit_tests::speed(&comp, ids[0], 200.0);
-    assert_eq!(
-        comp.cut_copy(vec![ids[0]], false).expect("copied"),
-        BridgeCutResult::Done
-    );
-    let done = comp.cut_paste_attributes(vec![ids[1]]);
+    let before = row_clips(&top);
+    attributes::paste(&comp, ids[0], vec![ids[1]], false).expect("look only");
+    assert_eq!(row_clips(&top)[1].retime, before[1].retime);
+    project.undo().expect("undo");
+    assert_eq!(row_clips(&top), before);
+    let done = attributes::paste(&comp, ids[0], vec![ids[1]], true);
     assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
     let b = row_clips(&top).remove(1);
-    assert_eq!((b.opacity, b.constant_speed()), (0.5, Some(2.0)));
+    assert_eq!((b.placement.as_ref().map(|p|p.transform.opacity.value_at(0.)), b.constant_speed()), (Some(50.), Some(2.0)));
     assert_eq!(
         b.source_in,
         lumit_core::time::Rational::new(1, 1).expect("1 s")

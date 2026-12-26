@@ -282,6 +282,7 @@ impl LayerReference {
             None => Some(&layer.transform),
         };
         let parts = PresetParts {
+            transform_space: None,
             transform: if transform_keys {
                 transform
                     .map(lumit_core::preset_parts::keyed_rows)
@@ -338,6 +339,20 @@ impl LayerReference {
         // Comp frame -> the layer's own clock, the space keyframes live in.
         let comp = self.composition()?;
         let mut layer = self.graph_subject()?;
+        if let Some([source,canvas])=parts.transform_space.filter(|_|!layer.audio_only) {
+            let item = self.preset_picture()?;
+            for row in &mut parts.transform {
+                use lumit_core::model::TransformProp::*;
+                let (from,to)=match row.prop {
+                    AnchorX => (source.0,item.source.0),
+                    AnchorY => (source.1,item.source.1),
+                    PositionX => (canvas.0,item.canvas.0),
+                    PositionY => (canvas.1,item.canvas.1),
+                    _=>continue
+                };
+                if from>0. && to>0. && from!=to {row.animation.scale_values(to/from);}
+            }
+        }
         if layer.audio_only || at_frame.is_none() {
             parts.transform.clear();
         }
@@ -429,6 +444,12 @@ impl LayerReference {
         let clip_keys = self.graph_clip.is_some() && !parts.transform.is_empty();
         if clip_keys {
             use lumit_core::sequence::{effect_stack, geometry};
+            if let Some(id) = self.graph_clip.filter(|_| !layer.effects.iter().any(effect_stack::is_intrinsic)) {
+                let (w,h) = self.clip_picture_size(id)?;
+                let intrinsic = crate::api::layer::clip_transform::new_intrinsic(id,w,h)
+                    .ok_or(BridgeError::InvalidPreset)?;
+                layer.effects.insert(0,intrinsic);
+            }
             let effect = layer
                 .effects
                 .iter_mut()

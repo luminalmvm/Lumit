@@ -12,13 +12,15 @@ class TimelineProperty {
   const TimelineProperty(this.depth, {this.clip, this.group, this.hint, this.repeated = false});
 }
 
+typedef ClipArtworkReader = ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip);
+
 LayerRow commonClipProperties(List<({BridgeLayerEntry entry, BridgeClip clip})> clips,
-    bool Function(String) isOpen, double rowHeight) {
-  final list = _TimelinePropertyList()..common(clips, isOpen);
+    bool Function(String) isOpen, double rowHeight, ClipArtworkReader read) {
+  final list = _TimelinePropertyList()..common(clips, isOpen, read: read);
   final entry = clips.first.entry;
   return LayerRow(entry: entry, id: entry.layer.internallayerId.toString(),
       open: true, layerPropertiesOpen: false, foldRows: list.rows,
-      presentation: list.presentation, openClips: list.openClips, shared: list.shared,
+      presentation: list.presentation, artwork: list.artwork, openClips: list.openClips, shared: list.shared,
       rowHeight: rowHeight, sequenceExtra: null);
 }
 
@@ -57,6 +59,7 @@ class _TimelinePropertyList {
           (FoldTransformRow, group.axes.map((a) => a.prop.name).join('/')),
         FoldAnimatorValueRow(:final index, :final selector, :final value) =>
           (FoldAnimatorValueRow, index, selector, value),
+        FoldVolumeRow(:final clip) when clip != null => FoldVolumeRow,
         FoldRetimeRow() => FoldRetimeRow,
         _ => null,
       };
@@ -72,7 +75,7 @@ class _TimelinePropertyList {
   }
 
   void common(List<({BridgeLayerEntry entry, BridgeClip clip})> clips,
-      bool Function(String) isOpen, {bool heading = false}) {
+      bool Function(String) isOpen, {bool heading = false, ClipArtworkReader? read}) {
     final lead = clips.first;
     final path = clipFoldPrefix(lead.clip.id);
     for (final p in clips) {
@@ -87,10 +90,22 @@ class _TimelinePropertyList {
     final candidates = _TimelinePropertyList();
     for (final p in clips) {
       final start = candidates.rows.length;
+      final source = read?.call(p.entry, p.clip);
+      if (source != null && !source.info.switches.locked) {
+        final transform = FoldGroupRow(path: '$path/transform', label: l10n.transformSection,
+            open: true, depth: 2);
+        for (final row in artworkTimelineRows(source.placement, open: everyFoldPath)
+            .whereType<FoldTransformRow>().where((r) => r.depth == 2)) {
+          candidates.rows.add(row);
+          groups[row] = transform;
+          candidates.artwork[row] = source;
+          candidates.presentation[row] = TimelineProperty(heading ? 3 : 2, clip: p.clip);
+        }
+      }
       FoldGroupRow? parent;
       for (final row in clipFoldRows(clip: p.clip, open: everyFoldPath, programmeLayer: p.entry)) {
-        if (row is FoldGroupRow && row.depth == 2) parent = row;
-        if (parent == null || row is! FoldTransformRow && row is! FoldEffectParamRow) continue;
+        if (row is FoldGroupRow && row.depth >= 2) parent = row;
+        if (parent == null || row is! FoldTransformRow && row is! FoldEffectParamRow && row is! FoldVolumeRow) continue;
         if (row is FoldEffectParamRow && (row.value is BridgeEffectValue_MaskPath ||
             row.value is BridgeEffectValue_Clip || row.value is BridgeEffectValue_Layer ||
             row.value is BridgeEffectValue_Gradient)) {
@@ -104,8 +119,8 @@ class _TimelinePropertyList {
     }
     FoldGroupRow? last;
     for (final row in candidates.rows) {
-      final members = candidates.shared[row];
-      if (members == null || members.length != clips.length) continue;
+      final members = candidates.shared[row] ?? [row];
+      if (members.length != clips.length) continue;
       final group = groups[row]!;
       final section = '${group.path}/selection';
       if (last != group) {
@@ -118,6 +133,7 @@ class _TimelinePropertyList {
       shared[row] = members;
       for (final part in members) {
         presentation[part] = candidates.presentation[part]!;
+        if (candidates.artwork[part] case final binding?) artwork[part] = binding;
       }
     }
   }

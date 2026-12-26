@@ -1,3 +1,4 @@
+import '../panels/paste_attributes.dart';
 import '../src/rust/api/folder.dart' show FolderReference;
 import '../panels/transition_lane.dart';
 // The menu bar: nine menus in the After Effects arrangement.
@@ -1661,6 +1662,13 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () => pasteSelectionFrb(app, ui, comp, layer),
                 action: 'edit.paste'),
+            MenuEntry(l10n.cutPasteAttributes,
+                ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui),
+                action: 'cut.paste.attributes'),
+            if (ui.clipboard.lastAttributes != null)
+              MenuEntry(l10n.pasteLastAttributes,
+                  ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui, repeat: true),
+                  action: 'cut.paste.lastAttributes'),
             MenuEntry(
                 l10n.delete,
                 _somethingSelected(ui) || ui.selectedGroupHeader.value != null
@@ -2208,6 +2216,12 @@ List<MenuSection> lumitMenus(
               () => ui.setViewerOverlays(rulers: !ui.viewerOverlays.rulers),
               action: 'viewer.rulers.toggle',
               checked: () => ui.viewerOverlays.rulers,
+            ),
+            MenuEntry.toggle(
+              l10n.viewerMenuGuides,
+              () => ui.setViewerOverlays(guides: !ui.viewerOverlays.guides),
+              action: 'viewer.guides.toggle',
+              checked: () => ui.viewerOverlays.guides,
             ),
             MenuEntry.toggle(
               l10n.menuShowWireframe,
@@ -3286,6 +3300,7 @@ bool copySelectionFrb(LumitUiState ui) {
   if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
+  captureAttributes(ui);
   return true;
 }
 

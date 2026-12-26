@@ -979,7 +979,7 @@ Widget timelinePropertyRow({
     final batch = <ClipProperty>[
       for (final part in parts)
         if (owner.presentation[part]?.clip case final clip?)
-          (layer: clipLayers?[clip.id] ?? owner.entry.layer, clip: clip, row: part),
+          (layer: clipLayers?[clip.id] ?? owner.entry.layer, clip: clip, row: part, artwork: owner.artwork[part]),
     ];
     final keyed = parts.any((part) => owner.keysOf(part).isNotEmpty);
     LayerFoldRow? last;
@@ -991,7 +991,7 @@ Widget timelinePropertyRow({
         if (current == null || last != active) {
           last = active;
           final child = controls(active ?? row, frame, outside: active == null && keyed);
-          current = batch.length != parts.length || owner.artwork.containsKey(row)
+          current = batch.length != parts.length || (owner.artwork.containsKey(row) && row is! FoldTransformRow)
               ? child
               : ClipPropertyEdit(members: batch, active: owner.presentation[active ?? row]!.clip!,
                   playhead: ui.playheadFrame, child: child);

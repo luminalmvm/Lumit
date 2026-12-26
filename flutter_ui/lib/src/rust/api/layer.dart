@@ -4957,6 +4957,9 @@ class LayerReference {
           transformKeys: transformKeys,
           textAnimators: textAnimators);
 
+  String saveTransformPreset({required String name}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceSaveTransformPreset(that: this, name: name);
+
   /// The parts of this Model layer or 3D precomp, `None` for any other layer.
   /// Not sync, as a model not read yet is read now.
   Future<List<BridgeScenePart>?> sceneParts() =>
@@ -5131,8 +5134,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipLabel(
           that: this, clip: clip, label: label);
 
-  /// Set one picture clip's own opacity, nought to one, Vegas's event
-  /// opacity. It is taken where the clip's fades are.
   void setClipOpacity({required UuidValue clip, required double opacity}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipOpacity(
           that: this, clip: clip, opacity: opacity);

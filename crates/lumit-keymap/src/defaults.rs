@@ -359,6 +359,8 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "T", "cut.take.next"),
         row(Cut, "Shift+T", "cut.take.prev"),
         row(Cut, "Mod+Alt+V", "cut.paste.attributes"),
+        row(Timeline, "Mod+Alt+V", "cut.paste.attributes"),
+        row(Effects, "Mod+Alt+V", "cut.paste.attributes"),
         row(Cut, "Mod+G", "cut.group"),
         row(Cut, "Mod+Shift+G", "cut.ungroup"),
         row(Cut, ";", "cut.lift"),
@@ -496,6 +498,9 @@ pub fn default_keymap() -> Keymap {
 
 const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Viewer, "viewer.guides.toggle"),
+    (KeyContext::Cut, "cut.paste.lastAttributes"),
+    (KeyContext::Timeline, "cut.paste.lastAttributes"),
+    (KeyContext::Effects, "cut.paste.lastAttributes"),
     (KeyContext::Cut, "cut.tool.razor"),
     (KeyContext::Tools, "tool.razor"),
     (KeyContext::Viewer, "viewer.look.final"),
@@ -587,8 +592,8 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         }
     }
     for (context, action) in UNBOUND {
-        let known = out.bindings.iter().any(|b| b.action.0 == *action)
-            || out.unbound.iter().any(|(_, a)| a.0 == *action);
+        let known = out.bindings.iter().any(|b| b.context == *context && b.action.0 == *action)
+            || out.unbound.iter().any(|(c, a)| c == context && a.0 == *action);
         if !known {
             out.unbound.push((*context, (*action).into()));
         }
@@ -610,6 +615,7 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
             if matches!(
                 binding.action.0.as_str(),
                 "cut.playhead.cursor"
+                    | "cut.paste.attributes"
                     | "cut.paste.ripple"
                     | "playback.shuttle.fine.reverse"
                     | "playback.shuttle.fine.forward"

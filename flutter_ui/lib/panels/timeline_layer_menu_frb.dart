@@ -3,6 +3,7 @@
 // picture. Built from the menu bar's own rows, so a row here runs the same
 // code as the Layer and Edit menus and wears the same chord.
 
+import '../panels/paste_attributes.dart';
 import 'retime_commands.dart' show canFreezeAt;
 import 'dart:math' as math;
 
@@ -278,6 +279,13 @@ List<MenuEntry> layerMenuEntries(
         action: 'edit.copy'),
     MenuEntry(l10n.menuPaste, () => pasteSelectionFrb(app, ui, comp, layer),
         action: 'edit.paste'),
+    MenuEntry(l10n.cutPasteAttributes,
+        ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui),
+        action: 'cut.paste.attributes'),
+    if (ui.clipboard.lastAttributes != null)
+      MenuEntry(l10n.pasteLastAttributes,
+          ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui, repeat: true),
+          action: 'cut.paste.lastAttributes'),
     MenuEntry(
         l10n.menuDuplicate,
         () => duplicateLayersFrb(app, ui, [for (final e in entries) e.layer]),

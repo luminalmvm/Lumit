@@ -346,6 +346,7 @@ impl ActionId {
             "viewer.res.half" => "Half resolution",
             "viewer.res.quarter" => "Quarter resolution",
             "viewer.guides.toggle" => "Show or hide guides",
+            "cut.paste.lastAttributes" => "Paste last attributes",
             "viewer.rulers.toggle" => "Show or hide the rulers",
             "viewer.grid.toggle" => "Show or hide the transparency grid",
             "viewer.new" => "Open another Viewer",

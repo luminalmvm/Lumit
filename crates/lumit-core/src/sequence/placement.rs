@@ -202,7 +202,7 @@ pub fn mapped_time(map: &Property, time: f64) -> f64 {
     map.value_at(time)
 }
 
-pub(crate) fn layer_clip_id(layer: Uuid) -> Uuid {
+pub fn layer_clip_id(layer: Uuid) -> Uuid {
     Uuid::from_u128(layer.as_u128() ^ (0xfu128 << 76))
 }
 

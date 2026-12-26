@@ -537,13 +537,20 @@ class FoldRow extends StatelessWidget {
   /// an effect's own, Transform's, the Effects rack's and the Masks stack's.
   void Function(BuildContext, Offset)? _headingMenu(String path) {
     final id = layer.internallayerId.toString();
+    if (path.startsWith('c:')) {
+      final owner = path.split('/').first;
+      final clip = owner.substring(2);
+      if (path == effectPath(owner, clip)) {
+        return (context, at) => showTransformMenu(context, at,
+            layer.forGraph(UuidValue.fromString(clip)), onChanged: onChanged);
+      }
+    }
     if (effectIdOfPath(path) ?? styleIdOfPath(path) case final effectId?) {
       return (context, at) => _effectMenu(context, at, effectId);
     }
     if (path == transformPath(id)) {
-      if (artwork != null) return null;
       return (context, at) =>
-          showTransformMenu(context, at, layer, onChanged: onChanged);
+          showTransformMenu(context, at, layer, artwork: artwork, onChanged: onChanged);
     }
     if (path == effectsPath(id)) return (context, at) => _effectsMenu(context, at, layer);
     if (path == masksPath(row.toolClip == null ? id : clipFoldPrefix(row.toolClip!))) return artwork == null ? _masksMenu : null;
@@ -1374,7 +1381,28 @@ class FoldRow extends StatelessWidget {
             onChanged();
           },
         ),
-      FoldVolumeRow(:final scalar) => _VolumeRow(
+      FoldVolumeRow(:final scalar, :final clip) => _VolumeRow(
+          label: clip == null ? null : t.propertyCase(l10n.audioGain),
+          rowKey: clip == null ? 'tl-volume' : path,
+          max: clip == null ? 12 : 24,
+          write: clip == null ? null : (v) {
+            final batch = ClipPropertyEdit.of(context);
+            if (batch == null || scalar == null) {
+              layer.setClipGainKeys(clip: clip, value: v);
+              return;
+            }
+            asOneUndoStep(context.read<LumitState>().project, () {
+              for (final member in batch.members) {
+                if (member.row case FoldVolumeRow(scalar: final other?)) {
+                  final next = member.clip.id == clip ? v :
+                      batch.scalar(comp, member.clip, scalar, v, other);
+                  if (next != null) {
+                    member.layer.setClipGainKeys(clip: member.clip.id, value: next);
+                  }
+                }
+              }
+            });
+          },
           comp: comp,
           layer: layer,
           scalar: scalar,
@@ -1841,6 +1869,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
                 (artwork?.playhead ?? ui.playheadFrame).value));
       },
       onWritePair: write,
+      pairSource: row.info,
       onCancelLive: row.info.audio ? () => setState(_editor.clear) : null,
       onLive: (effect, param, value) {
         _pick(ui, param);

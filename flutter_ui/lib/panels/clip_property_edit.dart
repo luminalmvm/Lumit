@@ -5,12 +5,14 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../state/comp_time.dart';
+import 'clip_artwork_binding.dart';
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart';
 
 typedef ClipProperty = ({
   LayerReference layer,
   BridgeClip clip,
+  ClipArtworkBinding? artwork,
   LayerFoldRow row
 });
 

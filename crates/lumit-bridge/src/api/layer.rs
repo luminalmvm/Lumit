@@ -2675,12 +2675,15 @@ impl LayerReference {
 
         let preset: Preset = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidPreset)?;
         let clip = clip.or(self.graph_clip);
-        if preset.wiring.is_some() {
+        if preset.wiring.is_some()
+            || (group.is_none()
+                && !lumit_core::preset_parts::PresetParts::from_json(&text).is_empty())
+        {
             return Self {
                 graph_clip: clip,
                 ..self.clone()
             }
-            .apply_effects(text, None);
+            .apply_effects(text, at_frame);
         }
         let mut fresh: Vec<EffectInstance> = preset
             .effects
@@ -3113,18 +3116,6 @@ impl LayerReference {
     pub fn set_clip_label(&self, clip: Uuid, label: Option<u8>) -> Result<(), BridgeError> {
         let (mut clips, index) = self.clips_and_index(clip)?;
         clips[index].label = label;
-        self.commit_clips(clips)
-    }
-
-    /// Set one picture clip's own opacity, nought to one, Vegas's event
-    /// opacity. It is taken where the clip's fades are.
-    #[frb(sync)]
-    pub fn set_clip_opacity(&self, clip: Uuid, opacity: f64) -> Result<(), BridgeError> {
-        if !opacity.is_finite() {
-            return Err(BridgeError::InvalidTime);
-        }
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        clips[index].opacity = opacity.clamp(0.0, 1.0);
         self.commit_clips(clips)
     }
 
@@ -4820,10 +4811,8 @@ impl LayerReference {
         value: &BridgeScalar,
     ) -> Result<Vec<lumit_core::ops::Op>, BridgeError> {
         let mut animation = value.animation_at(layer.start_offset.0)?;
-        if !matches!(value, BridgeScalar::Layered(..)) {
-            if let Some(held) = layer.prop(prop.core()) {
-                animation = held.animation.with_base(animation);
-            }
+        if let Some(held) = layer.prop(prop.core()) {
+            animation = value.over(&held.animation, animation, layer.start_offset.0);
         }
         let language = match value.base_scalar() {
             BridgeScalar::Expression(_, language, _) => Some(language.read()),

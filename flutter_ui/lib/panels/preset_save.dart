@@ -378,3 +378,19 @@ Future<(String, bool, bool, bool)?> _ask(
   name.dispose();
   return asked;
 }
+
+Future<void> saveBuiltInTransform(BuildContext context,LayerReference target) async {
+  final ui=context.read<LumitUiState>();
+  final app=context.read<LumitState>();
+  final name=await askPresetName(context,ui.workspace,l10n.transformSection);
+  if(name==null||!context.mounted)return;
+  final path=await presetPathFor(context,name);
+  if(path==null)return;
+  try {
+    final text=target.saveTransformPreset(name:path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx',''));
+    await File(path).writeAsString(text);
+    ui.presetsChanged.value++;
+  } catch (_) {
+    app.postNotice(l10n.particleSaveFailed,error:true);
+  }
+}

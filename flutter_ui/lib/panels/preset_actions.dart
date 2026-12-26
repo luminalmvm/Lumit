@@ -276,7 +276,7 @@ bool putExpression(Iterable<GraphChannel> channels, String code,
   if (code.trim().isEmpty) return false;
   return commitChannelEdits({
     for (final c in channels)
-      if (!c.isPath && !c.isWords) c: BridgeScalar.expression(code, language)
+      if (!c.isPath && !c.isWords) c: BridgeScalar.expression(code, language, keysOfScalar(c.scalar))
   });
 }
 
@@ -446,6 +446,7 @@ Future<bool> applyLibraryPreset(
     final text = item.file != null
         ? await readEffectPreset(path: item.file!.path)
         : null;
+    final intrinsic = text != null && (jsonDecode(text) as Map)['transform_space'] != null;
     final values = data?['values'] == null
         ? null
         : await decodePresetValues(
@@ -529,7 +530,7 @@ Future<bool> applyLibraryPreset(
             }
           } else if (text != null) {
             final art =
-                item.kind == PresetKind.text ? presetArtwork(ui, t) : null;
+                item.kind == PresetKind.text || intrinsic ? presetArtwork(ui, t) : null;
             if (art == null) {
               t.paste(text, at);
             } else {

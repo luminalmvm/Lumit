@@ -42096,5 +42096,174 @@
   "keyShowGuides": "Show or hide guides",
   "@keyShowGuides": {
     "description": "Shortcut for showing and hiding composition guides."
+  },
+  "pasteLastAttributes": "Paste last attributes",
+  "@pasteLastAttributes": {
+    "description": "Paste attributes dialog or command. Paste last attributes"
+  },
+  "attrModified": "Modified only",
+  "@attrModified": {
+    "description": "Paste attributes dialog or command. Modified only"
+  },
+  "attrAll": "All",
+  "@attrAll": {
+    "description": "Paste attributes dialog or command. All"
+  },
+  "attrNone": "None",
+  "@attrNone": {
+    "description": "Paste attributes dialog or command. None"
+  },
+  "attrInclude": "Include animation",
+  "@attrInclude": {
+    "description": "Paste attributes dialog or command. Include animation"
+  },
+  "attrTiming": "Keyframe timing",
+  "@attrTiming": {
+    "description": "Paste attributes dialog or command. Keyframe timing"
+  },
+  "attrPreserve": "Preserve timing",
+  "@attrPreserve": {
+    "description": "Paste attributes dialog or command. Preserve timing"
+  },
+  "attrFit": "Fit duration",
+  "@attrFit": {
+    "description": "Paste attributes dialog or command. Fit duration"
+  },
+  "attrEnd": "Align to end",
+  "@attrEnd": {
+    "description": "Paste attributes dialog or command. Align to end"
+  },
+  "attrAppend": "Append",
+  "@attrAppend": {
+    "description": "Paste attributes dialog or command. Append"
+  },
+  "attrUpdate": "Update matching",
+  "@attrUpdate": {
+    "description": "Paste attributes dialog or command. Update matching"
+  },
+  "attrReplace": "Replace stack",
+  "@attrReplace": {
+    "description": "Paste attributes dialog or command. Replace stack"
+  },
+  "attrStack": "Effects",
+  "@attrStack": {
+    "description": "Paste attributes dialog or command. Effects"
+  },
+  "attrMask": "Masks",
+  "@attrMask": {
+    "description": "Paste attributes dialog or command. Masks"
+  },
+  "attrVideo": "Video",
+  "@attrVideo": {
+    "description": "Paste attributes dialog or command. Video"
+  },
+  "attrAudio": "Audio",
+  "@attrAudio": {
+    "description": "Paste attributes dialog or command. Audio"
+  },
+  "attrTransform": "Transform",
+  "@attrTransform": {
+    "description": "Paste attributes dialog or command. Transform"
+  },
+  "attrStyle": "Text style",
+  "@attrStyle": {
+    "description": "Paste attributes dialog or command. Text style"
+  },
+  "attrAnimators": "Animators",
+  "@attrAnimators": {
+    "description": "Paste attributes dialog or command. Animators"
+  },
+  "attrParagraph": "Paragraph",
+  "@attrParagraph": {
+    "description": "Paste attributes dialog or command. Paragraph"
+  },
+  "attrText": "Text",
+  "@attrText": {
+    "description": "Paste attributes dialog or command. Text"
+  },
+  "attrAnchor": "Anchor point",
+  "@attrAnchor": {
+    "description": "Paste attributes dialog or command. Anchor point"
+  },
+  "attrPosition": "Position",
+  "@attrPosition": {
+    "description": "Paste attributes dialog or command. Position"
+  },
+  "attrScale": "Scale",
+  "@attrScale": {
+    "description": "Paste attributes dialog or command. Scale"
+  },
+  "attrRotation": "Rotation",
+  "@attrRotation": {
+    "description": "Paste attributes dialog or command. Rotation"
+  },
+  "attrOpacity": "Opacity",
+  "@attrOpacity": {
+    "description": "Paste attributes dialog or command. Opacity"
+  },
+  "attrBlend": "Blend mode",
+  "@attrBlend": {
+    "description": "Paste attributes dialog or command. Blend mode"
+  },
+  "attrGain": "Gain",
+  "@attrGain": {
+    "description": "Paste attributes dialog or command. Gain"
+  },
+  "attrIn": "Fade in",
+  "@attrIn": {
+    "description": "Paste attributes dialog or command. Fade in"
+  },
+  "attrOut": "Fade out",
+  "@attrOut": {
+    "description": "Paste attributes dialog or command. Fade out"
+  },
+  "attrRetime": "Retime",
+  "@attrRetime": {
+    "description": "Paste attributes dialog or command. Retime"
+  },
+  "attrFx": "Effects switch",
+  "@attrFx": {
+    "description": "Paste attributes dialog or command. Effects switch"
+  },
+  "attrMatch": "Destination instance",
+  "@attrMatch": {
+    "description": "Paste attributes dialog or command. Destination instance"
+  },
+  "attrCrop": "Crop",
+  "@attrCrop": {
+    "description": "Paste attributes dialog or command. Crop"
+  },
+  "attrFull": "Entire effect",
+  "@attrFull": {
+    "description": "Paste attributes dialog or command. Entire effect"
+  },
+  "attrEmpty": "No modified attributes",
+  "@attrEmpty": {
+    "description": "Paste attributes dialog or command. No modified attributes"
+  },
+  "attrUnavailable": "No compatible attributes to paste",
+  "@attrUnavailable": {
+    "description": "Paste attributes dialog or command. No compatible attributes to paste"
+  },
+  "attrCount": "{count} of {total}",
+  "@attrCount": {
+    "description": "Paste attributes dialog or command. {count} of {total}",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "attrInstance": "Instance {number}",
+  "@attrInstance": {
+    "description": "Paste attributes dialog or command. Instance {number}",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
   }
 }

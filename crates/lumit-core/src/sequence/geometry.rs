@@ -279,7 +279,7 @@ impl ClipData {
     }
 }
 
-pub(crate) fn map_masks(masks: &mut [crate::mask::Mask], gain: Size, shift: Size) {
+pub fn map_masks(masks: &mut [crate::mask::Mask], gain: Size, shift: Size) {
     for mask in masks {
         for path in
             std::iter::once(&mut mask.path).chain(mask.path_keys.iter_mut().map(|k| &mut k.path))
