@@ -68,6 +68,7 @@ def build(args, cache):
         depot = checkout_at("https://chromium.googlesource.com/chromium/tools/depot_tools.git", DEPOT_REVISION, workspace / "depot_tools")
         checkout = checkout_at("https://github.com/flutter/flutter.git", REVISION, workspace / "flutter")
         env.update(PATH=str(depot) + os.pathsep + env["PATH"], DEPOT_TOOLS_UPDATE="0", DEPOT_TOOLS_WIN_TOOLCHAIN="0")
+        subprocess.run([str(depot / ("bootstrap/win_tools.bat" if WINDOWS else "ensure_bootstrap"))], env=env, check=True)
         shutil.copyfile(checkout / "engine/scripts/standard.gclient", checkout / ".gclient")
         subprocess.run([str(depot / ("gclient.bat" if WINDOWS else "gclient")), "sync", "--no-history"], cwd=checkout, env=env, check=True)
     prepare(checkout)

@@ -13,6 +13,7 @@ jobs:
       ref: ${{ github.sha }}
   shell:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows, linux]
         mode: [debug, profile, release]
