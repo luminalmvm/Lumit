@@ -118,6 +118,21 @@ impl AudioJobsBuilder {
         }
     }
 
+    pub(crate) fn folded_with_files(
+        doc: &Arc<Document>,
+        comp: &Composition,
+    ) -> (
+        Vec<AudioJob>,
+        Option<std::collections::HashSet<SoundSource>>,
+    ) {
+        let mut builder = Self {
+            asked: Some(Default::default()),
+            ..Self::folded()
+        };
+        let jobs = builder.audio_jobs(doc, comp);
+        (jobs, builder.asked)
+    }
+
     pub fn audio_jobs(&mut self, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
         self.heard = None;
         self.jobs(doc, comp)
