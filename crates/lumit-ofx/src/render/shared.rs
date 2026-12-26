@@ -83,6 +83,6 @@ pub fn draw(
         Some(SOURCE_TO_CLIP) => Some(1),
         Some(SOURCE_CLIP | SOURCE_FROM_CLIP) => Some(0),
         Some(_) => None,
-        None => Some(count as u32),
+        None => (!answers.unmultiplied).then_some(count as u32),
     }
 }
