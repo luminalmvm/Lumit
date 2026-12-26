@@ -1,6 +1,5 @@
 use lumit_core::group::clock_table::clock_table;
 use lumit_core::group::retime::{moment_shown, GroupClocks};
-use lumit_core::group::LayerGroup;
 
 use super::*;
 
@@ -33,6 +32,22 @@ impl Edit<'_> {
         } else {
             (a, by)
         })
+    }
+
+    pub(super) fn drag_on(
+        &self,
+        clocks: &GroupClocks,
+        from: Uuid,
+        to: Uuid,
+        anchor: Rational,
+        delta: Rational,
+    ) -> Cut<Rational> {
+        if delta.is_zero() || share_clock(clocks, Some(from), to) {
+            return Ok(delta);
+        }
+        let a = self.on_clock(clocks, Some(from), to, anchor)?;
+        let b = self.on_clock(clocks, Some(from), to, anchor.checked_add(delta)?)?;
+        Ok(b.checked_sub(a)?)
     }
 
     pub(super) fn on_rows(
@@ -152,8 +167,10 @@ pub(super) fn edge_at(
 
 pub(super) fn share_clock(clocks: &GroupClocks, a: Option<Uuid>, b: Uuid) -> bool {
     let groups = a.map_or(&[][..], |a| clocks.groups(a));
-    let ids = |groups: &[&LayerGroup]| groups.iter().map(|g| g.id).collect::<Vec<_>>();
-    ids(groups) == ids(clocks.groups(b))
+    groups
+        .iter()
+        .map(|g| g.id)
+        .eq(clocks.groups(b).iter().map(|g| g.id))
 }
 
 fn first_shown(table: &[[f64; 2]], own: f64) -> f64 {

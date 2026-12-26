@@ -237,6 +237,22 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
         .set_clip_group(before.1[0].id, Some(tied))
         .expect("group");
     let next = clips[1].id;
+    let how = crate::api::cut::BridgeCutMove {
+        overlap: false,
+        ripple: false,
+        nudge_ticks: 0,
+        transition: None,
+    };
+    let done = comp.cut_move(vec![next], next, 6, None, true, how);
+    assert_eq!(done.expect("moved"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo move");
+    let done = comp.cut_slide(next, 6, true);
+    assert_eq!(done.expect("slid"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo slide");
     let done = comp.cut_trim(next, length + 6, 2 * length, false, true, false, None);
     assert_eq!(done.expect("trimmed"), Done);
     assert_eq!(starts(&slow), [0, length + 6]);

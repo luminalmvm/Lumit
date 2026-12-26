@@ -348,12 +348,10 @@ impl<'a> Edit<'a> {
             delta = delta.checked_add(Rational::new(how.nudge_ticks, NUDGE_TICKS)?)?;
         }
 
-        let moved = self.rows.iter().flat_map(|row| &row.clips);
-        let from_time = moved
-            .filter(|c| moving.contains(&c.id))
-            .map(|c| c.place_start)
-            .min();
-        let (origin, _) = self.find(grabbed)?;
+        let (origin, index) = self.find(grabbed)?;
+        let source = self.rows[origin].id;
+        let anchor = self.rows[origin].clips[index].place_start;
+        let mut from_time = anchor;
         let sound = self.rows[origin].audio_only;
         let mut lane: Vec<usize> = (0..self.rows.len())
             .filter(|r| self.rows[*r].audio_only == sound)
@@ -401,6 +399,7 @@ impl<'a> Edit<'a> {
         let mut lifted: Vec<(usize, Clip)> = Vec::new();
 
         let mut sounding: Vec<bool> = Vec::new();
+        let clocks = GroupClocks::new(&self.comp);
         for r in 0..self.rows.len() {
             if !self.rows[r].clips.iter().any(|c| moving.contains(&c.id)) {
                 continue;
@@ -425,8 +424,15 @@ impl<'a> Edit<'a> {
             if copy {
                 self.rows[r].clips.extend(go.iter().cloned());
             }
+            let (on, dest) = (self.rows[r].id, self.rows[landing].id);
+            let by = self.drag_on(&clocks, source, dest, anchor, delta)?;
             for mut clip in go {
-                clip.place_start = clip.place_start.checked_add(delta)?;
+                if how.ripple && !copy {
+                    let start = self.on_clock(&clocks, Some(on), source, clip.place_start)?;
+                    from_time = from_time.min(start);
+                }
+                let start = self.on_clock(&clocks, Some(on), dest, clip.place_start)?;
+                clip.place_start = start.checked_add(by)?;
                 if clip.place_start.is_negative() {
                     return Err(BridgeCutResult::BeforeStart.into());
                 }
@@ -496,10 +502,10 @@ impl<'a> Edit<'a> {
                 clip.audible = heard;
             }
         }
-        if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
+        if how.ripple && !copy {
             // What followed the clips goes with them, by as much.
             let by = self.time(self.frame_up(delta)?)?;
-            self.ripple_from(Some(self.rows[origin].id), at, by)?;
+            self.ripple_from(Some(source), from_time, by)?;
         }
         if sound && from != to {
             let targets = sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
@@ -660,12 +666,22 @@ impl<'a> Edit<'a> {
     pub(super) fn slide(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
         let chosen = self.chosen(&[clip], linked)?;
+        let (origin, index) = self.find(clip)?;
+        let anchor = self.rows[origin].clips[index].place_start;
+        let clocks = GroupClocks::new(&self.comp);
         for r in 0..self.rows.len() {
             let clips = &self.rows[r].clips;
             let moves = |c: &&Clip| chosen.contains(&c.id);
             if !clips.iter().any(|c| moves(&c)) {
                 continue;
             }
+            let delta = self.drag_on(
+                &clocks,
+                self.rows[origin].id,
+                self.rows[r].id,
+                anchor,
+                delta,
+            )?;
             for moving in clips.iter().filter(moves) {
                 let mut beside = clips.iter().filter(|other| !moves(other));
                 if delta.is_negative() {
