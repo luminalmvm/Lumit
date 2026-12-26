@@ -1,6 +1,5 @@
 use super::*;
 use lumit_core::sequence::ClipSource;
-#[cfg(test)]
 use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Copy)]
@@ -9,28 +8,39 @@ struct Channels {
     picture: bool,
 }
 
+static LAST: LazyLock<Mutex<HashMap<Uuid, (PathBuf, Channels)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 #[cfg(test)]
 static SEEDED: LazyLock<Mutex<HashMap<Uuid, PathBuf>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn channels(_item: Uuid, path: &Path) -> Option<Channels> {
+fn channels(item: Uuid, path: &Path) -> Option<Channels> {
     #[cfg(test)]
     if SEEDED
         .lock()
-        .is_ok_and(|table| table.get(&_item).is_some_and(|here| here == path))
+        .is_ok_and(|table| table.get(&item).is_some_and(|here| here == path))
     {
         return Some(Channels {
             audio: 1,
             picture: false,
         });
     }
-    let source = lumit_media::sequence::MediaSource::from(path).stamped();
-    source.stamp?;
+    let mut source = lumit_media::sequence::MediaSource::from(path).stamped();
+    source.stamp = source.stamp.or_else(|| source.refresh_stamp());
+    if source.stamp.is_none() {
+        let last = LAST.lock().ok()?;
+        return last.get(&item).filter(|l| l.0 == path).map(|l| l.1);
+    }
     let probe = crate::media_index::native_header(&source).ok()?;
-    Some(Channels {
+    let found = Channels {
         audio: probe.audio_streams().count() as u32,
         picture: probe.video.is_some(),
-    })
+    };
+    if let Ok(mut last) = LAST.lock() {
+        last.insert(item, (path.to_owned(), found));
+    }
+    Some(found)
 }
 
 #[cfg(test)]
@@ -128,6 +138,13 @@ impl AudioJobsBuilder {
     }
 
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
+        let now = SoundSource::file(path);
+        if !now.is_there() {
+            self.asked = None;
+        }
+        if let Some(asked) = &mut self.asked {
+            asked.insert(now);
+        }
         channels(item, path).map_or(0, |c| c.audio)
     }
 
