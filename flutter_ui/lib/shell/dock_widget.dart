@@ -1369,6 +1369,12 @@ class _DragController extends ChangeNotifier {
       return;
     }
     for (final id in panes()) {
+      if (_hit(headerKey(id)) == null) continue;
+      hoveredPanel = id;
+      dropPosition = DropPosition.stack;
+      return;
+    }
+    for (final id in panes()) {
       final hit = _hit(paneKey(id));
       if (hit == null) continue;
       hoveredPanel = id;
@@ -1377,12 +1383,6 @@ class _DragController extends ChangeNotifier {
           (dropPosition == DropPosition.stack || !inGroup(id))) {
         dropPosition = null;
       }
-      return;
-    }
-    for (final id in panes()) {
-      if (_hit(headerKey(id)) == null) continue;
-      hoveredPanel = id;
-      dropPosition = DropPosition.stack;
       return;
     }
     outside = !_overAWindow();
@@ -2110,9 +2110,9 @@ class _TabStripState extends State<_TabStrip> {
   /// two tabs cut to the same few letters. A one-word name stays whole.
   double _least(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) {
     if (_compactName(i) case final compact?) {
-      return _measure(t, ambient, i, scaler, t.kickerCase(compact));
+      return _measure(t, ambient, i, scaler, t.paneTitleCase(compact));
     }
-    final name = t.kickerCase(paneTitle(widget.tabs.children[i].id));
+    final name = t.paneTitleCase(paneTitle(widget.tabs.children[i].id));
     final parts = name.split(' ');
     if (parts.length < 2) return _word(t, ambient, i, scaler);
     final kept = '${parts[0]} ${parts[1].substring(0, min(2, parts[1].length))}';
@@ -2456,7 +2456,7 @@ class _TabPillState extends State<_TabPill> {
             message: widget.title,
             child: SizedBox(
               width: word,
-              child: Text(t.kickerCase(widget.compactTitle ?? widget.title),
+              child: Text(t.paneTitleCase(widget.compactTitle ?? widget.title),
                   style: style,
                   maxLines: 1,
                   softWrap: false,
@@ -2926,18 +2926,24 @@ class _StackGroup extends StatelessWidget {
               // height at all and its body is offstage. Clipped to its share,
               // so a list's last row stops at the header below rather than
               // running under it.
+              final height =
+                  isOpen ? shared * tabs.shareOf(pane) / total : 0.0;
               children.add(SizedBox(
                 key: ValueKey<PaneId>(pane),
-                height: isOpen ? shared * tabs.shareOf(pane) / total : 0,
+                height: height,
                 child: ClipRect(
-                  child: _KeepAlivePane(
-                    visible: isOpen,
-                    builder: (context) => _PaneChrome(
-                      pane: pane,
-                      activePanel: activePanel,
-                      drag: drag,
-                      inCard: true,
-                      child: buildPanel(context, pane),
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    maxHeight: isOpen ? max(height, _stackMinBody) : 0,
+                    child: _KeepAlivePane(
+                      visible: isOpen,
+                      builder: (context) => _PaneChrome(
+                        pane: pane,
+                        activePanel: activePanel,
+                        drag: drag,
+                        inCard: true,
+                        child: buildPanel(context, pane),
+                      ),
                     ),
                   ),
                 ),

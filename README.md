@@ -133,12 +133,12 @@ matching Flutter shell. Use the same SDK for headers, linking and packaging.
 <details>
 <summary><b>Windows</b></summary>
 
-Build the paired video library with Docker from the repository root in WSL,
-or extract CI's `desktop-video-windows` artifact for the same revision into `.lumit-deps/video`.
-Then run the remaining commands in PowerShell.
+`install` downloads FFmpeg and Lumit's own build of its video libraries. If it says
+one is missing, your revision changes how they are built. Then run
+`wsl python3 scripts/desktop-media.py build --target windows` with Docker first, or
+extract CI's `desktop-video-windows` artifact for the revision into `.lumit-deps/video`.
 
 ```powershell
-wsl python3 scripts/desktop-media.py build --target windows
 python scripts/desktop-media.py install
 winget install LLVM.LLVM --version 18.1.8
 . .\scripts\win-dev-env.ps1
@@ -165,8 +165,8 @@ Xcode's own libclang works here, so there's no LLVM to install.
 <summary><b>Linux</b></summary>
 
 For Debian and Ubuntu, install the development packages below. The build step
-uses Docker and can be skipped with the same revision's `desktop-video-linux` artifact
-extracted into `.lumit-deps/video`. Use the exports in each new shell.
+downloads Lumit's own build of FFmpeg's video libraries, or makes it with Docker when
+your revision changes how they are built. Use the exports in each new shell.
 
 ```sh
 sudo apt install pkg-config libclang-18-dev libasound2-dev libgl-dev libegl-dev \

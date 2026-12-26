@@ -429,10 +429,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     if (paste.result == BridgeCutResult.nothing) return false;
     _afterCut(paste.result);
     if (paste.result == BridgeCutResult.done) {
+      final end = onto == null
+          ? paste.endFrame
+          : compFrameOf(onto, paste.endFrame, near: frame);
       if (ripple) {
-        ui.followEdit(rippleFrame(ui.playheadFrame.value, frame, paste.endFrame - frame));
+        ui.followEdit(rippleFrame(ui.playheadFrame.value, frame, end - frame));
       } else {
-        ui.seekAfterEdit(paste.endFrame);
+        ui.seekAfterEdit(end);
       }
     }
     return true;
@@ -1168,7 +1171,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       final keys = envelopeStretchedOnto(
         copied,
         (clip.endFrame - clip.startFrame).toDouble() / fps,
-        own.first.value,
+        min(own.first.value, own.last.value),
         (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
       );
       if (keys.isNotEmpty) {

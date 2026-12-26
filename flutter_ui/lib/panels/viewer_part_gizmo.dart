@@ -270,7 +270,8 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
           !(live && _editor.stagedValue(part, id) != null);
       if (scalar == null || still) continue;
       values[id] = BridgeEffectValue.float(
-          viewerValue(widget.uiState, box.animationOwner, scalar, v, widget.comp, frame));
+          viewerValue(widget.uiState, box.animationOwner, scalar, v,
+              box.compositionIn(widget.comp), box.frameIn(frame)));
     }
     if (!live) {
       if (values.isNotEmpty) _editor.writeAll(box.layer, part, values);

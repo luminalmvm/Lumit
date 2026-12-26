@@ -1338,7 +1338,7 @@ List<LayerFoldRow> withRevealFolds(
   final shut = {for (final e in folds.entries) if (!e.value) e.key};
   final out = <LayerFoldRow>[];
   int? under;
-  for (final row in rows) {
+  for (final (index, row) in rows.indexed) {
     if (under != null && row.depth > under) continue;
     under = null;
     if (row is FoldAnimationRow && !row.weight) {
@@ -1358,7 +1358,12 @@ List<LayerFoldRow> withRevealFolds(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        shown: row.shown,
+        toolClip: row.toolClip,
         effectTarget: row.effectTarget,
+        inside: [
+          ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
+        ],
       ));
     } else if (row is FoldGroupRow &&
         row.waveform == true &&
@@ -3608,12 +3613,31 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
+  List<LayerFoldRow> cropRows(BridgeEffectInstanceInfo fx, Set<String> opened) {
+    final values = {for (final p in fx.values) p.id: p.value};
+    return effectFoldRows(fx, values,
+        path: effectPath(id, fx.id.toString()),
+        depth: 3,
+        open: opened,
+        row: (param, depth) => FoldEffectParamRow(fx, param, values[param.id],
+            depth: depth, driven: driven['${fx.id}/${param.id}']));
+  }
+
   if (!audioOnly) {
     rows.add(FoldGroupRow(
       path: transformPath(id),
       label: l10n.transformSection,
       open: transformOpen,
       depth: 1,
+      inside: transformOpen
+          ? const []
+          : [
+              for (final g in groups)
+                if (g.section != TransformSection.material)
+                  FoldTransformRow(g, info.transform, depth: 2),
+              for (final fx in info.effects.where((fx) => fx.transformCrop))
+                ...cropRows(fx, everyFoldPath),
+            ],
     ));
   }
   if (!audioOnly && transformOpen &&
@@ -3635,13 +3659,14 @@ List<LayerFoldRow> layerFoldRows({
   if (!audioOnly && transformOpen) {
     for (final fx in info.effects.where((fx) => fx.transformCrop)) {
       final path = effectPath(id, fx.id.toString());
-      final values = {for (final p in fx.values) p.id: p.value};
-      rows.add(FoldGroupRow(path: path, label: effectLabelOf(fx.name), open: open.contains(path), depth: 2));
-      if (open.contains(path)) {
-        rows.addAll(effectFoldRows(fx, values, path: path, depth: 3, open: open,
-            row: (param, depth) => FoldEffectParamRow(fx, param, values[param.id],
-                depth: depth, driven: driven['${fx.id}/${param.id}'])));
-      }
+      final cropOpen = open.contains(path);
+      rows.add(FoldGroupRow(
+          path: path,
+          label: effectLabelOf(fx.name),
+          open: cropOpen,
+          depth: 2,
+          inside: cropOpen ? const [] : cropRows(fx, everyFoldPath)));
+      if (cropOpen) rows.addAll(cropRows(fx, open));
     }
   }
 

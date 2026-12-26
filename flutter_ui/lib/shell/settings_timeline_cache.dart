@@ -1,12 +1,29 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../src/rust/api/cache.dart';
+import '../state/cache_dir.dart';
+import '../state/media_library.dart';
 import '../widgets/controls.dart';
 import 'pro_window.dart' show writtenBytes;
 import 'question_window.dart';
+import 'settings_account.dart' show askBefore;
+
+Future<int> _posters({bool clear = false}) async {
+  var bytes = 0;
+  final folder = assetPosterFolder();
+  if (!await folder.exists()) return 0;
+  await for (final file in folder.list(followLinks: false)) {
+    if (file is! File || !file.path.endsWith('.tile')) continue;
+    final size = await file.length();
+    if (clear) await file.delete();
+    bytes += size;
+  }
+  return bytes;
+}
 
 class TimelineCacheUsage extends StatefulWidget {
   const TimelineCacheUsage({super.key});
@@ -29,14 +46,22 @@ class _TimelineCacheUsageState extends State<TimelineCacheUsage> {
     _measure();
   }
 
+  int _run = 0;
+
   void _measure() {
     int total = 0;
     bool failed = false;
+    final run = ++_run;
     _reading = timelineCacheBytes(clear: false).listen(
       (bytes) => total = bytes,
       onError: (Object _) => failed = true,
-      onDone: () {
-        if (!mounted) return;
+      onDone: () async {
+        try {
+          total += await _posters();
+        } catch (_) {
+          failed = true;
+        }
+        if (!mounted || run != _run) return;
         if (failed != _readFailed || (!failed && total != _bytes)) {
           setState(() {
             _readFailed = failed;
@@ -70,6 +95,7 @@ class _TimelineCacheUsageState extends State<TimelineCacheUsage> {
       setState(() => _busy = false);
       return;
     }
+    _run++;
     _refresh?.cancel();
     await _reading?.cancel();
     if (!mounted) return;
@@ -83,6 +109,7 @@ class _TimelineCacheUsageState extends State<TimelineCacheUsage> {
           _bytes = (before - cleared).clamp(0, before);
         });
       }
+      await _posters(clear: true);
     } catch (_) {
       failed = true;
     }
@@ -128,5 +155,82 @@ class _TimelineCacheUsageState extends State<TimelineCacheUsage> {
         ),
       ],
     );
+  }
+}
+
+class LibraryUsage extends StatefulWidget {
+  const LibraryUsage({super.key});
+
+  @override
+  State<LibraryUsage> createState() => _LibraryUsageState();
+}
+
+class _LibraryUsageState extends State<LibraryUsage> {
+  final MediaLibrary _library = MediaLibrary.current;
+  List<({String path, int bytes})>? _unused;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _library.addListener(_measure);
+    _library.ready.then((_) => _measure());
+  }
+
+  @override
+  void dispose() {
+    _library.removeListener(_measure);
+    super.dispose();
+  }
+
+  Future<void> _measure() async {
+    if (!mounted || _library.busy) return;
+    List<({String path, int bytes})>? found;
+    try {
+      found = await _library.unused();
+    } catch (_) {
+      found = null;
+    }
+    if (mounted) {
+      setState(() {
+        _unused = found;
+        _failed = found == null;
+      });
+    }
+  }
+
+  Future<void> _clear() async {
+    if (!await askBefore(
+        context, l10n.libraryUnusedAsk(_unused!.length), l10n.clear)) {
+      return;
+    }
+    try {
+      await _library.clearUnused();
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+    await _measure();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(
+          _failed
+              ? l10n.timelineCacheUnavailable
+              : _unused == null
+                  ? '…'
+                  : writtenBytes(_unused!.fold(0, (sum, f) => sum + f.bytes)),
+          style: t.small),
+      const SizedBox(width: 8),
+      HouseButton(
+        key: const ValueKey('settings-library-clear'),
+        small: true,
+        onPressed: _unused?.isNotEmpty == true ? _clear : null,
+        child: Text(l10n.clear, style: t.small),
+      ),
+    ]);
   }
 }

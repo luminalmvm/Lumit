@@ -41,6 +41,7 @@ struct CompositorVulkan::View {
   PFN_vkDestroySurfaceKHR destroy{};
   HWND window{};
   std::unique_ptr<lumit::VulkanSwapchain> swap;
+  int missed{};
   ~View() {
     swap.reset();
     if (surface) destroy(instance, surface, nullptr);
@@ -167,46 +168,91 @@ bool CompositorVulkan::AcquireTexture(int64_t token,
                                     presentation_, token, out);
 }
 
+void CompositorVulkan::Detach(FlutterViewId id) {
+  std::shared_ptr<View> gone;
+  std::lock_guard<std::mutex> guard(views_lock_);
+  auto found = views_.find(id);
+  if (found == views_.end()) return;
+  gone = std::move(found->second);
+  views_.erase(found);
+}
+
+void CompositorVulkan::Tell(Notice notice) {
+  static const UINT message = RegisterWindowMessageW(L"LumitGraphics");
+  const HWND window = engine_->WindowForVulkanView(kImplicitViewId);
+  if (window)
+    PostMessageW(GetAncestor(window, GA_ROOT), message,
+                 static_cast<WPARAM>(notice), 0);
+}
+
+void CompositorVulkan::Missed(FlutterViewId id, View& view, VkResult status) {
+  if (status == VK_ERROR_DEVICE_LOST) {
+    // Flutter's own images were on the device, so nothing can be drawn again
+    // in this process. The runner reopens Lumit.
+    if (!lost_) Tell(Notice::kLost);
+    lost_ = true;
+    return;
+  }
+  if (view.missed >= lumit::VulkanSwapchain::kRetries) return;
+  ++view.missed;
+  if (status == VK_ERROR_SURFACE_LOST_KHR) Detach(id);
+  engine_->task_runner()->PostTask(
+      [engine = engine_] { engine->ScheduleFrame(); });
+}
+
+std::shared_ptr<CompositorVulkan::View> CompositorVulkan::Attach(
+    FlutterViewId id) {
+  const HWND window = engine_->WindowForVulkanView(id);
+  if (!window) return nullptr;
+  std::lock_guard<std::mutex> guard(views_lock_);
+  auto& entry = views_[id];
+  if (entry && entry->window == window) return entry;
+  auto view = std::make_shared<View>();
+  view->instance = instance_;
+  view->destroy = vk_.vkDestroySurfaceKHR;
+  view->window = window;
+  VkWin32SurfaceCreateInfoKHR ci{
+      VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
+  ci.hinstance = GetModuleHandleW(nullptr);
+  ci.hwnd = window;
+  auto create = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
+      vk_.resolve(instance_, "vkCreateWin32SurfaceKHR"));
+  if (!create || create(instance_, &ci, nullptr, &view->surface) != VK_SUCCESS)
+    return nullptr;
+  VkBool32 supported = VK_FALSE;
+  if (vk_.vkGetPhysicalDeviceSurfaceSupportKHR(
+          physical_, family_, view->surface, &supported) != VK_SUCCESS ||
+      !supported)
+    return nullptr;
+  view->swap = std::make_unique<lumit::VulkanSwapchain>(
+      vk_, physical_, device_, family_, queue_, view->surface);
+  return entry = std::move(view);
+}
+
 bool CompositorVulkan::CreateBackingStore(
     const FlutterBackingStoreConfig& config, FlutterBackingStore* out) {
-  const HWND window = engine_->WindowForVulkanView(config.view_id);
-  if (!window) return false;
-  auto& entry = views_[config.view_id];
-  if (!entry || entry->window != window) {
-    auto view = std::make_shared<View>();
-    view->instance = instance_;
-    view->destroy = vk_.vkDestroySurfaceKHR;
-    view->window = window;
-    VkWin32SurfaceCreateInfoKHR ci{
-        VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    ci.hinstance = GetModuleHandleW(nullptr);
-    ci.hwnd = window;
-    auto create = reinterpret_cast<PFN_vkCreateWin32SurfaceKHR>(
-        vk_.resolve(instance_, "vkCreateWin32SurfaceKHR"));
-    if (!create ||
-        create(instance_, &ci, nullptr, &view->surface) != VK_SUCCESS)
-      return false;
-    VkBool32 supported = VK_FALSE;
-    if (vk_.vkGetPhysicalDeviceSurfaceSupportKHR(
-            physical_, family_, view->surface, &supported) != VK_SUCCESS ||
-        !supported)
-      return false;
-    view->swap = std::make_unique<lumit::VulkanSwapchain>(
-        vk_, physical_, device_, family_, queue_, view->surface);
-    entry = std::move(view);
-  }
+  if (lost_) return false;
+  auto view = Attach(config.view_id);
+  if (!view) return false;
+  // The runner marks a see-through window (windows/runner/backdrop.cpp).
+  view->swap->SeeThrough(
+      GetPropW(GetAncestor(view->window, GA_ROOT), L"LumitSeeThrough") !=
+      nullptr);
   VkImage image{};
   VkFormat format{};
   VkExtent2D extent{static_cast<uint32_t>(config.size.width),
                     static_cast<uint32_t>(config.size.height)};
   const auto acquiring = lumit::FrameClock::now();
-  if (entry->swap->Acquire(extent, &image, &format) != VK_SUCCESS) return false;
-  if (entry->swap->extent().width != extent.width ||
-      entry->swap->extent().height != extent.height) {
-    entry->swap->Discard();
+  const auto status = view->swap->Acquire(extent, &image, &format);
+  if (status != VK_SUCCESS) {
+    Missed(config.view_id, *view, status);
     return false;
   }
-  auto* store = new Store{entry};
+  if (view->swap->solid() && !solid_) {
+    solid_ = true;
+    Tell(Notice::kSolid);
+  }
+  auto* store = new Store{std::move(view)};
   store->image = {sizeof(FlutterVulkanImage), reinterpret_cast<uint64_t>(image),
                   static_cast<uint32_t>(format)};
   presentation_.Begin(store->batch, acquiring);
@@ -250,8 +296,12 @@ bool CompositorVulkan::Present(FlutterWindowsView* view,
     TraceFirst("viewerPresent");
     first_viewer_ = false;
   }
-  if (store->presented)
-    view->OnVulkanFramePresented(layers[0]->size.width, layers[0]->size.height);
-  return store->presented;
+  if (!store->presented) {
+    Missed(view->view_id(), *store->view, status);
+    return false;
+  }
+  store->view->missed = 0;
+  view->OnVulkanFramePresented(layers[0]->size.width, layers[0]->size.height);
+  return true;
 }
 }  // namespace flutter

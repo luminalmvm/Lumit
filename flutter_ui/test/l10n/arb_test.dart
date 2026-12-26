@@ -70,6 +70,12 @@ const _bannedWordIsAnotherSense = {
   'cutInsertVideoTrack',
   'cutMicTarget',
   'cutMicDifferentLayer',
+  'keyNewSequenceLayer',
+  'keyNewAudioLayer',
+  'cutSoundOnItsOwnTrack',
+  'cutNewVideoDestination',
+  'cutNewAudioDestination',
+  'captionsUseTrackStyle',
 };
 
 List<File> _arbFiles() => (Directory('lib/l10n')

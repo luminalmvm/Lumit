@@ -428,6 +428,7 @@ Widget projectFooter(
   required VoidCallback onNewFolder,
   required void Function(List<FootageReference> footage) onNewComposition,
   required VoidCallback onToggleProxies,
+  Widget? size,
 }) {
   final active = missingOnly && missing > 0;
   final count = t.kicker.copyWith(letterSpacing: _footerCountTracking);
@@ -524,6 +525,10 @@ Widget projectFooter(
                             context, l10n.projectItemCount(items), count)
                     ? const SizedBox.shrink()
                     : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        if (size != null && box.maxWidth >= 190) ...[
+          size,
+          const SizedBox(width: _footerGap),
+        ],
         if (missing > 0)
           Flexible(
               child: LumitTooltip(

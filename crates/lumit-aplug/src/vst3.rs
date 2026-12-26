@@ -74,7 +74,6 @@ use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::port_routing::PortRouting;
 use crate::vst3_units::Units;
-use vst3::Steinberg::Vst::AudioBusBuffers;
 mod binary;
 mod handler;
 mod messages;
@@ -105,7 +104,7 @@ pub const BUNDLE_EXTENSION: &str = "vst3";
 /// vendors and is accepted as it is.
 #[must_use]
 pub fn payload(bundle: &Path) -> Option<PathBuf> {
-    binary::payload(bundle)
+    crate::vst3_bundle::payload(bundle)
 }
 
 /// One loaded `.vst3` bundle.
@@ -264,8 +263,8 @@ pub struct Vst3Instance {
     activated: bool,
     processing: bool,
     routing: Option<PortRouting>,
-    inputs: Vec<AudioBusBuffers>,
-    outputs: Vec<AudioBusBuffers>,
+    inputs: processing::Buses,
+    outputs: processing::Buses,
     connections: Option<messages::Connections>,
     editor: Option<editor::Editor>,
     edits: crate::gestures::EditorEvents,
@@ -356,8 +355,8 @@ impl Vst3Instance {
             activated: false,
             processing: false,
             routing: None,
-            inputs: Vec::new(),
-            outputs: Vec::new(),
+            inputs: Default::default(),
+            outputs: Default::default(),
             connections,
             editor: None,
             edits: Default::default(),

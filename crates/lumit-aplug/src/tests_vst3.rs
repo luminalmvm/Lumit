@@ -46,7 +46,7 @@ use crate::VST3_HOST_ACTIONS;
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
-    lumit_aplug_testplug::vst3::fixture::bundle(root, &built_cdylib()?).ok()
+    lumit_aplug_testplug::vst3::fixture::bundle(&root.join("Maker"), &built_cdylib()?).ok()
 }
 
 /// The one `.vst3` this process loads, laid out once.

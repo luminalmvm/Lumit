@@ -32,6 +32,11 @@ void main() {
       return (state: p.state, uiState: p.uiState, layer: layer);
     }
 
+    Future<void> foldTransitions(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('fx-group-transitions')));
+      await tester.pumpAndSettle();
+    }
+
     Future<void> mount(
       WidgetTester tester,
       dynamic p, {
@@ -57,6 +62,7 @@ void main() {
         (tester) async {
       final p = withLayer();
       await mount(tester, p);
+      await foldTransitions(tester);
 
       expect(find.text('Gaussian blur'), findsOneWidget);
       expect(find.byKey(const ValueKey('fx-item-blur')), findsOneWidget);
@@ -75,6 +81,7 @@ void main() {
         (tester) async {
       final p = withLayer();
       await mount(tester, p);
+      await foldTransitions(tester);
 
       expect(p.layer.getEffects(), isEmpty);
       // The gap has to be at least `kDoubleTapMinTime`; anything shorter is not
@@ -170,7 +177,8 @@ void main() {
                   BridgePresetInfo(
                       name: 'Same', path: path, group: '', keyed: false),
               ]);
-      await tester.tap(find.byKey(const ValueKey('fx-star-blur')));
+      await tester
+          .tap(find.byKey(const ValueKey('preset-star-Same')).first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Same'), findsNWidgets(2));
@@ -190,6 +198,7 @@ void main() {
 
       final p = withLayer();
       await mount(tester, p);
+      await foldTransitions(tester);
 
       expect(find.text('Favourites'), findsNothing,
           reason: 'nothing starred, so no standing instruction to star '

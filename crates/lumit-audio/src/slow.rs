@@ -1,7 +1,7 @@
 //! The mix played slower than it was made, with its pitch kept: the Viewer's
 //! playback speed.
 //!
-//! The same grains as [`crate::speed::keep_pitch`], 40 ms long, half
+//! The same grains as [`crate::speed::Grid::keep_pitch`], 40 ms long, half
 //! overlapped under a Hann window and each nudged by up to 10 ms to line up
 //! with the last. That one works on a whole slice at once. This one lays a
 //! grain each time the sound card has used up the last, reading the live mix

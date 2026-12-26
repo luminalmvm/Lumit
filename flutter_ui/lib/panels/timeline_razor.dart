@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 
 import '../icons/icons.dart';
+import '../state/group_clock.dart' show ownFrameOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'timeline_snap.dart';
@@ -47,8 +48,11 @@ List<BridgeLayerEntry> razorTargets(
   required BridgeLayerEntry? clicked,
   required bool allLayers,
 }) {
-  bool spans(BridgeLayerEntry entry) =>
-      entry.info.hasTimelineSpan && frame > entry.info.inFrame && frame < entry.info.outFrame;
+  bool spans(BridgeLayerEntry entry) {
+    if (!entry.info.hasTimelineSpan) return false;
+    final at = ownFrameOf(entry.layer, frame);
+    return at > entry.info.inFrame.toInt() && at < entry.info.outFrame.toInt();
+  }
 
   if (allLayers) {
     return [
@@ -283,7 +287,7 @@ class _RazorCutLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RazorCutLinePainter old) =>
-      old.at != at || old.lineX != lineX || old.mark != mark;
+      old.lineX != lineX || old.mark != mark;
 }
 
 /// Split the selected layers at the playhead, the Split layer command, as one

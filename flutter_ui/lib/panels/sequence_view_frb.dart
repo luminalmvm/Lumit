@@ -379,7 +379,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
         '|${clip.source}|${rationalSeconds(clip.sourceIn)}|${rationalSeconds(clip.sourceOut)}'
-        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|$bands';
+        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|$bands'
+        '|${waveSource(context, widget.entry, clip)}';
     if (_peakKeys[id] == key) return;
     _peakKeys[id] = key;
     _waveReads.request(id, () => widget.entry.layer.clipAudioPeaks(
@@ -407,10 +408,17 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   double _xOf(num frame) => widget.axis.xOf(frame);
 
   int _draggedFrames(double dx) {
-    final perFrame = widget.axis.perFrame;
-    final shift = perFrame <= 0 ? 0 : (dx / perFrame).round();
     final drag = _drag;
-    if (drag == null || drag.grab == BarGrab.move) return shift;
+    if (drag == null) return 0;
+    final shift = widget.axis
+        .travel(
+            _xOf((drag.grab == BarGrab.trimOut
+                    ? drag.clip.endFrame
+                    : drag.clip.startFrame)
+                .toInt()),
+            dx)
+        .round();
+    if (drag.grab == BarGrab.move) return shift;
     return cutClampShift(
       clip: drag.clip,
       grab: drag.grab,
@@ -715,6 +723,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final drag = _drag;
     final moving = drag != null && drag.carries(clip.id);
     final shift = moving ? _draggedFrames(drag.dx) : 0;
+    final drawn = _drawnSpan(clip);
     final (x, length) = _place(clip);
     final prefix = leaving ? (_edits.keptPrefix(clip) * widget.axis.perFrame).clamp(0.0, length) : 0.0;
     final left = x + prefix, extent = length - prefix;
@@ -821,8 +830,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                           gainDb: clip.gainDb + widget.entry.info.audioGainDb,
                         )),
                       )
-                    : WaveformView(
-                    paintKey: ValueKey<String>('seq-wave-${clip.id}'),
+                    : Stack(fit: StackFit.expand, children: [
+                      for (final (nth, piece) in clipPieces(widget.axis,
+                          drawn.$1, drawn.$2, left - crop, width).indexed)
+                    WaveformView(
+                    paintKey: ValueKey<String>(nth == 0
+                        ? 'seq-wave-${clip.id}' : 'seq-wave-${clip.id}@$nth'),
                     peaks: _peaks[clip.id.toString()],
                     painter: (peaks, reveal) => WaveformPainter(
                       peaks: peaks,
@@ -830,20 +843,20 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       // Canvas x 0 is the clip's own left edge, and its
                       // placed clock starts at `place_start` — so a slid
                       // clip carries its wave with it and nothing refetches.
-                      originSeconds: originSeconds,
+                      originSeconds: widget.fps <= 0
+                          ? originSeconds
+                          : originSeconds + piece.origin / widget.fps,
                       secondsPerPixel:
-                          widget.axis.perFrame <= 0 || widget.fps <= 0
-                              ? 0.0
-                              : 1 / (widget.axis.perFrame * widget.fps),
-                      left: 0,
-                      right: width,
+                          widget.fps <= 0 ? 0 : piece.step / widget.fps,
+                      left: piece.left,
+                      right: piece.right,
                       colours: clipWaveColours(label, t.textPrimary),
                       style: widget.style,
                       gainDb:
                           clip.gainDb + widget.entry.info.audioGainDb,
                       full: t.error,
-                    ),
-                  ),
+                    )),
+                    ]),
                 ),
                 if (room >= 25)
                   Positioned(
@@ -856,8 +869,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                             right: 4),
                         child: Align(alignment: Alignment.centerLeft,
                           child: Row(children: [
-                            Expanded(child: Text(name, style: t.small.copyWith(color: ink, fontSize: clipNameSize, fontFamilyFallback: timelineFontFallback),
-                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            Expanded(child: Upright(child: Text(name, style: t.small.copyWith(color: ink, fontSize: clipNameSize, fontFamilyFallback: timelineFontFallback),
+                              maxLines: 1, overflow: TextOverflow.ellipsis))),
                             if (showLink)
                               glyph.LumitIcon(LumitIcons.link,
                                   size: linkedClipMarkWidth, colour: t.textSecondary),
@@ -871,7 +884,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     child: IgnorePointer(
                       child: CustomPaint(painter: KeySummaryPainter(
                         frames: frames,
-                        axis: TimelineAxis(frames: widget.axis.frames, width: widget.axis.span, inset: 0),
+                        axis: TimelineAxis(
+                            frames: widget.axis.frames,
+                            width: widget.axis.perFrame * widget.axis.frames,
+                            inset: 0),
                         ink: summaryInk(t),
                         shift: clip.startExact - clip.startFrame -
                             (moving && drag.grab == BarGrab.trimIn ? shift : 0),
@@ -1126,7 +1142,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       clipPreview.finish();
       return;
     }
-    clipPreview.update(ui, held.revision, held.clip, held.motion(shift));
+    clipPreview.update(ui, held.revision, widget.entry.layer, held.clip, held.motion(shift));
   }
 
   void _finishDrag({bool commit = false}) {

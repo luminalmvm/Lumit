@@ -211,6 +211,7 @@ void main() {
       await makeComp(tester);
       final comp = p.uiState.selectedComp!;
       p.uiState.setSelection([comp.addSolidLayer()]);
+      p.uiState.model.refresh();
       var claimed = true;
       p.uiState.duplicateClaim = () => claimed;
       duplicateSelectionFrb(p.state, p.uiState);

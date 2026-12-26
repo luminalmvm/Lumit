@@ -12,6 +12,7 @@ import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../src/rust/api/layer.dart' show BridgeClip;
+import '../state/os_keys.dart';
 import '../state/caption_selection.dart';
 import '../state/caption_tracks.dart';
 import '../widgets/controls.dart';
@@ -300,7 +301,13 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _selection.choose(_layerId, {cue.index});
     if (hit != null) {
       final first = (hit.start - 1e-7).ceil();
-      _ui.scrubTo(first < hit.end ? first : hit.start.floor());
+      _ui.scrubTo(switch (widget.axis) {
+        ClockedAxis(:final clock, :final run) when run.backwards =>
+          (clock.compWithin(hit.end, run) + 1e-3).floor() + 1,
+        ClockedAxis(:final clock, :final run) =>
+          (clock.compWithin(hit.start, run) - 1e-3).ceil(),
+        _ => first < hit.end ? first : hit.start.floor(),
+      });
     }
   }
 
@@ -339,7 +346,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
         _abandon();
         return;
       }
-      setState(() => group.place(widget.axis.framesOfPx(x - _down.dx)));
+      setState(() => group.place(widget.axis.travel(_down.dx, x - _down.dx)));
       return;
     }
     final drag = _drag;
@@ -349,7 +356,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       return;
     }
     final item = drag.item;
-    final raw = widget.axis.framesOfPx(x - drag.downX);
+    final raw = widget.axis.travel(
+        widget.axis.xOf(drag.grab == _Grab.end ? item.end : item.start),
+        x - drag.downX);
     final result = _snap.updateExact(
       raw, widget.axis.perFrame,
       [
@@ -358,7 +367,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       ],
       widget.snapTargets,
       widget.magnet && !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
       exclude: (s) {
         final id = '$_layerId/cue/${drag.track.cues[item.at].index}';
         final next = drag.next;
@@ -630,7 +639,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       key: const ValueKey<String>('tl-caption-drag-hint'),
       left: x + 8 + pill > widget.axis.width ? x - 8 - pill : x + 8,
       top: 1,
-      child: HintPill(text: text),
+      child: Upright(child: HintPill(text: text)),
     );
   }
 }
@@ -716,8 +725,7 @@ class _BlocksPainter extends CustomPainter {
   bool shouldRepaint(_BlocksPainter old) =>
       old.motion != motion || old.track != track ||
       old.drag != drag ||
-      old.axis.perFrame != axis.perFrame ||
-      old.axis.inset != axis.inset ||
+      old.axis != axis ||
       old.joint != joint || old.hoverWord != hoverWord || old.editable != editable ||
       old.open != open || group != null || old.group != null || old.over != over ||
       old.look != look ||

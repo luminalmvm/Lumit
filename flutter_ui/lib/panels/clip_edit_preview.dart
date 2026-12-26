@@ -6,19 +6,21 @@ class ClipEditPreview {
   bool _queued = false;
   bool _shown = false;
 
-  void update(LumitUiState ui, int revision, BridgeClip clip, BridgeSelectionEdit action) {
+  void update(LumitUiState ui, int revision, LayerReference layer, BridgeClip clip,
+      BridgeSelectionEdit action, {double? near}) {
     final comp = ui.selectedComp;
     if (comp == null || revision != ui.model.heldRevision) {
       finish();
       return;
     }
+    final playhead = ui.playheadFrame.value;
+    final head = ui.frameOn(layer);
     int onClip(int shift) {
-      final head = ui.playheadFrame.value;
       final start = clip.startFrame + shift;
       return head >= start && head < clip.endFrame + shift ? head : start;
     }
 
-    final int frame = switch (action) {
+    final int own = switch (action) {
       BridgeSelectionEdit_Move(:final byFrames) ||
       BridgeSelectionEdit_Slide(:final byFrames) => onClip(byFrames),
       BridgeSelectionEdit_Trim(:final startFrame, :final endFrame, :final ripple) =>
@@ -31,6 +33,7 @@ class ClipEditPreview {
           : min(clip.endFrame - 1, clip.startFrame + frames ~/ 2),
       _ => onClip(0),
     };
+    final frame = own == head ? playhead : compFrameOf(layer, own, near: near ?? playhead);
     _next = (ui: ui, comp: comp, revision: revision, frame: max(0, frame), action: action);
     if (_queued) return;
     _queued = true;

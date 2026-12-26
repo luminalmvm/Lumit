@@ -475,6 +475,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// control always sets this before the row reads it.
   bool _claimed = false;
   bool _selectOnNameTap = false;
+  final DoubleTap _nameTaps = DoubleTap();
 
   void _namePointerDown(PointerDownEvent event) {
     final keys = HardwareKeyboard.instance;
@@ -549,11 +550,14 @@ class _OutlineRowState extends State<OutlineRow> {
                           info, widget.widths[TimelineGroup.render] ?? 0)),
                       TimelineGroup.compose => _audioOnly
                           ? const SizedBox.shrink()
-                          : _ownClick(_composeCells(info, widget.widths[TimelineGroup.compose] ?? 0)),
+                          : _ownClick(NoRowMarquee(
+                              child: _composeCells(info,
+                                  widget.widths[TimelineGroup.compose] ?? 0))),
                       TimelineGroup.parent => _audioOnly
                           ? const SizedBox.shrink()
-                          : _ownClick(_parentCell(
-                              info, widget.widths[TimelineGroup.parent] ?? 0)),
+                          : _ownClick(NoRowMarquee(
+                              child: _parentCell(info,
+                                  widget.widths[TimelineGroup.parent] ?? 0))),
                       // What this layer's own picture cost in the last measured
                       // frame (docs/13 §7.1). A readout, not a control: it neither
                       // selects the layer nor claims the click.
@@ -741,13 +745,14 @@ class _OutlineRowState extends State<OutlineRow> {
                         layer: layer.internallayerId.toString());
                     if (save == null) {
                       _commitDrag();
-                    } else {
-                      widget.layerDrag.release(widget.blockHeights, cancelled: true);
+                    } else if (_dragEscape.end()) {
+                      _dropLift();
                       save();
                     }
                   },
-                  onVerticalDragCancel: () => widget.layerDrag
-                      .release(widget.blockHeights, cancelled: true),
+                  onVerticalDragCancel: () {
+                    if (_dragEscape.end()) _dropLift();
+                  },
                   child: _name(t, id, info),
                 )),
         ),
@@ -973,6 +978,11 @@ class _OutlineRowState extends State<OutlineRow> {
       );
     }
     final sequence = hasTimelineClips(widget.entry);
+    void tapName() {
+      _finishNameSelection();
+      if (_nameTaps.tap()) _openLayer();
+    }
+
     // A property link dropped on the name writes the layer alone.
     return LinkDrop(
       ref: (link) => PropertyRef.layer(info.name,
@@ -980,8 +990,7 @@ class _OutlineRowState extends State<OutlineRow> {
       child: GestureDetector(
         key: ValueKey<String>('tl-name-$id'),
         behavior: HitTestBehavior.opaque,
-        onTap: widget.groupDrag ? _finishNameSelection : null,
-                onDoubleTap: () { _finishNameSelection(); if (!sequence) _openLayer(); },
+        onTap: sequence ? _finishNameSelection : tapName,
         child: SizedBox(
           height: t.density.laneRow,
           child: Align(
@@ -990,9 +999,15 @@ class _OutlineRowState extends State<OutlineRow> {
               Flexible(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onDoubleTap: sequence ? _openLayer : null,
+                  onTap: sequence ? tapName : null,
                   child: Text(shownLayerName(info),
-                    style: widget.selected ? t.bodyPrimary : t.body,
+                    style: widget.selected
+                        ? t.bodyPrimary
+                        : hasVisibilitySwitch(info.kind,
+                                    hasPicture: widget.hasPicture) &&
+                                !info.switches.visible
+                            ? t.body.copyWith(color: t.textDisabled)
+                            : t.body,
                     textDirection: nameDirection(shownLayerName(info)),
                     textAlign: TextAlign.left,
                     overflow: TextOverflow.ellipsis),

@@ -481,7 +481,8 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host guarantees live process data for the call.
         let data = unsafe { &*data };
-        if data.numInputs != self.kind.inputs() as i32 {
+        let flushing = data.numSamples == 0;
+        if !flushing && data.numInputs != self.kind.inputs() as i32 {
             return kInvalidArgument;
         }
         let block = self.block.get();
@@ -490,6 +491,9 @@ impl IAudioProcessorTrait for Plug {
         // SAFETY: the parameter changes, when present, are the host's and live
         // for the call.
         unsafe { self.read_changes(data, block) };
+        if flushing {
+            return kResultOk;
+        }
 
         if self.kind == Kind::Hang && std::env::var_os(HANG_ENV).is_some() {
             loop {

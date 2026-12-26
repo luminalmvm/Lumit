@@ -588,8 +588,9 @@ void main() {
       final folder = p.state.project!.newFolder(name: 'Old');
       ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
       await tester.pumpAndSettle();
-      await doubleClick(tester, rowText('Old'));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find
+          .byKey(ValueKey<String>('project-twirl-${folder.internalid}')));
+      await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
@@ -902,6 +903,28 @@ void main() {
       await tester.pump();
       expect(find.byKey(const ValueKey('rename-field')), findsNothing,
           reason: 'a per-panel binding is live in the focused panel only');
+    });
+
+    testWidgets('F2 renames a folder, which Enter goes inside', (tester) async {
+      final p = freshProject();
+      p.state.project!.newFolder(name: 'Shots');
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      p.uiState.activePane.value = Panel.project.pane();
+      await tester.tap(rowText('Shots'));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('rename-field')), 'Takes');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(rowText('Takes'), findsOneWidget);
     });
 
     testWidgets('the bottom bar makes a folder, filed into the picked one',

@@ -48,20 +48,19 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
     return null;
   }
 
+  bool get _hasKeys {
+    final ui = _keysUi;
+    if (!mounted || ui == null || lumitModalOpen) return false;
+    if (ui.activePanel != Panel.presets) return false;
+    final focused = FocusManager.instance.primaryFocus?.context;
+    return focused == null ||
+        (focused.widget is! EditableText &&
+            focused.findAncestorWidgetOfExactType<EditableText>() == null);
+  }
+
   /// The picked tile, while Effects & presets has the keys and no field or
   /// window has them first.
-  LibraryPreset? get _keyedTile {
-    final ui = _keysUi;
-    if (!mounted || ui == null || lumitModalOpen) return null;
-    if (ui.activePanel != Panel.presets) return null;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
-      return null;
-    }
-    return _picked;
-  }
+  LibraryPreset? get _keyedTile => _hasKeys ? _picked : null;
 
   bool _onTileKey(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
@@ -69,10 +68,22 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return false;
     }
-    final picked = _keyedTile;
     final ui = _keysUi;
-    if (picked == null || ui == null || ui.keymap.stops(event)) return false;
+    if (!_hasKeys || ui == null || ui.keymap.stops(event)) return false;
+    final picked = _picked;
     final key = event.logicalKey;
+    if (picked == null) {
+      final first = _visible.firstOrNull;
+      if (first == null ||
+          (key != LogicalKeyboardKey.arrowLeft &&
+              key != LogicalKeyboardKey.arrowRight &&
+              key != LogicalKeyboardKey.arrowUp &&
+              key != LogicalKeyboardKey.arrowDown)) {
+        return false;
+      }
+      _pickTile(first, plain: true);
+      return true;
+    }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       if (event is KeyDownEvent &&

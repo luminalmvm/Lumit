@@ -150,6 +150,7 @@ class _HouseSliderState extends State<HouseSlider>
           },
           onHorizontalDragCancel: () {
             _glow.mark(motion, held: false);
+            if (_escape.revert()) return;
             if (_pending != null) setState(() => _pending = null);
             (widget.onChangeCancel ?? widget.onChangeEnd)?.call();
           },

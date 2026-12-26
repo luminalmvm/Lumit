@@ -59,7 +59,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
 
   Future<void> _dropItems(
       CompositionReference comp, List<ItemReference> items, Offset global,
-      CutLanding landing) async {
+      CutLanding landing, {_FootagePlan? place}) async {
     final ui = _ui;
     if (ui == null) return;
     final footage = [
@@ -69,7 +69,8 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     if (widget.audio || !items.any((item) =>
         item is ItemReference_Composition || item is ItemReference_Solid)) {
       if (footage.isNotEmpty) {
-        await _dropFootage(comp, footage, _planFootage(ui, landing, global));
+        await _dropFootage(
+            comp, footage, place ?? _planFootage(ui, landing, global));
       }
       return;
     }
@@ -137,7 +138,8 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     final track = landing.track == null ? null : _tracks[landing.track!];
     final at = _pointOnLanes(global);
     if (track != null && at != null && HardwareKeyboard.instance.isAltPressed) {
-      final clip = cutClipGrabAt(track, _laneAxis, at.dx)?.clip;
+      final (on, x) = cutAxisAt(track, _laneAxis, at.dx);
+      final clip = cutClipGrabAt(track, on, x)?.clip;
       if (clip != null) return (footage) => BridgeSelectionEdit.takes(clip: clip.id, footage: footage);
     }
     final target = track?.entry.layer;
@@ -182,7 +184,8 @@ extension _CutLandings on _CutTimelinePanelFrbState {
           track: index,
           sound: row.audioOnly,
           fresh: row.fresh ?? 0,
-          frame: row.startFrame,
+          frame: index == null ? row.startFrame
+              : cutShownAt(_tracks[index], row.startFrame, near: landing.frame).floorNear,
           length: max(1, row.endFrame - row.startFrame),
           label: request.label,
           caught: null,
@@ -201,7 +204,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
         if (track.clip(id) case final clip?)
           (
             track: null, sound: track.sound, fresh: 0,
-            frame: clip.startFrame + drag.shift, length: clip.endFrame - clip.startFrame,
+            frame: cutShownAt(track, clip.startFrame + drag.shift).floorNear, length: clip.endFrame - clip.startFrame,
             label: shownClipStripName(clip), caught: null,
           )
     ];
@@ -245,6 +248,9 @@ extension _CutLandings on _CutTimelinePanelFrbState {
             : min(scroll + pane.viewport, videoEdge) - (box.fresh + 1) * height;
       }
       final x = axis.xOf(box.frame);
+      final (on, along) = cutAxisAt(row == null ? null : _tracks[row], axis, x);
+      final width = max(2.0, on is! ClockedAxis ? box.length * axis.perFrame
+          : on.xOf(on.frameAtExact(along) + box.length) - along);
       final colour = box.sound ? timelineAudioTint(t, row == null ? 0 : _tracks[row].entry.info.label) : t.m.drop;
       final label = row != null ? box.label
           : box.sound ? l10n.cutNewAudioDestination : l10n.cutNewVideoDestination;
@@ -252,10 +258,10 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       final line = height < (t.small.fontSize ?? 12) * (t.small.height ?? 1.3) + 4;
       children.add(Positioned(
         key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
-        left: x,
+        left: on is ClockedAxis && on.mirrored ? x - width : x,
         top: line ? top.clamp(scroll, max(scroll, scroll + pane.viewport - 2)) : top + 1,
         height: line ? 2 : height - 2,
-        width: max(2.0, box.length * axis.perFrame),
+        width: width,
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: row != null || spec.isStill ? 1.0 : 0.0, end: 1.0),
           duration: spec.duration,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -276,5 +277,65 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(api.pages.last, 4);
     expect(api.counts.last, greaterThan(0));
+  });
+
+  testWidgets('a clip reads the part it plays with room to trim, not the file',
+      (tester) async {
+    final id = UuidValue.fromString(const Uuid().v4());
+    final layer = LayerReference(
+        internalprojectId: id, internalcompId: id, internallayerId: id);
+    final clip = _clip(id, id, trim: 1000, seconds: 5);
+    final strips =
+        CutColorStrips(CutColorStore(), TimelineAssets(), () {}, () {}, tester);
+    addTearDown(strips.dispose);
+    for (var i = 0; i < 3; i++) {
+      strips.begin();
+      strips.want(layer, clip, 0, 0, 0, 5, 256);
+      strips.finish();
+      await tester.pump();
+    }
+    var reads = 0;
+    while (api.pages.length > reads) {
+      reads = api.pages.length;
+      api.complete(api.counts.last == 0 ? 0 : 1, built: true);
+      await tester.pump();
+    }
+    expect(api.pages.reduce(min), 990 * 60 ~/ 64);
+    expect(api.pages.reduce(max), 1015 * 60 ~/ 64);
+  });
+
+  testWidgets('a file that cannot be read is left until the media changes',
+      (tester) async {
+    final id = UuidValue.fromString(const Uuid().v4());
+    final layer = LayerReference(
+        internalprojectId: id, internalcompId: id, internallayerId: id);
+    final clip = _clip(id, id, seconds: 3);
+    final strips =
+        CutColorStrips(CutColorStore(), TimelineAssets(), () {}, () {}, tester);
+    addTearDown(strips.dispose);
+    Future<void> schedule(int media) async {
+      strips.begin();
+      strips.want(layer, clip, media, 0, 0, 3, 180);
+      strips.finish();
+      await tester.pump();
+    }
+
+    for (var i = 0; i < 3; i++) {
+      await schedule(0);
+    }
+    Future<int> failAll() async {
+      final before = api.pages.length;
+      for (var i = 0; i < 20; i++) {
+        if (!api.pending.isCompleted) api.complete(0, built: false);
+        await tester.pump(const Duration(seconds: 5));
+      }
+      return api.pages.length - before;
+    }
+
+    expect(api.pages, isNotEmpty);
+    expect(await failAll(), inInclusiveRange(2, 6));
+    expect(await failAll(), 0, reason: 'nothing asks again by itself');
+    await schedule(1);
+    expect(await failAll(), greaterThan(0));
   });
 }

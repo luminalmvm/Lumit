@@ -343,7 +343,7 @@ class _FxConsoleState extends State<_FxConsole> {
     // the group order.
     final buckets = <String?, List<FxConsoleEntry>>{};
     for (final entry in fxConsoleMatches(_entries, _query.text)) {
-      if (_category != null && entry.group != _category) continue;
+      if (_category != null && _headingOf(entry) != _category) continue;
       (buckets[_headingOf(entry)] ??= []).add(entry);
     }
     return [for (final bucket in buckets.values) ...bucket];

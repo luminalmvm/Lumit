@@ -1,4 +1,5 @@
 use super::*;
+use crate::transcript::TranscriptEdit;
 
 pub mod impact;
 
@@ -60,6 +61,7 @@ impl DocumentStore {
     ) -> Arc<Document> {
         let name = op.name().into();
         journal.moved_locally(&op, &inverse);
+        let mut kept = whole_transcript(&op, &arc);
         let at = self.revision() + 1;
         if changes_nothing(&op, &inverse) {
             journal.unrecorded = at;
@@ -67,28 +69,34 @@ impl DocumentStore {
             let inverse = Packed::new(inverse, journal.latest());
             let entry = JournalEntry {
                 playhead: None,
-                op: Packed::copy(&mut op, [&inverse]),
+                op: Packed::copy(kept.as_mut().unwrap_or(&mut op), [&inverse]),
                 inverse,
                 name,
                 at,
             };
-            let merge = follows_passage(journal.undo.last(), &entry);
-            match journal.group {
-                Some(ref mut held) if !apart => held.push(entry),
-                None if !apart && merge => {
-                    if let Some(last) = journal.undo.last_mut() {
-                        last.op = entry.op;
-                        last.at = at;
-                    }
+            let begun = if apart || journal.group.is_some() {
+                None
+            } else {
+                begun_transcription(&journal.undo, &entry)
+            };
+            if let Some(step) = begun {
+                if step + 1 < journal.undo.len() {
+                    journal.unrecorded = at;
                 }
-                _ => journal.push_step(entry),
+                journal.undo[step].op = entry.op;
+                journal.undo[step].at = at;
+            } else {
+                match journal.group {
+                    Some(ref mut held) if !apart => held.push(entry),
+                    _ => journal.push_step(entry),
+                }
+                if apart {
+                    journal.group_redo = None;
+                } else if journal.group.is_some() && journal.group_redo.is_none() {
+                    journal.group_redo = Some(std::mem::take(&mut journal.redo));
+                }
+                journal.redo.clear();
             }
-            if apart {
-                journal.group_redo = None;
-            } else if journal.group.is_some() && journal.group_redo.is_none() {
-                journal.group_redo = Some(std::mem::take(&mut journal.redo));
-            }
-            journal.redo.clear();
         }
         self.current.store(arc.clone());
         self.bump_revision();
@@ -167,29 +175,37 @@ impl PendingEdit {
     }
 }
 
-fn follows_passage(previous: Option<&JournalEntry>, next: &JournalEntry) -> bool {
-    use crate::transcript::TranscriptEdit;
-    let Some(last) = previous else { return false };
-    if last.at.checked_add(1) != Some(next.at) {
-        return false;
+/// The op that sets the transcript a [`TranscriptEdit::Passage`] left, which is
+/// what redo wants once later passages have joined its step.
+fn whole_transcript(op: &Op, after: &Document) -> Option<Op> {
+    let Op::EditTranscript { item, edit } = op else {
+        return None;
+    };
+    matches!(**edit, TranscriptEdit::Passage { .. }).then(|| Op::EditTranscript {
+        item: *item,
+        edit: Box::new(TranscriptEdit::Set(after.transcripts.get(item).cloned())),
+    })
+}
+
+/// The step holding the transcription `next` carries on, so a whole run is one
+/// step however many passages it lands in and whatever is edited meanwhile.
+fn begun_transcription(undo: &[JournalEntry], next: &JournalEntry) -> Option<usize> {
+    let set = |op: &Op| match op {
+        Op::EditTranscript { item, edit } => match edit.as_ref() {
+            TranscriptEdit::Set(Some(transcript)) => Some((*item, Arc::clone(transcript))),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (item, later) = set(next.op.bare())?;
+    let (_, before) = set(next.inverse.bare())?;
+    if !before.extra.contains_key("resume_sample")
+        || before.stream != later.stream
+        || before.model != later.model
+    {
+        return None;
     }
-    let Op::EditTranscript { item, edit } = last.op.bare() else {
-        return false;
-    };
-    let TranscriptEdit::Set(Some(earlier)) = edit.as_ref() else {
-        return false;
-    };
-    if !earlier.extra.contains_key("resume_sample") {
-        return false;
-    }
-    let Op::EditTranscript { item: id, edit } = next.op.bare() else {
-        return false;
-    };
-    let TranscriptEdit::Set(Some(later)) = edit.as_ref() else {
-        return false;
-    };
-    item == id
-        && earlier.stream == later.stream
-        && earlier.model == later.model
-        && matches!(next.inverse.bare(),Op::EditTranscript{edit,..} if matches!(edit.as_ref(),TranscriptEdit::Set(Some(base)) if Arc::ptr_eq(earlier,base)))
+    undo.iter().rposition(|step| {
+        set(step.op.bare()).is_some_and(|(id, held)| id == item && Arc::ptr_eq(&held, &before))
+    })
 }

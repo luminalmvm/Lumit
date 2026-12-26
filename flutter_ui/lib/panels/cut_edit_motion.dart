@@ -245,13 +245,18 @@ class CutEditMotion {
       finish();
       return;
     }
+    (int, int) shown(CutTrack row) {
+      final (a, b) = cutOwnWindow(row, from.toDouble(), to.toDouble());
+      return row.window(a.floor(), b.ceil());
+    }
+
     final rows = {for (final row in before) row.id: row};
     final places = <Object, (CutTrack, BridgeClip)>{};
     if (origins.isNotEmpty && (restoring || action is BridgeSelectionEdit_Move)) {
       final current = {for (final row in after) row.id: row};
       for (final old in rows.values) {
         if (identical(old.clips, current[old.id]?.clips)) continue;
-        final (first, last) = old.window(from, to);
+        final (first, last) = shown(old);
         if (last - first > width) continue;
         for (var j = first; j < last; j++) {
           final clip = old.clips[j];
@@ -274,7 +279,7 @@ class CutEditMotion {
     for (final (index, row) in after.indexed) {
       final old = rows[row.id];
       if (identical(old?.clips, row.clips)) continue;
-      final (first, last) = row.window(from, to);
+      final (first, last) = shown(row);
       if (last - first > width) continue;
       if (old == null) {
         if (places.isNotEmpty) {
@@ -284,7 +289,7 @@ class CutEditMotion {
         }
         continue;
       }
-      final (lo, hi) = old.window(from, to);
+      final (lo, hi) = shown(old);
       if (hi - lo > width) continue;
       final visible = {
         for (var i = lo; i < hi; i++) old.clips[i].id: old.clips[i],

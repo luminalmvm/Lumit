@@ -38,13 +38,10 @@
 //! The two answer with the same [`ScanOutcome`], so nothing downstream can tell
 //! which one ran.
 
-use std::collections::VecDeque;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::Duration;
-pub const SILENT_LINE: &str =
-    "it isn't answering, so Lumit goes on without it and asks again at the next start";
 
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +51,9 @@ use crate::ipc::broker::{
     Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT, OPEN_PATIENCE,
 };
 use crate::schema::{match_name, validate};
+
+pub const SILENT_LINE: &str =
+    "it isn't answering, so Lumit goes on without it and asks again at the next start";
 
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
 ///
@@ -182,12 +182,14 @@ pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
     modules(&[dir.to_path_buf()], &|| false)
 }
 
+const MAX_DEPTH: usize = 4;
+
 fn modules(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
-    let mut pending: Vec<_> = roots.iter().rev().cloned().collect();
+    let mut pending: VecDeque<_> = roots.iter().map(|root| (root.clone(), 0)).collect();
     let mut visited = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut found = Vec::new();
-    while let Some(directory) = pending.pop() {
+    while let Some((directory, depth)) = pending.pop_front() {
         if cancelled() {
             break;
         }
@@ -202,21 +204,10 @@ fn modules(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
                 return found;
             }
             let path = entry.path();
-            match path.extension().and_then(|ext| ext.to_str()) {
-                Some(crate::vst3::BUNDLE_EXTENSION) => add_module(path, &mut seen, &mut found),
-                Some("clap") if path.is_file() => add_module(path, &mut seen, &mut found),
-                Some("clap") => {
-                    let inside = path.join("Contents").join("MacOS");
-                    if let Ok(binaries) = std::fs::read_dir(inside) {
-                        for binary in binaries.flatten().map(|entry| entry.path()) {
-                            if binary.is_file() {
-                                add_module(binary, &mut seen, &mut found);
-                            }
-                        }
-                    }
-                }
-                _ if entry.file_type().is_ok_and(|kind| kind.is_dir()) => pending.push(path),
-                _ => {}
+            if crate::abi::Abi::of(&path).is_some() {
+                add_module(path, &mut seen, &mut found);
+            } else if depth < MAX_DEPTH && path.is_dir() {
+                pending.push_back((path, depth + 1));
             }
         }
     }
@@ -268,7 +259,7 @@ pub struct ScanOutcome {
     pub newly_silent: bool,
 }
 
-const DESCRIPTOR_REVISION: u32 = 9;
+const DESCRIPTOR_REVISION: u32 = 10;
 
 pub type ScanCache = BTreeMap<PathBuf, CachedModule>;
 
@@ -287,11 +278,7 @@ pub struct CachedModule {
 /// A file's size and when it was last written, in nanoseconds. `None` when
 /// either cannot be read, which is never cached.
 pub(crate) fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
-    let payload = (binary.extension().and_then(|ext| ext.to_str())
-        == Some(crate::vst3::BUNDLE_EXTENSION))
-    .then(|| crate::vst3::payload(binary))
-    .flatten();
-    let meta = std::fs::metadata(payload.as_deref().unwrap_or(binary)).ok()?;
+    let meta = std::fs::metadata(crate::vst3_bundle::payload(binary)?).ok()?;
     let written = meta
         .modified()
         .ok()?
@@ -529,6 +516,7 @@ fn ask(
                         continue;
                     }
                     offer(binary, &report, &switched_off, &mut outcome);
+                    entry.disabled = report.deferred.iter().map(|e| e.id.clone()).collect();
                     entry.report = report;
                 }
                 Some(Err(error)) => {

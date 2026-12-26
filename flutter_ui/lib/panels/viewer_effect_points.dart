@@ -481,7 +481,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   BridgeEffectValue _value(_Mark m, BridgeScalar? was, double v, int frame) =>
       BridgeEffectValue.float(was == null
           ? BridgeScalar.static_(v)
-          : viewerValue(_ui, effectPath(m.target.path, '${m.effect}'), was, v, widget.comp, frame));
+          : viewerValue(_ui, effectPath(m.target.path, '${m.effect}'), was, v,
+              onClock(widget.comp, m.layer), frame));
 
   void _end() {
     _escape.end();

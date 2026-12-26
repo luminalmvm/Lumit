@@ -61,7 +61,9 @@ class _SourceTimelineState extends State<SourceTimeline> {
     origin = e.localPosition.dx;
     moved = false;
     final secondary = e.buttons == kSecondaryMouseButton;
-    final edge = secondary || HardwareKeyboard.instance.isControlPressed
+    final edge = secondary ||
+            HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed
         ? null
         : RegionDrag.edgeAt(axis, origin, region);
     if (secondary || edge != null) {

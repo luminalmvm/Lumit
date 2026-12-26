@@ -389,8 +389,7 @@ class PlayheadKeyedField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable: playheadOverride ??
-            Provider.of<LumitUiState>(context, listen: false).playheadFrame,
+        valueListenable: playheadOverride ?? rowPlayhead(context),
         builder: (context, frame, _) => KeyedValueField(
           fieldKey: fieldKey,
           value: sampledScalar(scalar, timeOfFrame(comp, frame)) * scale,

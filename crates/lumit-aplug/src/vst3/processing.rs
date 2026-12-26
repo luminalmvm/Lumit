@@ -1,4 +1,5 @@
 use super::Vst3Instance;
+use crate::describe::PortInfo;
 use crate::instance::HostError;
 use crate::ipc::proto::PortSetup;
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
@@ -174,7 +175,7 @@ impl Vst3Instance {
         if self.activated {
             return Ok(());
         }
-        let route = self.arrange_ports(setup_ports)?;
+        let (route, ports) = self.arrange_ports(setup_ports)?;
 
         // The mains carry the layer's sound; anything else — an aux, a
         // sidechain — is switched off rather than fed silence.
@@ -220,10 +221,8 @@ impl Vst3Instance {
         if unsafe { self.component.setActive(1) } != kResultOk {
             return Err(HostError::ActivateRefused);
         }
-        self.inputs
-            .resize_with(self.bus_count(true).max(0) as usize, empty_bus);
-        self.outputs
-            .resize_with(self.bus_count(false).max(0) as usize, empty_bus);
+        self.inputs = Buses::of(&ports.inputs);
+        self.outputs = Buses::of(&ports.outputs);
         self.routing = Some(route);
         self.activated = true;
         Ok(())
@@ -276,10 +275,12 @@ impl Vst3Instance {
 
         let (key_left, key_right) = sidechain.split_at_mut(BLOCK_FRAMES);
         let mut key_planes = [key_left.as_mut_ptr(), key_right.as_mut_ptr()];
-        self.inputs[route.main_in] = bus_buffers(&mut in_planes, route.channels);
-        self.outputs[route.main_out] = bus_buffers(&mut out_planes, route.channels);
+        let (inputs, outputs) = (&mut self.inputs, &mut self.outputs);
+        inputs.unused.fill(0.0);
+        inputs.buffers[route.main_in] = bus_buffers(&mut in_planes, route.channels, 0);
+        outputs.buffers[route.main_out] = bus_buffers(&mut out_planes, route.channels, 0);
         if let Some((i, channels)) = route.key {
-            self.inputs[i] = bus_buffers(&mut key_planes, channels);
+            inputs.buffers[i] = bus_buffers(&mut key_planes, channels, 0);
         }
         let changes = self
             .changes
@@ -299,10 +300,10 @@ impl Vst3Instance {
             },
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            numInputs: self.inputs.len() as i32,
-            numOutputs: self.outputs.len() as i32,
-            inputs: self.inputs.as_mut_ptr(),
-            outputs: self.outputs.as_mut_ptr(),
+            numInputs: inputs.buffers.len() as i32,
+            numOutputs: outputs.buffers.len() as i32,
+            inputs: inputs.buffers.as_mut_ptr(),
+            outputs: outputs.buffers.as_mut_ptr(),
             inputParameterChanges: changes.as_ptr(),
             outputParameterChanges: outgoing
                 .as_ref()
@@ -456,20 +457,34 @@ fn update_controller(
     }
 }
 
-fn empty_bus() -> AudioBusBuffers {
-    AudioBusBuffers {
-        numChannels: 0,
-        silenceFlags: 0,
-        __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
-            channelBuffers32: std::ptr::null_mut(),
-        },
+#[derive(Default)]
+pub(super) struct Buses {
+    buffers: Vec<AudioBusBuffers>,
+    _planes: Vec<*mut f32>,
+    unused: Vec<f32>,
+}
+
+impl Buses {
+    fn of(ports: &[PortInfo]) -> Self {
+        let widest = ports.iter().map(|port| port.channels as usize).max();
+        let mut unused = vec![0.0; BLOCK_FRAMES];
+        let mut planes = vec![unused.as_mut_ptr(); widest.unwrap_or(0)];
+        let buffers = ports
+            .iter()
+            .map(|port| bus_buffers(&mut planes, port.channels, u64::MAX))
+            .collect();
+        Self {
+            buffers,
+            _planes: planes,
+            unused,
+        }
     }
 }
 
-fn bus_buffers(planes: &mut [*mut f32; CHANNELS], channels: u32) -> AudioBusBuffers {
+fn bus_buffers(planes: &mut [*mut f32], channels: u32, silent: u64) -> AudioBusBuffers {
     vst3::Steinberg::Vst::AudioBusBuffers {
         numChannels: channels as i32,
-        silenceFlags: 0,
+        silenceFlags: silent,
         __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
             channelBuffers32: planes.as_mut_ptr(),
         },

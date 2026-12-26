@@ -295,6 +295,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   @override
   void didUpdateWidget(ViewerRotoLayer old) {
     super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _stroke.clear();
     if (old.clip != widget.clip || old.boxes.firstOrNull?.layer != widget.boxes.firstOrNull?.layer) {
       _stroke.clear();
       _downAt = null;

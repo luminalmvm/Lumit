@@ -563,6 +563,17 @@ class TimelineProperties {
   (List<SnapTarget>, (CompositionReference?, int?, int)?, int, int)? _closedInputs;
   List<SnapTarget> _combinedTargets = const [];
 
+  CompositionReference? _clockOn(LayerReference layer) => switch (_ui.selectedComp) {
+        final comp? when clockOf(layer) != null => onClock(comp, layer),
+        _ => null,
+      };
+
+  Iterable<double> _shown(CutTrack track, Iterable<double> frames) =>
+      switch (cutClock(track)) {
+        null => frames,
+        final clock => frames.expand(clock.showings).map((s) => s.from),
+      };
+
   List<SnapTarget> keyTargets(List<SnapTarget> timeline, List<CutTrack> tracks,
       {Iterable<double> masterFrames = const []}) {
     final fps = _ui.model.heldFps;
@@ -571,10 +582,10 @@ class TimelineProperties {
       _closedInputs = inputs;
       _closedKeys = {
         for (final track in tracks) ...[
-          for (final frame in summary(track.entry).frames)
+          for (final frame in _shown(track, summary(track.entry).frames))
             SnapTarget(frame, SnapKind.keyframe, layerId: track.id),
           for (final clip in track.keyedClips)
-            for (final frame in clip.programmeKeys(fps, sound: track.sound))
+            for (final frame in _shown(track, clip.programmeKeys(fps, sound: track.sound)))
               SnapTarget(frame, SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString()),
         ],
       };
@@ -583,10 +594,11 @@ class TimelineProperties {
       ..._closedKeys,
       for (final frame in masterFrames) SnapTarget(frame, SnapKind.keyframe),
       for (final r in _rows.values)
-        for (final row in r.laneRows)
-          for (final k in r.keysOf(row))
-            SnapTarget(laneKeyFrame(k, fps), SnapKind.keyframe,
-                layerId: r.id, clipId: r.artwork[row]?.target.clip.toString()),
+        if (_clockOn(r.entry.layer) case final on)
+          for (final row in r.laneRows)
+            for (final frame in laneKeyFrames(r.keysOf(row), fps, on))
+              SnapTarget(frame, SnapKind.keyframe,
+                  layerId: r.id, clipId: r.artwork[row]?.target.clip.toString()),
     };
     if (!identical(_keyBase, timeline) || !setEquals(_lastKeys, keys)) {
       _keyBase = timeline;
@@ -648,6 +660,7 @@ class TimelineProperties {
   Iterable<SelectedKey> _places(LayerRow layer,
       {Set<String>? selected, Rect? box, TimelineAxis? axis}) sync* {
     if (layer.entry.info.switches.locked) return;
+    final on = _clockOn(layer.entry.layer);
     for (final (index, lane) in layer.drawnRows.indexed) {
       final layout = axis == null ? null : layer.bands(lane, _ui.model.heldFps, axis.perFrame);
       for (final row in layer.members(lane)) {
@@ -664,9 +677,11 @@ class TimelineProperties {
         }
         for (final (i, key) in keys.indexed) {
           if (selected != null && !selected.contains('$path#$i')) continue;
-          final frame = laneKeyFrame(key, _ui.model.fps);
-          if (box != null &&
-              (axis!.xOf(frame) < box.left || axis.xOf(frame) > box.right)) {
+          final frame = laneKeyFrame(key, _ui.model.fps, on);
+          bool inside(double frame) =>
+              axis!.xOf(frame) >= box!.left && axis.xOf(frame) <= box.right;
+          if (box != null && !inside(frame) &&
+              (on == null || !laneKeyFrames([key], _ui.model.fps, on).any(inside))) {
             continue;
           }
           yield SelectedKey(
@@ -677,7 +692,8 @@ class TimelineProperties {
               index: i,
               frame: frame,
               top: top,
-              height: height);
+              height: height,
+              on: on);
         }
       }
     }
@@ -691,8 +707,14 @@ class TimelineProperties {
       String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets,
       ClipPlacementMotion placement) {
     final motion = placement.clock;
-    final shift = placement.offset;
     final layer = _rows[id]!;
+    final clock = clockOf(layer.entry.layer);
+    double shift(BridgeClip clip) {
+      final by = placement.offset(clip);
+      if (clock == null || by == 0) return by;
+      final from = clip.startFrame.toDouble();
+      return clock.compAt(from + by) - clock.compAt(from);
+    }
     final rows = layer.drawnRows;
     final tops = _propertyTops[id]!;
     final (n, d) = _ui.model.fpsExact;
@@ -748,9 +770,10 @@ class TimelineProperties {
                             }
                             final index = tops.indexWhere((top) => top > at.dy) - 1;
                             if (index < 0) return;
+                            final under = axis.frameAtExact(at.dx);
                             final row = layer.atLane(
                               rows[index],
-                              axis.frameAtExact(at.dx),
+                              clock?.ownAt(under) ?? under,
                               (at.dy - tops[index]) / (tops[index + 1] - tops[index]),
                               _ui.model.heldFps,
                               axis.perFrame,
@@ -842,9 +865,9 @@ class TimelineProperties {
         send: row.send,
         bus: row.bus,
       );
-      return AutomationLaneArea(
+      return ClockedRows(layer: layer.entry.layer, axis: axis, builder: (axis, _) => AutomationLaneArea(
         key: ValueKey('ctl-send-lane-$path'),
-        snapTargets: targets,
+        snapTargets: onOwnClock(targets, axis),
         magnet: magnet,
         lane: lane,
         target: lane.target(layer.entry, comp: comp, playing: _ui.playing),
@@ -865,7 +888,7 @@ class TimelineProperties {
         },
         pass: _sendPass ??= AutomationPassFeed(_ui.playing, _ui.playheadFrame),
         comp: comp,
-      );
+      ));
     }
     return KeyLane(
         key: ValueKey('tl-keys-$path'),
@@ -881,6 +904,7 @@ class TimelineProperties {
         fpsDen: d,
         magnet: magnet,
         barShift: 0,
+        on: _clockOn(layer.entry.layer),
         snapTargets: targets,
         selectedKeys: selected,
         stretch: _panel._keyStretch,
@@ -895,16 +919,22 @@ class TimelineProperties {
     final places = [
       for (final layer in _rows.values) ..._places(layer, selected: moved.keys)
     ];
+    final ids = <String, String>{};
     if (commitKeyGesture(
+        ids: ids,
         scope: _ui.propertyScope,
         places: places,
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: n,
         fpsDen: d,
         comp: _ui.selectedComp!)) {
+      if (ids.entries.any((e) => e.key != e.value)) {
+        _panel._onLaneKeysSelected(
+            {for (final id in _panel._laneKeySelection) ids[id] ?? id});
+      }
       _ui.model.refresh();
     }
   }

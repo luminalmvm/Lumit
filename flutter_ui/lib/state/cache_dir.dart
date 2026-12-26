@@ -42,3 +42,6 @@ Directory lumitCacheDir({String? platform, Map<String, String>? env}) {
   return Directory(
       base ?? '${Directory.systemTemp.path}${Platform.pathSeparator}lumit');
 }
+
+Directory assetPosterFolder() => Directory(
+    '${lumitCacheDir().path}${Platform.pathSeparator}asset-posters');

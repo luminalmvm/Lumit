@@ -1,7 +1,8 @@
 part of 'project_panel_frb.dart';
 
 Future<void> _assetJob(
-    LumitState app, Future<void> Function(MediaLibrary) task) async {
+    LumitState app, Future<int> Function(MediaLibrary) task,
+    {String Function()? problem}) async {
   final lib = MediaLibrary.current;
   if (lib.busy) {
     app.postNotice(l10n.assetsBusy);
@@ -10,13 +11,30 @@ Future<void> _assetJob(
   try {
     await lib.run(() async {
       await lib.ready;
-      if (lib.failed) throw FileSystemException();
-      await task(lib);
-      if (!lib.cancelled) app.postNotice(l10n.assetsSaved);
+      final added = await task(lib);
+      if (!lib.cancelled && added > 0) app.postNotice(l10n.assetsSaved);
     });
   } catch (_) {
-    app.postNotice(l10n.assetsProblem, error: true);
+    app.postNotice(problem?.call() ?? l10n.assetsProblem, error: true);
   }
+}
+
+Future<int> _keep(MediaLibrary lib, List<LibraryAsset> made) async {
+  if (!lib.cancelled) return lib.add(made);
+  await lib.discard(made);
+  return 0;
+}
+
+bool _leavesLinks(LumitUiState ui, List<UuidValue> clips, List<UuidValue> layers) {
+  final picked = {
+    for (final entry in ui.model.layers)
+      if (clips.isEmpty
+          ? layers.contains(entry.layer.internallayerId)
+          : entry.info.clips.any((c) => clips.contains(c.id)))
+        entry.layer.internallayerId: entry.info,
+  };
+  return picked.values.any((info) => [info.parent, info.matte?.layer]
+      .any((id) => id != null && !picked.containsKey(id)));
 }
 
 Future<LibraryAsset> _package(
@@ -69,8 +87,11 @@ Future<void> _saveSelection(BuildContext context, String folder,
   await _assetJob(app, (lib) async {
     final saved = await _package(lib, folder, comp, name.trim(),
         clips: clips, layers: layers, linked: linked);
-    if (!lib.cancelled) await lib.add([saved]);
-  });
+    return _keep(lib, [saved]);
+  },
+      problem: () => _leavesLinks(ui, clips, layers)
+          ? l10n.assetsArrangeMissing
+          : l10n.assetsProblem);
 }
 
 Future<void> _saveItems(
@@ -117,12 +138,17 @@ Future<void> _saveItems(
       }
     }
 
-    for (final i in [...items]..sort((a, b) =>
-        (a is ItemReference_Folder ? 0 : 1)
-            .compareTo(b is ItemReference_Folder ? 0 : 1))) {
-      await one(i, parent);
+    try {
+      for (final i in [...items]..sort((a, b) =>
+          (a is ItemReference_Folder ? 0 : 1)
+              .compareTo(b is ItemReference_Folder ? 0 : 1))) {
+        await one(i, parent);
+      }
+    } catch (_) {
+      await lib.discard(entries);
+      rethrow;
     }
-    if (!lib.cancelled) await lib.add(entries);
+    return _keep(lib, entries);
   });
 }
 
@@ -132,7 +158,7 @@ Future<void> _addPaths(LumitState app, List<String> paths, String dest,
   await _assetJob(app, (lib) async {
     final entries = <LibraryAsset>[];
     for (final path in paths) {
-      if (lib.cancelled) return;
+      if (lib.cancelled) return 0;
       final folder = await Directory(path).exists();
       final source = copy && !folder ? await lib.copy(path) : path;
       if (source != null) {
@@ -141,7 +167,7 @@ Future<void> _addPaths(LumitState app, List<String> paths, String dest,
             parent: dest, path: source));
       }
     }
-    if (!lib.cancelled) await lib.add(entries);
+    return _keep(lib, entries);
   });
 }
 
@@ -249,14 +275,19 @@ extension _AssetActions on _LibraryContentsState {
 
   Future<void> _remove([Set<String>? chosen]) async {
     final ids = chosen ?? selected.toSet();
+    final saved = lib.entries.values.any((e) =>
+        e.packed && (ids.contains(e.id) || ids.any((id) => _under(e, id))));
     if (ids.isEmpty ||
-        !await askBefore(context, l10n.assetsRemoveAsk, l10n.assetsRemove)) {
+        !await askBefore(
+            context,
+            saved ? l10n.assetsRemoveSavedAsk : l10n.assetsRemoveAsk,
+            l10n.assetsRemove)) {
       return;
     }
     await _change(() => lib.remove(ids));
     _clear();
-    if (b.folder.isNotEmpty && find(b.folder) == null) {
-      _enter('', 0);
+    if (_gone(b.folder)) {
+      _enter(b.root, 0);
     } else {
       _redraw();
     }
@@ -397,15 +428,17 @@ extension _AssetActions on _LibraryContentsState {
     });
   }
 
-  void _menu(LibraryAsset e, Offset at) {
+  void _menu(LibraryAsset e, Offset at, {bool only = false}) {
     final saved = lib.entries.containsKey(e.id);
     final next = !e.favourite;
-    final items = _picked.toList();
-    final ids = selected.toSet();
+    final items = only ? [e] : _picked.toList();
+    final ids = only ? {e.id} : selected.toSet();
     final target = context.read<LumitUiState>().selectedProjectItem.value;
     _options(context, at, [
       if (items.length == 1)
         (e.folder ? l10n.assetsOpen : l10n.assetsPreview, () => _use(e), null),
+      if (e.folder && saved && items.length == 1)
+        (l10n.assetsOpenTab, () => widget.openTab(e.id), null),
       if (e.path.isNotEmpty)
         (
           l10n.projectShowInFolder,
@@ -417,6 +450,17 @@ extension _AssetActions on _LibraryContentsState {
           target is ItemReference_Footage)
         (l10n.assetsChange, () => _replace(target, e), null),
       if (!e.folder && canUse) ...[
+        if (items.any((a) => lib.marks.containsKey(lib.resolve(a))))
+          (
+            l10n.assetsClearRange,
+            () {
+              for (final a in items) {
+                lib.marks.remove(lib.resolve(a));
+              }
+              _redraw();
+            },
+            null
+          ),
         (l10n.assetsImport, () => _use(e, projectOnly: true), null),
         (l10n.assetsPlace, !canPlace ? null : () => _use(e, place: true), null),
       ],
@@ -467,7 +511,7 @@ extension _AssetActions on _LibraryContentsState {
                   final changes = <String, String>{};
                   for (final asset in items) {
                     final file = await catalog.copy(asset.path);
-                    if (file == null) return;
+                    if (file == null) return 0;
                     changes[asset.id] = file;
                   }
                   await catalog.change((all) {
@@ -475,6 +519,7 @@ extension _AssetActions on _LibraryContentsState {
                       all[e.key]?.path = e.value;
                     }
                   });
+                  return changes.length;
                 }),
             null
           ),

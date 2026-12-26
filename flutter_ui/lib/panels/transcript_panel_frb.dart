@@ -265,7 +265,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.activePane.addListener(_onActivePanel);
     _ui.selectAllRequest.addListener(_onSelectAll);
     _ui.panelSearchRequest.addListener(_onSearchRequest);
-    _running = _job.value != null;
+    _hearing = _job.value?.item;
     _job.addListener(_onJob);
     _find.addListener(_onFind);
     if (widget.initialReview case final mode?) _find.show(mode);
@@ -686,7 +686,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   bool _escapeClaim() {
-    if (!mounted || _running || _ui.activePanel != Panel.transcript) {
+    if (!mounted || _locked || _ui.activePanel != Panel.transcript) {
       return false;
     }
     if (_correct != null) {
@@ -705,7 +705,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onSelectAll() {
-    if (!mounted || _running || !_ui.selectAllRequestIsFor(Panel.transcript)) {
+    if (!mounted || _locked || !_ui.selectAllRequestIsFor(Panel.transcript)) {
       return;
     }
     if (_model.tokens.isEmpty) return;
@@ -714,7 +714,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onSearchRequest() {
-    if (!mounted || _running || !_ui.searchRequestIsFor(Panel.transcript)) {
+    if (!mounted || _locked || !_ui.searchRequestIsFor(Panel.transcript)) {
       return;
     }
     _find.show(TranscriptFindMode.search);
@@ -849,7 +849,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
-    if (_running) return true;
+    if (_locked) return true;
     _remove(ripple: true);
     return true;
   }
@@ -858,14 +858,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   // they never fall through to the layers underneath.
   bool _copyClaim() {
     if (!_keysAreOurs) return _pass(_heldCopy);
-    if (_running) return true;
+    if (_locked) return true;
     if (!_selection.isEmpty) _source ? _copyText() : _copy();
     return true;
   }
 
   bool _cutClaim() {
     if (!_keysAreOurs) return _pass(_heldCut);
-    if (_running) return true;
+    if (_locked) return true;
     if (!_source && !_selection.isEmpty && _copy()) {
       _remove(ripple: true, name: 'Delete words');
     }
@@ -874,14 +874,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _pasteClaim() {
     if (!_keysAreOurs) return _pass(_heldPaste);
-    if (_running) return true;
+    if (_locked) return true;
     if (!_source) _paste();
     return true;
   }
 
   /// The panel's keys, in transcript_keys.dart. Held here so the handler
   /// removed is the one added.
-  bool _onKey(KeyEvent event) => !_running && _key(event);
+  bool _onKey(KeyEvent event) => !_locked && _key(event);
 
   void _openFind(TranscriptFindMode mode) {
     if (_find.mode == mode) {
@@ -907,7 +907,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// while a page is being read, as its frames would be the last page's.
   bool _edit(String name, BridgeCutResult Function() call) {
     final project = _app.project;
-    if (project == null || _reading || _running) return false;
+    if (project == null || _reading || _locked) return false;
     BridgeCutResult result;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
@@ -926,7 +926,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _write(String name, void Function() call) {
     final project = _app.project;
-    if (project == null || _reading || _running) return false;
+    if (project == null || _reading || _locked) return false;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
     try {
@@ -959,7 +959,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         mounted &&
         snapshot == _bridge &&
         comp == _comp &&
-        !_running;
+        !_locked;
   }
 
   bool _touchesOther(List<(int, int)> ranges, List<BridgeFrameSpan> spans) =>
@@ -1141,7 +1141,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _collapseTap?.cancel();
     final run = _oneRun;
     final b = _bridge;
-    if (run == null || b == null) return;
+    if (run == null || b == null || _hears([b.items[run.item]])) return;
     final was = _model.textOf(run.first, run.last);
     _correctRun = (
       item: b.items[run.item],
@@ -1187,9 +1187,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   Future<void> _correctSource(List<BridgeWordsEdit> edits) async {
-    if (_running) return;
     final project = _app.project;
     if (project == null || edits.isEmpty) return;
+    if (_hears([for (final edit in edits) edit.item])) {
+      _app.postNotice(l10n.transcribeListening(_app.transcription.file));
+      return;
+    }
     try {
       final result = await project.correctWords(edits: edits);
       if (!mounted ||
@@ -1204,7 +1207,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         _app.postNotice(l10n.speechAlignmentUnavailable);
       }
     } catch (_) {
-      if (mounted) _app.postNotice(l10n.speechWordsChanged, error: true);
+      if (!mounted) return;
+      _app.postNotice(
+          _hearing == null ? l10n.speechWordsChanged : l10n.captionsHearingBusy,
+          error: true);
     }
   }
 
@@ -1393,17 +1399,28 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   ValueNotifier<BridgeTranscribeEvent?> get _job => _app.transcription.progress;
 
-  bool _running = false;
+  String? _hearing;
+
+  bool _hears(Iterable<FootageReference> items) =>
+      items.any((item) => item.internalid.toString() == _hearing);
+
+  bool get _locked {
+    final b = _bridge;
+    if (_hearing == null || b == null) return false;
+    return b.items.isEmpty
+        ? _hears(b.untranscribed)
+        : b.items.every((item) => _hears([item]));
+  }
 
   void _onJob() {
     final event = _job.value;
-    if (_running != (event != null)) {
-      setState(() => _running = event != null);
+    if (_hearing != event?.item) {
+      setState(() => _hearing = event?.item);
     }
-    if (event == null) {
-      _jobsDone++;
-      _read();
-    } else if (event.stage == BridgeTranscribeStage.passage) {
+    final b = _bridge;
+    if (event == null ||
+        event.stage == BridgeTranscribeStage.passage &&
+            (b == null || _hears([...b.items, ...b.untranscribed]))) {
       _jobsDone++;
       _read();
     } else if (event.stage == BridgeTranscribeStage.failed && !_failed) {
@@ -1706,6 +1723,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
     final some = !_selection.isEmpty;
     final run = _oneRun;
+    final heard = _hears([for (final run in _wordRuns()) run.item]);
     showMenuAt<void>(
       context: context,
       position: global,
@@ -1739,7 +1757,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 action: 'transcript.lift'),
             const MenuDivider(),
           ],
-          if (some && !_running)
+          if (some && !heard)
             row('transcript-remove-words', l10n.speechRemoveWords,
                 _removeWords),
           if (run != null)
@@ -1750,7 +1768,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             ),
           if (!_source && some)
             row('transcript-menu-join', l10n.speechJoin, _previewCut),
-          if (run != null && run.from == run.to)
+          if (run != null && run.from == run.to && !heard)
             row(
               'transcript-menu-time',
               _model.tokens[run.first].confidence < 0.5
@@ -1763,30 +1781,33 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           row(
             'transcript-menu-correct',
             l10n.transcriptCorrect,
-            run != null ? _startCorrect : null,
+            run != null && !heard ? _startCorrect : null,
             action: 'transcript.correct',
           ),
-          SubmenuRow(
-            key: const ValueKey('transcript-menu-speaker'),
-            closeParent: () => close(null),
-            submenu: (dismiss) => FloatSurface(
-              width: 190,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, s) in _model.speakers.indexed)
-                    commandRow(s.name, () => _setSpeaker(s.id), dismiss,
-                        id: 'transcript-menu-speaker-$i',
-                        ticked: _selectedSpeaker == i),
-                  if (_model.speakers.isNotEmpty) const MenuDivider(),
-                  commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
-                      id: 'transcript-menu-speaker-new'),
-                ],
+          if (!some || heard)
+            row('transcript-menu-speaker', l10n.transcriptSpeaker, null)
+          else
+            SubmenuRow(
+              key: const ValueKey('transcript-menu-speaker'),
+              closeParent: () => close(null),
+              submenu: (dismiss) => FloatSurface(
+                width: 190,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, s) in _model.speakers.indexed)
+                      commandRow(s.name, () => _setSpeaker(s.id), dismiss,
+                          id: 'transcript-menu-speaker-$i',
+                          ticked: _selectedSpeaker == i),
+                    if (_model.speakers.isNotEmpty) const MenuDivider(),
+                    commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
+                        id: 'transcript-menu-speaker-new'),
+                  ],
+                ),
               ),
+              child: MenuLabel(l10n.transcriptSpeaker),
             ),
-            child: MenuLabel(l10n.transcriptSpeaker),
-          ),
           if (!_source)
             row('transcript-menu-mark', l10n.transcriptMarkWorkArea,
                 some ? _mark : null,
@@ -1875,15 +1896,17 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       position: global,
       width: 240,
       rows: (close) {
-        Widget row(String key, String label, VoidCallback go,
+        Widget row(String key, String label, VoidCallback? go,
                 {bool? ticked, String? action}) =>
             MenuRow(
               key: ValueKey<String>(key),
+              enabled: go != null,
               onPressed: () {
                 close(null);
-                go();
+                go?.call();
               },
-              child: MenuLabel(label, ticked: ticked, action: action),
+              child: MenuLabel(label,
+                  ticked: ticked, action: action, enabled: go != null),
             );
         return [
           if (folded) ...[
@@ -1968,9 +1991,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   rename: _renameSpeaker,
                   find: _findSpeaker)),
           row('transcript-more-transcribe', l10n.transcriptTranscribeMissing,
-              _transcribe),
+              _hearing == null ? _transcribe : null),
           row('transcript-more-again', l10n.transcriptTranscribeAgain,
-              () => _transcribe(again: true)),
+              _hearing == null ? () => _transcribe(again: true) : null),
           const MenuDivider(),
           row('transcript-more-assemble', l10n.transcriptAssembleMenu,
               _assemble),
@@ -2048,9 +2071,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Future<void> _assemble() async {
     final project = _app.project;
     if (project == null) return;
-    final picked = _ui.selectedProjectItem.value;
-    final pickedFootage =
-        picked is ItemReference_Footage ? picked.field0 : null;
+    final picked =
+        footageIn(_ui.selectedProjectItems.value).toSet().toList();
     final choice = await askTranscriptAssemble(
       context,
       openScript: () async {
@@ -2067,16 +2089,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           return null;
         }
       },
-      hasSelectedItems: pickedFootage != null,
+      hasSelectedItems: picked.isNotEmpty,
       hasComposition: _comp != null,
     );
     if (choice == null || !mounted) return;
-    final footage = choice.allFootage || pickedFootage == null
-        ? [
-            for (final item in project.getItems())
-              if (item is ItemReference_Footage) item.field0,
-          ]
-        : [pickedFootage];
+    final footage = choice.allFootage || picked.isEmpty
+        ? footageIn(project.getItems()).toList()
+        : picked;
     final into = choice.intoNew ? null : _comp;
     BridgeAssembled made;
     try {
@@ -2186,7 +2205,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _tapToken = ctrl ? null : token;
     _tapAt = e.timeStamp;
     _tapPosition = e.position;
-    if (!ctrl && _taps == 1 && _selection.contains(token)) {
+    if (!_source && !ctrl && _taps == 1 && _selection.contains(token)) {
       _pressAt = e.position;
       return;
     }
@@ -2308,7 +2327,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         final hit = _hitAt(e.localPosition);
         if (hit != null) {
           _collapseTap = Timer(kDoubleTapTimeout, () {
-            if (!_running) {
+            if (!_locked) {
               _selectAt(TranscriptSelection(caret: hit.token), hit.token,
                   seek: true);
             }
@@ -2387,11 +2406,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       color: t.surface0,
       child: Stack(fit: StackFit.expand, children: [
         ExcludeFocus(
-          excluding: _running,
+          excluding: _locked,
           child: ExcludeSemantics(
-            excluding: _running,
+            excluding: _locked,
             child: AbsorbPointer(
-              absorbing: _running,
+              absorbing: _locked,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2410,6 +2429,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                         actions: _findActions,
                       ),
                     ),
+                  if (_hearing != null && !_locked) _progressRow(t),
                   if (_untranscribedNames.isNotEmpty &&
                       !_nothingRead &&
                       !setEquals(_hiddenUntranscribed, _untranscribedIds))
@@ -2472,7 +2492,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Widget _transcribeRow(LumitTheme t) => HouseButton(
         key: const ValueKey('transcript-transcribe'),
         small: true,
-        onPressed: _transcribe,
+        onPressed: _hearing == null ? _transcribe : null,
         child: Text(l10n.transcriptTranscribe),
       );
 
@@ -2481,7 +2501,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final motion = ThemeScope.of(context).motion;
     final spec = motion.swap;
     return IgnorePointer(
-      ignoring: !_running,
+      ignoring: !_locked,
       child: ListenableBuilder(
         listenable: job,
         builder: (context, _) {
@@ -2492,7 +2512,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             switchInCurve: spec.curve,
             switchOutCurve: FlippedCurve(spec.exit.curve),
             transitionBuilder: _progressTransition,
-            child: event == null ? null : _progressCard(t, event),
+            child:
+                event == null || !_locked ? null : _progressCard(t, event),
           );
         },
       ),
@@ -2572,6 +2593,46 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     );
   }
 
+  Widget _progressRow(LumitTheme t) => ListenableBuilder(
+        listenable: _app.transcription,
+        builder: (context, _) {
+          final job = _app.transcription;
+          final event = _job.value;
+          if (event == null) return const SizedBox.shrink();
+          final step = transcriptionStep(
+              event, job.file, job.model, job.cancelling,
+              showModel: false);
+          return Container(
+            key: const ValueKey('transcript-progress'),
+            height: t.density.secondaryRow,
+            padding: const EdgeInsets.symmetric(horizontal: _pagePad),
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: t.hairline))),
+            child: Row(children: [
+              Expanded(
+                  child: HouseProgressBar(fraction: event.fraction, height: 2)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '$step ${(event.fraction * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                ),
+              ),
+              const SizedBox(width: 4),
+              HouseButton(
+                key: const ValueKey('transcript-cancel'),
+                small: true,
+                frameless: true,
+                onPressed: job.cancelling ? null : job.cancel,
+                child: Text(l10n.cancel),
+              ),
+            ]),
+          );
+        },
+      );
+
   Widget _untranscribedRow(LumitTheme t) => Container(
         key: const ValueKey('transcript-untranscribed'),
         height: t.density.secondaryRow,
@@ -2593,7 +2654,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             key: const ValueKey('transcript-untranscribed-go'),
             small: true,
             frameless: true,
-            onPressed: _transcribe,
+            onPressed: _hearing == null ? _transcribe : null,
             child: Text(l10n.transcriptTranscribe),
           ),
           const SizedBox(width: 2),

@@ -26,8 +26,9 @@ void editContentExpression(BuildContext context, CompositionReference comp,
           ? newExpressionLanguage(context)
           : textExpressionLanguage(layer: layer);
   final size = MediaQuery.sizeOf(context);
-  final time =
-      timeOfFrame(comp, artwork?.playhead.value ?? context.read<LumitUiState>().playheadFrame.value);
+  final time = artwork == null
+      ? context.read<LumitUiState>().timeOn(layer, comp)
+      : timeOfFrame(comp, artwork.playhead.value);
 
   void write(BridgeScalar_Expression? next) {
     final text = next?.field0.trim().isEmpty == true ? null : next?.field0;

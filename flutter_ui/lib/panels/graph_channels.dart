@@ -226,6 +226,8 @@ class GraphChannel {
         ((final comp, _), _) => flatComp(comp),
         (_, (final comp, final id)) => onGroupClock(comp, id),
         _ when path == masterLaneId => compOfLayer(entry.layer),
+        _ when artwork != null => onClock(
+            artwork!.target.host, artwork!.target.owner.layer),
         _ => onClock(compOfLayer(entry.layer), entry.layer),
       };
 
@@ -309,6 +311,7 @@ class GraphChannel {
       artwork: (target: target, source: source),
       prop: source.prop,
       linkedPartner: source.linkedPartner,
+      linkedDepth: source.linkedDepth,
       rowKeys: row == null
           ? null
           : keysOfScalar(target.onProgrammeClock(BridgeScalar.keyframed(row))),
@@ -418,13 +421,12 @@ List<GraphChannel> currentGraphChannels(
   LumitUiState ui,
   List<String> paths, {
   bool stillPaths = false,
-  CompositionReference? comp,
-  List<BridgeLayerGroup> groups=const [],
   ArtworkEditTarget? Function(String clipId)? artworkOf,
 }) {
-  final layers = ui.model.layers;
   return graphChannels(
-    layers: layers,
+    layers: ui.model.layers,
+    comp: ui.selectedComp,
+    groups: ui.model.heldGroups,
     scope: ui.propertyScope,
     stillPaths: stillPaths,
     selected: paths,
@@ -733,7 +735,9 @@ List<GraphChannel> _graphChannels({
                   ? entry.info.styles
                   : placement?.effects ?? entry.info.effects) {
         if (fx.id.toString() != effectId) continue;
-        final owner = placement != null
+        final owner = group != null
+            ? group.name
+            : placement != null
             ? l10n.effectsClipOwner(shownClipName(placement))
             : entry.cutInfo != null || entry.info.clips.isNotEmpty
                 ? l10n.effectsLayerOwner(entry.info.name)

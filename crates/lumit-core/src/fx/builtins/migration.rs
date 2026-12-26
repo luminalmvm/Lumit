@@ -1,17 +1,19 @@
-use super::{backfill_builtin_params, migrate_percent_to_px, picture_size, schema, wired_in};
+use super::{backfill_builtin_params, migrate_percent_to_px, picture_size, wired_in};
 use crate::anim::Property;
+use crate::fx::registry::installed::Definition;
 use crate::fx::schema::ParamKind;
 use crate::model::{EffectInstance, EffectNamespace, EffectValue};
 use crate::time::FrameRate;
 
 pub(super) fn switches_as_numbers(e: &mut EffectInstance) {
-    let Some(s) =
-        schema(&e.effect.match_name).filter(|_| e.effect.namespace == EffectNamespace::Clap)
-    else {
+    if e.effect.namespace != EffectNamespace::Clap {
+        return;
+    }
+    let Some(definition) = Definition::get(&e.effect.match_name) else {
         return;
     };
     let number = |id: &str| {
-        let row = s.params.iter().find(|row| row.id == id);
+        let row = definition.params().find(|row| row.id == id);
         row.is_some_and(|row| matches!(row.kind, ParamKind::Slider { .. } | ParamKind::Int { .. }))
     };
     for p in &mut e.params {

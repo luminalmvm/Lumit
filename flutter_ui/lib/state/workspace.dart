@@ -170,6 +170,14 @@ class SavedSession {
   /// to it. A composition with every row at the usual height is absent.
   final Map<String, Map<String, double>> cutTrackHeights;
 
+  final List<String> stars;
+  final Map<String, int> posters;
+  final List<String> recentItems;
+
+  /// The folder the Project panel shows, and the folders open beside it.
+  final String projectFolder;
+  final List<String> projectTabs;
+
   const SavedSession({
     this.openComps = const [],
     this.activeComp,
@@ -190,6 +198,11 @@ class SavedSession {
     this.folds,
     this.cutTrackHeights = const {},
     this.setupDocks = const {},
+    this.stars = const [],
+    this.posters = const {},
+    this.recentItems = const [],
+    this.projectFolder = '',
+    this.projectTabs = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -206,6 +219,11 @@ class SavedSession {
         'folds': folds,
         'cut_track_heights': cutTrackHeights,
         if (setupDocks.isNotEmpty) 'setup_docks': setupDocks,
+        if (stars.isNotEmpty) 'stars': stars,
+        if (posters.isNotEmpty) 'posters': posters,
+        if (recentItems.isNotEmpty) 'recent_items': recentItems,
+        if (projectFolder.isNotEmpty) 'project_folder': projectFolder,
+        if (projectTabs.isNotEmpty) 'project_tabs': projectTabs,
         'viewer_looks': {
           for (final e in viewerLooks.entries)
             e.key: {'stops': e.value.stops, 'tone_map': e.value.toneMap},
@@ -306,7 +324,21 @@ class SavedSession {
             : null,
         cutTrackHeights: _heightsFromJson(j['cut_track_heights']),
         setupDocks: setupDocksFromJson(j['setup_docks']),
+        stars: _idsFromJson(j['stars']),
+        posters: {
+          if (j['posters'] case final Map<dynamic, dynamic> posters)
+            for (final e in posters.entries)
+              if (e.key is String && e.value is int)
+                e.key as String: e.value as int,
+        },
+        recentItems: _idsFromJson(j['recent_items']),
+        projectFolder:
+            j['project_folder'] is String ? j['project_folder'] : '',
+        projectTabs: _idsFromJson(j['project_tabs']),
       );
+
+  static List<String> _idsFromJson(Object? raw) =>
+      raw is List ? raw.whereType<String>().toList() : const [];
 
   static Map<String, Map<String, double>> _heightsFromJson(Object? raw) {
     if (raw is! Map) return const {};
@@ -351,6 +383,9 @@ class SavedSession {
       other._guideKey == _guideKey &&
       other._regionKey == _regionKey &&
       mapEquals(other.compViews, compViews) &&
+      mapEquals(other.posters, posters) &&
+      listEquals(other.stars, stars) &&
+      listEquals(other.recentItems, recentItems) &&
       listEquals(other.openComps, openComps);
 
   @override
@@ -377,6 +412,11 @@ class SavedSession {
           for (final e in viewerOverlays.entries) Object.hash(e.key, e.value),
         ]),
         _guideKey,
+        Object.hashAll([
+          ...stars,
+          ...recentItems,
+          for (final e in posters.entries) Object.hash(e.key, e.value),
+        ]),
       );
 
   /// The guides compared (and hashed) as text, for [_regionKey]'s reason: a map
@@ -550,7 +590,7 @@ class UserWorkspace {
       // hand-edited or truncated file is full of. Refused, not raised.
       return null;
     }
-    return UserWorkspace(name.trim(), tree);
+    return UserWorkspace(name.trim(), _upgradedDock(tree));
   }
 }
 
@@ -591,8 +631,17 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
   return {
     for (final e in raw.entries)
       if (e.key is String && e.value is Map)
-        e.key as String: (e.value as Map).cast<String, dynamic>(),
+        e.key as String: _upgradedDock((e.value as Map).cast<String, dynamic>()),
   };
+}
+
+Map<String, dynamic> _upgradedDock(Map<String, dynamic> dock) {
+  if (dock[presetsStamp] == true) return dock;
+  try {
+    return {...dock, ...?DockNode.fromJson(dock)?.toJson()};
+  } catch (_) {
+    return dock;
+  }
 }
 
 const setupWorkspace = 'workspace';
@@ -1146,6 +1195,9 @@ class Workspace extends ChangeNotifier {
   bool precomposeOpenNewComp = false;
 
   Map<String, dynamic>? lastCompSettings;
+
+  /// The Start in Cut tick of the New composition window, as it was last left.
+  bool startInCut = false;
 
   Map<String, dynamic> captionSettings = {};
 
@@ -2089,6 +2141,12 @@ class Workspace extends ChangeNotifier {
     settingsChanged();
   }
 
+  void rememberStartInCut(bool value) {
+    if (startInCut == value) return;
+    startInCut = value;
+    settingsChanged();
+  }
+
   void setCaptionSettings(Map<String, dynamic> settings) {
     captionSettings = settings;
     settingsChanged();
@@ -2501,7 +2559,7 @@ class Workspace extends ChangeNotifier {
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
     final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+        UserWorkspace(availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
     if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
@@ -2882,6 +2940,7 @@ class Workspace extends ChangeNotifier {
         'precompose_adjust_duration': precomposeAdjustDuration,
         'precompose_open_new_comp': precomposeOpenNewComp,
         'last_comp_settings': lastCompSettings,
+        'start_in_cut': startInCut,
         'caption_settings': captionSettings,
         'caption_styles': captionStyles,
         'stagger_step': staggerStep,
@@ -3184,6 +3243,7 @@ class Workspace extends ChangeNotifier {
     precomposeMoveAttributes = j['precompose_move_attributes'] as bool? ?? true;
     precomposeAdjustDuration = j['precompose_adjust_duration'] as bool? ?? true;
     precomposeOpenNewComp = j['precompose_open_new_comp'] as bool? ?? false;
+    startInCut = j['start_in_cut'] == true;
     lastCompSettings = j['last_comp_settings'] is Map<String, dynamic>
         ? j['last_comp_settings'] as Map<String, dynamic>
         : null;

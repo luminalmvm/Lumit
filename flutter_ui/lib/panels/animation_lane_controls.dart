@@ -380,15 +380,19 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
             onChanged();
           },
           components: components));
+  var folding = false;
   final row = FxLabelAction(
     leading: expanded == null
         ? null
         : Builder(builder: (context) {
             final theme = ThemeScope.of(context).theme;
             return Row(mainAxisSize: MainAxisSize.min, children: [
-              timelineLayerTwirl(
-                  theme, '$path/lane', expanded, () => setExpanded(!expanded),
-                  height: effectControls ? fxRowHeight(theme) : null),
+              Listener(
+                onPointerDown: (_) => folding = true,
+                child: timelineLayerTwirl(
+                    theme, '$path/lane', expanded, () => setExpanded(!expanded),
+                    height: effectControls ? fxRowHeight(theme) : null),
+              ),
               if (!expanded)
                 if (components.isEmpty)
                   _LaneMark(path, axes.first.lanes)
@@ -403,7 +407,9 @@ Widget withLaneButton(Widget child, String path, CompositionReference comp,
   if (effectControls || expanded == null) return row;
   return Builder(builder: (context) => Listener(
       onPointerDown: (event) {
-        if (event.buttons != 1) return;
+        final onTwirl = folding;
+        folding = false;
+        if (onTwirl || event.buttons != 1) return;
         final targets = context.read<LumitUiState>().animationTargets;
         for (final target in components.isEmpty ? [path] : components.keys) {
           targets.focus(target);

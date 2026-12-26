@@ -128,11 +128,18 @@ class TranscriptFind extends ChangeNotifier {
     if (results.isEmpty) {
       current = -1;
     } else if (_currentStart case final start?) {
+      int away(int i) =>
+          (model.tokens[results[i].$1].startFrame - start).abs();
+      bool same(int i) =>
+          _currentOffset == null || hits[i].start == _currentOffset;
       current = -1;
-      for (final (i, range) in results.indexed) {
-        if (model.tokens[range.$1].identity != _currentKey) continue;
-        current = i;
-        if (_currentOffset == null || hits[i].start == _currentOffset) break;
+      for (final (i, r) in results.indexed) {
+        if (model.tokens[r.$1].identity != _currentKey) continue;
+        if (current < 0 ||
+            (same(i) && !same(current)) ||
+            (same(i) == same(current) && away(i) < away(current))) {
+          current = i;
+        }
       }
       if (current < 0) {
         current = results

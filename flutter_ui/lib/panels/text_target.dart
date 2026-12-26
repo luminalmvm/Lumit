@@ -23,6 +23,7 @@ import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../state/property_changes.dart';
+import '../state/staged_edit.dart';
 import 'artwork_target.dart';
 import 'clip_artwork_binding.dart';
 import 'fx_section.dart' show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
@@ -60,6 +61,7 @@ class TextTarget {
 
 mixin TextTargetState<T extends StatefulWidget> on State<T> {
   final PreviewThrottle _throttle = PreviewThrottle();
+  final StagedEdit _tick = StagedEdit();
   ClipArtworkBinding? get clipArtwork;
 
   static BridgeTextStyle? _copiedStyle;
@@ -201,6 +203,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   @override
   void dispose() {
     _throttle.cancel();
+    _tick.cancel();
     _listen(false);
     super.dispose();
   }
@@ -248,8 +251,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
         paragraph: tools.paragraphStyle,
       );
 
-  /// Show [change] on the picture without writing it. Only the first selected
-  /// layer is previewed, the rest follow when the drag ends.
+  /// Show [change] on the picture without writing it.
   void previewText(LumitUiState ui, TextTarget target, TextChange change) {
     final document = change(target.held);
     setState(() => _staged = document);
@@ -259,6 +261,16 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       return;
     }
     final layer = target.layers.first;
+    if (target.binding == null) {
+      ui.liveText.value = {layer.internallayerId: document};
+      _tick.tick(context.read<LumitState>().project, () {
+        for (final layer in target.layers) {
+          final current = layer.getText();
+          if (current != null) layer.setText(document: change(current));
+        }
+      });
+      return;
+    }
     _throttle.request(() {
       try {
         ui.liveText.value = {layer.internallayerId: document};
@@ -277,10 +289,11 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
 
   void cancelTextPreview(LumitUiState ui, TextTarget target) {
     _throttle.cancel();
+    _tick.cancel();
     setState(() => _staged = null);
     if (ui.liveText.value.isNotEmpty) ui.liveText.value = const {};
     final comp = ui.selectedComp;
-    if (target.layers.isEmpty || comp == null) return;
+    if (target.layers.isEmpty || target.binding == null || comp == null) return;
     try {
       comp.renderFrameWithTextPreview(
         occurrence: target.binding?.placement.occurrence,
@@ -329,6 +342,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
             }
             return true;
           }, scope: ui.propertyScope);
+    _tick.cancel();
     if (changed) {
       app.notifyDocumentChanged();
       ui.model.refresh();

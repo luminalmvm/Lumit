@@ -429,7 +429,7 @@ index 66797b32..7f33e4a4 100644
      "fl_framebuffer.cc",
      "fl_gnome_settings.cc",
 diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
-index f88d08cb..1e7d382d 100644
+index f88d08cb..0931dd72 100644
 --- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
 +++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
 @@ -35,6 +35,8 @@ static constexpr size_t kPlatformTaskRunnerIdentifier = 1;
@@ -449,16 +449,35 @@ index f88d08cb..1e7d382d 100644
  
    // Manages OpenGL contexts.
    FlOpenGLManager* opengl_manager;
-@@ -366,6 +369,8 @@ static bool compositor_create_backing_store_callback(
+@@ -359,6 +362,18 @@ static bool collect_software_backing_store(
+   return true;
+ }
+ 
++// Ask for a frame the window did not take again.
++static bool vulkan_frame(FlEngine* self, bool drawn) {
++  if (!drawn && self->vulkan->Retry()) {
++    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,[](gpointer data) -> gboolean {
++      auto* self=FL_ENGINE(data);
++      if(self->engine)self->embedder_api.ScheduleFrame(self->engine);
++      return G_SOURCE_REMOVE;
++    },g_object_ref(self),g_object_unref);
++  }
++  return drawn;
++}
++
+ // Called when engine needs a backing store for a specific #FlutterLayer.
+ static bool compositor_create_backing_store_callback(
+     const FlutterBackingStoreConfig* config,
+@@ -366,6 +381,8 @@ static bool compositor_create_backing_store_callback(
      void* user_data) {
    FlEngine* self = static_cast<FlEngine*>(user_data);
    switch (self->renderer_type) {
 +    case kVulkan:
-+      return self->vulkan->Create(*config, backing_store_out);
++      return vulkan_frame(self, self->vulkan->Create(*config, backing_store_out));
      case kOpenGL:
        return create_opengl_backing_store(self, config, backing_store_out);
      case kSoftware:
-@@ -381,6 +386,8 @@ static bool compositor_collect_backing_store_callback(
+@@ -381,6 +398,8 @@ static bool compositor_collect_backing_store_callback(
      void* user_data) {
    FlEngine* self = static_cast<FlEngine*>(user_data);
    switch (self->renderer_type) {
@@ -467,15 +486,15 @@ index f88d08cb..1e7d382d 100644
      case kOpenGL:
        return collect_opengl_backing_store(self, backing_store);
      case kSoftware:
-@@ -400,6 +407,7 @@ static bool compositor_present_view_callback(
+@@ -400,6 +419,7 @@ static bool compositor_present_view_callback(
      return true;
    }
  
-+  if (self->renderer_type == kVulkan && !self->vulkan->Present(*info)) return false;
++  if (self->renderer_type == kVulkan && !vulkan_frame(self, self->vulkan->Present(*info))) return false;
    fl_renderable_present_layers(renderable, info->layers, info->layers_count);
    return true;
  }
-@@ -604,6 +612,7 @@ static void fl_engine_dispose(GObject* object) {
+@@ -604,6 +624,7 @@ static void fl_engine_dispose(GObject* object) {
      self->aot_data = nullptr;
    }
  
@@ -483,7 +502,7 @@ index f88d08cb..1e7d382d 100644
    fl_binary_messenger_shutdown(self->binary_messenger);
    fl_texture_registrar_shutdown(self->texture_registrar);
  
-@@ -665,7 +674,6 @@ static void fl_engine_init(FlEngine* self) {
+@@ -665,7 +686,6 @@ static void fl_engine_init(FlEngine* self) {
      g_warning("Failed get get engine function pointers");
    }
  
@@ -491,7 +510,7 @@ index f88d08cb..1e7d382d 100644
  
    self->display_monitor =
        fl_display_monitor_new(self, gdk_display_get_default());
-@@ -691,21 +699,8 @@ static FlEngine* fl_engine_new_full(FlDartProject* project,
+@@ -691,21 +711,8 @@ static FlEngine* fl_engine_new_full(FlDartProject* project,
    FlEngine* self = FL_ENGINE(g_object_new(fl_engine_get_type(), nullptr));
  
    self->project = FL_DART_PROJECT(g_object_ref(project));
@@ -515,7 +534,7 @@ index f88d08cb..1e7d382d 100644
  
    if (binary_messenger != nullptr) {
      self->binary_messenger =
-@@ -783,8 +778,20 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+@@ -783,8 +790,20 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
        config.open_gl.gl_external_texture_frame_callback =
            fl_engine_gl_external_texture_frame_callback;
        break;
@@ -537,7 +556,7 @@ index f88d08cb..1e7d382d 100644
      default:
        g_set_error(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
                    "Unsupported renderer type");
-@@ -863,6 +870,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+@@ -863,6 +882,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
  
    FlutterProjectArgs args = {};
    args.struct_size = sizeof(FlutterProjectArgs);
@@ -549,7 +568,7 @@ index f88d08cb..1e7d382d 100644
    args.assets_path = fl_dart_project_get_assets_path(self->project);
    args.icu_data_path = fl_dart_project_get_icu_data_path(self->project);
    args.command_line_argc = command_line_args->len;
-@@ -881,6 +893,7 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+@@ -881,6 +905,7 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
  
    FlutterCompositor compositor = {};
    compositor.struct_size = sizeof(FlutterCompositor);
@@ -557,7 +576,7 @@ index f88d08cb..1e7d382d 100644
    compositor.user_data = self;
    compositor.create_backing_store_callback =
        compositor_create_backing_store_callback;
-@@ -1596,3 +1609,26 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* self) {
+@@ -1596,3 +1621,30 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* self) {
    g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
    return self->mouse_cursor_handler;
  }
@@ -581,6 +600,10 @@ index f88d08cb..1e7d382d 100644
 +      if (reads)*reads=self->vulkan->Reads(id);
 +      return TRUE;
 +    case 2: return fl_engine_unregister_external_texture(self,id);
++    // Whether the main window has a Vulkan surface to draw to.
++    case 3: return self->engine && self->vulkan->Attached(flutter::kFlutterImplicitViewId);
++    // Whether the windows show what is behind them.
++    case 4: self->vulkan->SeeThrough(id!=0); return TRUE;
 +    default: return FALSE;
 +  }
 +}
@@ -789,7 +812,7 @@ index 616fcbaa..43898ea3 100644
      FlutterDesktopTextureRegistrarRef texture_registrar,
      const FlutterDesktopTextureInfo* texture_info) {
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
-index d9f797ca..e9f53898 100644
+index d9f797ca..d0cf673a 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
 +++ b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
 @@ -3,9 +3,11 @@
@@ -996,7 +1019,16 @@ index d9f797ca..e9f53898 100644
  
    // Notify the engine to stop rendering to the view if it isn't the implicit
    // view. The engine and framework assume the implicit view always exists and
-@@ -718,7 +648,10 @@ void FlutterWindowsEngine::OnVsync(intptr_t baton) {
+@@ -712,13 +642,19 @@ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
+ 
+     views_.erase(view_id);
+   }
++  if (compositor_) {
++    static_cast<CompositorVulkan*>(compositor_.get())->Detach(view_id);
++  }
+ }
+ 
+ void FlutterWindowsEngine::OnVsync(intptr_t baton) {
    std::chrono::nanoseconds current_time =
        std::chrono::nanoseconds(embedder_api_.GetCurrentTime());
    std::chrono::nanoseconds frame_interval = FrameInterval();
@@ -1008,7 +1040,7 @@ index d9f797ca..e9f53898 100644
    embedder_api_.OnVsync(engine_, baton, next.count(),
                          (next + frame_interval).count());
  }
-@@ -742,6 +675,20 @@ std::chrono::nanoseconds FlutterWindowsEngine::FrameInterval() {
+@@ -742,6 +678,20 @@ std::chrono::nanoseconds FlutterWindowsEngine::FrameInterval() {
    return std::chrono::nanoseconds(interval);
  }
  
@@ -1119,17 +1151,13 @@ index f71da67b..ddd5ed48 100644
  }
  
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
-index cc0505d6..c07d27fe 100644
+index cc0505d6..76bdea80 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
 +++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
-@@ -24,87 +24,6 @@ namespace {
- // https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-pointer_pen_info
- static const int kMaxPenPressure = 1024;
+@@ -28,83 +28,6 @@ static const int kMaxPenPressure = 1024;
+ // for a window resize operation to complete.
+ constexpr std::chrono::milliseconds kWindowResizeTimeout{100};
  
--// The maximum duration to block the Windows event loop while waiting
--// for a window resize operation to complete.
--constexpr std::chrono::milliseconds kWindowResizeTimeout{100};
--
 -/// Returns true if the surface will be updated as part of the resize process.
 -///
 -/// This is called on window resize to determine if the platform thread needs
@@ -1210,7 +1238,7 @@ index cc0505d6..c07d27fe 100644
  }  // namespace
  
  FlutterWindowsView::FlutterWindowsView(
-@@ -133,67 +52,16 @@ FlutterWindowsView::FlutterWindowsView(
+@@ -133,67 +56,16 @@ FlutterWindowsView::FlutterWindowsView(
  FlutterWindowsView::~FlutterWindowsView() {
    // The view owns the child window.
    // Notify the engine the view's child window will no longer be visible.
@@ -1218,11 +1246,9 @@ index cc0505d6..c07d27fe 100644
 -
 -  if (surface_) {
 -    DestroyWindowSurface(*engine_, std::move(surface_));
-+  if (engine_->running()) {
-+    engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
-   }
+-  }
 -}
- 
+-
 -bool FlutterWindowsView::OnEmptyFrameGenerated() {
 -  // Called on the raster thread.
 -  std::unique_lock<std::mutex> lock(resize_mutex_);
@@ -1233,8 +1259,10 @@ index cc0505d6..c07d27fe 100644
 -
 -  if (resize_status_ != ResizeState::kResizeStarted) {
 -    return true;
--  }
--
++  if (engine_->running()) {
++    engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
+   }
+ 
 -  if (!ResizeRenderSurface(resize_target_width_, resize_target_height_)) {
 -    return false;
 -  }
@@ -1283,7 +1311,7 @@ index cc0505d6..c07d27fe 100644
    return true;
  }
  
-@@ -206,56 +74,7 @@ void FlutterWindowsView::ForceRedraw() {
+@@ -206,54 +78,34 @@ void FlutterWindowsView::ForceRedraw() {
  
  // Called on the platform thread.
  bool FlutterWindowsView::OnWindowSizeChanged(size_t width, size_t height) {
@@ -1315,44 +1343,71 @@ index cc0505d6..c07d27fe 100644
 -  }
 -
 -  {
--    std::unique_lock<std::mutex> lock(resize_mutex_);
++  // Windows moves the edge of the window as soon as this returns, so it waits
++  // for a picture of the new size. A window that has shown nothing yet has no
++  // edge to keep up with.
++  bool wait = false;
++  if (!IsSizedToContent() && width && height && engine_->running()) {
+     std::unique_lock<std::mutex> lock(resize_mutex_);
 -    resize_status_ = ResizeState::kResizeStarted;
 -    resize_target_width_ = width;
 -    resize_target_height_ = height;
--  }
--
++    wait = presented_width_ &&
++           (presented_width_ != width || presented_height_ != height);
++    if (wait) {
++      resize_status_ = ResizeState::kResizeStarted;
++      resize_target_width_ = width;
++      resize_target_height_ = height;
++    }
+   }
+ 
    SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
--
+ 
 -  std::chrono::time_point<std::chrono::steady_clock> start_time =
 -      std::chrono::steady_clock::now();
 -
 -  while (true) {
 -    if (std::chrono::steady_clock::now() > start_time + kWindowResizeTimeout) {
--      return false;
--    }
++  const auto deadline = std::chrono::steady_clock::now() + kWindowResizeTimeout;
++  while (wait) {
++    if (std::chrono::steady_clock::now() > deadline) {
+       return false;
+     }
 -    std::unique_lock<std::mutex> lock(resize_mutex_);
 -    if (resize_status_ == ResizeState::kDone) {
 -      break;
--    }
++    {
++      std::unique_lock<std::mutex> lock(resize_mutex_);
++      if (resize_status_ == ResizeState::kDone) {
++        break;
++      }
+     }
 -    lock.unlock();
--    engine_->task_runner()->PollOnce(kWindowResizeTimeout);
--  }
+     engine_->task_runner()->PollOnce(kWindowResizeTimeout);
+   }
    return true;
- }
- 
-@@ -744,6 +563,11 @@ void FlutterWindowsView::FireFirstFrameCallbackIfSet() {
+@@ -744,6 +596,20 @@ void FlutterWindowsView::FireFirstFrameCallbackIfSet() {
    }
  }
  
 +void FlutterWindowsView::OnVulkanFramePresented(size_t width, size_t height) {
 +  if (IsSizedToContent()) sizing_delegate_->DidUpdateViewSize(width, height);
++  {
++    std::unique_lock<std::mutex> lock(resize_mutex_);
++    presented_width_ = width;
++    presented_height_ = height;
++    if (resize_status_ == ResizeState::kResizeStarted &&
++        resize_target_width_ == width && resize_target_height_ == height) {
++      resize_status_ = ResizeState::kFrameGenerated;
++    }
++  }
 +  OnFramePresented();
 +}
 +
  void FlutterWindowsView::OnFramePresented() {
    // Called on the engine's raster thread.
    FireFirstFrameCallbackIfSet();
-@@ -804,62 +628,8 @@ bool FlutterWindowsView::IsImplicitView() const {
+@@ -804,62 +670,8 @@ bool FlutterWindowsView::IsImplicitView() const {
    return view_id_ == kImplicitViewId;
  }
  
@@ -1417,7 +1472,7 @@ index cc0505d6..c07d27fe 100644
  
  void FlutterWindowsView::OnHighContrastChanged() {
    engine_->UpdateHighContrastMode();
-@@ -916,7 +686,7 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
+@@ -916,7 +728,7 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
  }
  
  void FlutterWindowsView::OnDwmCompositionChanged() {
@@ -1442,7 +1497,7 @@ index d89d3baa..fd4d8312 100644
    }
  
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h b/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
-index 4e5c47fb..361521ee 100644
+index 4e5c47fb..59374cf7 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
 +++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
 @@ -87,7 +87,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
@@ -1480,3 +1535,14 @@ index 4e5c47fb..361521ee 100644
  
    // Keeps track of pointer states in relation to the window.
    std::unordered_map<int32_t, std::unique_ptr<PointerState>> pointer_states_;
+@@ -504,6 +505,10 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   // resize_mutex_.
+   size_t resize_target_height_ = 0;
+ 
++  // The size of the last frame shown. Guarded by resize_mutex_.
++  size_t presented_width_ = 0;
++  size_t presented_height_ = 0;
++
+   // True when flutter's semantics tree is enabled.
+   bool semantics_enabled_ = false;
+ 

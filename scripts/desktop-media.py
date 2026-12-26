@@ -1,8 +1,13 @@
-"""Build the Vulkan video format fix and install it with the matching desktop SDK."""
+"""Build the Vulkan video format fix and install it with the matching desktop SDK.
+
+libavcodec is built too, against the 13.0 NVIDIA headers. The published build has
+the 13.1 ones, which refuse any driver before 610, and GTX 900 and 10 series cards
+never get one."""
 
 import argparse
 import ctypes
 from contextlib import nullcontext
+import filecmp
 import hashlib
 import json
 import os
@@ -13,24 +18,38 @@ import sys
 import tempfile
 import zipfile
 
+import prebuilt
+
 ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / ".lumit-deps"
 PIN = json.loads((ROOT / "scripts/desktop-runtime.json").read_text())["media"]
 PATCH = (ROOT / PIN["patch"]).read_bytes().replace(b"\r\n", b"\n")
 RECIPE = r"""
 cd /ffbuild/source
+grep -q "NVENCAPI_MINOR_VERSION 0\b" "$FFBUILD_PREFIX/include/ffnvcodec/nvEncodeAPI.h"
+# The newest Vulkan headers no longer name this extension.
+sed -i 's/VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME/"VK_KHR_portability_subset"/' libavutil/hwcontext_vulkan.c
 ./configure --prefix=/ffbuild/prefix --pkg-config-flags=--static \
     $FFBUILD_TARGET_FLAGS $FF_CONFIGURE --extra-version="$STAMP" \
     --extra-libs="$FF_LIBS" --extra-ldflags="$FF_LDFLAGS" \
     --extra-cflags="$FF_CFLAGS" --extra-cxxflags="$FF_CXXFLAGS" \
     --extra-ldexeflags="$FF_LDEXEFLAGS" --cc="$CC" --cxx="$CXX" \
     --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
-make -s -j"$JOBS" "libavutil/$GOAL"
+make -s -j"$JOBS" $GOALS
 """
-KEY = hashlib.sha256(PATCH + RECIPE.encode() + json.dumps(PIN, sort_keys=True).encode()).hexdigest()[:16]
+# The publisher deletes a build image within days of the next one, so it can't be pinned. The
+# libraries it makes are, by their checksums in desktop-prebuilt.json.
+SOURCES = {key: value for key, value in PIN.items() if key != "builders"}
+KEY = hashlib.sha256(PATCH + RECIPE.encode() + json.dumps(SOURCES, sort_keys=True).encode()).hexdigest()[:16]
 VERSION = "lumit-" + KEY
-MAJOR = PIN["avutil"].split(".")[0]
-LIB = {"windows": f"avutil-{MAJOR}.dll", "linux": f"libavutil.so.{MAJOR}"}
+ABI = {**PIN["abi"], "avutil": int(PIN["avutil"].split(".")[0])}
+
+
+def library(target, component):
+    return f"{component}-{ABI[component]}.dll" if target == "windows" else f"lib{component}.so.{ABI[component]}"
+
+
+BUILT = ("avutil", "avcodec")
 TARGET = "windows" if os.name == "nt" else "linux"
 
 
@@ -61,28 +80,42 @@ def unpack(args, key, folder, components=1, *members):
                     f"--strip-components={components}", *members], check=True)
 
 
+def ready(args, target):
+    names = [library(target, part) for part in BUILT]
+    return all([prebuilt.fetch(args.patch_dir / name, f"{VERSION}-{name}") for name in names])
+
+
 def build(args):
     if sys.platform != "linux":
         raise SystemExit("Build on Linux or in WSL. Use install on the target OS.")
     for target in args.target or [TARGET]:
-        name = LIB[target]
+        if ready(args, target):
+            continue
         with tempfile.TemporaryDirectory(prefix="lumit-media-") as tmp:
-            source = Path(tmp) / "source"
+            source, nvidia = Path(tmp) / "source", Path(tmp) / "nvidia"
             unpack(args, "source", source)
             subprocess.run(["git", "apply", "-"], cwd=source, input=PATCH, check=True)
-            goal = name if target == "windows" else "libavutil.so"
+            unpack(args, "nvidia", nvidia)
+            pc = (nvidia / "ffnvcodec.pc.in").read_text().replace("@@PREFIX@@", "/opt/ffbuild")
+            (nvidia / "ffnvcodec.pc").write_text(pc)
+            goals = [f"lib{part}/" + (library(target, part) if target == "windows" else f"lib{part}.so")
+                     for part in BUILT]
             cmd = ["docker", "run", "--rm", "--network=none", "--platform=linux/amd64",
-                   "--volume", f"{tmp}:/ffbuild", "--env", f"STAMP={VERSION}",
-                   "--env", f"JOBS={args.jobs}", "--env", f"GOAL={goal}", "--env", "HOME=/tmp"]
+                   "--volume", f"{tmp}:/ffbuild",
+                   "--volume", f"{nvidia}/include/ffnvcodec:/opt/ffbuild/include/ffnvcodec:ro",
+                   "--volume", f"{nvidia}/ffnvcodec.pc:/opt/ffbuild/lib/pkgconfig/ffnvcodec.pc:ro",
+                   "--env", f"STAMP={VERSION}", "--env", f"JOBS={args.jobs}",
+                   "--env", f"GOALS={' '.join(goals)}", "--env", "HOME=/tmp"]
             if args.offline:
                 cmd.append("--pull=never")
             if os.name == "posix":
                 cmd.extend(["--user", f"{os.getuid()}:{os.getgid()}"])
             subprocess.run([*cmd, PIN["builders"][target], "bash", "-ec", RECIPE], check=True)
             args.patch_dir.mkdir(parents=True, exist_ok=True)
-            binary = source / "libavutil" / name
-            check_patch(binary)
-            shutil.copyfile(binary, args.patch_dir / name)
+            check_patch(source / "libavutil" / library(target, "avutil"))
+            for part in BUILT:
+                name = library(target, part)
+                shutil.copyfile(source / f"lib{part}" / name, args.patch_dir / name)
 
 
 def check_patch(binary):
@@ -110,11 +143,11 @@ def capabilities(folder):
 def install(args):
     target = TARGET
     dest = args.sdk.resolve()
-    name = LIB[target]
-    runtime = Path("bin" if target == "windows" else "lib") / name
+    runtime = Path("bin" if target == "windows" else "lib")
+    names = [library(target, part) for part in BUILT]
     if not dest.is_dir():
-        patch = args.patch_dir / name
-        check_patch(patch)
+        ready(args, target)
+        check_patch(args.patch_dir / names[0])
         dest.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             if target == "windows":
@@ -124,16 +157,17 @@ def install(args):
             else:
                 folder = Path(tmp) / "sdk"
                 unpack(args, target, folder)
-            shared = (folder / runtime).resolve(strict=True)
-            if not shared.is_relative_to(folder):
-                raise SystemExit(f"Unexpected library path: {shared}")
             expected = capabilities(folder)
-            shutil.copyfile(patch, shared)
+            for name in names:
+                shared = (folder / runtime / name).resolve(strict=True)
+                if not shared.is_relative_to(folder):
+                    raise SystemExit(f"Unexpected library path: {shared}")
+                shutil.copyfile(args.patch_dir / name, shared)
             missing = expected - capabilities(folder)
             if missing:
                 raise SystemExit(f"Missing hardware contexts: {sorted(missing)}")
             folder.rename(dest)
-    check_patch(dest / runtime)
+    check_patch(dest / runtime / names[0])
     env = environment(dest)
     version = subprocess.check_output([dest / "bin/ffmpeg", "-version"],
                                       env={**os.environ, **env}, text=True)
@@ -153,22 +187,24 @@ def verify(args):
     folder = args.bundle.resolve() / "lib"
     windows = TARGET == "windows"
     paths = {}
-    for component, abi in {**PIN["abi"], "avutil": int(MAJOR)}.items():
-        name = f"{component}-{abi}.dll" if windows else f"lib{component}.so.{abi}"
-        path = folder / name
+    for component, abi in ABI.items():
+        path = folder / library(TARGET, component)
         pattern = f"{component}-*.dll" if windows else f"lib{component}.so.*"
         if not path.is_file() or any(not item.samefile(path) for item in folder.glob(pattern)):
             raise SystemExit(f"Missing or mixed FFmpeg libraries for {component} in {folder}")
         paths[component] = (path, abi)
-    library = folder / LIB[TARGET]
-    check_patch(library)
+    avutil = folder / library(TARGET, "avutil")
+    check_patch(avutil)
+    sdk = args.sdk / ("bin" if windows else "lib") / library(TARGET, "avcodec")
+    if sdk.is_file() and not filecmp.cmp(sdk, folder / sdk.name, shallow=False):
+        raise SystemExit(f"{sdk.name} in {folder} is not the one built for Lumit")
     with os.add_dll_directory(str(folder)) if windows else nullcontext():
         bridge = ctypes.CDLL(str(folder / ("lumit_bridge.dll" if windows else "liblumit_bridge.so")))
         for component, (path, abi) in paths.items():
             handle = ctypes.CDLL(str(path))
             if getattr(handle, component + "_version")() >> 16 != abi:
                 raise SystemExit(f"Wrong ABI for {component} in {folder}")
-        version = ctypes.CDLL(str(library)).avutil_version()
+        version = ctypes.CDLL(str(avutil)).avutil_version()
         if [version >> 16, (version >> 8) & 255, version & 255] != list(map(int, PIN["avutil"].split("."))):
             raise SystemExit("Packaged libavutil has the wrong ABI")
     for name in ("lumit_vulkan_acquire_after_v1", "lumit_vulkan_frame_event_v1"):
@@ -183,7 +219,7 @@ def verify(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["build", "install", "locate", "verify"])
-    parser.add_argument("--target", choices=LIB.keys(), action="append")
+    parser.add_argument("--target", choices=("windows", "linux"), action="append")
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--patch-dir", type=Path, default=DEPS / "video")
     parser.add_argument("--cache", type=Path, default=DEPS / "downloads")

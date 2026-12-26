@@ -20,7 +20,7 @@
 // offset; a clip inside a Sequence layer, whose keys are kept relative to the
 // clip, would pass the clip's span and its start.
 
-import '../state/comp_time.dart' show markersOf;
+import '../state/comp_time.dart' show beatGridOf, markersOf;
 import 'timeline_snap.dart';
 import 'dart:collection' show UnmodifiableSetView;
 import 'dart:math' show max;
@@ -146,24 +146,28 @@ class FxKeyStripScope extends InheritedWidget {
   }) : _host = host;
 
   List<SnapTarget> _snapTargets(LumitUiState ui) {
-    final comp = ui.selectedComp;
+    final comp = on ?? ui.selectedComp;
     final targets = snapTargetsOf(
       layers: ui.model.layers,
       compMarkers: comp == null ? const [] : markersOf(comp),
       keyRows: const [],
       playheadFrame: playhead.value,
+      playhead: playhead,
       fps: fps,
+      grid: comp == null ? null : beatGridOf(comp),
+      frames: ui.model.durationFrames,
     );
     final frames = <double>{
       for (final lane in _host._lanes.values)
-        for (final key in rowKeysOf(lane.scalars))
-          laneKeyFrame(key, fps) + shift,
+        for (final at in laneKeyFrames(rowKeysOf(lane.scalars), fps, on))
+          at + shift,
     };
     return [
       for (final target in targets)
         if (target.frame >= spanStart && target.frame <= spanStart + axis.frames)
           SnapTarget(target.frame - spanStart, target.kind,
-              clipId: target.clipId, layerId: target.layerId, markerId: target.markerId),
+              clipId: target.clipId, layerId: target.layerId, markerId: target.markerId,
+              minPerFrame: target.minPerFrame),
       for (final frame in frames) SnapTarget(frame, SnapKind.keyframe),
     ];
   }

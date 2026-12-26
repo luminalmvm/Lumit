@@ -17,7 +17,7 @@ VulkanSwapchain::VulkanSwapchain(const VulkanDispatch& vk,
 
 VulkanSwapchain::~VulkanSwapchain() { Release(); }
 
-void VulkanSwapchain::Release() {
+void VulkanSwapchain::Release(VkSwapchainKHR* retired) {
   if (!swapchain_) return;
   vk_.vkQueueWaitIdle(queue_);
   for (const auto& slot : slots_) {
@@ -29,7 +29,10 @@ void VulkanSwapchain::Release() {
   slots_.clear();
   images_.clear();
   vk_.vkDestroyCommandPool(device_, pool_, nullptr);
-  vk_.vkDestroySwapchainKHR(device_, swapchain_, nullptr);
+  if (retired)
+    *retired = swapchain_;
+  else
+    vk_.vkDestroySwapchainKHR(device_, swapchain_, nullptr);
   pool_ = VK_NULL_HANDLE;
   swapchain_ = VK_NULL_HANDLE;
   acquired_ = UINT32_MAX;
@@ -75,7 +78,9 @@ VkResult VulkanSwapchain::Configure(VkExtent2D size) {
       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
   if ((caps.supportedUsageFlags & usage) != usage)
     return VK_ERROR_FORMAT_NOT_SUPPORTED;
-  Release();
+  // The window keeps its last picture until the new swapchain has one.
+  VkSwapchainKHR retired{};
+  Release(&retired);
   VkSwapchainCreateInfoKHR info{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
   info.surface = surface_;
   info.minImageCount = std::max(caps.minImageCount, 3u);
@@ -90,12 +95,21 @@ VkResult VulkanSwapchain::Configure(VkExtent2D size) {
   info.imageUsage = usage;
   info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
   info.preTransform = caps.currentTransform;
-  // Prefer opaque if available, otherwise the lowest supported alpha mode.
-  info.compositeAlpha = static_cast<VkCompositeAlphaFlagBitsKHR>(
-      caps.supportedCompositeAlpha & (0u - caps.supportedCompositeAlpha));
+  // Opaque unless the window is see-through, since blending the whole window
+  // costs the desktop. The lowest bit left is the one taken.
+  constexpr VkCompositeAlphaFlagsKHR blended =
+      VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR |
+      VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+  auto alpha = caps.supportedCompositeAlpha;
+  solid_ = !(alpha & blended);
+  if (see_through_ && !solid_) alpha &= blended;
+  info.compositeAlpha =
+      static_cast<VkCompositeAlphaFlagBitsKHR>(alpha & (0u - alpha));
   info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
   info.clipped = VK_TRUE;
+  info.oldSwapchain = retired;
   result = vk_.vkCreateSwapchainKHR(device_, &info, nullptr, &swapchain_);
+  if (retired) vk_.vkDestroySwapchainKHR(device_, retired, nullptr);
   if (result != VK_SUCCESS) return result;
   extent_ = size;
   format_ = info.imageFormat;

@@ -383,6 +383,7 @@ class LayerRow {
     if (laneGroups[row] == false) {
       return keysOnProgramme(row, childLaneKeys(animationAxes(row)));
     }
+    if (row is FoldGroupRow) return keysOnProgramme(row, keysOfRows(row.inside));
     if (row is FoldAnimationRow && !row.weight && !row.expanded) {
       return keysOnProgramme(row, rowKeysOf([row.lane.weight]));
     }
@@ -1126,7 +1127,7 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
         ? null : widget.rowAt;
     final ids = <String>[];
     _visible.clear();
-    var y = above + widget.leadingInset;
+    var y = span(0, first) + widget.leadingInset;
     if (rowAt != null) {
       for (var i = first; i < last; i++) {
         final id = rowAt(i);
@@ -1138,11 +1139,20 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
     final blocks = [
       for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
     ];
+    Widget aside(int i) => rowAt == null
+        ? _blockAt(context, i)
+        : Transform.translate(
+            key: ValueKey(i),
+            offset: Offset.zero,
+            child: EdgeReveal(progress: 1, child: _blockAt(context, i)),
+          );
     Widget column(double left) => RaisedColumn(
       raised: over,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (above > 0) SizedBox(height: above),
+        if (heldAbove) aside(held),
+        if (heldAbove && between > 0) SizedBox(height: between),
         for (final (i, block) in blocks.indexed)
           if (rowAt != null)
             Transform.translate(
@@ -1152,6 +1162,8 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
             )
           else
             block,
+        if (heldBelow && between > 0) SizedBox(height: between),
+        if (heldBelow) aside(held),
         if (below > 0) SizedBox(height: below),
       ],
     );

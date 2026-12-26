@@ -1486,6 +1486,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted) return;
     final layer = _ui?.graphLayer;
     if (layer != _layer) {
+      if (_layer != null) {
+        Provider.of<LumitState>(context, listen: false).sendHeldTyping();
+      }
+      tieUnpick();
       _frameNext = true;
       _viewMoved = false;
     }
@@ -4022,7 +4026,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               onPointerDown: (e) => _pressed(e, layout),
               onPointerMove: (e) => _move(e, layout),
               onPointerUp: (e) => _up(e, layout),
-              onPointerCancel: (_) => _marquee.cancel(),
+              onPointerCancel: (_) => canvasDragCancelled(),
               onPointerHover: (e) {
                 final at = _toCanvas(e.localPosition);
                 tieHover(at, _wiresOf(layout));

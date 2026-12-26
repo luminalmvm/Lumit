@@ -1286,17 +1286,23 @@ class _BarState extends State<Bar> {
           // and a right-click meant for one must not open the bar's menu.
           // They travel with a move, because they are part of the layer.,
           ..._flags.exits(context, widget.entry.layer.internallayerId, widget.axis,
-              info.markers.map((m) => (m.marker, m.frame.toInt())), shift: shift),
+              info.markers.map((m) => (m.marker, clock == null
+                  ? m.frame.toInt()
+                  : clock.compAt(m.frame + ownShift).round())),
+              shift: clock == null ? shift : 0),
           for (final m in info.markers)
+            for (final place in clock == null
+                ? [KeyPlace.at(0, m.frame.toDouble() + shift)]
+                : keyPlacesOf(0, clock, m.frame + ownShift))
             Positioned(
-              key: ValueKey(m.marker.id),
-              left: widget.axis.xOf(m.frame.toInt() + shift) -
-                  MarkerFlag.width / 2,
+              key: ValueKey((m.marker.id, place.nth)),
+              left: widget.axis.xOf(place.frame) - MarkerFlag.width / 2,
               bottom: 0,
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
-                  key: ValueKey<String>('tl-layer-marker-${m.marker.id}'),
+                  key: ValueKey<String>(
+                      'tl-layer-marker-${m.marker.id}${place.nth == 0 ? '' : '@${place.nth}'}'),
                   behavior: HitTestBehavior.opaque,
                   onSecondaryTapUp: (d) =>
                       _markerMenu(context, m.marker, d.globalPosition),
@@ -1305,7 +1311,8 @@ class _BarState extends State<Bar> {
                   onTap: widget.onSelect,
                   child: MarkerFlag(
                     label: m.marker.label,
-                    fill: markerColour(t, m.marker),
+                    fill: markerColour(t, m.marker)
+                        .withValues(alpha: place.shown ? 1 : 0.35),
                     text: markerLabelStyle(t),
                   ),
                 ),

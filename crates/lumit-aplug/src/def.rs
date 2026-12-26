@@ -344,6 +344,7 @@ impl LocalHost {
         instance.activate_routed(f64::from(setup.rate), ports)?;
         instance.start_processing()?;
         let latency = instance.latency();
+        instance.answer_restart();
         let project_params = setup.params.iter().map(|(id, _)| *id).collect();
 
         Ok(Self {

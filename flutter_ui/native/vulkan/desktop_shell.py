@@ -1,5 +1,7 @@
 """Build the pinned desktop shell and check the native viewer ABI before packaging."""
 import argparse
+import hashlib
+import json
 import mmap
 import os
 from pathlib import Path
@@ -10,11 +12,28 @@ import sys
 from prepare_engine import PINS, REVISION, prepare
 
 WINDOWS = sys.platform == "win32"
-LIBRARY = "flutter_windows.dll" if WINDOWS else "libflutter_linux_gtk.so"
+LIBRARIES = ("flutter_windows.dll", "libflutter_linux_gtk.so")
+LIBRARY = LIBRARIES[0 if WINDOWS else 1]
 TARGET = "flutter_windows" if WINDOWS else "flutter_linux_gtk"
 EXPORT = b"FlutterDesktopVulkanViewerRegister" if WINDOWS else b"fl_desktop_vulkan_viewer"
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import prebuilt  # noqa: E402
+
 DEPOT_REVISION = PINS["depot"]
+
+
+def key():
+    """What the shell is built from, so a cached or downloaded one is known to match."""
+    here = Path(__file__).parent
+    parts = hashlib.sha256(json.dumps(PINS, sort_keys=True).encode())
+    for path in sorted(p for p in here.iterdir() if p.suffix in (".cc", ".h", ".patch") or p.name == "prepare_engine.py"):
+        parts.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n"))
+    return parts.hexdigest()[:16]
+
+
+def asset(mode, library=LIBRARY):
+    return f"shell-{key()}-{mode}-{library}"
 
 
 def checked(path):
@@ -49,6 +68,7 @@ def build(args, cache):
         depot = checkout_at("https://chromium.googlesource.com/chromium/tools/depot_tools.git", DEPOT_REVISION, workspace / "depot_tools")
         checkout = checkout_at("https://github.com/flutter/flutter.git", REVISION, workspace / "flutter")
         env.update(PATH=str(depot) + os.pathsep + env["PATH"], DEPOT_TOOLS_UPDATE="0", DEPOT_TOOLS_WIN_TOOLCHAIN="0")
+        subprocess.run([str(depot / ("bootstrap/win_tools.bat" if WINDOWS else "ensure_bootstrap"))], env=env, check=True)
         shutil.copyfile(checkout / "engine/scripts/standard.gclient", checkout / ".gclient")
         subprocess.run([str(depot / ("gclient.bat" if WINDOWS else "gclient")), "sync", "--no-history"], cwd=checkout, env=env, check=True)
     prepare(checkout)
@@ -63,13 +83,17 @@ def build(args, cache):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["build", "locate"])
+    parser.add_argument("command", choices=["build", "locate", "name"])
     parser.add_argument("--mode", type=str.lower, choices=["release", "profile", "debug"], default="release")
     parser.add_argument("--checkout", type=Path, help="existing synced Flutter engine checkout")
     parser.add_argument("--work", type=Path, default=ROOT / ".lumit-deps" / "engine-src")
     parser.add_argument("--engine", type=Path, help="explicit prebuilt Vulkan engine")
     args = parser.parse_args()
     cache = ROOT / ".lumit-deps" / "flutter-shell" / sys.platform / args.mode / LIBRARY
-    if args.command == "build":
+    if args.command == "name":
+        print(asset(args.mode))
+        raise SystemExit
+    ready = not args.engine and prebuilt.fetch(cache, asset(args.mode))
+    if args.command == "build" and not ready:
         build(args, cache)
     print(checked(args.engine or cache))

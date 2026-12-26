@@ -14,10 +14,12 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 import '../l10n/strings.dart';
+import '../state/group_clock.dart';
 import '../widgets/controls.dart';
 import 'graph_key_fields.dart' show keyFieldRow;
 import 'graph_channels.dart';
 import 'graph_maths.dart';
+import 'graph_samples.dart' show ownSecondsOf;
 import 'timeline_extras_frb.dart';
 
 /// Whether [channel] has a curve the guides can read: keys to walk, not a
@@ -145,14 +147,20 @@ class GraphLensGuidesPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2;
       final read = channel.curve(keys, lens);
+      final clock = clockIn(channel.on);
+      final own = ownSecondsOf(channel, from, to, fps);
       for (final t in turningPointsOf(keys, lens,
           read: channel.followsRetime ? read : null,
-          from: from,
-          to: to,
+          from: own.$1,
+          to: own.$2,
           shortest: shortest)) {
-        final px = axis.xOf(t * fps);
-        if (px < left - 4 || px > right + 4) continue;
-        canvas.drawCircle(Offset(px, _yOf(read(t), size)), _ringRadius, ring);
+        for (final at in clock == null
+            ? [t * fps]
+            : clock.showings(t * fps).map((s) => s.from)) {
+          final px = axis.xOf(at);
+          if (px < left - 4 || px > right + 4) continue;
+          canvas.drawCircle(Offset(px, _yOf(read(t), size)), _ringRadius, ring);
+        }
       }
     }
   }

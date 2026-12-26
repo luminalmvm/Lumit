@@ -49,7 +49,7 @@ import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
-import 'timeline_metrics_frb.dart' show KeyShape, keyShapeOf;
+import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
 import 'mixer_panel_frb.dart' show panLabel;
 import 'timeline_extras_frb.dart';
 
@@ -533,16 +533,18 @@ class VolumeBandState extends State<VolumeBand> {
     ];
   }
 
+  double _under(double frame) =>
+      frame + widget.axis.travel(widget.axis.xOf(frame), _dx);
+
   /// Key [i]'s time after [_dx] of travel: whole frames, with at least one
   /// frame left between it and each neighbour. Null where it stays put.
   BridgeRational? _movedTime(List<BridgeKeyframe> keys, int i) {
-    final perFrame = widget.axis.perFrame;
-    if (perFrame <= 0) return null;
+    if (widget.axis.perFrame <= 0) return null;
     final fps = widget.fps;
-    final original = laneKeyFrame(keys[i], fps);
-    final raw = _dx / perFrame;
-    final desired = _snappedTime ?? original + (widget.magnet ? raw.round() : raw);
-    if (desired == original) return null;
+    final was = laneKeyFrame(keys[i], fps) + widget.barShift;
+    final now = _snappedTime ??
+        (widget.magnet ? widget.axis.landed(was, _dx) : _under(was));
+    if (now == was) return null;
     final gap = widget.axis is ClockedAxis ? 0.01 : 1;
     final lo = i > 0 ? laneKeyFrame(keys[i - 1], fps) + gap
         : double.negativeInfinity;
@@ -550,7 +552,7 @@ class VolumeBandState extends State<VolumeBand> {
         ? laneKeyFrame(keys[i + 1], fps) - gap
         : double.infinity;
     if (lo > hi) return null;
-    final at = desired.clamp(lo, hi).toDouble();
+    final at = (now - widget.barShift).clamp(lo, hi).toDouble();
     return timeOfSubframe(at, widget.fpsNum, widget.fpsDen);
   }
 
@@ -686,7 +688,7 @@ class VolumeBandState extends State<VolumeBand> {
         final keys = _keys;
         final base = laneKeyFrame(keys[held.index!], widget.fps) + widget.barShift;
         final caught = _keySnap.update(
-          frame: base + _dx / widget.axis.perFrame,
+          frame: _under(base),
           perFrame: widget.axis.perFrame,
           targets: widget.snapTargets,
           enabled: widget.magnet,
@@ -694,10 +696,13 @@ class VolumeBandState extends State<VolumeBand> {
           includePlayhead: true,
           exclude: (target) => target.kind == SnapKind.keyframe && target.frame == base,
         );
-        _snappedTime = caught == null ? null : caught.frame - widget.barShift;
+        _snappedTime = caught?.frame;
       }
     }
-    final value = _valueOfY(_y(_grabbedAt) + _travelled);
+    final moved = _valueOfY(_y(_grabbedAt) + _travelled);
+    final value = _travelled == 0 || moved == _clamped(_grabbedAt)
+        ? _grabbedAt
+        : moved;
     if (_target.touch?.call(value) ?? false) _live = true;
     setState(() => _drag = (index: held.index, value: value));
     final next = _live ? null : _nextOf(held.index, value);
@@ -1082,7 +1087,8 @@ class VolumeBandState extends State<VolumeBand> {
                                     laneKeyFrame(
                                       shown[held.index!],
                                       widget.fps,
-                                    ))
+                                    ) -
+                                    widget.barShift)
                                 .abs() <
                             1e-8
                     ? points[held.index!].dx
@@ -1112,7 +1118,7 @@ class VolumeBandState extends State<VolumeBand> {
       ? panLabel(value)
       : value <= volumeBandFloorDb
       ? l10n.volumeNegInf
-      : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+      : '${fixedText(value, 1)} ${l10n.unitSymbolDb}';
 }
 
 BridgeKeyframe _key(
@@ -1307,12 +1313,7 @@ class VolumeBandPainter extends CustomPainter {
         final amount = motion.amount(i, picked);
         final r = over?.key == i ? 5.0 : 3.5 + 1.5 * amount;
         canvas.drawPath(
-          Path()
-            ..moveTo(p.dx, p.dy - r)
-            ..lineTo(p.dx + r, p.dy)
-            ..lineTo(p.dx, p.dy + r)
-            ..lineTo(p.dx - r, p.dy)
-            ..close(),
+          keyMarkPath(shapes[i], p.dx, p.dy, r),
           fill..color = Color.lerp(diamond, chosen ?? diamond, amount)!,
         );
       }

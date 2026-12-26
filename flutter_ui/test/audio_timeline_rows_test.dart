@@ -23,6 +23,17 @@ void main() {
             closeTo(db, 0.001));
       }
     });
+
+    test('each dB sits its share of the way down', () {
+      for (final (db, y) in const [
+        (0.0, 1.0),
+        (-6.0, 6.4),
+        (-24.0, 22.6),
+        (volumeBandFloorDb, box - 1),
+      ]) {
+        expect(volumeBandY(db, box, topDb: 0), closeTo(y, 1e-9));
+      }
+    });
   });
 
   BridgeLayerEntry entry(String name,

@@ -5,6 +5,7 @@
 
 #include <map>
 #include <memory>
+#include <mutex>
 
 #include "desktop_device.h"
 #include "flutter/shell/platform/embedder/ui_queue.h"
@@ -32,11 +33,20 @@ class CompositorVulkan final : public Compositor {
                           FlutterBackingStore*) override;
   bool CollectBackingStore(const FlutterBackingStore*) override;
   bool Present(FlutterWindowsView*, const FlutterLayer**, size_t) override;
+  // Give back a closed window's images. The engine no longer draws to it.
+  void Detach(FlutterViewId id);
 
  private:
   explicit CompositorVulkan(FlutterWindowsEngine* engine) : engine_(engine) {}
   struct View;
   struct Store;
+  // What the runner is told in the LumitGraphics message's wparam
+  // (flutter_ui/windows/runner/flutter_window.cpp).
+  enum class Notice : WPARAM { kLost = 1, kSolid = 2 };
+  std::shared_ptr<View> Attach(FlutterViewId id);
+  // Draw a frame the window did not take again, or say the device is gone.
+  void Missed(FlutterViewId id, View& view, VkResult status);
+  void Tell(Notice notice);
   FlutterWindowsEngine* engine_;
   HMODULE bridge_{};
   LumitCloseDesktop close_{};
@@ -49,12 +59,16 @@ class CompositorVulkan final : public Compositor {
   lumit::UiQueue::Lease queue_access_;
   bool first_window_{true};
   bool first_viewer_{true};
+  bool lost_{};
+  bool solid_{};
   lumit::Presentation presentation_;
   VkInstance instance_{};
   VkPhysicalDevice physical_{};
   VkDevice device_{};
   VkQueue queue_{};
   uint32_t family_{};
+  // The raster thread adds a window and the platform thread takes it away.
+  std::mutex views_lock_;
   std::map<FlutterViewId, std::shared_ptr<View>> views_;
 };
 }  // namespace flutter

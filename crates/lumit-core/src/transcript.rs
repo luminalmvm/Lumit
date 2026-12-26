@@ -142,13 +142,22 @@ pub enum TranscriptEdit {
         words: Vec<Word>,
     },
     Speakers(Vec<Speaker>),
+    /// The next part of a transcription still running: `words` as
+    /// [`TranscriptEdit::Words`] puts them, and `rest` for everything but the
+    /// words.
+    Passage {
+        at: usize,
+        remove: usize,
+        words: Vec<Word>,
+        rest: Box<Transcript>,
+    },
 }
 
 impl TranscriptEdit {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            TranscriptEdit::Set(Some(_)) => "Transcribe",
+            TranscriptEdit::Set(Some(_)) | TranscriptEdit::Passage { .. } => "Transcribe",
             TranscriptEdit::Set(None) => "Delete transcript",
             TranscriptEdit::Words { .. } => "Edit transcript",
             TranscriptEdit::Speakers(_) => "Edit speakers",
@@ -223,6 +232,24 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
                 Arc::new(next),
             );
             TranscriptEdit::Speakers(previous.speakers.clone())
+        }
+        TranscriptEdit::Passage {
+            at,
+            remove,
+            words,
+            rest,
+        } => {
+            let current = doc.transcripts.get_mut(&item).ok_or(OpError::UnknownItem)?;
+            let end = at.checked_add(*remove).ok_or(OpError::BadIndex)?;
+            if end > current.words.len() {
+                return Err(OpError::BadIndex);
+            }
+            let next = Transcript {
+                words: [&current.words[..*at], words, &current.words[end..]].concat(),
+                ..(**rest).clone()
+            };
+            check(&next)?;
+            TranscriptEdit::Set(Some(std::mem::replace(current, Arc::new(next))))
         }
     };
     Ok(Op::EditTranscript {
@@ -366,13 +393,31 @@ mod tests {
             },
             TranscriptEdit::Speakers(vec![Speaker {
                 name: "Alex".into(),
-                ..alex
+                ..alex.clone()
             }]),
+            TranscriptEdit::Passage {
+                at: 2,
+                remove: 0,
+                words: vec![word("Bye.", 950, 1000)],
+                rest: Box::new(Transcript {
+                    language: "en".into(),
+                    speakers: vec![Speaker {
+                        name: "Alex".into(),
+                        ..alex
+                    }],
+                    model: "whisper 2".into(),
+                    stream: 0,
+                    words: Vec::new(),
+                    extra: serde_json::Map::new(),
+                }),
+            },
         ] {
             undo.push(apply(&mut doc, id, &edit).unwrap());
         }
         let edited = doc.transcripts[&id].clone();
         assert_eq!(edited.words[1].text, "world.");
+        assert_eq!(edited.words[2].text, "Bye.");
+        assert_eq!(edited.model, "whisper 2");
         assert_eq!(edited.speaker_name(edited.speakers[0].id), Some("Alex"));
         assert_eq!(edited.word_at(at(500)), Some(1));
         assert_eq!(edited.word_at(at(420)), None, "between two words");

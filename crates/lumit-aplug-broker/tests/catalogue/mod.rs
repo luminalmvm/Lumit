@@ -1,4 +1,7 @@
 use super::*;
+use lumit_aplug::discover::ask_again;
+use lumit_aplug_testplug::HANG_MARK;
+use std::time::Instant;
 
 #[test]
 fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
@@ -157,6 +160,58 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
         &mut |_, _, _| {},
     );
     assert!(outcome.found.is_empty(), "a changed file was offered stale");
+}
+
+#[test]
+fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(source) = built_cdylib() else {
+        return skipped("modules_that_hang_cost_one_wait_and_are_asked_again_later");
+    };
+    for name in ["a.clap", "b.clap", "well.clap"] {
+        std::fs::copy(&source, root.path().join(name)).expect("a module");
+    }
+    let marks = ["a", "b"].map(|name| root.path().join(name).with_extension(HANG_MARK));
+    for mark in &marks {
+        std::fs::write(mark, "").expect("a mark");
+    }
+    let paths = [root.path().to_path_buf()];
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
+    let mut cache = ScanCache::default();
+    let mut scan = || {
+        let began = Instant::now();
+        let outcome = scan_brokered_reporting(
+            &paths,
+            &nothing_disabled(),
+            Some(&exe),
+            &mut cache,
+            &mut |_, _, _| {},
+        );
+        (outcome, began.elapsed())
+    };
+
+    let (first, took) = scan();
+    assert_eq!((first.late.len(), first.newly_silent), (2, true));
+    assert!(!first.found.is_empty(), "{:?}", first.skipped);
+    assert!(
+        took < Duration::from_secs(18),
+        "one wait, not two: {took:?}"
+    );
+    let each = first.found.len();
+
+    let (second, took) = scan();
+    assert_eq!((second.late.len(), second.newly_silent), (2, false));
+    assert_eq!(second.found.len(), each);
+    assert!(took < Duration::from_secs(2), "no wait at all: {took:?}");
+
+    for mark in &marks {
+        std::fs::remove_file(mark).expect("the mark goes");
+    }
+    let again = ask_again(&second.late, &nothing_disabled(), Some(&exe), &mut cache);
+    assert_eq!((again.late.len(), again.found.len()), (0, each * 2));
+    assert!(cache.values().all(|module| !module.silent));
 }
 
 #[test]
