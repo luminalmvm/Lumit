@@ -36,6 +36,7 @@ import 'caption_layers.dart';
 import 'captions_rows_frb.dart';
 import 'captions_states_frb.dart';
 import 'captions_tools_frb.dart';
+import 'cut_clipboard.dart';
 import 'expressions_panel_frb.dart' show panelBar;
 import 'placeholder.dart';
 import 'timeline_extras_frb.dart' show DoubleTap;
@@ -74,7 +75,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   void _projectRows() {
     _shown.clear();
     _positions.clear();
-    _tops.length = 1;
+    _measured = null;
     for (final source in _sources.values) {
       if (!_all && source.id != _readLayer) continue;
       for (final (index, row) in source.rows.indexed) {
@@ -134,6 +135,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   (int, bool)? _timing;
   final TextEditingController _timeText = TextEditingController();
 
+  bool Function()? _priorCopy;
+  bool Function()? _priorCut;
   bool Function()? _priorDelete;
 
   @override
@@ -147,6 +150,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _ui.panelSearchRequest.addListener(_searchAsked);
     _ui.selectAllRequest.addListener(_selectAllAsked);
     _find.addListener(_findChanged);
+    _priorCopy = _ui.copyClaim;
+    _priorCut = _ui.cutClaim;
+    _ui.copyClaim = _copyClaim;
+    _ui.cutClaim = _cutClaim;
     _priorDelete = _ui.deleteClaim;
     _ui.deleteClaim = _deleteClaim;
     HardwareKeyboard.instance.addHandler(_onKey);
@@ -160,6 +167,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       source.cursor.dispose();
     }
     HardwareKeyboard.instance.removeHandler(_onKey);
+    if (_ui.copyClaim == _copyClaim) _ui.copyClaim = _priorCopy;
+    if (_ui.cutClaim == _cutClaim) _ui.cutClaim = _priorCut;
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _priorDelete;
     _ui.model.removeListener(_sync);
     _ui.selectedLayer.removeListener(_sync);
@@ -224,9 +233,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final track = id == null ? null : tracks.track(id.toString());
     final canCreate = comp != null;
     final other = id != _readLayer;
-    final moved = other ||
-        !identical(track, _track) ||
-        !identical(_sources[id]?.rows ?? const <CaptionRow>[], _rows);
+    final moved = other || !identical(track, _track) ||
+        (track != null && !identical(_rows, _sources[id]?.rows));
     if (moved) {
       if (other) {
         _commitTyping();
@@ -262,37 +270,44 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       [for (final e in layers) e.layer.internallayerId];
 
   void _read(CaptionTrack? track) {
-    _tops.length = 1;
+    _measured = null;
     _track = track;
     _captions = track?.captions;
     _rows = _sources[_readLayer]?.rows ?? const [];
     _refind();
   }
 
-  int _rowAt(int frame) => _track?.at(frame.toDouble()) ?? -1;
-
-  int _rowOf(int cue) => _track?.placeOf(cue) ?? -1;
+  int _rowOf(int cue) {
+    final at = _track?.placeOf(cue);
+    if (at == null) return -1;
+    return _sources[_readLayer]
+            ?.rowAt(at, _ui.playheadFrame.value.toDouble()) ??
+        -1;
+  }
 
   void _updateCursor() {
+    final frame = _ui.playheadFrame.value.toDouble();
     var follow = -1;
-    _current = _rowAt(_frame);
-    _canSplit.value = _current >= 0;
+    _current = -1;
     for (final source in _sources.values) {
       final track = source.track;
-      final frame = _ui.frameOn(source.entry.layer).toDouble();
-      final at = track.at(frame);
-      final i = track.speechAt(frame);
+      final own = source.clock?.ownAt(frame) ?? frame;
+      final at = track.at(own);
+      final i = track.speechAt(own);
       final hit = i == null ? null : track.speech[i];
       source.cursor.value = (
-        cue: at == null ? null : source.rows[at].index,
-        spoken: hit == null ? null : source.rows[hit.at].index,
+        cue: at == null ? null : track.cues[at].index,
+        spoken: hit == null ? null : track.cues[hit.at].index,
         word: hit?.word,
       );
       if (at != null) {
-        final place = _positions[(source.id, at)] ?? -1;
+        final row = source.rowAt(at, frame);
+        if (source.id == _readLayer) _current = row;
+        final place = _positions[(source.id, row)] ?? -1;
         if (place > follow) follow = place;
       }
     }
+    _canSplit.value = _current >= 0;
     _following = follow;
   }
 
@@ -308,16 +323,11 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     }
   }
 
-  double _rowTop(int i) {
-    _measureThrough(i - 1);
-    return _tops[i];
-  }
-
-  void _measureThrough(int row) {
-    while (_tops.length <= row + 1) {
-      _tops.add(_tops.last + _measure(_tops.length - 1));
-    }
-  }
+  MeasuredHeights? _measured;
+  MeasuredHeights get _places => _measured ??= MeasuredHeights(
+      _shown.length,
+      (_) => (_combined ? 18 : 0) + _heights.estimate(wide: _wide),
+      _measure);
 
   double _measure(int i) {
     final item = _shown[i];
@@ -331,7 +341,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   bool _wide = false;
   final CaptionRowHeights _heights = CaptionRowHeights();
-  final _tops = <double>[0];
   (int?, int?)? _editingHeights;
 
   void _reveal(int row, {bool ease = false}) {
@@ -341,8 +350,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   void _revealPlace(int row, {bool ease = false}) {
     if (!_scroll.hasClients || row < 0 || row >= _shown.length) return;
-    _measureThrough(row);
-    _scroll.reveal(_tops[row], _tops[row + 1],
+    final top = _places.targetTop(row);
+    _scroll.reveal(top, top + _measure(row),
         motion: ease ? ThemeScope.of(context).motion.reveal : null);
   }
 
@@ -384,17 +393,13 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _anchor = row;
     }
     final shown = _rows[row].shown;
-    final start = word == null ? null : _rows[row].cue.words[word].start;
-    if (start == null) {
-      _ui.scrubTo(shown.from);
-    } else {
-      final own = captionFrame(start, _fps);
-      final clock = _sources[_readLayer]?.clock;
-      _ui.scrubTo(clock
-              ?.compAt(own.toDouble(), near: shown.from.toDouble())
-              .floorNear ??
-          own);
-    }
+    final hit = word == null ? null : _rows[row].cue.words[word];
+    final spans = captionRangeSpans(
+        hit?.start, hit?.end, _fps, _sources[_readLayer]?.clock);
+    final spoken = spans
+        .where((s) => s.from < shown.to && s.to > shown.from)
+        .firstOrNull;
+    _ui.scrubTo(spoken?.from ?? spans.firstOrNull?.from ?? shown.from);
   }
 
   bool _step(int by) {
@@ -526,7 +531,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (comp == null || layer == null) return;
     if (_try(() => layer.splitCueAt(at: _ui.timeOn(layer, comp)),
         refused: l10n.captionsNothingToSplit)) {
-      final at = _rowAt(_frame);
+      final at = _current;
       if (at >= 0) _choose({_rows[at].index});
     }
   }
@@ -577,6 +582,31 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final layer = _entry?.layer;
     if (layer == null || cues.isEmpty) return;
     if (_try(() => layer.removeCues(cues: cues.toList()))) _choose({});
+  }
+
+  bool _copyClaim() => _copyPicked(cut: false);
+
+  bool _cutClaim() => _copyPicked(cut: true);
+
+  bool _copyPicked({required bool cut}) {
+    if (!mounted || _ui.activePanel != Panel.captions) {
+      return (cut ? _priorCut : _priorCopy)?.call() ?? false;
+    }
+    final comp = _ui.selectedComp;
+    final track = _track;
+    final cues = _picks;
+    if (comp == null || track == null || cues.isEmpty) return false;
+    final clips = [
+      for (final cue in cues)
+        if (track.placeOf(cue) case final at?)
+          if (track.cues[at].clip case final id?) id,
+    ];
+    if (clips.length == cues.length &&
+        copyTimelineClips(_app, _ui, comp, clips, linked: false) &&
+        cut) {
+      _remove(cues);
+    }
+    return true;
   }
 
   bool _deleteClaim() {
@@ -983,7 +1013,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           _editingHeights != editing ||
           _wide != wide) {
         _wide = wide;
-        _tops.length = 1;
+        _measured = null;
         _editingHeights = editing;
       }
       return NotificationListener<ScrollNotification>(
@@ -996,8 +1026,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         child: MeasuredList(
           key: const ValueKey('captions-list'),
           controller: _scroll,
-          itemCount: _shown.length,
-          top: _rowTop,
+          rows: _places,
           itemBuilder: (context, place) {
             final item = _shown[place];
             final source = item.source;
@@ -1194,12 +1223,33 @@ class _CaptionSource {
   int order;
   final CaptionTrack track;
   final (int, int) fps;
-  late final clock = clockOf(entry.layer);
+  final GroupClock? clock;
   late final rows = [
-    for (final cue in track.cues) CaptionRow.of(cue, fps, clock),
+    for (final cue in track.cues)
+      for (final span in captionSpans(cue, fps, clock))
+        CaptionRow.of(cue, fps, span),
   ];
+
+  late final _first = {
+    for (final (i, row) in rows.indexed)
+      if (i == 0 || rows[i - 1].index != row.index) row.index: i,
+  };
+
+  int rowAt(int at, double frame) {
+    if (rows.length == track.length) return at;
+    final cue = track.cues[at].index;
+    var row = _first[cue] ?? at;
+    while (row + 1 < rows.length &&
+        rows[row + 1].index == cue &&
+        rows[row].shown.to <= frame) {
+      row++;
+    }
+    return row;
+  }
+
   final cursor =
       ValueNotifier<CaptionCursor>((cue: null, spoken: null, word: null));
   UuidValue get id => entry.layer.internallayerId;
-  _CaptionSource(this.entry, this.order, this.track, this.fps);
+  _CaptionSource(this.entry, this.order, this.track, this.fps)
+      : clock = clockOf(entry.layer);
 }

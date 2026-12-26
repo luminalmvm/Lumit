@@ -27,6 +27,10 @@ Caption starts and ends snap in both timelines. Each block runs from the first
 frame that shows the caption up to the first frame without it. Turning off
 snapping frees the block from nearby edits while keeping it on whole frames.
 
+Copying or moving a caption to a regular Video track keeps the Text clip’s word timings
+and appearance. The destination keeps its own controls. Only a caption layer provides
+shared caption styling.
+
 On the NLE timeline, click **Word timing** beside the layer name to show a
 second row. On the compositing timeline, double-click the caption layer to
 open both rows. Untimed subtitles have only the upper row.
@@ -53,7 +57,11 @@ open both rows. Untimed subtitles have only the upper row.
 Caption entrances and exits follow the upper row. Spoken-word animation follows
 the lower row.
 
-In **Captions**, the up arrow sends the first word to the previous caption.
+In **Captions**, click a word to move the playhead to it, or click the rest of the
+row to go to the start of the caption. Both use the time shown on the ruler,
+including when a group plays slower or in reverse.
+
+The up arrow sends the first word to the previous caption.
 The down arrow beside the last word sends it to the next caption. Hover in the space between two words
 and click the scissors to split the caption there.
 

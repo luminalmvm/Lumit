@@ -17,7 +17,6 @@ import 'package:lumit_flutter/src/rust/api/captions.dart';
 
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -40,7 +39,7 @@ class CaptionRow {
   CaptionRow._(this.cue, this.shown, this.start, this.end, this.lines,
       this.spaced, this.text);
 
-  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [GroupClock? clock]) {
+  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [CaptionSpan? span]) {
     final lines = <List<(int, BridgeCueWord)>>[];
     if (cue.words.isEmpty) {
       for (final line in cue.text.split('\n')) {
@@ -71,7 +70,7 @@ class CaptionRow {
     }
     return CaptionRow._(
         cue,
-        captionSpans(cue, fps, clock).first,
+        span ?? captionSpans(cue, fps, null).first,
         captionFrame(cue.start!, fps),
         captionFrame(cue.end!, fps),
         lines,
@@ -105,6 +104,9 @@ class CaptionRowHeights {
     _scaler = scaler;
     return true;
   }
+
+  double estimate({required bool wide}) =>
+      captionLineHeight * (wide ? 1 : 2) + _pad * 2;
 
   /// How tall [row] is: all of its words, or its two times when they are
   /// stacked, whichever is more. One being typed into gets room for three

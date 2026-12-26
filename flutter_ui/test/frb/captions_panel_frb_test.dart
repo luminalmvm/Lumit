@@ -198,8 +198,8 @@ void main() {
       }
       expect(texts(), ['One cats and a cats', 'A cats again']);
 
-      await tester.tap(find.byKey(ValueKey<String>(
-          'caption-row-${layer.captions()!.cues.last.index}')));
+      await tester.tap(
+          find.byKey(ValueKey('caption-row-${layer.captions()!.cues.last.index}')));
       await tester.pump(const Duration(milliseconds: 400));
       FocusManager.instance.primaryFocus?.unfocus();
       layer.removeCues(cues: [layer.captions()!.cues.last.index]);
@@ -213,7 +213,8 @@ void main() {
       expect(p.uiState.captionSelection.cues,
           {layer.captions()!.cues.single.index});
 
-      cutSelectionFrb(p.state, p.uiState);
+      expect(cutSelectionFrb(p.state, p.uiState), isTrue);
+      expect(layer.captions()?.cues ?? [], isEmpty);
       expect(comp.getLayers(), hasLength(1));
     });
   }, skip: !engineAvailable);
