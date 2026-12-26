@@ -183,8 +183,9 @@ Right-click empty space and turn on **Information** for details about a single s
 
 <Shot file="project-empty.webp" caption="The Project panel in an empty project."/>
 
-Files dropped anywhere else on the Lumit window are imported the same way, and the
-Project panel comes to the front.
+Dropping footage onto an open timeline [places it directly](#into-a-composition).
+Dropping files on the window outside a drop target imports them and brings
+the Project panel to the front.
 
 A `.lum` project, or an After Effects `.aep` or `.zip`, is *not* opened by dropping it.
 Import those from the menu.
@@ -225,6 +226,14 @@ A double-click **opens** the row.
 With several footage items selected, each of them lands in the new composition as a layer.
 
 ## Into a composition
+
+Drag footage from **Project**, **Library** or a file manager onto the Compositing,
+NLE or Audio timeline. Move the pointer to preview the placement. Files from Library
+use their own In and Out marks. A file from the desktop uses its full length.
+Neither changes marks already set in Project.
+
+Lumit adds missing footage to Project when you drop it. Cancelling leaves the
+project untouched. Undo removes the placement and the footage added with it.
 
 Footage, composition and solid rows drag onto the Timeline or the Viewer, where a
 composition lands as a Precomp layer and a solid as a Solid layer. With `Alt` held in the
