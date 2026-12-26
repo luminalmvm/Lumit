@@ -1,7 +1,9 @@
 use super::{captions, frame, sink, write, ExportFormat, ExportSpec};
 use crate::headless::HeadlessRenderer;
+#[cfg(not(target_arch = "wasm32"))]
 use glam::{Mat3, Vec3};
 use lumit_core::model::Document;
+#[cfg(not(target_arch = "wasm32"))]
 use lumit_gpu::yuv_pack::{plane_rows, YuvWeights};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -135,10 +137,12 @@ pub(super) fn packed(
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn planes(frame: usize, size: (u32, u32), bytes: &[u8], weights: &YuvWeights) {
     offer(frame, size, unpacked(size, bytes, weights));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn unpacked<'a>(
     (w, h): (u32, u32),
     bytes: &'a [u8],

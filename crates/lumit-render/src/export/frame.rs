@@ -258,6 +258,7 @@ impl Pack {
         self.covered_in_light = !renderer.shows_through_a_config();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn leaves_alone(&self) -> bool {
         self.size == self.cropped
             && self.cropped == self.comp
