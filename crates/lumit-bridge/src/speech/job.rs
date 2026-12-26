@@ -557,8 +557,9 @@ fn decode_and_hear(
     if plan.stamp != stamp(&plan.path) {
         return Err(Stop::Failed);
     }
-    let mut reader = lumit_media::audio::AudioReader::open_stream(&plan.path, plan.stream, RATE)
-        .map_err(|_| Stop::Failed)?;
+    let sound = lumit_media::audio::SoundSource::streams_of(&plan.path, &[plan.stream]);
+    let mut reader =
+        lumit_media::audio::SoundReader::open(&sound, RATE).map_err(|_| Stop::Failed)?;
     let failure = |e| {
         if matches!(e, lumit_ml::error::MlError::Cancelled) {
             Stop::Cancelled

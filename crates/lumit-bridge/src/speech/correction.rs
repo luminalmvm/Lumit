@@ -158,9 +158,8 @@ impl Aligner<'_> {
         };
         #[cfg(target_arch = "wasm32")]
         let audio = {
-            let mut reader =
-                lumit_media::audio::AudioReader::open_stream(&path()?, transcript.stream, RATE)
-                    .ok()?;
+            let sound = lumit_media::audio::SoundSource::streams_of(path()?, &[transcript.stream]);
+            let mut reader = lumit_media::audio::SoundReader::open(&sound, RATE).ok()?;
             let (stereo, _) = reader.read(low, (high - low).try_into().ok()?, true).ok()?;
             lumit_audio::mix::downmix_to_mono(&stereo)
         };
