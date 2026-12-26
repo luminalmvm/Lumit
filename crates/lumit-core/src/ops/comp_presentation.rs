@@ -87,6 +87,7 @@ pub(super) fn resolve(doc: &mut Document, op: &Op) -> Vec<Op> {
                 }
             }
             Op::SetCompSettings { comp, .. }
+            | Op::SetAutomaticDuration { comp, .. }
             | Op::AddLayer { comp, .. }
             | Op::RemoveLayer { comp, .. }
             | Op::SetLayerSpan { comp, .. }
@@ -173,7 +174,7 @@ pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 c.extra.remove("automatic_duration");
                 c.duration = *duration;
             } else {
-                c.follow_content();
+                c.extra.insert("automatic_duration".into(), true.into());
             }
             Ok(Op::SetAutomaticDuration {
                 comp: *comp,
