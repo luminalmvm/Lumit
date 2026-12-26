@@ -66,7 +66,7 @@ mod windows_usage;
 pub(crate) struct CardCache {
     pub(crate) applied: Option<(usize, usize)>,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    pressure: Pressure,
+    pressure: CardPressure,
 }
 
 impl CardCache {
@@ -90,7 +90,7 @@ impl CardCache {
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let budget = {
-            let active = playing || since_request < Pressure::SETTLE;
+            let active = playing || since_request < CardPressure::SETTLE;
             self.pressure.limit(renderer, request, active)
         };
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
@@ -146,7 +146,7 @@ impl CardCache {
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 #[derive(Default)]
-struct Pressure {
+struct CardPressure {
     #[cfg(windows)]
     usage: Option<windows_usage::Usage>,
     sampled: Option<web_time::Instant>,
@@ -157,7 +157,7 @@ struct Pressure {
 }
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-impl Pressure {
+impl CardPressure {
     const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
     fn reserve(&mut self, renderer: &HeadlessRenderer, bytes: u64) {
