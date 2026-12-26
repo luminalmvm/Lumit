@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -1669,7 +1670,7 @@ class LumitState extends ChangeNotifier {
     );
     if (comp == null) return null;
     _compsCache = null;
-    refreshCompositionKinds();
+    refreshCompositionKinds([comp.internalid]);
     workspace.rememberStartInCut(startInCut);
     // Footage sets its own size and rate, which aren't the next comp's.
     if (footage.isEmpty) _rememberCompSettings(ui, comp);
@@ -1719,7 +1720,9 @@ class LumitState extends ChangeNotifier {
     // dropping the cache on those would re-read `get_settings` for every comp
     // in the project (docs/impl/ui-performance.md §4.5).
     if (event.items) {
-      if (event.project != project || !refreshCompositionKinds()) return;
+      if (event.project != project || !refreshCompositionKinds(event.touched)) {
+        return;
+      }
       _compsCache = null;
       itemsRevision++;
     }
@@ -1749,12 +1752,21 @@ class LumitState extends ChangeNotifier {
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
   Map<String, BridgeCompositionKind> compositionKinds = {};
-  bool refreshCompositionKinds() {
+  bool refreshCompositionKinds([List<UuidValue>? items]) {
+    if (items != null && items.isEmpty) return true;
     try {
-      compositionKinds = {
-        for (final kind in project?.compositionKinds() ?? const <BridgeCompositionKind>[])
-          kind.id.toString(): kind,
-      };
+      final kinds = project?.compositionKinds(items: items) ??
+          const <BridgeCompositionKind>[];
+      if (items == null) {
+        compositionKinds.clear();
+      } else {
+        for (final id in items) {
+          compositionKinds.remove(id.toString());
+        }
+      }
+      for (final kind in kinds) {
+        compositionKinds[kind.id.toString()] = kind;
+      }
       return true;
     } on BridgeError {
       return false;

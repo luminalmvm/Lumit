@@ -397,7 +397,8 @@ fn deleted_artwork_leaves_the_saved_file_but_undo_and_recovery_keep_it(
                 .source
                 .id();
             assert_ne!(copy, id);
-            assert_eq!(other.composition_kinds()?.len(), 1);
+            assert_eq!(other.composition_kinds(None)?.len(), 1);
+            assert!(other.composition_kinds(Some(vec![copy]))?.is_empty());
             let target = dir.path().join("imported.lum");
             other.save(target.to_string_lossy().into_owned())?;
             other.close()?;

@@ -4454,7 +4454,7 @@ abstract class BridgeLibApi extends BaseApi {
       {required ProjectReference that});
 
   List<BridgeCompositionKind> crateApiProjectProjectReferenceCompositionKinds(
-      {required ProjectReference that});
+      {required ProjectReference that, List<UuidValue>? items});
 
   Future<BridgeCorrection> crateApiProjectProjectReferenceCorrectWords(
       {required ProjectReference that, required List<BridgeWordsEdit> edits});
@@ -36536,11 +36536,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @override
   List<BridgeCompositionKind> crateApiProjectProjectReferenceCompositionKinds(
-      {required ProjectReference that}) {
+      {required ProjectReference that, List<UuidValue>? items}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_project_reference(that, serializer);
+        sse_encode_opt_list_Uuid(items, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1058)!;
       },
       codec: SseCodec(
@@ -36549,7 +36550,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiProjectProjectReferenceCompositionKindsConstMeta,
-      argValues: [that],
+      argValues: [that, items],
       apiImpl: this,
     ));
   }
@@ -36557,7 +36558,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiProjectProjectReferenceCompositionKindsConstMeta =>
       const TaskConstMeta(
         debugName: "project_reference_composition_kinds",
-        argNames: ["that"],
+        argNames: ["that", "items"],
       );
 
   @override

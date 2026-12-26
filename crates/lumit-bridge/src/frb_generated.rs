@@ -38317,10 +38317,11 @@ fn wire__crate__api__project__project_reference_composition_kinds_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <crate::api::project::ProjectReference>::sse_decode(&mut deserializer);
+            let api_items = <Option<Vec<uuid::Uuid>>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
-                    crate::api::project::ProjectReference::composition_kinds(&api_that)?;
+                    crate::api::project::ProjectReference::composition_kinds(&api_that, api_items)?;
                 Ok(output_ok)
             })())
         },

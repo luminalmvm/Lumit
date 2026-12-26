@@ -28,20 +28,37 @@ fn next_name(doc: &Document) -> String {
 
 impl ProjectReference {
     #[frb(sync)]
-    pub fn composition_kinds(&self) -> Result<Vec<BridgeCompositionKind>, BridgeError> {
+    pub fn composition_kinds(
+        &self,
+        items: Option<Vec<Uuid>>,
+    ) -> Result<Vec<BridgeCompositionKind>, BridgeError> {
         let state = self.state()?;
         let doc = state
             .read()
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot();
+        let kind = |c: &lumit_core::model::Composition| BridgeCompositionKind {
+            id: c.id,
+            node_graph: c.graph.is_some(),
+            multicam: c.is_multicam(),
+        };
+        let Some(items) = items else {
+            return Ok(doc.project_compositions().map(kind).collect());
+        };
+        if let [id] = items.as_slice() {
+            return Ok(doc
+                .comp(*id)
+                .filter(|c| !lumit_core::sequence::ownership::is_artwork(c))
+                .map(kind)
+                .into_iter()
+                .collect());
+        }
+        let wanted: HashSet<_> = items.into_iter().collect();
         Ok(doc
             .project_compositions()
-            .map(|c| BridgeCompositionKind {
-                id: c.id,
-                node_graph: c.graph.is_some(),
-                multicam: c.is_multicam(),
-            })
+            .filter(|c| wanted.contains(&c.id))
+            .map(kind)
             .collect())
     }
 

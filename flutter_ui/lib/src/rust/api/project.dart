@@ -565,10 +565,9 @@ class ProjectReference {
         that: this,
       );
 
-  List<BridgeCompositionKind> compositionKinds() =>
+  List<BridgeCompositionKind> compositionKinds({List<UuidValue>? items}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceCompositionKinds(
-        that: this,
-      );
+          that: this, items: items);
 
   Future<BridgeCorrection> correctWords(
           {required List<BridgeWordsEdit> edits}) =>
