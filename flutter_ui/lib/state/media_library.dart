@@ -101,6 +101,7 @@ class MediaLibrary extends ChangeNotifier {
   final entries = <String, LibraryAsset>{};
   bool busy = false, cancelled = false, failed = false, loaded = false;
   final progress = ValueNotifier<double>(0);
+  void Function()? _stop;
 
   /// The part of a file marked to bring in, in seconds, by its path. Kept
   /// until Lumit closes; in a project the clip holds its own.
@@ -343,6 +344,23 @@ class MediaLibrary extends ChangeNotifier {
     } finally {
       busy = false;
       notifyListeners();
+    }
+  }
+
+  void cancel() {
+    cancelled = true;
+    _stop?.call();
+  }
+
+  /// Runs a save the engine can stop part way, and gives back null when it was.
+  Future<T?> save<T>(void Function() stop, Future<T?> Function() task) async {
+    if (cancelled) return null;
+    _stop = stop;
+    progress.value = 0;
+    try {
+      return await task();
+    } finally {
+      _stop = null;
     }
   }
 

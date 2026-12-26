@@ -102,4 +102,21 @@ void main() {
     expect(await at('media/m.png').exists(), isTrue,
         reason: 'a project may still use the copy');
   });
+
+  test('stopping a job stops the save under way and starts no other', () async {
+    final library = MediaLibrary.current;
+    await library.ready;
+    var stops = 0, saves = 0;
+    await library.run(() async {
+      final first = await library.save<int>(() => stops++, () async {
+        saves++;
+        library.cancel();
+        return null;
+      });
+      expect(first, isNull);
+      expect(await library.save(() => stops++, () async => ++saves), isNull);
+    });
+    library.cancel();
+    expect((stops, saves), (1, 1));
+  });
 }

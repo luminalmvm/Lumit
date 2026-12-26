@@ -34,6 +34,8 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent, SliverGridLayout
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show RustStreamSink;
 import '../src/rust/api/template/media_library.dart';
 import '../src/rust/api/presets/preview.dart' show presetStage;
 import '../src/rust/api/shell.dart' show revealInFolder;

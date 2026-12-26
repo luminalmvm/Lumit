@@ -37,7 +37,7 @@ bool _leavesLinks(LumitUiState ui, List<UuidValue> clips, List<UuidValue> layers
       .any((id) => id != null && !picked.containsKey(id)));
 }
 
-Future<LibraryAsset> _package(
+Future<LibraryAsset?> _package(
     MediaLibrary lib, String parent, CompositionReference comp, String name,
     {List<UuidValue> clips = const [],
     List<UuidValue> layers = const [],
@@ -45,12 +45,22 @@ Future<LibraryAsset> _package(
   final id = MediaLibrary.newId();
   final item = LibraryAsset(id, name, AssetKind.arrangement,
       parent: parent, path: 'edits/$id.lumt');
-  final saved = await comp.saveLibraryAsset(
-      path: lib.resolve(item),
-      name: name,
-      clips: clips,
-      layers: layers,
-      linked: linked);
+  final job = LibrarySave();
+  final saved = await lib.save(job.cancel, () {
+    final progress = RustStreamSink<double>();
+    final saving = job.save(
+        composition: comp,
+        path: lib.resolve(item),
+        name: name,
+        clips: clips,
+        layers: layers,
+        linked: linked,
+        onProgress: progress);
+    progress.stream
+        .listen((value) => lib.progress.value = value, onError: (_) {});
+    return saving;
+  });
+  if (saved == null) return null;
   return LibraryAsset(
       id,
       name,
@@ -87,7 +97,7 @@ Future<void> _saveSelection(BuildContext context, String folder,
   await _assetJob(app, (lib) async {
     final saved = await _package(lib, folder, comp, name.trim(),
         clips: clips, layers: layers, linked: linked);
-    return _keep(lib, [saved]);
+    return saved == null ? 0 : _keep(lib, [saved]);
   },
       problem: () => _leavesLinks(ui, clips, layers)
           ? l10n.assetsArrangeMissing
@@ -121,7 +131,8 @@ Future<void> _saveItems(
                 parent: dest, path: path));
           }
         case ItemReference_Composition(:final field0):
-          entries.add(await _package(lib, dest, field0, name));
+          final saved = await _package(lib, dest, field0, name);
+          if (saved != null) entries.add(saved);
         case ItemReference_Solid(:final field0):
           final definition = field0.getDefinition();
           final stage = await presetStage();
@@ -130,8 +141,9 @@ Future<void> _saveItems(
             final comp = project.newComposition(name: name);
             final layer = comp.addSolidLayer();
             layer.setSolidSettings(definition: definition, allLayers: true);
-            entries.add(await _package(lib, dest, comp, name,
-                layers: [layer.internallayerId]));
+            final saved = await _package(lib, dest, comp, name,
+                layers: [layer.internallayerId]);
+            if (saved != null) entries.add(saved);
           } finally {
             stage.dispose();
           }

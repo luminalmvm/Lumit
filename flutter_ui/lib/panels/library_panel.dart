@@ -855,7 +855,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
             _button(t, l10n.assetsRefresh, LumitIcons.loop, (_) => _refresh()),
           if (lib.busy)
             _button(t, l10n.assetsCancel, LumitIcons.stop,
-                (_) => lib.cancelled = true),
+                (_) => lib.cancel()),
           Expanded(
               child: LayoutBuilder(
                   builder: (_, box) => box.maxWidth < 54
