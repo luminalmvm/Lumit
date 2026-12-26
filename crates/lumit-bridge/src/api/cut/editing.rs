@@ -289,8 +289,7 @@ impl<'a> Edit<'a> {
     }
 
     pub(super) fn delete(&mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
-        let gone: std::collections::HashSet<_> =
-            self.chosen(clips, linked)?.into_iter().collect();
+        let gone: std::collections::HashSet<_> = self.chosen(clips, linked)?.into_iter().collect();
         let holds = |row: &&Row| row.clips.iter().any(|c| gone.contains(&c.id));
         let first = self.rows.iter().find(holds).map(|row| row.id);
         let clocks = GroupClocks::new(&self.comp);

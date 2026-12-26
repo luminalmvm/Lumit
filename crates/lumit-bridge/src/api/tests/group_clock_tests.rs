@@ -195,7 +195,10 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     let before = (row_clips(&slow), row_clips(&plain));
     let edited = comp.edit_selection(transition, None).expect("edit");
     assert_eq!(edited.result, Done);
-    assert_eq!(row_frames(&slow), [(0, length + 5), (length - 5, 2 * length)]);
+    assert_eq!(
+        row_frames(&slow),
+        [(0, length + 5), (length - 5, 2 * length)]
+    );
     assert_ne!(row_clips(&plain), before.1);
     project.undo().expect("undo");
     assert_eq!((row_clips(&slow), row_clips(&plain)), before);
