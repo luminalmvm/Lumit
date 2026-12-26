@@ -88,19 +88,24 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
         .composition
         .expect("montage");
     let rows = comp.get_layers().expect("outer layers");
-    let picture_wrapper = rows
-        .iter()
-        .find(|r| r.id() != row.id() && r.get_kind().expect("kind") == BridgeLayerKind::Sequence)
-        .expect("picture placement");
+    let picture = row_clips(&row);
+    assert_eq!(picture.len(), 2);
+    assert_eq!(picture[0], clips[0]);
+    let wrapper = &picture[1];
+    assert_eq!(
+        wrapper.source,
+        lumit_core::sequence::ClipSource::Comp(child.id())
+    );
     let sound_wrapper = rows
         .iter()
         .find(|r| r.id() != sound.id() && r.get_kind().expect("kind") == BridgeLayerKind::Audio)
         .expect("sound placement");
-    assert!(!row_clips(picture_wrapper)[0].audible && row_clips(sound_wrapper)[0].audible);
-    assert_eq!(
-        row_clips(picture_wrapper)[0].link,
-        row_clips(sound_wrapper)[0].link
-    );
+    let placed = row_clips(sound_wrapper);
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].source, wrapper.source);
+    assert!(!wrapper.audible && placed[0].audible);
+    assert!(wrapper.link.is_some());
+    assert_eq!(wrapper.link, placed[0].link);
     assert_eq!(
         sound_wrapper.item().expect("wrapper").audio_routes,
         sound.item().expect("original row").audio_routes
@@ -110,7 +115,6 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
         .expect("row")
         .audio_routes
         .is_master());
-    assert_eq!(row_clips(&row), vec![clips[0].clone()]);
     project.undo().expect("undo");
     assert_eq!(row_clips(&row), clips);
     sound
@@ -341,6 +345,8 @@ fn a_drop_and_its_effects_never_leave_a_partial_selection() -> Result<(), Box<dy
         at_frame: 0,
         across,
         sound_only: true,
+        insert: false,
+        source_drag: None,
         linked: false,
         arrival: BridgeStreamsArrival::First,
     };

@@ -6,8 +6,8 @@ use uuid::Uuid;
 use flutter_rust_bridge::frb;
 
 use crate::api::{
-    state::{LumitBridgeState, PROJECTS},
     BridgeError,
+    state::{LumitBridgeState, PROJECTS},
 };
 
 // Not feature-gated: `thumbnail` is declared whatever the build, so its return
@@ -120,6 +120,37 @@ pub struct BridgeSequenceRate {
 pub struct BridgeFootageTrim {
     pub trim_in: Option<crate::api::effect::BridgeRational>,
     pub trim_out: Option<crate::api::effect::BridgeRational>,
+}
+
+impl BridgeFootageTrim {
+    #[frb(ignore)]
+    pub(crate) fn read(self) -> Result<lumit_core::model::FootageTrim, BridgeError> {
+        let read = |t: Option<crate::api::effect::BridgeRational>| {
+            t.map(|t| {
+                lumit_core::time::Rational::new(t.num, t.den).map_err(|_| BridgeError::InvalidTime)
+            })
+            .transpose()
+        };
+        Ok(lumit_core::model::FootageTrim {
+            in_point: read(self.trim_in)?,
+            out_point: read(self.trim_out)?,
+            extra: serde_json::Map::new(),
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BridgeSourceStreams {
+    All,
+    Video,
+    Audio,
+}
+
+#[frb(non_opaque)]
+#[derive(Clone, Copy)]
+pub struct BridgeSourceDrag {
+    pub streams: BridgeSourceStreams,
+    pub trim: BridgeFootageTrim,
 }
 
 impl FootageReference {
@@ -361,17 +392,7 @@ impl FootageReference {
         trim_in: Option<crate::api::effect::BridgeRational>,
         trim_out: Option<crate::api::effect::BridgeRational>,
     ) -> Result<(), BridgeError> {
-        let read = |t: Option<crate::api::effect::BridgeRational>| {
-            t.map(|t| {
-                lumit_core::time::Rational::new(t.num, t.den).map_err(|_| BridgeError::InvalidTime)
-            })
-            .transpose()
-        };
-        let trim = lumit_core::model::FootageTrim {
-            in_point: read(trim_in)?,
-            out_point: read(trim_out)?,
-            extra: serde_json::Map::new(),
-        };
+        let trim = BridgeFootageTrim { trim_in, trim_out }.read()?;
         let state = self.project()?;
         let proj = state.write().map_err(|_| BridgeError::WriteFailed)?;
         let unmarked = trim.in_point.is_none() && trim.out_point.is_none();

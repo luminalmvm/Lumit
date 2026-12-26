@@ -8,11 +8,11 @@ use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Duration, Rational};
 
 use crate::api::{
-    composition::{insert_row, CompositionReference},
+    BridgeError,
+    composition::{CompositionReference, insert_row},
     layer::LayerReference,
     project_item::ItemReference,
     streams::BridgeStreamsArrival,
-    BridgeError,
 };
 
 /// What marks the Key light a first 3D model brought.
@@ -34,6 +34,7 @@ pub struct BridgeLayerPlacement {
     pub end_to_end: bool,
     #[frb(default = false)]
     pub audio_only: bool,
+    pub source_drag: Option<crate::api::footage::BridgeSourceDrag>,
 }
 
 impl CompositionReference {
@@ -71,7 +72,11 @@ impl CompositionReference {
             light_names,
             end_to_end,
             audio_only,
+            source_drag,
         } = placement;
+        if source_drag.is_some() && !matches!(items.as_slice(), [ItemReference::Footage(_)]) {
+            return Err(BridgeError::InvalidItem);
+        }
         if position.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
             return Err(BridgeError::InvalidParam);
         }
@@ -106,13 +111,14 @@ impl CompositionReference {
         for item in items {
             match item {
                 ItemReference::Footage(item) => {
-                    let (layer, beside) = Self::footage_layers(
+                    let (layer, beside) = Self::footage_layers_for_drop(
                         &mut sources,
                         &doc,
                         comp,
                         item.id(),
                         audio_only,
                         arrival,
+                        source_drag,
                     )?;
                     let fills = matches!(&layer.kind, LayerKind::Model { .. })
                         || (!layer.audio_only

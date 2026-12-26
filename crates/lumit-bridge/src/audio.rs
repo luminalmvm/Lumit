@@ -182,7 +182,7 @@ struct AudioState {
     /// file was still decoding when a comp started playing is dropped rather
     /// than stamped over the comp's mix.
     wanted_preview: Option<Uuid>,
-    skim: Option<(Uuid, lumit_media::audio::SoundSource, u64)>,
+    skim: Option<(Uuid, lumit_media::audio::SoundSource, preview::Grain)>,
     /// What the preview in the engine reads, where one is: the file and the
     /// streams of it. A press that asks for other streams of the same file
     /// is another preview, not a seek in this one.

@@ -49,6 +49,8 @@ impl CompositionReference {
             at_frame,
             across,
             sound_only,
+            insert,
+            source_drag,
             linked,
             arrival,
         } = action
@@ -60,7 +62,15 @@ impl CompositionReference {
                 return Err(BridgeCutResult::Stale.into());
             }
             edit.place_selection(
-                &footage, target, at_frame, across, sound_only, linked, arrival,
+                &footage,
+                target,
+                at_frame,
+                across,
+                sound_only,
+                insert,
+                linked,
+                arrival,
+                source_drag,
             )
         });
         match plan {
@@ -75,6 +85,7 @@ struct FootagePlacement {
     on: Option<Uuid>,
     target: Option<Uuid>,
     sound_target: Option<Uuid>,
+    picture_only: bool,
     item: Uuid,
     source_in: Rational,
     source_out: Rational,
@@ -337,6 +348,7 @@ impl Edit<'_> {
                 on: target,
                 target,
                 sound_target: None,
+                picture_only: false,
                 item: footage.id(),
                 source_in,
                 source_out,
@@ -374,9 +386,19 @@ impl Edit<'_> {
         at_frame: i64,
         across: bool,
         sound_only: bool,
+        insert: bool,
         linked: bool,
         arrival: BridgeStreamsArrival,
+        source_drag: Option<crate::api::footage::BridgeSourceDrag>,
     ) -> Cut<Vec<BridgeClipLanding>> {
+        use crate::api::footage::BridgeSourceStreams;
+        let streams = source_drag.map(|drag| drag.streams);
+        let picture_only = streams == Some(BridgeSourceStreams::Video);
+        if source_drag.is_some() && (items.len() != 1 || picture_only && sound_only) {
+            return Err(BridgeCutResult::WrongLayer.into());
+        }
+        let sound_only = sound_only || streams == Some(BridgeSourceStreams::Audio);
+        let marks = source_drag.map(|s| s.trim.read()).transpose()?;
         if items.is_empty() {
             return Err(BridgeCutResult::Nothing.into());
         }
@@ -408,24 +430,36 @@ impl Edit<'_> {
         for footage in items {
             let source = self.footage_source(&doc, file.as_deref(), footage)?;
             let item = footage.id();
-            let trim = doc.footage_trims.get(&item).filter(|_| !source.still());
+            let trim = marks
+                .as_ref()
+                .or_else(|| doc.footage_trims.get(&item))
+                .filter(|_| !source.still());
             let source_in = trim.and_then(|t| t.in_point).unwrap_or(Rational::ZERO);
             let source_out = trim
                 .and_then(|t| t.out_point)
                 .or_else(|| source.span.duration().filter(|&n| n > Rational::ZERO))
                 .unwrap_or(Rational::new(5, 1)?);
             let length = source_out.checked_sub(source_in)?;
+            if length <= Rational::ZERO {
+                return Err(BridgeError::InvalidTime.into());
+            }
+            let length = if marks.is_some() {
+                self.nearest_frames(length)?
+            } else {
+                length
+            };
+            let source_out = source_in.checked_add(length)?;
             let end = at.checked_add(length)?;
             let seen_end = seen.checked_add(length)?;
             let video = !sound_only && source.picture();
-            if !video && !source.sound() {
+            if picture_only && !video || !video && !source.sound() {
                 return Err(BridgeCutResult::MissingStreams.into());
             }
-            let sound_target = sound.filter(|_| video && source.sound());
+            let sound_target = sound.filter(|_| video && !picture_only && source.sound());
             if video && picture.is_none() {
                 if let Some(r) = sound_target.and_then(|id| self.row_of(id)) {
                     picture = self
-                        .companion_landing(Some(r), false, (beside, at, end), false, &[])
+                        .companion_landing(Some(r), false, (beside, at, end), insert, &[])
                         .map(|r| self.rows[r].id);
                 }
             }
@@ -444,12 +478,13 @@ impl Edit<'_> {
                     on: beside,
                     target: *onto,
                     sound_target,
+                    picture_only,
                     item,
                     source_in,
                     source_out,
                     at,
                     end,
-                    insert: false,
+                    insert,
                     linked,
                     arrival,
                 },
@@ -491,6 +526,7 @@ impl Edit<'_> {
             on,
             target,
             sound_target,
+            picture_only,
             item,
             source_in,
             source_out,
@@ -506,7 +542,7 @@ impl Edit<'_> {
             return Err(BridgeError::InvalidTime.into());
         }
         let picture = source.picture();
-        let sound = source.sound();
+        let sound = !picture_only && source.sound();
         let streams = source.streams();
         let (_, width, height) = source.span_and_size(&self.comp);
         let name = source.name;

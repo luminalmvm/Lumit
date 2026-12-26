@@ -126,6 +126,8 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
     required int atFrame,
     required bool across,
     required bool soundOnly,
+    required bool insert,
+    BridgeSourceDrag? sourceDrag,
     required bool linked,
     required BridgeStreamsArrival arrival,
   }) = BridgeSelectionEdit_Place;

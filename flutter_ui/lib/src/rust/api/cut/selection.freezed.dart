@@ -348,6 +348,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             int atFrame,
             bool across,
             bool soundOnly,
+            bool insert,
+            BridgeSourceDrag? sourceDrag,
             bool linked,
             BridgeStreamsArrival arrival)?
         place,
@@ -408,8 +410,16 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Takes() when takes != null:
         return takes(_that.clip, _that.footage);
       case BridgeSelectionEdit_Place() when place != null:
-        return place(_that.footage, _that.target, _that.atFrame, _that.across,
-            _that.soundOnly, _that.linked, _that.arrival);
+        return place(
+            _that.footage,
+            _that.target,
+            _that.atFrame,
+            _that.across,
+            _that.soundOnly,
+            _that.insert,
+            _that.sourceDrag,
+            _that.linked,
+            _that.arrival);
       case BridgeSelectionEdit_Fade() when fade != null:
         return fade(_that.clips, _that.endEdge, _that.frames);
       case BridgeSelectionEdit_Transition() when transition != null:
@@ -488,6 +498,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             int atFrame,
             bool across,
             bool soundOnly,
+            bool insert,
+            BridgeSourceDrag? sourceDrag,
             bool linked,
             BridgeStreamsArrival arrival)
         place,
@@ -552,8 +564,16 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Takes():
         return takes(_that.clip, _that.footage);
       case BridgeSelectionEdit_Place():
-        return place(_that.footage, _that.target, _that.atFrame, _that.across,
-            _that.soundOnly, _that.linked, _that.arrival);
+        return place(
+            _that.footage,
+            _that.target,
+            _that.atFrame,
+            _that.across,
+            _that.soundOnly,
+            _that.insert,
+            _that.sourceDrag,
+            _that.linked,
+            _that.arrival);
       case BridgeSelectionEdit_Fade():
         return fade(_that.clips, _that.endEdge, _that.frames);
       case BridgeSelectionEdit_Transition():
@@ -628,6 +648,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             int atFrame,
             bool across,
             bool soundOnly,
+            bool insert,
+            BridgeSourceDrag? sourceDrag,
             bool linked,
             BridgeStreamsArrival arrival)?
         place,
@@ -687,8 +709,16 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Takes() when takes != null:
         return takes(_that.clip, _that.footage);
       case BridgeSelectionEdit_Place() when place != null:
-        return place(_that.footage, _that.target, _that.atFrame, _that.across,
-            _that.soundOnly, _that.linked, _that.arrival);
+        return place(
+            _that.footage,
+            _that.target,
+            _that.atFrame,
+            _that.across,
+            _that.soundOnly,
+            _that.insert,
+            _that.sourceDrag,
+            _that.linked,
+            _that.arrival);
       case BridgeSelectionEdit_Fade() when fade != null:
         return fade(_that.clips, _that.endEdge, _that.frames);
       case BridgeSelectionEdit_Transition() when transition != null:
@@ -998,6 +1028,8 @@ class BridgeSelectionEdit_Place extends BridgeSelectionEdit {
       required this.atFrame,
       required this.across,
       required this.soundOnly,
+      required this.insert,
+      this.sourceDrag,
       required this.linked,
       required this.arrival})
       : _footage = footage,
@@ -1014,6 +1046,8 @@ class BridgeSelectionEdit_Place extends BridgeSelectionEdit {
   final int atFrame;
   final bool across;
   final bool soundOnly;
+  final bool insert;
+  final BridgeSourceDrag? sourceDrag;
   final bool linked;
   final BridgeStreamsArrival arrival;
 
@@ -1036,6 +1070,9 @@ class BridgeSelectionEdit_Place extends BridgeSelectionEdit {
             (identical(other.across, across) || other.across == across) &&
             (identical(other.soundOnly, soundOnly) ||
                 other.soundOnly == soundOnly) &&
+            (identical(other.insert, insert) || other.insert == insert) &&
+            (identical(other.sourceDrag, sourceDrag) ||
+                other.sourceDrag == sourceDrag) &&
             (identical(other.linked, linked) || other.linked == linked) &&
             (identical(other.arrival, arrival) || other.arrival == arrival));
   }
@@ -1048,12 +1085,14 @@ class BridgeSelectionEdit_Place extends BridgeSelectionEdit {
       atFrame,
       across,
       soundOnly,
+      insert,
+      sourceDrag,
       linked,
       arrival);
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.place(footage: $footage, target: $target, atFrame: $atFrame, across: $across, soundOnly: $soundOnly, linked: $linked, arrival: $arrival)';
+    return 'BridgeSelectionEdit.place(footage: $footage, target: $target, atFrame: $atFrame, across: $across, soundOnly: $soundOnly, insert: $insert, sourceDrag: $sourceDrag, linked: $linked, arrival: $arrival)';
   }
 }
 
@@ -1070,6 +1109,8 @@ abstract mixin class $BridgeSelectionEdit_PlaceCopyWith<$Res>
       int atFrame,
       bool across,
       bool soundOnly,
+      bool insert,
+      BridgeSourceDrag? sourceDrag,
       bool linked,
       BridgeStreamsArrival arrival});
 }
@@ -1091,6 +1132,8 @@ class _$BridgeSelectionEdit_PlaceCopyWithImpl<$Res>
     Object? atFrame = null,
     Object? across = null,
     Object? soundOnly = null,
+    Object? insert = null,
+    Object? sourceDrag = freezed,
     Object? linked = null,
     Object? arrival = null,
   }) {
@@ -1115,6 +1158,14 @@ class _$BridgeSelectionEdit_PlaceCopyWithImpl<$Res>
           ? _self.soundOnly
           : soundOnly // ignore: cast_nullable_to_non_nullable
               as bool,
+      insert: null == insert
+          ? _self.insert
+          : insert // ignore: cast_nullable_to_non_nullable
+              as bool,
+      sourceDrag: freezed == sourceDrag
+          ? _self.sourceDrag
+          : sourceDrag // ignore: cast_nullable_to_non_nullable
+              as BridgeSourceDrag?,
       linked: null == linked
           ? _self.linked
           : linked // ignore: cast_nullable_to_non_nullable

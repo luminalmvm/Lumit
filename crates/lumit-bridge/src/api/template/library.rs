@@ -623,6 +623,16 @@ pub(crate) fn opened(path: &Path) -> Result<(Document, TemplateInfo), BridgeErro
     std::fs::create_dir_all(&media).map_err(|_| BridgeError::WriteFailed)?;
     let (mut doc, info) =
         template_file::open(path, &media).map_err(|_| BridgeError::InvalidPreset)?;
+    for item in &mut doc.items {
+        if let lumit_core::model::ProjectItem::Footage(f) = item {
+            if f.media.absolute_path.is_empty()
+                && Path::new(&f.media.relative_path).is_absolute()
+                && !f.media.by_name_only()
+            {
+                f.media.absolute_path.clone_from(&f.media.relative_path);
+            }
+        }
+    }
     crate::api::state::change_callback::note_converted(&mut doc);
     if let Some(fonts) = template_file::fonts_dir() {
         if std::fs::create_dir_all(&fonts).is_ok() {

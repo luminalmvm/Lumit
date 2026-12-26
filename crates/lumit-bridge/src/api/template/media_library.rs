@@ -134,23 +134,32 @@ impl LibrarySave {
         clips: Vec<Uuid>,
         layers: Vec<Uuid>,
         linked: bool,
+        copy_media: bool,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<Option<BridgeLibraryTemplate>, BridgeError> {
         let mut told = 0.0;
-        composition.write_library_asset(path, name, clips, layers, linked, &mut |done, total| {
-            let fraction = if total == 0 {
-                0.0
-            } else {
-                done as f64 / total as f64
-            };
-            if fraction - told >= 0.01 {
-                told = fraction;
-                if let Some(sink) = &on_progress {
-                    let _ = sink.add(fraction);
+        composition.write_library_asset(
+            path,
+            name,
+            clips,
+            layers,
+            linked,
+            copy_media,
+            &mut |done, total| {
+                let fraction = if total == 0 {
+                    0.0
+                } else {
+                    done as f64 / total as f64
+                };
+                if fraction - told >= 0.01 {
+                    told = fraction;
+                    if let Some(sink) = &on_progress {
+                        let _ = sink.add(fraction);
+                    }
                 }
-            }
-            !self.cancelled.load(Ordering::Acquire)
-        })
+                !self.cancelled.load(Ordering::Acquire)
+            },
+        )
     }
 }
 
@@ -170,10 +179,11 @@ impl CompositionReference {
         linked: bool,
     ) -> Result<BridgeLibraryTemplate, BridgeError> {
         LibrarySave::new()
-            .save(self, path, name, clips, layers, linked, None)?
+            .save(self, path, name, clips, layers, linked, false, None)?
             .ok_or(BridgeError::WriteFailed)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_library_asset(
         &self,
         path: String,
@@ -181,6 +191,7 @@ impl CompositionReference {
         clips: Vec<Uuid>,
         layers: Vec<Uuid>,
         linked: bool,
+        copy_media: bool,
         carry_on: &mut dyn FnMut(u64, u64) -> bool,
     ) -> Result<Option<BridgeLibraryTemplate>, BridgeError> {
         let file = PathBuf::from(path);
@@ -209,12 +220,37 @@ impl CompositionReference {
             isolate(comp, &clips, &layers, linked)?;
         }
         comp.name = name.clone();
-        let held =
-            Arc::new(template_file::document_of(&doc, id).map_err(|_| BridgeError::InvalidComp)?);
+        let mut held =
+            template_file::document_of(&doc, id).map_err(|_| BridgeError::InvalidComp)?;
+        if !copy_media {
+            for item in &mut held.items {
+                if let ProjectItem::Footage(f) = item {
+                    let path = Path::new(f.media.on_disk());
+                    if path.is_absolute() {
+                        f.media.relative_path = path.to_string_lossy().into_owned();
+                    } else if !f.media.by_name_only() && beside.is_absolute() {
+                        f.media.relative_path = beside.join(path).to_string_lossy().into_owned();
+                    }
+                }
+            }
+        }
+        let held = Arc::new(held);
         let mut info =
             template_file::info_of(&held, id, &name, Uuid::now_v7(), 1, &library::now_utc())
                 .ok_or(BridgeError::InvalidComp)?;
-        let sources = crate::packing::sources(&held, &beside, true);
+        let sources = if copy_media {
+            crate::packing::sources(&held, &beside, true)
+        } else {
+            held.effect_files()
+                .filter_map(|(item, path)| {
+                    let file = PathBuf::from(path);
+                    file.is_file().then(|| lumit_project::pack::PackSource {
+                        item,
+                        files: vec![file],
+                    })
+                })
+                .collect()
+        };
         let pictures = library::pictures(&held, &mut info, false);
         std::fs::create_dir_all(root).map_err(|_| BridgeError::WriteFailed)?;
         match template_file::write_from(&file, &held, &info, &pictures, &[], &sources, carry_on) {
@@ -228,46 +264,19 @@ impl CompositionReference {
         }
         Ok(Some(library::listed(root, &file, info)))
     }
-
-    pub fn insert_arrangement(&self, path: String, frame: i64) -> Result<(), BridgeError> {
-        let (from, info) = library::opened(Path::new(&path))?;
-        let project = self.project()?;
-        let (doc, rev) = project
-            .read()
-            .map_err(|_| BridgeError::ReadFailed)?
-            .store
-            .snapshot_and_revision();
-        let target = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
-        let at = target
-            .frame_rate
-            .time_of_frame(frame.max(0))
-            .map_err(|_| BridgeError::InvalidTime)?;
-        let (ops, files) = arrange(&doc, &from, info.comp, target, at)?;
-        {
-            let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
-            if state.store.revision() != rev {
-                return Err(BridgeError::StaleEdit);
-            }
-            state
-                .store
-                .commit(Op::Batch { ops })
-                .map_err(BridgeError::OpError)?;
-        }
-        for file in files {
-            crate::probe::request(file);
-        }
-        Ok(())
-    }
 }
 
-fn arrange(
-    doc: &Document,
-    from: &Document,
-    source: Uuid,
-    target: &Composition,
-    at: CompTime,
-) -> Result<(Vec<Op>, Vec<PathBuf>), BridgeError> {
-    let imported = lumit_project::bring::bring(doc, from, &[source], "")
+#[frb(ignore)]
+pub(crate) struct Unpacked {
+    pub(crate) body: Composition,
+    pub(crate) ops: Vec<Op>,
+    pub(crate) files: Vec<PathBuf>,
+}
+
+pub(crate) fn unpack(doc: &Document, path: &Path) -> Result<Unpacked, BridgeError> {
+    let (from, info) = library::opened(path)?;
+    let source = info.comp;
+    let imported = lumit_project::bring::bring(doc, &from, &[source], "")
         .map_err(|_| BridgeError::InvalidPreset)?;
     let root = *imported.comps.first().ok_or(BridgeError::InvalidPreset)?;
     let mut ops = Vec::new();
@@ -294,27 +303,11 @@ fn arrange(
         }
         ops.push(op);
     }
-    let body = body.ok_or(BridgeError::InvalidPreset)?;
-    if body.layers.is_empty() || body.graph.is_some() || target.graph.is_some() {
-        return Err(BridgeError::InvalidComp);
-    }
-    let clock = Clock::translation(Rational::ZERO, at.0);
-    for (index, l) in body.layers.iter().enumerate() {
-        let layer = clock.layer(l.clone()).ok_or(BridgeError::InvalidTime)?;
-        ops.push(Op::AddLayer {
-            comp: target.id,
-            index,
-            layer: Box::new(layer),
-        });
-    }
-    for (i, g) in body.groups.iter().enumerate() {
-        ops.push(Op::GroupLayers {
-            comp: target.id,
-            index: target.groups.len() + i,
-            group: Box::new(g.clone()),
-        });
-    }
-    Ok((ops, files))
+    Ok(Unpacked {
+        body: Arc::unwrap_or_clone(body.ok_or(BridgeError::InvalidPreset)?),
+        ops,
+        files,
+    })
 }
 
 pub fn library_media_info(path: String) -> Option<BridgeMediaInfo> {
@@ -393,9 +386,19 @@ pub fn source_waveform(
 }
 
 #[flutter_rust_bridge::frb(sync)]
-pub fn scrub_source(path: String, frame: Option<u64>) {
+pub fn scrub_source(
+    path: String,
+    frame: Option<u64>,
+    rate: Option<crate::api::footage::BridgeSequenceRate>,
+) {
     #[cfg(feature = "media")]
-    crate::audio::preview::skim(lumit_media::audio::SoundSource::file(path), frame);
+    {
+        let grain = frame.and_then(|frame| {
+            let (n, d) = rate.map_or((30, 1), |r| (r.fps_num, r.fps_den));
+            Some((frame, lumit_core::time::FrameRate::new(n, d).ok()?))
+        });
+        crate::audio::preview::skim(lumit_media::audio::SoundSource::file(path), grain);
+    }
     #[cfg(not(feature = "media"))]
-    let _ = (path, frame);
+    let _ = (path, frame, rate);
 }

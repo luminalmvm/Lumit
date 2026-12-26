@@ -23,8 +23,8 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `source_file`, `stored_path`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `read`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `source_file`, `stored_path`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// How the running MAKE-PROXY job is getting on. Safe to call on the
@@ -266,6 +266,34 @@ class BridgeSequenceRate {
           runtimeType == other.runtimeType &&
           fpsNum == other.fpsNum &&
           fpsDen == other.fpsDen;
+}
+
+class BridgeSourceDrag {
+  final BridgeSourceStreams streams;
+  final BridgeFootageTrim trim;
+
+  const BridgeSourceDrag({
+    required this.streams,
+    required this.trim,
+  });
+
+  @override
+  int get hashCode => streams.hashCode ^ trim.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSourceDrag &&
+          runtimeType == other.runtimeType &&
+          streams == other.streams &&
+          trim == other.trim;
+}
+
+enum BridgeSourceStreams {
+  all,
+  video,
+  audio,
+  ;
 }
 
 class FootageReference {

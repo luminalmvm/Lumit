@@ -4,6 +4,8 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'effect.dart';
+import 'footage.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'streams.dart';
 
@@ -17,6 +19,7 @@ class BridgeLayerPlacement {
   final List<String>? lightNames;
   final bool endToEnd;
   final bool audioOnly;
+  final BridgeSourceDrag? sourceDrag;
 
   const BridgeLayerPlacement({
     this.row,
@@ -26,6 +29,7 @@ class BridgeLayerPlacement {
     this.lightNames,
     this.endToEnd = false,
     this.audioOnly = false,
+    this.sourceDrag,
   });
 
   static Future<BridgeLayerPlacement> default_() =>
@@ -39,7 +43,8 @@ class BridgeLayerPlacement {
       arrival.hashCode ^
       lightNames.hashCode ^
       endToEnd.hashCode ^
-      audioOnly.hashCode;
+      audioOnly.hashCode ^
+      sourceDrag.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -52,5 +57,6 @@ class BridgeLayerPlacement {
           arrival == other.arrival &&
           lightNames == other.lightNames &&
           endToEnd == other.endToEnd &&
-          audioOnly == other.audioOnly;
+          audioOnly == other.audioOnly &&
+          sourceDrag == other.sourceDrag;
 }

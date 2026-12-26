@@ -430,7 +430,20 @@ impl CompositionReference {
         lumit_core::time::Rational,
         lumit_core::time::Rational,
     )> {
-        let (start, end) = doc.footage_trims.get(&item)?.span(whole)?;
+        Self::trimmed_span(doc.footage_trims.get(&item)?, comp, whole)
+    }
+
+    #[frb(ignore)]
+    fn trimmed_span(
+        trim: &lumit_core::model::FootageTrim,
+        comp: &lumit_core::model::Composition,
+        whole: lumit_core::time::Rational,
+    ) -> Option<(
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+    )> {
+        let (start, end) = trim.span(whole)?;
         let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
         let frames = comp.frame_rate.nearest_frame_at(length).max(1);
         let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
@@ -449,6 +462,19 @@ impl CompositionReference {
         audio_only: bool,
         arrival: crate::api::streams::BridgeStreamsArrival,
     ) -> Result<(lumit_core::model::Layer, Vec<lumit_core::model::Layer>), BridgeError> {
+        Self::footage_layers_for_drop(sources, doc, comp, item, audio_only, arrival, None)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn footage_layers_for_drop<'a>(
+        sources: &mut crate::editorial_placement::sources::Sources<'a>,
+        doc: &'a lumit_core::model::Document,
+        comp: &lumit_core::model::Composition,
+        item: Uuid,
+        audio_only: bool,
+        arrival: crate::api::streams::BridgeStreamsArrival,
+        source_drag: Option<crate::api::footage::BridgeSourceDrag>,
+    ) -> Result<(lumit_core::model::Layer, Vec<lumit_core::model::Layer>), BridgeError> {
         use lumit_core::sequence::{Clip, ClipSource};
         let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(item) else {
             return Err(BridgeError::InvalidItem);
@@ -463,20 +489,38 @@ impl CompositionReference {
         // it becomes one whichever route placed it — the caller does not
         // have to know what the file turned out to hold. A deliberate
         // "sound only" placement says so instead.
-        let audio_only = audio_only || !source.picture();
+        use crate::api::footage::BridgeSourceStreams;
+        let streams = source_drag.map(|drag| drag.streams);
+        let picture_only = streams == Some(BridgeSourceStreams::Video);
+        if picture_only && (!source.picture() || audio_only)
+            || streams == Some(BridgeSourceStreams::Audio) && !source.sound()
+        {
+            return Err(BridgeError::InvalidItem);
+        }
+        let audio_only =
+            audio_only || !source.picture() || streams == Some(BridgeSourceStreams::Audio);
         let runs = source.runs();
 
-        // The stretch marked on the source side, when a video has one: the
-        // layer starts on its In and lasts to its Out, in whole frames.
         let zero = lumit_core::time::Rational::ZERO;
-        let marked = runs.then(|| Self::marked_stretch(doc, comp, item, out));
+        let marks = source_drag.map(|s| s.trim.read()).transpose()?;
+        let marked = (!source.still()).then(|| {
+            if let Some(trim) = marks.as_ref() {
+                Self::trimmed_span(trim, comp, out)
+            } else {
+                Self::marked_stretch(doc, comp, item, out)
+            }
+        });
         let (source_in, source_out, out) = marked.flatten().unwrap_or((zero, out, out));
 
         // What the layer sounds, and what each row split off beside it
         // does: nothing beside it unless the file has several streams and
         // they were asked for apart.
         let streams = source.streams();
-        let sounds = arrival.sounds(streams.len());
+        let sounds = if picture_only {
+            Vec::new()
+        } else {
+            arrival.sounds(streams.len())
+        };
         let separate = !audio_only && !streams.is_empty();
         let (first, rest) = match (separate, sounds.split_first()) {
             (true, _) => (Default::default(), sounds.as_slice()),

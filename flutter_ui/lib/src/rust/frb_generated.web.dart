@@ -29,6 +29,7 @@ import 'api/composition/timeline_model.dart';
 import 'api/cut.dart';
 import 'api/cut/attributes.dart';
 import 'api/cut/fold.dart';
+import 'api/cut/fold/decompose.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/place.dart';
 import 'api/cut/place/graphics.dart';
@@ -229,6 +230,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       get rust_arc_decrement_strong_count_TimelineSourcePtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource;
 
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_UnpackDragPtr =>
+      wire.rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag;
+
   CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_WaveformSourcePtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource;
@@ -332,6 +336,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  UnpackDrag
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          dynamic raw);
+
+  @protected
   WaveformSource
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           dynamic raw);
@@ -349,6 +358,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   SourceKeySearch
       dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSourceKeySearch(
+          dynamic raw);
+
+  @protected
+  UnpackDrag
+      dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           dynamic raw);
 
   @protected
@@ -552,6 +566,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  UnpackDrag
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          dynamic raw);
+
+  @protected
   WaveformSource
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           dynamic raw);
@@ -641,6 +660,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   TimelineSource
       dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
+          dynamic raw);
+
+  @protected
+  UnpackDrag
+      dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           dynamic raw);
 
   @protected
@@ -1122,6 +1146,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSolidDef dco_decode_box_autoadd_bridge_solid_def(dynamic raw);
 
   @protected
+  BridgeSourceDrag dco_decode_box_autoadd_bridge_source_drag(dynamic raw);
+
+  @protected
   BridgeSourceMap dco_decode_box_autoadd_bridge_source_map(dynamic raw);
 
   @protected
@@ -1197,6 +1224,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTransform dco_decode_box_autoadd_bridge_transform(dynamic raw);
+
+  @protected
+  BridgeUnpack dco_decode_box_autoadd_bridge_unpack(dynamic raw);
 
   @protected
   BridgeVectorSettings dco_decode_box_autoadd_bridge_vector_settings(
@@ -2743,6 +2773,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSourceChoice dco_decode_bridge_source_choice(dynamic raw);
 
   @protected
+  BridgeSourceDrag dco_decode_bridge_source_drag(dynamic raw);
+
+  @protected
   BridgeSourceMap dco_decode_bridge_source_map(dynamic raw);
 
   @protected
@@ -2753,6 +2786,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSourceSpan dco_decode_bridge_source_span(dynamic raw);
+
+  @protected
+  BridgeSourceStreams dco_decode_bridge_source_streams(dynamic raw);
 
   @protected
   BridgeSourceVisit dco_decode_bridge_source_visit(dynamic raw);
@@ -2956,7 +2992,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeUnit dco_decode_bridge_unit(dynamic raw);
 
   @protected
+  BridgeUnpack dco_decode_bridge_unpack(dynamic raw);
+
+  @protected
   BridgeUnpackResult dco_decode_bridge_unpack_result(dynamic raw);
+
+  @protected
+  BridgeUnpackRow dco_decode_bridge_unpack_row(dynamic raw);
+
+  @protected
+  BridgeUnpackSpan dco_decode_bridge_unpack_span(dynamic raw);
 
   @protected
   BridgeUnsetMask dco_decode_bridge_unset_mask(dynamic raw);
@@ -3640,6 +3685,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  List<BridgeUnpackRow> dco_decode_list_bridge_unpack_row(dynamic raw);
+
+  @protected
+  List<BridgeUnpackSpan> dco_decode_list_bridge_unpack_span(dynamic raw);
+
+  @protected
   List<BridgeUnusedParam> dco_decode_list_bridge_unused_param(dynamic raw);
 
   @protected
@@ -3815,6 +3866,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   TimelineSource?
       dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
+          dynamic raw);
+
+  @protected
+  UnpackDrag?
+      dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           dynamic raw);
 
   @protected
@@ -4158,6 +4214,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSolidDef? dco_decode_opt_box_autoadd_bridge_solid_def(dynamic raw);
+
+  @protected
+  BridgeSourceDrag? dco_decode_opt_box_autoadd_bridge_source_drag(dynamic raw);
 
   @protected
   BridgeSourceMap? dco_decode_opt_box_autoadd_bridge_source_map(dynamic raw);
@@ -4598,6 +4657,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  UnpackDrag
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          SseDeserializer deserializer);
+
+  @protected
   WaveformSource
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           SseDeserializer deserializer);
@@ -4615,6 +4679,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   SourceKeySearch
       sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSourceKeySearch(
+          SseDeserializer deserializer);
+
+  @protected
+  UnpackDrag
+      sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           SseDeserializer deserializer);
 
   @protected
@@ -4820,6 +4889,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  UnpackDrag
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          SseDeserializer deserializer);
+
+  @protected
   WaveformSource
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           SseDeserializer deserializer);
@@ -4916,6 +4990,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   TimelineSource
       sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
+          SseDeserializer deserializer);
+
+  @protected
+  UnpackDrag
+      sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           SseDeserializer deserializer);
 
   @protected
@@ -5501,6 +5580,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSourceDrag sse_decode_box_autoadd_bridge_source_drag(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSourceMap sse_decode_box_autoadd_bridge_source_map(
       SseDeserializer deserializer);
 
@@ -5589,6 +5672,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTransform sse_decode_box_autoadd_bridge_transform(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeUnpack sse_decode_box_autoadd_bridge_unpack(
       SseDeserializer deserializer);
 
   @protected
@@ -7397,6 +7484,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSourceDrag sse_decode_bridge_source_drag(SseDeserializer deserializer);
+
+  @protected
   BridgeSourceMap sse_decode_bridge_source_map(SseDeserializer deserializer);
 
   @protected
@@ -7408,6 +7498,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSourceSpan sse_decode_bridge_source_span(SseDeserializer deserializer);
+
+  @protected
+  BridgeSourceStreams sse_decode_bridge_source_streams(
+      SseDeserializer deserializer);
 
   @protected
   BridgeSourceVisit sse_decode_bridge_source_visit(
@@ -7654,8 +7748,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeUnit sse_decode_bridge_unit(SseDeserializer deserializer);
 
   @protected
+  BridgeUnpack sse_decode_bridge_unpack(SseDeserializer deserializer);
+
+  @protected
   BridgeUnpackResult sse_decode_bridge_unpack_result(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeUnpackRow sse_decode_bridge_unpack_row(SseDeserializer deserializer);
+
+  @protected
+  BridgeUnpackSpan sse_decode_bridge_unpack_span(SseDeserializer deserializer);
 
   @protected
   BridgeUnsetMask sse_decode_bridge_unset_mask(SseDeserializer deserializer);
@@ -8495,6 +8598,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeUnpackRow> sse_decode_list_bridge_unpack_row(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeUnpackSpan> sse_decode_list_bridge_unpack_span(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeUnusedParam> sse_decode_list_bridge_unused_param(
       SseDeserializer deserializer);
 
@@ -8700,6 +8811,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   TimelineSource?
       sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
+          SseDeserializer deserializer);
+
+  @protected
+  UnpackDrag?
+      sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           SseDeserializer deserializer);
 
   @protected
@@ -9089,6 +9205,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeSolidDef? sse_decode_opt_box_autoadd_bridge_solid_def(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeSourceDrag? sse_decode_opt_box_autoadd_bridge_source_drag(
       SseDeserializer deserializer);
 
   @protected
@@ -9567,6 +9687,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          UnpackDrag self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           WaveformSource self, SseSerializer serializer);
 
@@ -9584,6 +9709,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSourceKeySearch(
           SourceKeySearch self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          UnpackDrag self, SseSerializer serializer);
 
   @protected
   void
@@ -9788,6 +9918,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          UnpackDrag self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           WaveformSource self, SseSerializer serializer);
 
@@ -9880,6 +10015,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
           TimelineSource self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          UnpackDrag self, SseSerializer serializer);
 
   @protected
   void
@@ -10470,6 +10610,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSolidDef self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_source_drag(
+      BridgeSourceDrag self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_source_map(
       BridgeSourceMap self, SseSerializer serializer);
 
@@ -10560,6 +10704,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_transform(
       BridgeTransform self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_unpack(
+      BridgeUnpack self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_vector_settings(
@@ -12553,6 +12701,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSourceChoice self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_source_drag(
+      BridgeSourceDrag self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_source_map(
       BridgeSourceMap self, SseSerializer serializer);
 
@@ -12567,6 +12719,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_source_span(
       BridgeSourceSpan self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_source_streams(
+      BridgeSourceStreams self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_source_visit(
@@ -12830,8 +12986,19 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_unit(BridgeUnit self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_unpack(BridgeUnpack self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_unpack_result(
       BridgeUnpackResult self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_unpack_row(
+      BridgeUnpackRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_unpack_span(
+      BridgeUnpackSpan self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_unset_mask(
@@ -13692,6 +13859,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeTransitionKind> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_unpack_row(
+      List<BridgeUnpackRow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_unpack_span(
+      List<BridgeUnpackSpan> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_unused_param(
       List<BridgeUnusedParam> self, SseSerializer serializer);
 
@@ -13900,6 +14075,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
           TimelineSource? self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          UnpackDrag? self, SseSerializer serializer);
 
   @protected
   void
@@ -14284,6 +14464,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_solid_def(
       BridgeSolidDef? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_source_drag(
+      BridgeSourceDrag? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_source_map(
@@ -14889,6 +15073,18 @@ class BridgeLibWire implements BaseWire {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
               ptr);
 
+  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          int ptr) =>
+      wasmModule
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+              ptr);
+
+  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          int ptr) =>
+      wasmModule
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+              ptr);
+
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerWaveformSource(
           int ptr) =>
       wasmModule
@@ -15066,6 +15262,14 @@ extension type BridgeLibWasmModule._(JSObject _) implements JSObject {
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTimelineSource(
+          int ptr);
+
+  external void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
+          int ptr);
+
+  external void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerUnpackDrag(
           int ptr);
 
   external void

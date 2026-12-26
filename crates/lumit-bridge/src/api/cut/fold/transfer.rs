@@ -8,7 +8,7 @@ use links::{sound_placement, Sound};
 
 type Steps = Result<Vec<Op>, BridgeFoldIssue>;
 
-fn transparent_placement(wrapper: &Clip) -> bool {
+pub(super) fn transparent_placement(wrapper: &Clip) -> bool {
     wrapper.angle.is_none()
         && wrapper.takes.is_empty()
         && wrapper.inputs.is_none()

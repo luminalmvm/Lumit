@@ -1,4 +1,4 @@
-use super::{engine, ensure_device, forget, lock, send, Cmd, Loaded};
+use super::{Cmd, Loaded, engine, ensure_device, forget, lock, send};
 use lumit_audio::plan::MixPlan;
 use lumit_render::mix::graph::{GraphInfo, GraphNode};
 use std::sync::Arc;
@@ -49,15 +49,17 @@ pub(crate) fn join(comp: Uuid, doc: Arc<lumit_core::model::Document>, at: f64) {
     )
 }
 
-pub(crate) fn skim(sound: lumit_media::audio::SoundSource, frame: Option<u64>) {
-    if let Some(frame) = frame {
+pub(super) type Grain = (u64, lumit_core::time::FrameRate);
+
+pub(crate) fn skim(sound: lumit_media::audio::SoundSource, grain: Option<Grain>) {
+    if let Some((frame, rate)) = grain {
         listen(
             Uuid::now_v7(),
             Some(sound),
-            frame as f64 / 30.,
+            frame as f64 / rate.fps(),
             None,
             None,
-            Some(frame),
+            grain,
         );
         return;
     }
@@ -71,17 +73,15 @@ pub(crate) fn skim(sound: lumit_media::audio::SoundSource, frame: Option<u64>) {
     }
 }
 
-fn play_grain(st: &super::AudioState, frame: u64) {
-    if let Ok(rate) = lumit_core::time::FrameRate::new(30, 1) {
-        send(
-            st,
-            Cmd::Scrub {
-                frame,
-                rate,
-                dragging: true,
-            },
-        );
-    }
+fn play_grain(st: &super::AudioState, (frame, rate): Grain) {
+    send(
+        st,
+        Cmd::Scrub {
+            frame,
+            rate,
+            dragging: true,
+        },
+    );
 }
 
 fn listen(
@@ -90,7 +90,7 @@ fn listen(
     start_s: f64,
     until: Option<f64>,
     cut: Option<(Uuid, Arc<lumit_core::model::Document>)>,
-    skim: Option<u64>,
+    skim: Option<Grain>,
 ) {
     let start_s = start_s.max(0.0);
     {
@@ -98,29 +98,29 @@ fn listen(
         if st.device.just_failed() {
             return;
         }
-        if let (Some(frame), Some(file)) = (skim, sound.as_ref()) {
+        if let (Some(grain), Some(file)) = (skim, sound.as_ref()) {
             if st.playing || st.start_held.is_some() {
                 return;
             }
             if let Some((id, prev, _)) = &st.skim {
                 if prev == file && st.wanted_preview == Some(*id) {
                     let id = *id;
-                    st.skim = Some((id, file.clone(), frame));
+                    st.skim = Some((id, file.clone(), grain));
                     if st.loaded_comp == Some(id) {
-                        play_grain(&st, frame);
+                        play_grain(&st, grain);
                     }
                     return;
                 }
             }
             if st.loaded_preview.as_ref() == Some(file) {
                 if let Some(id) = st.loaded_comp {
-                    st.skim = Some((id, file.clone(), frame));
+                    st.skim = Some((id, file.clone(), grain));
                     st.wanted_preview = Some(id);
-                    play_grain(&st, frame);
+                    play_grain(&st, grain);
                     return;
                 }
             }
-            st.skim = Some((item, file.clone(), frame));
+            st.skim = Some((item, file.clone(), grain));
         } else {
             st.skim = None;
         }
@@ -240,8 +240,8 @@ fn listen(
         // would want to be recognised as the same mix.
         st.loaded_sig = None;
         st.playing = skim.is_none();
-        if let Some((_, _, frame)) = &st.skim {
-            play_grain(&st, *frame);
+        if let Some((_, _, grain)) = &st.skim {
+            play_grain(&st, *grain);
         }
         st.loaded_plan = Some(Loaded {
             plan,

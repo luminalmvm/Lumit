@@ -27,6 +27,8 @@ pub enum BridgeSelectionEdit {
         at_frame: i64,
         across: bool,
         sound_only: bool,
+        insert: bool,
+        source_drag: Option<crate::api::footage::BridgeSourceDrag>,
         linked: bool,
         arrival: BridgeStreamsArrival,
     },
@@ -357,11 +359,21 @@ impl Edit<'_> {
                 at_frame,
                 across,
                 sound_only,
+                insert,
+                source_drag,
                 linked,
                 arrival,
             } => {
                 self.place_selection(
-                    &footage, target, at_frame, across, sound_only, linked, arrival,
+                    &footage,
+                    target,
+                    at_frame,
+                    across,
+                    sound_only,
+                    insert,
+                    linked,
+                    arrival,
+                    source_drag,
                 )?;
             }
             Fade {

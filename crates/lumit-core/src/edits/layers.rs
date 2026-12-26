@@ -243,15 +243,29 @@ pub fn reset_level(
     }))
 }
 
+fn track_prefix(audio_only: bool) -> &'static str {
+    if audio_only {
+        "Audio Track "
+    } else {
+        "Video Track "
+    }
+}
+
+pub fn has_default_track_name(layer: &Layer) -> bool {
+    matches!(layer.kind, crate::model::LayerKind::Sequence { .. })
+        && layer
+            .name
+            .strip_prefix(track_prefix(layer.audio_only))
+            .is_some_and(|n| {
+                !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
+            })
+}
+
 pub fn track_names<'a>(
     names: impl IntoIterator<Item = &'a str>,
     audio_only: bool,
 ) -> impl Iterator<Item = String> + 'a {
-    let prefix = if audio_only {
-        "Audio Track "
-    } else {
-        "Video Track "
-    };
+    let prefix = track_prefix(audio_only);
     let taken: std::collections::HashSet<_> = names.into_iter().collect();
     (1..=usize::MAX)
         .map(move |n| format!("{prefix}{n}"))

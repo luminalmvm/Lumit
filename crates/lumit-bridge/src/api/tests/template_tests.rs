@@ -170,8 +170,17 @@ fn a_stopped_save_to_the_library_leaves_no_file() {
     let run = |save: &LibrarySave| {
         let path = path.to_string_lossy().into_owned();
         let layers = vec![layer.id()];
-        save.save(&comp, path, "Title".into(), Vec::new(), layers, false, None)
-            .expect("answered")
+        save.save(
+            &comp,
+            path,
+            "Title".into(),
+            Vec::new(),
+            layers,
+            false,
+            false,
+            None,
+        )
+        .expect("answered")
     };
     assert!(run(&save).is_none());
     assert_eq!(std::fs::read_dir(dir.path()).expect("folder").count(), 0);

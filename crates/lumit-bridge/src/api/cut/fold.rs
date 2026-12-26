@@ -6,6 +6,7 @@ use lumit_core::model::Switches;
 use std::collections::HashSet;
 
 pub(super) mod boundary;
+pub mod decompose;
 mod routing;
 mod transfer;
 
@@ -40,6 +41,20 @@ fn playing(id: Uuid, length: Rational, at: Rational) -> Clip {
 #[frb(ignore)]
 pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
     (!layer.audio_only || layer.switches.audible) && unprocessed_row(layer, comp)
+}
+
+fn open_track(layer: &Layer, comp: &Composition) -> bool {
+    plain_row(layer, comp)
+        && !layer.switches.locked
+        && !layer.switches.solo
+        && !layer.switches.guide
+        && layer.switches.fx
+        && !lumit_core::captions::titles::is_row(layer)
+        && !comp.groups.iter().any(|g| g.members.contains(&layer.id))
+        && !comp
+            .layers
+            .iter()
+            .any(|l| l.matte.as_ref().is_some_and(|m| m.layer == layer.id))
 }
 
 fn unprocessed_sound(layer: &Layer) -> bool {
@@ -274,24 +289,12 @@ impl Edit<'_> {
                 .layers
                 .iter()
                 .position(|l| l.id == self.rows[r].id)?;
-            let above = self.comp.layers[..at]
+            self.comp.layers[..at]
                 .iter()
                 .rev()
-                .find(|l| !l.audio_only)?;
-            if self
-                .comp
-                .groups
-                .iter()
-                .any(|g| g.members.contains(&above.id))
-                || self
-                    .comp
-                    .layers
-                    .iter()
-                    .any(|l| l.matte.as_ref().is_some_and(|m| m.layer == above.id))
-            {
-                return None;
-            }
-            self.row_of(above.id).filter(|&i| available(i))
+                .filter(|layer| !layer.audio_only && open_track(layer, &self.comp))
+                .filter_map(|layer| self.row_of(layer.id))
+                .find(|&i| available(i))
         });
         let r = match target {
             Some(r) => r,

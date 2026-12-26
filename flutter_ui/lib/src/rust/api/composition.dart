@@ -18,6 +18,7 @@ import 'composition/timeline_model.dart';
 import 'cut.dart';
 import 'cut/attributes.dart';
 import 'cut/fold.dart';
+import 'cut/fold/decompose.dart';
 import 'cut/multicam.dart';
 import 'cut/place.dart';
 import 'cut/place/graphics.dart';
@@ -2632,11 +2633,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceImportCaptions(
               that: this, path: path, name: name, look: look);
 
-  Future<void> insertArrangement({required String path, required int frame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceInsertArrangement(
-              that: this, path: path, frame: frame);
-
   /// Insert a saved graph group at canvas point `(x, y)`: **one commit**, so
   /// one undo step however many boxes and wires it carries.
   ///
@@ -3185,6 +3181,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferencePrecomposeSplitsLinks(
               that: this, layerIds: layerIds, leaveAttributes: leaveAttributes);
+
+  Future<UnpackDrag?> prepareUnpack({required BridgeUnpack action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePrepareUnpack(
+              that: this, action: action);
 
   void previewSelection(
           {required int frame,
@@ -4413,6 +4414,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceUnlinkData(
         that: this,
       );
+
+  Future<BridgeCutResult> unpackComposition({required BridgeUnpack action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceUnpackComposition(
+              that: this, action: action);
 
   /// The names of the 3D models this comp draws, precomps included, that
   /// can't be read right now. An export leaves them out, or draws the last
