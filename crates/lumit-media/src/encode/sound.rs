@@ -83,7 +83,14 @@ mod tests {
             encoder.finish().unwrap();
             drop(encoder);
             let written = std::fs::read(&path).unwrap();
-            assert_eq!(written.get(12..16) == Some(b"JUNK"), room, "{hours} h");
+            let mut chunks = &written[12..];
+            let mut reserved = false;
+            while &chunks[..4] != b"data" {
+                let size = u32::from_le_bytes(chunks[4..8].try_into().unwrap()) as usize;
+                reserved |= &chunks[..4] == b"JUNK" && size >= 28;
+                chunks = &chunks[8 + size.next_multiple_of(2)..];
+            }
+            assert_eq!(reserved, room, "{hours} h");
             let read = crate::probe::probe(&path).unwrap().audio.unwrap();
             assert_eq!(read.channels, 2);
         }
