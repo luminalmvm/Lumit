@@ -145,15 +145,19 @@ impl Plan<'_> {
         if copied.iter().any(|item| item.comp != source) {
             return Err(BridgeError::InvalidItem);
         }
-        let originals: Vec<_> = copied.iter().map(|c| &c.layer).collect();
+        let old: Vec<Layer> = copied.into_iter().map(|c| c.layer).collect();
+        let originals: Vec<_> = old.iter().collect();
         let at = at_frame
             .map(|frame| self.comp.frame_rate.time_of_frame(frame.max(0)))
             .transpose()
             .map_err(|_| BridgeError::InvalidTime)?;
-        let layers = layers::copies(&originals, self.comp, source == self.comp.id, at)
+        let mut layers = layers::copies(&originals, self.comp, source == self.comp.id, at)
             .map_err(BridgeError::OpError)?;
-        for (index, (original, mut layer)) in originals.into_iter().zip(layers).enumerate() {
-            lumit_render::passes::follow_copy(self.doc, original, &mut layer);
+        for layer in &mut layers {
+            crate::packing::read_here(self.doc, layer.stored_effects_mut());
+        }
+        lumit_render::passes::follow_copies(self.doc, &old, &mut layers);
+        for (index, mut layer) in layers.into_iter().enumerate() {
             crate::edits::solo_on_arrival(&mut layer, self.comp.layers.iter());
             self.insert(layer, index);
         }
@@ -182,13 +186,14 @@ impl Plan<'_> {
             }
             Duplicate => {
                 let originals: Vec<_> = selected.rows.iter().map(|(_, l)| *l).collect();
-                let copies = layers::copies(&originals, self.comp, true, None)
+                let mut copies = layers::copies(&originals, self.comp, true, None)
                     .map_err(BridgeError::OpError)?;
+                let old: Vec<Layer> = originals.into_iter().cloned().collect();
+                lumit_render::passes::follow_copies(self.doc, &old, &mut copies);
                 let mut placed = Vec::with_capacity(copies.len());
-                for (offset, ((index, original), mut copy)) in
+                for (offset, ((index, original), copy)) in
                     selected.rows.into_iter().zip(copies).enumerate()
                 {
-                    lumit_render::passes::follow_copy(self.doc, original, &mut copy);
                     placed.push((original.id, copy.id));
                     self.insert(copy, index + offset);
                 }
@@ -244,9 +249,11 @@ impl Plan<'_> {
                 .transpose()?,
             Interpolation { value } => (value != BridgeRetimeInterp::read(&l.interpolation))
                 .then(|| reference.interpolation_op(l, value)),
-            Stretch { speed_percent } => Some(reference.stretch_op(l, speed_percent)?),
+            Stretch { speed_percent } => {
+                Some(reference.stretch_op(l, self.comp.frame_rate, speed_percent)?)
+            }
             Freeze { frame, hold_frames } => {
-                Some(reference.freeze_op(l, self.comp.frame_rate, frame, hold_frames)?)
+                Some(reference.freeze_op(self.comp, l, frame, hold_frames)?)
             }
             Switch { which, enabled } => {
                 if matches!(which, BridgeLayerSwitch::Adjustment) {
@@ -404,6 +411,7 @@ impl LayerReference {
         Self::check_stack_additions(row, &[], std::slice::from_ref(&instance))?;
         fx::builtins::point_self_layer_params_at(&mut instance, layer);
         fx::builtins::spread_on_art(&mut instance, &row.kind);
+        lumit_core::scene_layer::start_on(&row.kind, &mut instance);
         self.seed_extract_channels(&mut instance);
         let mut graph = row.graph.clone();
         if fx::catalogue::BUILTIN_DEFS
@@ -420,7 +428,7 @@ impl LayerReference {
         let mut effects = row.effects.clone();
         let id = instance.id;
         effects.push(instance);
-        fx::settle::settle(&row.effects, &mut effects);
+        crate::plugin_answers::settle(&row.effects, &mut effects);
         graph.wire_points_from_above(&effects, id);
         Ok(Op::Batch {
             ops: vec![

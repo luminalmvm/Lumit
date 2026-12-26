@@ -332,14 +332,9 @@ impl CompositionReference {
         delta: i64,
         nudge_ticks: i64,
     ) -> Result<(), BridgeError> {
-        let Some(earliest) = moving
-            .iter()
-            .map(|l| comp.frame_rate.frame_at(l.in_point))
-            .min()
-        else {
+        let Some(earliest) = moving.iter().map(|l| l.in_point.0).min() else {
             return Ok(());
         };
-        let delta = delta.max(-earliest.max(0));
         if delta == 0 && nudge_ticks == 0 {
             return Ok(());
         }
@@ -357,16 +352,7 @@ impl CompositionReference {
             .and_then(|part| travel.checked_add(part))
             .map_err(|_| BridgeError::InvalidFrameRate)?;
         // Never before comp zero, part of a frame or not.
-        if travel.is_negative()
-            && moving.iter().any(|l| {
-                l.in_point
-                    .0
-                    .checked_add(travel)
-                    .map_or(true, |t| t.is_negative())
-            })
-        {
-            return Ok(());
-        }
+        let travel = super::held_at_zero(travel, earliest)?;
         self.commit_travels(moving.iter().map(|l| (*l, travel)).collect())
     }
 

@@ -137,7 +137,12 @@ impl CompositionReference {
             .collect();
         crate::plugin_answers::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
-        graph.keep_canvas(self.graph_of(&doc)?);
+        let held = self.graph_of(&doc)?;
+        graph.keep_canvas(held);
+        graph.drop_lost(held, Some(&doc));
+        graph
+            .validate_where(Some(&doc), |edge| held.edges.contains(edge))
+            .map_err(|why| BridgeError::OpError(why.into()))?;
         self.commit(lumit_core::ops::Op::SetCompGraph {
             comp: self.id,
             graph: Box::new(graph),
@@ -247,14 +252,13 @@ impl CompositionReference {
         let mut taken: std::collections::HashSet<String> =
             graph.inputs().map(|i| i.id.clone()).collect();
         for node in &mut added.nodes {
-            if let lumit_core::comp_graph::GraphNode::Input { input, .. } = node {
-                let stem = input.id.clone();
-                let mut n = 2;
-                while taken.contains(&input.id) {
-                    input.id = format!("{stem}_{n}");
-                    n += 1;
+            if let lumit_core::comp_graph::GraphNode::Input { id, input, .. } = node {
+                if !taken.insert(input.id.clone()) {
+                    let made: String = id.simple().to_string().chars().skip(24).collect();
+                    let stem = input.id.split('_').next().unwrap_or_default();
+                    input.id = format!("{stem}_{made}");
+                    taken.insert(input.id.clone());
                 }
-                taken.insert(input.id.clone());
             }
         }
         // A pasted box starts shut, as a box added any other way does. A saved

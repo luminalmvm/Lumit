@@ -107,6 +107,7 @@ impl CompositionReference {
             lumit_core::ops::OpError::InvalidSpan => BridgeError::InvalidTime,
             e => BridgeError::OpError(e),
         })?;
+        lumit_render::passes::follow_link_copies(&doc, &comp, &mut ops);
         crate::editorial_placement::separate_precomposed_sound(&doc, &comp, layer_id, &mut ops)?;
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project, self.id, layer_id))
@@ -418,6 +419,24 @@ impl CompositionReference {
         Ok(())
     }
 
+    #[frb(ignore)]
+    pub(crate) fn marked_stretch(
+        doc: &lumit_core::model::Document,
+        comp: &lumit_core::model::Composition,
+        item: Uuid,
+        whole: lumit_core::time::Rational,
+    ) -> Option<(
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+    )> {
+        let (start, end) = doc.footage_trims.get(&item)?.span(whole)?;
+        let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
+        let frames = comp.frame_rate.nearest_frame_at(length).max(1);
+        let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
+        Some((start, start.checked_add(length).ok()?, length))
+    }
+
     /// The layers placing footage item `item` in `comp` makes, before anything
     /// is added: the layer itself, and each sound row split off beside it.
     /// What [`Self::add_footage_layer`] adds, and what a script adds too.
@@ -450,18 +469,8 @@ impl CompositionReference {
         // The stretch marked on the source side, when a video has one: the
         // layer starts on its In and lasts to its Out, in whole frames.
         let zero = lumit_core::time::Rational::ZERO;
-        let marked = doc
-            .footage_trims
-            .get(&item)
-            .filter(|_| runs)
-            .and_then(|trim| trim.span(out))
-            .and_then(|(start, end)| {
-                let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
-                let frames = comp.frame_rate.nearest_frame_at(length).max(1);
-                let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
-                Some((start, start.checked_add(length).ok()?, length))
-            });
-        let (source_in, source_out, out) = marked.unwrap_or((zero, out, out));
+        let marked = runs.then(|| Self::marked_stretch(doc, comp, item, out));
+        let (source_in, source_out, out) = marked.flatten().unwrap_or((zero, out, out));
 
         // What the layer sounds, and what each row split off beside it
         // does: nothing beside it unless the file has several streams and
