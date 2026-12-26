@@ -146,7 +146,7 @@ fn check(format: ExportFormat, ext: &str) {
         let mut decoder =
             lumit_media::decode::VideoDecoder::open_with(&path, index, false).unwrap();
         for n in 0..100 {
-            let frame = decoder.frame_rgba(n, None).unwrap();
+            let frame = decoder.frame_rgba(n, None).unwrap().narrowed();
             assert_eq!(
                 frame.rgba[4 * (120 * 320 + 160)] > 128,
                 n < 47,
