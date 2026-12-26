@@ -77,7 +77,7 @@ impl DocumentStore {
             let begun = if apart || journal.group.is_some() {
                 None
             } else {
-                begun_transcription(&journal.undo, &entry)
+                begun_transcription(&journal, &entry)
             };
             if let Some(step) = begun {
                 if step + 1 < journal.undo.len() {
@@ -188,8 +188,9 @@ fn whole_transcript(op: &Op, after: &Document) -> Option<Op> {
 }
 
 /// The step holding the transcription `next` carries on, so a whole run is one
-/// step however many passages it lands in and whatever is edited meanwhile.
-fn begun_transcription(undo: &[JournalEntry], next: &JournalEntry) -> Option<usize> {
+/// step however many passages it lands in and whatever is edited meanwhile,
+/// its own words included.
+fn begun_transcription(journal: &Journal, next: &JournalEntry) -> Option<usize> {
     let set = |op: &Op| match op {
         Op::EditTranscript { item, edit } => match edit.as_ref() {
             TranscriptEdit::Set(Some(transcript)) => Some((*item, Arc::clone(transcript))),
@@ -199,13 +200,19 @@ fn begun_transcription(undo: &[JournalEntry], next: &JournalEntry) -> Option<usi
     };
     let (item, later) = set(next.op.bare())?;
     let (_, before) = set(next.inverse.bare())?;
-    if !before.extra.contains_key("resume_sample")
-        || before.stream != later.stream
-        || before.model != later.model
-    {
+    let cursor = before.extra.get("resume_sample")?;
+    if before.stream != later.stream || before.model != later.model {
         return None;
     }
-    undo.iter().rposition(|step| {
-        set(step.op.bare()).is_some_and(|(id, held)| id == item && Arc::ptr_eq(&held, &before))
-    })
+    let of_item = |step: &JournalEntry| set(step.op.bare()).filter(|(id, _)| *id == item);
+    if journal.redo.iter().any(|step| of_item(step).is_some()) {
+        return None;
+    }
+    let (step, (_, held)) = (journal.undo.iter().enumerate())
+        .rev()
+        .find_map(|(at, step)| Some((at, of_item(step)?)))?;
+    (held.extra.get("resume_sample") == Some(cursor)
+        && held.stream == before.stream
+        && held.model == before.model)
+        .then_some(step)
 }
