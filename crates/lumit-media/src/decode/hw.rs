@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     Vulkan(&'a AVHWDeviceContext),
     /// The renderer's own device, or the platform's: D3D11VA on Windows, CUDA or VA-API on
     /// Linux, VideoToolbox on macOS.

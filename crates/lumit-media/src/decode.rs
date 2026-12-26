@@ -310,6 +310,7 @@ impl VideoDecoder {
         )
     }
 
+    #[cfg(any(windows, target_os = "linux", test))]
     fn open_on(
         src: impl Into<MediaSource>,
         index: FrameIndex,
