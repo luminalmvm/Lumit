@@ -57,7 +57,7 @@ fn is_caption(layer: &Layer) -> bool {
 
 #[must_use]
 pub fn has_caption_layer(comp: &Composition) -> bool {
-    comp.layers.iter().any(|l| is_caption(l))
+    comp.layers.iter().any(is_caption)
 }
 
 pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
