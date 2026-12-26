@@ -107,7 +107,13 @@ void main() {
     for (final path in ['edits/a.lumt', 'edits/b.lumt', 'media/m.png']) {
       await at(path).create(recursive: true);
     }
-    await library.remove({'a', 'm'});
+    await library.add([
+      LibraryAsset('bad', 'bad', AssetKind.arrangement,
+          path: 'edits/../outside.lumt'),
+    ]);
+    await at('outside.lumt').create();
+    await library.remove({'a', 'm', 'bad'});
+    expect(await at('outside.lumt').exists(), isTrue);
     expect(await at('edits/a.lumt').exists(), isFalse);
     expect(await at('edits/b.lumt').exists(), isTrue);
     expect(await at('media/m.png').exists(), isTrue,

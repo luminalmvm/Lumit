@@ -233,6 +233,7 @@ class MediaLibrary extends ChangeNotifier {
 
   Future<void> _drop(Iterable<String> paths) async {
     for (final path in paths) {
+      if (!RegExp(r'^(?:media|edits)/[^/\\:]+$').hasMatch(path)) continue;
       try {
         await File(_whole(path)).delete();
       } on FileSystemException {
