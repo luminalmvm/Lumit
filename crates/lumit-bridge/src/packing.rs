@@ -239,6 +239,21 @@ pub(crate) fn read_here<'a>(
     lumit_project::pack::read_copies(doc, &read_out_dir(doc.id), paths);
 }
 
+pub(crate) fn from_template(
+    doc: &mut Document,
+    archive: &Path,
+    project_dir: &Path,
+    report: impl FnMut(f64),
+) {
+    let template = doc.id;
+    doc.id = Uuid::now_v7();
+    doc.auto_pack = false;
+    if let Some(config) = doc.packed.remove(&packed_id(template)) {
+        doc.packed.insert(packed_id(doc.id), config);
+    }
+    restore(doc, archive, project_dir, report);
+}
+
 /// Point the packed items of a just-opened `doc` at files to read, copying
 /// out of the archive whatever is no longer on disk. `report` hears the
 /// fraction copied, and only when something is.
