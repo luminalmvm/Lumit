@@ -179,7 +179,14 @@ seeded by **Segment** is **refused**.
 ### Transcription
 
 Choose **Transcribe** in Project or Transcript, or [create captions](/use/captions/#make-captions).
-**Speech model** lists compatible downloads if the runtime or a suitable pack is missing.
+If a download is needed, **Speech models** opens with the recommended packs for the
+recording ticked. Click the arrow beside a model to see its languages. Tick any other
+models you want to keep, or untick ones you won't use. You can install several at once.
+
+The total includes the **Model runtime** if you need it. **Install** is available when
+the selection and the packs already on your computer cover the recording and there is
+room on the disk. **Cancel** stops the download.
+
 For an offline pack, use **Install from file** in **Settings ▸ Addons**. Recognition, speaker identification and word timing
 run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
 
@@ -208,7 +215,8 @@ models on a completed recording. Lumit keeps word edges you adjusted by hand.
 Macedonian, Malay and Persian, and **Nemotron Ultra V2** elsewhere. Nemotron tries
 a normalized spelling or uses the surrounding sounds for unfamiliar characters.
 When available, **Speech model timing** uses the speech model's own word times
-without a separate alignment pack. The two Qwen3 speech models require an aligner.
+without a separate alignment pack. Ticking either Qwen3 speech model also selects
+a compatible word timing pack if you need one.
 
 If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
 built-in speech detection.
@@ -222,7 +230,7 @@ Click **Cache** in the status bar to see the active speech model, the processor 
 and the memory reserved for it. This estimate is separate from the preview cache sizes.
 Lumit unloads the speech model before loading a word aligner. When the aligner
 shows **Ready**, you can correct words without waiting for it to load again.
-Click **Unload** to free its memory. Lumit also releases it after 30 minutes
+Click **Unload** to free its memory. Lumit also releases it after five minutes
 without use, when you close the project, when it needs another model or when
 export or memory pressure needs the space.
 
