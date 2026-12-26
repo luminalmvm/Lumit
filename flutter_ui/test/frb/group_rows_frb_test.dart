@@ -52,10 +52,6 @@ void main() {
   final previews = _Previews();
   setUpAll(() => initEngineForTests(handler: previews));
 
-  int laneFrames(WidgetTester tester) => tester
-      .widget<TimelineRuler>(find.byType(TimelineRuler).first)
-      .axis
-      .frames;
 
   BridgeScalar keyed(Curve curve, BridgeSideInterp interp) =>
       BridgeScalar.keyframed([
@@ -173,7 +169,7 @@ void main() {
     final lane = tester.getRect(
         find.byKey(ValueKey<String>('tl-keys-$id/transform/opacity')));
     final perFrame =
-        (lane.width - TimelineAxis.pad * 2) / laneFrames(tester);
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.perFrame;
     double frameAt(String name) =>
         (tester.getCenter(handle(name)).dx - lane.left - TimelineAxis.pad) /
         perFrame;
@@ -309,8 +305,7 @@ void main() {
 
       final lane = tester.getRect(
           find.byKey(const ValueKey<String>('ctl-lane-blocks')));
-      final axis =
-          TimelineAxis(frames: laneFrames(tester), width: lane.width);
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
       final row = tester.getRect(find
           .byWidgetPredicate(
               (w) => w is CustomPaint && w.painter is CutTrackPainter)

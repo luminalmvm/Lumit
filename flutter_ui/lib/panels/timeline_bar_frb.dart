@@ -1664,8 +1664,11 @@ List<double> summaryFrames(Iterable<BridgeKeyframe> keys, double fps) =>
 void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
     List<double> frames, SummaryInk ink, {double shift = 0}) {
   if (frames.isEmpty || band.isEmpty || axis.perFrame <= 0) return;
-  final half = min(ink.outlined ? 3.5 : _summaryKeyHalf, max(1.0, band.height / 2 - 1.5));
-  final view = canvas.getLocalClipBounds().inflate(half).intersect(band);
+  final half = min(ink.outlined ? 3.5 : _summaryKeyHalf,
+      min(band.height / 2 - 1.5, band.width / 2 - 2));
+  if (half < 1.5) return;
+  final inset = min(half + 3, band.width / 2);
+  final view = canvas.getLocalClipBounds().inflate(inset + half).intersect(band);
   if (view.isEmpty) return;
   final first = axis.frameAtExact(view.left) - shift - precisionErrorTolerance;
   final last = axis.frameAtExact(view.right) - shift + precisionErrorTolerance;
@@ -1687,8 +1690,8 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
   for (var i = lo; i < frames.length; i++) {
     final frame = frames[i];
     if (frame > last) break;
-    final x = axis.xOf(frame + shift);
-    if (x - previous < 1) continue;
+    final x = axis.xOf(frame + shift).clamp(band.left + inset, band.right - inset);
+    if (x - previous < half * 2 + 1) continue;
     canvas.drawPath(keyMarkPath((KeyShape.diamond, KeyShape.diamond),
         x, band.center.dy, half), paint);
     previous = x;

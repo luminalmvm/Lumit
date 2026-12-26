@@ -757,7 +757,8 @@ class SourceWaveViews {
             waveFeatherPixels)
         : null;
     var drawing = _pictures[id];
-    if (drawing == null || drawing.geometry != geometry) {
+    final changing = drawing != null && drawing.geometry != geometry;
+    if (drawing == null || changing) {
       drawing?.dispose();
       final edges = Float64List(width + 1);
       for (var x = 0; x <= width; x++) {
@@ -789,8 +790,14 @@ class SourceWaveViews {
       }
       final start = math.max(0, part.start - 2);
       final end = math.min(width, part.end + 2);
-      final recorder = PictureRecorder();
-      canvas = Canvas(recorder);
+      final recorder = moving || changing ? null : PictureRecorder();
+      if (recorder == null) {
+        canvas = destination;
+        canvas.save();
+        canvas.translate(origin - destinationLeft, 0);
+      } else {
+        canvas = Canvas(recorder);
+      }
       final paths = List.generate(bands, (b) => _WavePath(
           bands == 1 || colours == null ? ink : switch (b) {
             0 => colours.low,
@@ -887,11 +894,11 @@ class SourceWaveViews {
               ..style = PaintingStyle.stroke);
       }
       canvas.restore();
-      final picture = recorder.endRecording();
-      draw(picture);
-      if (moving) {
-        picture.dispose();
+      if (recorder == null) {
+        canvas.restore();
       } else {
+        final picture = recorder.endRecording();
+        draw(picture);
         part.picture = picture;
       }
     }

@@ -7,6 +7,37 @@ import '../widgets/controls.dart' show ThemeScope;
 
 import 'timeline_extras_frb.dart' show clipEdgeHoverLift, clipEdgeWidth;
 
+const clipDetailWidth = clipEdgeWidth * 2;
+
+class ClipEdgeRuns {
+  ClipEdgeRuns(this.canvas, this.height, {this.inset = 0});
+
+  final Canvas canvas;
+  final double height, inset;
+  final _paint = Paint();
+  Color? _colour;
+  double _left = 0, _right = 0;
+
+  void add(double x, double width, Color colour) {
+    if (_colour != colour || x > _right || x < _left) {
+      flush();
+      _colour = colour;
+      _left = x;
+      _right = x + width;
+    } else if (x + width > _right) {
+      _right = x + width;
+    }
+  }
+
+  void flush() {
+    final colour = _colour;
+    if (colour == null) return;
+    canvas.drawRect(Rect.fromLTRB(_left, inset, _right, height - inset),
+        _paint..color = colour);
+    _colour = null;
+  }
+}
+
 class ClipPlacementMotion {
   final Listenable clock;
   final (num, num) Function(BridgeClip) span;
@@ -90,6 +121,18 @@ class ClipLook {
         _rest = m.barPart(context),
         _on = m.barPart(context, selected: true),
         _quiet = m.barPart(context, muted: true);
+
+  (Color, bool, Color)? _lastEdge;
+
+  Color edge(Color label, {required bool muted}) {
+    final last = _lastEdge;
+    if (last != null && last.$1 == label && last.$2 == muted) return last.$3;
+    final body = m.barColour(label, muted: muted, strength: strength);
+    final colour = Color.alphaBlend(header(label, selected: false, muted: muted),
+        Color.alphaBlend(body, m.timeline.ground));
+    _lastEdge = (label, muted, colour);
+    return colour;
+  }
 
   Color ink(Color label, bool muted) =>
       muted ? m.t.textDisabled : m.barLabel(label);

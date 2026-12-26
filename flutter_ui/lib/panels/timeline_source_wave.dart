@@ -10,6 +10,7 @@ import 'graph_maths.dart';
 import '../theme/theme.dart' show WaveformColours;
 import 'source_waveform.dart';
 import 'timeline_assets.dart';
+import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'waveform_frb.dart';
 import 'waveform_reveal.dart';
 
@@ -150,6 +151,7 @@ class SourceWavePainter extends CustomPainter {
     required String row,
     required this.scroll,
     required this.contentLeft,
+    this.axis,
     required this.start,
     required this.end,
     required this.step,
@@ -171,6 +173,7 @@ class SourceWavePainter extends CustomPainter {
   final SourceWaveViews views;
   final String id;
   final ScrollController? scroll;
+  final TimelineAxis? axis;
   final (String, double)? splitFrom;
   final double contentLeft, start, end, step, gainDb, shift;
   final double? height;
@@ -187,7 +190,11 @@ class SourceWavePainter extends CustomPainter {
     if (step <= 0) return;
     final position = scroll?.positions.firstOrNull;
     final laidOut = position != null && position.hasContentDimensions;
-    final left = laidOut ? position.pixels - contentLeft : 0.0;
+    final left = laidOut
+        ? (axis?.viewLeft(position.pixels, position.viewportDimension) ??
+                position.pixels) -
+            contentLeft
+        : 0.0;
     final right = pinned
         ? left + size.width
         : laidOut
@@ -224,6 +231,7 @@ class SourceWavePainter extends CustomPainter {
         id,
         splitFrom,
         scroll,
+        axis,
         contentLeft,
         start,
         end,
@@ -244,6 +252,7 @@ class SourceWavePainter extends CustomPainter {
         old.id,
         old.splitFrom,
         old.scroll,
+        old.axis,
         old.contentLeft,
         old.start,
         old.end,

@@ -40,6 +40,7 @@ import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/zoom_anchored_scroll.dart';
 import 'timeline_clip_window.dart';
 import 'timeline_beat_grid.dart';
 import 'timeline_metrics_frb.dart'
@@ -1816,6 +1817,8 @@ class TimelineAxis implements CacheBarAxis {
 
   double travel(double from, double dx) => framesOfPx(dx);
 
+  double viewLeft(double offset, double viewport) => offset;
+
   double drag(double dx) => dx;
 
   double landed(num frame, double dx) =>
@@ -1872,6 +1875,10 @@ class ClockedAxis extends TimelineAxis {
   @override
   double travel(double from, double dx) =>
       frameAtExact(from + dx) - frameAtExact(from);
+
+  @override
+  double viewLeft(double offset, double viewport) =>
+      mirrored ? width - offset - viewport : offset;
 
   @override
   double drag(double dx) => mirrored ? -dx : dx;
@@ -5330,6 +5337,36 @@ class WorkAreaGround extends StatelessWidget {
       );
 }
 
+extension ClipViewport on TimelineClipWindow {
+  List<BridgeClip> visible(TimelineAxis axis, ScrollController? scroll,
+      {int travel = 0}) {
+    if (clips.isEmpty || scroll == null || !scroll.hasClients) return clips;
+    final position = scroll.position;
+    if (!position.hasContentDimensions || !position.hasViewportDimension ||
+        axis.perFrame <= 0) {
+      return clips;
+    }
+    final width = position.viewportDimension;
+    final end = max(0.0, axis.width - width);
+    var left = position.pixels;
+    if (scroll is ZoomAnchoredScrollController) {
+      if (scroll.pendingPixels case final offset?) {
+        left = offset;
+      } else if (scroll.anchor case final anchor?) {
+        left = zoomAnchorOffset(anchor, viewportDimension: width,
+            minScrollExtent: 0, maxScrollExtent: end);
+      }
+    }
+    left = axis.viewLeft(left.clamp(0, end), width);
+    final startFrame = axis.frameAtExact(left - 12);
+    final endFrame = axis.frameAtExact(left + width + 12);
+    final (first, last) = window(min(startFrame, endFrame).floor() - travel,
+        max(startFrame, endFrame).ceil() + travel);
+    if (first == 0 && last == clips.length) return clips;
+    return clips.sublist(first, last);
+  }
+}
+
 /// The stretches of a collapsed Sequence layer's bar that no clip covers.
 ///
 /// A Sequence layer's bar runs from its first clip to its last, and the gaps
@@ -5358,10 +5395,17 @@ class SequenceGapsPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (clips.isEmpty) return;
     final paint = Paint()..color = ink;
-    var x = 0.0;
-    for (final clip in TimelineClipWindow.of(clips).clips) {
+    final view = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    if (view.isEmpty) return;
+    final ordered = TimelineClipWindow.of(clips);
+    final (first, last) = ordered.window(
+        axis.frameAtExact(left + view.left - 1).floor(),
+        axis.frameAtExact(left + view.right + 1).ceil());
+    var x = view.left;
+    for (var i = first; i < last; i++) {
+      final clip = ordered.clips[i];
       final start = axis.xOf(clip.startFrame) - left;
-      if (start >= size.width) break;
+      if (start >= view.right) break;
       if (start > x) {
         canvas.drawRect(Rect.fromLTRB(x, 0, start, size.height), paint);
       }
@@ -5371,10 +5415,8 @@ class SequenceGapsPainter extends CustomPainter {
       final end = axis.xOf(clip.endFrame) - left;
       if (end > x) x = end;
     }
-    if (x < size.width) {
-      canvas.drawRect(
-          Rect.fromLTRB(x.clamp(0.0, size.width), 0, size.width, size.height),
-          paint);
+    if (x < view.right) {
+      canvas.drawRect(Rect.fromLTRB(x, 0, view.right, size.height), paint);
     }
   }
 

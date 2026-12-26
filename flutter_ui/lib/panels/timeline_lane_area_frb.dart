@@ -709,9 +709,6 @@ class LayerArea extends StatelessWidget {
     // it is the line that used to follow the pointer between frames.
     double razorFrameAt(double x) => razorSnap.frameAt(
         x, axis, snap, magnet && !snapSuspended(controlPressed: ctrlHeld()));
-    double Function(double x) razorOn(TimelineAxis on) => on is ClockedAxis
-        ? (x) => on.clock.ownAt(razorFrameAt(on.mirrored ? on.width - x : x))
-        : razorFrameAt;
     // The blade pointer and the line that says where the cut lands.
     // Round the whole area rather than inside a bar: the line spans every row,
     // and a pointer clipped to one bar would vanish at its edges. Inert — and
@@ -1040,67 +1037,67 @@ class LayerArea extends StatelessWidget {
                                           layer: rows[i].entry.layer,
                                           axis: axis,
                                           builder: (axis, mirrored) => SequenceViewFrb(
-                                          snapTargets: onOwnClock(snap, axis),
-                                          magnet: magnet,
-                                          sourceWaves: sourceWaves,
-                                          mediaRevision: mediaRevision,
-                                          key: ValueKey<String>(
-                                              'tl-seq-${rows[i].id}'),
-                                          entry: rows[i].entry,
-                                          comp: comp,
-                                          axis: axis,
-                                          fps: fps,
-                                          fpsNum: fpsNum,
-                                          fpsDen: fpsDen,
-                                          hScroll: mirrored ? null : hScroll,
-                                          style: waveformStyle,
-                                          razor: razor,
-                                          onRazor: (frame) =>
-                                              onRazor(rows[i].entry, frame),
-                                          razorFrameAt: (x) => razorFrameAt(
-                                              mirrored ? axis.width - x : x),
-                                          onSelect: () =>
-                                              onSelect(rows[i].entry.layer),
-                                          onClose: () => onOpenSequence
-                                              ?.call(rows[i].entry),
-                                          propertiesOpen: clipPropertiesOpen,
-                                          onClipProperties: onClipProperties == null
-                                              ? null : (clip) => onClipProperties!(rows[i].id, clip),
-                                          graphHeight: rows[i].sequenceExtra! -
-                                              (captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0) -
-                                              sequenceClipExtraHeight(rows[i].entry),
-                                          onGraphHeight: (h) => onGraphHeight
-                                              ?.call(rows[i].entry, h),
-                                          onChanged: onChanged,
-                                          wrapClips: (body, motion) => Stack(children: [
-                                          Padding(padding: EdgeInsets.only(bottom: captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0), child: body),
-                                          if (rows[i].captions)
-                                            if (captions?.track(rows[i].id) case final track?)
-                                              Positioned.fill(child: CaptionsRowFrb(
-                                              motion: motion,
-                                              key: ValueKey<String>(
-                                                  'tl-captions-row-${rows[i].id}'),
-                                              entry: rows[i].entry,
-                                              track: track,
-                                              axis: axis,
-                                              fpsNum: fpsNum,
-                                              fpsDen: fpsDen,
-                                              hScroll: mirrored ? null : hScroll,
-                                              snapTargets: onOwnClock(snap, axis),
-                                              magnet: magnet,
-                                              razor: razor,
-                                              razorFrameAt: razorOn(axis),
-                                              onSelect: () =>
-                                                  onSelect(rows[i].entry.layer),
-                                              onClose: () => onOpenSequence
-                                                  ?.call(rows[i].entry),
-                                              onChanged: () {
-                                                captions?.reread(
-                                                    rows[i].entry.layer);
-                                                onChanged();
-                                              },
-                                            )),
-                                        ]))),
+                                            snapTargets: onOwnClock(snap, axis),
+                                            magnet: magnet,
+                                            sourceWaves: sourceWaves,
+                                            mediaRevision: mediaRevision,
+                                            key: ValueKey<String>(
+                                                'tl-seq-${rows[i].id}'),
+                                            entry: rows[i].entry,
+                                            comp: comp,
+                                            axis: axis,
+                                            fps: fps,
+                                            fpsNum: fpsNum,
+                                            fpsDen: fpsDen,
+                                            hScroll: hScroll,
+                                            style: waveformStyle,
+                                            razor: razor,
+                                            onRazor: (frame) =>
+                                                onRazor(rows[i].entry, frame),
+                                            razorFrameAt: (x) => razorFrameAt(mirrored ? axis.width - x : x),
+                                            onSelect: () =>
+                                                onSelect(rows[i].entry.layer),
+                                            onClose: () => onOpenSequence
+                                                ?.call(rows[i].entry),
+                                            propertiesOpen: clipPropertiesOpen,
+                                            onClipProperties: onClipProperties == null
+                                                ? null : (clip) => onClipProperties!(rows[i].id, clip),
+                                            graphHeight: rows[i].sequenceExtra! -
+                                                (captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0) -
+                                                sequenceClipExtraHeight(rows[i].entry),
+                                            onGraphHeight: (h) => onGraphHeight
+                                                ?.call(rows[i].entry, h),
+                                            onChanged: onChanged,
+                                            wrapClips: (body, motion) => Stack(children: [
+                                            Padding(padding: EdgeInsets.only(bottom: captions?.track(rows[i].id)?.speech.isNotEmpty == true ? captionSpeechHeight : 0), child: body),
+                                            if (rows[i].captions)
+                                              if (captions?.track(rows[i].id) case final track?)
+                                                Positioned.fill(child: CaptionsRowFrb(
+                                                motion: motion,
+                                                key: ValueKey<String>(
+                                                    'tl-captions-row-${rows[i].id}'),
+                                                entry: rows[i].entry,
+                                                track: track,
+                                                axis: axis,
+                                                fpsNum: fpsNum,
+                                                fpsDen: fpsDen,
+                                                hScroll: hScroll,
+                                                snapTargets: onOwnClock(snap, axis),
+                                                magnet: magnet,
+                                                razor: razor,
+                                                razorFrameAt: (x) => razorFrameAt(mirrored ? axis.width - x : x),
+                                                onSelect: () =>
+                                                    onSelect(rows[i].entry.layer),
+                                                onClose: () => onOpenSequence
+                                                    ?.call(rows[i].entry),
+                                                onChanged: () {
+                                                  captions?.reread(
+                                                      rows[i].entry.layer);
+                                                  onChanged();
+                                                },
+                                              )),
+                                          ])),
+                                        ),
                                       // One lane per fold-out row the outline shows,
                                       // from the same list it builds: keyframe rows
                                       // draw their diamonds, the waveform row its

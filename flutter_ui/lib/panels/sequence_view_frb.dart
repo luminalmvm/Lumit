@@ -37,13 +37,15 @@ import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'project_graph_drop.dart';
+import 'sequence_edges.dart';
 import '../widgets/escape_ladder.dart';
 import 'cut_edit_motion.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
+import 'cut_clipboard.dart' show cutClipsHeld;
 import 'cut_timeline_tracks.dart'
-    show CutTrackIndex, CutTrack, CutTool, cutClampShift, cutClipsHeld, cutTimelineTracks;
+    show CutTrackIndex, CutTrack, CutTool, cutClampShift, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, barTrimWidth, KeySummaryPainter, summaryInk;
@@ -242,6 +244,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   final Map<String, String> _peakKeys = {};
 
   final _waveReads = WaveformReads();
+  Set<String> _waveItems = const {};
   String get _waveRow => 'compositing-clips:${widget.entry.layer.internallayerId}';
   bool _sourceBacked(BridgeClip clip) => widget.sourceWaves != null && clip.audible &&
       !clipHolds(clip) && TimelineSourceWaves.canDrawClip(clip);
@@ -254,10 +257,19 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       _waveFrame = false;
       if (!mounted || _drag != null) return;
       final visible = <String>{};
-      for (final clip in _clips) {
+      final items = <String>{};
+      for (final clip in _visibleClips()) {
         final (left, width) = _place(clip);
+        if (width <= clipDetailWidth) continue;
+        items.add(clip.id.toString());
         _wantPeaks(clip, left, width, visible);
       }
+      for (final id in _waveItems.difference(items)) {
+        _waveReads.forget(id);
+        _peakKeys.remove(id);
+        _peaks.remove(id);
+      }
+      _waveItems = items;
       for (final clip in _edits.removed(widget.entry.layer.internallayerId.toString())) {
         visible.add(clip.id.toString());
       }
@@ -280,8 +292,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       final axis = widget.axis;
       final scroll = widget.hScroll;
       final visible = scroll != null && scroll.hasClients && scroll.position.hasContentDimensions;
-      final left = visible ? scroll.offset : 0.0;
       final width = visible ? scroll.position.viewportDimension : axis.width;
+      final left = visible ? axis.viewLeft(scroll.offset, width) : 0.0;
       if (oldWidget.entry.layer == widget.entry.layer &&
           !dropped && _drag == null && !ui.playing.value && axis.perFrame > 0 &&
           _clips.length + oldWidget.entry.info.clips.length <= width * 2) {
@@ -343,8 +355,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final laid = scroll != null &&
         scroll.hasClients &&
         scroll.position.hasContentDimensions;
-    final viewLeft = laid ? scroll.offset : 0.0;
     final viewWidth = laid ? scroll.position.viewportDimension : axis.width;
+    final viewLeft = laid ? axis.viewLeft(scroll.offset, viewWidth) : 0.0;
     final from = math.max(left, viewLeft);
     final to = math.min(left + width, viewLeft + viewWidth);
     if (!(to > from)) {
@@ -435,8 +447,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final t = ThemeScope.of(context).theme;
     final look = ClipLook(context, t.m,
         sound: widget.entry.info.kind == BridgeLayerKind.audio);
-    final ordered = [..._clips]
-      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -461,37 +471,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               widget.onSelect?.call();
               if (_stripTaps.tap()) widget.onClose?.call();
             },
-            child: AnimatedBuilder(animation: _edits.clock, builder: (context, _) => Stack(
-              children: [
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ColoredBox(color: t.m.timeline.ground),
-                  ),
-                ),
-                // Each clip's untrimmed reach, behind the clips (§12A.1):
-                // what shows past a clip's ends is exactly the material
-                // trimmed away, the same outline a trimmed *layer* draws
-                // around its bar.
-                for (final c in _clips)
-                  if (_clipGhost(t, c) case final ghost?) ghost,
-                for (final gone in _edits.removed(widget.entry.layer.internallayerId.toString()))
-                  _clip(t, look, gone, leaving: true),
-                for (final c in _clips)
-                  _clip(t, look, c),
-                // Where two clips overlap, the join is a crossfade, and the
-                // overlap wears the board's opposed-fades pair, with
-                // a handle at either end — dragging one adjusts the fade by
-                // trimming the clip whose ramp it is.
-                ..._crossfades(t, ordered),
-                    if (widget.entry.info.kind != BridgeLayerKind.audio && !widget.razor)
-                      Positioned.fill(child:TransitionLane(span:_drawnSpan,ui:_ui!,layer:widget.entry.layer,clips:widget.entry.info.clips,axis:widget.axis,scroll:widget.hScroll,
-                        locked:widget.entry.info.switches.locked)),
-                if (_edits.clock.isAnimating)
-                  for (final c in _clips)
-                    if (_edits.closing(c) case final closing?)
-                      _divider(t, closing.$1, closing.$2),
-              ],
-            )),
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_edits.clock, widget.hScroll]),
+              builder: (context, _) => _strip(t, look),
+            ),
           ),
         ),
         if (widget.graphHeight >= sequenceGraphMin) ...[
@@ -528,6 +511,89 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     return widget.wrapClips?.call(body, ClipPlacementMotion(
       _edits.clock, _drawnSpan, () => _drag == null ? 0 : _draggedFrames(_drag!.dx),
     )) ?? body;
+  }
+
+  List<BridgeClip> _visibleClips() {
+    final window = TimelineClipWindow.of(_clips);
+    final moving = _drag;
+    return window.visible(widget.axis, widget.hScroll,
+        travel: moving == null ? 0 : _draggedFrames(moving.dx).abs());
+  }
+
+  void _dropClip(DragEndDetails details) {
+    final save = _drag?.grab == BarGrab.move
+        ? libraryTargetAt(details.globalPosition, View.of(context).viewId)
+        : null;
+    _finishDrag(commit: save == null);
+    save?.call();
+  }
+
+  Color _clipLabel(LumitTheme t, BridgeClip clip, bool sound) =>
+      switch (shownClipLabel(clip)) {
+        final own? => t.labelColour(own),
+        null when sound => timelineAudioTint(t, widget.entry.info.label),
+        null => t.labelColour(widget.entry.info.label),
+      };
+
+  Widget _strip(LumitTheme t, ClipLook look) {
+    final ordered = _visibleClips();
+    final edges = <SequenceEdge>[];
+    final bodies = <Widget>[];
+    final sound = widget.entry.info.kind == BridgeLayerKind.audio;
+    final switches = widget.entry.info.switches;
+    final muted = !(sound ? switches.audible : switches.visible);
+    for (final clip in ordered) {
+      final (left, width) = _place(clip);
+      if (width <= clipDetailWidth && !_edits.partlyShown(clip) &&
+          _drag?.carries(clip.id) != true) {
+        final label = _clipLabel(t, clip, sound);
+        edges.add((clip: clip, left: left, width: width,
+            colour: cutPicked.contains(clip.id.toString())
+                ? look.m.ink : look.edge(label, muted: muted)));
+      } else {
+        bodies.add(_clip(t, look, clip));
+      }
+    }
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(color: t.m.timeline.ground),
+          ),
+        ),
+        // Each clip's untrimmed reach, behind the clips (§12A.1):
+        // what shows past a clip's ends is exactly the material
+        // trimmed away, the same outline a trimmed *layer* draws
+        // around its bar.
+        if (_drag case final held?)
+          if (_clipGhost(t, held.clip) case final ghost?) ghost,
+        for (final gone in _edits.removed(widget.entry.layer.internallayerId.toString()))
+          _clip(t, look, gone, leaving: true),
+        Positioned.fill(
+          key: const ValueKey('sequence-edges'),
+          top: _clipInset, bottom: _clipInset,
+          child: SequenceEdges(
+            entry: widget.entry, edges: edges, look: look, razor: widget.razor,
+            onSelect: (clip) => _pickClip(clip, extend: true),
+            onMenu: _clipMenu, onStart: _beginDrag, onShift: _shiftDrag,
+            onEnd: _dropClip, onCancel: _finishDrag,
+          ),
+        ),
+        ...bodies,
+        // Where two clips overlap, the join is a crossfade, and the
+        // overlap wears the board's opposed-fades pair, with
+        // a handle at either end — dragging one adjusts the fade by
+        // trimming the clip whose ramp it is.
+        ..._crossfades(t, ordered),
+            if (widget.entry.info.kind != BridgeLayerKind.audio && !widget.razor)
+              Positioned.fill(child:TransitionLane(span:_drawnSpan,ui:_ui!,layer:widget.entry.layer,clips:widget.entry.info.clips,axis:widget.axis,scroll:widget.hScroll,
+                locked:widget.entry.info.switches.locked)),
+        if (_edits.clock.isAnimating)
+          for (final c in ordered)
+            if (_edits.closing(c) case final closing?)
+              _divider(t, closing.$1, closing.$2),
+      ],
+    );
   }
 
   /// A clip's span as drawn right now — the document's frames plus whatever
@@ -731,7 +797,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final width = extent + crop;
     final scroll = widget.hScroll;
     final laid = scroll != null && scroll.hasClients && scroll.position.hasContentDimensions;
-    final start = laid ? scroll.offset : 0.0;
+    final start = laid
+        ? widget.axis.viewLeft(scroll.offset, scroll.position.viewportDimension)
+        : 0.0;
     final endCrop = _edits.hiddenEnd(clip, widget.axis.perFrame, left, extent,
         start, start + (laid ? scroll.position.viewportDimension : widget.axis.width),
         leaving: leaving);
@@ -744,11 +812,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         (moving && drag.grab == BarGrab.trimIn ? shift / widget.fps : 0);
     final picked = cutPicked.contains(clip.id.toString());
     final sound = widget.entry.info.kind == BridgeLayerKind.audio;
-    final label = switch (shownClipLabel(clip)) {
-      final own? => t.labelColour(own),
-      null when sound => timelineAudioTint(t, widget.entry.info.label),
-      null => t.labelColour(widget.entry.info.label),
-    };
+    final label = _clipLabel(t, clip, sound);
     final switches = widget.entry.info.switches;
     final muted = !(sound ? switches.audible : switches.visible);
     final ink = look.ink(label, muted);
@@ -788,13 +852,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         onHorizontalDragStart: !canDrag ? null : (d) =>
             _beginDrag(clip, barGrabAt(d.localPosition.dx, width)),
         onHorizontalDragUpdate: !canDrag ? null : (d) => _shiftDrag(d.delta.dx),
-        onHorizontalDragEnd: !canDrag ? null : (details) {
-          final save = _drag?.grab == BarGrab.move
-              ? libraryTargetAt(details.globalPosition, View.of(context).viewId)
-              : null;
-          _finishDrag(commit: save == null);
-          save?.call();
-        },
+        onHorizontalDragEnd: !canDrag ? null : _dropClip,
         onHorizontalDragCancel: !canDrag ? null : _finishDrag,
         child: _InlineFace(
             width: width,
@@ -821,6 +879,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                           views: widget.sourceWaves!.views, id: clip.id.toString(),
                           splitFrom: _edits.waveOrigin(clip, widget.fps),
                           row: _waveRow, scroll: widget.hScroll, contentLeft: left,
+                          axis: widget.axis,
                           start: 0, end: width,
                           step: widget.axis.perFrame <= 0 || widget.fps <= 0
                               ? 0 : 1 / (widget.axis.perFrame * widget.fps),

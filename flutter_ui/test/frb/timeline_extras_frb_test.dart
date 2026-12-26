@@ -469,6 +469,15 @@ void main() {
       expect(find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsNothing);
     });
 
+    Future<void> toggleEnvelope(WidgetTester tester, Finder clip) async {
+      await tester.tap(clip, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('a drag keeps going once the readout appears', (tester) async {
       final p = withComp();
       final layer = await sequencedLayer(p);
@@ -485,15 +494,7 @@ void main() {
 
       final before = layer.getClips().single;
       final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
-      Future<void> toggleEnvelope() async {
-        await tester.tap(clip, buttons: kSecondaryMouseButton);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
-        await tester.pumpAndSettle();
-      }
-      await toggleEnvelope();
+      await toggleEnvelope(tester, clip);
       final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
       final clipBox = tester.getRect(clip);
       final from = Offset(clipBox.center.dx, strip.top + strip.height * 0.3);
@@ -515,7 +516,7 @@ void main() {
       expect(after.speedPercent!, lessThan(oneStepOnly - 20),
           reason: 'every move counted, not just the one before the readout '
               'appeared');
-      await toggleEnvelope();
+      await toggleEnvelope(tester, clip);
       expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
       expect(layer.getClips().single.retime, after.retime);
     });
@@ -525,21 +526,20 @@ void main() {
       final layer = await sequencedLayer(p);
       await mount(tester, p);
       await tester.pump();
-      await tester.tap(find
-          .byKey(ValueKey<String>('tl-twirl-clips-${layer.internallayerId}')));
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
       await tester.pumpAndSettle();
 
       final before = layer.getClips().single;
-      await tester.tap(find.byKey(ValueKey<String>('seq-clip-${before.id}')),
-          buttons: kSecondaryMouseButton);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
-      await tester.pumpAndSettle();
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
       final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
-      final clipBox =
-          tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
+      final clipBox = tester.getRect(clip);
       final gesture = await tester.startGesture(
           Offset(clipBox.center.dx, strip.top + strip.height * 0.3));
       await gesture.moveBy(const Offset(0, 20));
