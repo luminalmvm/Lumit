@@ -1975,7 +1975,7 @@
   "flutter_ui/lib/shell/menu_animation_frb.dart": 106,
   "flutter_ui/lib/shell/menu_bar_frb.dart": 729,
   "flutter_ui/lib/shell/menu_layer_frb.dart": 204,
-  "flutter_ui/lib/shell/model_settings_dialog.dart": 12,
+  "flutter_ui/lib/shell/model_settings_dialog.dart": 10,
   "flutter_ui/lib/shell/multicam_dialog_frb.dart": 14,
   "flutter_ui/lib/shell/number_dialog_frb.dart": 15,
   "flutter_ui/lib/shell/over_budget_window.dart": 3,

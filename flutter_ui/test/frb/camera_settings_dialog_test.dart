@@ -16,14 +16,58 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/camera_settings_dialog.dart';
 import 'package:lumit_flutter/shell/light_settings_dialog.dart';
+import 'package:lumit_flutter/shell/model_settings_dialog.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 
 import 'frb_test_support.dart';
 
 void main() {
   setUpAll(initEngineForTests);
+
+  for (final shape in ThemeShape.values) {
+    testWidgets('cancelling Model settings keeps an import in ${shape.name}',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final layer = comp.addFootageLayers(
+        footage: [project.importFootage(path: 'shape.obj')],
+        asSequence: false,
+        endToEnd: false,
+      ).single;
+      final settings = layer.getModelSettings()!;
+      const host = ValueKey('scene');
+      await tester.pumpWidget(hostPanel(
+          child: const SizedBox(key: host),
+          state: p.state,
+          uiState: p.uiState,
+          shape: shape));
+      showModelSettingsFrb(
+          context: tester.element(find.byKey(host)), layer: layer);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-fit')));
+      await tester.pumpAndSettle();
+      final imported = project.importFootage(path: 'other.mov');
+      await tester.tap(find.byKey(const ValueKey('model-cancel')));
+      await tester.pumpAndSettle();
+      expect(layer.getModelSettings(), settings);
+      expect(imported.filePath(), endsWith('other.mov'));
+
+      showModelSettingsFrb(
+          context: tester.element(find.byKey(host)), layer: layer);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('model-fit')));
+      await tester.tap(find.byKey(const ValueKey('model-ok')));
+      await tester.pumpAndSettle();
+      expect(layer.getModelSettings()!.fit, !settings.fit);
+      project.undo();
+      expect(layer.getModelSettings(), settings);
+      expect(imported.filePath(), endsWith('other.mov'));
+    });
+  }
 
   group('the camera settings window', () {
     ({
