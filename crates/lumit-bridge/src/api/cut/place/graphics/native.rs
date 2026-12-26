@@ -103,9 +103,9 @@ impl CompositionReference {
         let mut made = None;
         let result = cut(self, |mut edit| {
             let (at, end) = edit.artwork_span(&span, None)?;
+            let (row, at, end) = edit.overlay_row(span.target, at, end)?;
             let length = end.checked_sub(at)?;
             let mut settings = BridgeCompSettings::read(&edit.comp);
-            let row = edit.overlay_row(span.target, at, end)?;
             let duration = edit.comp.duration.0.max(length);
             settings.duration = BridgeRational {
                 num: duration.num(),

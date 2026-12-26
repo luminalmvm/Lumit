@@ -70,23 +70,15 @@ impl Edit<'_> {
         Ok((at, end))
     }
 
-    pub(super) fn overlay_row(
+    pub(in crate::api::cut) fn overlay_row(
         &mut self,
         target: Option<Uuid>,
         at: Rational,
         end: Rational,
-    ) -> Result<usize, BridgeError> {
-        self.overlay_row_for_size(target, at, end, self.comp.width, self.comp.height)
-    }
-
-    pub(in crate::api::cut) fn overlay_row_for_size(
-        &mut self,
-        target: Option<Uuid>,
-        at: Rational,
-        end: Rational,
-        width: u32,
-        height: u32,
-    ) -> Result<usize, BridgeError> {
+    ) -> Cut<(usize, Rational, Rational)> {
+        if end <= at {
+            return Err(BridgeError::InvalidTime.into());
+        }
         let target_index = match target {
             Some(id) => self
                 .comp
@@ -110,11 +102,19 @@ impl Edit<'_> {
         } else {
             target_index
         };
+        let clocks = GroupClocks::new(&self.comp);
         let vacant = |r: usize| {
             let row = &self.rows[r];
-            !row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, at, end))
+            if row.audio_only || row.locked {
+                return None;
+            }
+            let a = self.on_clock(&clocks, None, row.id, at).ok()?;
+            let b = self.on_clock(&clocks, None, row.id, end).ok()?;
+            let (start, finish) = (a.min(b), a.max(b));
+            (start < finish && !row.clips.iter().any(|c| covers(c, start, finish)))
+                .then_some((r, start, finish))
         };
-        if let Some(row) = target.and_then(|id| self.row_of(id)).filter(|&r| vacant(r)) {
+        if let Some(row) = target.and_then(|id| self.row_of(id)).and_then(vacant) {
             return Ok(row);
         }
         let available = self
@@ -127,13 +127,14 @@ impl Edit<'_> {
                 layer.switches.visible && !layer.is_adjustment() && layer.matte.is_none()
             })
             .filter_map(|l| self.row_of(l.id))
-            .find(|&r| vacant(r));
+            .find_map(vacant);
         if let Some(r) = available {
             return Ok(r);
         }
+        let (width, height) = (self.comp.width, self.comp.height);
         let r = self.add_row(None, false, f64::from(width), f64::from(height));
         self.rows[r].at = target_index;
-        Ok(r)
+        Ok((r, at, end))
     }
 }
 
@@ -156,6 +157,7 @@ impl CompositionReference {
                 .is_none()
                 .then_some(inner.duration.0);
             let (at, end) = edit.artwork_span(&span, fixed)?;
+            let (r, at, end) = edit.overlay_row(span.target, at, end)?;
             let length = end.checked_sub(at)?;
             let source = fixed.unwrap_or(length);
             let mut clip = Clip::new(
@@ -168,7 +170,6 @@ impl CompositionReference {
             if source != length {
                 clip = clip.stretched(at, end).ok_or(BridgeError::InvalidTime)?;
             }
-            let r = edit.overlay_row(span.target, at, end)?;
             made = Some(BridgeGraphicPlacement {
                 layer: LayerReference::new(self.project_id(), self.id(), edit.rows[r].id),
                 clip: clip.id,

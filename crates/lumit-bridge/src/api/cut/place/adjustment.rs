@@ -95,11 +95,8 @@ impl CompositionReference {
                         .nearest_frame_at(CompTime(at.checked_add(Rational::new(5, 1)?)?)),
                 )?,
             };
+            let (row, at, end) = edit.overlay_row(target, at, end)?;
             let length = end.checked_sub(at)?;
-            if length <= Rational::ZERO {
-                return Err(BridgeError::InvalidTime.into());
-            }
-            let row = edit.overlay_row(target, at, end)?;
             let mut clip = Clip::new(ClipSource::Adjustment, Rational::ZERO, length, at, length);
             clip.audible = false;
             let doc = edit.base.as_deref().ok_or(BridgeError::InvalidComp)?;
