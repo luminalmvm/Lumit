@@ -373,7 +373,7 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             });
         }
     }
-    if before.volume_db.animation != next.volume_db.animation {
+    if before.volume_db != next.volume_db {
         ops.push(Op::SetLayerVolume {
             comp,
             layer,
@@ -385,7 +385,7 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
                 .cloned(),
         });
     }
-    if before.pan.animation != next.pan.animation {
+    if before.pan != next.pan {
         ops.push(Op::SetLayerPan {
             comp,
             layer,
@@ -546,6 +546,31 @@ mod tests {
         assert!((level(fade.clone(), 10.9) + 9.0).abs() < 1e-9);
         assert_eq!(level(fade.clone(), 11.0), -20.0);
         assert_eq!(level(fade, 20.0), -20.0);
+        let mut layer = crate::edits::base_layer(
+            "Sound".into(),
+            LayerKind::Null,
+            Rational::new(20, 1)?,
+            Default::default(),
+        );
+        layer.volume_db.animation = Animation::Expression("value".into());
+        layer
+            .volume_db
+            .set_keys_under_expression(&[at(10, 0.0), at(12, -20.0)]);
+        layer.pan = layer.volume_db.clone();
+        let mut next = layer.clone();
+        let clock = Clock(&map);
+        assert!(clock.property(&mut next.volume_db).is_some());
+        assert!(clock.property(&mut next.pan).is_some());
+        assert_eq!(next.pan.underneath(11.0), Some(-20.0));
+        let mut ops = Vec::new();
+        write(Uuid::nil(), &layer, next, &mut ops);
+        assert!(matches!(
+            &ops[..],
+            [
+                Op::SetLayerVolume { slot: Some(_), .. },
+                Op::SetLayerPan { slot: Some(_), .. }
+            ]
+        ));
         let dip = vec![at(10, 0.0), at(12, -20.0), at(14, 0.0)];
         assert!((level(dip.clone(), 10.95) + 9.5).abs() < 1e-9);
         assert!((level(dip.clone(), 11.5) + 5.0).abs() < 1e-9);
