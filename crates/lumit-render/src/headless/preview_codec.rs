@@ -521,6 +521,9 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
                         &colour.readback8(gpu, &snapshot)? == expected,
                         "snapshot {width}x{height}, bgra={bgra}"
                     );
+                    let corner = (width - 1, height - 1, 1, 1);
+                    let patch = colour.snapshot_region(gpu, &frame.texture, corner);
+                    assert_eq!(colour.readback8(gpu, &patch)?, expected[expected.len() - 4..]);
                 }
             }
         }

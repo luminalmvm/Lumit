@@ -89,6 +89,12 @@ impl HeadlessRenderer {
         (x, y, width, height): (u32, u32, u32, u32),
     ) -> Option<Vec<u8>> {
         let held = self.frame_textures.peek(&(key, bgra))?;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if self.viewer_readers.contains(&held.texture) {
+            let colour = &self.parts.as_ref()?.colour;
+            let patch = colour.snapshot_region(&self.gpu, &held.texture, (x, y, width, height));
+            return colour.readback8(&self.gpu, &patch).ok();
+        }
         lumit_gpu::readback::read8(
             &self.gpu,
             &held.texture,
