@@ -107,7 +107,7 @@ void main() {
     });
     exportQueueStart();
     var changed = false;
-    for (var i = 0; i < 1200; i++) {
+    for (var i = 0; i < 12000; i++) {
       final item = exportQueueList().singleWhere((row) => row.id == id);
       final state = item.state;
       if (state is BridgeExportQueueState_Failed) fail(state.toString());

@@ -15,7 +15,7 @@ pub(super) mod native;
 
 use super::{
     align::{self, Attention},
-    decode,
+    decode, identify,
     mel::{RATE, WINDOW},
     vad::{Stretch, Tracker, CHUNK},
     Heard, HeardWord, Options, Run,
@@ -27,6 +27,8 @@ pub(super) const PAD: usize = RATE / 5;
 
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
+/// A voice heard for this long with no word over it is a filler.
+const FILLER: f64 = 0.25;
 /// A chunk at least this likely to be speech is a voice, for fillers.
 const VOICED: f32 = 0.5;
 /// A stretch of a window this long with no word over it is written again:
@@ -73,7 +75,7 @@ pub(super) struct State {
     lead: usize,
     detector: super::giga::Stream,
     vocabulary: Vec<u32>,
-    language: Option<String>,
+    pub(super) language: Option<String>,
     /// Samples from `base` on that something still needs.
     audio: Vec<f32>,
     base: usize,
@@ -89,7 +91,7 @@ pub(super) struct State {
     written_to: usize,
     /// Every run of chunks heard as speech, in samples, short pauses and
     /// all left out.
-    voiced: Vec<(usize, usize)>,
+    pub(super) voiced: Vec<(usize, usize)>,
     pending: Vec<Piece>,
     windows: usize,
     words: Vec<Word>,
@@ -260,7 +262,7 @@ impl Run<'_> {
         samples: &[f32],
         progress: &mut super::Report<'_>,
     ) -> Result<(), MlError> {
-        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
+        if !self.hears_windows() {
             for block in samples.chunks(RATE) {
                 self.check_cancel()?;
                 self.state
@@ -288,6 +290,15 @@ impl Run<'_> {
             self.passage((seconds * RATE as f64).round() as usize),
         )?;
         Ok(())
+    }
+
+    /// Whether this pass writes Whisper's windows down, rather than working
+    /// through what another model or an earlier pass found.
+    pub(super) fn hears_windows(&self) -> bool {
+        matches!(self.speech.primary.arch, super::Arch::Whisper(_))
+            && self
+                .step
+                .is_none_or(|s| s.phase != super::stages::Phase::Alignment)
     }
 
     fn listened(&mut self, chance: f32) -> Result<(), MlError> {
@@ -326,7 +337,7 @@ impl Run<'_> {
     #[must_use]
     pub fn heard(&self) -> f64 {
         let state = &self.state;
-        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
+        if !self.hears_windows() {
             return state.base as f64 / RATE as f64;
         }
         let mut done = state.chunks * CHUNK;
@@ -348,11 +359,16 @@ impl Run<'_> {
         progress: &mut super::Report<'_>,
     ) -> Result<Heard, MlError> {
         self.check_cancel()?;
-        if !matches!(self.speech.primary.arch, super::Arch::Whisper(_)) {
+        if self.hears_windows() {
+            self.write_rest()?;
+        } else {
             self.native(true, progress)?;
             self.check_cancel()?;
-            return Ok(self.result(0));
         }
+        Ok(self.result(0, 0..usize::MAX))
+    }
+
+    pub(super) fn write_rest(&mut self) -> Result<(), MlError> {
         let heard_to = self.state.chunks * CHUNK;
         if self.state.received > heard_to {
             let mut last = vec![0.0f32; CHUNK];
@@ -375,11 +391,10 @@ impl Run<'_> {
         while !self.state.pending.is_empty() {
             self.write_window()?;
         }
-
-        Ok(self.result(0))
+        Ok(())
     }
 
-    pub fn checkpoint(&mut self) -> Option<Heard> {
+    fn checkpoint(&mut self, heard: std::ops::Range<usize>) -> Option<Heard> {
         let words = self.state.reported;
         if words >= self.state.words.len()
             || self.state.pending.first().is_some_and(|piece| piece.again)
@@ -387,13 +402,22 @@ impl Run<'_> {
             return None;
         }
         self.state.reported = self.state.words.len();
-        Some(self.result(words))
+        Some(self.result(words, heard))
     }
 
-    fn result(&self, first: usize) -> Heard {
+    /// The words from the `first` on, and an "um" wherever a voice in the
+    /// samples `heard` has none over it.
+    fn result(&self, first: usize, heard: std::ops::Range<usize>) -> Heard {
         let state = &self.state;
         let mut words = state.words[first..].to_vec();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let voiced: Vec<_> = state
+            .voiced
+            .iter()
+            .map(|&(from, to)| (from.max(heard.start), to.min(heard.end)))
+            .filter(|(from, to)| from < to)
+            .collect();
+        let mut words = fillers(words, &voiced);
 
         for at in 1..words.len() {
             let before = words[at - 1].end;
@@ -426,7 +450,14 @@ impl Run<'_> {
             })
             .collect();
         Heard {
-            language: state.language.clone().unwrap_or_default(),
+            language: state
+                .language
+                .clone()
+                .or_else(|| {
+                    let words = state.words.iter().map(|w| w.text.as_str());
+                    identify::language(words).map(str::to_owned)
+                })
+                .unwrap_or_default(),
             words: heard,
             voices: Vec::new(),
         }
@@ -449,7 +480,14 @@ impl Run<'_> {
         let window = self.state.windows;
         self.state.windows += 1;
         let mut pieces = pieces;
-        if let Some((from, to)) = self.words_of(&samples, &pieces, window)? {
+        let skipped = match self.words_of(&samples, &pieces, window) {
+            Err(error) => {
+                self.speech.recover(error)?;
+                self.words_of(&samples, &pieces, window)?
+            }
+            Ok(skipped) => skipped,
+        };
+        if let Some((from, to)) = skipped {
             // Five seconds of speech with no word over it is Whisper having
             // skipped some of the window, which it does now and then, rather
             // than anybody falling silent: silence never got this far. That
@@ -519,7 +557,7 @@ impl Run<'_> {
         } else {
             language.as_str()
         };
-        let mut timed = align::align(
+        let timed = align::align(
             &Attention {
                 heads: &heads,
                 rows: sequence.len(),
@@ -534,15 +572,6 @@ impl Run<'_> {
             written,
             samples.len(),
         );
-        drop(hidden);
-        let aligned = if self.state.options.translate
-            || !super::supports_alignment(written)
-            || self.speech.timing.is_none()
-        {
-            vec![false; timed.len()]
-        } else {
-            self.speech.aligner()?.refine(samples, &mut timed)
-        };
         let loudness = align::loudness(samples);
         let opens = pieces.first().is_some_and(|p| p.after_silence);
         let mut gap = (0usize, 0usize);
@@ -560,27 +589,20 @@ impl Run<'_> {
             covered = covered.max((word.end.max(0.0) * RATE as f64) as usize);
         }
         for (at, word) in timed.into_iter().enumerate() {
-            let (start, end) = if aligned[at] {
-                (
-                    on_recording(word.start, pieces, true),
-                    on_recording(word.end, pieces, false),
-                )
-            } else {
-                let (mut start, mut end) = (
-                    align::snap(word.start, &loudness, true),
-                    align::snap(word.end, &loudness, false),
-                );
-                if end <= start {
-                    (start, end) = (word.start, word.end.max(word.start));
-                }
-                settle(
-                    on_recording(start, pieces, true),
-                    on_recording(end, pieces, false),
-                    &self.state.voiced,
-                    pieces,
-                    &loudness,
-                )
-            };
+            let (mut start, mut end) = (
+                align::snap(word.start, &loudness, true),
+                align::snap(word.end, &loudness, false),
+            );
+            if end <= start {
+                (start, end) = (word.start, word.end.max(word.start));
+            }
+            let (start, end) = settle(
+                on_recording(start, pieces, true),
+                on_recording(end, pieces, false),
+                &self.state.voiced,
+                pieces,
+                &loudness,
+            );
             self.state.words.push(Word {
                 text: word.text.trim().to_owned(),
                 start,
@@ -711,6 +733,46 @@ fn settle(
         return (start, end);
     }
     settled
+}
+
+/// Put an "um", with a confidence of exactly zero, wherever a voice was
+/// heard for a quarter of a second with no word over it.
+fn fillers(words: Vec<Word>, voiced: &[(usize, usize)]) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::with_capacity(words.len());
+    let mut added = Vec::new();
+    let mut next = 0usize;
+    let mut said = 0.0f64;
+    for (from, to) in voiced {
+        let (from, to) = (*from as f64 / RATE as f64, *to as f64 / RATE as f64);
+        let mut cursor = from.max(said);
+        let mut window = words.get(next.saturating_sub(1)).map_or(0, |w| w.window);
+        while let Some(word) = words.get(next) {
+            if word.start >= to {
+                break;
+            }
+            if word.start - cursor >= FILLER {
+                added.push((cursor, word.start, window));
+            }
+            said = said.max(word.end);
+            cursor = cursor.max(said);
+            window = word.window;
+            next += 1;
+        }
+        if to - cursor >= FILLER {
+            added.push((cursor, to, window));
+        }
+    }
+    out.extend(words);
+    out.extend(added.into_iter().map(|(start, end, window)| Word {
+        text: "um".to_owned(),
+        start,
+        end,
+        confidence: 0.0,
+        window,
+        opens: false,
+    }));
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
 }
 
 #[cfg(test)]

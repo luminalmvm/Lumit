@@ -8,7 +8,7 @@ The other docs here:
 | Doc | What it holds |
 |---|---|
 | [01-GLOSSARY.md](01-GLOSSARY.md) | What things are called. Binding on code, UI text and commits |
-| [Editing across workspaces](cut-editing-design.md#what-owns-an-edit) | How sources, placements and layers share editing commands across Cut, Layers, Nodes and Audio |
+| [Editing across workspaces](cut-editing-design.md#what-owns-an-edit) | How sources, placements and layers share editing commands across NLE, Layers, Nodes and Audio |
 | [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, the evaluation graph, the GPU |
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |

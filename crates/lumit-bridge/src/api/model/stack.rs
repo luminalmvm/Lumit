@@ -164,7 +164,7 @@ impl LayerReference {
             let at = usize::from(sequence.is_some() && list.first().is_some_and(is_intrinsic));
             list.insert(at, crop);
         }
-        lumit_core::fx::settle::settle(before, &mut list);
+        crate::plugin_answers::settle(before, &mut list);
         if graph.is_none() && list == before {
             return Ok(None);
         }

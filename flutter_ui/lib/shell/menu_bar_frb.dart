@@ -3145,7 +3145,9 @@ bool deleteLayersFrb(
   }
   final names = [
     for (final layer in targets)
-      ui.model.byId(layer.internallayerId)?.info.name ?? '',
+      if (ui.model.byId(layer.internallayerId)?.info
+          case final info? when !info.switches.locked)
+        info.name,
   ];
   var changed = false;
   asOneUndoStep(app.project, () {

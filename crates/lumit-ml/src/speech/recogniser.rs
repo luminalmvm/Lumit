@@ -345,14 +345,9 @@ impl Recogniser {
         }
         let Some(groups) = self.decode(hidden, language)? else {
             drop(outputs);
-            if audio.len() < 8 * RATE {
-                return Err(MlError::ModelFailed(
-                    "speech decoder reached its token limit".into(),
-                ));
-            }
-            let mid = audio.len() / 2;
-            let start = mid - 2 * RATE;
-            let at = start + quietest(&audio[start..mid + 2 * RATE]);
+            let Some(at) = halfway(audio) else {
+                return Ok(Vec::new());
+            };
             let mut words = self.recognise(&audio[..at], language)?;
             append(&mut words, at, self.recognise(&audio[at..], language)?);
             return Ok(words);
@@ -420,6 +415,13 @@ pub(super) fn quietest(audio: &[f32]) -> usize {
         .map(|(i, part)| (i * step, part.iter().map(|x| x * x).sum::<f32>()))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map_or(0, |x| x.0)
+}
+
+/// The quietest point near the middle, to hear each side of on its own, or
+/// `None` when that would leave too little to hear.
+pub(super) fn halfway(audio: &[f32]) -> Option<usize> {
+    let start = (audio.len() / 2).checked_sub(2 * RATE)?;
+    (audio.len() >= 8 * RATE).then(|| start + quietest(&audio[start..start + 4 * RATE]))
 }
 
 pub(super) fn append(result: &mut Vec<Timed>, start: usize, words: Vec<Timed>) {

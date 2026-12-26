@@ -310,6 +310,11 @@ fn clip_json(
         || clip.inputs.is_some()
         || clip.grade_versions.is_some()
         || clip.interpolation != Default::default()
+        || clip.placement.is_some()
+        || !clip.masks.is_empty()
+        || !clip.paint.is_empty()
+        || clip.puppet.is_some()
+        || clip.graph.is_some()
     {
         let kind = if layer.audio_only {
             Issue::Mix
@@ -317,6 +322,9 @@ fn clip_json(
             Issue::Picture
         };
         issues.insert((kind, label.to_owned()));
+    }
+    if clip.edges.iter().flatten().any(|edge| edge.enabled) {
+        issues.insert((Issue::Transition, label.to_owned()));
     }
     let available = clip.extra.get("otio_available_range");
     let source_rate = available

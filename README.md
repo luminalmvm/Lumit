@@ -65,11 +65,11 @@ Choose a [workspace](https://docs.lumitlab.com/use/workspaces/) for the job, or 
   </tr>
   <tr>
     <td><img src="web/src/assets/shots/audio-workspace.png" alt="The Audio workspace: mixer strips at the left, levels and beat detection at the right, a waveform under the Timeline"></td>
-    <td><img src="web/src/assets/shots/cut-workspace.png" alt="The Cut workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them"></td>
+    <td><img src="web/src/assets/shots/cut-workspace.png" alt="The NLE workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them"></td>
   </tr>
   <tr>
     <td><b>Audio</b> · Mix sound and mark the beats.</td>
-    <td><b>Cut</b> · Compare the source with your edit as you trim.</td>
+    <td><b>NLE</b> · Compare the source with your edit as you trim.</td>
   </tr>
 </table>
 

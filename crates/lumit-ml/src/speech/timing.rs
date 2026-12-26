@@ -139,7 +139,19 @@ impl Timing {
             return Ok(vec![]);
         }
         let words = text.iter().map(String::as_str).collect::<Vec<_>>();
-        let times = self.align(audio, &words)?;
+        let times = match self.align(audio, &words) {
+            Err(MlError::ShapeMismatch) => {
+                let at = |i: usize| audio.len() * i / words.len();
+                let spread = (0..words.len()).map(|i| Boundary {
+                    start: at(i),
+                    end: at(i + 1),
+                    confidence: 0.01,
+                    wildcard: false,
+                });
+                spread.collect()
+            }
+            times => times?,
+        };
         Ok(text
             .into_iter()
             .zip(times)

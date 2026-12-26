@@ -177,6 +177,10 @@ fn fit(block: &TextBlock<'_>, face: &Face, upright: bool) -> Laid {
     lay_at(block, face, Some(laid.fit * 0.9999), upright)
 }
 
+fn named_emoji(family: &str) -> bool {
+    family.to_ascii_lowercase().contains("emoji")
+}
+
 /// Lay the block out. `shrink` is how much of its size Shrink to fit sets it
 /// at, and with it no line wraps. `None` wraps to the box as ever.
 fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool) -> Laid {
@@ -236,6 +240,9 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
         shaper: harfrust::ShaperFont::new(&face.shaper),
         size,
         emoji_family: &style.emoji_family,
+        own_emoji: Some(face).filter(|face| {
+            style.emoji_family.is_empty() && (named_emoji(&style.family) || face.has_colour())
+        }),
         features,
         caps: style.caps,
         unit,
@@ -701,7 +708,6 @@ fn draw(
     // A letter is drawn at its own place on the font's axes, so one shape
     // per glyph and place.
     let mut paths: HashMap<(u32, Option<usize>), Vec<Command>> = HashMap::new();
-    let mut art = emoji::Images::default();
     let stroke_colour = lumit_core::pixels::solid_rgba(style.stroke);
     let stroke_width = finite(style.stroke_width).max(0.0) * laid.shrink;
 
@@ -732,8 +738,10 @@ fn draw(
             let Some(glyph) = laid.glyphs.get(i) else {
                 continue;
             };
+            let image;
             let path = if let Some(face) = &glyph.emoji {
-                let Some(image) = art.get(face, glyph.glyph) else {
+                image = emoji::art(face, glyph.glyph);
+                let Some(image) = image.as_deref() else {
                     continue;
                 };
                 match image {

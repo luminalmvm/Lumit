@@ -1,5 +1,5 @@
-use crate::anim::Property;
-use crate::mask::{BezierPath, PathKeyframe};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
+use crate::mask::{cut_path_keys, path_at, BezierPath, PathKeyframe};
 use crate::model::{Composition, Layer, LayerKind, TransformProp};
 use crate::ops::Op;
 use crate::sequence::transfer;
@@ -65,7 +65,8 @@ impl Ripple {
             } else {
                 old
             };
-            let map = TimeMap::new(changes, old, new)?;
+            let frame = comp.frame_rate.frame_duration()?.0;
+            let map = TimeMap::new(changes, old, new, frame)?;
             let mut next = layer.clone();
             if let Some(Op::SetLayerEffects { effects, .. }) =
                 effects.get(&layer.id).and_then(|i| ops.get(*i))
@@ -90,7 +91,62 @@ impl Ripple {
 struct TimeMap {
     old: Rational,
     new: Rational,
+    frame: Rational,
     steps: Vec<(Rational, Rational, Rational)>,
+}
+
+trait Cuttable: Sized {
+    fn time(&self) -> Rational;
+    fn sides(&mut self) -> (&mut SideInterp, &mut SideInterp);
+    fn cut(keys: &mut Vec<Self>, at: Rational);
+    fn same(keys: &[Self], a: Rational, b: Rational) -> bool;
+}
+
+impl Cuttable for Keyframe {
+    fn time(&self) -> Rational {
+        self.time
+    }
+
+    fn sides(&mut self) -> (&mut SideInterp, &mut SideInterp) {
+        (&mut self.interp_in, &mut self.interp_out)
+    }
+
+    fn cut(keys: &mut Vec<Self>, at: Rational) {
+        let mut curve = Property {
+            animation: Animation::Keyframed(std::mem::take(keys)),
+            ..Property::zero()
+        };
+        curve.cut_preserving_shape(at);
+        if let Animation::Keyframed(cut) = curve.animation {
+            *keys = cut;
+        }
+    }
+
+    fn same(keys: &[Self], a: Rational, b: Rational) -> bool {
+        let at = |t: Rational| crate::anim::evaluate(keys, t.to_f64()).unwrap_or(0.0);
+        (at(a) - at(b)).abs() < 1e-9
+    }
+}
+
+impl Cuttable for PathKeyframe {
+    fn time(&self) -> Rational {
+        self.time
+    }
+
+    fn sides(&mut self) -> (&mut SideInterp, &mut SideInterp) {
+        (&mut self.interp_in, &mut self.interp_out)
+    }
+
+    fn cut(keys: &mut Vec<Self>, at: Rational) {
+        cut_path_keys(keys, at);
+    }
+
+    fn same(keys: &[Self], a: Rational, b: Rational) -> bool {
+        let Some(first) = keys.first() else {
+            return true;
+        };
+        path_at(keys, &first.path, a.to_f64()) == path_at(keys, &first.path, b.to_f64())
+    }
 }
 
 impl TimeMap {
@@ -98,18 +154,35 @@ impl TimeMap {
         changes: Vec<(Rational, Rational)>,
         old: Rational,
         new: Rational,
+        frame: Rational,
     ) -> Result<Self, TimeError> {
-        let mut steps = Vec::with_capacity(changes.len());
-        let mut shift = Rational::ZERO;
-        for (edge, delta) in changes.into_iter().rev() {
+        let mut kept = vec![(None, None, Rational::ZERO)];
+        for (edge, delta) in changes {
             let start = edge.checked_add(delta.min(Rational::ZERO))?;
-            if steps.last().is_some_and(|&(_, end, _)| end > start) {
-                return Err(TimeError::NotRepresentable);
+            let mut next = Vec::with_capacity(kept.len() + 1);
+            for (from, to, shift) in kept {
+                let (cut, on) = (start.checked_sub(shift)?, edge.checked_sub(shift)?);
+                let end = to.map_or(cut, |to: Rational| to.min(cut));
+                if from.is_none_or(|from| from < end) {
+                    next.push((from, Some(end), shift));
+                }
+                let begin = from.map_or(on, |from: Rational| from.max(on));
+                if to.is_none_or(|to| begin < to) {
+                    next.push((Some(begin), to, shift.checked_add(delta)?));
+                }
             }
-            shift = shift.checked_add(delta)?;
-            steps.push((start, edge, shift));
+            kept = next;
         }
-        Ok(Self { old, new, steps })
+        let steps = kept
+            .windows(2)
+            .filter_map(|w| Some((w[0].1?, w[1].0?, w[1].2)));
+        let steps = steps.collect();
+        Ok(Self {
+            old,
+            new,
+            frame,
+            steps,
+        })
     }
 
     fn key(&self, time: Rational) -> Result<Option<Rational>, TimeError> {
@@ -127,7 +200,43 @@ impl TimeMap {
         Ok(Some(at.checked_add(shift)?.checked_sub(self.new)?))
     }
 
-    fn keys<T>(&self, keys: &mut Vec<T>, time: impl Fn(&mut T) -> &mut Rational) -> Option<()> {
+    fn edges<T: Cuttable>(&self, keys: &mut Vec<T>) -> Result<(), TimeError> {
+        for &(start, end, _) in &self.steps {
+            let from = start.checked_sub(self.old)?;
+            let to = end.checked_sub(self.old)?;
+            if !keys.iter().any(|k| from <= k.time() && k.time() < to) {
+                continue;
+            }
+            let same = T::same(keys, from, to);
+            let last = if same {
+                from
+            } else {
+                from.checked_sub(self.frame)?
+            };
+            T::cut(keys, to);
+            T::cut(keys, last);
+            let before = keys.iter_mut().find(|k| k.time() == last);
+            let arriving = before.map(|key| {
+                let (arriving, leaving) = key.sides();
+                if !same {
+                    *leaving = SideInterp::Hold;
+                }
+                *arriving
+            });
+            let after = keys.iter_mut().find(|k| k.time() == to);
+            if let (true, Some(arriving), Some(key)) = (same, arriving, after) {
+                *key.sides().0 = arriving;
+            }
+        }
+        Ok(())
+    }
+
+    fn keys<T: Cuttable>(
+        &self,
+        keys: &mut Vec<T>,
+        time: impl Fn(&mut T) -> &mut Rational,
+    ) -> Option<()> {
+        self.edges(keys).ok()?;
         let mut valid = true;
         keys.retain_mut(|key| {
             let t = time(key);
@@ -380,5 +489,67 @@ fn write(comp: Uuid, before: &Layer, next: Layer, ops: &mut Vec<Op>) {
             kind: Box::new(kind),
         }),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(t: i64, value: f64) -> Keyframe {
+        Keyframe {
+            time: Rational::new(t, 1).unwrap_or(Rational::ZERO),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        }
+    }
+
+    #[test]
+    fn keys_follow_changes_made_in_any_order() -> Result<(), TimeError> {
+        let s = |n: i64| Rational::new(n, 1);
+        let moved = |changes: &[(i64, i64)], keys: [i64; 5]| {
+            let changes = changes.iter().map(|&(a, b)| Ok((s(a)?, s(b)?)));
+            let changes = changes.collect::<Result<Vec<_>, TimeError>>()?;
+            let map = TimeMap::new(changes, Rational::ZERO, Rational::ZERO, s(1)?)?;
+            keys.iter()
+                .map(|&k| Ok(map.key(s(k)?)?.map(|t| t.num())))
+                .collect::<Result<Vec<_>, TimeError>>()
+        };
+        let all = [0, 2, 4, 6, 8];
+        let two_in = moved(&[(0, 1), (1, 3)], all)?;
+        assert_eq!(two_in, [4, 6, 8, 10, 12].map(Some));
+        let taken_then_put = moved(&[(3, -2), (5, 2)], all)?;
+        assert_eq!(taken_then_put, [Some(0), None, Some(2), Some(4), Some(8)]);
+        let latest_first = moved(&[(7, -2), (3, -2)], all)?;
+        assert_eq!(latest_first, [Some(0), None, Some(2), None, Some(4)]);
+        let across = moved(&[(3, -2), (4, -3)], all)?;
+        assert_eq!(across, [Some(0), None, None, Some(1), Some(3)]);
+        Ok(())
+    }
+
+    #[test]
+    fn what_follows_time_taken_out_keeps_its_level() -> Result<(), TimeError> {
+        let frame = Rational::new(1, 10)?;
+        let gone = vec![(Rational::new(13, 1)?, Rational::new(-2, 1)?)];
+        let map = TimeMap::new(gone, Rational::ZERO, Rational::ZERO, frame)?;
+        let level = |keys: Vec<Keyframe>, t: f64| {
+            let mut p = Property {
+                animation: Animation::Keyframed(keys),
+                ..Property::zero()
+            };
+            Clock(&map).property(&mut p);
+            p.value_at(t)
+        };
+        let fade = vec![at(10, 0.0), at(12, -20.0)];
+        assert!((level(fade.clone(), 10.5) + 5.0).abs() < 1e-9);
+        assert!((level(fade.clone(), 10.9) + 9.0).abs() < 1e-9);
+        assert_eq!(level(fade.clone(), 11.0), -20.0);
+        assert_eq!(level(fade, 20.0), -20.0);
+        let dip = vec![at(10, 0.0), at(12, -20.0), at(14, 0.0)];
+        assert!((level(dip.clone(), 10.95) + 9.5).abs() < 1e-9);
+        assert!((level(dip.clone(), 11.5) + 5.0).abs() < 1e-9);
+        assert_eq!(level(dip, 12.0), 0.0);
+        Ok(())
     }
 }

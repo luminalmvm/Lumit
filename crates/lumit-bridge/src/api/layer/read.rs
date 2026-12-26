@@ -61,8 +61,8 @@ pub(crate) fn info<'a>(
             out_point: rational_of(layer.out_point.0),
             start_offset: rational_of(layer.start_offset.0),
         },
-        in_frame: occupied.map_or(0, |(start, _)| comp.frame_rate.frame_at(start)),
-        out_frame: occupied.map_or(0, |(_, end)| comp.frame_rate.frame_at(end)),
+        in_frame: occupied.map_or(0, |(start, _)| comp.frame_rate.frame_from(start)),
+        out_frame: occupied.map_or(0, |(_, end)| comp.frame_rate.frame_from(end)),
         clips,
         parent: layer.parent,
         parent_name: layer.parent.and_then(|p| {

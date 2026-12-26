@@ -1,5 +1,5 @@
 use super::{
-    cues::{self, CueWord},
+    cues::{self, CueWord, SpeakerLabels},
     Captions, Cue, Document, LayerKind, Uuid,
 };
 use crate::{
@@ -8,18 +8,6 @@ use crate::{
     time::Rational,
 };
 use std::collections::{BTreeMap, BTreeSet};
-
-pub fn is_filler(text: &str) -> bool {
-    let bare: String = text
-        .chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    matches!(
-        bare.as_str(),
-        "um" | "umm" | "uh" | "uhh" | "er" | "erm" | "ah" | "hmm" | "mm" | "mhm" | "eh"
-    )
-}
 
 #[derive(Clone, PartialEq)]
 struct Word {
@@ -46,8 +34,12 @@ fn words(
             if !whole && !rows.contains(&h.row) && !clips.contains(&clip) {
                 return None;
             }
-            let w = doc.transcripts.get(&h.item)?.words.get(h.index)?;
-            if !fillers && is_filler(&w.text) {
+            let transcript = doc.transcripts.get(&h.item)?;
+            let w = transcript.words.get(h.index)?;
+            let filler = || {
+                w.confidence == 0.0 || spoken::fillers::is_hesitation(&transcript.language, &w.text)
+            };
+            if !fillers && filler() {
                 return None;
             }
             Some(Word {
@@ -139,9 +131,10 @@ pub fn generate(
         }
     }
     let mut groups = BTreeMap::new();
+    let together = captions.limits.speaker_labels == SpeakerLabels::Dashes;
     for word in heard {
         groups
-            .entry(word.word.speaker)
+            .entry(word.word.speaker.filter(|_| !together))
             .or_insert_with(Vec::new)
             .push(word);
     }

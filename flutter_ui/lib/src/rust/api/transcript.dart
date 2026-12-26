@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 Future<void> unloadSpeechModel() =>
     BridgeLib.instance.api.crateApiTranscriptUnloadSpeechModel();
@@ -47,6 +47,10 @@ List<String> speechCatalogue(
         language: language,
         model: model,
         translate: translate);
+
+/// The speech models among the catalogue's `manifests`, in its order.
+List<BridgeSpeechModel> speechModels({required List<String> manifests}) =>
+    BridgeLib.instance.api.crateApiTranscriptSpeechModels(manifests: manifests);
 
 enum BridgeCorrection {
   applied,
@@ -144,6 +148,77 @@ class BridgeSpeechActivity {
           alignment == other.alignment &&
           detecting == other.detecting &&
           idle == other.idle;
+}
+
+/// What a speech model is for.
+enum BridgeSpeechGroup {
+  recognition,
+  wordTiming,
+  speakers,
+  ;
+}
+
+/// One speech model of the catalogue.
+class BridgeSpeechModel {
+  final String id;
+  final String name;
+  final BridgeSpeechGroup group;
+
+  /// Bytes to download on this platform.
+  final int size;
+
+  /// The codes of the languages it hears, empty for one that hears no words.
+  final List<String> languages;
+  final bool installed;
+
+  /// The word timing models it works with, the recommended first, when it
+  /// must have one beside it.
+  final List<String> needs;
+
+  /// Takes words to expect.
+  final bool vocabulary;
+
+  /// Writes other languages down in English.
+  final bool translates;
+
+  const BridgeSpeechModel({
+    required this.id,
+    required this.name,
+    required this.group,
+    required this.size,
+    required this.languages,
+    required this.installed,
+    required this.needs,
+    required this.vocabulary,
+    required this.translates,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      group.hashCode ^
+      size.hashCode ^
+      languages.hashCode ^
+      installed.hashCode ^
+      needs.hashCode ^
+      vocabulary.hashCode ^
+      translates.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSpeechModel &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          group == other.group &&
+          size == other.size &&
+          languages == other.languages &&
+          installed == other.installed &&
+          needs == other.needs &&
+          vocabulary == other.vocabulary &&
+          translates == other.translates;
 }
 
 /// What is installed for hearing speech.

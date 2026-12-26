@@ -288,17 +288,7 @@ impl Edit<'_> {
         for (id, end_edge) in self.edges(clip, end_edge, linked)? {
             let (r, c) = self.find(id)?;
             let this = self.rows[r].clips[c].clone();
-            let found = if end_edge {
-                self.rows[r]
-                    .clips
-                    .iter()
-                    .find(|o| o.id != id && follows(&this, o))
-            } else {
-                self.rows[r]
-                    .clips
-                    .iter()
-                    .find(|o| o.id != id && follows(o, &this))
-            };
+            let found = across(&self.rows[r].clips, &this, end_edge);
             let Some(other) = found.cloned() else {
                 if self.rows[r].audio_only {
                     alone.push((id, end_edge));
@@ -598,3 +588,7 @@ fn across<'c>(clips: &'c [Clip], this: &Clip, end_edge: bool) -> Option<&'c Clip
             .max_by_key(|o| o.place_end())
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

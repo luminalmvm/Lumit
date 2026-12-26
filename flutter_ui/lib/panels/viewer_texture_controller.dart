@@ -21,7 +21,6 @@
 // package as a reference for the embedder plumbing — we borrow the pattern, not
 // the code.
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -57,24 +56,6 @@ class ViewerTextureController {
   int? get textureId => _textureId;
 
   bool get available => _available;
-
-  /// The error code the Linux runner answers with when the Viewer's picture is
-  /// on one graphics card and Flutter is drawing with another.
-  static const String gpuMismatchCode = 'gpu_mismatch';
-
-  /// True once the runner has refused the Viewer's texture for that reason.
-  ///
-  /// In plain terms: on a laptop with two graphics cards the engine renders on
-  /// the fast one, and Flutter may be drawing the window with the other.
-  /// NVIDIA's driver can't share a picture with another card, and trying
-  /// crashed the application, so the runner refuses it and the Viewer shows a
-  /// message where the picture would be.
-  ///
-  /// One for the whole application and not one per controller, since which card
-  /// Flutter is on is a fact about the machine and doesn't change while Lumit
-  /// is running. A controller is thrown away with its project, and the message
-  /// has to outlive it.
-  static final ValueNotifier<bool> gpuMismatch = ValueNotifier<bool>(false);
 
   /// Register (or re-register) the shared texture with the given [width]/[height],
   /// returning its `textureId`. [handle] names a Vulkan mailbox or a Metal
@@ -223,9 +204,6 @@ class ViewerTextureController {
       // exist, so the path latches off — but it says so on the way, because a
       // Viewer that goes blank without a word is what issue #104 cost a week.
       _available = false;
-      if (err is PlatformException && err.code == gpuMismatchCode) {
-        gpuMismatch.value = true;
-      }
       if (!_reported) {
         _reported = true;
         recordFault('the Viewer texture could not be registered: $err',
@@ -325,13 +303,7 @@ class ViewerTextureController {
     } on PlatformException catch (err) {
       // The runner tried to import the texture and couldn't, and this is where
       // it says so: the import happens on Flutter's raster thread, which has
-      // no way to call back. A different graphics card is final, so the path
-      // latches off and the Viewer shows its message. Anything else is written
-      // down once and the texture is kept.
-      if (err.code == gpuMismatchCode) {
-        gpuMismatch.value = true;
-        _available = false;
-      }
+      // no way to call back. It is written down once and the texture is kept.
       if (!_reported) {
         _reported = true;
         recordFault('the Viewer texture could not be imported: $err',

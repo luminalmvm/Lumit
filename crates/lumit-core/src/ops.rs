@@ -1188,10 +1188,6 @@ pub enum AutoFolderKind {
     Templates,
 }
 
-/// Whether `layer` in `comp` is locked. An unknown comp or layer is not locked:
-/// the op's own arm reports what is actually missing, which is a better error
-/// than "locked".
-#[must_use]
 fn put_slot(
     property: &mut crate::anim::Property,
     slot: Option<&serde_json::Value>,
@@ -1215,8 +1211,16 @@ fn work_area_within(
 
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     let inverse = apply_member(doc, op)?;
-    comp_presentation::resolve(doc, op);
-    Ok(inverse)
+    let trimmed = comp_presentation::resolve(doc, op);
+    if trimmed.is_empty() {
+        return Ok(inverse);
+    }
+    let mut ops = match inverse {
+        Op::Batch { ops } => ops,
+        one => vec![one],
+    };
+    ops.extend(trimmed);
+    Ok(Op::Batch { ops })
 }
 
 fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
@@ -1961,14 +1965,15 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // simply stop at the edge, since the panel draws what the document
             // says. A span that survives the clamp with nothing left is refused
             // rather than stored empty.
-            let kept = work_area_within(*work_area, c.duration);
+            let length = c.current_length();
+            let kept = work_area_within(*work_area, length);
             if work_area.is_some() && kept.is_none() {
                 return Err(OpError::InvalidSpan);
             }
             let previous = std::mem::replace(&mut c.work_area, kept);
             Ok(Op::SetWorkArea {
                 comp: *comp,
-                work_area: work_area_within(previous, c.duration),
+                work_area: work_area_within(previous, length),
             })
         }
         Op::SetCompMarkers { comp, markers } => {

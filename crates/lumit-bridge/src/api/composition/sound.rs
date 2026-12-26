@@ -73,9 +73,7 @@ impl CompositionReference {
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
         use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
-        use lumit_core::model::{
-            Composition, EffectInstance, Layer, LayerKind, MotionBlur, ProjectItem,
-        };
+        use lumit_core::model::{Composition, Layer, LayerKind, MotionBlur, ProjectItem};
         use lumit_core::ops::AutoFolderKind;
         use lumit_core::ops::Op;
         use lumit_core::sequence::Clip;
@@ -199,6 +197,10 @@ impl CompositionReference {
         let mut made: Vec<Composition> = Vec::new();
         let mut mix_layers: Vec<Layer> = Vec::new();
         for row in &rows {
+            if row.is_bus() {
+                mix_layers.push(row.clone());
+                continue;
+            }
             let split = match &row.kind {
                 LayerKind::Sequence { clips } => Some(baked(clips)),
                 LayerKind::Footage { .. } if row.retime.is_none() => {
@@ -230,18 +232,14 @@ impl CompositionReference {
                         l.audio_only = true;
                         l.label = row.label;
                         l.switches.fx = row.switches.fx;
+                        l.audio_gain_db = row.audio_gain_db;
                         // The rack rides on the clips, and not on the row's
                         // Precomp layer as well: a rack there is a bus over the
                         // whole row. An id is what finds an instance, so no two
                         // copies may share one.
-                        l.effects = row
-                            .effects
-                            .iter()
-                            .map(|e| EffectInstance {
-                                id: Uuid::now_v7(),
-                                ..e.clone()
-                            })
-                            .collect();
+                        if let Some(copy) = lumit_core::edits::layer_copy(row) {
+                            (l.effects, l.graph) = (copy.effects, copy.graph);
+                        }
                         l
                     })
                     .collect(),
@@ -258,6 +256,12 @@ impl CompositionReference {
                     whole.volume_db = Property::zero();
                     whole.pan = Property::zero();
                     whole.markers = Vec::new();
+                    whole.id = Uuid::now_v7();
+                    whole.audio_routes = Default::default();
+                    whole.automation = Default::default();
+                    whole.duck = None;
+                    whole.parent = None;
+                    whole.matte = None;
                     vec![whole]
                 }
             };
@@ -269,7 +273,11 @@ impl CompositionReference {
                 row.out_point.0,
                 centred(),
             );
+            row_layer.id = row.id;
             row_layer.audio_only = true;
+            row_layer.audio_routes = row.audio_routes.clone();
+            row_layer.automation = row.automation;
+            row_layer.duck = row.duck.clone();
             row_layer.in_point = row.in_point;
             row_layer.out_point = row.out_point;
             row_layer.start_offset = row.start_offset;

@@ -18,7 +18,7 @@ pub mod template_file;
 pub mod videos;
 
 use lumit_core::model::Document;
-use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
+use lumit_core::model::{Fingerprint, Layer, LayerKind, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use moved::{resolve_among, MovedFiles};
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 pub const FORMAT: &str = "lumit-project";
-pub const SCHEMA_VERSION: &str = "0.5.0";
+pub const SCHEMA_VERSION: &str = "0.6.0";
 pub const MIN_READER: &str = "0.1.0";
 
 #[derive(Debug, thiserror::Error)]
@@ -422,15 +422,17 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     ));
 
     let result = (|| -> Result<(), ProjectError> {
+        let json = serde_json::to_string(doc)?;
+        let manifest = Manifest::for_document(doc, &json);
         let file = lumit_ingress::files::create(&tmp)?;
         let mut zip = ZipWriter::new(file);
         let opts =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         // Manifest MUST be the first entry.
         zip.start_file("manifest.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(&Manifest::for_document(doc))?.as_bytes())?;
+        zip.write_all(serde_json::to_string_pretty(&manifest)?.as_bytes())?;
         zip.start_file("project.json", opts)?;
-        zip.write_all(serde_json::to_string(doc)?.as_bytes())?;
+        zip.write_all(json.as_bytes())?;
         let file = zip.finish()?;
         #[cfg(target_arch = "wasm32")]
         file.sync_all()?;
@@ -438,6 +440,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         on_disk::sync(&file)?;
         #[cfg(unix)]
         on_disk::keep_marks(path, &tmp);
+        manifest.keep_earlier(doc, path)?;
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
@@ -546,6 +549,40 @@ pub fn open(path: &Path) -> Result<(Document, Manifest), ProjectError> {
     Ok((doc, manifest))
 }
 
+pub fn recover(
+    path: &Path,
+    journal: impl FnOnce(Uuid) -> Result<Vec<Op>, ProjectError>,
+    mut carry_on: impl FnMut(usize, usize) -> bool,
+) -> Result<(Document, usize, usize), ProjectError> {
+    let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
+    let manifest = read_manifest(&mut zip, FORMAT)?;
+    let mut doc = read_document(&mut zip, &manifest)?;
+    let ops = journal(doc.id)?;
+    let mut replay = |doc: &mut Document, mut done: usize| {
+        while let Some(op) = ops.get(done) {
+            if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
+                break;
+            }
+            done += 1;
+        }
+        done
+    };
+    let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
+    let before = older.then(|| doc.clone());
+    bring_up_to_date(&mut doc, &manifest.schema_version);
+    let mut applied = replay(&mut doc, 0);
+    if let Some(mut before) = before.filter(|_| applied < ops.len()) {
+        let earlier = replay(&mut before, 0);
+        bring_up_to_date(&mut before, &manifest.schema_version);
+        let further = replay(&mut before, earlier);
+        if further > applied {
+            applied = further;
+            doc = before;
+        }
+    }
+    Ok((doc, ops.len(), applied))
+}
+
 fn read_manifest<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     format: &str,
@@ -577,6 +614,20 @@ fn read_project<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
+    let mut doc = read_document(zip, manifest)?;
+    bring_up_to_date(&mut doc, &manifest.schema_version);
+    Ok(doc)
+}
+
+fn bring_up_to_date(doc: &mut Document, schema_version: &str) {
+    keep_older_looks(doc, schema_version);
+    lumit_core::captions::titles::upgrade(doc);
+}
+
+fn read_document<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    manifest: &Manifest,
+) -> Result<Document, ProjectError> {
     let doc: Document = {
         let entry = zip
             .by_name("project.json")
@@ -599,7 +650,6 @@ fn read_project<R: Read + Seek>(
     };
     let mut doc = doc;
     forward_migrate(&mut doc)?;
-    lumit_core::captions::titles::upgrade(&mut doc);
     Ok(doc)
 }
 
@@ -613,6 +663,26 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
     match semver_triple(schema_version) {
         Some(v) if schema_version != SCHEMA_VERSION => run_migrations(MIGRATIONS, value, v),
         _ => value,
+    }
+}
+
+pub fn keep_older_looks(doc: &mut Document, schema_version: &str) {
+    if semver_triple(schema_version) >= Some((0, 6, 0)) {
+        return;
+    }
+    for item in &mut doc.items {
+        let ProjectItem::Composition(comp) = item else {
+            continue;
+        };
+        let text = |l: &Layer| matches!(l.kind, LayerKind::Text { .. });
+        if !comp.layers.iter().any(text) {
+            continue;
+        }
+        for layer in &mut std::sync::Arc::make_mut(comp).layers {
+            if let LayerKind::Text { document } = &mut layer.kind {
+                lumit_core::text::pivot::keep_letters(document);
+            }
+        }
     }
 }
 
@@ -1737,6 +1807,7 @@ mod tests {
     use lumit_core::ops::apply;
 
     mod journal_file;
+    mod older_files;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {

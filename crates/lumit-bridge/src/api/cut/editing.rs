@@ -5,6 +5,13 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn carried_to(&self, edge: Rational, frame: i64) -> Cut<Rational> {
+        if self.comp.frame_rate.frame_at(CompTime(edge)) == frame {
+            return Ok(Rational::ZERO);
+        }
+        Ok(self.time(frame)?.checked_sub(edge)?)
+    }
+
     pub(super) fn frame_up(&self, time: Rational) -> Cut<i64> {
         let frame = self.comp.frame_rate.frame_at(CompTime(time));
         Ok(frame + i64::from(self.time(frame)? < time))
@@ -281,20 +288,32 @@ impl<'a> Edit<'a> {
 
     pub(super) fn delete(&mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
         let gone = self.chosen(clips, linked)?;
+        let holds = |row: &&Row| row.clips.iter().any(|c| gone.contains(&c.id));
+        let first = self.rows.iter().find(holds).map(|row| row.id);
+        let clocks = GroupClocks::new(&self.comp);
         let mut spans: Vec<(Rational, Rational)> = Vec::new();
+        for row in &self.rows {
+            for c in row.clips.iter().filter(|c| gone.contains(&c.id)) {
+                let on = |at| match first {
+                    Some(first) => self.on_clock(&clocks, Some(row.id), first, at),
+                    None => Ok(at),
+                };
+                let (a, b) = (on(c.place_start)?, on(c.place_end())?);
+                spans.push((a.min(b), a.max(b)));
+            }
+        }
         for row in &mut self.rows {
-            row.clips.retain(|c| {
-                let goes = gone.contains(&c.id);
-                if goes {
-                    row.exclude_from_ripple = false;
-                    spans.push((c.place_start, c.place_end()));
-                }
-                !goes
-            });
+            let had = row.clips.len();
+            row.clips.retain(|c| !gone.contains(&c.id));
+            if row.clips.len() < had {
+                row.exclude_from_ripple = false;
+            }
         }
         if ripple {
+            // Spans that touch close as one, and the latest closes first so
+            // an earlier one is still where it was read.
             for (start, end) in sequence::spoken::merged(spans).into_iter().rev() {
-                self.splice_around(&[], end, start.checked_sub(end)?, end)?;
+                self.splice_around(&[], first, end, start.checked_sub(end)?, end)?;
             }
         }
         Ok(())
@@ -476,7 +495,9 @@ impl<'a> Edit<'a> {
             }
         }
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
-            self.ripple(at, delta)?;
+            // What followed the clips goes with them, by as much.
+            let by = self.time(self.frame_up(delta)?)?;
+            self.ripple_from(Some(self.rows[origin].id), at, by)?;
         }
         if sound && from != to {
             let targets = sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
@@ -502,10 +523,12 @@ impl<'a> Edit<'a> {
         self.arriving = overlap.then_some(transition);
         let (r, c) = self.find(clip)?;
         let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let by_start = self.carried_to(was.place_start, start_frame)?;
+        let by_end = self.carried_to(was.place_end(), end_frame)?;
         let mut primary = Vec::new();
-        for id in self.chosen(&[clip], linked)? {
+        let chosen = self.chosen(&[clip], linked)?;
+        let met = self.picture_overlaps(&chosen);
+        for id in chosen.iter().copied() {
             let (r, c) = self.find(id)?;
             self.rows[r].exclude_from_ripple = false;
             primary.push(r);
@@ -536,10 +559,12 @@ impl<'a> Edit<'a> {
             };
             self.splice_around(
                 &primary,
+                Some(self.rows[r].id),
                 edge,
                 by_end.checked_sub(by_start)?,
                 was.place_end(),
             )?;
+            self.stay_beside(&chosen, &met)?;
         }
         Ok(())
     }
@@ -575,12 +600,14 @@ impl<'a> Edit<'a> {
         let (left, left_link, right, right_link) = (left.id, left.link, right.id, right.link);
 
         let partners = self.chosen(&[left, right], linked)?;
+        let met = self.picture_overlaps(&partners);
         self.rows[r].clips = sequence::roll(&self.rows[r].clips, left, right, to)
             .ok_or(BridgeCutResult::Limit)?
             .into();
 
         for id in partners
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|id| *id != left && *id != right)
         {
             let (r, c) = self.find(id)?;
@@ -596,7 +623,7 @@ impl<'a> Edit<'a> {
             };
             self.rows[r].clips[c] = next.ok_or(BridgeCutResult::Limit)?;
         }
-        Ok(())
+        self.stay_beside(&partners, &met)
     }
 
     pub(super) fn slip(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
@@ -614,24 +641,24 @@ impl<'a> Edit<'a> {
 
     pub(super) fn slide(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
-        for id in self.chosen(&[clip], linked)? {
-            let (r, c) = self.find(id)?;
+        let chosen = self.chosen(&[clip], linked)?;
+        for r in 0..self.rows.len() {
             let clips = &self.rows[r].clips;
-            let moving = &clips[c];
-            if delta.is_negative() {
-                if let Some(after) = clips
-                    .iter()
-                    .find(|other| other.place_start == moving.place_end())
-                {
-                    self.check_trim(after, delta, Rational::ZERO)?;
-                }
-            } else if let Some(before) = clips
-                .iter()
-                .find(|other| other.place_end() == moving.place_start)
-            {
-                self.check_trim(before, Rational::ZERO, delta)?;
+            let moves = |c: &&Clip| chosen.contains(&c.id);
+            if !clips.iter().any(|c| moves(&c)) {
+                continue;
             }
-            self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, &[id], delta)
+            for moving in clips.iter().filter(moves) {
+                let mut beside = clips.iter().filter(|other| !moves(other));
+                if delta.is_negative() {
+                    if let Some(after) = beside.find(|o| o.place_start == moving.place_end()) {
+                        self.check_trim(after, delta, Rational::ZERO)?;
+                    }
+                } else if let Some(before) = beside.find(|o| o.place_end() == moving.place_start) {
+                    self.check_trim(before, Rational::ZERO, delta)?;
+                }
+            }
+            self.rows[r].clips = sequence::slide_between(clips, &chosen, delta)
                 .ok_or(BridgeCutResult::Limit)?
                 .into();
         }
@@ -659,7 +686,8 @@ impl<'a> Edit<'a> {
         let end = starts.filter(|s| *s > at).min();
         let end = end.ok_or(BridgeCutResult::Nothing)?;
         self.rows[r].exclude_from_ripple = false;
-        self.splice_around(&[], end, start.checked_sub(end)?, end)?;
+        let by = start.checked_sub(end)?;
+        self.splice_around(&[], Some(layer.id()), end, by, end)?;
         self.commit()
     }
 
@@ -683,13 +711,38 @@ impl<'a> Edit<'a> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
-        let gone = self.take_span(start, end, &rows, ripple)?;
-        if !ripple && gone == 0 {
+        let gone = self.take_frames(start_frame, end_frame, &rows)?;
+        if ripple {
+            self.ripple_from(None, end, start.checked_sub(end)?)?;
+        } else if gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         self.commit()
     }
 
+    pub(super) fn take_frames(
+        &mut self,
+        start_frame: i64,
+        end_frame: i64,
+        rows: &[usize],
+    ) -> Cut<usize> {
+        let mut spans: Vec<(Rational, Rational, usize)> = Vec::new();
+        for &r in rows {
+            let id = Some(self.rows[r].id);
+            let (from, to) = (self.time_on(id, start_frame)?, self.time_on(id, end_frame)?);
+            spans.push((from.min(to), from.max(to), r));
+        }
+        spans.sort_unstable();
+        let mut gone = 0;
+        for same in spans.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            let rows: Vec<usize> = same.iter().map(|(_, _, r)| *r).collect();
+            gone += self.take_span(same[0].0, same[0].1, &rows, false)?;
+        }
+        Ok(gone)
+    }
+
+    /// Cut `rows` at both ends of a span and delete what lies between, and
+    /// with `ripple` close it. Answers how many clips went.
     pub(super) fn take_span(
         &mut self,
         start: Rational,
@@ -713,6 +766,26 @@ impl<'a> Edit<'a> {
             self.ripple(end, start.checked_sub(end)?)?;
         }
         Ok(gone)
+    }
+
+    fn picture_overlaps(&self, clips: &[Uuid]) -> Vec<(Uuid, Uuid)> {
+        let rows = self.rows.iter().filter(|row| !row.audio_only);
+        rows.flat_map(|row| {
+            let ours = row.clips.iter().filter(|c| clips.contains(&c.id));
+            ours.flat_map(|c| {
+                let met = row.clips.iter().filter(|o| o.id != c.id);
+                met.filter(|o| covers(o, c.place_start, c.place_end()))
+                    .map(|o| (c.id, o.id))
+            })
+        })
+        .collect()
+    }
+
+    fn stay_beside(&self, clips: &[Uuid], was: &[(Uuid, Uuid)]) -> Cut {
+        if (self.picture_overlaps(clips).iter()).any(|o| !was.contains(o)) {
+            return Err(BridgeCutResult::Overlap.into());
+        }
+        Ok(())
     }
 
     pub(super) fn copy(self, clips: &[Uuid], linked: bool) -> Cut {

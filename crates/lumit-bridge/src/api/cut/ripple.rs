@@ -1,33 +1,30 @@
 use super::*;
 
 impl Edit<'_> {
-    pub(super) fn ripple_sequences(
-        &mut self,
-        at: Rational,
-        delta: Rational,
-        audio_only: bool,
-    ) -> Cut {
-        for row in self
-            .rows
-            .iter_mut()
-            .filter(|r| r.ripples() && (!audio_only || r.audio_only))
-        {
-            self.ripple_keys.record(row.id, at, delta);
-            row.clips = sequence::shift_from(&row.clips, at, delta)
-                .ok_or(BridgeCutResult::Overlap)?
-                .into();
-        }
-        Ok(())
+    pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
+        self.ripple_by(|_, _, _| Ok((at, delta)))
     }
 
-    pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        self.ripple_sequences(at, delta, false)?;
-        self.carry_layers(at, delta)
+    pub(super) fn ripple_sound(&mut self, at: Rational, delta: Rational) -> Cut {
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
+        let moves = (self.rows.iter())
+            .map(|row| self.moved_on(&clocks, None, row.id, at, delta))
+            .collect::<Cut<Vec<_>>>()?;
+        for (row, (at, by)) in self.rows.iter_mut().zip(moves) {
+            if row.audio_only && row.ripples() {
+                self.ripple_keys.record(row.id, at, by);
+                row.clips = sequence::shift_from(&row.clips, at, by)
+                    .ok_or(BridgeCutResult::Overlap)?
+                    .into();
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn splice_around(
         &mut self,
         primary: &[usize],
+        from: Option<Uuid>,
         at: Rational,
         delta: Rational,
         primary_edge: Rational,
@@ -35,28 +32,45 @@ impl Edit<'_> {
         if delta == Rational::ZERO {
             return Ok(());
         }
-        let other: Vec<_> = (0..self.rows.len())
-            .filter(|r| self.rows[*r].ripples() && !primary.contains(r))
-            .collect();
-        if delta.is_negative() {
-            self.take_span(at.checked_add(delta)?, at, &other, false)?;
-        } else {
-            self.razor(&other, at, false)?;
-        }
-        for (r, row) in self.rows.iter_mut().enumerate() {
-            if row.ripples() {
-                self.ripple_keys.record(row.id, at, delta);
-                let edge = if primary.contains(&r) {
-                    primary_edge
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
+        let ids = self.rows.iter().map(|row| row.id);
+        let mut moves = ids
+            .chain(self.comp.layers.iter().map(|l| l.id))
+            .map(|id| self.moved_on(&clocks, from, id, at, delta))
+            .collect::<Cut<Vec<_>>>()?;
+        let edges = (self.rows.iter().enumerate())
+            .map(|(r, row)| {
+                if primary.contains(&r) {
+                    self.on_clock(&clocks, from, row.id, primary_edge)
                 } else {
-                    at
-                };
-                row.clips = sequence::shift_from(&row.clips, edge, delta)
+                    Ok(moves[r].0)
+                }
+            })
+            .collect::<Cut<Vec<_>>>()?;
+        let layers = moves.split_off(self.rows.len());
+        let mut other: Vec<_> = (0..self.rows.len())
+            .filter(|r| self.rows[*r].ripples() && !primary.contains(r))
+            .map(|r| (moves[r], r))
+            .collect();
+        other.sort_unstable();
+        for same in other.chunk_by(|a, b| a.0 == b.0) {
+            let (at, by) = same[0].0;
+            let rows: Vec<usize> = same.iter().map(|(_, r)| *r).collect();
+            if by.is_negative() {
+                self.take_span(at.checked_add(by)?, at, &rows, false)?;
+            } else {
+                self.razor(&rows, at, false)?;
+            }
+        }
+        for ((row, (at, by)), edge) in self.rows.iter_mut().zip(moves).zip(edges) {
+            if row.ripples() {
+                self.ripple_keys.record(row.id, at, by);
+                row.clips = sequence::shift_from(&row.clips, edge, by)
                     .ok_or(BridgeCutResult::Overlap)?
                     .into();
             }
         }
-        self.carry_layers(at, delta)
+        self.carry_on_clocks(layers.into_iter())
     }
 
     pub(super) fn carry_layers(&mut self, at: Rational, delta: Rational) -> Cut {

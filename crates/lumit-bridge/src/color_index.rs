@@ -505,8 +505,8 @@ pub(super) fn read(
     let frames = info(&src, Generation::now())?.2;
     (start..frames.min(start.saturating_add(FRAMES as u32)))
         .map(|n| {
-            let (_, _, rgba) = crate::media::thumb_decode(&src, WIDTH, i64::from(n))?;
-            Some(frame_colour(&rgba))
+            let image = crate::media::small_frame(&src, u64::from(n), WIDTH)?;
+            Some(frame_colour(&crate::media::srgb8(image)))
         })
         .collect::<Option<Vec<_>>>()
         .map(|colors| (colors, true))

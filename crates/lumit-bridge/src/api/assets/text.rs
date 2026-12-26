@@ -62,6 +62,7 @@ impl LayerReference {
             return Err(BridgeError::NotText);
         };
         after.extra.clone_from(&before.extra);
+        let after = crate::expr_notes::keep(before, after);
         let shift = lumit_text::restyle::shift(before, &after);
         let comp = self.composition()?;
         let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
@@ -102,7 +103,8 @@ impl LayerReference {
         };
         let offset = layer.start_offset.0;
         let mut after = text_document_of(document, offset)?;
-        after.extra = before.extra;
+        after.extra.clone_from(&before.extra);
+        let after = crate::expr_notes::keep(&before, after);
         let mut ops = vec![lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,

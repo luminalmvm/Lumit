@@ -2701,6 +2701,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSpeechActivity dco_decode_bridge_speech_activity(dynamic raw);
 
   @protected
+  BridgeSpeechGroup dco_decode_bridge_speech_group(dynamic raw);
+
+  @protected
+  BridgeSpeechModel dco_decode_bridge_speech_model(dynamic raw);
+
+  @protected
   BridgeSpeechReady dco_decode_bridge_speech_ready(dynamic raw);
 
   @protected
@@ -3497,6 +3503,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeSpeaker> dco_decode_list_bridge_speaker(dynamic raw);
+
+  @protected
+  List<BridgeSpeechModel> dco_decode_list_bridge_speech_model(dynamic raw);
 
   @protected
   List<BridgeSpeechRoute> dco_decode_list_bridge_speech_route(dynamic raw);
@@ -7265,6 +7274,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeSpeechGroup sse_decode_bridge_speech_group(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeSpeechModel sse_decode_bridge_speech_model(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSpeechReady sse_decode_bridge_speech_ready(
       SseDeserializer deserializer);
 
@@ -8239,6 +8256,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeSpeaker> sse_decode_list_bridge_speaker(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeSpeechModel> sse_decode_list_bridge_speech_model(
       SseDeserializer deserializer);
 
   @protected
@@ -12324,6 +12345,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSpeechActivity self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_speech_group(
+      BridgeSpeechGroup self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_speech_model(
+      BridgeSpeechModel self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_speech_ready(
       BridgeSpeechReady self, SseSerializer serializer);
 
@@ -13335,6 +13364,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_speaker(
       List<BridgeSpeaker> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_speech_model(
+      List<BridgeSpeechModel> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_speech_route(

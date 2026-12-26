@@ -83,51 +83,28 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
     let mut duration = Rational::ZERO;
     for row in rows {
         progress.step()?;
-        if schema(row) != "Track" {
-            return Err(Error::Structure);
-        }
-        let sound = match row["kind"].as_str() {
-            Some("Video") => false,
-            Some("Audio") => true,
-            _ => return Err(Error::Structure),
-        };
-        let (mut clips, mut length) =
-            clips(row, sound, parent, &mut assets, &mut issues, progress)?;
-        let mut cues = markers(row, progress)?;
-        if !row["source_range"].is_null() {
-            let (start, trimmed) = range(&row["source_range"])?;
-            trim(&mut clips, start, trimmed, progress)?;
-            trim_markers(&mut cues, start, trimmed, progress)?;
-            length = trimmed;
-        }
+        let (mut layer, length) =
+            match track(row, dimensions, parent, &mut assets, &mut issues, progress) {
+                Ok(read) => read,
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(_) => {
+                    issues.insert((Issue::Omitted, name(row).to_owned()));
+                    continue;
+                }
+            };
         duration = duration.max(length);
-        let mut layer = base_layer(
-            name(row).to_owned(),
-            LayerKind::Sequence {
-                clips: clips.into(),
-            },
-            length,
-            centred_transform(
-                dimensions.0.into(),
-                dimensions.1.into(),
-                dimensions.0,
-                dimensions.1,
-            ),
-        );
-        layer.audio_only = sound;
-        layer.switches.audible = sound && enabled(row) && enabled(stack);
-        layer.switches.visible = !sound && enabled(row) && enabled(stack);
-        layer.markers = cues;
-        if sound {
+        layer.switches.audible &= enabled(stack);
+        layer.switches.visible &= enabled(stack);
+        if layer.audio_only {
             audio.push(layer);
         } else {
             video.push(layer);
         }
-        if !objects(&row["effects"]).is_empty() {
-            issues.insert((Issue::Feature, name(row).to_owned()));
-        }
     }
-    let mut cues = markers(stack, progress)?;
+    if video.is_empty() && audio.is_empty() && !rows.is_empty() {
+        return Err(Error::Structure);
+    }
+    let mut cues = markers(stack, &mut issues, progress)?;
     if !stack["source_range"].is_null() {
         let (start, length) = range(&stack["source_range"])?;
         for layer in video.iter_mut().chain(audio.iter_mut()) {
@@ -161,6 +138,51 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
     })
 }
 
+fn track(
+    row: &Value,
+    (width, height): (u32, u32),
+    parent: &Path,
+    assets: &mut Assets,
+    issues: &mut Issues,
+    progress: &mut Progress<'_>,
+) -> Result<(Layer, Rational)> {
+    if schema(row) != "Track" {
+        return Err(Error::Structure);
+    }
+    let sound = match row["kind"].as_str() {
+        Some("Video") => false,
+        Some("Audio") => true,
+        _ => return Err(Error::Structure),
+    };
+    let within = Some(&row["source_range"])
+        .filter(|value| !value.is_null())
+        .map(range)
+        .transpose()?;
+    let (mut clips, mut length) = clips(row, sound, parent, assets, issues, progress)?;
+    let mut cues = markers(row, issues, progress)?;
+    if let Some((start, trimmed)) = within {
+        trim(&mut clips, start, trimmed, progress)?;
+        trim_markers(&mut cues, start, trimmed, progress)?;
+        length = trimmed;
+    }
+    let mut layer = base_layer(
+        name(row).to_owned(),
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
+        length,
+        centred_transform(width.into(), height.into(), width, height),
+    );
+    layer.audio_only = sound;
+    layer.switches.audible = sound && enabled(row);
+    layer.switches.visible = !sound && enabled(row);
+    layer.markers = cues;
+    if !objects(&row["effects"]).is_empty() {
+        issues.insert((Issue::Feature, name(row).to_owned()));
+    }
+    Ok((layer, length))
+}
+
 fn number(value: &Value) -> Option<u32> {
     u32::try_from(value.as_u64()?)
         .ok()
@@ -177,21 +199,23 @@ fn track_rate(track: &Value) -> Option<FrameRate> {
         .find_map(|child| rate(&child["source_range"]["duration"]))
 }
 
-fn markers(owner: &Value, progress: &mut Progress<'_>) -> Result<Vec<Marker>> {
-    objects(&owner["markers"])
-        .iter()
-        .map(|value| {
-            progress.step()?;
-            let (at, length) = range(&value["marked_range"])?;
-            let mut marker = Marker::user(Uuid::now_v7(), at);
-            marker.label = name(value).to_owned();
-            marker.duration = (length > Rational::ZERO).then_some(length);
-            marker.colour = value["metadata"]["lumit"]["colour"]
-                .as_u64()
-                .and_then(|v| u8::try_from(v).ok());
-            Ok(marker)
-        })
-        .collect()
+fn markers(owner: &Value, issues: &mut Issues, progress: &mut Progress<'_>) -> Result<Vec<Marker>> {
+    let mut read = Vec::new();
+    for value in objects(&owner["markers"]) {
+        progress.step()?;
+        let Ok((at, length)) = range(&value["marked_range"]) else {
+            issues.insert((Issue::Omitted, name(value).to_owned()));
+            continue;
+        };
+        let mut marker = Marker::user(Uuid::now_v7(), at);
+        marker.label = name(value).to_owned();
+        marker.duration = (length > Rational::ZERO).then_some(length);
+        marker.colour = value["metadata"]["lumit"]["colour"]
+            .as_u64()
+            .and_then(|v| u8::try_from(v).ok());
+        read.push(marker);
+    }
+    Ok(read)
 }
 
 fn reference(clip: &Value) -> &Value {
@@ -288,6 +312,26 @@ impl Assets {
     }
 }
 
+fn timing(
+    item: &Value,
+    progress: &mut Progress<'_>,
+) -> Result<Option<(Rational, Rational, Rational)>> {
+    let read = item_range(item, progress).and_then(|(start, length)| {
+        let available = &reference(item)["available_range"];
+        let available = if available.is_null() {
+            Rational::ZERO
+        } else {
+            range(available)?.0
+        };
+        Ok((start, length, available))
+    });
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(_) => Ok(None),
+    }
+}
+
 fn clips(
     row: &Value,
     audio: bool,
@@ -301,30 +345,28 @@ fn clips(
     let mut pending = None;
     for item in row["children"].as_array().ok_or(Error::Structure)? {
         progress.step()?;
-        match schema(item) {
-            "Transition" => {
-                pending = Some(item);
-                continue;
-            }
-            "Gap" => {
-                if pending.take().is_some() {
-                    issues.insert((Issue::Transition, name(row).to_owned()));
-                }
-                cursor = cursor.checked_add(item_range(item, progress)?.1)?;
-                continue;
-            }
-            _ => {}
+        if schema(item) == "Transition" {
+            pending = Some(item);
+            continue;
         }
-        let (start, length) = item_range(item, progress)?;
+        let Some((start, length, available)) = timing(item, progress)? else {
+            issues.insert((Issue::Omitted, name(item).to_owned()));
+            if pending.take().is_some() {
+                issues.insert((Issue::Transition, name(row).to_owned()));
+            }
+            continue;
+        };
+        if schema(item) == "Gap" {
+            if pending.take().is_some() {
+                issues.insert((Issue::Transition, name(row).to_owned()));
+            }
+            cursor = cursor.checked_add(length)?;
+            continue;
+        }
         if length == Rational::ZERO {
             continue;
         }
         let media = reference(item);
-        let available = if media["available_range"].is_null() {
-            Rational::ZERO
-        } else {
-            range(&media["available_range"])?.0
-        };
         let source_in = start.checked_sub(available)?;
         let mut clip = Clip::new(
             assets.source(parent, item, issues),
@@ -365,7 +407,7 @@ fn clips(
             issues.insert((Issue::Feature, name(item).to_owned()));
         }
         if let Some(transition) = pending.take().filter(|value| enabled(value)) {
-            if !dissolve(&mut clips, &mut clip, transition)? {
+            if !matches!(dissolve(&mut clips, &mut clip, transition), Ok(true)) {
                 issues.insert((Issue::Transition, name(row).to_owned()));
             }
         }

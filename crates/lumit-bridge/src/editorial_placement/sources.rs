@@ -25,24 +25,45 @@ impl<'a> Source<'a> {
         if let Some(media) = crate::api::footage::FootageReference::source_at(path, item)
             .and_then(crate::probe::held_or_probed)
         {
-            return Self {
-                span: crate::probe::editorial_span(&media),
-                name: &item.name,
-                rate: media.video.as_ref().and_then(|video| {
-                    FrameRate::new(
-                        video.fps_num.try_into().ok()?,
-                        video.fps_den.try_into().ok()?,
-                    )
-                    .ok()
-                }),
-                probe: Some(media),
-            };
+            return Self::probed(item, media);
         }
         #[cfg(not(feature = "media"))]
         let _ = path;
         Self {
             name: &item.name,
             ..Self::default()
+        }
+    }
+
+    fn drawn(path: Option<&Path>, item: &'a FootageItem) -> Self {
+        #[cfg(feature = "media")]
+        if let Some(media) = crate::probe::drawn(path, item) {
+            return Self::probed(item, media);
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = path;
+        Self {
+            name: &item.name,
+            ..Self::default()
+        }
+    }
+
+    #[cfg(feature = "media")]
+    fn probed(
+        item: &'a FootageItem,
+        media: std::sync::Arc<lumit_media::probe::MediaProbe>,
+    ) -> Self {
+        Self {
+            span: crate::probe::editorial_span(&media),
+            name: &item.name,
+            rate: media.video.as_ref().and_then(|video| {
+                FrameRate::new(
+                    video.fps_num.try_into().ok()?,
+                    video.fps_den.try_into().ok()?,
+                )
+                .ok()
+            }),
+            probe: Some(media),
         }
     }
 
@@ -159,6 +180,7 @@ pub(crate) fn edit_span(
 
 pub(crate) struct Sources<'a> {
     file: Option<PathBuf>,
+    drawn: bool,
     seen: BTreeMap<Uuid, Source<'a>>,
 }
 
@@ -166,7 +188,15 @@ impl<'a> Sources<'a> {
     pub fn new(file: Option<PathBuf>) -> Self {
         Self {
             file,
+            drawn: false,
             seen: BTreeMap::new(),
+        }
+    }
+
+    pub fn drawn(file: Option<PathBuf>) -> Self {
+        Self {
+            drawn: true,
+            ..Self::new(file)
         }
     }
 
@@ -179,7 +209,12 @@ impl<'a> Sources<'a> {
     pub fn get(&mut self, doc: &'a Document, source: ClipSource) -> &Source<'a> {
         self.seen
             .entry(source.id())
-            .or_insert_with(|| Source::read(self.file.as_deref(), doc, source))
+            .or_insert_with(|| match doc.item(source.id()) {
+                Some(ProjectItem::Footage(item)) if self.drawn => {
+                    Source::drawn(self.file.as_deref(), item)
+                }
+                _ => Source::read(self.file.as_deref(), doc, source),
+            })
     }
 }
 

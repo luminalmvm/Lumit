@@ -32,7 +32,7 @@ An image already submitted to Skia stays leased until the GPU finishes.
 Skia samples the encoded display bytes through a UNORM view, including
 when the compositor wrote them through an sRGB attachment.
 
-The Cut preview keeps active footage, ordinary effects and overlays on the GPU
+The NLE preview keeps active footage, ordinary effects and overlays on the GPU
 as resources permit. Each layer can fall back to CPU-readable frames
 independently. Up to four idle decoders are kept for nearby cuts. At reduced
 preview sizes the conversion shader filters the source pixels into the requested

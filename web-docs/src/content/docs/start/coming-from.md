@@ -43,8 +43,8 @@ imported from **Settings ▸ General ▸ After Effects presets**. See
 
 | Vegas | Lumit |
 | --- | --- |
-| Event | **Clip**, on a track of the [Cut timeline](/use/cutting/) |
-| Track | A track of the Cut timeline, which is a [Sequence layer](/use/sequence-layers/) |
+| Event | **Clip**, on a track of the [NLE timeline](/use/cutting/) |
+| Track | A track of the NLE timeline, which is a [Sequence layer](/use/sequence-layers/) |
 | Velocity envelope | The **speed line** across a clip. See [Speed ramps, coming from Vegas](/tutorials/speed-ramps-from-vegas/) |
 | Playback rate | **Speed ▸ Speed…** on a clip's right-click menu |
 | Cursor | **Playhead** |
@@ -53,9 +53,9 @@ imported from **Settings ▸ General ▸ After Effects presets**. See
 | Event FX | A clip's **fx** button and its own [effects](/use/cutting/#effects-and-blend-mode-on-a-clip) |
 | Pan/Crop | A clip's **Pan/Crop** button: a [Crop](/effects/utility/crop/) and a Transform on the clip |
 | Group, Ungroup | **Group** and **Ungroup**, `G` and `U` with the Vegas shortcuts |
-| Auto ripple | **Auto ripple**, on the [Cut timeline](/use/cutting/#switches) |
-| Automatic crossfades | **Auto crossfade**, on the Cut timeline |
-| Quantize to frames | **Quantise**, on the Cut timeline |
+| Auto ripple | **Auto ripple**, on the [NLE timeline](/use/cutting/#switches) |
+| Automatic crossfades | **Auto crossfade**, on the NLE timeline |
+| Quantize to frames | **Quantise**, on the NLE timeline |
 
 Choosing **Vegas** under **Shortcuts** on the first run loads the **Vegas** preset from
 [Settings ▸ Shortcuts](/use/settings/), opens the Retime graph to speed, and turns on
@@ -71,9 +71,9 @@ Vegas's clip drags and **Auto crossfade**.
 | Bin | **Folder**, in the [Project panel](/panels/project/) |
 | Source monitor | The Viewer's **source view**, with **In** and **Out** marks |
 | Linked audio and video | **Linked clips**: a picture clip and its sound clip move as one |
-| Ripple, roll, slip, slide | The same four edits, on the Cut timeline |
+| Ripple, roll, slip, slide | The same four edits, on the NLE timeline |
 
-Choosing the **Cut** workspace on the first run opens the Project panel, the Viewer with
+Choosing the **NLE** workspace on the first run opens the Project panel, the Viewer with
 its source view, and the NLE timeline. See
 [Cutting](/use/cutting/).
 

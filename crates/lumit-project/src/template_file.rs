@@ -257,8 +257,8 @@ pub fn info_of(
 ///
 /// `info` is written with what the archive ended up holding: each font
 /// handed over in `fonts` gets its entry, and `footage` lists the media
-/// entries. `progress` hears the bytes of footage copied and the bytes there
-/// are.
+/// entries. `carry_on` hears the bytes of footage copied and the bytes there
+/// are, and stops the write by answering false.
 pub fn write_from(
     path: &Path,
     held: &Document,
@@ -266,7 +266,7 @@ pub fn write_from(
     pictures: &Pictures,
     fonts: &[FontFile],
     sources: &[PackSource],
-    progress: &mut dyn FnMut(u64, u64),
+    carry_on: &mut dyn FnMut(u64, u64) -> bool,
 ) -> Result<(), ProjectError> {
     // Where a packed file was on the machine that made the template means
     // nothing anywhere else, so each one is written by its name alone.
@@ -291,7 +291,7 @@ pub fn write_from(
     let mut info = info.clone();
     let manifest = Manifest {
         format: FORMAT.into(),
-        ..Manifest::for_document(&written)
+        ..Manifest::for_document(&written, &serde_json::to_string(&written)?)
     };
     let mut more = |zip: &mut ZipWriter<File>,
                     packed: &BTreeMap<Uuid, PackedMedia>|
@@ -347,16 +347,7 @@ pub fn write_from(
         Ok(())
     };
     pack::save_packed_with(
-        &written,
-        path,
-        None,
-        sources,
-        &manifest,
-        &mut more,
-        &mut |done, total| {
-            progress(done, total);
-            true
-        },
+        &written, path, None, sources, &manifest, &mut more, carry_on,
     )?;
     Ok(())
 }
@@ -731,7 +722,7 @@ mod tests {
             &pictures,
             &fonts,
             &sources,
-            &mut |_, _| {},
+            &mut |_, _| true,
         )
         .unwrap();
 

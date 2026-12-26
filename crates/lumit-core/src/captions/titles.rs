@@ -21,6 +21,14 @@ pub fn is_row(layer: &Layer) -> bool {
     matches!(&layer.kind,LayerKind::Sequence{clips} if layer.extra.contains_key(STYLE) || clips.iter().any(is_caption))
 }
 
+pub fn kept_layer(layer: &Layer) -> Option<&TextDocument> {
+    let LayerKind::Text { document } = &layer.kind else {
+        return None;
+    };
+    let captions = document.captions.as_ref()?;
+    (!timed(captions)).then_some(document)
+}
+
 pub fn is_caption(clip: &Clip) -> bool {
     clip.extra.contains_key(TIMED)
 }
@@ -225,6 +233,14 @@ pub fn written(
     Ok(text)
 }
 
+fn origin(row: &Layer) -> Option<[f64; 4]> {
+    serde_json::from_value(row.extra.get(ORIGIN)?.clone()).ok()
+}
+
+fn art_corner(row: &Layer) -> Option<(f64, f64)> {
+    origin(row).map(|[ax, ay, x, y]| (ax - x, ay - y))
+}
+
 pub fn title(
     comp: &Composition,
     row: &Layer,
@@ -254,16 +270,12 @@ pub fn title(
     placement.source = ClipSource::Comp(id);
     placement.audible = false;
     mark(&mut placement);
-    let [ax, ay, x, y] = row
-        .extra
-        .get(ORIGIN)
-        .and_then(|v| serde_json::from_value::<[f64; 4]>(v.clone()).ok())
-        .unwrap_or([
-            0.0,
-            0.0,
-            f64::from(comp.width) * 0.5,
-            f64::from(comp.height) * 0.5,
-        ]);
+    let [ax, ay, x, y] = origin(row).unwrap_or([
+        0.0,
+        0.0,
+        f64::from(comp.width) * 0.5,
+        f64::from(comp.height) * 0.5,
+    ]);
     let transform = TransformGroup {
         anchor_x: Property::fixed(ax),
         anchor_y: Property::fixed(ay),
@@ -302,7 +314,7 @@ pub fn title(
         sound_mix: false,
         groups: vec![],
         beat_grid: None,
-        motion_blur: comp.motion_blur.clone(),
+        motion_blur: comp.motion_blur,
         extra: Default::default(),
     };
     artwork.extra.insert(ARTWORK.into(), true.into());
@@ -323,43 +335,23 @@ pub fn convert(
         .take()
         .ok_or(OpError::KindNotConvertible)?;
     let data_mut = Arc::make_mut(&mut data);
-    if data_mut.source.is_some() {
-        let spans = super::show::first_shown(doc, data_mut, comp, &row);
-        let mut words = super::show::word_times(doc, data_mut, comp, &row).into_iter();
-        let local = |v| {
-            Rational::from_f64_on_grid(v, 48_000_000)
-                .and_then(|r| r.checked_sub(row.start_offset.0))
-                .map_err(|_| OpError::InvalidSpan)
-        };
-        for (c, span) in data_mut.cues.iter_mut().zip(spans) {
-            for word in &mut c.words {
-                if let Some((a, b)) = words.next().flatten() {
-                    word.start = local(a)?;
-                    word.end = local(b)?;
-                }
-            }
-            if let Some((a, b)) = span {
-                c.start = local(a)?;
-                c.end = local(b)?;
-            } else {
-                c.end = c.start;
-            }
-        }
-        data_mut.cues.retain(|c| c.end > c.start);
-        data_mut.cues.sort_by_key(|c| c.start);
-    }
+    unlink(doc, comp, &row, data_mut);
     data_mut.source = None;
     data_mut.extra.clear();
     let cues = std::mem::take(&mut data_mut.cues);
     let limits = data_mut.limits.clone();
     template.captions = Some(data);
     let t = &mut row.transform;
+    let pivots = turns(t);
     let ax = t.anchor_x.value_at(0.0);
     let ay = t.anchor_y.value_at(0.0);
     let x = t.position_x.value_at(0.0);
     let y = t.position_y.value_at(0.0);
-    let cx = f64::from(comp.width) * 0.5;
-    let cy = f64::from(comp.height) * 0.5;
+    let (cx, cy) = if pivots {
+        (x, y)
+    } else {
+        (f64::from(comp.width) * 0.5, f64::from(comp.height) * 0.5)
+    };
     for (p, offset) in [
         (&mut t.anchor_x, cx - ax),
         (&mut t.anchor_y, cy - ay),
@@ -372,15 +364,41 @@ pub fn convert(
     }
     row.extra
         .insert(ORIGIN.into(), serde_json::json!([ax, ay, x, y]));
+    let art = art_corner(&row).unwrap_or_default();
+    if let Some(masks) = crate::shape::masks_on_art(&row.masks, art) {
+        row.masks = masks;
+    }
+    if let Some(paint) = crate::shape::paint_on_art(&row.paint, art) {
+        row.paint = paint;
+    }
+    if let Some(puppet) = crate::shape::puppet_on_art(row.puppet.as_ref(), art) {
+        row.puppet = Some(puppet);
+    }
+    if let Some(effects) = crate::ops::reshape::effect_points_moved_back(&row.effects, art) {
+        row.effects = effects;
+    }
     store_defaults(&mut row, &template)?;
     let mut items = Vec::with_capacity(cues.len());
     let mut clips = Vec::with_capacity(cues.len());
-    for mut cue in cues {
+    for (index, mut cue) in cues.into_iter().enumerate() {
         grid(comp.frame_rate, &mut cue)?;
         let at = cue.start;
         let text = written(template.clone(), cue, at, &limits)?;
-        let (item, mut clip) = title(comp, &row, text, None)?;
+        let (mut item, mut clip) = title(comp, &row, text, None)?;
         clip.place_start = at;
+        if let ProjectItem::Composition(artwork) = &mut item {
+            let artwork = Arc::make_mut(artwork);
+            let id = |part: &str| {
+                let name = format!("{}/{}/{index}/{part}", comp.id, row.id);
+                Uuid::new_v5(&doc.id, name.as_bytes())
+            };
+            artwork.id = id("artwork");
+            for layer in &mut artwork.layers {
+                layer.id = id("text");
+            }
+            clip.id = id("clip");
+            clip.source = ClipSource::Comp(artwork.id);
+        }
         items.push(item);
         clips.push(clip);
     }
@@ -388,6 +406,70 @@ pub fn convert(
         clips: clips.into(),
     };
     Ok((row, items))
+}
+
+fn turns(t: &TransformGroup) -> bool {
+    let still = |p: &Property, v: f64| !p.moves() && p.value_at(0.0) == v;
+    let turned = [&t.rotation, &t.rotation_x, &t.rotation_y, &t.anchor_z]
+        .into_iter()
+        .chain(&t.orientation)
+        .any(|p| !still(p, 0.0));
+    let scaled = [&t.scale_x, &t.scale_y, &t.scale_z];
+    let held = [&t.anchor_x, &t.anchor_y, &t.position_x, &t.position_y];
+    turned
+        || t.orient != crate::orient::Orient::Off
+        || scaled.into_iter().any(|p| !still(p, 100.0))
+        || held.into_iter().any(|p| p.moves())
+}
+
+fn unlink(doc: &Document, comp: &Composition, row: &Layer, data: &mut Captions) {
+    if data.source.is_none() {
+        return;
+    }
+    match super::show::unlinked(doc, data, comp, row) {
+        Some(cues) => data.cues = cues,
+        None => data.cues.retain(|cue| cue.item.is_none()),
+    }
+    data.source = None;
+}
+
+fn keeps_layer(comp: &Composition, row: &Layer, document: &TextDocument) -> bool {
+    use crate::graph::{InputRef, NodeRef};
+    let fixed = |p: &Property| crate::anim::remapped(&p.animation, 1.0, 0.0).is_none();
+    let t = &row.transform;
+    let children = comp.layers.iter().filter(|l| l.parent == Some(row.id));
+    let wired = row.graph.edges.iter().any(|edge| {
+        matches!(&edge.to, InputRef::Param { node: NodeRef::Source, port }
+            if crate::text::ports::parse_animator_port(port).is_some())
+    });
+    let text = TextDocument {
+        captions: None,
+        ..document.clone()
+    };
+    wired
+        || document.expression.is_some()
+        || document.keys.is_some()
+        || document.number.is_some()
+        || document.path.is_some()
+        || fixed(&t.anchor_x)
+        || fixed(&t.anchor_y)
+        || children
+            .into_iter()
+            .any(|l| fixed(&l.transform.position_x) || fixed(&l.transform.position_y))
+        || serde_json::to_value(&text).is_ok_and(|v| moves(&v))
+}
+
+fn moves(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Array(list) => list.iter().any(moves),
+        serde_json::Value::Object(fields) => {
+            ["Keyframed", "Expression", "Layered"]
+                .iter()
+                .any(|kind| fields.contains_key(*kind))
+                || fields.values().any(moves)
+        }
+        _ => false,
+    }
 }
 
 pub fn upgrade(doc: &mut Document) {
@@ -416,24 +498,45 @@ pub fn upgrade(doc: &mut Document) {
             continue;
         };
         for (i, l) in c.layers.iter().enumerate() {
-            if matches!(&l.kind,LayerKind::Text{document} if document.captions.as_ref().is_some_and(|v|!timed(v)))
-            {
+            let LayerKind::Text { document } = &l.kind else {
+                continue;
+            };
+            let Some(captions) = document.captions.as_ref().filter(|c| !timed(c)) else {
+                continue;
+            };
+            if !keeps_layer(c, l, document) {
                 if let Ok((row, items)) = convert(doc, c, l.clone()) {
                     changes.push((c.id, i, row, items));
                 }
+            } else if captions.source.is_some() {
+                let mut row = l.clone();
+                if let LayerKind::Text { document } = &mut row.kind {
+                    if let Some(captions) = &mut document.captions {
+                        unlink(doc, c, l, Arc::make_mut(captions));
+                    }
+                }
+                changes.push((c.id, i, row, Vec::new()));
             }
         }
     }
+    let mut moved = Vec::new();
     for (id, i, row, items) in changes {
         if let Some(layer) = doc.comp_mut(id).and_then(|c| c.layers.get_mut(i)) {
+            moved.extend(art_corner(&row).map(|corner| (id, row.id, corner)));
             *layer = row;
             doc.items.extend(items);
+        }
+    }
+    for (id, row, corner) in moved {
+        let Some(comp) = doc.comp(id) else { continue };
+        for op in crate::ops::reshape::children_moved_back(comp, row, corner) {
+            let _ = crate::ops::apply(doc, &op);
         }
     }
 }
 
 pub fn baseline(row: &Layer) -> Option<f64> {
-    row.extra.get(ORIGIN)?.get(3)?.as_f64()
+    origin(row).map(|[_, _, _, y]| y)
 }
 
 pub fn defaults_op(comp: Uuid, layer: Uuid, text: TextDocument) -> Op {
@@ -443,3 +546,7 @@ pub fn defaults_op(comp: Uuid, layer: Uuid, text: TextDocument) -> Op {
         edit: Box::new(CaptionsEdit::Defaults(Some(Box::new(text)))),
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests;

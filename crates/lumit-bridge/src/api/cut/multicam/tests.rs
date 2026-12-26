@@ -272,21 +272,25 @@ fn switches_reach_only_the_rows_they_change() {
     );
     edit.cut_place_multicam(None, mc, zero, one, 1900, false, None, None)
         .expect("placed");
-    let heard = edit.get_layers().expect("layers").remove(0);
-    let before = angles(&heard)[0];
+    let shown = edit.get_layers().expect("layers").remove(0);
+    let front = angles(&shown)[0];
+    let heard = || angles(&sound).last().copied().flatten();
+    let before = heard();
     let step = edit
         .cut_step_angle(1910, true, BridgeAngleSwitch::Sound)
         .expect("answered");
     assert_eq!(step, BridgeCutResult::Done);
-    let after = angles(&heard)[0];
+    let after = heard();
     assert!(after != before && [Some(a), Some(b)].contains(&after));
+    assert_eq!(angles(&shown), [front]);
 
-    let other = if after == Some(a) { b } else { a };
+    let other = if front == Some(a) { b } else { a };
     let painted = edit
         .cut_paint_angle(1890, 1910, other, BridgeAngleSwitch::Picture, true)
         .expect("answered");
     assert_eq!(painted, BridgeCutResult::Done);
-    assert_eq!(angles(&heard)[..2], [Some(other), after]);
+    assert_eq!(angles(&shown)[..2], [Some(other), front]);
+    assert_eq!(heard(), after);
 }
 
 #[test]

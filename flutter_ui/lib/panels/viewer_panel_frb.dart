@@ -1562,7 +1562,6 @@ class FootageStageFrb extends StatelessWidget {
                   child: _FootagePicture(uiState: ui, view: view),
                 ),
               ),
-              const Positioned.fill(child: ViewerGpuMismatchNotice()),
             ],
           );
         },

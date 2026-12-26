@@ -30,7 +30,7 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Folder** | A group in the Project panel. Not *bin* |
 | **Comment** | A line of text kept on an asset. Scripts set and read it, as After Effects' item comment |
 | **Composition (comp)** | Resolution, frame rate, duration, background, and a layer stack or a node graph |
-| **Timeline (Project item)** | A composition identified in Project as an edit. New timeline opens Cut with one picture layer and one sound layer. The same item can be opened in every workspace or placed inside another composition |
+| **Timeline (Project item)** | A composition identified in Project as an edit. New timeline opens NLE with one picture layer and one sound layer. The same item can be opened in every workspace or placed inside another composition |
 | **OpenTimelineIO timeline** | An `.otio` interchange file carrying an edit's tracks, cuts and references to its media |
 | **Node graph** | A comp whose picture is made by nodes and wires instead of layers |
 | **Multicam comp** | A comp whose Sequence layers are the **angles** of one shoot, each holding one camera's or recorder's files at the moments they were filmed. Made from footage by **New multicam comp**, which **syncs** the files by their sound, their timecode, their In marks or their first markers |
@@ -78,7 +78,7 @@ composites over it.
 
 - **Source** is the footage item, solid or composition a clip plays. Two placements can share it.
 - **Placement** is one use of a source in its parent composition. Its position, source range and
-  speed belong to that use. Cut presents a composition placement as a clip, including a
+  speed belong to that use. NLE presents a composition placement as a clip, including a
   placement stored as a Precomp layer. The layer remains addressable in compositing.
 - **Clip**: an entry inside a Sequence layer, and only there. Two clips may overlap, never
   three. On a picture layer the overlap is a **dissolve**: the later clip comes in as the
@@ -222,7 +222,7 @@ Not interchangeable.
 | **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |
 | **Viewer** | Shows a comp, footage or layer. Holds one, two or four **views** |
 | **Compositing timeline** | Panel showing a comp's layer stack, properties and animation against time |
-| **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The Cut workspace opens this panel |
+| **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The NLE workspace opens this panel |
 | **Timeline** | A comp's contents against time. Also the name of the settings page for timeline controls |
 | **Audio timeline** | The NLE timeline showing Audio tracks, buses and the Master mix in the Audio workspace |
 | **Transcript panel** | What the NLE timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |

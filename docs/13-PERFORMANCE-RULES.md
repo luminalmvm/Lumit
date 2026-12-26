@@ -188,7 +188,7 @@ uses those same engines across supported working formats and sample counts. Pipe
 builds and cache saves wait for the Viewer to go idle. A project snapshot prepares
 its custom shader and LFX programs in the background. A newer committed snapshot
 supersedes the previous request. Footage and working textures remain subject to the
-existing streaming and memory budgets. Cut read-ahead uses the shared GPU engines
+existing streaming and memory budgets. NLE read-ahead uses the shared GPU engines
 to upload assets and reserve working textures.
 
 ## 8. CI

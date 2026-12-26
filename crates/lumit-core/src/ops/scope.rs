@@ -180,7 +180,7 @@ impl Op {
                 doc.would_cycle(*comp, graph.nodes.iter().filter_map(dep::applied))
             }
             Self::SetLayerGraphInputs { comp, inputs, .. } => {
-                doc.would_cycle(*comp, inputs.as_deref().and_then(dep::applied))
+                doc.would_cycle(*comp, inputs.as_deref().into_iter().flat_map(dep::inputs))
             }
             _ => false,
         }

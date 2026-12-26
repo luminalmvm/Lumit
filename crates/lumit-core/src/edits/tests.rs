@@ -1385,3 +1385,42 @@ fn a_locked_layer_outside_follows_the_copy_of_a_packed_parent() {
         .parent
         .is_some_and(|p| p != hand.id && layers.iter().any(|l| l.id == p)));
 }
+
+#[test]
+fn scaling_the_contents_scales_a_three_d_view_with_them() {
+    let mut doc = Document::new();
+    let id = add_comp(&mut doc, CompSettings::default());
+    let mut camera = spanned("camera", 0, 4);
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(1000.0),
+        options: Default::default(),
+        solve_link: None,
+        correction_base: None,
+    };
+    camera.transform.position_z = Property::fixed(-1000.0);
+    let mut deep = spanned("deep", 0, 4);
+    deep.switches.three_d = true;
+    deep.transform.position_z = Property::fixed(300.0);
+    let ids = [camera.id, deep.id];
+    doc.comp_mut(id).unwrap().layers = vec![camera, deep];
+    let half = CompSettings {
+        width: 960,
+        height: 540,
+        ..CompSettings::default()
+    };
+    let ops = comp_settings_with_resize(comp(&doc, id), half, true);
+    run(&mut doc, &ops);
+    let at = |layer: Uuid, prop| {
+        let layer = comp(&doc, id)
+            .layers
+            .iter()
+            .find(|l| l.id == layer)
+            .unwrap();
+        value(layer.prop(prop).unwrap())
+    };
+    assert_eq!(at(ids[0], TransformProp::Zoom), 500.0);
+    assert_eq!(at(ids[0], TransformProp::PositionZ), -500.0);
+    assert_eq!(at(ids[1], TransformProp::PositionZ), 150.0);
+    assert_eq!(at(ids[1], TransformProp::ScaleX), 50.0);
+    assert_eq!(at(ids[1], TransformProp::ScaleZ), 50.0);
+}

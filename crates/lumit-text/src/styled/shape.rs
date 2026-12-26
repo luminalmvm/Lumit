@@ -9,6 +9,7 @@ pub(super) struct Setting<'a, 'f> {
     pub(super) unit: f32,
     pub(super) size: f32,
     pub(super) emoji_family: &'a str,
+    pub(super) own_emoji: Option<&'a super::Face>,
     pub(super) script_scale: f32,
     pub(super) scale: (f32, f32),
     pub(super) tracking: f32,

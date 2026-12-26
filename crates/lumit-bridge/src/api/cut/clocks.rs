@@ -14,16 +14,24 @@ impl Edit<'_> {
     }
 
     pub(super) fn ripple_from(&mut self, row: Option<Uuid>, at: Rational, delta: Rational) -> Cut {
-        let to = at.checked_add(delta)?;
-        self.ripple_by(|edit, clocks, id| {
-            let a = edit.on_clock(clocks, row, id, at)?;
-            let b = edit.on_clock(clocks, row, id, to)?;
-            let by = a.max(b).checked_sub(a.min(b))?;
-            Ok(if delta.is_negative() {
-                (a.max(b), Rational::ZERO.checked_sub(by)?)
-            } else {
-                (a, by)
-            })
+        self.ripple_by(|edit, clocks, id| edit.moved_on(clocks, row, id, at, delta))
+    }
+
+    pub(super) fn moved_on(
+        &self,
+        clocks: &GroupClocks,
+        from: Option<Uuid>,
+        to: Uuid,
+        at: Rational,
+        delta: Rational,
+    ) -> Cut<(Rational, Rational)> {
+        let a = self.on_clock(clocks, from, to, at)?;
+        let b = self.on_clock(clocks, from, to, at.checked_add(delta)?)?;
+        let by = a.max(b).checked_sub(a.min(b))?;
+        Ok(if delta.is_negative() {
+            (a.max(b), Rational::ZERO.checked_sub(by)?)
+        } else {
+            (a, by)
         })
     }
 

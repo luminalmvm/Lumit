@@ -13,10 +13,13 @@ pub(crate) fn at(
         crate::api::assets::document::text_document_of(document, lumit_core::time::Rational::ZERO)?;
     let empty = lumit_text::layout(&lumit_text::TextBlock::of(&document, ""), false);
     let start = empty.lines.first();
-    let baseline = start.map_or(0.0, |line| f64::from(line.baseline));
-    let left = start
+    let along = start
         .and_then(|line| line.carets.first())
-        .map_or(0.0, |x| f64::from(*x));
+        .copied()
+        .unwrap_or(0.0);
+    let at = start.map_or(0.0, |line| line.baseline);
+    let [left, baseline] =
+        lumit_text::vertical::point(&document.paragraph, at, along, 0.0).map(f64::from);
     Ok(crate::edits::base_layer(
         "Text".into(),
         LayerKind::Text { document },

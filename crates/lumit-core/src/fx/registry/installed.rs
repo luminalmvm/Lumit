@@ -135,10 +135,10 @@ impl Catalogue {
     }
 
     pub fn plugin(&self, name: &str) -> Option<Arc<dyn AudioPlugin>> {
-        self.audio
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+        let audio = self.audio.read().unwrap_or_else(PoisonError::into_inner);
+        audio
             .get(name)
+            .or_else(|| audio.get(&crate::fx::catalogue::other_vst3_name(name)?))
             .cloned()
     }
 

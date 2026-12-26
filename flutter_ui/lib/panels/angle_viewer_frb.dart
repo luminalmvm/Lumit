@@ -620,7 +620,6 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                   },
                 ),
               ),
-              const Positioned.fill(child: ViewerGpuMismatchNotice()),
             ],
           );
         },
