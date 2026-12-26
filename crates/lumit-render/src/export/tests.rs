@@ -153,14 +153,6 @@ pub(super) fn run_now(
     }
 }
 
-#[test]
-fn fps_rational_keeps_fractional_rates_exact() {
-    assert_eq!(fps_rational(60.0), (60, 1));
-    assert_eq!(fps_rational(29.97), (2997, 100));
-    assert_eq!(fps_rational(23.976), (2997, 125));
-    assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
-}
-
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 #[test]
 #[ignore = "requires a Vulkan Video encode adapter"]

@@ -466,7 +466,10 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(replaced, "the captions were being written over");
+        assert!(
+            !replaced,
+            "nothing is written over until the export is whole"
+        );
         for file in &there {
             assert!(std::fs::read(file).unwrap() == EARLIER, "{file:?}");
         }

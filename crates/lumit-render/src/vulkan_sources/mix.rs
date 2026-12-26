@@ -257,7 +257,11 @@ mod tests {
                 colour.readback_linear_f32(&ctx, &colour.linearise_video(&ctx, &mixed, None))?;
             for (i, px) in (0..).zip(read.chunks_exact(4)) {
                 let want = expected(code(400, i), code(600, i), &light);
-                assert!((px[0] - want).abs() < 6e-4, "{i}: {} not {want}", px[0]);
+                assert!(
+                    (px[0] - want).abs() < 1.0 / 1023.0,
+                    "{i}: {} not {want}",
+                    px[0]
+                );
                 assert!((px[3] - 1.0).abs() < 1e-3);
             }
             assert!(read

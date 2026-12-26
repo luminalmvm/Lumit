@@ -210,7 +210,10 @@ impl HeadlessRenderer {
                 frame,
                 video_jobs.clone(),
                 |id, at, cap| super::prepare_sources::reverse_span(comp, id, at, cap),
-                |at| crate::plan::plan_comp_frame(doc, comp, at as f64 / fps, quality, &probes),
+                |at| {
+                    let t = at as f64 / fps;
+                    crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, None)
+                },
             );
             self.video_sources.pictures(&self.gpu, frame, video_jobs)
         };
