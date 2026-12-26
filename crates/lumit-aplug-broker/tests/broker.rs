@@ -359,7 +359,7 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
     let Ok(root) = tempfile::tempdir() else {
         return;
     };
-    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "300")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
     let broker = Arc::new(Exclusive::new(broker));
