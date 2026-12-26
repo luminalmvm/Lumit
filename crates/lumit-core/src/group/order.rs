@@ -275,6 +275,11 @@ impl GroupOrder {
         let mut copies: Vec<_> = groups.iter().copied().cloned().collect();
         crate::edits::identity::renew_group(&mut layers, &mut copies);
         follow(originals, &mut layers);
+        let mut there = comp.layers.clone();
+        for layer in &mut layers {
+            crate::fx::names::name_layer_copy(&there, layer);
+            there.push(layer.clone());
+        }
         let ids: HashMap<_, _> = originals
             .iter()
             .map(|l| l.id)
