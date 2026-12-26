@@ -103,7 +103,9 @@ pub fn row_ops(
     let was = (layer.in_point.0, layer.out_point.0, layer.start_offset);
     let span = super::clips_span(&clips);
     let mut ops = Vec::new();
+    let mut held = None;
     if let LayerKind::Sequence { clips: old } = &layer.kind {
+        held = super::clips_span(old);
         if let Some(edit) = crate::ops::sequence::Splice::between(old, clips) {
             ops.push(Op::SpliceSequence {
                 comp,
@@ -145,12 +147,33 @@ pub fn row_ops(
         });
     }
     let (start, end) = match span {
-        Some((start, end)) => (
-            start_offset.0.checked_add(start)?,
-            start_offset.0.checked_add(end)?,
-        ),
+        Some((start, end)) => {
+            let now = (
+                start_offset.0.checked_add(start)?,
+                start_offset.0.checked_add(end)?,
+            );
+            held.and_then(|(start, end)| {
+                let zero = was.2 .0;
+                let unmoved = (
+                    zero.checked_add(start).ok()? == now.0,
+                    zero.checked_add(end).ok()? == now.1,
+                );
+                let start = if unmoved.0 { was.0 } else { now.0 };
+                let end = if unmoved.1 { was.1 } else { now.1 };
+                (start < end).then_some((start, end))
+            })
+            .unwrap_or(now)
+        }
         None => (Rational::ZERO, composition.duration.0),
     };
+    let by = was.2 .0.checked_sub(start_offset.0)?;
+    if !by.is_zero() {
+        ops.push(Op::MoveLayerKeys {
+            comp,
+            layer: layer.id,
+            by,
+        });
+    }
     if (start, end, start_offset) != was {
         ops.push(Op::SetLayerSpan {
             comp,

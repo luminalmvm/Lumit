@@ -738,7 +738,7 @@ impl Property {
         if self.insert_key_preserving_shape(t) {
             return;
         }
-        if let Animation::Keyframed(keys) = &mut self.animation {
+        if let Animation::Keyframed(keys) = self.animation.base_mut() {
             if let Some(i) = keys.iter().position(|k| k.time == t) {
                 write_down_auto(keys, i);
             }
