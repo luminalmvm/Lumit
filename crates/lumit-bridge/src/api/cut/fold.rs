@@ -39,7 +39,7 @@ fn playing(id: Uuid, length: Rational, at: Rational) -> Clip {
 /// does in the composition, with nothing on the row to act on it a second time.
 #[frb(ignore)]
 pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
-    layer.switches.audible && unprocessed_row(layer, comp)
+    (!layer.audio_only || layer.switches.audible) && unprocessed_row(layer, comp)
 }
 
 fn unprocessed_sound(layer: &Layer) -> bool {
@@ -243,16 +243,35 @@ impl Edit<'_> {
         for row in self.rows.iter_mut().filter(|r| moving.contains(&r.id)) {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
-        let target = first.filter(|r| {
-            let row = &self.rows[*r];
-            let open = !row.clips.iter().any(|c| covers(c, from, to));
-            let plain = self
-                .comp
-                .layers
-                .iter()
-                .find(|l| l.id == row.id)
-                .is_some_and(|l| plain_row(l, &self.comp));
-            open && (plain && routes.is_master() || Some(row.id) == carrier)
+        let end = from.checked_add(length)?;
+        let available = |r: usize| {
+            let row = &self.rows[r];
+            if row.locked || row.clips.iter().any(|c| covers(c, from, end)) {
+                return false;
+            }
+            if let Some(id) = carrier {
+                return row.id == id;
+            }
+            (!row.audio_only || routes.is_master())
+                && self.comp.layers.iter().find(|l| l.id == row.id).is_some_and(|l| {
+                    plain_row(l, &self.comp) && !lumit_core::captions::titles::is_row(l)
+                })
+        };
+        let target = first.and_then(|r| {
+            if available(r) {
+                return Some(r);
+            }
+            if sound_only {
+                return None;
+            }
+            let at = self.comp.layers.iter().position(|l| l.id == self.rows[r].id)?;
+            let above = self.comp.layers[..at].iter().rev().find(|l| !l.audio_only)?;
+            if self.comp.groups.iter().any(|g| g.members.contains(&above.id))
+                || self.comp.layers.iter().any(|l| l.matte.as_ref().is_some_and(|m| m.layer == above.id))
+            {
+                return None;
+            }
+            self.row_of(above.id).filter(|&i| available(i))
         });
         let r = match target {
             Some(r) => r,
@@ -280,7 +299,7 @@ impl Edit<'_> {
                     .filter(|&index| {
                         let row = &self.rows[index];
                         !row.locked
-                            && !row.clips.iter().any(|clip| covers(clip, from, to))
+                            && !row.clips.iter().any(|clip| covers(clip, from, end))
                             && self
                                 .comp
                                 .layers

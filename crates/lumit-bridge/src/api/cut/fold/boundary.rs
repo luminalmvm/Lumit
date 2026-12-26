@@ -75,9 +75,16 @@ pub(super) fn issue(
             let overlaps = edit.rows.iter().find(|r| r.id == layer.id).map_or_else(
                 || !layers.contains(&layer.id) && layer.in_point.0 < to && layer.out_point.0 > from,
                 |r| {
-                    r.clips
-                        .iter()
-                        .any(|c| !clips.contains(&c.id) && covers(c, from, to))
+                    let can_lift = carry_routes && first == last && plain_row(layer, comp);
+                    r.clips.iter().any(|c| {
+                        !clips.contains(&c.id)
+                            && covers(c, from, to)
+                            && (!can_lift
+                                || r.clips.iter().any(|picked| {
+                                    clips.contains(&picked.id)
+                                        && covers(c, picked.place_start, picked.place_end())
+                                }))
+                    })
                 },
             );
             if overlaps {
