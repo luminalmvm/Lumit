@@ -340,6 +340,17 @@ void main() {
       expect(installs, hasLength(1));
     });
 
+    test('cancel during verification stops before installing', () async {
+      final service = serviceWith();
+      await service.check();
+      service.addListener(() {
+        if (service.stage == AddonStage.verifying) service.cancel();
+      });
+      await service.install('rife');
+      expect(service.stage, AddonStage.idle);
+      expect(installs, isEmpty);
+    });
+
     test('cancel stops between chunks and takes the part file with it',
         () async {
       late AddonService service;

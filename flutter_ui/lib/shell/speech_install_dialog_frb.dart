@@ -309,6 +309,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   @override
   void dispose() {
     _service.removeListener(_changed);
+    _stop();
     super.dispose();
   }
 
@@ -454,7 +455,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     });
     for (final addon in _wanted) {
       await _service.install(addon.id);
-      if (!mounted) return;
+      if (!mounted || !_installing) return;
       if (_service.stage != AddonStage.done) {
         setState(() => _installing = false);
         return;
@@ -464,8 +465,14 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     widget.onClose(true);
   }
 
+  void _stop() {
+    if (!_installing) return;
+    _installing = false;
+    _service.cancel();
+  }
+
   void _cancel() {
-    if (_installing) _service.cancel();
+    _stop();
     widget.onClose(false);
   }
 

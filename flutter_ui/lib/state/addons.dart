@@ -613,7 +613,9 @@ class AddonService extends ChangeNotifier {
   /// Abandon the download in flight. It stops between chunks and the partial
   /// file goes; the offer stands, because nothing about the addon has changed.
   void cancel() {
-    if (_stage != AddonStage.downloading) return;
+    if (_stage != AddonStage.downloading && _stage != AddonStage.verifying) {
+      return;
+    }
     _cancelRequested = true;
   }
 
@@ -703,6 +705,11 @@ class AddonService extends ChangeNotifier {
           notifyListeners();
           final problem =
               await verifySha256(file, sha256: digest, size: _size(download));
+          if (_cancelRequested) {
+            _discard(files);
+            _idle();
+            return;
+          }
           if (problem == null) break;
           // What a power cut left may be spoilt, so it is fetched whole once.
           if (carryingOn) {
@@ -720,6 +727,10 @@ class AddonService extends ChangeNotifier {
       }
     } catch (e) {
       if (_cancelRequested || e is FileSystemException) _discard(files);
+      if (_cancelRequested) {
+        _idle();
+        return;
+      }
       _fail(_diskFull(e) ? AddonFailure.room : AddonFailure.network);
       return;
     }
