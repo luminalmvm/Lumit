@@ -42092,5 +42092,9 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "keyShowGuides": "Show or hide guides",
+  "@keyShowGuides": {
+    "description": "Shortcut for showing and hiding composition guides."
   }
 }

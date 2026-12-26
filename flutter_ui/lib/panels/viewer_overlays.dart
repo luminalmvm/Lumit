@@ -60,7 +60,7 @@ class ViewerGuidesMenu extends StatelessWidget {
         (_offers3d(ui) &&
             ui.viewPoseOf(viewId) == null &&
             ui.viewerAidsOf(viewId).ground) ||
-        ui.guides.isNotEmpty ||
+        ui.visibleGuides.isNotEmpty ||
         ui.regionOfInterest != null ||
         ui.armingRegion;
     return LumitTooltip(

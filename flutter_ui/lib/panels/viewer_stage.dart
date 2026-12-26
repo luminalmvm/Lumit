@@ -1591,7 +1591,7 @@ class ViewerStage extends StatelessWidget {
             // belonging to the live picture drawn over a held one would be a
             // mark about the wrong picture. Nothing is built at all when there
             // are neither rulers up nor guides placed.
-            if (overlays.rulers || uiState.guides.isNotEmpty)
+            if (overlays.rulers || uiState.visibleGuides.isNotEmpty)
               ViewerRulers(
                 rulers: overlays.rulers,
                 picture: fitted,
@@ -1599,8 +1599,9 @@ class ViewerStage extends StatelessWidget {
                   compSize.width.toDouble(),
                   compSize.height.toDouble(),
                 ),
-                guides: uiState.guides,
-                onGuides: uiState.setGuides,
+                guides: uiState.visibleGuides,
+                onGuides: (lines) => uiState.setGuides(
+                    overlays.guides ? lines : [...uiState.guides, ...lines]),
                 locked: uiState.workspace.interface.viewerGuidesLocked,
                 percent: uiState.workspace.interface.viewerRulerPercent,
                 onRulerMenu: (vertical, details) => showViewerRulerMenu(

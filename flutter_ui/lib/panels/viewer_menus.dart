@@ -506,6 +506,10 @@ List<Widget> viewerShowRows(
         id: 'viewer-guides-rulers',
         action: 'viewer.rulers.toggle',
         ticked: on.rulers),
+    viewerRow(l10n.viewerMenuGuides,
+        () => ui.setViewerOverlays(guides: !on.guides), close,
+        id: 'viewer-guides-visible', action: 'viewer.guides.toggle',
+        ticked: on.guides),
     viewerRow(l10n.viewerOverlayLayerControls,
         () => ui.setViewerLayerControls(!ui.viewerLayerControls), close,
         id: 'viewer-wireframes',
@@ -652,6 +656,9 @@ void showViewerRulerMenu(
             close,
             action: 'viewer.rulers.toggle',
             ticked: ui.viewerOverlays.rulers),
+        viewerRow(l10n.viewerMenuGuides,
+            () => ui.setViewerOverlays(guides: !ui.viewerOverlays.guides), close,
+            action: 'viewer.guides.toggle', ticked: ui.viewerOverlays.guides),
       ];
     },
   );

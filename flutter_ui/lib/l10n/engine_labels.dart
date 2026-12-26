@@ -3713,6 +3713,7 @@ Map<String, String> get _built => {
       "Full resolution": l10n.keyFullResolution,
       "Half resolution": l10n.keyHalfResolution,
       "Quarter resolution": l10n.keyQuarterResolution,
+      "Show or hide guides": l10n.keyShowGuides,
       "Show or hide the rulers": l10n.keyShowOrHideTheRulers,
       "Show or hide the transparency grid": l10n.keyShowOrHideTheGrid,
       "Open another Viewer": l10n.keyOpenAnotherViewer,

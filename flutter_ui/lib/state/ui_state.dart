@@ -6181,7 +6181,7 @@ class LumitUiState extends ChangeNotifier {
   /// caller that rebuilt the set from what it was *drawn* with would carry a
   /// stale reading for the other switches into the write.
   void setViewerOverlays(
-      {bool? grid, bool? safeAreas, bool? rulers, bool? reach}) {
+      {bool? grid, bool? safeAreas, bool? rulers, bool? guides, bool? reach}) {
     final id = _selectedComp?.internalid.toString();
     if (id == null) return;
     final now = viewerOverlays;
@@ -6189,6 +6189,7 @@ class LumitUiState extends ChangeNotifier {
       grid: grid ?? now.grid,
       safeAreas: safeAreas ?? now.safeAreas,
       rulers: rulers ?? now.rulers,
+      guides: guides ?? now.guides,
       reach: reach ?? now.reach,
     );
     if (next != noViewerOverlays) {
@@ -6213,6 +6214,8 @@ class LumitUiState extends ChangeNotifier {
   /// Replace the fronted comp's guides — what dragging one out of a ruler,
   /// moving one and clearing the lot all go through, so the session is written
   /// in exactly one place.
+  List<ViewerGuide> get visibleGuides => viewerOverlays.guides ? guides : const [];
+
   void setGuides(List<ViewerGuide> lines) {
     final id = _selectedComp?.internalid.toString();
     if (id == null) return;
@@ -6220,6 +6223,7 @@ class LumitUiState extends ChangeNotifier {
       guidesByComp.remove(id);
     } else {
       guidesByComp[id] = List.unmodifiable(lines);
+      if (!viewerOverlays.guides) return setViewerOverlays(guides: true);
     }
     notifyListeners();
     rememberSession();

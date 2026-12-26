@@ -345,6 +345,7 @@ impl ActionId {
             "viewer.res.full" => "Full resolution",
             "viewer.res.half" => "Half resolution",
             "viewer.res.quarter" => "Quarter resolution",
+            "viewer.guides.toggle" => "Show or hide guides",
             "viewer.rulers.toggle" => "Show or hide the rulers",
             "viewer.grid.toggle" => "Show or hide the transparency grid",
             "viewer.new" => "Open another Viewer",

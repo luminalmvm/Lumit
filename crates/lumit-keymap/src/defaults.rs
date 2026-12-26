@@ -495,6 +495,7 @@ pub fn default_keymap() -> Keymap {
 }
 
 const UNBOUND: &[(KeyContext, &str)] = &[
+    (KeyContext::Viewer, "viewer.guides.toggle"),
     (KeyContext::Cut, "cut.tool.razor"),
     (KeyContext::Tools, "tool.razor"),
     (KeyContext::Viewer, "viewer.look.final"),

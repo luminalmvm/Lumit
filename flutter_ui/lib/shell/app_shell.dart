@@ -1120,6 +1120,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.setPreviewResolution(PreviewResolution.quarter);
       // `Ctrl+R` puts the rulers up and takes them down (§15's table).
       // Per comp, like every other mark over the picture.
+      case 'viewer.guides.toggle':
+        ui.setViewerOverlays(guides: !ui.viewerOverlays.guides);
       case 'viewer.rulers.toggle':
         ui.setViewerOverlays(rulers: !ui.viewerOverlays.rulers);
       // And `Ctrl+'` the **transparency** grid — the checkerboard behind the

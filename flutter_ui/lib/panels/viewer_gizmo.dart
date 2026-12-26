@@ -3268,7 +3268,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (points ? picked.isEmpty : rect == null) return free;
     final boxes = [..._snapBoxes(), ...still];
     List<double> targets(bool vertical) => viewerSnapTargets(
-          guides: widget.uiState.guides,
+          guides: widget.uiState.visibleGuides,
           vertical: vertical,
           picture: widget.picture,
           compSize: widget.compSize,
