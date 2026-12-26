@@ -94,7 +94,7 @@ pub(crate) fn source_clip(context: Context) -> Option<&'static str> {
 
 /// The request with its clips named the way the instance's context names
 /// them. The engine always hands the layer over as `Source`. A transition
-/// takes it as `SourceFrom`, with a transparent `SourceTo` beside it, and a
+/// takes it as `SourceFrom`, with the incoming `SourceTo` beside it, and a
 /// generator takes nothing at all.
 fn in_context(
     request: &RenderRequest,
@@ -110,7 +110,10 @@ fn in_context(
             (SOURCE_FROM_CLIP.to_owned(), source.clone()),
             (
                 SOURCE_TO_CLIP.to_owned(),
-                Frame16::black(source.width(), source.height())?,
+                match request.inputs.get(SOURCE_TO_CLIP) {
+                    Some(to) => to.clone(),
+                    None => Frame16::black(source.width(), source.height())?,
+                },
             ),
         ]),
     };
@@ -199,8 +202,12 @@ impl RenderRequest {
     /// request: the frame in hand, widened by the neighbours either side of it.
     #[must_use]
     pub fn frame_span(&self) -> (f64, f64) {
+        self.span(self.neighbours.iter().map(|(offset, _)| offset))
+    }
+
+    fn span<'a>(&self, offsets: impl Iterator<Item = &'a i32>) -> (f64, f64) {
         let (mut low, mut high) = (0, 0);
-        for (offset, _) in &self.neighbours {
+        for offset in offsets {
             low = low.min(*offset);
             high = high.max(*offset);
         }
@@ -400,7 +407,6 @@ pub fn render_with_prefetch(
     token: &EpochToken,
     prefetch: Prefetch<'_>,
 ) -> Result<Rendered, RenderError> {
-    let handle = instance.handle();
     check(token)?;
     let adapted = in_context(request, instance.context())?;
     let request: &RenderRequest = &adapted;
@@ -427,56 +433,15 @@ pub fn render_with_prefetch(
     // blur fetches its neighbours inside the render itself.
     let mut images_at = BTreeMap::new();
     for (offset, frame) in &request.neighbours {
-        let at = crate::instance::time_key(request.time + f64::from(*offset));
         images_at.insert(
-            (source.to_owned(), at),
+            (source.to_owned(), *offset),
             Image::from_frame(frame, request.order)?,
         );
     }
 
-    // Taken with no host lock held, and now held for the whole conversation
-    // rather than for the render alone: every action in it calls into the
-    // plugin, and a plugin that says two of its renders may not overlap is not
-    // saying its `getRegionOfDefinition` may (docs/14 §7).
-    let guard = instance.render_lock();
-    let _held = guard.as_ref().map(crate::instance::RenderGuard::hold);
-
-    let previous = set_images(handle, images, images_at)?;
-    drop(previous);
-    // The project is the frame being rendered, and the plugin is told so before
-    // it is asked anything: a generator places itself by these two numbers.
-    crate::instance::set_project_size(
-        handle,
-        f64::from(request.bounds.x2 - request.bounds.x1),
-        f64::from(request.bounds.y2 - request.bounds.y1),
+    let (answers, output) = prepared(
+        plugin, instance, request, token, prefetch, images, images_at,
     )?;
-    // And the clip is as long as the frames in hand. A plugin that reads the
-    // frames either side clamps what it asks for to its clip's range, so a
-    // range that stops at the frame in hand is a plugin that never sees a
-    // second frame and finds no motion in the first. A clip the request has
-    // no picture for is unconnected, so nothing asks for it.
-    let (first, last) = request.frame_span();
-    crate::instance::set_clip_state(
-        handle,
-        |name| name == OUTPUT_CLIP || request.inputs.contains_key(name),
-        first,
-        last,
-    )?;
-    // What the host changed since the last frame is told now: between
-    // renders, as the note requires, and with the pictures on so the plugin
-    // may look at its clip while it reacts. A plugin that fails the action
-    // still gets its render; the values stand either way.
-    let _ = instance.tell_changes(plugin, request.time);
-
-    let outcome = ask(plugin, instance, request, token, prefetch);
-
-    // The pictures come back off the instance whatever happened, so a failed
-    // render leaves nothing behind for the next one to find.
-    let mut images = take_images(handle)?;
-    let output = images.remove(OUTPUT_CLIP);
-    drop(images);
-    let answers = outcome?;
-
     let frame = match &answers.identity_of {
         // The honest short-circuit: the plugin says this frame is its input, so
         // the input is the frame. No begin, no render, no end, and the buffer
@@ -500,6 +465,76 @@ pub fn render_with_prefetch(
     })
 }
 
+pub mod shared;
+
+fn prepared(
+    plugin: &PluginRef,
+    instance: &Instance,
+    request: &RenderRequest,
+    token: &EpochToken,
+    prefetch: Prefetch<'_>,
+    images: BTreeMap<String, Image>,
+    neighbours: BTreeMap<(String, i32), Image>,
+) -> Result<(Answers, Option<Image>), RenderError> {
+    let handle = instance.handle();
+    let inputs: Vec<_> = images
+        .keys()
+        .filter(|n| n.as_str() != OUTPUT_CLIP)
+        .cloned()
+        .collect();
+    // Taken with no host lock held, and now held for the whole conversation
+    // rather than for the render alone: every action in it calls into the
+    // plugin, and a plugin that says two of its renders may not overlap is not
+    // saying its `getRegionOfDefinition` may (docs/14 §7).
+    let guard = instance.render_lock();
+    let _held = guard.as_ref().map(crate::instance::RenderGuard::hold);
+
+    let (first, last) = request.span(neighbours.keys().map(|(_, offset)| offset));
+    let images_at: BTreeMap<_, _> = neighbours
+        .into_iter()
+        .map(|((name, offset), image)| ((name, time_key(request.time + f64::from(offset))), image))
+        .collect();
+    let in_hand: BTreeSet<_> = images_at.keys().cloned().collect();
+    let previous = set_images(handle, images, images_at)?;
+    drop(previous);
+    // The project is the frame being rendered, and the plugin is told so before
+    // it is asked anything: a generator places itself by these two numbers.
+    crate::instance::set_project_size(
+        handle,
+        f64::from(request.bounds.x2 - request.bounds.x1),
+        f64::from(request.bounds.y2 - request.bounds.y1),
+    )?;
+    // And the clip is as long as the frames in hand. A plugin that reads the
+    // frames either side clamps what it asks for to its clip's range, so a
+    // range that stops at the frame in hand is a plugin that never sees a
+    // second frame and finds no motion in the first. A clip the request has
+    // no picture for is unconnected, so nothing asks for it.
+    crate::instance::set_clip_state(
+        handle,
+        |name| name == OUTPUT_CLIP || inputs.iter().any(|n| n == name),
+        first,
+        last,
+    )?;
+    // What the host changed since the last frame is told now: between
+    // renders, as the note requires, and with the pictures on so the plugin
+    // may look at its clip while it reacts. A plugin that fails the action
+    // still gets its render; the values stand either way.
+    let _ = instance.tell_changes(plugin, request.time);
+
+    let outcome = ask(
+        plugin, instance, request, token, prefetch, &inputs, &in_hand,
+    );
+
+    // The pictures come back off the instance whatever happened, so a failed
+    // render leaves nothing behind for the next one to find.
+    let mut images = take_images(handle)?;
+    let output = images.remove(OUTPUT_CLIP);
+    drop(images);
+    let answers = outcome?;
+
+    Ok((answers, output))
+}
+
 struct Answers {
     frames_needed: BTreeMap<String, (f64, f64)>,
     /// The clip the plugin said this frame is a copy of, if it said so — in
@@ -519,14 +554,14 @@ fn ask(
     request: &RenderRequest,
     token: &EpochToken,
     prefetch: Prefetch<'_>,
+    inputs: &[String],
+    in_hand: &BTreeSet<(String, i64)>,
 ) -> Result<Answers, RenderError> {
     let handle = instance.handle();
-    let source = source_clip(instance.context()).unwrap_or(SOURCE_CLIP);
-
     let region_of_definition = get_region_of_definition(plugin, handle, request)?;
     check(token)?;
 
-    get_regions_of_interest(plugin, handle, request, region_of_definition)?;
+    get_regions_of_interest(plugin, handle, request, region_of_definition, inputs)?;
     check(token)?;
 
     // fp32 RGBA with square pixels is the only thing the host table offers, so
@@ -550,7 +585,12 @@ fn ask(
         .is_ok_and(|said| said.to_bytes() == values::IMAGE_UN_PRE_MULTIPLIED.as_bytes());
     check(token)?;
 
-    let frames_needed = get_frames_needed(plugin, handle, request)?;
+    let frames_needed = get_frames_needed(
+        plugin,
+        handle,
+        request.time,
+        inputs.iter().map(String::as_str),
+    )?;
     check(token)?;
 
     // Whatever the plugin wants beyond the frames that came with the request
@@ -558,14 +598,6 @@ fn ask(
     // it is asked for anything else. One call, however many frames, since a
     // retimer's per-frame fetches are the thing this exists to keep off the
     // wire. A frame already in hand is not asked for again.
-    let in_hand: BTreeSet<(String, i64)> = request
-        .neighbours
-        .iter()
-        .map(|(offset, _)| {
-            let at = time_key(request.time + f64::from(*offset));
-            (source.to_owned(), at)
-        })
-        .collect();
     let wanted: Vec<FrameWanted> = frames_wanted(&frames_needed, request.time)
         .into_iter()
         .filter(|want| !in_hand.contains(&(want.clip.clone(), time_key(want.time))))
@@ -582,6 +614,7 @@ fn ask(
     add_images_at(handle, images_at)?;
     check(token)?;
 
+    let source = source_clip(instance.context()).unwrap_or(SOURCE_CLIP);
     if let Some((clip, at)) = is_identity(plugin, handle, request)? {
         let key = time_key(at);
         let beside = || {
@@ -753,6 +786,7 @@ fn get_regions_of_interest(
     handle: Handle,
     request: &RenderRequest,
     region_of_definition: RectI,
+    inputs: &[String],
 ) -> Result<(), RenderError> {
     let mut in_args = PropertySet::new();
     in_args.seed(keys::TIME, PropValue::double(request.time));
@@ -763,7 +797,7 @@ fn get_regions_of_interest(
     );
 
     let mut seed = PropertySet::new();
-    for name in request.inputs.keys() {
+    for name in inputs {
         seed.seed(
             &region_of_interest_key(name),
             rect_as_doubles(region_of_definition),
@@ -786,19 +820,34 @@ fn get_regions_of_interest(
     Ok(())
 }
 
-fn get_frames_needed(
+pub fn needed_offsets(
+    plugin: &PluginRef,
+    instance: &Instance,
+    time: f64,
+) -> Result<Option<Vec<i32>>, RenderError> {
+    let _guard = instance.render_lock();
+    let context = instance.context();
+    let inputs = source_clip(context)
+        .into_iter()
+        .chain((context == Context::Transition).then_some(SOURCE_TO_CLIP));
+    let frames = get_frames_needed(plugin, instance.handle(), time, inputs)?;
+    Ok(offsets_of(&frames, time))
+}
+
+fn get_frames_needed<'a>(
     plugin: &PluginRef,
     handle: Handle,
-    request: &RenderRequest,
+    time: f64,
+    inputs: impl Iterator<Item = &'a str> + Clone,
 ) -> Result<BTreeMap<String, (f64, f64)>, RenderError> {
     let mut in_args = PropertySet::new();
-    in_args.seed(keys::TIME, PropValue::double(request.time));
+    in_args.seed(keys::TIME, PropValue::double(time));
 
     let mut seed = PropertySet::new();
-    for name in request.inputs.keys() {
+    for name in inputs.clone() {
         seed.seed(
             &frames_needed_key(name),
-            PropValue::Double(vec![request.time, request.time]),
+            PropValue::Double(vec![time, time]),
         );
     }
 
@@ -812,9 +861,9 @@ fn get_frames_needed(
     }
 
     let mut needed = BTreeMap::new();
-    for name in request.inputs.keys() {
-        let span = span_of(&answer, &frames_needed_key(name));
-        needed.insert(name.clone(), span.unwrap_or((request.time, request.time)));
+    for name in inputs.clone() {
+        let span = span_of(&answer, &frames_needed_key(name)).unwrap_or((time, time));
+        needed.insert(name.to_owned(), span);
     }
     Ok(needed)
 }
@@ -944,17 +993,4 @@ fn rect_from_doubles(props: &PropertySet, key: &str) -> Option<RectI> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frames_asked_for_as_several_ranges_are_all_in_the_span() {
-        let mut answer = PropertySet::new();
-        answer.set(
-            "frames",
-            PropValue::Double(vec![7.0, 7.0, 3.0, 5.0, 9.0, 9.0]),
-        );
-        assert_eq!(span_of(&answer, "frames"), Some((3.0, 9.0)));
-        assert_eq!(span_of(&answer, "other"), None);
-    }
-}
+mod tests;

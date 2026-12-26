@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -5,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::pipes::buffer_entry;
 use super::UNIFORM_STEP;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 const LEAST: u32 = 8;
 const LEAST_ROUNDS: f32 = 5.0;
@@ -122,6 +123,7 @@ impl SolvePipelines {
         self.kernels(ctx, false);
     }
 
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub(super) fn build(&self, ctx: &GpuContext) {
         self.kernels(ctx, false);
         self.kernels(ctx, true);

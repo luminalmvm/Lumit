@@ -42,7 +42,7 @@ is not connected plays through the system default until it is back.
 
 An **Audio layer** is sound with no picture. Placing an audio file in a composition makes
 one. To take just the sound of an item that has a picture too, right-click the item in the
-Project panel and choose **Add audio only**. **Layer ▸ New ▸ Audio**, `Ctrl+Alt+Shift+A`,
+Project panel and choose **Add audio only**. **Layer ▸ New ▸ Insert audio track**, `Ctrl+Alt+Shift+A`,
 adds an empty one, which takes clips in the [Audio timeline](/panels/audio/#audio-timeline).
 
 An Audio layer has no visibility switch and no Transform group.
@@ -50,10 +50,14 @@ An Audio layer has no visibility switch and no Transform group.
 With **Settings ▸ Timeline ▸ Sound moves in whole frames** off, an Audio layer dragged by
 its bar lands where the pointer is, between frames.
 
-**Detach audio** puts a layer's sound on an Audio layer of its own, directly below, and
-turns the original's audible switch off. It is under **Audio ▸** on a layer's right-click
-menu in the Timeline, and in **Layer ▸ Audio**. A layer with no sound is **refused**, and a
-notice says so.
+New video placements already have separate sound. To move it independently, unlink the clips.
+For picture that still carries embedded sound, **Detach audio** puts the layer's sound on an Audio layer of its own, directly below, and
+turns the original's audible switch off. With a clip selected, **Layer ▸ Audio ▸ Detach
+audio** takes the sound of that placement onto a linked sound clip. Other clips on the same
+layer keep playing as before. Select the header to detach the whole layer. The command is
+also on a layer's right-click menu in the
+Timeline and in **Layer ▸ Audio**. A layer with no sound is **refused**, and the status
+line says so.
 
 ## Volume and Pan
 
@@ -86,10 +90,16 @@ the layer. A Sequence layer and a Bus layer have no **Waveform** twirl. Clips in
 Right-click the **Audio** heading for **Waveform**, which opens and shuts the lane, above
 the commands of the layer's **Audio ▸** menu. **Create captions…** is not among them.
 
-`L` opens the Audio group of the selected layers. Pressed twice within half a second it
-shows the waveform alone, and a third press shuts the layer. **Reveal Volume** in
-[Settings ▸ Shortcuts](/use/settings/) opens the Audio group alone, and has no key until it
-is given one.
+NLE, Audio and the Compositing Timeline share the source waveform. Trimming,
+slipping or retiming changes which part of the source is drawn. Zooming shows more
+detail from the same source, and moving between pages reuses what has already loaded.
+The Compositing Timeline opens **Wave** by default. Choose **Stack** for frequency
+bands or **Spectral** for a spectrogram from the lane's mode control.
+
+`Alt+Shift+L` shows the selected layers' audio controls. Press it twice within half a second
+to show the waveform alone where available. A third press restores the previous rows.
+**Reveal Volume** in [Settings ▸ Shortcuts](/use/settings/) shows Volume alone.
+It has no key until you assign one.
 
 The chip on the Waveform row sets what the lane draws. Click it to step through the three.
 
@@ -119,16 +129,16 @@ The line across a waveform lane is the layer's Volume, with a diamond on each ke
 runs from −60 dB at the foot of the lane to +12 dB at the top, and is dragged, keyed and
 right-clicked as a volume [envelope](/use/cutting/#envelopes) is.
 
-Once a composition has been edited in the Audio timeline, its Audio and Bus layers fold away
-in the Timeline under a [Sound mix](/panels/timeline/#sound-mix) row.
+The [Audio timeline](/panels/audio/#audio-timeline) shows Audio tracks, buses and
+the Master mix. The same Audio layers stay visible in the Compositing timeline.
 
 ## Audio streams
 
 A file can carry several **audio streams**, such as a screen recording with the game on
 one and the microphone on another. A file placed in a composition plays every stream,
-mixed. The Project panel's preview card states how many streams a file has.
+mixed. The Project panel's **Information** strip shows how many streams a file has.
 
-Right-click a clip in the Cut timeline or the Audio timeline. On a layer in the Timeline the
+Right-click a clip in the NLE timeline or the Audio timeline. On a layer in the Timeline the
 commands are under **Audio ▸** on its right-click menu, where the streams are listed in the
 menu itself with no **Audio streams** row. The commands appear when the file has more than
 one stream.
@@ -144,15 +154,17 @@ one stream.
 **Split audio streams** and **Merge audio streams** are also in **Layer ▸ Audio**, on any
 layer. Where there is nothing to split or merge, a notice says so.
 
-- A split Footage layer keeps its picture and its first stream. Each other stream becomes
-  an Audio layer directly below, with the same span, Volume and effects.
-- A split clip keeps its first stream. Each other stream becomes a
-  [linked clip](/use/cutting/#linked-clips) on an audio-only Sequence layer.
-- A split row is named after its stream where the file names it, and after its number
-  otherwise.
-- Merging removes the Audio layers of the same file that start at the same time, along
-  with their own Volume keyframes and effects. Locked layers stay.
-- Merging a layer that was never split sets it to every stream of its file.
+- Splitting keeps the first stream on its row and puts each remaining stream on a
+  [linked audio clip](/use/cutting/#linked-clips) with the same timing and mix settings.
+  A new row uses the stream name, or its number if the file has no name for it.
+- Select the picture or one of its audio clips to merge streams that still line up.
+  A separate recording stays separate, even when it uses the same file at the same
+  time. Grouping clips or linking them by hand does not join their streams.
+- If you change the timing, gain, effects or routing of one stream, keep the streams
+  separate or match those settings before merging. Unlock and unmute both rows first.
+  A stream used as a sidechain or an animation source must stay available.
+- On a recording with no linked audio streams, **Merge audio streams** selects all
+  streams of the file. **Undo** reverses the entire edit.
 
 **Edit ▸ Settings ▸ Timeline ▸ Several audio streams arrive as** sets what such a file
 becomes when it is placed in a composition. **One layer, mixed** is the default.
@@ -166,19 +178,21 @@ becomes when it is placed in a composition. **One layer, mixed** is the default.
 A layer in a project from Lumit 0.7.0 or earlier plays the first stream until it is set to
 others.
 
-The source view and the Project panel's preview follow the same setting. They play the
-first stream, or every stream mixed for either of the other two choices.
+The source view follows the same setting. It plays the first stream, or every stream
+mixed for either of the other two choices.
 
 ## Scrubbing
 
-Hold `Ctrl` and drag along the ruler of the Timeline, the Cut timeline or the Audio
-timeline to hear the composition as the playhead moves. It plays at the speed of the drag,
-up to four times, backwards when the drag goes back, and its pitch follows the speed. A drag
-that comes to rest goes quiet. `Ctrl`+click on the ruler plays a twelfth of a second from
-the frame under the pointer. The [Mixer](/use/mixing/)'s meters read what a scrub plays.
+Hold `Ctrl` or `Cmd` and click or drag on a timeline ruler to hear the sound at the
+playhead. Clicking and dragging both play only the audio within the requested
+frame. Each frame plays forwards at normal pitch, even when you drag backwards.
+Release to fade out.
+The [Mixer](/use/mixing/)'s meters show what you hear.
 
-With **Settings ▸ Audio ▸ Scrub when dragging the playhead** on, a plain drag or click does
-the same.
+Turn on **Settings ▸ Audio ▸ Scrub when dragging the playhead** to hear audio
+without a modifier. With this on, stepping one frame plays just that frame.
+In the NLE timeline, tap `C` to hear the frame under the pointer or hold `C`
+and move the pointer to scrub. [Shuttle playback](/use/preview/) has its own audio setting.
 
 A press on a ruler during playback stops it first.
 
@@ -218,12 +232,11 @@ effects under an **Audio** heading at the foot of the stack. A clip can carry au
 of its own, added in the [Audio timeline](/panels/audio/#a-clips-header).
 
 - A clip's audio effects run before its layer's, and both run before Volume and Pan.
-- On a Sequence layer the layer's audio effects process each clip separately.
+- On a Sequence layer the layer's audio effects process the sum of its clips.
 - On a Precomp layer they process the whole sound of the nested composition.
 
-[Audio level](/effects/drivers/audio-level/), [Beat trigger](/effects/drivers/beat-trigger/)
-and [Audio spectrum](/effects/generate/audio-spectrum/) hear a layer after its Volume, Pan
-and fades, and without its audio effects or its clips'.
+Adjust ordinary inserts such as EQ and compression while playback runs. Lumit
+processes the sound near the playhead.
 
 The built-in ones each have a page under [Effects ▸ Audio](/effects/#audio):
 [Gain](/effects/audio/gain/), [Stereo width](/effects/audio/stereo-width/),
@@ -246,6 +259,11 @@ Installed CLAP and VST3 plugins are offered beside them. See
 sound. [Voice isolation](/effects/audio/voice-isolation/) keeps the speech and turns
 everything else down. Each has a switch that plays only what it takes away. See
 [Cleaning up a noisy shot and its sound](/tutorials/clean-up-a-noisy-shot/).
+
+On a clip, adaptive Noise reduction and Voice isolation analyse the sound in the
+background when they are the first audio effect. You can play and edit while the
+analysis runs. Once it is ready, adjusting the reduction or voice level reuses the
+result. Changing which sound the effect receives can require a new analysis.
 
 ## Audio offset
 

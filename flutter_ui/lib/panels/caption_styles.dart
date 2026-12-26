@@ -31,6 +31,7 @@ enum CaptionStyle {
   box,
   highlight,
   karaoke,
+  reveal,
   pop,
   wordBox,
   oneWord;
@@ -39,6 +40,7 @@ enum CaptionStyle {
         plain => l10n.captionStylePlain,
         box => l10n.captionStyleBox,
         highlight => l10n.captionStyleHighlight,
+        reveal => l10n.captionStyleReveal,
         karaoke => l10n.captionStyleKaraoke,
         pop => l10n.captionStylePop,
         wordBox => l10n.captionStyleWordBox,
@@ -84,6 +86,7 @@ BridgeTextDocument captionLook(CaptionStyle style, {required int height}) {
   CaptionAnimationPreset? preset = switch (style) {
     CaptionStyle.highlight => CaptionAnimationPreset.highlightWord,
     CaptionStyle.karaoke => CaptionAnimationPreset.karaoke,
+    CaptionStyle.reveal => CaptionAnimationPreset.reveal,
     CaptionStyle.pop ||
     CaptionStyle.oneWord =>
       CaptionAnimationPreset.popWordsIn,
@@ -158,19 +161,19 @@ CaptionLookChoice captionLookChoice(Workspace workspace, String? key) {
 }
 
 /// Restyle caption [layer] as [choice], as one undo step. Its box width, its
-/// place and its captions stay. A one-word look cuts the captions again a word
-/// at a time; moving off one cuts them again at the language's usual limits.
-void applyCaptionLook(ProjectReference? project, CompositionReference comp,
-    LayerReference layer, CaptionLookChoice choice) {
+/// place and its captions stay.
+void applyCaptionLook(
+  ProjectReference? project,
+  CompositionReference comp,
+  LayerReference layer,
+  CaptionLookChoice choice,
+) {
   final now = layer.getText();
   final captions = layer.captions();
   if (now == null || captions == null) return;
   var limits = captions.limits;
   if (choice.single) {
     limits = limits.copyWith(words: 1, lines: 1);
-  } else if (limits.words == 1) {
-    final usual = comp.captionLimitsFor(language: captions.language);
-    limits = limits.copyWith(words: usual.words, lines: usual.lines);
   }
   final look = choice.look(height: comp.getSettings().height);
   final leading = look.style.leading ?? look.size * 1.2;
@@ -198,7 +201,9 @@ String? captionLookKeyOf(
     {required int height}) {
   final worn = _lookKey(document);
   for (final choice in choices) {
-    if (_lookKey(choice.look(height: height)) == worn) return choice.key;
+    final candidate=choice.look(height:height);
+    if(_lookKey(candidate)==worn && candidate.animators.length==document.animators.length &&
+       candidate.animators.indexed.every((pair)=>pair.$2.selector.mode==document.animators[pair.$1].selector.mode && pair.$2.name==document.animators[pair.$1].name)){return choice.key;}
   }
   return null;
 }
@@ -206,6 +211,16 @@ String? captionLookKeyOf(
 String _lookKey(BridgeTextDocument d) => _encodeLook(d).toString();
 
 extension CaptionLimitsCopy on BridgeCaptionLimits {
+  BridgeCaptionLimits shortest(num seconds) {
+    final ms = (seconds * 1000).round();
+    return copyWith(minDurationMs: ms, maxDurationMs: maxDurationMs < ms ? ms : null);
+  }
+
+  BridgeCaptionLimits longest(num seconds) {
+    final ms = (seconds * 1000).round();
+    return copyWith(maxDurationMs: ms, minDurationMs: minDurationMs > ms ? ms : null);
+  }
+
   BridgeCaptionLimits copyWith({
     int? charsPerLine,
     int? lines,
@@ -213,6 +228,12 @@ extension CaptionLimitsCopy on BridgeCaptionLimits {
     int? minDurationMs,
     int? maxDurationMs,
     int? gapFrames,
+    int? fillGapsUpToMs,
+    int? pauseMs,
+    bool? balanceLines,
+    bool? splitOnSpeaker,
+    int? splitPunctuation,
+    int? removePunctuation,
     int? readingSpeed,
     BridgeSpeakerLabels? speakerLabels,
   }) =>
@@ -223,30 +244,59 @@ extension CaptionLimitsCopy on BridgeCaptionLimits {
         minDurationMs: minDurationMs ?? this.minDurationMs,
         maxDurationMs: maxDurationMs ?? this.maxDurationMs,
         gapFrames: gapFrames ?? this.gapFrames,
+        fillGapsUpToMs: fillGapsUpToMs ?? this.fillGapsUpToMs,
         readingSpeed: readingSpeed ?? this.readingSpeed,
-        splitOnSpeaker: splitOnSpeaker,
+        splitOnSpeaker: splitOnSpeaker ?? this.splitOnSpeaker,
+        splitPunctuation: splitPunctuation ?? this.splitPunctuation,
+        removePunctuation: removePunctuation ?? this.removePunctuation,
+        pauseMs: pauseMs ?? this.pauseMs,
+        balanceLines: balanceLines ?? this.balanceLines,
         speakerLabels: speakerLabels ?? this.speakerLabels,
       );
 }
 
+const _origin=BridgeRational(num:0,den:1);
+final _motions=Expando<Map<String,List<BridgeTextAnimator>>>();
+
+Future<void> loadCaptionStyles(Workspace workspace, {Map? additional}) async {
+  final cache=_motions[workspace]??={};
+  final keys=workspace.captionStyles.map((s)=>s['motion']).whereType<String>().toSet();
+  if(additional?['motion'] case final String key)keys.add(key);
+  cache.removeWhere((key,_)=>!keys.contains(key));
+  for(final key in keys){
+    if(!cache.containsKey(key)){
+      try {
+        cache[key]=await textAnimatorsFromJson(json:key,at:_origin);
+      } catch (_) {
+        continue;
+      }
+    }
+  }
+}
+
+BridgeTextDocument storedCaptionLook(Workspace workspace,Map<String,dynamic> raw) =>
+    _decodeLook(raw['look'] as Map<String,dynamic>).copyWith(animators:_motions[workspace]?[raw['motion']]);
+
 List<SavedCaptionStyle> savedCaptionStyles(Workspace workspace) => [
       for (final raw in workspace.captionStyles)
         if (raw['name'] case final String name)
-          if (raw['look'] case final Map<String, dynamic> look)
-            SavedCaptionStyle(name, _decodeLook(look),
+          if (raw['look'] is Map<String, dynamic>)
+            SavedCaptionStyle(name, storedCaptionLook(workspace,raw),
                 single: raw['single'] == true),
     ];
 
-void saveCaptionStyle(Workspace workspace, String name, LayerReference layer) {
+Future<void> saveCaptionStyle(Workspace workspace, String name, LayerReference layer) async {
   final look = layer.getText();
-  final captions = layer.captions();
   if (look == null) return;
+  final motion=await textAnimatorsToJson(animators:look.animators,from:_origin);
+  (_motions[workspace]??={})[motion]=look.animators;
   workspace.setCaptionStyles([
     for (final raw in workspace.captionStyles)
       if (raw['name'] != name) raw,
     {
       'name': name,
-      'single': captions?.limits.words == 1,
+      'single': layer.captions()?.limits.words == 1,
+      'motion':motion,
       'look': _encodeLook(look),
     },
   ]);
@@ -277,18 +327,6 @@ BridgeColourRgba _colour(Object? raw, BridgeColourRgba fallback) =>
             a: (raw[3] as num).toDouble())
         : fallback;
 
-/// A number a saved look keeps. A keyed one keeps its first key: a look is a
-/// still thing, and its moving parts are the words.
-Object _scalar(BridgeScalar s) => switch (s) {
-      BridgeScalar_Static(:final field0) => field0,
-      BridgeScalar_Keyframed(:final field0) =>
-        field0.isEmpty ? 0.0 : field0.first.value,
-      BridgeScalar_Expression(:final field0, :final field1) => {
-          'expression': field0,
-          'language': field1.name,
-        },
-    };
-
 BridgeScalar _scalarOf(Object? raw, double fallback) => switch (raw) {
       num() => BridgeScalar.static_(raw.toDouble()),
       {'expression': final String text, 'language': final String language} =>
@@ -299,28 +337,6 @@ BridgeScalar _scalarOf(Object? raw, double fallback) => switch (raw) {
       _ => BridgeScalar.static_(fallback),
     };
 
-Map<String, dynamic> _encodeSelector(BridgeRangeSelector s) => {
-      'basis': s.basis.name,
-      'shape': s.shape.name,
-      'mode': s.mode.name,
-      'ease': s.ease,
-      'kind': s.kind.name,
-      'order': s.order.name,
-      'combine': s.combine.name,
-      'units': s.units.name,
-      'repeat': s.repeat.name,
-      'curve': [for (final knot in s.curve) knot.toList()],
-      'seed': s.seed,
-      'invert': s.invert,
-      'randomize': s.randomize,
-      'delay_frames': s.delayFrames,
-      'total': s.total,
-      'bounce_last': s.bounceLast,
-      for (final value in TextAnimatorValue.values)
-        if (isSelectorValue(value))
-          value.name: _scalar(selectorScalarOf(s, value)),
-    };
-
 Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
   final s = d.style;
   return {
@@ -329,6 +345,7 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
     'align': d.paragraph.align.name,
     'style': {
       'family': s.family,
+      if (s.emojiFamily != null) 'emojiFamily': s.emojiFamily,
       'face': s.face,
       if (s.axes.isNotEmpty)
         'axes': {for (final axis in s.axes) axis.tag: axis.value},
@@ -357,22 +374,6 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
       'plate_radius': s.plateRadius,
       'plate_lines': s.plateLines,
     },
-    'animators': [
-      for (final a in d.animators)
-        {
-          'name': a.name,
-          ..._encodeSelector(a.selector),
-          'selectors': [for (final s in a.selectors) _encodeSelector(s)],
-          'enabled': a.enabled,
-          'solo': a.solo,
-          'follow': a.follow,
-          'follow_offset': a.followOffset,
-          'axes': {for (final axis in a.axes) axis.tag: _scalar(axis.value)},
-          for (final value in TextAnimatorValue.values)
-            if (!isSelectorValue(value) && textAnimatorAxisIndex(value) == null)
-              value.name: _scalar(textAnimatorScalarOf(a, value)),
-        },
-    ],
   };
 }
 
@@ -389,6 +390,7 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
   const p = plainTextStyle;
   final style = BridgeTextStyle(
     family: s['family'] is String ? s['family'] as String : p.family,
+    emojiFamily: s['emojiFamily'] is String ? s['emojiFamily'] as String : null,
     face: s['face'] is String ? s['face'] as String : p.face,
     axes: [
       if (s['axes'] case final Map<String, dynamic> axes)
@@ -553,7 +555,7 @@ class CaptionLookTile extends StatelessWidget {
                 alignment: Alignment.center,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: _Sample(
+                  child: CaptionStyleSample(
                     look: choice.look(height: 1080),
                     single: choice.single,
                   ),
@@ -579,12 +581,14 @@ class CaptionLookTile extends StatelessWidget {
 
 /// Which words of the sample an animator reaches: the first has been said,
 /// the second is being said, the third is still to come.
-bool _reaches(BridgeTextAnimator a, int word) => switch (a.selector.mode) {
+bool _reaches(BridgeTextAnimator a, int word,int active) => switch (a.selector.mode) {
       BridgeSelectorMode.range => true,
-      BridgeSelectorMode.current => word == 1,
-      BridgeSelectorMode.said => word <= 1,
-      BridgeSelectorMode.unsaid => word == 2,
-      BridgeSelectorMode.emphasis => false,
+      BridgeSelectorMode.current => word == active,
+      BridgeSelectorMode.said => word <= active,
+      BridgeSelectorMode.unsaid => word > active,
+      BridgeSelectorMode.emphasis ||
+      BridgeSelectorMode.captionIn ||
+      BridgeSelectorMode.captionOut => false,
     };
 
 double _static(BridgeScalar s, double fallback) => switch (s) {
@@ -600,10 +604,11 @@ Color _colourOf(BridgeColourRgba c, [double alpha = 1]) => Color.from(
     green: c.g.clamp(0, 1),
     blue: c.b.clamp(0, 1));
 
-class _Sample extends StatelessWidget {
+class CaptionStyleSample extends StatelessWidget {
   final BridgeTextDocument look;
   final bool single;
-  const _Sample({required this.look, required this.single});
+  final int active;
+  const CaptionStyleSample({super.key,required this.look, required this.single,this.active=1});
 
   @override
   Widget build(BuildContext context) {
@@ -634,7 +639,7 @@ class _Sample extends StatelessWidget {
       BridgeColourRgba? box;
       var boxAlpha = 0.0;
       for (final a in look.animators) {
-        if (!_reaches(a, index)) continue;
+        if (!_reaches(a, index,active)) continue;
         fill = BridgeColourRgba(
           r: fill.r + _static(a.fillR, 0),
           g: fill.g + _static(a.fillG, 0),

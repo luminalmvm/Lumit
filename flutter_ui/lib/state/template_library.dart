@@ -9,7 +9,6 @@ import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import 'dock.dart';
 
 String templateFavouriteKey(BridgeLibraryTemplate template) =>
     'template:${template.id}';
@@ -32,7 +31,6 @@ class TemplateUpdates extends ChangeNotifier {
   bool _soon = false;
   ProjectReference? _project;
   List<BridgeTemplateUpdate> _all = const [];
-  Panel? _lastTimeline;
 
   void _bind(LumitState app, LumitUiState ui) {
     if (identical(_app, app) && identical(_ui, ui)) return;
@@ -40,18 +38,15 @@ class TemplateUpdates extends ChangeNotifier {
     try {
       _app?.removeListener(_appChanged);
       _ui?.presetsChanged.removeListener(read);
-      _ui?.activePane.removeListener(_paneChanged);
     } catch (_) {
     }
     _app = app;
     _ui = ui;
-    _lastTimeline = null;
     _changes = app.onChange.listen((change) {
       if (change.items) _readSoon();
     });
     app.addListener(_appChanged);
     ui.presetsChanged.addListener(read);
-    ui.activePane.addListener(_paneChanged);
     read();
   }
 
@@ -111,24 +106,4 @@ class TemplateUpdates extends ChangeNotifier {
     read();
   }
 
-  void _paneChanged() {
-    final panel = _ui?.activePanel;
-    if (panel == Panel.timeline || panel == Panel.cutTimeline) {
-      _lastTimeline = panel;
-    }
-  }
-
-  /// Which of the Timeline and the Cut timeline had the keys last: where a
-  /// template placed at the playhead goes. Before either has, the Timeline
-  /// when it is in the layout, else the Cut timeline.
-  Panel get lastTimeline {
-    if (_lastTimeline case final panel?) return panel;
-    final split = _ui?.split;
-    if (split == null ||
-        panelVisible(split, Panel.timeline) ||
-        !panelVisible(split, Panel.cutTimeline)) {
-      return Panel.timeline;
-    }
-    return Panel.cutTimeline;
-  }
 }

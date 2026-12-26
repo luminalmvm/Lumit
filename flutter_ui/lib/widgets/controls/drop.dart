@@ -8,6 +8,7 @@ import '../../theme/motion.dart';
 import '../dashed_outline.dart';
 import 'base.dart';
 import 'motion.dart';
+import 'reveal.dart';
 
 int _landings = 0;
 int _quiet = -1;
@@ -214,17 +215,16 @@ class _LandingState extends State<_Landing>
           top: at.dy,
           child: IgnorePointer(
             child: home != null
-                ? Opacity(
-                    opacity: 1 -
-                        Curves.easeIn
-                            .transform(((_run.value - 0.5) * 2).clamp(0, 1)),
-                    child: child,
+                ? EdgeReveal(
+                    progress: 1 - Curves.easeIn.transform(((_run.value - 0.5) * 2).clamp(0, 1)),
+                    edge: Alignment.centerLeft,
+                    child: child!,
                   )
                 : CustomPaint(
                     painter: _PuffPainter(
                         _run.value, widget.ring, widget.landing),
-                    child: Opacity(
-                      opacity: 1 - Curves.easeOut.transform(_run.value),
+                    child: EdgeReveal(
+                      progress: 1 - Curves.easeOut.transform(_run.value),
                       child: Transform.scale(
                         scale: 1 - 0.14 * travel.value,
                         alignment: Alignment.topLeft,

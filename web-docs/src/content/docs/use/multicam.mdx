@@ -8,7 +8,7 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 
 A **multicam comp** holds the cameras and recorders of one shoot, each on a track of its own,
-in step. Each track is an **angle**. In the [Cut workspace](/use/cutting/) a multicam comp is
+in step. Each track is an **angle**. In the [NLE workspace](/use/cutting/) a multicam comp is
 cut as it plays, by picking angles in the **angle viewer**.
 
 <Shot file="multicam.png" caption="The angle viewer beside the composition, and multicam clips on the tracks." eager/>
@@ -37,7 +37,7 @@ multicam comp…**. It is also on the **Composition** menu.
 | **Starts** | Each angle's first file starts with the comp, and its other files follow on. |
 
 **Make** starts the sync. The window shows how far it has got, and **Cancel** stops it with
-nothing made. The new comp is selected in the Project panel, and in the Cut workspace its
+nothing made. The new comp is selected in the Project panel, and in the NLE workspace its
 angles show in the source view.
 
 The comp takes the frame size and rate most of the picture files have. An angle of another
@@ -59,7 +59,7 @@ wearing its colour.
 
 ## The angle viewer
 
-Double-click a multicam clip, or in the Cut workspace a multicam comp in the Project panel,
+Double-click a multicam clip, or in the NLE workspace a multicam comp in the Project panel,
 to show its angles in the [source view](/use/cutting/#the-source-view). **Show angles** on
 the clip's menu does the same. While the playhead is over a multicam clip, the angle viewer
 shows the moment under it and plays with it.
@@ -82,7 +82,7 @@ The angle viewer opens on **Picture**.
 | --- | --- |
 | Click an angle | Cuts the multicam clip at the playhead and switches the piece after the cut. |
 | `Alt`+click | Switches the clip under the playhead without a cut. |
-| `Shift`+click | Shows the angle across the work area. |
+| `Shift`+click | Shows the angle across the time selection in NLE. |
 | `Ctrl`+`Alt`+click | Hears the angle's sound under the clip as well, or no longer. |
 
 With no multicam clip under the playhead, the angle viewer stands on its own frame with a
@@ -103,7 +103,7 @@ Out mark, else to the end of the clip.
 ## Cutting
 
 Play, and cut to the angles as the shot goes. Each cut is one undo step, and clears the
-Cut timeline's selection.
+NLE timeline's selection.
 
 | Key | What it does |
 | --- | --- |
@@ -121,9 +121,8 @@ With no multicam clip under the playhead, the digits go to their [markers](/use/
   angle ▸** their sound.
 - **Add sound ▸** hears another angle's sound under the clip as well. Switching leaves it on
   its angle.
-- A cut inside one multicam clip, like any cut that changed nothing, is drawn dotted.
-  **Join** on the clip's menu takes it away, and the later piece takes the earlier one's
-  angle.
+- To remove a cut inside one multicam clip, choose **Join** on the clip's menu.
+  The later piece takes the earlier one's angle.
 - The **Roll** tool moves a cut between two angles.
 - **Flatten** puts the footage the angle plays in the clip's place. Each piece keeps its
   file's own effects and fades, then the angle track's effects, then the clip's effects,
@@ -136,12 +135,12 @@ With no multicam clip under the playhead, the digits go to their [markers](/use/
   their sound against another angle. **Syncing** stands in the top line's
   [list](/use/workspaces/#activity) while it runs, with **Cancel**. A file that would land on
   another stays where it was, and a notice names it.
-- [Captions](/use/captions/) made from a track of multicam clips follow the angle each clip
-  plays.
+- [Captions](/use/captions/) use the angles playing when you create them.
+  Changing an angle later leaves those captions alone.
 
 <Shot file="use-multicam-angle-menu.webp" caption="A multicam clip's menu, with Angle open." />
 
-<Shot file="use-multicam-tracks.webp" caption="A multicam comp open in the Cut timeline, an angle to a track." />
+<Shot file="use-multicam-tracks.webp" caption="A multicam comp open in the NLE timeline, an angle to a track." />
 
 ## Markers on footage
 

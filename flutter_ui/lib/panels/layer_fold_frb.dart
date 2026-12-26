@@ -1,12 +1,24 @@
+import '../state/group_clock.dart';
+import 'animation_lanes.dart';
 // What a layer shows when it is twirled open in the Timeline: the section
 // headings, and the property rows under whichever of them are open.
 //
 // **One list, two halves.** The Timeline is a table: names on the left, lanes on
 // the right, and a row of one has to be the same height as the row of the other
 // or every bar drifts away from its own layer. So the fold-out is worked out
-// *once*, as a list of rows, and each half walks the same list.
+// *once*, as a list of rows, and each half walks the same list — the outline
+// drawing each row's controls, the lane side leaving each row's height. Nothing
+// has to be kept in step by hand because there is only one description of it.
+//
+// **The groups.** Transform always (every layer has one), Effects when the layer
+// has any, Audio only when the layer's source actually carries sound
+// (docs/07 §4.3), and Retime above them all when the layer has one. Masks are
+// not built yet. A group is a heading with
+// its own twirl, so opening a layer shows a tidy list of headings and you open
+// only the one you want — which is what the spec asks for and what keeps a busy
+// comp from becoming a wall of numbers.
 
-import 'package:lumit_flutter/state/group_clock.dart';
+import '../state/text_documents.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
 
@@ -14,27 +26,29 @@ import 'package:flutter/services.dart';
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
-import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane;
+import 'package:lumit_flutter/state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage, copyRowsWithoutLane, shownClipName;
+import '../state/effect_target.dart' show EffectTarget, StackGraphReference;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
-import 'package:lumit_flutter/state/text_documents.dart'
-    show writeTextSourceScalar;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 import 'package:uuid/uuid.dart';
 
 import 'audio_routes_frb.dart' show writeSend;
+import 'clip_curve_clock.dart';
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'graph_panel.dart' show DrivenParam;
 import 'light_rows_frb.dart';
 import 'model_fold_rows.dart';
+import 'retime_commands.dart' show canRetimeClip, writeRetimeCurve;
 import 'particulate_systems.dart' show effectShownName;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
@@ -42,11 +56,75 @@ import 'timeline_metrics_frb.dart' show keyShapeOfSide;
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
 
+final class FoldAnimationRow extends LayerFoldRow {
+  final LayerFoldRow parent;
+  final BridgeAnimationLane lane;
+  final List<BridgeScalar> scalars;
+  final bool weight;
+
+  final bool expanded;
+
+  FoldAnimationRow withWeightOpen(bool open) =>
+      open == expanded ? this : FoldAnimationRow(parent, lane, scalars, false, expanded: open);
+
+  FoldAnimationRow get weightRow => FoldAnimationRow(parent, lane, [lane.weight], true);
+
+  FoldAnimationRow(this.parent, this.lane, this.scalars, this.weight, {this.expanded = false})
+      : super(parent.depth + (weight ? 2 : 1), toolClip: parent.toolClip);
+}
+
+List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
+  FoldTransformRow(:final group,:final transform)=>[
+    for(final a in group.axes)read(transform,a.prop)
+  ],
+  FoldEffectParamRow(driven: _?)=> const [],
+  FoldEffectParamRow(:final info,:final param,value:BridgeEffectValue_Float(:final field0))=>[
+    field0,
+    for (final pair in cachedListPairs(info.name))
+      if (pair.x == param.id && info.linkedPairs.contains(pair.stem))
+        for (final value in info.values)
+          if (value.id == pair.y) if (value.value case BridgeEffectValue_Float(:final field0)) field0
+  ],
+  FoldEffectParamRow(value:BridgeEffectValue_Colour(:final field0))=>[field0.r,field0.g,field0.b,field0.a],
+  FoldEffectParamRow(value:BridgeEffectValue_Point(:final field0))=>[field0.x,field0.y],
+  FoldEffectParamRow(value:BridgeEffectValue_Seed(:final field0))=>[field0],
+  FoldAnimationRow() => const [],
+  FoldRetimeRow(:final scalar) when scalar.baseCurve is BridgeScalar_Expression => const [],
+  FoldTextRow(:final source) when !source.counts => const [],
+  _=>[if(foldRowScalar(row) case final s?)s],
+};
+
+Iterable<FoldAnimationRow> animationChildren(
+    LayerFoldRow row, String id, Set<String> open) sync* {
+  final axes = animationAxes(row);
+  if (axes.isEmpty) return;
+  for (final lane in axes.first.lanes) {
+    final parts = [
+      for (final axis in axes)
+        if (axis.lane(lane.id.toString()) case final l?) l.value
+    ];
+    final expanded = open.contains(lanePath(foldRowPath(id, row), lane, false));
+    final child = FoldAnimationRow(row, lane, parts, false, expanded: expanded);
+    yield child;
+    if (expanded) yield child.weightRow;
+  }
+}
+
+List<LayerFoldRow> withAnimationRows(
+        List<LayerFoldRow> rows, String id, Set<String> open) => [
+      for (final row in rows) ...[row, ...animationChildren(row, id, open)]
+    ];
+
 sealed class LayerFoldRow {
   /// How far this row is indented — 1 for a section heading, 2 for a property
   /// under one, 3 for a parameter under an effect.
   final int depth;
-  const LayerFoldRow(this.depth);
+  final UuidValue? toolClip;
+  const LayerFoldRow(this.depth, {this.toolClip});
+
+  LayerReference toolOwner(LayerReference layer) =>
+      toolClip == null ? layer : layer.forGraph(toolClip);
+
 }
 
 final class FoldGroupRow extends LayerFoldRow {
@@ -69,6 +147,7 @@ final class FoldGroupRow extends LayerFoldRow {
   final bool named;
 
   final bool? waveform;
+  final EffectTarget? effectTarget;
 
   /// The rows a shut heading holds, so its lane can draw their keys as a
   /// shut layer's bar does ([keysOfRows]). Empty on an open heading, and
@@ -83,6 +162,8 @@ final class FoldGroupRow extends LayerFoldRow {
     this.named = false,
     this.shown,
     this.waveform,
+    super.toolClip,
+    this.effectTarget,
     this.inside = const [],
   }) : super(depth);
 }
@@ -92,8 +173,30 @@ final class FoldGroupRow extends LayerFoldRow {
 final class FoldTransformRow extends LayerFoldRow {
   final TransformGroup group;
   final BridgeTransform transform;
-  const FoldTransformRow(this.group, this.transform, {required int depth})
+  final BridgeClip? placement;
+  const FoldTransformRow(this.group, this.transform, {required int depth, this.placement})
       : super(depth);
+}
+
+extension PlacementTransform on BridgeClip {
+  BridgeLayerKind get pictureKind => solid != null
+      ? BridgeLayerKind.solid
+      : sourceIsComp ? BridgeLayerKind.precomp : BridgeLayerKind.footage;
+
+  String? parameterOf(BridgeTransformProp property) =>
+      placementTransform?.bindings.where((binding) => binding.$1 == property).firstOrNull?.$2;
+
+  String transformPath(BridgeTransformProp property) =>
+      '${effectPath(clipFoldPrefix(id), '${transformEffect ?? id}')}/${parameterOf(property)}';
+}
+
+enum ClipSourceField { colour, size, coverage }
+
+final class FoldClipSourceRow extends LayerFoldRow {
+  final BridgeClip clip;
+  final ClipSourceField field;
+
+  const FoldClipSourceRow(this.clip, this.field, {required int depth}) : super(depth);
 }
 
 enum GroupSetting { mode, retime }
@@ -153,6 +256,7 @@ final class FoldEffectParamRow extends LayerFoldRow {
   /// (`LayerReference.getClipEffects`), and that its keys are in clip time, so
   /// the lane draws them a clip's start along.
   final UuidValue? clip;
+  final bool onCompClock;
 
   /// This row is one of a placed graph's **Inputs**
   /// (docs/impl/node-graph-comp.md §5.3), the styles bit again: its own path
@@ -178,7 +282,7 @@ final class FoldEffectParamRow extends LayerFoldRow {
       this.driven,
       this.style = false,
       this.group,
-      this.clip,
+      this.clip, this.onCompClock = false,
       this.inputs = false,
       this.material = false,
       this.model = false,
@@ -191,7 +295,8 @@ final class FoldVolumeRow extends LayerFoldRow {
   /// carried here so the row draws without a bridge call. Null only
   /// for a caller that supplied none, which the panel never is.
   final BridgeScalar? scalar;
-  const FoldVolumeRow({this.scalar, required int depth}) : super(depth);
+  final UuidValue? clip;
+  const FoldVolumeRow({this.scalar, this.clip, required int depth}) : super(depth);
 }
 
 /// The layer's Pan, keyed like Volume, from full left at -100 to full right
@@ -225,12 +330,13 @@ final class FoldSendRow extends LayerFoldRow {
 /// exists always has a curve to draw.
 final class FoldRetimeRow extends LayerFoldRow {
   final BridgeScalar scalar;
-  const FoldRetimeRow(this.scalar, {required int depth}) : super(depth);
+  final CurvePlacement? placement;
+  const FoldRetimeRow(this.scalar, {required int depth, this.placement}) : super(depth);
 }
 
 final class FoldMaskRow extends LayerFoldRow {
   final BridgeMask mask;
-  const FoldMaskRow(this.mask, {required int depth}) : super(depth);
+  const FoldMaskRow(this.mask, {required int depth, super.toolClip}) : super(depth);
 }
 
 /// Which of a mask's animatable values a [FoldMaskValueRow] carries.
@@ -255,7 +361,7 @@ final class FoldMaskValueRow extends LayerFoldRow {
   /// one value each and no point to belong to.
   final int vertex;
   const FoldMaskValueRow(this.mask, this.value,
-      {required int depth, this.vertex = -1})
+      {required int depth, super.toolClip, this.vertex = -1})
       : super(depth);
 }
 
@@ -676,6 +782,12 @@ BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
       mixing: view.gradientMixing,
     );
 
+/// Which of a repeater's numbers describe the **step** it takes: everything
+/// but the count itself, which is the row that is always there to find.
+bool isRepeatStepValue(ShapeValue value) =>
+    shapeModifierOf(value) == ShapeAdd.repeater &&
+    value != ShapeValue.repeatCopies;
+
 /// True once a repeater draws more than one copy. A still count of one draws
 /// the art once, and its step rows would be nine rows of nothing.
 bool isRepeated(BridgeShapeRepeater repeater) => switch (repeater.copies) {
@@ -785,6 +897,10 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.lineJoin => l10n.shapeLineJoin,
     };
 
+/// One of a shape item's numbers, or one of a modifier entry's, on a row of
+/// its own under it. A row rather than another control on the entry's own
+/// row, for the reason [FoldMaskValueRow] gives: a property without a row has
+/// nowhere to put the stopwatch that animates it.
 final class FoldShapeValueRow extends LayerFoldRow {
   final BridgeShapeItem? item;
   final BridgeShapeModifier? modifier;
@@ -805,12 +921,12 @@ final class FoldShapeValueRow extends LayerFoldRow {
 
 final class FoldStrokeRow extends LayerFoldRow {
   final BridgeStroke stroke;
-  const FoldStrokeRow(this.stroke, {required int depth}) : super(depth);
+  const FoldStrokeRow(this.stroke, {required int depth, super.toolClip}) : super(depth);
 }
 
 final class FoldPuppetPinRow extends LayerFoldRow {
   final BridgePuppetPin pin;
-  const FoldPuppetPinRow(this.pin, {required int depth}) : super(depth);
+  const FoldPuppetPinRow(this.pin, {required int depth, super.toolClip}) : super(depth);
 }
 
 /// Which of a pin's numbers a [FoldPuppetValueRow] carries.
@@ -820,10 +936,14 @@ final class FoldPuppetPinRow extends LayerFoldRow {
 /// bend pin adds the turn and the size it makes. [puppetValuesFor] is the list.
 enum PuppetValue { positionX, positionY, rotation, scale, amount }
 
+/// One of a pin's numbers on a row of its own under it — a place, a
+/// turn, an amount. A row rather than a second number squeezed onto the pin's
+/// own row, for the reason [FoldMaskValueRow] gives: a property without a row
+/// has nowhere to put the stopwatch that animates it.
 final class FoldPuppetValueRow extends LayerFoldRow {
   final BridgePuppetPin pin;
   final PuppetValue value;
-  const FoldPuppetValueRow(this.pin, this.value, {required int depth})
+  const FoldPuppetValueRow(this.pin, this.value, {required int depth, super.toolClip})
       : super(depth);
 }
 
@@ -873,6 +993,7 @@ BridgeScalar puppetScalarOf(BridgePuppetPin pin, PuppetValue value) =>
 /// every write here is "the pin, with this changed".
 BridgePuppetPin puppetPinCopy(
   BridgePuppetPin pin, {
+  UuidValue? id,
   String? name,
   double? extent,
   BridgeScalar? x,
@@ -882,7 +1003,7 @@ BridgePuppetPin puppetPinCopy(
   BridgeScalar? amount,
 }) =>
     BridgePuppetPin(
-      id: pin.id,
+      id: id ?? pin.id,
       name: name ?? pin.name,
       kind: pin.kind,
       x: x ?? pin.x,
@@ -907,13 +1028,22 @@ BridgePuppetPin puppetPinWithScalar(
 /// Both are a per cent of the stroke's own length.
 enum StrokeValue { start, end }
 
+/// A stroke's Start or End on a row of its own under it — the pair
+/// that makes a stroke draw itself on. A row rather than another number on the
+/// stroke's own row, for the reason [FoldMaskValueRow] gives: a property
+/// without a row has nowhere to put the stopwatch that animates it.
 final class FoldStrokeValueRow extends LayerFoldRow {
   final BridgeStroke stroke;
   final StrokeValue value;
-  const FoldStrokeValueRow(this.stroke, this.value, {required int depth})
+  const FoldStrokeValueRow(this.stroke, this.value, {required int depth, super.toolClip})
       : super(depth);
 }
 
+/// One of an animator's numbers on a row of its own under it — the
+/// three that say which letters are reached, then the five property groups. A
+/// row rather than another number squeezed onto the animator's own row, for
+/// the reason [FoldMaskValueRow] gives: a property without a row has nowhere to
+/// put the stopwatch that animates it.
 final class FoldAnimatorValueRow extends LayerFoldRow {
   final int index;
   final BridgeTextAnimator animator;
@@ -965,9 +1095,8 @@ final class FoldFlowRow extends LayerFoldRow {
 
   /// The whole group's parameters, read once per document revision by the
   /// panel and carried here so the row draws without a bridge call.
-  /// Null only for a caller that supplied none, which the panel never is.
-  final BridgeFlowParams? params;
-  const FoldFlowRow(this.kind, {this.rate, this.params, required int depth})
+  final BridgeFlowParams params;
+  const FoldFlowRow(this.kind, {this.rate, required this.params, required int depth})
       : super(depth);
 }
 
@@ -1012,7 +1141,7 @@ final class FoldWaveformRow extends LayerFoldRow {
 }
 
 final class FoldTextRow extends LayerFoldRow {
-  final BridgeTextSource source;
+  final BridgeTextDocument source;
   const FoldTextRow(this.source, {required int depth}) : super(depth);
 }
 
@@ -1037,6 +1166,8 @@ BridgeScalar leadScalar(List<BridgeScalar> channels) =>
 /// empty for rows with nothing keyed. A multi-axis transform row has one key
 /// for each time any of its axes does ([rowKeysOf]).
 List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final scalars) => rowKeysOf(scalars),
+      _ when foldRowScalar(row) is BridgeScalar_Layered => rowKeysOf(animationAxes(row).map(asKeyed)),
       // Keys kept under an expression are drawn as any others.
       FoldTransformRow(:final group, :final transform) => rowKeysOf(
           [for (final axis in group.axes) asKeyed(read(transform, axis.prop))]),
@@ -1061,18 +1192,7 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
           BridgeScalar_Keyframed(:final field0) => field0,
           _ => const [],
         },
-      FoldEffectParamRow(:final value) => switch (value) {
-          BridgeEffectValue_Float(:final field0) ||
-          BridgeEffectValue_Seed(:final field0) =>
-            keysOfScalar(field0) ?? const [],
-          // A Colour's and a Point's channels key together, from one
-          // stopwatch, so the first keyed channel's times are the row's.
-          BridgeEffectValue_Colour(:final field0) =>
-            rowKeysOf([field0.r, field0.g, field0.b, field0.a].map(asKeyed)),
-          BridgeEffectValue_Point(:final field0) =>
-            rowKeysOf([field0.x, field0.y].map(asKeyed)),
-          _ => const [],
-        },
+      FoldEffectParamRow(:final value) => effectValueKeys(value),
       // A mask's numbers key like any other scalar; its **shape** keys as whole
       // paths, and those keys carry their own eases and a counted-up value,
       // so the lane draws their diamonds and the graph can draw the
@@ -1112,6 +1232,26 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
               },
       _ => const [],
     };
+
+/// The rows of [rows] the **Animated filter** admits (6.43): every row
+/// that actually carries keyframes, and the headings that lead down to one.
+///
+/// In plain terms: with the filter on, a layer shows its keyed properties and
+/// nothing else — Transform's heading only when a transform property is keyed,
+/// an effect's name only when one of its parameters is, and a mask's row only
+/// when one of its values is. A heading with nothing keyed beneath it goes with
+/// its contents, which is the whole point: the filter answers "what is
+/// animated in this composition", not "what could be".
+///
+/// Read **backwards** because that is where the answer is: a heading's fate is
+/// decided by the rows *after* it, so one pass from the end carries "the
+/// shallowest row still kept" along with it and every heading shallower than
+/// that is a heading something kept sits under. Any row with no keys of its own
+/// is treated as a possible container, so the mask row above a keyed feather
+/// survives on the same rule the Effects heading does — one rule, not one per
+/// kind of heading.
+List<LayerFoldRow> animatedFoldRows(List<LayerFoldRow> rows) =>
+    revealFoldRows(rows, RevealFilter.keyframed);
 
 /// Which rows a reveal keeps — the three Animation ▸ Reveal commands,
 /// widening one at a time.
@@ -1173,9 +1313,10 @@ List<LayerFoldRow> revealFoldRows(
   for (var i = rows.length - 1; i >= 0; i--) {
     final row = rows[i];
     final container = need != null && row.depth < need;
+    final path = filter == RevealFilter.picked ? foldRowPath(layerId, row) : null;
     if (!container &&
         !(filter == RevealFilter.picked
-            ? picked.contains(foldRowPath(layerId, row))
+            ? picked.any((root) => root == path || isUnderPath(root, path!))
             : foldRowRevealed(row, filter,
                 compWidth: compWidth, compHeight: compHeight))) {
       continue;
@@ -1183,27 +1324,40 @@ List<LayerFoldRow> revealFoldRows(
     keep[i] = true;
     need = row.depth;
   }
-  return [
-    for (var i = 0; i < rows.length; i++)
-      if (keep[i]) rows[i],
-  ];
+  final visible = <LayerFoldRow>[];
+  LayerFoldRow? property;
+  for (final (i, row) in rows.indexed) {
+    if (row is! FoldAnimationRow) {
+      property = keep[i] ? row : null;
+      if (keep[i]) visible.add(row);
+    } else if (!row.weight && identical(row.parent, property)) {
+      final weight = i + 1 < rows.length && keep[i + 1] &&
+          rows[i + 1] is FoldAnimationRow && rows[i + 1].depth > row.depth;
+      visible.add(row.withWeightOpen(weight));
+      if (weight) visible.add(rows[i + 1]);
+    }
+  }
+  return visible;
 }
 
-/// [rows] with the headings in [shut] twirled up: each keeps its own row,
-/// reads as shut, and loses the rows under it.
-///
-/// Applied after [revealFoldRows], not before. A heading shut first has no
-/// keyed row left under it, so the filter would drop the heading itself and
-/// leave nothing to twirl back down.
-List<LayerFoldRow> withHeadingsShut(
-    List<LayerFoldRow> rows, Set<String> shut) {
-  if (shut.isEmpty) return rows;
+List<LayerFoldRow> withRevealFolds(
+    List<LayerFoldRow> rows, Map<String, bool> folds, String layerId) {
+  if (folds.isEmpty) return rows;
+  final shut = {for (final e in folds.entries) if (!e.value) e.key};
   final out = <LayerFoldRow>[];
   int? under;
   for (final (index, row) in rows.indexed) {
     if (under != null && row.depth > under) continue;
     under = null;
-    if (row is FoldGroupRow && shut.contains(row.path)) {
+    if (row is FoldAnimationRow && !row.weight) {
+      final open = folds[foldRowPath(layerId, row)] ?? row.expanded;
+      out.add(row.withWeightOpen(open));
+      if (!open) {
+        under = row.depth;
+      } else if (!row.expanded) {
+        out.add(row.weightRow);
+      }
+    } else if (row is FoldGroupRow && shut.contains(row.path)) {
       under = row.depth;
       out.add(FoldGroupRow(
         path: row.path,
@@ -1213,6 +1367,8 @@ List<LayerFoldRow> withHeadingsShut(
         enabled: row.enabled,
         named: row.named,
         shown: row.shown,
+        toolClip: row.toolClip,
+        effectTarget: row.effectTarget,
         inside: [
           ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
         ],
@@ -1261,7 +1417,7 @@ bool foldRowRevealed(
   // and a wire from the node graph hands it over. Both are animation
   // in the only sense that matters here — the number is not the user's to
   // drag, and it is not the same at every frame.
-  if (foldRowScalar(row) is BridgeScalar_Expression) return true;
+  if (foldRowScalar(row)?.baseCurve is BridgeScalar_Expression) return true;
   if (row is FoldEffectParamRow && row.driven != null) return true;
   return filter == RevealFilter.modified &&
       _foldRowChanged(row, compWidth, compHeight);
@@ -1273,6 +1429,7 @@ bool foldRowRevealed(
 /// which is why [laneKeysOf] reads those two out of the path key list
 /// instead.
 BridgeScalar? foldRowScalar(LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final scalars)=>scalars.first,
       // The lead axis: the axes of one row are driven together.
       FoldTransformRow(:final group, :final transform) =>
         read(transform, group.axes.first.prop),
@@ -1312,8 +1469,10 @@ BridgeScalar? foldRowScalar(LayerFoldRow row) => switch (row) {
 /// what it was made with.
 bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
     switch (row) {
+      FoldAnimationRow(:final weight, :final lane) =>
+        !weight || _differs(lane.weight, 100),
       FoldTransformRow(:final group, :final transform) => group.axes.any((a) {
-          final scalar = read(transform, a.prop);
+          final scalar = read(transform, a.prop).baseCurve;
           final fresh = transformDefault(a.prop, compWidth, compHeight);
           // No default to compare against — the Anchor, whose seeded value is
           // the source's own half-size, and Position with no comp size to
@@ -1325,7 +1484,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
             _ => true,
           };
         }),
-      FoldVolumeRow(:final scalar) => switch (scalar) {
+      FoldVolumeRow(:final scalar) => switch (scalar?.baseCurve) {
           null => false,
           BridgeScalar_Static(:final field0) => field0 != 0,
           _ => true,
@@ -1377,6 +1536,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldShapeGroupRow() ||
       FoldShapePaintRow() =>
         true,
+      FoldClipSourceRow() ||
       FoldWaveformRow() ||
       FoldSettingRow() ||
       FoldGroupSettingRow() ||
@@ -1388,7 +1548,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
 /// Whether [scalar] reads other than [fresh], the value it is made with. A
 /// value with no fresh one to compare, a pin's place or a shape's size, says
 /// nothing, as the Anchor does.
-bool _differs(BridgeScalar scalar, double? fresh) => switch (scalar) {
+bool _differs(BridgeScalar scalar, double? fresh) => switch (scalar.baseCurve) {
       _ when fresh == null => false,
       BridgeScalar_Static(:final field0) => (field0 - fresh).abs() > 1e-6,
       _ => true,
@@ -1545,10 +1705,20 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
           group: info.customName ?? effectLabelOf(info.name),
           label: engineLabel(param.label),
         ),
-      FoldMaskValueRow(:final mask, :final value) => (
+      FoldMaskValueRow(:final mask, :final value, :final vertex) => (
           group: mask.name,
-          label: maskValueLabel(value)
+          label: maskValueLabel(value, vertex)
         ),
+      FoldShapeValueRow(:final item, :final modifier, :final value, :final stop) => (
+          group: modifier?.name ?? item?.name, label: shapeValueLabel(value, stop: stop)),
+      FoldStrokeValueRow(:final stroke, :final value) => (
+          group: stroke.name, label: strokeValueLabel(value)),
+      FoldPuppetValueRow(:final pin, :final value) => (
+          group: pin.name, label: puppetValueLabel(value)),
+      FoldVolumeRow(:final clip) => (group: null, label: clip == null ? l10n.volume : l10n.audioGain),
+      FoldPanRow() => (group: null, label: l10n.audioPan),
+      FoldGainRow() => (group: null, label: l10n.audioGain),
+      FoldSendRow(:final bus) => (group: l10n.audioSends, label: bus),
       FoldAnimatorValueRow(:final animator, :final value) => (
           group: animator.name,
           label: textAnimatorValueLabel(value, animator)
@@ -1560,7 +1730,11 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
 /// layer's rows as though every twirl in it were down.
 const Set<String> everyFoldPath = _EveryPath();
 
-/// The **Animated filter**'s answer for every layer there is: keyed rows only.
+/// The **Animated filter**'s answer for every layer there is: keyed rows only,
+/// whichever layer is asked about, so the filter is on for the whole comp
+/// rather than for the handful of layers a reveal opened. The
+/// same trick [everyFoldPath] plays, one map along: a reveal names the layers
+/// it filters, and the strip filters them all.
 const Map<String, RevealFilter> everyLayerKeyframed = _EveryLayer();
 
 class _EveryLayer extends MapBase<String, RevealFilter> {
@@ -1624,6 +1798,14 @@ BridgeMask maskWithScalar(BridgeMask mask, MaskValue value, BridgeScalar to,
       pathKeys: mask.pathKeys,
     );
 
+/// A set that holds every path there is.
+///
+/// [layerFoldRows] asks `open.contains(path)` to decide which twirls are down;
+/// handed this, it answers yes to all of them and builds the layer's rows as
+/// if the whole fold-out were open. That is what [layerKeys] wants — every
+/// keyed property, whatever the user has actually twirled — and it gets it
+/// without anyone having to enumerate a layer's paths first, so there stays
+/// one description of what a layer's rows are.
 class _EveryPath extends SetBase<String> {
   const _EveryPath();
   @override
@@ -1649,17 +1831,31 @@ class _EveryPath extends SetBase<String> {
 /// say the same thing on one row, so this walks the fold-out as though every
 /// twirl were down and gathers what each lane would have drawn.
 ///
-/// **One key per time.** Two properties keyed on the same frame would draw one
-/// diamond exactly on top of another.
+/// **One key per time.** Two properties keyed on the same frame drew one
+/// diamond exactly on top of another, so the second was never seen; a baked
+/// import, where all seven of a camera's curves are keyed on every frame, paid
+/// for seventeen thousand of them to show two thousand. The first key on a
+/// time is kept and the rest dropped, which leaves the row looking as it
+/// always did.
 List<BridgeKeyframe> layerKeys({
   required BridgeLayerEntry entry,
-  required bool hasAudio,
+  bool hasAudio = false,
 }) =>
     keysOfRows(layerFoldRows(
       entry: entry,
       open: everyFoldPath,
       hasAudio: hasAudio,
     ));
+
+List<BridgeKeyframe> effectValueKeys(BridgeEffectValue? value) => switch (value) {
+      BridgeEffectValue_Float(:final field0) ||
+      BridgeEffectValue_Seed(:final field0) => keysOfScalar(field0) ?? const [],
+      BridgeEffectValue_Colour(:final field0) =>
+        rowKeysOf([field0.r, field0.g, field0.b, field0.a].map(asKeyed)),
+      BridgeEffectValue_Point(:final field0) =>
+        rowKeysOf([field0.x, field0.y].map(asKeyed)),
+      _ => const [],
+    };
 
 /// Every key on [rows], one for each instant, for a summary of them.
 List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
@@ -1699,9 +1895,9 @@ BridgeScalar strokeScalarOf(BridgeStroke stroke, StrokeValue value) =>
     };
 
 BridgeStroke strokeWithScalar(
-        BridgeStroke stroke, StrokeValue value, BridgeScalar to) =>
+        BridgeStroke stroke, StrokeValue value, BridgeScalar to, {UuidValue? id}) =>
     BridgeStroke(
-      id: stroke.id,
+      id: id ?? stroke.id,
       name: stroke.name,
       points: stroke.points,
       colour: stroke.colour,
@@ -1975,6 +2171,7 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
 /// setting that quietly reset itself when you dragged something else.
 BridgeShapeItem shapeItemWith(
   BridgeShapeItem item, {
+  UuidValue? id,
   String? name,
   List<BridgeVertex>? vertices,
   bool? closed,
@@ -2014,7 +2211,7 @@ BridgeShapeItem shapeItemWith(
   final made = item.primitive;
   final ends = item.strokeEnds;
   return BridgeShapeItem(
-    id: item.id,
+    id: id ?? item.id,
     name: name ?? item.name,
     vertices: vertices ?? item.vertices,
     closed: closed ?? item.closed,
@@ -2309,6 +2506,18 @@ BridgeShapeModifier modifierWith(BridgeShapeModifier modifier,
       own: modifier.own);
 }
 
+List<BridgeShapeEntry> shapeEntriesWithScalar(
+        List<BridgeShapeEntry> entries, FoldShapeValueRow row, BridgeScalar to) =>
+    switch (row.modifier) {
+      final m? => entries.withModifier(
+          m.id, (was) => modifierWith(was, value: row.value, to: to)),
+      null => entries.withItem(
+          row.item!.id,
+          (was) =>
+              shapeWithScalar(was, row.value, to,
+                  stop: shapeSlot(row.value, row.stop, 0))),
+    };
+
 /// A key's position on the comp's frame axis, computed Dart-side from its
 /// exact time and the comp's rate so a paint never crosses the bridge for it.
 ///
@@ -2347,24 +2556,6 @@ BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen,
   );
 }
 
-void startLayersAt(
-    CompositionReference comp, List<LayerReference> layers, int frame) {
-  if (frame <= 0 || layers.isEmpty) return;
-  if (layers.any((layer) => clockOf(layer) != null)) {
-    comp.fanLayers(layerIds: [
-      for (final layer in layers) layer.internallayerId
-    ], travels: [
-      for (final layer in layers)
-        onClock(comp, layer).timeOfFrame(frame: frame),
-    ]);
-    return;
-  }
-  comp.slideLayers(
-      layerIds: [for (final layer in layers) layer.internallayerId],
-      delta: frame,
-      nudgeTicks: 0);
-}
-
 /// Run [body] as **one undo step**, however many ops it commits.
 ///
 /// A gesture the model cannot say in a single op — stretching a block of
@@ -2393,6 +2584,40 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
   }
 }
 
+bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
+    {UuidValue Function(UuidValue)? member}) {
+  layer = row.toolOwner(layer);
+  switch (row) {
+    case FoldVolumeRow(:final clip):
+      if (clip == null) {
+        layer.setVolumeDb(value: next);
+      } else {
+        layer.setClipGainKeys(clip: clip, value: next);
+      }
+    case FoldPanRow():
+      layer.setPan(value: next);
+    case FoldSendRow(:final send):
+      writeSend(layer, send.bus, level: next);
+    case FoldTextRow(:final source):
+      return writeTextSourceScalar(layer, source.counts, next);
+    case FoldFlowRow(kind: FlowRowKind.inputRate):
+      layer.setFlowInputRate(value: next);
+    case FoldStrokeValueRow(:final stroke, :final value):
+      final id = member?.call(stroke.id) ?? stroke.id;
+      final current = layer.getPaint().where((item) => item.id == id).firstOrNull;
+      if (current == null) return false;
+      layer.setStroke(stroke: strokeWithScalar(current, value, next));
+    case FoldPuppetValueRow(:final pin, :final value):
+      final id = member?.call(pin.id) ?? pin.id;
+      final current = layer.getPuppet()?.pins.where((item) => item.id == id).firstOrNull;
+      if (current == null) return false;
+      layer.setPuppetPin(pin: puppetPinWithScalar(current, value, next));
+    default:
+      return false;
+  }
+  return true;
+}
+
 /// Move **several** of a lane row's keyframes at once, as one op per row — the
 /// block stretch, Reverse and the Ease popover's Stagger all land here.
 ///
@@ -2406,6 +2631,7 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 /// caller wraps them in an undo group ([asOneUndoStep]) so the whole of it is
 /// one step; that is the reason the group exists.
 bool moveLaneKeys({
+  required ClipCurveWriter writeClips,
   required BridgeLayerEntry entry,
   required LayerFoldRow row,
   required Map<int, BridgeRational?> times,
@@ -2415,6 +2641,9 @@ bool moveLaneKeys({
   CompositionReference? comp,
   Set<String> alsoMoving = const {},
 }) {
+  if (row.toolClip != null) {
+    entry = BridgeLayerEntry(layer: row.toolOwner(entry.layer), info: entry.info, cutInfo: entry.cutInfo);
+  }
   if (times.isEmpty) return false;
 
   List<BridgeKeyframe>? movedBy(
@@ -2439,7 +2668,7 @@ bool moveLaneKeys({
   List<BridgeKeyframe>? moved(List<BridgeKeyframe> keys) => movedBy(times, keys);
 
   switch (row) {
-    case FoldTransformRow(:final group, :final transform):
+    case FoldTransformRow(:final group, :final transform, :final placement):
       final rowKeys = laneKeysOf(row);
       if (times.keys.any((i) => i < 0 || i >= rowKeys.length)) return false;
       final props = <BridgeTransformProp>[];
@@ -2462,7 +2691,7 @@ bool moveLaneKeys({
         values.add(withKeys(scalar, next, 0));
       }
       if (props.isEmpty) return false;
-      entry.layer.setTransforms(props: props, values: values);
+      entry.layer.setTransforms(props: props, values: values, clip: placement?.id);
       return true;
 
     case FoldEffectParamRow(
@@ -2482,7 +2711,7 @@ bool moveLaneKeys({
       // the commit routes by the engine's shared instance lookup either way.
       final List<BridgeEffectInstance> stack;
       if (clipId != null) {
-        stack = entry.layer.getClipEffects(clip: clipId, onCompClock: false);
+        stack = entry.layer.getClipEffects(clip: clipId, onCompClock: row.onCompClock);
       } else if (group != null) {
         if (comp == null) return false;
         stack = comp.getGroupEffects(group: group);
@@ -2573,34 +2802,28 @@ bool moveLaneKeys({
       }
       return false;
 
-    case FoldRetimeRow(:final scalar):
+    case FoldRetimeRow(:final scalar, :final placement):
       final keys = keysOfScalar(scalar);
       if (keys == null) return false;
       final next = moved(keys);
       if (next == null) return false;
-      entry.layer.setRetimeProperty(value: withKeys(scalar, next, 0));
-      return true;
+      return writeRetimeCurve(entry.layer, withKeys(scalar, next, 0),
+          placement: placement, writeClips: writeClips);
 
-    case FoldVolumeRow(:final scalar):
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
+    case FoldVolumeRow() ||
+          FoldPanRow() ||
+          FoldSendRow() ||
+          FoldTextRow() ||
+          FoldFlowRow() ||
+          FoldStrokeValueRow() ||
+          FoldPuppetValueRow():
+      final scalar = foldRowScalar(row);
+      if (scalar == null) return false;
+      final keys = keysOfScalar(scalar);
+      if (keys == null) return false;
+      final next = moved(keys);
       if (next == null) return false;
-      entry.layer.setVolumeDb(value: BridgeScalar.keyframed(next));
-      return true;
-
-    case FoldPanRow(:final scalar):
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      entry.layer.setPan(value: BridgeScalar.keyframed(next));
-      return true;
-
-    case FoldSendRow(:final send):
-      if (send.level is! BridgeScalar_Keyframed) return false;
-      final next = moved((send.level as BridgeScalar_Keyframed).field0);
-      if (next == null) return false;
-      writeSend(entry.layer, send.bus, level: BridgeScalar.keyframed(next));
-      return true;
+      return writeRowScalar(entry.layer, row, withKeys(scalar, next, 0));
 
     case FoldMaskValueRow(:final mask, :final value, :final vertex):
       if (value == MaskValue.path) {
@@ -2626,9 +2849,11 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
-      final now = entry.layer.getMasks().firstWhere((m) => m.id == mask.id);
+      final current = entry.layer.getMasks().where((m) =>
+          m.id == mask.id).firstOrNull;
+      if (current == null) return false;
       entry.layer.setMask(
-        mask: maskWithScalar(now, value, BridgeScalar.keyframed(next), vertex),
+        mask: maskWithScalar(current, value, BridgeScalar.keyframed(next), vertex),
         at: null,
       );
       return true;
@@ -2666,24 +2891,27 @@ bool moveLaneKeys({
         );
         return true;
       }
-      final edits = <(int, BridgeScalar)>[];
+      if (item == null) return false;
+      final contents = entry.layer.getShapeContents();
+      final current = contents.where((entry) =>
+          shapeEntryId(entry) == item.id).firstOrNull?.kind;
+      if (current is! BridgeShapeEntryKind_Item) return false;
+      var written = current.field0;
       final slots = isColourValue(value)
           ? [for (final channel in const [0, 1, 2]) shapeSlot(value, stop, channel)]
           : [stop];
       for (final channel in slots) {
-        final shapeScalar = shapeScalarOf(item!, value, stop: channel);
+        final shapeScalar = shapeScalarOf(item, value, stop: channel);
         if (shapeScalar is! BridgeScalar_Keyframed) return false;
         final shapeNext = moved(shapeScalar.field0);
         if (shapeNext == null) return false;
-        edits.add((channel, BridgeScalar.keyframed(shapeNext)));
+        written = shapeWithScalar(
+            written, value, BridgeScalar.keyframed(shapeNext),
+            stop: channel);
       }
       entry.layer.setShapeContents(
-        contents: entry.layer.getShapeContents().withItem(
-            item!.id,
-            (was) => edits.fold(
-                was,
-                (item, edit) =>
-                    shapeWithScalar(item, value, edit.$2, stop: edit.$1))),
+        contents:
+            contents.withItem(item.id, (_) => written),
         at: null,
       );
       return true;
@@ -2707,44 +2935,6 @@ bool moveLaneKeys({
       );
       return true;
 
-    case FoldStrokeValueRow(:final stroke, :final value):
-      final scalar = strokeScalarOf(stroke, value);
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      final now =
-          entry.layer.getInfo().paint.firstWhere((s) => s.id == stroke.id);
-      entry.layer.setStroke(
-        stroke: strokeWithScalar(now, value, BridgeScalar.keyframed(next)),
-      );
-      return true;
-
-    case FoldPuppetValueRow(:final pin, :final value):
-      final scalar = puppetScalarOf(pin, value);
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      final now =
-          entry.layer.getPuppet()!.pins.firstWhere((p) => p.id == pin.id);
-      entry.layer.setPuppetPin(
-        pin: puppetPinWithScalar(now, value, BridgeScalar.keyframed(next)),
-      );
-      return true;
-
-    case FoldTextRow(:final source):
-      final keys = keysOfScalar(source.scalar);
-      final next = keys == null ? null : moved(keys);
-      if (next == null) return false;
-      writeTextSourceScalar(
-          entry.layer, source.counts, withKeys(source.scalar, next, 0));
-      return true;
-
-    case FoldFlowRow(rate: BridgeScalar_Keyframed(:final field0)):
-      final next = moved(field0);
-      if (next == null) return false;
-      entry.layer.setFlowInputRate(value: BridgeScalar.keyframed(next));
-      return true;
-
     case _:
       return false;
   }
@@ -2757,14 +2947,15 @@ bool moveLaneKeys({
 /// selecting `<layer>/effects/<effect>/<param>` is what tells the outline to
 /// highlight that effect's heading and that layer's row (docs/07 §4.3), and
 /// `startsWith` is the whole of the "is this my ancestor" test.
-String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
+String foldRowPath(String layerId, LayerFoldRow row) => _foldPath(
+    row.toolClip == null ? layerId : clipFoldPrefix(row.toolClip!), row);
+
+String _foldPath(String layerId, LayerFoldRow row) => switch (row) {
+      FoldAnimationRow(:final parent,:final lane,:final weight) => lanePath(foldRowPath(layerId,parent),lane,weight),
       FoldGroupRow(:final path) => path,
-      FoldTransformRow(:final group) => transformGroupPath(layerId, group),
-      // A group header's row roots under the group's own prefix, whichever
-      // layer's block it is drawn inside, and a clip's under the clip's own,
-      // inside the block of the row it is laid on - neither a group id nor a
-      // clip id can be mistaken for a layer's, so `layerIdOfPath` answers no
-      // layer for either.
+      FoldTransformRow(:final group, :final placement) => placement == null
+          ? transformGroupPath(layerId, group)
+          : placement.transformPath(group.axes.first.prop),
       FoldEffectParamRow(:final info, :final param, clip: final c?) =>
         '${effectPath(clipFoldPrefix(c), info.id.toString())}/${param.id}',
       FoldEffectParamRow(:final info, :final param, group: final g?) =>
@@ -2780,12 +2971,16 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldEffectParamRow(:final info, :final param, :final style) =>
         '${style ? stylePath(layerId, info.id.toString()) : effectPath(layerId, info.id.toString())}'
             '/${param.id}',
-      FoldVolumeRow() => '${audioPath(layerId)}/volume',
+      FoldVolumeRow(:final clip) => clip == null
+          ? '${audioPath(layerId)}/volume' : '${audioPath(clipFoldPrefix(clip))}/gain',
       FoldPanRow() => '${audioPath(layerId)}/pan',
       FoldGainRow() => '${audioPath(layerId)}/gain',
       FoldSendRow(:final send) => '${sendsPath(layerId)}/${send.bus}',
-      FoldRetimeRow() => retimePath(layerId),
+      FoldRetimeRow(:final placement) =>
+        retimePath(placement == null ? layerId : clipFoldPrefix(placement.clip.id)),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
+      FoldClipSourceRow(:final clip, :final field) =>
+        '${clipFoldPrefix(clip.id)}/source/${field.name}',
       FoldWaveformRow() => waveformPath(layerId),
       FoldTextRow() => '${textSourcePath(layerId)}/words',
       FoldExpressionRow(:final parent) =>
@@ -2978,7 +3173,8 @@ List<LayerFoldRow> effectFoldRows(
   required Set<String> open,
   required FoldEffectParamRow Function(BridgeParamInfo param, int depth) row,
 }) {
-  final params = foldEffectParams(fx, values);
+  final params = foldEffectParams(fx, values)
+      .where((p) => !fx.transformCrop || transformCropParams.contains(p.id)).toList();
   final groups = cachedListParameterGroups(fx.name);
   final groupOf = <String, int>{
     for (var i = 0; i < groups.length; i++)
@@ -3046,29 +3242,130 @@ List<LayerFoldRow> effectFoldRows(
   return rows;
 }
 
-/// The rows a clip's twirl shows. Nothing while the clip is shut.
+List<LayerFoldRow> pictureToolRows(String id, Set<String> open,
+    List<BridgeMask> masks, List<BridgeStroke> paint, BridgePuppet? block,
+    {UuidValue? clip, int depth = 1}) {
+  final rows = <LayerFoldRow>[];
+  if (masks.isNotEmpty) {
+    final masksOpen = open.contains(masksPath(id));
+    rows.add(FoldGroupRow(
+      path: masksPath(id),
+      label: l10n.foldMasks,
+      open: masksOpen,
+      depth: depth,
+      toolClip: clip,
+    ));
+    if (masksOpen) {
+      for (final mask in masks) {
+        rows.add(FoldMaskRow(mask, depth: depth + 1, toolClip: clip));
+        for (final value in MaskValue.values) {
+          if (value == MaskValue.vertexFeather) continue;
+          rows.add(FoldMaskValueRow(mask, value, depth: depth + 2, toolClip: clip));
+        }
+        for (var i = 0; i < mask.vertexFeather.length; i++) {
+          rows.add(FoldMaskValueRow(mask, MaskValue.vertexFeather,
+              depth: depth + 2, toolClip: clip, vertex: i));
+        }
+      }
+    }
+  }
+
+  if (paint.isNotEmpty) {
+    final paintOpen = open.contains(paintPath(id));
+    rows.add(FoldGroupRow(
+      path: paintPath(id),
+      label: l10n.foldPaint,
+      open: paintOpen,
+      depth: depth,
+      toolClip: clip,
+    ));
+    if (paintOpen) {
+      for (final stroke in paint) {
+        rows.add(FoldStrokeRow(stroke, depth: depth + 1, toolClip: clip));
+        for (final value in StrokeValue.values) {
+          rows.add(FoldStrokeValueRow(stroke, value, depth: depth + 2, toolClip: clip));
+        }
+      }
+    }
+  }
+
+  if (block case final puppet? when puppet.pins.isNotEmpty) {
+    final puppetOpen = open.contains(puppetPath(id));
+    rows.add(FoldGroupRow(
+      path: puppetPath(id),
+      label: l10n.foldPuppet,
+      open: puppetOpen,
+      depth: depth,
+      toolClip: clip,
+    ));
+    if (puppetOpen) {
+      for (final pin in puppet.pins) {
+        rows.add(FoldPuppetPinRow(pin, depth: depth + 1, toolClip: clip));
+        for (final value in puppetValuesFor(pin.kind)) {
+          rows.add(FoldPuppetValueRow(pin, value, depth: depth + 2, toolClip: clip));
+        }
+      }
+    }
+  }
+
+  return rows;
+}
+
+/// The rows a clip's twirl shows (docs/impl/audio-timeline.md §5): a heading
+/// with the clip's name, then one heading per effect on the clip and the
+/// ordinary [FoldEffectParamRow]s under whichever of those are open.
+///
+/// [groupHeaderFoldRows]'s own shape, rooted under [clipFoldPrefix] and drawn
+/// inside the row's block. Nothing while the clip is shut, which is what
+/// makes the clip's own twirl the switch: several clips may stand open at once,
+/// so each answers for itself.
 List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
+  BridgeLayerEntry? programmeLayer,
 }) {
   final cid = clipFoldPrefix(clip.id);
-  if (!open.contains(cid)) return const [];
+  final nativeArtwork = clipHasAuthoredLayer(clip);
+  final expanded = open.contains(cid);
+  if (!expanded && programmeLayer == null) return const [];
   final rows = <LayerFoldRow>[
     FoldGroupRow(
         path: cid,
-        label: clip.sourceName,
-        open: true,
+        label: programmeLayer == null
+            ? shownClipName(clip)
+            : l10n.effectsClipOwner(shownClipName(clip)),
+        effectTarget: programmeLayer == null ? null : (layer: programmeLayer.layer, clip: clip.id),
+        open: expanded,
         depth: 1,
         named: true),
   ];
-  for (final fx in clip.effects) {
+  if (!expanded) return rows;
+  final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
+  if (placement != null && clip.solid != null) {
+    final path = '$cid/source';
+    final visible = open.contains(path);
+    rows.add(FoldGroupRow(path: path, label: l10n.sourceSection, open: visible, depth: 2));
+    if (visible) {
+      rows.add(FoldClipSourceRow(clip, ClipSourceField.colour, depth: 3));
+      rows.add(FoldClipSourceRow(clip, ClipSourceField.size, depth: 3));
+    }
+  } else if (placement != null && clipNeedsCoverage(clip)) {
+    rows.add(FoldClipSourceRow(clip, ClipSourceField.coverage, depth: 2));
+  }
+  if (placement != null && programmeLayer!.info.clips.isNotEmpty &&
+      clip.retimed && canRetimeClip(clip)) {
+    rows.add(FoldRetimeRow(clipCurveClock(clip.displayedRetime, placement.entry, clip),
+        depth: 2, placement: placement));
+  }
+  void appendEffect(BridgeEffectInstanceInfo effect, int depth, {String? label}) {
+    final fx = placement == null ? effect : clipEffectOnProgrammeClock(effect, placement);
     final path = effectPath(cid, fx.id.toString());
     final fxOpen = open.contains(path);
     rows.add(FoldGroupRow(
       path: path,
-      label: fx.customName ?? effectLabelOf(fx.name),
+      label: fx.customName ?? label ?? effectLabelOf(fx.name),
       open: fxOpen,
-      depth: 2,
+      depth: depth,
       enabled: fx.enabled,
       named: fx.customName != null,
     ));
@@ -3076,15 +3373,87 @@ List<LayerFoldRow> clipFoldRows({
       final values = {for (final v in fx.values) v.id: v.value};
       rows.addAll(effectFoldRows(fx, values,
           path: path,
-          depth: 3,
+          depth: depth + 1,
           open: open,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
-              depth: depth, clip: clip.id)));
+              depth: depth, clip: clip.id, onCompClock: placement != null)));
     }
   }
-  return rows;
+
+  if (placement != null && (placement.entry.cutInfo ?? placement.entry.info).kind == BridgeLayerKind.audio) {
+    final path = audioPath(cid);
+    rows.add(FoldGroupRow(path: path, label: l10n.attrAudio, open: open.contains(path), depth: 2));
+    if (open.contains(path)) rows.add(FoldVolumeRow(scalar: clip.gain, clip: clip.id, depth: 3));
+  }
+  if (placement != null && !clip.sourceIsAdjustment
+      && (!nativeArtwork || clip.transformEffect != null)
+      && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {
+    final transformPath = effectPath(cid, (clip.transformEffect ?? clip.id).toString());
+    final openTransform = open.contains(transformPath);
+    if (clip.placementTransform case final content? when !nativeArtwork) {
+      rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection,
+        open: openTransform, depth: 2));
+      if (openTransform) {
+        for (final group in transformGroups(threeD: false,
+            modes: content.modes, kind: clip.pictureKind)) {
+          rows.add(FoldTransformRow(group, content.transform, depth: 3, placement: clip));
+        }
+        for (final effect in clip.effects.where((fx) => fx.transformCrop)) {
+          appendEffect(effect, 3);
+        }
+      }
+    } else if (clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
+        case final transform?) {
+      appendEffect(transform, 2);
+    } else {
+      rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
+    }
+  }
+  if (clip.placementTransform case final content? when !nativeArtwork) {
+    rows.addAll(pictureToolRows(cid, open, content.masks, content.paint, content.puppet,
+        clip: clip.id, depth: 2));
+  }
+  for (final effect in clip.effects) {
+    if (effect.id != clip.transformEffect && (!effect.transformCrop || nativeArtwork)) appendEffect(effect, 2);
+  }
+  return withAnimationRows(rows, cid, open);
 }
+
+typedef ClipRevealRows = ({
+  RevealFilter filter,
+  String? action,
+  Set<String> picked,
+  List<LayerFoldRow>? artwork,
+});
+
+List<LayerFoldRow> revealedClipRows(
+    BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
+    {required Map<String, bool> folds, required double width, required double height,
+    Set<String> picked = const {},
+    bool keepHeader = false}) {
+  final rows = clipFoldRows(
+      clip: clip, open: everyFoldPath, programmeLayer: entry);
+  final revealed = revealFoldRows(
+      rows,
+      filter,
+      layerId: entry.layer.internallayerId.toString(),
+      compWidth: width,
+      compHeight: height,
+    picked: picked,
+  );
+  return withRevealFolds(
+      keepHeader && revealed.isEmpty ? [rows.first] : revealed, folds, clipFoldPrefix(clip.id));
+}
+
+String? revealTransformAxis(String action) => switch (action) {
+      'reveal.position' => 'position',
+      'reveal.scale' => 'scale',
+      'reveal.rotation' => 'rotation',
+      'reveal.opacity' => 'opacity',
+      'reveal.anchor' => 'anchor',
+      _ => null,
+    };
 
 /// The path of a placed graph's **Inputs** group, and with a parameter's id
 /// after it, of each of its rows: there is only ever one instance.
@@ -3108,6 +3477,11 @@ String driversPath(String layerId) => '$layerId/drivers';
 String driverPath(String layerId, String driverId) =>
     '${driversPath(layerId)}/$driverId';
 
+/// The effect instance a fold path names, or null when the path is not one
+/// effect's heading (it is the Effects group itself, one parameter under an
+/// effect, or something else entirely). Used by the render-time indicator to
+/// put an effect's measured cost on its own row (docs/13 §7.1), and by the
+/// Timeline's heading menu to know which rows can be copied from.
 /// Whether a click is carrying one of the selection modifiers — Ctrl (Cmd) or
 /// Shift. A heading twirls on a plain click and only *picks* on a modified one:
 /// a Shift-click running over a stack of effects must not open every
@@ -3117,12 +3491,9 @@ bool get isModifiedClick =>
     HardwareKeyboard.instance.isMetaPressed ||
     HardwareKeyboard.instance.isShiftPressed;
 
-/// The effect instance a fold path names, or null when the path is not one
-/// effect's heading (it is the Effects group itself, one parameter under an
-/// effect, or something else entirely).
 String? effectIdOfPath(String path) {
   final parts = path.split('/');
-  if (parts.length != 3 || parts[1] != 'effects') return null;
+  if (parts.length != 3 || parts[1] != 'effects' || parts[0] == 'c:${parts[2]}') return null;
   return parts[2];
 }
 
@@ -3165,24 +3536,25 @@ String sendsPath(String layerId) => '$layerId/sends';
 
 String waveformPath(String layerId) => '$layerId/audio/waveform';
 
+bool hasLayerWaveform(BridgeLayerInfo info) => info.source is ItemReference_Footage;
+
 /// The rows to draw under an open layer, in order.
 ///
 /// `hasAudio` is passed in rather than asked for here because answering it means
 /// probing the file with FFmpeg, which is not work for a build — the Timeline
 /// caches it per layer, exactly as the Project panel caches missing media.
-/// `flowParams` is passed in for the same reason at a smaller scale: it is not
-/// in the read model, so the panel reads it once per document revision and the
-/// rows carry it. [busNames] names the send rows, by bus id.
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
+  bool inlineEffects = false,
+  bool artworkContents = false,
   required Set<String> open,
   required bool hasAudio,
-  BridgeFlowParams? flowParams,
   Map<String, DrivenParam> driven = const {},
   Map<String, String> busNames = const {},
 }) {
   final id = entry.layer.internallayerId.toString();
   final info = entry.info;
+  final audioOnly = info.kind == BridgeLayerKind.audio || info.kind == BridgeLayerKind.bus;
   final rows = <LayerFoldRow>[];
 
   // A reveal key (`P`, `S`, `R`, `T`, `A`) leaves exactly one Transform row
@@ -3191,7 +3563,7 @@ List<LayerFoldRow> layerFoldRows({
   // than passed in because the lanes build their rows from this same list and
   // must leave room for the same ones (docs/07 §4.3).
   final transformOpen = open.contains(transformPath(id));
-  final groups = transformGroups(
+  final groups = audioOnly ? const <TransformGroup>[] : transformGroups(
     threeD: info.switches.threeD,
     modes: info.axisModes,
     kind: meshKindOf(info),
@@ -3212,7 +3584,7 @@ List<LayerFoldRow> layerFoldRows({
   // the source the rest of the fold-out then transforms. A layer that has not
   // been given one shows no row rather than a dead control — and it stands
   // down while a solo is in force, for the same reason the other four rows do.
-  if (info.retime case final retime? when !soloed) {
+  if (info.retime case final retime? when !soloed && !artworkContents) {
     rows.add(FoldRetimeRow(retime, depth: 1));
   }
 
@@ -3221,7 +3593,7 @@ List<LayerFoldRow> layerFoldRows({
   // moment between two frames, and the transform then places the result. Only
   // on a layer whose flow switch is on — an empty heading is a promise the row
   // cannot keep.
-  if (info.flow && !soloed) {
+  if (info.flow case final params? when !audioOnly && !soloed && !artworkContents) {
     final flowOpen = open.contains(flowPath(id));
     rows.add(FoldGroupRow(
       path: flowPath(id),
@@ -3232,7 +3604,7 @@ List<LayerFoldRow> layerFoldRows({
           ? const []
           : [
               FoldFlowRow(FlowRowKind.inputRate,
-                  rate: info.flowInputRate, params: flowParams, depth: 2),
+                  rate: info.flowInputRate, params: params, depth: 2),
             ],
     ));
     if (flowOpen) {
@@ -3240,14 +3612,14 @@ List<LayerFoldRow> layerFoldRows({
         rows.add(FoldFlowRow(
           kind,
           rate: kind == FlowRowKind.inputRate ? info.flowInputRate : null,
-          params: flowParams,
+          params: params,
           depth: 2,
         ));
       }
     }
   }
 
-  if (info.textSource case final source? when !soloed) {
+  if (info.textSource case final source? when !soloed && !info.captionRow) {
     final textOpen = open.contains(textSourcePath(id));
     rows.add(FoldGroupRow(
       path: textSourcePath(id),
@@ -3259,7 +3631,17 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  if (groups.isNotEmpty) {
+  List<LayerFoldRow> cropRows(BridgeEffectInstanceInfo fx, Set<String> opened) {
+    final values = {for (final p in fx.values) p.id: p.value};
+    return effectFoldRows(fx, values,
+        path: effectPath(id, fx.id.toString()),
+        depth: 3,
+        open: opened,
+        row: (param, depth) => FoldEffectParamRow(fx, param, values[param.id],
+            depth: depth, driven: driven['${fx.id}/${param.id}']));
+  }
+
+  if (!audioOnly) {
     rows.add(FoldGroupRow(
       path: transformPath(id),
       label: l10n.transformSection,
@@ -3271,10 +3653,12 @@ List<LayerFoldRow> layerFoldRows({
               for (final g in groups)
                 if (g.section != TransformSection.material)
                   FoldTransformRow(g, info.transform, depth: 2),
+              for (final fx in info.effects.where((fx) => fx.transformCrop))
+                ...cropRows(fx, everyFoldPath),
             ],
     ));
   }
-  if (transformOpen &&
+  if (!audioOnly && transformOpen &&
       layerSettings(
               kind: meshKindOf(info),
               light: info.light,
@@ -3287,6 +3671,20 @@ List<LayerFoldRow> layerFoldRows({
     if (group.section != TransformSection.transform) continue;
     if (transformOpen || picked(group)) {
       rows.add(FoldTransformRow(group, info.transform, depth: 2));
+    }
+  }
+
+  if (!audioOnly && transformOpen) {
+    for (final fx in info.effects.where((fx) => fx.transformCrop)) {
+      final path = effectPath(id, fx.id.toString());
+      final cropOpen = open.contains(path);
+      rows.add(FoldGroupRow(
+          path: path,
+          label: effectLabelOf(fx.name),
+          open: cropOpen,
+          depth: 2,
+          inside: cropOpen ? const [] : cropRows(fx, everyFoldPath)));
+      if (cropOpen) rows.addAll(cropRows(fx, open));
     }
   }
 
@@ -3309,12 +3707,6 @@ List<LayerFoldRow> layerFoldRows({
         label: label,
         open: optionsOpen,
         depth: 2,
-        inside: optionsOpen
-            ? const []
-            : [
-                for (final g in options)
-                  FoldTransformRow(g, info.transform, depth: 3),
-              ],
       ));
     }
     if (optionsOpen) {
@@ -3622,7 +4014,7 @@ List<LayerFoldRow> layerFoldRows({
   // heading appears only once there is something under it.
   // A Text layer always has the heading, since its Add animator is how the
   // first animator is made.
-  if (info.kind == BridgeLayerKind.text || info.textAnimators.isNotEmpty) {
+  if (info.textSource != null || info.textAnimators.isNotEmpty) {
     final animatorsOpen = open.contains(animatorsPath(id));
     rows.add(FoldGroupRow(
       path: animatorsPath(id),
@@ -3715,84 +4107,7 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  // Masks, above Effects because that is the order they are applied in: a mask
-  // gates the layer's alpha *before* its effects run (docs/06 render order), so
-  // the fold-out reads top to bottom the way the picture is built. Like
-  // Effects, the heading appears only once there is something under it — an
-  // empty heading is a promise the row cannot keep.
-  if (info.masks.isNotEmpty) {
-    final masksOpen = open.contains(masksPath(id));
-    rows.add(FoldGroupRow(
-      path: masksPath(id),
-      label: l10n.foldMasks,
-      open: masksOpen,
-      depth: 1,
-    ));
-    if (masksOpen) {
-      for (final mask in info.masks) {
-        rows.add(FoldMaskRow(mask, depth: 2));
-        // Its values sit under it, the way an effect's parameters sit under
-        // the effect — shape first, because it is what the mask *is*, then the
-        // numbers in the order they apply.
-        for (final value in MaskValue.values) {
-          if (value == MaskValue.vertexFeather) continue;
-          rows.add(FoldMaskValueRow(mask, value, depth: 3));
-        }
-        // The per-point widths, under the one width they vary from,
-        // and only once the mask actually carries them: a mask feathered the
-        // ordinary way shows the four rows it always did.
-        for (var i = 0; i < mask.vertexFeather.length; i++) {
-          rows.add(FoldMaskValueRow(mask, MaskValue.vertexFeather,
-              depth: 3, vertex: i));
-        }
-      }
-    }
-  }
-
-  // Paint, between Masks and Effects, because that is where it happens: strokes
-  // are stamped into the layer's own pixels, which the masks then gate and the
-  // effects then process (docs/06 render order).
-  if (info.paint.isNotEmpty) {
-    final paintOpen = open.contains(paintPath(id));
-    rows.add(FoldGroupRow(
-      path: paintPath(id),
-      label: l10n.foldPaint,
-      open: paintOpen,
-      depth: 1,
-    ));
-    if (paintOpen) {
-      for (final stroke in info.paint) {
-        rows.add(FoldStrokeRow(stroke, depth: 2));
-        for (final value in StrokeValue.values) {
-          rows.add(FoldStrokeValueRow(stroke, value, depth: 3));
-        }
-      }
-    }
-  }
-
-  // Puppet, after Paint and before Effects, because that is the order the
-  // picture is built in: the paint is stamped into the layer's pixels, the
-  // masks gate them, the puppet carries the result through its mesh, and the
-  // effects then process what comes out (docs/impl/puppet.md §3). A group row
-  // with a child row per pin, as the masks are, and only once there is a pin —
-  // a block with none of them is a heading with nothing under it.
-  if (info.puppet case final puppet? when puppet.pins.isNotEmpty) {
-    final puppetOpen = open.contains(puppetPath(id));
-    rows.add(FoldGroupRow(
-      path: puppetPath(id),
-      label: l10n.foldPuppet,
-      open: puppetOpen,
-      depth: 1,
-    ));
-    if (puppetOpen) {
-      for (final pin in puppet.pins) {
-        rows.add(FoldPuppetPinRow(pin, depth: 2));
-        for (final value in puppetValuesFor(pin.kind)) {
-          rows.add(FoldPuppetValueRow(pin, value, depth: 3));
-        }
-      }
-    }
-  }
+  rows.addAll(pictureToolRows(id, open, info.masks, info.paint, info.puppet));
 
   // A Model layer's materials, a group of rows for each in its file, before
   // the effects that run on the picture they make. A Text or Shape layer's
@@ -3841,34 +4156,42 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (info.effects.isNotEmpty) {
+  if (artworkContents) return withAnimationRows(rows, id, open);
+
+  final holdsClips = entry.cutInfo != null || info.ownsClipLane;
+  final applied = info.effects.where((fx) => !fx.transformCrop);
+  if (applied.isNotEmpty || !inlineEffects && !audioOnly && holdsClips) {
+    final effectDepth = inlineEffects ? 1 : 2;
     List<LayerFoldRow> paramRows(
         BridgeEffectInstanceInfo fx, Set<String> opened) {
       final path = effectPath(id, fx.id.toString());
       final values = {for (final v in fx.values) v.id: v.value};
       return effectFoldRows(fx, values,
           path: path,
-          depth: 3,
+          depth: effectDepth + 1,
           open: opened,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
               depth: depth, driven: driven['${fx.id}/${param.id}']));
     }
 
-    final effectsOpen = open.contains(effectsPath(id));
-    rows.add(FoldGroupRow(
-      path: effectsPath(id),
-      label: l10n.workspaceEffects,
-      open: effectsOpen,
-      depth: 1,
-      inside: effectsOpen
-          ? const []
-          : [
-              for (final fx in info.effects) ...paramRows(fx, everyFoldPath),
-            ],
-    ));
+    final effectsOpen = inlineEffects || open.contains(effectsPath(id));
+    if (!inlineEffects) {
+      rows.add(FoldGroupRow(
+        path: effectsPath(id),
+        label: holdsClips ? l10n.effectsLayerStack : l10n.workspaceEffects,
+        effectTarget: holdsClips ? (layer: entry.layer, clip: null) : null,
+        open: effectsOpen,
+        depth: 1,
+        inside: effectsOpen
+            ? const []
+            : [
+                for (final fx in applied) ...paramRows(fx, everyFoldPath),
+              ],
+      ));
+    }
     if (effectsOpen) {
-      for (final fx in info.effects) {
+      for (final fx in applied) {
         final path = effectPath(id, fx.id.toString());
         final effectOpen = open.contains(path);
         rows.add(FoldGroupRow(
@@ -3877,7 +4200,7 @@ List<LayerFoldRow> layerFoldRows({
           // and the Effect controls read the same.
           label: effectShownName(fx, info.effects),
           open: effectOpen,
-          depth: 2,
+          depth: effectDepth,
           named: fx.customName != null,
           inside: effectOpen ? const [] : paramRows(fx, everyFoldPath),
         ));
@@ -3893,7 +4216,10 @@ List<LayerFoldRow> layerFoldRows({
   //
   // One subgroup per style in §2's pinned painting order, which is the order
   // the engine hands them over in — the fold does not sort, because there is
-  // nothing here for a user to reorder.
+  // nothing here for a user to reorder. The rows underneath are the ordinary
+  // [FoldEffectParamRow]s: a style is an effect instance, so its stopwatches,
+  // lane diamonds, value wells, drivers and expressions all arrive with it and
+  // no new row type was needed.
   if (info.styles.isNotEmpty) {
     final stylesOpen = open.contains(stylesPath(id));
     rows.add(FoldGroupRow(
@@ -3972,7 +4298,7 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.workspaceAudio,
       open: audioOpen,
       depth: 1,
-      waveform: audioOpen && open.contains(waveformPath(id)),
+      waveform: audioOpen && hasLayerWaveform(info) && open.contains(waveformPath(id)),
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
@@ -3994,7 +4320,7 @@ List<LayerFoldRow> layerFoldRows({
           }
         }
       }
-      if (!bus && info.kind != BridgeLayerKind.sequence) {
+      if (hasLayerWaveform(info)) {
         // The waveform behind its own twirl, so a busy comp only pays
         // for the lanes actually being looked at.
         final waveOpen = open.contains(waveformPath(id));
@@ -4015,6 +4341,7 @@ List<LayerFoldRow> layerFoldRows({
   return [
     for (final row in rows) ...[
       row,
+      ...animationChildren(row, id, open),
       if (foldRowScalar(row) is BridgeScalar_Expression &&
           laneKeysOf(row).isNotEmpty)
         FoldExpressionRow(row, depth: row.depth + 1),

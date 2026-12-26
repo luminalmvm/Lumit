@@ -21,12 +21,14 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
+import '../state/effect_target.dart' show StackGraphReference;
 import 'layer_fold_frb.dart';
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 import 'viewer_gizmo.dart' show featherFollowing;
@@ -35,6 +37,7 @@ import 'viewer_gizmo.dart' show featherFollowing;
 /// every edit and every preview here is "the mask, with this changed".
 BridgeMask maskWith(
   BridgeMask m, {
+  UuidValue? id,
   String? name,
   List<BridgeVertex>? vertices,
   bool? closed,
@@ -47,7 +50,7 @@ BridgeMask maskWith(
   int? colour,
 }) =>
     BridgeMask(
-      id: m.id,
+      id: id ?? m.id,
       name: name ?? m.name,
       vertices: vertices ?? m.vertices,
       closed: closed ?? m.closed,
@@ -63,6 +66,15 @@ BridgeMask maskWith(
       pathKeys: m.pathKeys,
     );
 
+void _editMask(ClipArtworkBinding? artwork, LayerReference layer, UuidValue id,
+    void Function(LayerReference, UuidValue) write) {
+  if (artwork == null) {
+    write(layer, id);
+  } else if (artwork.ui.selectedComp == artwork.host) {
+    artwork.placement.editMask(id, write);
+  }
+}
+
 String maskModeLabel(BridgeMaskMode mode) => switch (mode) {
       BridgeMaskMode.none => l10n.maskModeNone,
       BridgeMaskMode.add => l10n.maskModeAdd,
@@ -75,8 +87,12 @@ String maskModeLabel(BridgeMaskMode mode) => switch (mode) {
 
 /// The inline rename shared by the mask row and the shape-item row.
 ///
-/// An empty name is refused, because a row with no name is worse than a row
-/// named after its tool.
+/// In plain terms: a shape drawn with the ellipse tool arrives called
+/// "Ellipse", which is the right name until it isn't — this is how it becomes
+/// "left eye". The name is a label; a double-click (or the row menu's
+/// **Rename**) turns it into a field; `Enter` or a click elsewhere keeps what
+/// was typed; `Escape` throws it away. An empty name is refused, because a row
+/// with no name is worse than a row named after its tool.
 ///
 /// **Why not a single click.** A single tap on these names *selects* the row,
 /// and selection is what `Delete` acts on, so the rename needs a
@@ -187,6 +203,7 @@ mixin _InlineRename<T extends StatefulWidget> on State<T> {
 /// calls [onLabelTap], the outline highlights it, and Delete acts on it.
 class MaskRow extends StatefulWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final BridgeMask mask;
   final ValueColumn valueColumn;
 
@@ -197,6 +214,7 @@ class MaskRow extends StatefulWidget {
 
   const MaskRow({super.key, 
     required this.layer,
+    this.artwork,
     required this.mask,
     required this.valueColumn,
     required this.onChanged,
@@ -225,14 +243,14 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
     int? colour,
   }) {
     try {
-      widget.layer.setMask(
+      _editMask(widget.artwork, widget.layer, widget.mask.id, (layer, id) => layer.setMask(
         mask: maskWith(widget.mask,
+            id: id,
             name: name,
             inverted: inverted,
             mode: mode,
-            vertexFeather: vertexFeather,
-            colour: colour),
-      );
+            vertexFeather: vertexFeather, colour: colour),
+      ));
       widget.onChanged();
     } catch (_) {
       // The mask or its layer went away between the draw and the click.
@@ -329,7 +347,29 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
   void _menu(BuildContext context, Offset at) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final mine = pickedMasks(ui).any((p) => p.$2.contains(widget.mask.id));
+    if (widget.artwork != null) {
+      widget.onLabelTap?.call();
+      final mask = widget.mask;
+      final perPoint = mask.vertexFeather.isNotEmpty;
+      showMenuEntriesAt(context, at, [
+        MenuEntry(l10n.rename, startRename, action: 'layer.rename'),
+        MenuEntry(perPoint ? l10n.maskFeatherOneWidth : l10n.maskFeatherPerPoint,
+            () => _write(vertexFeather: perPoint ? const [] :
+                List<BridgeScalar>.filled(mask.vertices.length, mask.feather))),
+        MenuEntry(l10n.menuDuplicate, () {
+          _editMask(widget.artwork, widget.layer, mask.id, (layer, id) =>
+              layer.duplicateMasks(masks: [id]));
+          widget.onChanged();
+        }, action: 'layer.duplicate'),
+        MenuEntry(l10n.deleteMask, () {
+          _editMask(widget.artwork, widget.layer, mask.id, (layer, id) =>
+              layer.deleteMask(id: id));
+          widget.onChanged();
+        }, action: 'edit.delete.selection'),
+      ]);
+      return;
+    }
+    final mine = pickedMasks(ui).any((p) => p.$1 == widget.layer && p.$2.contains(widget.mask.id));
     if (!mine) widget.onLabelTap?.call();
     final picked = pickedMaskSet(ui);
     final perPoint = picked.isNotEmpty &&
@@ -388,26 +428,44 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
 
 /// The masks picked in the Timeline, by the layer each is on, in stack order.
 /// A mask's own row picks it; a row under it picks a value, not the mask.
-List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui) {
+List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui,
+    {Iterable<String>? paths}) => [
+  for (final (layer, masks) in selectedMaskGroups(ui, paths ?? ui.selectedProperties.value))
+    (layer, [for (final mask in masks) mask.id]),
+];
+
+Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
+    LumitUiState ui, Iterable<String> paths, {bool includePath = false, bool includeValues = false}) sync* {
   final wanted = <String, Set<String>>{};
-  for (final path in ui.selectedProperties.value) {
-    final layerId = layerIdOfPath(path);
-    if (layerId == null) continue;
-    final prefix = '${masksPath(layerId)}/';
-    final rest = path.startsWith(prefix) ? path.substring(prefix.length) : '';
-    if (rest.isEmpty || rest.contains('/')) continue;
-    (wanted[layerId] ??= {}).add(rest);
+  for (final path in paths) {
+    final owner = layerIdOfPath(path);
+    if (owner == null) continue;
+    final prefix = '${masksPath(owner)}/';
+    if (!path.startsWith(prefix)) continue;
+    final rest = path.substring(prefix.length);
+    final id = includeValues ? rest.split('/').first
+        : includePath && rest.endsWith('/path') ? rest.substring(0, rest.length - 5) : rest;
+    if (id.isEmpty || id.contains('/')) continue;
+    (wanted[owner] ??= {}).add(id);
   }
-  return [
-    for (final entry in ui.model.layers)
-      if (wanted[entry.layer.internallayerId.toString()] case final ids?)
-        if ([
-          for (final m in entry.info.masks)
-            if (ids.contains(m.id.toString())) m.id,
-        ]
-            case final live when live.isNotEmpty)
-          (entry.layer, live),
-  ];
+  Iterable<(String, LayerReference, List<BridgeMask>)> owners() sync* {
+    for (final id in wanted.keys.where((id) => id.startsWith('c:'))) {
+      final item = ui.model.placement(id.substring(2));
+      if (item == null) continue;
+      if (item.clip.placementTransform case final picture?) {
+        yield (id, item.entry.layer.forGraph(item.clip.id), picture.masks);
+      }
+    }
+    for (final entry in ui.model.layers) {
+      final id = entry.layer.internallayerId.toString();
+      if (wanted.containsKey(id)) yield (id, entry.layer, entry.info.masks);
+    }
+  }
+  if (wanted.isEmpty) return;
+  for (final (owner, layer, masks) in owners()) {
+    final picked = masks.where((m) => wanted[owner]!.contains(m.id.toString())).toList();
+    if (picked.isNotEmpty) yield (layer, picked);
+  }
 }
 
 bool copyPickedMasks(LumitUiState ui) {
@@ -510,8 +568,13 @@ bool pasteMasksOnto(
 ///
 /// The drag is staged and previewed exactly as it always was, so the whole
 /// gesture is one op and one undo step.
+///
+/// The row has no label tap: the mask itself is what Delete acts on, and a
+/// selectable value row under it would give Delete a path it cannot resolve to
+/// a mask.
 class MaskValueRow extends StatefulWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final BridgeMask mask;
   final MaskValue value;
@@ -520,17 +583,24 @@ class MaskValueRow extends StatefulWidget {
   /// `-1` on every other row.
   final int vertex;
   final ValueColumn valueColumn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
   final VoidCallback? onLabelTap;
 
-  const MaskValueRow({super.key, 
+  final String? nameGroup;
+
+  const MaskValueRow({
+    super.key,
+    this.nameGroup,
     required this.layer,
+    this.artwork,
     required this.comp,
     required this.mask,
     required this.value,
     required this.valueColumn,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -564,11 +634,16 @@ class _MaskValueRowState extends State<MaskValueRow> {
 
   String get _suffix => widget.value == MaskValue.opacity ? '%' : ' px';
 
+  void _apply(BridgeScalar v) {
+    _editMask(widget.artwork, widget.layer, widget.mask.id, (layer, id) =>
+        layer.setMask(mask: maskWithScalar(
+            maskWith(widget.mask, id: id), widget.value, v, widget.vertex)));
+  }
+
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      widget.layer.setMask(
-          mask: maskWithScalar(widget.mask, widget.value, v, widget.vertex));
+      _apply(v);
       widget.onChanged();
     } catch (_) {
       // The mask or its layer went away mid-drag.
@@ -585,6 +660,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
       onWrite: (s) => _write(s.first),
       comp: widget.comp,
       onSeek: widget.onSeek,
+      playheadOverride: widget.artwork?.playhead,
       rowKey: _rowKey,
       navigatorApart: true,
     );
@@ -593,19 +669,20 @@ class _MaskValueRowState extends State<MaskValueRow> {
         : PathKeyframesFrb(
             keys: widget.mask.pathKeys,
             rowKey: 'tl-mask-path-${widget.mask.id}',
-            onToggleKey: (time) =>
-                widget.layer.toggleMaskPathKey(id: widget.mask.id, time: time),
-            onClear: (time) =>
-                widget.layer.clearMaskPathKeys(id: widget.mask.id, time: time),
+            onToggleKey: (time) => _editMask(widget.artwork, widget.layer, widget.mask.id,
+                (layer, id) => layer.toggleMaskPathKey(id: id, time: time)),
+            onClear: (time) => _editMask(widget.artwork, widget.layer, widget.mask.id,
+                (layer, id) => layer.clearMaskPathKeys(id: id, time: time)),
             comp: widget.comp,
             onSeek: widget.onSeek,
             onChanged: widget.onChanged,
+            playheadOverride: widget.artwork?.playhead,
             navigatorApart: true,
           );
     final RowKeys lead = pathKeys ?? keys;
     // Opacity, Feather and Expansion can be controls. The path cannot.
-    final control = maskControlRow(
-        widget.layer.internallayerId, widget.mask.id, widget.value);
+    final control = widget.artwork == null ? maskControlRow(
+        widget.layer.internallayerId, widget.mask.id, widget.value) : null;
     final row = Row(
       children: [
         pathKeys ?? keys,
@@ -616,14 +693,12 @@ class _MaskValueRowState extends State<MaskValueRow> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onLabelTap,
               child: Row(children: [
-                Flexible(
-                  child: Text(
+                propertyLabel(t, widget.nameGroup, Text(
                       t.propertyCase(
                           maskValueLabel(widget.value, widget.vertex)),
                       style: t.body.copyWith(
                           color: Color.lerp(t.textMuted, t.textPrimary, lit)),
-                      overflow: TextOverflow.ellipsis),
-                ),
+                      overflow: TextOverflow.ellipsis)),
                 ControlMark(control),
               ]),
             ),
@@ -690,7 +765,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
     if (widget.mask.pathKeys.isNotEmpty) {
       try {
         final moving = widget.comp
-            .animatedMaskPathsAt(frame: ui.playheadFrame.value)
+            .animatedMaskPathsAt(frame: widget.artwork?.playhead.value ?? ui.playheadFrame.value)
             .where((p) => p.mask == widget.mask.id)
             .firstOrNull;
         if (moving != null) vertices = moving.vertices;
@@ -705,18 +780,22 @@ class _MaskValueRowState extends State<MaskValueRow> {
   void _pastePath() {
     final copied = _copiedMaskPath;
     if (copied == null) return;
+    if (widget.artwork case final artwork?) {
+      _editMask(artwork, widget.layer, widget.mask.id, (layer, id) => layer.setMask(
+        mask: maskWith(widget.mask, id: id, vertices: copied.vertices, closed: copied.closed),
+        at: widget.mask.pathKeys.isEmpty ? null : widget.comp.timeOfFrame(frame: artwork.playhead.value),
+      ));
+      widget.onChanged();
+      return;
+    }
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final paths = ui.selectedProperties.value;
     final picked = [
-      for (final entry in ui.model.layers)
-        for (final mask in entry.info.masks)
-          if ('${masksPath(entry.layer.internallayerId.toString())}/${mask.id}'
-                  case final own
-              when paths.contains(own) || paths.contains('$own/path'))
-            (layer: entry.layer, mask: mask),
+      for (final (layer, masks) in selectedMaskGroups(ui, paths, includePath: true))
+        for (final mask in masks) (layer: layer, mask: mask),
     ];
-    final targets = picked.any((p) => p.mask.id == widget.mask.id)
+    final targets = picked.any((p) => p.layer == widget.layer && p.mask.id == widget.mask.id)
         ? picked
         : [(layer: widget.layer, mask: widget.mask)];
     asOneUndoStep(app.project, () {
@@ -752,6 +831,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
+          frame: widget.playheadFrame,
           decimals: _decimals,
           onWrite: _write);
     }
@@ -768,9 +848,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
         onChanged: _commitStatic,
         onChangeLive: (v) => setState(() => _staged = v.toDouble()),
         onChangeEnd: _commitStatic,
-        onStage: (v) => widget.layer.setMask(
-            mask: maskWithScalar(widget.mask, widget.value,
-                BridgeScalar.static_(v.toDouble()), widget.vertex)),
+          onStage: (v) => _apply(BridgeScalar.static_(v.toDouble())),
         onDragCancel: () => setState(() => _staged = null),
       );
     }
@@ -781,6 +859,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
       fieldKey: key,
       scalar: scalar,
       comp: widget.comp,
+      playheadOverride: widget.artwork?.playhead,
       min: min,
       max: max,
       decimals: _decimals,
@@ -791,8 +870,11 @@ class _MaskValueRowState extends State<MaskValueRow> {
 }
 
 /// One named, deletable item with an opacity of its own — a piece of a shape
-/// layer's art or a paint stroke. How a preview is asked for, how an edit is
-/// written and whether the name renames come in as callbacks.
+/// layer's art or a paint stroke. The two rows were twins:
+/// an icon, the name, the staged-and-previewed opacity drag, and the
+/// right-click menu that deletes it. What differs — how a preview is asked
+/// for, how an edit is written, whether the name renames — comes in as
+/// callbacks from the two thin rows below.
 ///
 /// The drag is staged and previewed like every other dragged value here: the
 /// tick shows live and the release commits once, so a gesture is one op and
@@ -801,7 +883,8 @@ class ItemOpacityRow extends StatefulWidget {
   final LumitIcon icon;
   final String name;
 
-  /// The widget keys' stem: `<keyPrefix>-name-<id>` and so on.
+  /// The widget keys' stem: `<keyPrefix>-name-<id>` and so on, kept exactly
+  /// as the two original rows spelt them.
   final String keyPrefix;
   final String id;
 
@@ -814,6 +897,7 @@ class ItemOpacityRow extends StatefulWidget {
   final ValueColumn valueColumn;
 
   final void Function(double opacity)? onCommit;
+  final void Function(double opacity)? onPreview;
 
   /// Write a new name, or null when this kind's name is not renamed here —
   /// which also drops the menu's Rename row.
@@ -849,7 +933,7 @@ class ItemOpacityRow extends StatefulWidget {
     required this.id,
     this.opacity,
     required this.valueColumn,
-    this.onCommit,
+    this.onCommit,this.onPreview,
     this.onRename,
     required this.onDelete,
     this.onDeletePicked,
@@ -870,7 +954,9 @@ class ItemOpacityRow extends StatefulWidget {
 
 class _ItemOpacityRowState extends State<ItemOpacityRow>
     with _InlineRename<ItemOpacityRow> {
-  /// The opacity a drag is part way through, or null when nothing is dragging.
+  /// The opacity a drag is part way through, or null when nothing is
+  /// dragging. Without it the field committed on every tick, so one drag was
+  /// a stack of ops and `Ctrl+Z` backed out a hair.
   double? _staged;
 
   @override
@@ -999,7 +1085,7 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
                       onChanged: _commitOpacity,
                       onChangeLive: (v) =>
                           setState(() => _staged = v.toDouble()),
-                      onChangeEnd: _commitOpacity,
+                      onChangeEnd: _commitOpacity,onStage: widget.onPreview==null?null:(v)=>widget.onPreview!(v.toDouble()),
                       onDragCancel: () => setState(() => _staged = null),
                     ),
                   ),

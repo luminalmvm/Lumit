@@ -7,7 +7,7 @@ import 'controls.dart';
 import 'drag_escape.dart';
 import 'marquee.dart';
 
-typedef RowsBoxed = void Function(double top, double bottom, Set<Object> rows);
+typedef RowsBoxed = void Function(Rect box, Set<Object> rows);
 
 class RowMarquee extends StatefulWidget {
   final ScrollController scroll;
@@ -138,7 +138,7 @@ class _RowMarqueeState extends State<RowMarquee>
     _box.value = box;
     if (!_settling) _measure();
     final (top, bottom) = (box.top + _offset, box.bottom + _offset);
-    widget.onSelect(top, bottom, {
+    widget.onSelect(box.translate(0, _offset), {
       for (final MapEntry(key: id, value: (from, to)) in _spans.entries)
         if (from < bottom && to > top) id,
     });

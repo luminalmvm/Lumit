@@ -36,6 +36,15 @@ impl Gathered {
         }
     }
 
+    pub(crate) fn in_folder(&mut self, parent: Option<Uuid>) -> Result<(), BridgeError> {
+        if let Some(id) = parent {
+            let folder = self.doc.folder(id).ok_or(BridgeError::InvalidItem)?;
+            self.filed.push((id, folder.children.clone()));
+            self.bins.insert(String::new(), 0);
+        }
+        Ok(())
+    }
+
     pub(crate) fn footage(
         &mut self,
         item: FootageItem,
@@ -51,7 +60,7 @@ impl Gathered {
             index: self.doc.items.len(),
             item: Box::new(ProjectItem::Footage(item)),
         })?;
-        if let Some(bin) = bin {
+        if let Some(bin) = bin.or_else(|| self.bins.contains_key("").then_some("")) {
             self.bin(bin)?.push(id);
         }
         #[cfg(feature = "media")]
@@ -86,7 +95,7 @@ impl Gathered {
         self.close();
         self.edits.push((edit, was));
         self.left_out += left_out;
-        if let Some(bin) = bin {
+        if let Some(bin) = bin.or_else(|| self.bins.contains_key("").then_some("")) {
             let auto = &self.doc.auto_folders;
             let auto = [auto.compositions, auto.solids];
             folders.retain(|id| !auto.contains(&Some(*id)));
@@ -97,9 +106,9 @@ impl Gathered {
     }
 
     fn bin(&mut self, bin: &str) -> Result<&mut Vec<Uuid>, BridgeError> {
-        let mut parent: Option<usize> = None;
+        let mut parent = self.bins.get("").copied();
         let mut key = String::new();
-        for name in bin.split('/') {
+        for name in bin.split('/').filter(|s| !s.is_empty()) {
             key.push_str(name);
             key.push('/');
             let at = match self.bins.get(&key).copied() {

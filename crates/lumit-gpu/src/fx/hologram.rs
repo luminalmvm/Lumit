@@ -6,10 +6,12 @@
 //! need, or full, each with or without scratches; once one is drawn, the rest
 //! are built on a thread of their own.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 use super::holographic_foil::{scratched, HOLOGRAPHIC_FOIL_ROWS};
 use super::lens_blur::{bind_layout, Slot};
@@ -92,7 +94,7 @@ fn compute(
     entry: &str,
     constants: &HashMap<String, f64>,
 ) -> wgpu::ComputePipeline {
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(pl),
         module,
@@ -121,19 +123,22 @@ impl HologramFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_holo_core.wgsl"),
-                    include_str!("../fx_holo_relief.wgsl"),
-                    include_str!("../fx_holo_shatter.wgsl"),
-                    include_str!("../fx_holo_glitter.wgsl"),
-                    include_str!("../fx_holo_sparkle.wgsl"),
-                    include_str!("../fx_holographic_foil.wgsl"),
-                    include_str!("../fx_holo_exact.wgsl"),
-                    include_str!("../fx_hologram.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_holo_core.wgsl"),
+                        include_str!("../fx_holo_relief.wgsl"),
+                        include_str!("../fx_holo_shatter.wgsl"),
+                        include_str!("../fx_holo_glitter.wgsl"),
+                        include_str!("../fx_holo_sparkle.wgsl"),
+                        include_str!("../fx_holographic_foil.wgsl"),
+                        include_str!("../fx_holo_exact.wgsl"),
+                        include_str!("../fx_hologram.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         // The foil's mask, direction and pitch maps are not read here.
         let mut slots = vec![
@@ -190,13 +195,6 @@ impl HologramFx {
             }),
             halver: Halver::new(device),
         }
-    }
-
-    pub(super) fn build(&self) {
-        use rayon::prelude::*;
-        (0..self.pipelines.len()).into_par_iter().for_each(|at| {
-            self.pipeline(at);
-        });
     }
 
     /// Kernel `at`, built on first use with FULL and SHARES fixed. A kernel
@@ -347,8 +345,8 @@ pub(super) type LazyHologram = super::warm::Warm<Arc<HologramFx>>;
 /// thread holds them weakly, so it stops once the engine has let them go.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HologramFx>, first: usize) {
-    let fx = Arc::downgrade(fx);
-    // Without the thread each kernel is still built when first drawn.
+    let fx: std::sync::Weak<HologramFx> = Arc::downgrade(fx);
+    // Without the thread the other kernel is still built when first drawn.
     let _ = std::thread::Builder::new()
         .name("hologram pipelines".into())
         .spawn(move || {
@@ -365,6 +363,24 @@ fn build_the_rest(fx: &Arc<HologramFx>, first: usize) {
 fn build_the_rest(_fx: &Arc<HologramFx>, _first: usize) {}
 
 impl FxEngine {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn prepare_hologram(
+        &self,
+        ctx: &GpuContext,
+        checkpoint: &impl Fn() -> bool,
+    ) -> bool {
+        let fx = self
+            .hologram
+            .get_or_init(|| Arc::new(HologramFx::new(&ctx.device, ctx.working())));
+        for variant in 0..fx.pipelines.len() {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(variant);
+        }
+        true
+    }
+
     /// Hologram over a linear working texture (premultiplied), returning a
     /// new one of the same size.
     pub fn hologram(

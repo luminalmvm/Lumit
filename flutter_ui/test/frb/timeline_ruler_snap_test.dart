@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/panels/timeline_snap.dart';
+import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -14,6 +16,22 @@ import 'package:lumit_flutter/widgets/ui_scale.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
+
+class _TickCounter implements Canvas {
+  int ticks = 0;
+  double left = double.infinity;
+  double right = double.negativeInfinity;
+
+  @override
+  void drawLine(Offset a, Offset b, Paint paint) {
+    ticks++;
+    if (a.dx < left) left = a.dx;
+    if (a.dx > right) right = a.dx;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 void main() {
   setUpAll(initEngineForTests);
@@ -50,7 +68,7 @@ void main() {
             TimelineAxis.pad *
                 2 *
                 (scale == null ? 1 : effectiveUiScale(scale))) /
-        (p.comp as CompositionReference).durationFrames();
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
     void markerAt(dynamic p, int frame, {String label = 'Beat'}) {
       final comp = p.comp as CompositionReference;
@@ -84,13 +102,110 @@ void main() {
       return gesture;
     }
 
-    testWidgets('a bar drag lands on the marker it is pulled near',
+    testWidgets('a deep zoom paints ticks around the scrolled window',
+        (tester) async {
+      final p = withComp();
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      const axis = TimelineAxis(frames: 1134000, width: 32130000);
+      await tester.pumpWidget(hostPanel(
+        child: SingleChildScrollView(
+          controller: scroll,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: axis.width,
+            child: TimelineRuler(
+                comp: p.comp, axis: axis, fps: 60, height: 40, onSeek: (_) {}),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      scroll.jumpTo(axis.width * .8);
+      await tester.pump();
+      final painter = tester
+          .widget<CustomPaint>(find.byKey(const ValueKey('tl-ruler-ticks')))
+          .painter!;
+      final canvas = _TickCounter();
+      painter.paint(canvas, Size(axis.width, 40));
+      expect(canvas.ticks, inInclusiveRange(1, 200));
+      final view = scroll.position.viewportDimension;
+      expect(canvas.left, greaterThanOrEqualTo(scroll.offset - view - 1));
+      expect(canvas.right, lessThanOrEqualTo(scroll.offset + view * 2 + 1));
+    });
+
+    testWidgets('a saved region can set the compositing work area', (tester) async {
+      final p = withComp();
+      final comp = p.comp;
+      final region = BridgeMarker(id: UuidValue.fromString(const Uuid().v4()),
+          time: comp.timeOfFrame(frame: 12), label: 'Line', isBeat: false, durationFrames: 20);
+      writeMarkers(comp, [region]);
+      await mount(tester, p);
+      await tester.tap(find.byKey(ValueKey('tl-marker-${region.id}')),
+          buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('region-loop')), findsOneWidget);
+      expect(find.byKey(const ValueKey('region-export')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('region-work-area')));
+      await tester.pumpAndSettle();
+      final work = comp.getWorkArea()!;
+      expect(comp.frameAtTime(time: work.inPoint), 12);
+      expect(comp.frameAtTime(time: work.outPoint), 32);
+    });
+
+    testWidgets('a ruler drag only catches after crossing a target',
+        (tester) async {
+      final p = withComp();
+      SnapTarget? caught;
+      final axis = TimelineAxis(frames: 60, width: 660);
+      await tester.pumpWidget(hostPanel(
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: axis.width,
+            child: TimelineRuler(
+              comp: p.comp,
+              axis: axis,
+              fps: 30,
+              height: 40,
+              onPlayheadSnap: (target) => caught = target,
+              snapTargets: const [SnapTarget(20, SnapKind.editPoint)],
+              onSeek: (frame) => p.uiState.playheadFrame.value = frame,
+            ),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(680, 200),
+      ));
+      final ruler = tester.getTopLeft(find.byKey(const ValueKey('tl-ruler')));
+      Offset at(double frame) => ruler + Offset(axis.xOf(frame), 10);
+      final gesture = await tester.startGesture(at(12),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await gesture.moveTo(at(17));
+      await tester.pump();
+      await gesture.moveTo(at(19.2));
+      await tester.pump();
+      expect(caught, isNull);
+      expect(p.uiState.playheadFrame.value, 19);
+      await gesture.moveTo(at(20.8));
+      await tester.pump();
+      expect(caught, const SnapTarget(20, SnapKind.editPoint));
+      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsNothing);
+      expect(p.uiState.playheadFrame.value, 20);
+      await gesture.moveTo(at(21.5));
+      await tester.pump();
+      expect(caught, isNull);
+      expect(p.uiState.playheadFrame.value, 22);
+      await gesture.up();
+    });
+
+    testWidgets('a bar drag latches onto the marker it crosses',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.model.refresh();
-      // One frame past where the pointer itself would land, so only a reach
-      // for the target can explain the landing.
       markerAt(p, 41);
       await mount(tester, p);
 
@@ -98,7 +213,7 @@ void main() {
       final bar =
           find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
       final gesture =
-          await dragging(tester, tester.getCenter(bar), perFrame * 40);
+          await dragging(tester, tester.getCenter(bar), perFrame * 41.5 * 8 / 7);
       expect(
           find.byKey(
               ValueKey<String>('tl-bar-snap-caught-${layer.internallayerId}')),
@@ -184,7 +299,7 @@ void main() {
           reason: 'the flag landed on the playhead as it stands now');
     });
 
-    testWidgets('Shift lands a scrubbed playhead on a marker', (tester) async {
+    testWidgets('Shift suspends a ruler latch as it crosses a marker', (tester) async {
       final p = withComp();
       p.comp.addSolidLayer();
       markerAt(p, 400);
@@ -196,6 +311,10 @@ void main() {
       await gesture.moveTo(clockAt(tester, p, 396));
       await tester.pump();
       expect(p.uiState.playheadFrame.value, closeTo(396, 1));
+      await gesture.moveTo(clockAt(tester, p, 404));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 400);
+      expect(find.byKey(const ValueKey('tl-latched-marker')), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
 
@@ -203,18 +322,13 @@ void main() {
       gesture = await tester.startGesture(clockAt(tester, p, 300),
           kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 60));
-      await gesture.moveTo(clockAt(tester, p, 396));
+      await gesture.moveTo(clockAt(tester, p, 404));
       await tester.pump();
-      expect(p.uiState.playheadFrame.value, 400,
-          reason: 'four frames short of the marker, and taken onto it');
-      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsOneWidget,
-          reason: 'and what caught it is marked while it holds');
-
+      expect(p.uiState.playheadFrame.value, closeTo(404, 1));
+      expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
       await gesture.up();
       await tester.pumpAndSettle();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsNothing,
-          reason: 'the mark goes when the scrub does');
     });
 
     testWidgets('double-clicking a marker opens its settings', (tester) async {
@@ -432,7 +546,10 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
       await tester.pumpAndSettle();
-      expect(tester.getRect(ruler).width, closeTo(fitted, 0.5),
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final viewport = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first)
+          .hScroll.position.viewportDimension;
+      expect(axis.perFrame * p.comp.durationFrames() * 1.06, closeTo(viewport, 0.5),
           reason: '\\ goes back to the whole composition');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.backslash);

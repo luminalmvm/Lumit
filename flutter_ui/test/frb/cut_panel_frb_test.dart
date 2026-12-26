@@ -6,10 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState;
-import 'package:lumit_flutter/panels/cut_pan_crop.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutOpacityY;
+import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -21,7 +21,6 @@ import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 
@@ -115,53 +114,32 @@ void main() {
 
       await tester.tapAt(clipAt(tester, layer, 120));
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, hasLength(2));
+      expect(painterOf(tester, layer).currentSelection(), hasLength(2));
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.tapAt(clipAt(tester, layer, 120));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, isEmpty);
+      expect(painterOf(tester, layer).currentSelection(), isEmpty);
     });
 
-    testWidgets('Pan/Crop keeps a mirrored clip mirrored', (tester) async {
+    testWidgets('Cropping preserves the mirrored clip scale', (tester) async {
       final p = withComp();
       final layer = p.comp.addSequenceLayer();
       p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 0);
       final id = layer.getClips().single.id;
-      layer.addClipEffect(clip: id, name: 'transform');
-      BridgeEffectInstance transform() => layer
-          .getClipEffects(clip: id, onCompClock: true)
-          .firstWhere((e) => e.name() == 'transform');
-      final mirrored = layer.getClipEffects(clip: id, onCompClock: true);
-      mirrored.firstWhere((e) => e.name() == 'transform').setValue(
-          id: 'scale_x',
-          value: const BridgeEffectValue.float(BridgeScalar.static_(-100)));
-      layer.setEffects(effects: mirrored);
-      late BuildContext context;
-      await mount(tester, p, beside: Builder(builder: (c) {
-        context = c;
-        return const SizedBox.shrink();
-      }));
-      tester.view.physicalSize = const Size(1400, 1200);
-      await tester.runAsync(() async {
-        showCutPanCrop(context,
-            comp: p.comp,
-            layer: layer,
-            clip: layer.getClips().single,
-            onChanged: () {});
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
-      await tester.pumpAndSettle();
-      final width = tester
-          .widgetList<DragValueField>(find.byType(DragValueField))
-          .firstWhere((f) => f.value == p.shot.getSize().width);
-      width.onChanged(width.value / 2);
-      double scale(String row) =>
-          ((transform().getValue(id: row) as BridgeEffectValue_Float).field0
-                  as BridgeScalar_Static)
-              .field0;
-      expect((scale('scale_x'), scale('scale_y')), (-200, 200));
+      final effects = layer.getClipEffects(clip: id, onCompClock: true, includeTransform: true);
+      final transform = effects.firstWhere((e) => e.name() == 'transform');
+      transform.setValue(id: 'scale_x', value: const BridgeEffectValue.float(BridgeScalar.static_(-100)));
+      layer.setEffects(effects: effects, clip: id);
+      final crop = layer.stageTransformCrop(clip: id);
+      crop.setValue(id: 'left', value: const BridgeEffectValue.float(BridgeScalar.static_(20)));
+      layer.adoptTransformCrop(clip: id, crop: crop);
+      final changed = layer.getClipEffects(clip: id, onCompClock: true, includeTransform: true);
+      double read(BridgeEffectInstance fx, String name) =>
+          ((fx.getValue(id: name) as BridgeEffectValue_Float).field0 as BridgeScalar_Static).field0;
+      expect(read(changed.firstWhere((e) => e.name() == 'transform'), 'scale_x'), -100);
+      expect(read(changed.firstWhere((e) => e.getInfo().transformCrop), 'left'), 20);
     });
 
     testWidgets('a Level drag keys the playhead, and Escape puts it back',
@@ -215,6 +193,95 @@ void main() {
               of: find.byKey(const ValueKey('ctl-timecode')),
               matching: find.textContaining('01:00:00')),
           findsOneWidget);
+    });
+
+    testWidgets('the clock counts frames when the setting says so',
+        (tester) async {
+      final p = withComp();
+      p.comp.setStartTimecode(start: const BridgeRational(num: 10, den: 1));
+      p.uiState.playheadFrame.value = 12;
+      await mount(tester, p);
+      Finder reads(String text) => find.descendant(
+          of: find.byKey(const ValueKey('ctl-timecode')),
+          matching: find.text(text));
+      expect(reads('00:00:10:12'), findsOneWidget);
+
+      p.uiState.workspace.interface.timeInFrames = true;
+      p.uiState.workspace.settingsChanged();
+      await tester.pump();
+      expect(reads('252'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ctl-timecode')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '300');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, 60);
+    });
+
+    testWidgets('a click on a clip takes over from the time selection',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      await mount(tester, p);
+      p.uiState.cutTimeSelection.value =
+          (comp: p.comp.internalid, start: 24, end: 48);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.pump(const Duration(seconds: 1));
+      expect(p.uiState.cutTimeSelection.value, isNull);
+
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      expect(layer.getClips(), isEmpty);
+      expect(other.getClips(), hasLength(1));
+    });
+
+    testWidgets('a clip moved on its own leaves its linked clip behind',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      final group = UuidValue.fromString(const Uuid().v4());
+      for (final row in [layer, other]) {
+        row.setClipGroup(clip: row.getClips().single.id, group: group);
+      }
+      await mount(tester, p);
+      final axis = painterOf(tester, layer).axis;
+      Future<void> drag() async {
+        final g = await tester.startGesture(clipAt(tester, layer, 120),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 1; i <= 4; i++) {
+          await g.moveBy(Offset(axis.perFrame * 6, 0));
+          await tester.pump();
+        }
+        await g.up();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      List<int> starts() => [
+            for (final row in [layer, other])
+              row.getClips().single.startFrame.toInt(),
+          ];
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pump(const Duration(seconds: 1));
+      await drag();
+      expect(starts(), [24, 0]);
+
+      p.state.undo();
+      await tester.pump();
+      await tester.tapAt(clipAt(tester, other, 200));
+      await tester.pump(const Duration(seconds: 1));
+      await drag();
+      expect(starts(), [24, 24]);
     });
 
     testWidgets('one undo takes the default transition off every track',
@@ -301,7 +368,8 @@ void main() {
       await gesture.up();
       await tester.pump(const Duration(seconds: 1));
 
-      final clips = layer.getClips();
+      final clips = layer.getClips().toList()
+        ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
       expect(clips, hasLength(3));
       expect([for (final c in clips) c.endFrame - c.startFrame],
           [240, 240, 240]);
@@ -351,13 +419,19 @@ void main() {
       await mount(tester, p);
       await tester.tapAt(clipAt(tester, layer, 60));
       await tester.pump(const Duration(seconds: 1));
+      final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
+      final scroll = bar.hScroll.position;
+      final centre = painterOf(tester, layer).axis.xOf(400);
+      bar.hScroll.jumpTo((centre - scroll.viewportDimension / 2)
+          .clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+      await tester.pumpAndSettle();
       final lane = tester.getRect(laneOf(layer));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.tapAt(Offset(clipAt(tester, layer, 400).dx,
           lane.top + cutOpacityY(1, lane.height)));
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).selected, hasLength(2));
+      expect(painterOf(tester, layer).currentSelection(), hasLength(2));
     });
   }, skip: !engineAvailable);
 }

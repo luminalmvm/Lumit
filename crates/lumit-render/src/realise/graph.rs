@@ -52,7 +52,11 @@ impl Realiser<'_> {
         background: [f64; 4],
         layers: &[CompLayerDraw],
     ) -> wgpu::Texture {
-        let Some(key) = key else {
+        let Some(key) = key.and_then(|k| {
+            self.fx_cache
+                .borrow()
+                .picture_key(k, self.render_scale, self.samples)
+        }) else {
             self.fx_cache.borrow_mut().enter_nested(true);
             let made = self.realise(camera, width, height, background, layers);
             self.fx_cache.borrow_mut().enter_nested(false);
@@ -63,15 +67,11 @@ impl Realiser<'_> {
             self.ctx.flush();
             return made;
         };
-        let key = crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
-        let timing = self
-            .profiler
-            .is_some_and(crate::profile::FrameProfiler::timing);
-        if !timing {
-            if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
+        if !self.timing() {
+            if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
                 return held;
             }
         }
@@ -91,7 +91,9 @@ impl Realiser<'_> {
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
         if !crate::cancel::requested() && self.nested_marks() == marks {
-            self.fx_cache.borrow_mut().put_nested(key, made.clone());
+            self.fx_cache
+                .borrow_mut()
+                .finish_picture(&self.ctx, key, &made);
         }
         made
     }
@@ -400,7 +402,14 @@ impl Realiser<'_> {
             // frame.
             GraphStep::Read(draw) => {
                 let linear = match &draw.source {
+                    DrawSource::Transition(pair) => self.transition_pair(pair),
                     DrawSource::Video(src, _) => self.engine.linearise(&self.ctx, src),
+                    DrawSource::Resident {
+                        texture,
+                        colour_space,
+                        coverage,
+                        ..
+                    } => self.linear_resident(texture, colour_space, coverage.as_deref()),
                     DrawSource::Pixels {
                         rgba,
                         tex_w,

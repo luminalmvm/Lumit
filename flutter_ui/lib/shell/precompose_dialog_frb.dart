@@ -11,6 +11,7 @@
 // keep the dialogue honest.
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -32,10 +33,11 @@ Future<void> showPrecomposeDialogFrb({
   required LumitUiState ui,
   required Workspace workspace,
   UuidValue? group,
+  List<UuidValue> selectedClips = const [],
 }) async {
-  if (selectedLayers.isEmpty) return;
+  if (selectedLayers.isEmpty && selectedClips.isEmpty) return;
   if (ui.selectedGroupHeader.value case final id?
-      when group == null && ui.model.groups.any((g) => g.id == id)) {
+      when selectedClips.isEmpty && group == null && ui.model.groups.any((g) => g.id == id)) {
     group = id;
   }
   final app = Provider.of<LumitState>(context, listen: false);
@@ -65,22 +67,47 @@ Future<void> showPrecomposeDialogFrb({
     for (final g in ui.model.groups)
       if (g.id == group) g.name,
   ];
-  final named = groupNames.isEmpty ? layers.first.getName() : groupNames.first;
+  final named = groupNames.firstOrNull ?? layers.firstOrNull?.getName();
 
+  final parentName = comp.getSettings().name;
+  final defaultName = selectedClips.isEmpty
+      ? '$named Comp'
+      : l10n.cutSelectionCompName(parentName);
   await showLumitModal<void>(
     context: context,
     id: 'precompose',
     builder: (close) => _PrecomposeBody(
       isGroup: group != null,
       canMoveLayersOnly: choice == BridgeGroupPrecompose.groupOrLayers,
-      parentCompName: comp.getSettings().name,
-      selectedCount: layers.length,
-      defaultName: '$named Comp',
+      parentCompName: parentName,
+      selectedCount:
+          selectedClips.isEmpty ? layers.length : selectedClips.length,
+      clips: selectedClips.isNotEmpty,
+      defaultName: defaultName,
       initialMoveAttributes: workspace.precomposeMoveAttributes,
       initialAdjustDuration: workspace.precomposeAdjustDuration,
       initialOpenNewComp: workspace.precomposeOpenNewComp,
-      onConfirm:
-          (name, moveAttributes, adjustDuration, openNewComp, keepGroup) async {
+      onConfirm: (name, moveAttributes, adjustDuration, openNewComp, keepGroup) async {
+        if (selectedClips.isNotEmpty) {
+          final made = ui.foldTimelineSelection(comp, selectedClips,
+              linked: ui.linkedForEdit, name: name);
+          if (made == null) return l10n.precomposeFailed;
+          ui.model.refresh();
+          for (final row in ui.model.cutLayers) {
+            final clip = row.info.clips
+                .where((c) => c.source == made.internalid)
+                .firstOrNull;
+            if (clip == null) continue;
+            ui.selectTimelineClip(row.layer, clip.id);
+            if (openNewComp) {
+              ui.openTimelineSource(comp, row.layer, clip.id, made);
+            }
+            break;
+          }
+          context.read<LumitState>().notifyDocumentChanged();
+          close(null);
+          return null;
+        }
         final ids = [for (final l in layers) l.internallayerId];
         final leave = !moveAttributes && layers.length == 1;
         // A parent or matte that would cross the new comp's edge: the engine
@@ -122,7 +149,10 @@ Future<void> showPrecomposeDialogFrb({
                         : BridgePrecomposeGroup(id: group, whole: keepGroup),
                   ),
               name: 'Precompose');
-        } catch (_) {
+        } catch (error) {
+          if (error is BridgeError && error.changesSoundRouting()) {
+            return l10n.cutFoldKeepRouting;
+          }
           // The dialogue stays open saying so, rather than closing on a move
           // that never happened.
           return group == null
@@ -131,12 +161,20 @@ Future<void> showPrecomposeDialogFrb({
         }
         ui.setSelection([precomp]);
         ui.model.refresh();
+        final placement = ui.model
+            .byId(precomp.internallayerId, placement: true)
+            ?.info.clips.singleOrNull;
+        if (placement != null) ui.selectTimelineClip(precomp, placement.id);
         if (openNewComp) {
           if (precomp.getSourceItem()
               case ItemReference_Composition(
                 :final field0,
               )) {
-            ui.setSelectedComp(field0);
+            if (placement == null) {
+              ui.setSelectedComp(field0);
+            } else {
+              ui.openTimelineSource(comp, precomp, placement.id, field0);
+            }
           }
         }
         close(null);
@@ -163,6 +201,7 @@ class _PrecomposeBody extends StatefulWidget {
   final bool canMoveLayersOnly;
   final String parentCompName;
   final int selectedCount;
+  final bool clips;
   final String defaultName;
   final bool initialMoveAttributes;
   final bool initialAdjustDuration;
@@ -175,6 +214,7 @@ class _PrecomposeBody extends StatefulWidget {
     this.canMoveLayersOnly = true,
     required this.parentCompName,
     required this.selectedCount,
+    required this.clips,
     required this.defaultName,
     required this.initialMoveAttributes,
     required this.initialAdjustDuration,
@@ -256,7 +296,7 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                   ),
                   labelColumn: 60,
                 ),
-                if (!widget.isGroup) ...[
+                if (!widget.isGroup && !widget.clips) ...[
                   const SizedBox(height: 8),
                   _choice(
                     t,

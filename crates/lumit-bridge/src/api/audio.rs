@@ -45,6 +45,54 @@ pub struct BridgeAudioClock {
 }
 
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn audio_preview_effect(&self, effect: uuid::Uuid, param: String, value: f64) -> bool {
+        #[cfg(feature = "media")]
+        return crate::audio::preview_effect(self.id, effect, &param, value);
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = (effect, param, value);
+            false
+        }
+    }
+
+    #[frb(sync)]
+    pub fn audio_finish_effect_preview(
+        &self,
+        effect: uuid::Uuid,
+        committed: bool,
+    ) -> Result<(), BridgeError> {
+        #[cfg(feature = "media")]
+        {
+            let doc = if committed {
+                Some(self.document_snapshot()?)
+            } else {
+                None
+            };
+            crate::audio::finish_effect_preview(self.id, effect, doc);
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = (effect, committed);
+        Ok(())
+    }
+
+    pub fn audio_mix_stamp(&self) -> Result<Option<String>, BridgeError> {
+        let document = self.document_snapshot()?;
+        #[cfg(feature = "media")]
+        {
+            let stamp = crate::audio::mix_peaks::mix_stamp(self.id, &document);
+            if stamp.is_none() {
+                crate::audio::prepare(self.id, document);
+            }
+            Ok(stamp)
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = document;
+            Ok(None)
+        }
+    }
+
     /// Build or refresh this comp's mix in the background.
     ///
     /// Call it after an edit while audio is loaded or playing. An edit that does
@@ -57,6 +105,17 @@ impl CompositionReference {
         crate::audio::prepare(self.id, document);
         #[cfg(not(feature = "media"))]
         let _ = document;
+        Ok(())
+    }
+
+    /// Open the output and pre-read audio at the restored playhead on a worker.
+    #[frb(sync)]
+    pub fn audio_prime(&self, seconds: f64) -> Result<(), BridgeError> {
+        let doc = self.document_snapshot()?;
+        #[cfg(feature = "media")]
+        crate::audio::prime(self.id, doc, seconds);
+        #[cfg(not(feature = "media"))]
+        let _ = (doc, seconds);
         Ok(())
     }
 
@@ -82,55 +141,22 @@ impl CompositionReference {
     /// playback it does nothing, and before the mix is loaded it asks for the
     /// mix and is silent until that arrives.
     #[frb(sync)]
-    pub fn audio_scrub(&self, frame: u64) -> Result<(), BridgeError> {
+    pub fn audio_scrub(&self, frame: u64, dragging: bool) -> Result<(), BridgeError> {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]
-        crate::audio::scrub::scrub(self.id, frame, document);
+        crate::audio::scrub::scrub(self.id, frame, dragging, document);
         #[cfg(not(feature = "media"))]
-        let _ = (frame, document);
+        let _ = (frame, dragging, document);
         Ok(())
     }
 
-    /// Hear the mix toward `frame` (fractional) at the speed of the drag,
-    /// the pitch following: call it on every move of a dragged playhead. The
-    /// transport stays stopped and the clock does not move. Before the mix
-    /// is loaded it asks for it and is silent until it lands.
-    #[frb(sync)]
-    pub fn audio_jog(&self, frame: f64) -> Result<(), BridgeError> {
-        let document = self.document_snapshot()?;
-        #[cfg(feature = "media")]
-        crate::audio::scrub::jog(self.id, frame, document);
-        #[cfg(not(feature = "media"))]
-        let _ = (frame, document);
-        Ok(())
-    }
-
-    /// The drag is over: the jog fades out.
-    #[frb(sync)]
-    pub fn audio_jog_end(&self) {
-        #[cfg(feature = "media")]
-        crate::audio::scrub::jog_end();
-    }
-
-    /// This comp's **mix** summarised over `[start_seconds, end_seconds)` of
-    /// comp time, in `buckets` buckets - what the Timeline's Sound mix row
-    /// draws: every layer through its fader, the master and the limiter, the
-    /// sound that actually leaves the machine.
-    ///
-    /// Answered off the mix the engine is holding, so it is exact for the
-    /// comp being played and costs no second mixer. Each ask reads what is
-    /// loaded and then asks for a prepare, which the signature turns into
-    /// nothing when the comp sounds as it did: reading first is the whole
-    /// trick, because a prepare marks the worker busy before it has anything
-    /// to show and the row would never see an answer otherwise. Where the mix
-    /// is not loaded at all - nothing prepared yet, another comp in the
-    /// engine, no device - the answer is **empty** and the row asks again
-    /// shortly. One band, like a plain wave: the stack's filters want the
-    /// samples, and a mix keeps none.
+    /// Reads the prepared mix for this document snapshot. A silent mix has
+    /// zero peaks. A mix still being prepared returns an empty response so
+    /// the waveform can retry without keeping peaks from the previous edit.
     ///
     /// With `bus`, a Bus layer's lane instead: what is routed to it through
     /// each source's fader and send level, before its own rack and fader.
-    /// Empty when that bus is not in the mix.
+    /// Empty when that bus no longer exists.
     ///
     /// Not `#[frb(sync)]`: a wide window walks a fair stretch of the plan.
     pub fn audio_mix_peaks(
@@ -139,20 +165,27 @@ impl CompositionReference {
         end_seconds: f64,
         buckets: u32,
         bus: Option<uuid::Uuid>,
+        expected_stamp: Option<String>,
     ) -> Result<BridgeAudioPeaks, BridgeError> {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]
         {
-            let buckets = buckets.min(crate::api::layer::MAX_PEAK_BUCKETS);
+            let buckets = buckets.min(32_768);
             let peaks = crate::audio::mix_peaks::mix_peaks(
                 self.id,
+                &document,
                 bus,
                 start_seconds,
                 end_seconds,
                 buckets as usize,
-            );
-            crate::audio::prepare(self.id, document);
-            if let Some((values, duration_seconds)) = peaks {
+                expected_stamp.as_deref(),
+            )
+            .map_err(|_| BridgeError::ReadFailed)?;
+            if peaks.is_none() && expected_stamp.is_none() {
+                crate::audio::prepare(self.id, document);
+            }
+            if let Some((values, duration_seconds, end_seconds)) = peaks {
+                let buckets = (values.len() / 3) as u32;
                 return Ok(BridgeAudioPeaks {
                     duration_seconds,
                     start_seconds,
@@ -165,7 +198,14 @@ impl CompositionReference {
             }
         }
         #[cfg(not(feature = "media"))]
-        let _ = (document, start_seconds, end_seconds, buckets, bus);
+        let _ = (
+            document,
+            start_seconds,
+            end_seconds,
+            buckets,
+            bus,
+            expected_stamp,
+        );
         Ok(BridgeAudioPeaks::empty())
     }
 
@@ -175,8 +215,13 @@ impl CompositionReference {
     pub fn add_empty_audio_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let mut layer = crate::edits::base_layer(
-            "Audio".into(),
-            lumit_core::model::LayerKind::Sequence { clips: Vec::new() },
+            lumit_core::edits::layers::track_name(
+                comp.layers.iter().map(|l| l.name.as_str()),
+                true,
+            ),
+            lumit_core::model::LayerKind::Sequence {
+                clips: Default::default(),
+            },
             comp.duration.0,
             crate::edits::centred_transform(
                 f64::from(comp.width),
@@ -501,6 +546,12 @@ pub(crate) fn audio_resync(secs: f64) {
     crate::audio::seek_for_picture(secs);
     #[cfg(not(feature = "media"))]
     let _ = secs;
+}
+
+#[frb(sync)]
+pub fn audio_end_scrub() {
+    #[cfg(feature = "media")]
+    crate::audio::scrub::end_drag();
 }
 
 #[frb(sync)]

@@ -368,6 +368,9 @@ pub fn kept_rows(match_name: &str) -> &'static [&'static str] {
 /// look it hasn't got.
 #[must_use]
 pub fn fresh(name: &str, look: Option<usize>, width: f64, height: f64) -> Option<EffectInstance> {
+    if edge::plugin(name).is_some() {
+        return crate::fx::builtins::instantiate_for_raster(name, width, height);
+    }
     let kind = kind(name)?;
     let mut inst = crate::fx::builtins::instantiate_for_raster(name, width, height)?;
     let Some(chosen) = kind.looks.get(look.unwrap_or(0)) else {
@@ -663,10 +666,8 @@ fn turn(out: &mut EffectInstance) {
             | ("radial_wipe", "start_angle", EffectValue::Float(v))
                 if name == "linear_wipe" || both =>
             {
-                match &mut v.animation {
-                    Animation::Static(a) => *a += 180.0,
-                    Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += 180.0),
-                    Animation::Expression(_) => {}
+                if let Some(next) = crate::anim::remapped(&v.animation, 1.0, 180.0) {
+                    v.animation = next;
                 }
             }
             ("radial_wipe", "wipe", EffectValue::Choice(c)) if *c < 2 => *c = 1 - *c,
@@ -839,45 +840,92 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
             || reads_others(&incoming.effects, incoming.fx, false))
 }
 
-fn layer_own(layer: &Layer, clips: [&Clip; 2]) -> Vec<EffectInstance> {
-    let worn = |e: &EffectInstance| clips.iter().any(|c| c.effects.iter().any(|x| x.id == e.id));
-    layer.effects.iter().filter(|e| !worn(e)).cloned().collect()
+fn layer_own<'a>(layer: &'a Layer, clips: [&Clip; 2]) -> std::borrow::Cow<'a, [EffectInstance]> {
+    let worn = |e: &EffectInstance| {
+        clips
+            .iter()
+            .any(|c| c.id == e.id || c.effects.iter().any(|x| x.id == e.id))
+    };
+    let start = layer.effects.iter().take_while(|e| worn(e)).count();
+    let tail = &layer.effects[start..];
+    if tail.iter().any(worn) {
+        std::borrow::Cow::Owned(tail.iter().filter(|e| !worn(e)).cloned().collect())
+    } else {
+        std::borrow::Cow::Borrowed(tail)
+    }
 }
 
 #[must_use]
-pub fn stack_of(doc: &Document, layer: &Layer, clip: &Clip) -> Vec<EffectInstance> {
-    if !clip.fx {
-        return Vec::new();
+pub fn stack_of<'a>(
+    doc: &Document,
+    layer: &Layer,
+    clip: &'a Clip,
+) -> std::borrow::Cow<'a, [EffectInstance]> {
+    use std::borrow::Cow;
+    let mut stack = clip.render_stack(layer.switches.fx);
+    if stack.is_empty() {
+        return stack;
     }
-    let mut stack = clip.effects.clone();
-    crate::preset::shift_keys(&mut stack, clip.place_start);
-    crate::grade::groups::expanded(doc, &stack, layer.start_offset.0)
+    if !clip.place_start.is_zero() {
+        crate::preset::shift_keys(stack.to_mut(), clip.place_start);
+    }
+    if stack
+        .iter()
+        .any(crate::fx::effects::grade_group::is_reference)
+    {
+        return Cow::Owned(crate::grade::groups::expanded(
+            doc,
+            &stack,
+            layer.start_offset.0,
+        ));
+    }
+    stack
 }
 
 #[must_use]
 pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let mut worn = crate::grade::groups::worn_at(doc, layer, lt);
     let (LayerKind::Sequence { clips }, false) = (&layer.kind, layer.audio_only) else {
-        return worn;
+        return crate::grade::groups::worn_at(doc, layer, lt);
     };
+    read_for_picture(doc, layer, super::shown_at(clips, lt), lt)
+}
+
+pub fn read_for_picture(
+    doc: &Document,
+    layer: &Layer,
+    picture: Shown<'_>,
+    lt: f64,
+) -> Option<Layer> {
+    let mut worn = crate::grade::groups::worn_for_picture(doc, layer, picture, lt);
     if let Shown::Two {
         outgoing, incoming, ..
-    } = super::shown_at(clips, lt)
+    } = picture
     {
         if drawn_apart(doc, layer, outgoing, incoming) {
-            let mut swept = Vec::from_iter(incoming.drawn_transition().cloned());
-            if swept.is_empty() && !layer.switches.fx {
-                return worn;
-            }
-            crate::preset::shift_keys(&mut swept, incoming.place_start);
-            let read = worn.get_or_insert_with(|| layer.clone());
+            let clips = [outgoing, incoming];
+            let mut effects = Vec::new();
             if layer.switches.fx {
-                let clips = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
-                let own = std::mem::take(&mut read.effects);
-                swept = [clips.concat(), swept, own].concat();
+                effects = clips.map(|clip| stack_of(doc, layer, clip)).concat();
             }
-            (read.effects, read.switches.fx) = (swept, true);
+            let mut swept = Vec::from_iter(incoming.drawn_transition().cloned());
+            crate::preset::shift_keys(&mut swept, incoming.place_start);
+            effects.append(&mut swept);
+            for clip in clips {
+                for mut mask in clip.masks.iter().cloned() {
+                    super::geometry::shift_mask(&mut mask, clip.place_start)?;
+                    worn.get_or_insert_with(|| layer.clone()).masks.push(mask);
+                }
+            }
+            if !effects.is_empty() {
+                let read = worn.get_or_insert_with(|| layer.clone());
+                if layer.switches.fx {
+                    effects.append(&mut read.effects);
+                }
+                (read.effects, read.switches.fx) = (effects, true);
+            }
         }
     }
     worn
 }
+
+pub mod edge;

@@ -5,10 +5,52 @@
 
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'streams.dart';
 
-// These functions are ignored because they are not marked as `pub`: `first_lights`, `light_layer`, `shift`, `stage_rows`
+// These functions are ignored because they are not marked as `pub`: `first_lights`, `key_light`, `light_layer`, `shift`, `stage_rows`
 
-/// Keep what the first lights a comp gets are called, for when a row's edit
-/// brings them.
-void setFirstLightNames({required List<String> names}) =>
-    BridgeLib.instance.api.crateApiPlaceSetFirstLightNames(names: names);
+class BridgeLayerPlacement {
+  final int? row;
+  final int? startFrame;
+  final (double, double)? position;
+  final BridgeStreamsArrival? arrival;
+  final List<String>? lightNames;
+  final bool endToEnd;
+  final bool audioOnly;
+
+  const BridgeLayerPlacement({
+    this.row,
+    this.startFrame,
+    this.position,
+    this.arrival,
+    this.lightNames,
+    this.endToEnd = false,
+    this.audioOnly = false,
+  });
+
+  static Future<BridgeLayerPlacement> default_() =>
+      BridgeLib.instance.api.crateApiPlaceBridgeLayerPlacementDefault();
+
+  @override
+  int get hashCode =>
+      row.hashCode ^
+      startFrame.hashCode ^
+      position.hashCode ^
+      arrival.hashCode ^
+      lightNames.hashCode ^
+      endToEnd.hashCode ^
+      audioOnly.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeLayerPlacement &&
+          runtimeType == other.runtimeType &&
+          row == other.row &&
+          startFrame == other.startFrame &&
+          position == other.position &&
+          arrival == other.arrival &&
+          lightNames == other.lightNames &&
+          endToEnd == other.endToEnd &&
+          audioOnly == other.audioOnly;
+}

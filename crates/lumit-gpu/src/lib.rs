@@ -2,8 +2,15 @@
 // crate — see [`note`] for why nothing here may `eprintln!`.
 #[macro_use]
 mod note;
+pub mod engines;
+mod gpu_trace;
+mod image_views;
+pub mod lent;
+mod scratch;
+mod staging;
+mod uniforms;
+mod upload;
 
-pub use own_shader::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -17,12 +24,12 @@ pub enum GpuError {
 }
 
 pub struct GpuContext {
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    video: Option<std::sync::Arc<video::VideoDevice>>,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, or
-    /// SwiftShader) rather than real hardware. Only tests read it, and only to
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub video_queues: Option<desktop_vulkan::VideoQueues>,
+    /// True when the adapter is a CPU rasteriser (Mesa's lavapipe in CI, WARP
+    /// on Windows) rather than real hardware. Only tests read it, and only to
     /// choose how strict a *bit-exactness* claim may be: two mathematically
     /// identical shader paths agree to the bit on a given GPU, but fp16
     /// rounding differs between implementations, so a software rasteriser can
@@ -43,6 +50,7 @@ pub struct GpuContext {
     /// which only [`Self::headless`] holds — every other handle in the engine
     /// is a cheap clone of a device and a queue.
     pub sample_flags: wgpu::TextureFormatFeatureFlags,
+    other_sample_flags: [wgpu::TextureFormatFeatureFlags; 2],
     /// The same for the depth that 3D layers too tangled to cut into pieces
     /// are cut by, which has to take the frame's count (see
     /// [`Self::cut_sample_count`]).
@@ -77,32 +85,22 @@ pub struct GpuContext {
     /// one rebuild and then nothing.
     working: std::cell::Cell<wgpu::TextureFormat>,
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
+    frame_uniforms: uniforms::Frame,
+    staging: std::sync::Arc<std::sync::Mutex<staging::Ring>>,
+    staged: std::cell::RefCell<staging::Staged>,
+    lending: std::cell::RefCell<lent::Lending>,
+    uniform_pool: std::sync::Arc<uniforms::Pool>,
+    image_views: image_views::Views,
     /// How many [`Self::begin_frame`] calls are open. The realise walk recurses
     /// — nested comps, adjustment layers, one whole render per motion-blur
     /// sample — so the batch is closed by the *outermost* caller, not the first
     /// one to finish.
     frame_depth: std::cell::Cell<u32>,
-    passes_held: std::cell::Cell<u32>,
-    /// Work textures an earlier pass in this frame has finished with, waiting
-    /// to be handed out again.
-    ///
-    /// A frame is one command buffer, so nothing a pass allocates comes back
-    /// until the frame ends: three effects on an 8K layer held six frame-sized
-    /// textures at once, about a gigabyte above the plain frame. The commands
-    /// on one queue run in the order they were recorded, so a pass may safely
-    /// write into a texture an earlier recorded pass read. [`Self::recycle`]
-    /// puts one here and `fx::work_texture` takes it back.
-    ///
-    /// A `RefCell` beside the frame batch and for the batch's own reason: a
-    /// context is used by one thread at a time. What is left at the outermost
-    /// [`Self::end_frame`] is kept briefly, charged, while the card is easy.
-    pool: work_pool::WorkPool,
-    to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
-    work_made: std::cell::Cell<u64>,
     unsent: std::cell::Cell<u64>,
-    staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
-    staged: std::cell::RefCell<colour_upload::Staged>,
-    lending: std::cell::RefCell<lent::Lending>,
+    passes_held: std::cell::Cell<u32>,
+    pool: std::cell::RefCell<Vec<wgpu::Texture>>,
+    scratch: std::sync::Arc<scratch::ScratchTextures>,
+    work_made: std::cell::Cell<u64>,
     /// The governor's ledger: what this renderer is holding, across every
     /// context that shares it (docs/13 §3).
     ///
@@ -120,6 +118,7 @@ pub struct GpuContext {
     /// the one moment they all end is both simpler and harder to get wrong than
     /// a reservation travelling beside each texture.
     frame_charge: std::cell::RefCell<Option<lumit_budget::Reservation>>,
+    frame_credit: std::cell::Cell<u64>,
     /// Bytes this frame asked for and the ledger would not grant.
     ///
     /// A frame cannot be stopped half way through by a texture that will not
@@ -213,16 +212,15 @@ pub struct GpuContext {
     /// The frames submitted to this device and not yet waited for, oldest
     /// first, each by its last submission. Never longer than
     /// [`FRAMES_IN_FLIGHT`]: see [`Self::end_frame`]. Shared with every
-    /// handle, as `in_flight` is: a nested comp and the frame after this one
-    /// are each drawn through a handle of their own, and it is the one card
-    /// that falls behind.
+    /// handle, as `in_flight` is. Children already pace through the submission
+    /// queue and join this limit under video memory pressure.
     frames_in_flight: pacing::Behind,
+    subcomposite: bool,
     /// Every submission to this device not yet waited for, shared with every
     /// handle: see [`pacing::submits_in_flight`].
     submitted: pacing::Behind,
     /// Frames that can never fit the budget, shared with every handle.
     over_budget: std::sync::Arc<frame_budget::Gate>,
-    pipeline_cache: Option<pipeline_cache::Kept>,
 }
 
 type InFlight = std::sync::Arc<std::sync::Mutex<Vec<u64>>>;
@@ -333,39 +331,16 @@ pub fn adapter_colour_depth(requested: u32) -> Option<u32> {
     })
 }
 
-/// How much memory the card has, in bytes, published the first time a context
-/// opens an adapter — the Linux half of [`video_memory_bytes`].
-///
-/// Same "first context wins" shape as [`ADAPTER_SAMPLE_FLAGS`] and for the same
-/// reason: the adapter is only in hand inside [`GpuContext::headless`], and
-/// Vulkan's memory heaps can only be read through one. macOS needs no such
-/// stash — Metal answers from a device handle anyone can ask for — and Windows
-/// answers from DXGI in the bridge, without any adapter at all.
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+/// Largest device-local heap of the active Vulkan adapter.
+#[cfg(any(
+    all(target_os = "linux", feature = "shared-texture-linux"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+))]
 static ADAPTER_VIDEO_MEMORY: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 
-/// The graphics card's memory in bytes, or **0 where it cannot be asked** —
-/// the ceiling the VRAM cache budget is set against.
-///
-/// Windows is not here: the bridge reads the first DXGI adapter's dedicated
-/// video memory directly, which works before any renderer exists. The other two
-/// answer through the graphics API they already link:
-///
-/// * **macOS** — Metal's `recommendedMaxWorkingSetSize`, which is what Apple
-///   says an application may hold on the card before the system starts pushing
-///   back. On Apple Silicon that is a share of the unified memory, not a
-///   separate pool, which is exactly the ceiling wanted.
-/// * **Linux** — the largest **device-local** Vulkan memory heap. Largest
-///   rather than the sum, because a discrete card commonly reports a second,
-///   small device-local heap (the host-visible BAR window) that is a *view of
-///   the same memory*; adding it would count some of the card twice. Erring low
-///   is the safe direction for a budget, which is the same choice
-///   `system_memory_bytes` makes on Linux.
-///
-/// Both are behind the zero-copy Viewer features that pull `metal` and `ash`
-/// (on by default in the shipped build). A build without them answers 0, as
-/// does any other platform: 0 means "not known here", and the frontend falls
-/// back to its own documented ceiling rather than pretending.
+/// The Vulkan adapter's largest local heap, or Metal's recommended working set.
+/// Before the Windows renderer is open, a probe of the hardware adapters gives
+/// the governor its initial budget. Subsequent queries use the selected device.
 #[must_use]
 pub fn video_memory_bytes() -> u64 {
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -374,16 +349,71 @@ pub fn video_memory_bytes() -> u64 {
             .map(|device| device.recommended_max_working_set_size())
             .unwrap_or(0)
     }
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    #[cfg(any(
+        all(target_os = "linux", feature = "shared-texture-linux"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+    ))]
     {
-        ADAPTER_VIDEO_MEMORY.get().copied().unwrap_or(0)
+        if let Some(size) = ADAPTER_VIDEO_MEMORY.get() {
+            return *size;
+        }
+        #[cfg(windows)]
+        {
+            static INITIAL: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+            *INITIAL.get_or_init(|| {
+                engine_instance()
+                    .enumerate_adapters(wgpu::Backends::VULKAN)
+                    .iter()
+                    .filter(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+                    .map(device_local_bytes)
+                    .max()
+                    .unwrap_or(0)
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            0
+        }
     }
     #[cfg(not(any(
         all(target_os = "macos", feature = "shared-texture-macos"),
-        all(target_os = "linux", feature = "shared-texture-linux")
+        any(
+            all(target_os = "linux", feature = "shared-texture-linux"),
+            all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+        )
     )))]
     {
         0
+    }
+}
+
+#[cfg(any(
+    all(target_os = "linux", feature = "shared-texture-linux"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan")
+))]
+#[allow(unsafe_code)]
+pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
+    // SAFETY: the closure only *reads* the adapter's memory properties. It
+    // creates and destroys nothing, and neither the instance nor the physical
+    // device handle outlives the call.
+    unsafe {
+        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal_adapter| {
+            let Some(hal_adapter) = hal_adapter else {
+                return 0;
+            };
+            let props = hal_adapter
+                .shared_instance()
+                .raw_instance()
+                .get_physical_device_memory_properties(hal_adapter.raw_physical_device());
+            props
+                .memory_heaps
+                .iter()
+                .take(props.memory_heap_count as usize)
+                .filter(|heap| heap.flags.contains(ash::vk::MemoryHeapFlags::DEVICE_LOCAL))
+                .map(|heap| heap.size)
+                .max()
+                .unwrap_or(0)
+        })
     }
 }
 
@@ -455,7 +485,7 @@ pub fn adapter_summary() -> Option<&'static str> {
 ///
 /// A laptop with an integrated card and a discrete one lists the integrated
 /// card first, and the renderer asks for the discrete one. Whoever measures
-/// the card's memory from outside (DXGI, on Windows) needs to know which of
+/// the card's memory needs to know which of
 /// the two the renderer is on, or it measures the wrong one.
 static ADAPTER_IDS: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
 
@@ -560,19 +590,65 @@ fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
 }
 
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+fn engine_instance() -> wgpu::Instance {
+    wgpu::Instance::new(&wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::from_env_or_default()
+    })
+}
+
+/// Whether the adapter a new engine device would be made on is real hardware
+/// rather than a CPU rasteriser (WARP, lavapipe). False while the card a
+/// faulted device was on is still being reset by its driver, which is when a
+/// rebuild lands on the rasteriser: the render worker asks again later, and
+/// goes back to the card once it answers.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn hardware_adapter_ready() -> bool {
+    preferred_adapter().is_some_and(|adapter| {
+        !matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
+        )
+    })
+}
+
+/// Name used when asking plugins to describe their GPU support, including
+/// during startup before the first document has a render device.
+#[must_use]
+pub fn preferred_card_name() -> Option<String> {
+    if let Some(name) = card::name() {
+        return Some(name.to_owned());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    return preferred_adapter().map(|adapter| adapter.get_info().name);
+    #[cfg(target_arch = "wasm32")]
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn preferred_adapter() -> Option<wgpu::Adapter> {
+    device::engine_adapter().ok()
+}
+
 const BATCHES_IN_FLIGHT: usize = 2;
 
-/// The two colour crossings (linearise, display) as render pipelines.
+type OnFirstUse<T> = std::sync::LazyLock<T, Box<dyn FnOnce() -> T + Send + Sync>>;
+type DeferredRenderPipeline = OnFirstUse<wgpu::RenderPipeline>;
+
 /// One working format's linearise pipelines: the plain pass, and the one with
-/// a baked colour artefact bound (docs/impl/ocio.md §5.2). They are built and
-/// kept together because a project working at one depth wants both.
+/// a baked colour artefact bound (docs/impl/ocio.md §5.2). Each variant compiles
+/// on its first draw at this working format.
 struct LinearisePair {
-    plain: wgpu::RenderPipeline,
-    ocio: wgpu::RenderPipeline,
-    decode: wgpu::RenderPipeline,
+    plain: DeferredRenderPipeline,
+    decode: DeferredRenderPipeline,
+    ocio: DeferredRenderPipeline,
 }
 
 pub struct ColourEngine {
+    yuv_packer: std::sync::OnceLock<yuv_pack::YuvPacker>,
+    spans: wgpu::RenderPipeline,
     /// The linearise pair — plain and with a colour artefact bound — built per
     /// **working format** on first use and kept.
     ///
@@ -588,7 +664,7 @@ pub struct ColourEngine {
     premultiplied: std::sync::Mutex<
         std::collections::HashMap<
             (wgpu::TextureFormat, &'static str),
-            std::sync::Arc<wgpu::RenderPipeline>,
+            std::sync::Arc<DeferredRenderPipeline>,
         >,
     >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
@@ -596,25 +672,27 @@ pub struct ColourEngine {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     ocio_pipeline_layout: wgpu::PipelineLayout,
-    display: wgpu::RenderPipeline,
+    display: DeferredRenderPipeline,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    snapshot: [DeferredRenderPipeline; 2],
     /// The display pass again, targeting BGRA — for the shared-texture Viewer,
     /// whose consumer (ANGLE inside Flutter) matches share-handle surfaces
     /// against its own B8G8R8A8 configs. Same shader, same hardware sRGB
     /// encode; only the channel order of the render target differs.
-    display_bgra: wgpu::RenderPipeline,
+    display_bgra: DeferredRenderPipeline,
     /// The display pass again, targeting [`DEEP_DISPLAY_FORMAT`] — the export's
     /// sixteen-bit route. Its shader does the sRGB encode by hand because no
     /// sixteen-bit sRGB format exists for the hardware to do it (see
     /// `colour.wgsl`); everything else about the pass is the same.
-    display16: wgpu::RenderPipeline,
+    display16: DeferredRenderPipeline,
     /// The four passes again with a baked colour artefact bound
     /// (docs/impl/ocio.md §5.2). Separate pipelines rather than a branch,
     /// because the render TARGET differs: an artefact's output is already
     /// display-encoded, so these write through a plain `Unorm` view where the
     /// built-in ones write through `UnormSrgb` and let the hardware encode.
-    display_ocio: wgpu::RenderPipeline,
-    display_bgra_ocio: wgpu::RenderPipeline,
-    display16_ocio: wgpu::RenderPipeline,
+    display_ocio: DeferredRenderPipeline,
+    display_bgra_ocio: DeferredRenderPipeline,
+    display16_ocio: DeferredRenderPipeline,
     layout: wgpu::BindGroupLayout,
     ocio_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -634,8 +712,6 @@ pub struct ColourEngine {
     /// and every non-neutral pass in a frame wants the same value anyway.
     neutral_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
-    packer: std::sync::OnceLock<frame_pack::FramePacker>,
-    yuv_packer: std::sync::OnceLock<yuv_pack::YuvPacker>,
 }
 
 /// The two viewer-only controls that live inside the display transform
@@ -653,66 +729,6 @@ pub struct DisplayParams {
     /// at a frame never depends on which frame was shown before it, so a
     /// revisited frame is the frame it was.
     pub tone_map: bool,
-}
-
-/// One RGB table as an `Rgba32Float` texture, alpha padded and unread.
-fn upload_rgb_f32(
-    ctx: &GpuContext,
-    label: &str,
-    dimension: wgpu::TextureDimension,
-    size: wgpu::Extent3d,
-    data: &[[f32; 3]],
-) -> wgpu::Texture {
-    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    let count =
-        (size.width as usize) * (size.height as usize) * (size.depth_or_array_layers as usize);
-    let mut rgba = vec![0f32; count * 4];
-    for (i, c) in data.iter().take(count).enumerate() {
-        rgba[i * 4] = c[0];
-        rgba[i * 4 + 1] = c[1];
-        rgba[i * 4 + 2] = c[2];
-        rgba[i * 4 + 3] = 1.0;
-    }
-    ctx.queue.write_texture(
-        tex.as_image_copy(),
-        bytemuck::cast_slice(&rgba),
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(size.width * 16),
-            rows_per_image: Some(size.height),
-        },
-        size,
-    );
-    tex
-}
-
-fn view_uniform(ctx: &GpuContext, label: &str, view: DisplayParams) -> wgpu::Buffer {
-    wgpu::util::DeviceExt::create_buffer_init(
-        &ctx.device,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: bytemuck::bytes_of(&view.raw()),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        },
-    )
-}
-
-/// `ViewParams` in `colour.wgsl`, laid out for the card.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct ViewParamsRaw {
-    gain: f32,
-    tone_map: u32,
-    _pad: [f32; 2],
 }
 
 /// The engine's default working format (docs/06-RENDER-PIPELINE.md §3): what a
@@ -886,11 +902,6 @@ pub struct PendingReadback {
     charge: Option<lumit_budget::Reservation>,
 }
 
-pub struct PendingWide {
-    read: PendingReadback,
-    bytes_per_px: u32,
-}
-
 /// A read-back buffer kept for the next read-back of the same size, with
 /// the ledger's charge for it ([`PendingReadback::into_spare`]).
 pub struct SpareReadback {
@@ -905,19 +916,13 @@ pub struct MappedReadback {
     padded: u32,
 }
 
-/// The device and every engine compiled on it, which is the slow part of a
-/// renderer and has nothing to do with the project being drawn.
-///
-/// A renderer that is finished with hands its set to the next one rather than
-/// dropping it. The render worker does that when one project replaces another,
-/// and the tests share one set between them (`test_support`).
-pub struct SharedGpu {
-    pub ctx: GpuContext,
-    pub colour: ColourEngine,
-    pub compositor: Compositor,
-    pub fx: fx::FxEngine,
-    pub scope: scope::ScopeEngine,
+pub struct PendingWide {
+    read: PendingReadback,
+    bytes_per_px: u32,
 }
+
+mod colour_readback;
+mod pending_readback;
 
 #[cfg(test)]
 mod counter_tests;
@@ -928,29 +933,27 @@ mod tests;
 
 pub mod card;
 mod colour;
-mod colour_readback;
 mod colour_upload;
 mod command_batch;
 pub mod compiling;
 pub mod composite;
 mod deep_source;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod desktop_device;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod desktop_vulkan;
 pub mod device;
 pub mod drm;
 pub mod frame_budget;
-mod frame_pack;
 pub mod fx;
 mod gpu_context;
-pub mod lent;
 pub mod mesh;
-mod own_shader;
+pub mod own_shader;
 mod pace;
 mod pacing;
-mod pending_readback;
 pub mod pipeline_cache;
 pub mod readback;
 pub mod scope;
-#[cfg(all(windows, feature = "shared-texture"))]
-pub mod shared;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
 #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -959,9 +962,5 @@ pub mod shared_metal;
 pub mod test_support;
 #[cfg(target_os = "macos")]
 mod unwritten;
-#[cfg(all(windows, feature = "vulkan-video"))]
-pub mod video;
-mod work_pool;
 pub mod yuv;
 pub mod yuv_pack;
-use composite::Compositor;

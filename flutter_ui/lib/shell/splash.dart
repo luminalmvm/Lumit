@@ -58,14 +58,7 @@ class OpeningOverlay extends StatefulWidget {
   State<OpeningOverlay> createState() => _OpeningOverlayState();
 }
 
-class _OpeningOverlayState extends State<OpeningOverlay>
-    with SingleTickerProviderStateMixin {
-  /// Only ever built for the indeterminate card: a controller left repeating
-  /// under a bar that is being told its own fill would keep the tree from ever
-  /// settling, for an animation nothing draws. And only at Full, since it is a
-  /// loop: below that the bar stands full and still.
-  AnimationController? _sweep;
-
+class _OpeningOverlayState extends State<OpeningOverlay> {
   VoidCallback? _escapeRelease;
 
   @override
@@ -80,23 +73,8 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (widget.fraction == null && ThemeScope.of(context).motion.carries) {
-      final sweep = _sweep ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 900),
-      );
-      if (!sweep.isAnimating) sweep.repeat();
-    } else {
-      _sweep?.stop();
-    }
-  }
-
-  @override
   void dispose() {
     _escapeRelease?.call();
-    _sweep?.dispose();
     super.dispose();
   }
 
@@ -104,71 +82,39 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Nothing underneath is clickable while the document it belongs to is being
-    // replaced, and the scrim is what says so. The card fades up rather than
+    // replaced, and the scrim is what says so. The card rises rather than
     // cutting in, and the scrim takes every click meant for the shell from the
     // first frame either way. Absorbing is lifted only for the card's own
     // Cancel.
     return AbsorbPointer(
       absorbing: widget.onCancel == null,
-      child: Entrance.fade(
-        spec: ThemeScope.of(context).motion.swap,
-        child: ColoredBox(
-          color: t.scrim,
-          child: Center(
-            child: Container(
-              width: 260,
-              padding: const EdgeInsets.all(20),
-              decoration: t.m.dialogBox(context),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(widget.label ?? l10n.openingProject,
-                            style: t.bodyPrimary),
-                      ),
-                      if (widget.fraction != null)
-                        Text(
-                          l10n.openingPercent(
-                              (widget.fraction!.clamp(0.0, 1.0) * 100).round()),
-                          style: t.small,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (_sweep case final sweep? when sweep.isAnimating)
-                    AnimatedBuilder(
-                      animation: sweep,
-                      builder: (context, _) =>
-                          HouseProgressBar(fraction: sweep.value, eased: false),
-                    )
-                  else if (widget.fraction == null)
-                    const Opacity(
-                      opacity: 0.5,
-                      child: HouseProgressBar(fraction: 1, eased: false),
-                    )
-                  else
-                    HouseProgressBar(fraction: widget.fraction ?? 0),
-                  if (widget.onCancel case final cancel?) ...[
-                    const SizedBox(height: 14),
-                    Align(
-                      alignment: Alignment.centerRight,
+      child: Stack(fit: StackFit.expand, children: [
+        Entrance.scrim(
+          spec: ThemeScope.of(context).motion.scrim,
+          child: ColoredBox(color: t.scrim),
+        ),
+        Center(
+          child: Entrance(
+            spec: ThemeScope.of(context).motion.swap,
+            rise: ThemeScope.of(context).motion.revealRise,
+            child: ProgressCard(
+              label: widget.label ?? l10n.openingProject,
+              fraction: widget.fraction,
+              footer: widget.onCancel == null
+                  ? null
+                  : Align(
+                      alignment: AlignmentDirectional.centerEnd,
                       child: HouseButton(
                         key: const ValueKey('busy-cancel'),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        onPressed: cancel,
+                        onPressed: widget.onCancel,
                         child: Text(widget.cancelLabel ?? l10n.cancel),
                       ),
                     ),
-                  ],
-                ],
-              ),
             ),
           ),
         ),
-      ),
+      ]),
     );
   }
 }
@@ -222,4 +168,107 @@ Future<void> showBusyWhile(
 ) {
   busy.value = label;
   return job.whenComplete(() => busy.value = null);
+}
+
+class ProgressCard extends StatefulWidget {
+  const ProgressCard({
+    super.key,
+    required this.label,
+    required this.fraction,
+    this.detail,
+    this.footer,
+  });
+
+  final String label;
+  final double? fraction;
+  final Widget? detail;
+  final Widget? footer;
+
+  @override
+  State<ProgressCard> createState() => _ProgressCardState();
+}
+
+class _ProgressCardState extends State<ProgressCard>
+    with SingleTickerProviderStateMixin {
+  /// Only ever built for the indeterminate card: a controller left repeating
+  /// under a bar that is being told its own fill would keep the tree from ever
+  /// settling, for an animation nothing draws. And only at Full, since it is a
+  /// loop: below that the bar stands full and still.
+  AnimationController? _sweep;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSweep();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProgressCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fraction != widget.fraction) _syncSweep();
+  }
+
+  void _syncSweep() {
+    if (widget.fraction == null && loops(context)) {
+      final sweep = _sweep ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 900),
+      );
+      if (!sweep.isAnimating) sweep.repeat();
+    } else {
+      _sweep?.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sweep?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      width: 260,
+      padding: const EdgeInsets.all(20),
+      decoration: t.m.dialogBox(context),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(child: Text(widget.label, style: t.bodyPrimary)),
+            if (widget.fraction case final value?) ...[
+              const SizedBox(width: 6),
+              Text(l10n.openingPercent((value.clamp(0.0, 1.0) * 100).round()),
+                  style: t.small),
+            ],
+          ]),
+          if (widget.detail case final body?) ...[
+            const SizedBox(height: 4),
+            body,
+          ],
+          const SizedBox(height: 12),
+          if (_sweep case final animation? when animation.isAnimating)
+            AnimatedBuilder(
+              animation: animation,
+              builder: (context, _) => HouseProgressBar(
+                  fraction: animation.value, eased: false),
+            )
+          else if (widget.fraction == null)
+            const Opacity(
+              opacity: 0.5,
+              child: HouseProgressBar(fraction: 1, eased: false),
+            )
+          else
+            HouseProgressBar(fraction: widget.fraction ?? 0),
+          if (widget.footer case final actions?) ...[
+            const SizedBox(height: 14),
+            actions,
+          ],
+        ],
+      ),
+    );
+  }
 }

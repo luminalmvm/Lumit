@@ -13,17 +13,28 @@
 use crate::duck::{self, Follower};
 use crate::limiter::Limiter;
 use crate::live::{LiveFader, FOLLOW, HOLD, TRIM};
-use crate::meter::{self, MeterAccs};
-use crate::plan::{Fader, MixPlan, PlacedClip, MAX_NODES, MAX_SENDS, NONE};
+pub(crate) mod buffers;
+use crate::meter::MeterAccs;
+use crate::plan::{Fader, MixPlan, PlacedClip, NONE};
 use crate::rack::AUDIO_BLOCK_FRAMES;
+use buffers::Buffers;
 
 pub const SCRATCH_FRAMES: usize = 1024;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ListenSidechain {
+    pub effect: u128,
+    pub mono: bool,
+}
+
 /// A master limiter reduction past this (0.1 dB) lights the master's clip
 /// lamp.
-const LAMP_GAIN: f32 = 0.988_553_1;
+pub(crate) const LAMP_GAIN: f32 = 0.988_553_1;
 
 pub trait RackSource {
+    fn needs_clip_input(&self) -> bool {
+        false
+    }
     /// Rack `rack`'s output for the frames from `start` into `out`, given the
     /// node's `input` for the same frames (interleaved stereo, both). False
     /// when there is none, and the node is silent.
@@ -83,6 +94,10 @@ impl RackSource for RingSource {
 pub struct DrySource;
 
 impl RackSource for DrySource {
+    fn needs_clip_input(&self) -> bool {
+        true
+    }
+
     fn output(
         &mut self,
         _plan: &MixPlan,
@@ -119,52 +134,97 @@ struct NodeState {
 /// rack thread and an export; none may be shared, since each block carries
 /// on from the one before.
 pub struct MixWork {
-    /// A [`SCRATCH_FRAMES`] stereo buffer per node.
-    scratch: Box<[f32]>,
+    inputs: Vec<Option<Vec<f32>>>,
+    pub(crate) sidechain_monitor: Option<ListenSidechain>,
+    buffers: Buffers,
     input: Box<[f32]>,
     gains: Box<[f32]>,
-    play: Box<[bool]>,
-    /// Per node; `spare` is what a new plan's are made in.
-    nodes: Box<[NodeState]>,
-    spare: Box<[NodeState]>,
     master: Glide,
-    /// Per send, by its override's index; `spare_sends` is what a new plan's
-    /// are made in.
-    sends: Box<[Glide]>,
-    spare_sends: Box<[Glide]>,
     /// Whether this mix is the one heard, the callback's, and so the only one
     /// that may end a glide in the plan's [`crate::live::LiveBank`]. The rack
     /// thread and the peaks run ahead of it and would cut it short.
     owns_live: bool,
     limiter: Limiter,
     limit: bool,
+    open: bool,
     seen: u64,
     rate: u32,
-    /// What the jog reads the mix into before it is played at its speed
-    /// ([`crate::jog`]): a chunk's worth at four times speed.
-    jog: Box<[f32]>,
+}
+
+pub struct MixHistory {
+    limiter: Limiter,
+    duck: Vec<Follower>,
+    pending: Vec<(usize, Vec<f32>)>,
 }
 
 impl MixWork {
+    pub fn history(&self, plan: &MixPlan) -> MixHistory {
+        MixHistory {
+            limiter: self.limiter.clone(),
+            duck: self
+                .buffers
+                .nodes
+                .iter()
+                .take(plan.nodes.len())
+                .map(|n| n.duck)
+                .collect(),
+            pending: self
+                .inputs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, input)| input.as_ref().map(|samples| (i, samples.clone())))
+                .collect(),
+        }
+    }
+
+    pub fn resume(&mut self, plan: &MixPlan, history: MixHistory) {
+        self.prepare(plan);
+        self.seen = plan.id;
+        self.limiter = history.limiter;
+        for (node, duck) in self.buffers.nodes.iter_mut().zip(history.duck) {
+            node.duck = duck;
+        }
+        for (i, samples) in history.pending {
+            if let Some(Some(input)) = self.inputs.get_mut(i) {
+                input.clear();
+                input.extend(samples);
+            }
+        }
+    }
+}
+
+impl MixWork {
+    pub fn observe_input(&mut self, node: u16, frames: usize) {
+        let i = usize::from(node);
+        if node == NONE {
+            return;
+        }
+        if self.inputs.len() <= i {
+            self.inputs.resize_with(i + 1, || None);
+        }
+        self.inputs[i] = Some(Vec::with_capacity(frames.saturating_mul(2)));
+    }
+
+    pub fn observed_input(&mut self, node: u16) -> Option<&mut Vec<f32>> {
+        self.inputs.get_mut(usize::from(node))?.as_mut()
+    }
+
     /// A mix's buffers for sound at `rate`, made here and never again.
     #[must_use]
     pub fn new(rate: u32) -> Self {
         Self {
-            scratch: vec![0.0; MAX_NODES * SCRATCH_FRAMES * 2].into_boxed_slice(),
+            sidechain_monitor: None,
+            inputs: Vec::new(),
+            buffers: Buffers::default(),
             input: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
             gains: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
-            play: vec![false; MAX_NODES].into_boxed_slice(),
-            nodes: vec![NodeState::default(); MAX_NODES].into_boxed_slice(),
-            spare: vec![NodeState::default(); MAX_NODES].into_boxed_slice(),
             master: Glide::default(),
-            sends: vec![Glide::default(); MAX_SENDS].into_boxed_slice(),
-            spare_sends: vec![Glide::default(); MAX_SENDS].into_boxed_slice(),
             owns_live: false,
             limiter: Limiter::new(rate),
             limit: true,
+            open: false,
             seen: 0,
             rate,
-            jog: vec![0.0; crate::jog::JOG_FRAMES * 2].into_boxed_slice(),
         }
     }
 
@@ -173,6 +233,12 @@ impl MixWork {
     #[must_use]
     pub(crate) fn owning_live(mut self) -> Self {
         self.owns_live = true;
+        self.with_scratch()
+    }
+
+    #[must_use]
+    pub(crate) fn with_scratch(mut self) -> Self {
+        self.buffers.allocate(self.buffers.nodes.len());
         self
     }
 
@@ -182,26 +248,17 @@ impl MixWork {
     }
 
     pub(crate) fn copy_state_from(&mut self, from: &MixWork) {
-        for (a, b) in self.nodes.iter_mut().zip(from.nodes.iter()) {
+        for (a, b) in self.buffers.nodes.iter_mut().zip(from.buffers.nodes.iter()) {
             *a = *b;
         }
-        for (a, b) in self.sends.iter_mut().zip(from.sends.iter()) {
+        for (a, b) in self.buffers.sends.iter_mut().zip(from.buffers.sends.iter()) {
             *a = *b;
         }
+        self.sidechain_monitor = from.sidechain_monitor;
         self.master = from.master;
         self.limiter.copy_from(&from.limiter);
         self.limit = from.limit;
         self.seen = from.seen;
-    }
-
-    /// Lend the jog's buffer out, so the mix can run while the jog holds it.
-    /// Hand it back with [`Self::return_jog`]. Allocates nothing.
-    pub(crate) fn lend_jog(&mut self) -> Box<[f32]> {
-        std::mem::take(&mut self.jog)
-    }
-
-    pub(crate) fn return_jog(&mut self, jog: Box<[f32]>) {
-        self.jog = jog;
     }
 
     /// How many frames late the master is: the limiter's look ahead while it
@@ -222,6 +279,25 @@ impl MixWork {
         self.limit = on;
     }
 
+    pub fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    pub fn preroll(&self, plan: &MixPlan) -> Option<usize> {
+        if !plan.racks.is_empty() || plan.nodes.iter().any(|node| node.duck.is_some()) {
+            return None;
+        }
+        Some(if self.limit {
+            self.limiter.preroll()
+        } else {
+            0
+        })
+    }
+
+    pub fn released(&self) -> bool {
+        !self.limit || self.limiter.released()
+    }
+
     /// Take on `plan`: when it is not the plan of the last block, each node's
     /// state moves to where [`MixPlan::carry`] says the node now is, and each
     /// send's to where the plan's bank says it was seeded from.
@@ -229,25 +305,40 @@ impl MixWork {
         if plan.id == self.seen {
             return;
         }
-        for (n, state) in self.spare.iter_mut().enumerate() {
+        if !self.owns_live {
+            self.prepare(plan);
+        }
+        for (n, state) in self
+            .buffers
+            .spare
+            .iter_mut()
+            .take(plan.nodes.len())
+            .enumerate()
+        {
             *state = plan
                 .carry
                 .get(n)
                 .filter(|&&o| o != NONE)
-                .and_then(|&o| self.nodes.get(usize::from(o)))
+                .and_then(|&o| self.buffers.nodes.get(usize::from(o)))
                 .copied()
                 .unwrap_or_default();
         }
-        std::mem::swap(&mut self.nodes, &mut self.spare);
-        for (s, glide) in self.spare_sends.iter_mut().enumerate() {
+        std::mem::swap(&mut self.buffers.nodes, &mut self.buffers.spare);
+        for (s, glide) in self
+            .buffers
+            .spare_sends
+            .iter_mut()
+            .take(plan.live.send_count())
+            .enumerate()
+        {
             *glide = plan
                 .live
                 .send_carried(s)
-                .and_then(|o| self.sends.get(usize::from(o)))
+                .and_then(|o| self.buffers.sends.get(usize::from(o)))
                 .copied()
                 .unwrap_or_default();
         }
-        std::mem::swap(&mut self.sends, &mut self.spare_sends);
+        std::mem::swap(&mut self.buffers.sends, &mut self.buffers.spare_sends);
         self.seen = plan.id;
     }
 }
@@ -329,7 +420,7 @@ fn fill_gains(
 
 /// Add `clip`'s part of the frames from `start` into `dst` (stereo), through
 /// its gain. Answers how many of its frames were due and not in memory.
-fn add_clip(clip: &PlacedClip, start: usize, dst: &mut [f32]) -> usize {
+pub(crate) fn read_clip(clip: &PlacedClip, start: usize, dst: &mut [f32], gain: bool) -> usize {
     let frames = dst.len() / 2;
     let Some((at, first, count)) = MixPlan::sounding(clip, start, start + frames) else {
         return 0;
@@ -340,14 +431,67 @@ fn add_clip(clip: &PlacedClip, start: usize, dst: &mut [f32]) -> usize {
                 return;
             };
             for (k, (s, o)) in run.chunks_exact(2).zip(d.chunks_exact_mut(2)).enumerate() {
-                let g = clip
-                    .envelope
-                    .as_ref()
-                    .map_or(clip.gain, |e| e.gain_at(first + into + k));
+                let g = if gain {
+                    clip_gain(clip, first + into + k)
+                } else {
+                    [1.0; 2]
+                };
                 o[0] += s[0] * g[0];
                 o[1] += s[1] * g[1];
             }
         })
+}
+
+fn clip_gain(clip: &PlacedClip, frame: usize) -> [f32; 2] {
+    clip.envelope
+        .as_ref()
+        .map_or(clip.gain, |envelope| envelope.gain_at(frame))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_racked_clip(
+    plan: &MixPlan,
+    clip: &PlacedClip,
+    rack: u16,
+    start: usize,
+    dst: &mut [f32],
+    input: &mut [f32],
+    wet: &mut [f32],
+    racks: &mut dyn RackSource,
+) -> usize {
+    let tail = plan.racks[usize::from(rack)].ring.tail();
+    let len = clip.len.saturating_add(tail);
+    let Some((at, first, count)) =
+        MixPlan::sounding_span(clip.start_frame, len, start, start + dst.len() / 2)
+    else {
+        return 0;
+    };
+    let input = &mut input[..count * 2];
+    let wet = &mut wet[..count * 2];
+    input.fill(0.0);
+    let missed = if racks.needs_clip_input() {
+        read_clip(clip, start + at, input, false)
+    } else {
+        0
+    };
+    racks.output(plan, rack, start + at, input, wet);
+    for (n, (sum, samples)) in dst[at * 2..]
+        .chunks_exact_mut(2)
+        .zip(wet.chunks_exact(2))
+        .enumerate()
+    {
+        let gain = clip_gain(clip, first + n);
+        sum[0] += samples[0] * gain[0];
+        sum[1] += samples[1] * gain[1];
+    }
+    missed
+}
+
+fn fold_to_mono(samples: &mut [f32]) {
+    for pair in samples.chunks_exact_mut(2) {
+        let mono = pair[0] * 0.5 + pair[1] * 0.5;
+        pair.fill(mono);
+    }
 }
 
 impl MixPlan {
@@ -380,8 +524,40 @@ impl MixPlan {
         let mut missed = 0;
         let mut at = start;
         for chunk in out.chunks_mut(SCRATCH_FRAMES * 2) {
-            missed += self.mix_chunk(at, chunk, work, racks, acc.as_deref_mut(), stop_at);
+            missed += self.mix_chunk(
+                at,
+                chunk,
+                work,
+                racks,
+                acc.as_deref_mut(),
+                (stop_at, &mut [], 0),
+            );
             at += chunk.len() / 2;
+        }
+        missed
+    }
+
+    pub fn mix_rack_input(
+        &self,
+        start: usize,
+        out: &mut [f32],
+        work: &mut MixWork,
+        racks: &mut dyn RackSource,
+        tap: (u16, &mut [crate::rack::RackSidechain], usize),
+    ) -> usize {
+        let (node, sidechains, offset) = tap;
+        work.adopt(self);
+        let mut missed = 0;
+        for (index, chunk) in out.chunks_mut(SCRATCH_FRAMES * 2).enumerate() {
+            let at = index * SCRATCH_FRAMES;
+            missed += self.mix_chunk(
+                start + at,
+                chunk,
+                work,
+                racks,
+                None,
+                (Some(node), sidechains, offset + at * 2),
+            );
         }
         missed
     }
@@ -393,24 +569,31 @@ impl MixPlan {
         work: &mut MixWork,
         racks: &mut dyn RackSource,
         mut acc: Option<&mut MeterAccs>,
-        stop_at: Option<u16>,
+        tap: (Option<u16>, &mut [crate::rack::RackSidechain], usize),
     ) -> usize {
+        let (stop_at, sidechains, offset) = tap;
         out.fill(0.0);
         let len = (out.len() / 2) * 2;
         let out = &mut out[..len];
-        let count = self.nodes.len().min(MAX_NODES);
+        let count = self.nodes.len();
         let stride = SCRATCH_FRAMES * 2;
         let MixWork {
-            scratch,
+            buffers:
+                Buffers {
+                    scratch,
+                    play,
+                    nodes: states,
+                    sends: send_glides,
+                    ..
+                },
             input,
             gains,
-            play,
-            nodes: states,
             master: master_glide,
-            sends: send_glides,
             limiter,
             limit,
+            open,
             owns_live,
+            sidechain_monitor,
             ..
         } = work;
         let owns = *owns_live;
@@ -440,7 +623,7 @@ impl MixPlan {
         }
 
         let mut missed = 0;
-        for clip in self.clips.iter().filter(|c| !c.silent) {
+        for (index, clip) in self.clips_in(start, start.saturating_add(len / 2), true) {
             let dst = if clip.node == NONE {
                 if stop_at.is_some() {
                     continue;
@@ -453,7 +636,11 @@ impl MixPlan {
                 }
                 &mut scratch[n * stride..n * stride + len]
             };
-            missed += add_clip(clip, start, dst);
+            missed += if let Some(rack) = self.clip_racks.get(index).copied().flatten() {
+                add_racked_clip(self, clip, rack, start, dst, input, gains, racks)
+            } else {
+                read_clip(clip, start, dst, true)
+            };
         }
 
         for (i, node) in self.nodes.iter().enumerate().take(count) {
@@ -463,6 +650,16 @@ impl MixPlan {
             let (before, rest) = scratch.split_at_mut(i * stride);
             let (own, after) = rest.split_at_mut(stride);
             let own = &mut own[..len];
+            if node.mono {
+                fold_to_mono(own);
+            }
+            if stop_at.is_none() {
+                if let Some(Some(input)) = work.inputs.get_mut(i) {
+                    if input.capacity().saturating_sub(input.len()) >= own.len() {
+                        input.extend_from_slice(own);
+                    }
+                }
+            }
             if stop_at.map(usize::from) == Some(i) {
                 out.copy_from_slice(own);
                 return missed;
@@ -472,6 +669,9 @@ impl MixPlan {
                 input.copy_from_slice(own);
                 if !racks.output(self, r, start, input, own) {
                     own.fill(0.0);
+                }
+                if node.mono {
+                    fold_to_mono(own);
                 }
             }
             let mut lowest = 1.0f32;
@@ -512,6 +712,16 @@ impl MixPlan {
             for (v, g) in own.iter_mut().zip(gains.iter()) {
                 *v *= g;
             }
+            if stop_at.is_some() {
+                for tap in sidechains
+                    .iter_mut()
+                    .filter(|tap| usize::from(tap.node) == i)
+                {
+                    if let Some(samples) = tap.samples.get_mut(offset..offset + len) {
+                        samples.copy_from_slice(own);
+                    }
+                }
+            }
             if let Some(slot) = acc.as_deref_mut().and_then(|a| a.get_mut(i)) {
                 for f in own.chunks_exact(2) {
                     slot.add(f[0], f[1], 1.0);
@@ -539,6 +749,23 @@ impl MixPlan {
             return missed;
         }
 
+        if let Some(listen) = sidechain_monitor {
+            let key = self
+                .racks
+                .iter()
+                .flat_map(|rack| &rack.sidechains)
+                .find_map(|&(effect, key)| (effect == listen.effect).then_some(usize::from(key)))
+                .filter(|&key| key < count)
+                .and_then(|key| scratch.get(key * stride..key * stride + len));
+            if let Some(samples) = key {
+                out.copy_from_slice(samples);
+                if listen.mono {
+                    fold_to_mono(out);
+                }
+            } else {
+                out.fill(0.0);
+            }
+        }
         let live = self
             .master
             .live
@@ -550,6 +777,8 @@ impl MixPlan {
         let ceiling = self.ceiling;
         let (lowest, clamped) = if *limit {
             (limiter.process(ceiling, out), false)
+        } else if *open {
+            (1.0, false)
         } else {
             let mut clamped = false;
             for v in out.iter_mut() {
@@ -558,7 +787,7 @@ impl MixPlan {
             }
             (1.0, clamped)
         };
-        if let Some(slot) = acc.and_then(|a| a.get_mut(meter::MASTER)) {
+        if let Some(slot) = acc.and_then(|a| a.get_mut(count)) {
             for f in out.chunks_exact(2) {
                 slot.add(f[0], f[1], f32::INFINITY);
             }

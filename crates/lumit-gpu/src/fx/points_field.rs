@@ -1,3 +1,5 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 
 use crate::GpuContext;
@@ -82,9 +84,7 @@ impl FxEngine {
             enc.copy_texture_to_texture(src.as_image_copy(), out.as_image_copy(), out.size());
             return out;
         }
-        let pipes = self
-            .points_field
-            .get_or_init(|| PointsFieldPipelines::new(ctx));
+        let pipes = &self.points_field;
         let seed_buf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -250,8 +250,19 @@ pub(super) struct PointsFieldPipelines {
 }
 
 impl PointsFieldPipelines {
-    pub(super) fn new(ctx: &GpuContext) -> Self {
-        let module = ctx.effect_shader("fx-points-field", include_str!("../fx_pointsfield.wgsl"));
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
+        let device = ctx.device.clone();
+        let working = ctx.working();
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, working)))
+    }
+
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-points-field"),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_pointsfield.wgsl")).into(),
+            ),
+        });
         let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -273,27 +284,38 @@ impl PointsFieldPipelines {
             format,
             view_dimension: wgpu::TextureViewDimension::D2,
         };
-        let layout = ctx
-            .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("fx-points-field-layout"),
-                entries: &[
-                    entry(0, buffer(wgpu::BufferBindingType::Uniform)),
-                    entry(
-                        1,
-                        buffer(wgpu::BufferBindingType::Storage { read_only: true }),
-                    ),
-                    entry(2, texture(wgpu::TextureSampleType::Uint)),
-                    entry(3, storage(wgpu::TextureFormat::R32Uint)),
-                    entry(
-                        4,
-                        texture(wgpu::TextureSampleType::Float { filterable: false }),
-                    ),
-                    entry(5, storage(ctx.working())),
-                ],
-            });
-        let pl = ctx.effect_layout("fx-points-field-pl", &[&layout]);
-        let compute = |entry: &str| ctx.compute_pipeline(entry, Some(&pl), &module, entry);
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-points-field-layout"),
+            entries: &[
+                entry(0, buffer(wgpu::BufferBindingType::Uniform)),
+                entry(
+                    1,
+                    buffer(wgpu::BufferBindingType::Storage { read_only: true }),
+                ),
+                entry(2, texture(wgpu::TextureSampleType::Uint)),
+                entry(3, storage(wgpu::TextureFormat::R32Uint)),
+                entry(
+                    4,
+                    texture(wgpu::TextureSampleType::Float { filterable: false }),
+                ),
+                entry(5, storage(working)),
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-points-field-pl"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let compute = |entry: &str| {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
         Self {
             seed: compute("pf_seed"),
             jump: compute("pf_jump"),

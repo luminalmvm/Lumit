@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // The Animators section: a Text layer's letters moved one at a time.
 //
 // An animator names a set of per-letter offsets — a push, a turn, a size, a
@@ -8,6 +10,11 @@
 // every letter is moved in its turn. That is the cascade, and nothing in this
 // file knows it: the weights, the composition of two animators and the drawing
 // are all the engine's (the thin-view rule).
+//
+// Every animator carries all five property groups, defaulted to values that
+// change nothing, which is why there is no menu of properties to add them
+// from one at a time. So Add animator gives the rows, and four of them are
+// usually left alone.
 
 import 'dart:typed_data';
 
@@ -22,7 +29,9 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
+import '../state/text_documents.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
@@ -30,7 +39,7 @@ import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'text_animation_presets.dart'
     show TextAnimationPreset, textPresetAnimators;
-import 'layer_fold_frb.dart' show animatorsPath;
+import 'layer_fold_frb.dart' show animatorsPath, animatorPath, animatorSelectorSegment;
 import '../state/font_axes.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_mask_rows_frb.dart' show RowButton;
@@ -49,6 +58,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
   final CompositionReference comp;
   final int playheadFrame;
   final ValueChanged<int> onSeek;
+  final ClipArtworkBinding? artwork;
 
   /// Whether the section is twirled open, and how to toggle it — held by the
   /// panel so the open set survives a rebuild.
@@ -68,6 +78,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
     required this.comp,
     required this.playheadFrame,
     required this.onSeek,
+    this.artwork,
     required this.open,
     required this.onToggle,
     this.solid = false,
@@ -102,17 +113,17 @@ class _TextAnimatorRowsFrbState extends State<TextAnimatorRowsFrb> {
     final entry = Provider.of<LumitUiState>(context, listen: false)
         .model
         .byId(widget.layer.internallayerId);
-    if (entry != null) {
-      _held = entry.info.kind == BridgeLayerKind.text
-          ? entry.info.textAnimators
-          : null;
+    if (widget.artwork case final artwork?) {
+      _held = artwork.text?.animators;
+    } else if (entry != null) {
+      _held = entry.info.textSource?.animators;
     }
     final animators = _held;
     if (animators == null) return const SizedBox.shrink();
     if (!identical(animators, _styleFor) &&
         animators.any((a) => a.axes.isNotEmpty)) {
       _styleFor = animators;
-      _style = widget.layer.getText()?.style;
+      _style = widget.artwork?.text?.style ?? entry?.info.textSource?.style;
     }
     return ValueListenableBuilder<int>(
       // The font's axes come in from the engine a moment after the first
@@ -140,6 +151,17 @@ class _AnimatorSection extends StatelessWidget {
   bool get open => of.open;
   VoidCallback get onToggle => of.onToggle;
   bool get solid => of.solid;
+  ClipArtworkBinding? get artwork => of.artwork;
+
+  void _edit(void Function(LayerReference) write) {
+    final target = artwork;
+    if (target == null) {
+      write(layer);
+    } else {
+      target.edit(write);
+    }
+    onChanged();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -148,29 +170,14 @@ class _AnimatorSection extends StatelessWidget {
     // crosses empty ↔ not-empty it moves the layer's anchor by the margin the
     // animated raster adds, in the same op, so the words do not jump. Read
     // when the edit is made, never while drawing.
-    void write(List<BridgeTextAnimator> animators) {
-      final document = layer.getText();
+    void write(List<BridgeTextAnimator> animators) => _edit((content) {
+      final document = content.getText();
       if (document == null) return;
       // What the panels show about each animator moves with it.
-      followAnimators(Provider.of<LumitUiState>(context, listen: false), layer,
+      followAnimators(Provider.of<LumitUiState>(context, listen: false), content,
           document.animators, animators);
-      layer.setText(
-        document: BridgeTextDocument(
-          text: document.text,
-          expression: document.expression,
-          keys: document.keys,
-      number: document.number,
-          size: document.size,
-          fill: document.fill,
-          path: document.path,
-          pathOffset: document.pathOffset,
-          style: document.style,
-          paragraph: document.paragraph,
-          animators: animators,
-        ),
-      );
-      onChanged();
-    }
+      content.setText(document: document.copyWith(animators: animators));
+    });
 
     // Every row of every animator is a row of the section, so each keeps the
     // section's own spacing and hairline; a folded animator or a shut
@@ -222,9 +229,12 @@ class _AnimatorSection extends StatelessWidget {
                 solid: solid,
                 onChanged: onChanged,
                 comp: comp,
-                frame: Provider.of<LumitUiState>(context, listen: false)
+                frame: artwork?.playhead.value ??
+                    Provider.of<LumitUiState>(context, listen: false)
                     .playheadFrame
                     .value,
+                onAdd: artwork == null ? null : (animators) => _edit(
+                    (content) => addTextAnimator(content, adding: animators)),
               ),
             );
           },
@@ -274,7 +284,7 @@ class _AnimatorSection extends StatelessWidget {
                 0,
                 100,
                 100,
-                (s) => put(animatorWith(a, amount: s.first))),
+                (s) => put(animatorWith(a, amount: s.first)), index:index, values:const [TextAnimatorValue.animatorAmount]),
             // Link: another animator's selectors pick these letters too.
             if (others.isNotEmpty || a.follow != null)
               _plainRow(
@@ -335,6 +345,8 @@ class _AnimatorSection extends StatelessWidget {
   ) {
     final t = ThemeScope.of(context).theme;
     final s = selectorAt(a, k);
+    final tracks = Provider.of<LumitUiState>(context, listen: false).captionTracks;
+    final caption = tracks.has(layer.internallayerId.toString()) || tracks.owns(layer.internalcompId.toString());
     void putSelector(BridgeRangeSelector next) =>
         put(animatorWithSelectorAt(a, k, next));
     final tag = k == 0 ? '$index' : '$index-s$k';
@@ -368,6 +380,7 @@ class _AnimatorSection extends StatelessWidget {
             (v) => putSelector(selectorWithScalar(s, value, v.first)),
             live: (v) => showLiveSelector(
                 layer, index, k, selectorWithScalar(s, value, v.first)),
+            index:index, selector:k, values:[value],
             decimals: textAnimatorValueDecimals(value),
             scale: value == TextAnimatorValue.staggerDelay
                 ? delayScale(s, comp)
@@ -411,19 +424,42 @@ class _AnimatorSection extends StatelessWidget {
         BareDropdown<BridgeSelectorMode>(
           key: ValueKey<String>('text-animator-mode-$tag'),
           value: s.mode,
-          options: BridgeSelectorMode.values,
+          options: [
+            for (final mode in BridgeSelectorMode.values)
+              if (caption || !mode.wholeCaption || mode == s.mode) mode,
+          ],
           label: (m) => switch (m) {
             BridgeSelectorMode.range => l10n.textAnimatorFollowsRange,
             BridgeSelectorMode.current => l10n.textAnimatorFollowsCurrent,
             BridgeSelectorMode.said => l10n.textAnimatorFollowsSaid,
             BridgeSelectorMode.unsaid => l10n.textAnimatorFollowsUnsaid,
             BridgeSelectorMode.emphasis => l10n.textAnimatorFollowsEmphasis,
+            BridgeSelectorMode.captionIn => l10n.textAnimatorFollowsCaptionIn,
+            BridgeSelectorMode.captionOut => l10n.textAnimatorFollowsCaptionOut,
           },
-          onChanged: (m) => putSelector(selectorWith(s, mode: m)),
+          onChanged: (m) => putSelector(selectorWith(s, mode: m,
+              shape: m.wholeCaption && s.shape == BridgeSelectorShape.square
+                  ? BridgeSelectorShape.bounce : null)),
         ),
       ),
       // Spoken words take an ease instead of a range.
-      if (s.mode != BridgeSelectorMode.range &&
+      if (s.mode.wholeCaption)
+        _plainRow(
+          context,
+          l10n.duration,
+          DragValueField(
+            key: ValueKey<String>('text-animator-duration-$tag'),
+            value: (s.captionFrames ?? 30).toDouble(),
+            min: 1,
+            max: 2147483647,
+            decimals: 0,
+            speed: 0.25,
+            suffix: ' ${l10n.unitSymbolFramesShort}',
+            resetTo: 30,
+            onChanged: (v) => putSelector(selectorWith(s, captionFrames: v.round())),
+          ),
+        )
+      else if (s.mode != BridgeSelectorMode.range &&
           s.mode != BridgeSelectorMode.emphasis)
         _plainRow(
           context,
@@ -498,7 +534,7 @@ class _AnimatorSection extends StatelessWidget {
             }
             put(next);
           },
-          decimals: textAnimatorValueDecimals(values.first));
+          index:index,values:values,decimals: textAnimatorValueDecimals(values.first));
     }
 
     return [
@@ -536,12 +572,7 @@ class _AnimatorSection extends StatelessWidget {
                       10,
                       0,
                       (s) => put(animatorWith(a,
-                          boxR: s[0], boxG: s[1], boxB: s[2])),
-                      defaults: [
-                        textAnimatorDefault(TextAnimatorValue.boxR),
-                        textAnimatorDefault(TextAnimatorValue.boxG),
-                        textAnimatorDefault(TextAnimatorValue.boxB),
-                      ]),
+                          boxR: s[0], boxG: s[1], boxB: s[2])),defaults:[for(final v in const [TextAnimatorValue.boxR,TextAnimatorValue.boxG,TextAnimatorValue.boxB]) textAnimatorDefault(v)],index:index,values:const [TextAnimatorValue.boxR,TextAnimatorValue.boxG,TextAnimatorValue.boxB]),
                   _numberRow(
                       context,
                       l10n.textAnimatorBoxOpacity,
@@ -550,7 +581,7 @@ class _AnimatorSection extends StatelessWidget {
                       0,
                       100,
                       0,
-                      (s) => put(animatorWith(a, boxOpacity: s.first))),
+                      (s) => put(animatorWith(a, boxOpacity: s.first)),index:index,values:const [TextAnimatorValue.boxOpacity]),
                 ],
               ),
             AnimatorProperty.skew => Column(
@@ -565,7 +596,7 @@ class _AnimatorSection extends StatelessWidget {
                       -85,
                       85,
                       0,
-                      (s) => put(animatorWith(a, skew: s.first))),
+                      (s) => put(animatorWith(a, skew: s.first)),index:index,values:const [TextAnimatorValue.skew]),
                   _numberRow(
                       context,
                       l10n.textAnimatorSkewAxis,
@@ -574,7 +605,7 @@ class _AnimatorSection extends StatelessWidget {
                       -100000,
                       100000,
                       0,
-                      (s) => put(animatorWith(a, skewAxis: s.first))),
+                      (s) => put(animatorWith(a, skewAxis: s.first)),index:index,values:const [TextAnimatorValue.skewAxis]),
                 ],
               ),
             AnimatorProperty.tracking =>
@@ -622,7 +653,7 @@ class _AnimatorSection extends StatelessWidget {
                         BridgeAnimatorAxis(tag: axis.tag, value: s.first)
                       else
                         a.axes[i],
-                  ])),
+                  ]),index:index,values:[if(k<_axisValues.length)_axisValues[k]]),
         ),
         HouseButton(
           key: ValueKey<String>('anim-axis-remove-${axis.tag}-$index'),
@@ -647,6 +678,9 @@ class _AnimatorSection extends StatelessWidget {
     double max,
     double resetTo,
     ValueChanged<List<BridgeScalar>> write, {
+    required int index,
+    required List<TextAnimatorValue> values,
+    int selector=0,
     int decimals = 1,
     double scale = 1,
     Widget? trailing,
@@ -657,18 +691,22 @@ class _AnimatorSection extends StatelessWidget {
     // The playhead is listened to here, per row, rather than by the panel above
     // — and only where a channel can actually move under it. A card that
     // redrew whole on every frame of a scrub is what made the playhead lag.
-    final playhead =
+    final playhead = artwork?.playhead ??
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
-    if (scalars.every((s) => s is BridgeScalar_Static)) {
-      return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
-          write, playhead.value, decimals, scale, trailing, indent, live, defaults);
+    Widget rowAt(int at)=>_numberRowAt(context,label,keyName,scalars,min,max,resetTo,
+        write,at,decimals,scale,trailing,indent,live,defaults);
+    final child=scalars.every((s)=>s.baseCurve is BridgeScalar_Static)
+        ? rowAt(playhead.value) : ValueListenableBuilder<int>(
+            valueListenable:playhead,builder:(context,at,_)=>rowAt(at));
+    if(values.isEmpty)return child;
+    final owner=animatorPath(layer.internallayerId.toString(),index);
+    String path(TextAnimatorValue v){
+      final local='$owner/${animatorSelectorSegment(selector)}${v.name}';
+      return artwork?.placement.propertyPath(local) ?? local;
     }
-    return ValueListenableBuilder<int>(
-      valueListenable: playhead,
-      builder: (context, at, _) => _numberRowAt(context, label, keyName,
-          scalars, min, max, resetTo, write, at, decimals, scale, trailing,
-          indent, live, defaults),
-    );
+    return effectAnimationRows(context, child, path(values.first), comp,
+      [for(final s in scalars)artwork?.placement.onProgrammeClock(s) ?? s],onSeek,onChanged,
+      components:{if(values.length>1)for(final v in values)path(v):textAnimatorValueLabel(v,animators[index])});
   }
 
   Widget _numberRowAt(
@@ -689,14 +727,14 @@ class _AnimatorSection extends StatelessWidget {
     List<double>? defaults,
   ]) {
     final t = ThemeScope.of(context).theme;
-    // An animated channel shows what its curve reads at the playhead — the same
-    // answer the render will use, from the one reader every row shares rather
-    // than an interpolation of this row's own.
-    double shown(BridgeScalar s) => switch (s) {
+    // An animated channel shows what its curve reads at the playhead, sampled
+    // engine-side — the same answer the render will use, rather than a second
+    // interpolation living in the view.
+    double shown(BridgeScalar s) => switch (s.baseCurve) {
           BridgeScalar_Static(:final field0) => field0,
-          BridgeScalar_Keyframed() ||
+          BridgeScalar_Layered() || BridgeScalar_Keyframed() ||
           BridgeScalar_Expression() =>
-            sampledScalar(s, timeOfFrame(comp, at)),
+            sampledScalar(s.baseCurve, timeOfFrame(comp, at)),
         };
     // A Delay shown in frames is kept in seconds: shown times [scale],
     // written back divided by it.
@@ -713,7 +751,9 @@ class _AnimatorSection extends StatelessWidget {
       onWrite: write,
       comp: comp,
       onSeek: onSeek,
-      rowKey: keyName,
+      playheadOverride: artwork?.playhead,
+      steps: artwork?.canSeek ?? true,
+      rowKey: artwork?.keyOf(keyName) ?? keyName,
       // These rows only ever draw in the Effect controls panel, on its fixed
       // columns.
       fixedColumns: true,
@@ -725,7 +765,9 @@ class _AnimatorSection extends StatelessWidget {
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
-        lane: FxKeyLane(rowKey: keyName, scalars: scalars, onWrite: write),
+        lane: artwork == null
+            ? FxKeyLane(rowKey: keyName, scalars: scalars, onWrite: write)
+            : artwork!.lane(keyName, scalars, write),
         name: Padding(
           padding: EdgeInsetsDirectional.only(start: indent),
           child: Text(t.propertyCase(label),
@@ -744,6 +786,7 @@ class _AnimatorSection extends StatelessWidget {
                           scalars[i] as BridgeScalar_Expression,
                           layer: layer,
                           comp: comp,
+                          frame: at,
                           decimals: decimals,
                           onWrite: (v) => write([
                                 for (final (j, s) in scalars.indexed)
@@ -894,6 +937,7 @@ double textAnimatorValueMax(TextAnimatorValue v) => switch (v) {
       _ => 100000,
     };
 
+/// How many decimals one of an animator's numbers shows.
 int textAnimatorValueDecimals(TextAnimatorValue v) => switch (v) {
       TextAnimatorValue.staggerDelay ||
       TextAnimatorValue.staggerBounceAmplitude ||
@@ -991,6 +1035,9 @@ BridgeTextAnimator freshTextAnimator(String name) => BridgeTextAnimator(
 
 bool animatorHasKeys(BridgeTextAnimator a) => firstKeySeconds([a]) != null;
 
+/// [animator] with one channel replaced — the generated struct is immutable and
+/// every field required, so there is one copy helper rather than eleven
+/// constructor calls spread through the rows.
 BridgeTextAnimator animatorWith(
   BridgeTextAnimator a, {
   String? name,
@@ -1061,6 +1108,10 @@ BridgeTextAnimator animatorWith(
     );
 
 /// Which of an animator's animatable numbers a row carries.
+///
+/// The three range numbers first, because they decide *which letters* the rest
+/// reach, then the five property groups in the order they read: where the
+/// letter is, how it is turned, how big, how faded, what colour.
 enum TextAnimatorValue {
   rangeStart,
   rangeEnd,
@@ -1300,6 +1351,12 @@ BridgeTextAnimator animatorWithoutProperty(
   ]);
 }
 
+const solidAnimatorValues = {
+  TextAnimatorValue.positionZ,
+  TextAnimatorValue.rotationX,
+  TextAnimatorValue.rotationY,
+};
+
 String textAnimatorValueLabel(TextAnimatorValue value,
         [BridgeTextAnimator? a]) =>
     switch (value) {
@@ -1399,6 +1456,7 @@ BridgeScalar selectorScalarOf(
       _ => const BridgeScalar.static_(0),
     };
 
+/// [s] with the number [value] names replaced.
 BridgeRangeSelector selectorWithScalar(
         BridgeRangeSelector s, TextAnimatorValue value, BridgeScalar to) =>
     switch (value) {
@@ -1545,7 +1603,11 @@ BridgeRangeSelector selectorWith(
   BridgeSelectorBasis? basis,
   BridgeSelectorShape? shape,
   List<Float32List>? curve,
+  BridgeScalar? shapeGraph,
   BridgeSelectorMode? mode,
+  int? captionFrames,
+  int? captionStagger,
+  bool clearCaptionStagger = false,
   double? ease,
   BridgeSelectorKind? kind,
   UuidValue? target,
@@ -1593,7 +1655,11 @@ BridgeRangeSelector selectorWith(
       basis: basis ?? s.basis,
       shape: shape ?? s.shape,
       curve: curve ?? s.curve,
+      shapeGraph: shapeGraph ?? s.shapeGraph,
       mode: mode ?? s.mode,
+      captionFrames: captionFrames ?? s.captionFrames,
+      captionStagger:
+          clearCaptionStagger ? null : captionStagger ?? s.captionStagger,
       ease: ease ?? s.ease,
       kind: kind ?? s.kind,
       target: clearTarget ? null : (target ?? s.target),
@@ -1610,6 +1676,7 @@ BridgeRangeSelector selectorWith(
       bounceDecay: bounceDecay ?? s.bounceDecay,
     );
 
+/// What a Stagger selector's order is called.
 String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
       BridgeStaggerOrder.forward => l10n.textAnimatorOrderForward,
       BridgeStaggerOrder.backward => l10n.textAnimatorOrderBackward,
@@ -1621,6 +1688,20 @@ String staggerOrderLabel(BridgeStaggerOrder o) => switch (o) {
 /// How many font axes one Text layer's animators can move, as many as After
 /// Effects allows. The engine drops a ninth.
 const maxAnimatedFontAxes = 8;
+
+/// [a] with its selector made [kind]. A Proximity selector starts Smooth
+/// where it was Square, since a square edge switches each letter at once
+/// as the target passes it.
+BridgeTextAnimator animatorWithSelectorKind(
+    BridgeTextAnimator a, BridgeSelectorKind kind) {
+  final square = a.selector.shape == BridgeSelectorShape.square;
+  return animatorWith(a,
+      selector: selectorWith(a.selector,
+          kind: kind,
+          shape: kind == BridgeSelectorKind.proximity && square
+              ? BridgeSelectorShape.smooth
+              : null));
+}
 
 List<Widget> animatorAddMenuRows({
   required VoidCallback close,
@@ -1732,6 +1813,7 @@ List<Widget> animateMenuRows({
   required VoidCallback onChanged,
   CompositionReference? comp,
   int frame = 0,
+  ValueChanged<List<BridgeTextAnimator>>? onAdd,
 }) {
   final document = layer.getText();
   if (document == null) return const [];
@@ -1749,7 +1831,11 @@ List<Widget> animateMenuRows({
       animatorNameFor(document.animators, what));
   void add(List<BridgeTextAnimator> animators) {
     close();
-    if (addTextAnimator(layer, adding: animators)) onChanged();
+    if (onAdd != null) {
+      onAdd(animators);
+    } else if (addTextAnimator(layer, adding: animators)) {
+      onChanged();
+    }
   }
 
   return [

@@ -242,8 +242,11 @@ pub(crate) fn at_own_size(d: &mut crate::draw::CompLayerDraw) {
         rgba, tex_w, tex_h, ..
     } = &mut d.source
     {
-        let tile = (*tex_w, *tex_h) == (8, 8) && natural != (8, 8);
-        if tile && rgba.len() == 256 && rgba.chunks(4).all(|p| p == &rgba[..4]) {
+        if (*tex_w, *tex_h) == (8, 8)
+            && natural != (8, 8)
+            && rgba.len() == 256
+            && rgba.chunks(4).all(|p| p == &rgba[..4])
+        {
             let fit = lumit_core::largest_picture::fit;
             let (w, h) = (fit(natural.0), fit(natural.1));
             let px = [rgba[0], rgba[1], rgba[2], rgba[3]];

@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::Tier;
 use wgpu::util::DeviceExt;
 
 use super::phys_draw::{bind, entry, spread, StatePick, PICTURE, READ, STORAGE, UNIFORM};
 use super::phys_pipes::LANES;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]

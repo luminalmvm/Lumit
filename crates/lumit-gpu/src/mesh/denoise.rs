@@ -1,4 +1,5 @@
-use crate::OwnShaders;
+use crate::own_shader::OwnShaders;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::num::NonZeroU32;
 
 use wgpu::util::DeviceExt;
@@ -38,7 +39,7 @@ impl Denoiser {
             label: Some("Sample denoise"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../sample_denoise.wgsl").into()),
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("Sample denoise"),
             layout: None,
             module: &module,

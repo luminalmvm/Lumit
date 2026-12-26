@@ -1,7 +1,6 @@
 use zeno::{Command, Mask, Transform};
 
-/// Lay `colour` over one straight-alpha pixel by `alpha`.
-fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
+pub(super) fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
     let under = f32::from(px[3]) / 255.0;
     let out = alpha + under * (1.0 - alpha);
     if out <= 0.0 {

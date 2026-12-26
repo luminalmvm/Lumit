@@ -17,9 +17,8 @@
 //! 15.5 GB on a 16 GB host). That errs low, which is the safe direction for a
 //! budget ceiling — the same choice `video_memory_bytes` makes below.
 //!
-//! Video memory is answered on all three too: the renderer's DXGI adapter's
-//! dedicated video memory on Windows, and on the other two through the graphics
-//! API the engine already links — see [`video_memory_bytes`].
+//! The renderer reports the selected adapter's device-local memory on Vulkan
+//! and the recommended working-set size on Metal.
 
 use flutter_rust_bridge::frb;
 
@@ -324,15 +323,9 @@ pub fn power_saving() -> bool {
     #[cfg(target_os = "macos")]
     {
         // macOS's half of [`power_saving`]: the battery is the source power comes
-        // from (IOKit's "Battery Power"), or Low Power Mode is on (`NSProcessInfo`,
-        // macOS 12 and later; asked only where the method is there).
+        // from (IOKit's "Battery Power"), or Low Power Mode is on.
         fn macos_power_saving() -> bool {
             use std::ffi::{c_char, c_void};
-
-            type Id = *mut c_void;
-            type Get = unsafe extern "C" fn(Id, Id) -> Id;
-            type Responds = unsafe extern "C" fn(Id, Id, Id) -> i8;
-            type Flag = unsafe extern "C" fn(Id, Id) -> i8;
 
             #[link(name = "IOKit", kind = "framework")]
             extern "C" {
@@ -348,15 +341,6 @@ pub fn power_saving() -> bool {
                     size: isize,
                     encoding: u32,
                 ) -> u8;
-            }
-            #[link(name = "Foundation", kind = "framework")]
-            #[link(name = "objc")]
-            extern "C" {
-                fn objc_getClass(name: *const c_char) -> Id;
-                fn sel_registerName(name: *const c_char) -> Id;
-                fn objc_msgSend();
-                fn objc_autoreleasePoolPush() -> *mut c_void;
-                fn objc_autoreleasePoolPop(pool: *mut c_void);
             }
             /// `kCFStringEncodingUTF8`.
             const UTF8: u32 = 0x0800_0100;
@@ -380,35 +364,7 @@ pub fn power_saving() -> bool {
                     battery
                 }
             };
-            if on_battery {
-                return true;
-            }
-            // SAFETY: as in `claim::bring_forward`: NUL-terminated literal names, and
-            // `objc_msgSend` called through the signature of each method it sends — a
-            // class method answering the shared object, `respondsToSelector:` taking a
-            // selector and answering a BOOL, and the BOOL property itself, sent only
-            // after the object said it has it. The pool is opened and drained here.
-            unsafe {
-                let pool = objc_autoreleasePoolPush();
-                let send = objc_msgSend as unsafe extern "C" fn();
-                let get = std::mem::transmute::<unsafe extern "C" fn(), Get>(send);
-                let responds = std::mem::transmute::<unsafe extern "C" fn(), Responds>(send);
-                let flag = std::mem::transmute::<unsafe extern "C" fn(), Flag>(send);
-                let info = get(
-                    objc_getClass(c"NSProcessInfo".as_ptr()),
-                    sel_registerName(c"processInfo".as_ptr()),
-                );
-                let low_power = sel_registerName(c"isLowPowerModeEnabled".as_ptr());
-                let on = !info.is_null()
-                    && responds(
-                        info,
-                        sel_registerName(c"respondsToSelector:".as_ptr()),
-                        low_power,
-                    ) != 0
-                    && flag(info, low_power) != 0;
-                objc_autoreleasePoolPop(pool);
-                on
-            }
+            on_battery || crate::turns::power_saver_now()
         }
         macos_power_saving()
     }
@@ -515,87 +471,10 @@ pub fn gpu_kind() -> BridgeGpuKind {
     }
 }
 
-/// The graphics card's memory in bytes, or 0 where it cannot be asked.
-///
-/// On Windows, the dedicated memory of the adapter the renderer opened, matched
-/// by its PCI ids ([`lumit_gpu::adapter_ids`]); before the renderer has opened
-/// one, the hardware adapter with the most, which is the one it asks for.
-///
-/// It used to be the *first* adapter DXGI enumerates. On a laptop with an
-/// integrated card and a discrete one (an Intel UHD and an Nvidia MX, say) the
-/// first is the integrated card, whose dedicated memory is a token 128 MB,
-/// while the renderer draws on the discrete one. The governor then held a 2 GB
-/// card to about 90 MB, and every frame ran the degradation ladder: work
-/// refused, frames tiled, kernels sent to the processor. That is not "errs the
-/// safe way", it is a machine made many times slower than it is.
-///
-/// macOS and Linux answer through the graphics API the engine already links —
-/// Metal's recommended working-set size, or the largest device-local Vulkan
-/// heap — so the answer comes from [`lumit_gpu::video_memory_bytes`] rather
-/// than from a second copy of that knowledge here. See it for the details and
-/// for what returns 0. Linux's answer needs an adapter, which only the renderer
-/// opens, so it is 0 until one exists; the frontend's fallback covers that
-/// exactly as it covers a platform with no implementation at all.
+/// The active rendering adapter's graphics memory budget in bytes.
 #[frb(sync)]
 pub fn video_memory_bytes() -> u64 {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Graphics::Dxgi::{
-            CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
-        };
-        let mut cards = Vec::new();
-        // SAFETY: plain COM creation and enumeration; every result is checked
-        // before it is read, and enumeration stops at the first index DXGI
-        // refuses (DXGI_ERROR_NOT_FOUND past the last adapter).
-        unsafe {
-            let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
-                return 0;
-            };
-            let mut index = 0;
-            while let Ok(adapter) = factory.EnumAdapters1(index) {
-                index += 1;
-                let Ok(desc) = adapter.GetDesc1() else {
-                    continue;
-                };
-                cards.push(Card {
-                    vendor: desc.VendorId,
-                    device: desc.DeviceId,
-                    dedicated: u64::try_from(desc.DedicatedVideoMemory).unwrap_or(0),
-                    software: desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0,
-                });
-            }
-        }
-        card_memory(&cards, lumit_gpu::adapter_ids())
-    }
-    #[cfg(not(windows))]
-    {
-        lumit_gpu::video_memory_bytes()
-    }
-}
-
-/// One graphics adapter as DXGI lists it, for [`card_memory`].
-#[cfg_attr(not(windows), allow(dead_code))]
-#[derive(Debug, Clone, Copy)]
-struct Card {
-    vendor: u32,
-    device: u32,
-    dedicated: u64,
-    software: bool,
-}
-
-/// The dedicated memory of the card the renderer is on: the one whose ids are
-/// `renderer`'s, or, where those are not known yet or match nothing, the
-/// hardware card with the most (the one a high-performance request takes).
-/// 0 when there is no hardware card at all, which the budget reads as "not
-/// known here".
-#[cfg_attr(not(windows), allow(dead_code))]
-fn card_memory(cards: &[Card], renderer: Option<(u32, u32)>) -> u64 {
-    let hardware = || cards.iter().filter(|c| !c.software);
-    renderer
-        .and_then(|(vendor, device)| hardware().find(|c| c.vendor == vendor && c.device == device))
-        .map(|c| c.dedicated)
-        .or_else(|| hardware().map(|c| c.dedicated).max())
-        .unwrap_or(0)
+    lumit_gpu::video_memory_bytes()
 }
 
 #[cfg(test)]
@@ -616,51 +495,6 @@ mod memory_tests {
         // Not known is never short.
         assert!(!short_of_memory(0, 100 * MB));
         assert!(!short_of_memory(8 * GB, 0));
-    }
-}
-
-#[cfg(test)]
-mod card_tests {
-    use super::{card_memory, Card};
-
-    const MB: u64 = 1 << 20;
-    const INTEL: Card = Card {
-        vendor: 0x8086,
-        device: 0x9b41,
-        dedicated: 128 * MB,
-        software: false,
-    };
-    const MX230: Card = Card {
-        vendor: 0x10de,
-        device: 0x1d11,
-        dedicated: 2048 * MB,
-        software: false,
-    };
-    const WARP: Card = Card {
-        vendor: 0x1414,
-        device: 0x8c,
-        dedicated: 0,
-        software: true,
-    };
-
-    /// A laptop lists its integrated card first; the renderer is on the
-    /// discrete one, and that is the card measured.
-    #[test]
-    fn the_renderers_card_is_measured_not_the_first() {
-        let cards = [INTEL, MX230, WARP];
-        assert_eq!(card_memory(&cards, Some((0x10de, 0x1d11))), 2048 * MB);
-        // Pinned to the integrated card (WGPU_POWER_PREF=low), it is that one.
-        assert_eq!(card_memory(&cards, Some((0x8086, 0x9b41))), 128 * MB);
-    }
-
-    /// Before the renderer opens, or for ids DXGI does not list, the hardware
-    /// card with the most; the software rasteriser never counts.
-    #[test]
-    fn unknown_ids_take_the_largest_hardware_card() {
-        assert_eq!(card_memory(&[INTEL, MX230, WARP], None), 2048 * MB);
-        assert_eq!(card_memory(&[INTEL, MX230], Some((1, 2))), 2048 * MB);
-        assert_eq!(card_memory(&[WARP], None), 0);
-        assert_eq!(card_memory(&[], None), 0);
     }
 }
 
@@ -755,13 +589,8 @@ pub fn thaw_cursor() {
     }
 }
 
-/// Open the browser's graphics card, before the first project opens. False
-/// when the browser has none to give, which is the page's cue to say so.
-///
-/// Only the browser build has anything to do here. WebGPU hands the card over
-/// as a promise, and the page's one thread can't wait for that in the middle
-/// of opening a project, so it is awaited once, up front. Everywhere else the
-/// card is opened when it is first needed.
+/// Prepare graphics for the first Viewer. The browser awaits its WebGPU
+/// device. Desktop prepares the shared renderer alongside document startup.
 pub async fn prepare_graphics() -> bool {
     // The first call the browser build makes, and it has no library loading
     // to arm the panic hook on.
@@ -770,5 +599,10 @@ pub async fn prepare_graphics() -> bool {
     #[cfg(target_arch = "wasm32")]
     return lumit_gpu::device::prepare_web().await.is_ok();
     #[cfg(not(target_arch = "wasm32"))]
-    true
+    flutter_rust_bridge::spawn_blocking_with(
+        super::worker_thread::viewer_engines::prepare_viewer_engines,
+        (),
+    )
+    .await
+    .unwrap_or(false)
 }

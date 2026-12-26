@@ -18,26 +18,21 @@ crate-type = ["cdylib", "staticlib"]
 # Rendering is NOT a feature. lumit-render, lumit-audio and lumit-eval are
 # unconditional dependencies, because the render worker is part of the API
 # surface and that surface is deliberately identical whatever is enabled — the
-# generated Dart has to be one shape on every platform.
+# generated Dart has to be one shape on every platform, so the Viewer holds one
+# `switch` over the publish paths rather than a per-build set of them. A bridge
+# that cannot draw has no use anyway; this was `render = default` in all but
+# name, and a "feature" nothing could turn off was a lie in the manifest.
 #
 # The `media` feature (default on) turns on footage probing and thumbnails.
 # Building without it still works, footage just doesn't probe.
 [features]
-vulkan-video = ["lumit-render/vulkan-video"]
-# Zero-copy is the ONLY Viewer transport, so all three zero-copy features
-# are default-on. Each is inert off its own platform (the D3D interop is
-# `cfg(windows)`-gated, the Vulkan/DMA-BUF interop `cfg(target_os = "linux")`,
-# the Metal/IOSurface interop `cfg(target_os = "macos")`), so one default set
-# still builds everywhere.
+desktop-vulkan = ["lumit-render/desktop-vulkan"]
 default = [
     "media",
-    "vulkan-video",
-    "shared-texture",
-    "shared-texture-linux",
+    "desktop-vulkan",
     "shared-texture-macos",
 ]
-media = []
-shared-texture = ["lumit-render/shared-texture"]
+media = ["dep:futures-channel"]
 # The Linux zero-copy Viewer path, the DMA-BUF sibling.
 shared-texture-linux = ["lumit-render/shared-texture-linux"]
 # The macOS zero-copy Viewer path, the Metal/IOSurface sibling: the
@@ -77,7 +72,8 @@ lumit-ingress = { path = "../lumit-ingress" }
 lumit-extensions = { path = "../lumit-extensions" }
 # The realtime preview-tier controller lives here as a pure,
 # tested decision core; the bridge feeds it measured render costs and reads the
-# tier back (see src/realtime.rs).
+# tier back (see src/realtime.rs). An engine crate, so the docs/05 layering
+# (engine crates never depend on the UI) is unbroken.
 lumit-eval = { path = "../lumit-eval" }
 # Always built, as lumit-render already links it. The `media` feature only
 # turns the bridge's own probing and thumbnails on.
@@ -118,6 +114,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # A remote export names each file by the hash of what is in it, as the
 # shared-project crates already do with this one.
 blake3 = "1"
+bincode = "1"
 # The key that opens a remote export's link, at the version lumit-share uses.
 getrandom = "0.4"
 # The key a Lumit Pro password is stretched into before it is sent.
@@ -125,6 +122,7 @@ pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 sha2 = { version = "0.11", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
 uuid = { version = "1", features = ["v5", "v7", "serde"] }
 flutter_rust_bridge = { version = "=2.12.0", features = ["uuid"] }
 # A transcript exported as a Word document is a zip of three XML parts.
@@ -134,10 +132,9 @@ roxmltree = "0.21"
 
 web-time = "1"
 [target.'cfg(windows)'.dependencies]
+memmap2 = "0.9"
 mimalloc = { version = "0.1", default-features = false }
 
-# Pinned to the 0.58 lumit-gpu's shared-texture path already links, so the
-# workspace resolves one copy rather than two.
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 default-features = false
@@ -146,6 +143,8 @@ features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_System_SystemInformation",
+    "Win32_System_Com",
+    "Win32_UI_Shell_Common",
     # `GetProcessMemoryInfo` and its counters struct, for what this process is
     # actually holding (`resident_memory_bytes`), plus `GetCurrentProcess` for
     # the pseudo-handle it takes. Threading is named here rather than left to
@@ -153,6 +152,7 @@ features = [
     # build, so the import compiled while the feature was unlisted — which is
     # coverage by accident, and would vanish the day that dependency changed.
     "Win32_System_ProcessStatus",
+    "Win32_System_Performance",
     "Win32_System_Threading",
     "Win32_System_Memory",
     "Win32_System_LibraryLoader",
@@ -176,6 +176,8 @@ features = [
 # The live endpoint's pipe. The browser build has no other programs to talk to.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 interprocess = "2"
+rayon = "1"
+futures-channel = { version = "0.3", optional = true }
 
 # The browser build: the page's own APIs, at the versions the bridge's runtime
 # already uses.

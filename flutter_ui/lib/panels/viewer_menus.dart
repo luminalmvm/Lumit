@@ -283,7 +283,9 @@ List<Widget> viewerTransportRows(
   final playing = ui.playing.value;
   final last = durationFramesOf(settings) - 1;
   final frame = ui.playheadFrame.value;
+  final selection = ui.activeCutTimeSelection;
   int workEdge(bool start) {
+    if (selection != null) return start ? selection.start : selection.end - 1;
     try {
       final work = workAreaFrames(comp);
       return start ? work.start : work.end - 1;
@@ -299,14 +301,24 @@ List<Widget> viewerTransportRows(
     const MenuDivider(),
     viewerRow(l10n.tipTransportStart, () => onSeek(0), close,
         action: 'playback.comp.start'),
-    viewerRow(l10n.viewerMenuWorkAreaStart, () => onSeek(workEdge(true)), close,
-        action: 'playback.workarea.start'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          selection != null
+              ? l10n.viewerMenuSelectionStart
+              : l10n.viewerMenuWorkAreaStart,
+          () => onSeek(workEdge(true)), close,
+          action: 'playback.workarea.start'),
     viewerRow(l10n.tipTransportPrevious, () => onSeek(frame - 1), close,
         action: 'playback.frame.prev'),
     viewerRow(l10n.tipTransportNext, () => onSeek(frame + 1), close,
         action: 'playback.frame.next'),
-    viewerRow(l10n.viewerMenuWorkAreaEnd, () => onSeek(workEdge(false)), close,
-        action: 'playback.workarea.end'),
+    if (!ui.isCutEditing || selection != null)
+      viewerRow(
+          selection != null
+              ? l10n.viewerMenuSelectionEnd
+              : l10n.viewerMenuWorkAreaEnd,
+          () => onSeek(workEdge(false)), close,
+          action: 'playback.workarea.end'),
     viewerRow(l10n.tipTransportEnd, () => onSeek(last), close,
         action: 'playback.comp.end'),
     const MenuDivider(),
@@ -494,6 +506,10 @@ List<Widget> viewerShowRows(
         id: 'viewer-guides-rulers',
         action: 'viewer.rulers.toggle',
         ticked: on.rulers),
+    viewerRow(l10n.viewerMenuGuides,
+        () => ui.setViewerOverlays(guides: !on.guides), close,
+        id: 'viewer-guides-visible', action: 'viewer.guides.toggle',
+        ticked: on.guides),
     viewerRow(l10n.viewerOverlayLayerControls,
         () => ui.setViewerLayerControls(!ui.viewerLayerControls), close,
         id: 'viewer-wireframes',
@@ -640,6 +656,9 @@ void showViewerRulerMenu(
             close,
             action: 'viewer.rulers.toggle',
             ticked: ui.viewerOverlays.rulers),
+        viewerRow(l10n.viewerMenuGuides,
+            () => ui.setViewerOverlays(guides: !ui.viewerOverlays.guides), close,
+            action: 'viewer.guides.toggle', ticked: ui.viewerOverlays.guides),
       ];
     },
   );
@@ -857,16 +876,16 @@ Widget viewerLayerFlyout(
 bool canReplace(LumitUiState ui) =>
     ui.selectedComp != null && ui.cutClip.value != null;
 
-/// Whether Fit to fill has a work area to fill. It asks the engine, so it is
-/// read on a press or once a revision, never on every build.
-bool canFit(LumitUiState ui) => ui.selectedComp?.getWorkArea() != null;
+/// Whether Fit to fill has a destination in the current workspace.
+bool canFit(LumitUiState ui) => ui.activeCutTimeSelection != null ||
+    (!ui.isCutEditing && ui.selectedComp?.getWorkArea() != null);
 
 List<Widget> viewerSourceRows(
   LumitUiState ui,
   ViewerSurface view,
   VoidCallback close,
 ) {
-  final canPlace = ui.selectedComp != null;
+  final canPlace = ui.selectedComp != null && !view.previewingPackage;
   final marked = view.sourceIn != null || view.sourceOut != null;
   VoidCallback? seekTo(int? frame) =>
       frame == null ? null : () => ui.seekFootageView(view, frame);
@@ -877,7 +896,9 @@ List<Widget> viewerSourceRows(
         id: 'source-menu-out', action: 'cut.mark.out'),
     viewerRow(
         l10n.viewerMenuClearMarks,
-        marked ? () => ui.clearSourceMarks(view) : null,
+        marked
+            ? () => ui.setSourceRegion(view)
+            : null,
         close,
         id: 'source-menu-clear'),
     viewerRow(l10n.sourceGoToIn, seekTo(view.sourceIn), close,
@@ -885,6 +906,7 @@ List<Widget> viewerSourceRows(
     viewerRow(l10n.sourceGoToOut, seekTo(view.sourceOut), close,
         id: 'source-menu-go-out', action: 'cut.goto.out'),
     const MenuDivider(),
+    if (!view.previewingPackage) ...[
     viewerRow(l10n.sourceInsert,
         canPlace ? () => ui.placeSource(view, insert: true) : null, close,
         id: 'source-menu-insert', action: 'cut.insert'),
@@ -898,7 +920,8 @@ List<Widget> viewerSourceRows(
         canFit(ui) ? () => ui.fitSource(view) : null, close,
         id: 'source-menu-fit', action: 'cut.fit.fill'),
     const MenuDivider(),
-    viewerRow(
+    ],
+    if (view.library == null) viewerRow(
         l10n.menuRevealInProject,
         switch (ui.footageOf(view)) {
           final footage? => () =>
@@ -907,8 +930,7 @@ List<Widget> viewerSourceRows(
         },
         close,
         id: 'source-menu-reveal'),
-    viewerRow(
-        l10n.viewerMenuCloseSource, () => ui.clearSourceView(view), close,
-        id: 'source-menu-close'),
+    viewerRow(l10n.viewerMenuCloseSource, () => ui.clearSourceView(view),
+        close, id: 'source-menu-close'),
   ];
 }

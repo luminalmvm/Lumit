@@ -9,6 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 // These functions are ignored because they are not marked as `pub`: `read`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
+Stream<int> timelineCacheBytes({required bool clear}) =>
+    BridgeLib.instance.api.crateApiCacheTimelineCacheBytes(clear: clear);
+
 /// The cache's live numbers.
 ///
 /// Cheap enough to poll on the interface's own cadence — it reads five counters
@@ -34,14 +37,14 @@ BridgeGovernorReport governorReport() =>
 BridgeCacheStats setCacheBudget({required int bytes}) =>
     BridgeLib.instance.api.crateApiCacheSetCacheBudget(bytes: bytes);
 
+void setPreviewCacheEnabled({required bool enabled}) => BridgeLib.instance.api
+    .crateApiCacheSetPreviewCacheEnabled(enabled: enabled);
+
 /// Empty the cache. Every frame is re-rendered from here on, so this is a
 /// deliberate act rather than something to do on a timer.
 BridgeCacheStats clearCache() =>
     BridgeLib.instance.api.crateApiCacheClearCache();
 
-/// The VRAM cache's live numbers. `used`/`entries` are as the worker last
-/// published (it holds the textures; nothing here touches the GPU); the
-/// budget is the asked-for value, applied on the worker's next turn.
 BridgeVramCacheStats vramCacheStats() =>
     BridgeLib.instance.api.crateApiCacheVramCacheStats();
 
@@ -94,20 +97,10 @@ BridgeViewerTransport viewerTransport() =>
 /// Ask the render worker to measure what each frame costs, per layer and per
 /// effect (docs/13 §7.1), or to stop.
 ///
-/// **Not free, which is why it is a switch.** A measured frame waits for the
-/// graphics card at every node, so a millisecond on a Timeline row means the
-/// work rather than the paperwork — and that wait is exactly the overlap a
-/// brisk preview lives on. So the numbers are collected while something is
-/// showing them and not otherwise, and playback is never measured whatever
-/// this says.
-///
 /// Takes effect from the next frame; frames already in flight finish as they
 /// started.
 void setRenderProfiling({required bool on_}) =>
     BridgeLib.instance.api.crateApiCacheSetRenderProfiling(on_: on_);
-
-void setFrameCaching({required bool enabled}) =>
-    BridgeLib.instance.api.crateApiCacheSetFrameCaching(enabled: enabled);
 
 /// Where the disk tier keeps its frames (docs/07-UI-SPEC.md §15).
 enum BridgeCacheLocation {
@@ -518,7 +511,7 @@ class BridgeTierBudget {
 /// back to the card to draw — so "which one am I on?" is the first question to
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 enum BridgeViewerTransport {
-  /// Windows: a texture shared by handle. No pixels cross.
+  /// Desktop viewer texture published by the renderer.
   sharedTexture,
 
   /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.
@@ -533,18 +526,23 @@ enum BridgeViewerTransport {
 /// frame free on the zero-copy Viewer ("cache on the card", docs/06 §5.1).
 class BridgeVramCacheStats {
   final int usedBytes;
+  final int requestedBytes;
   final int budgetBytes;
   final int entries;
 
   const BridgeVramCacheStats({
     required this.usedBytes,
+    required this.requestedBytes,
     required this.budgetBytes,
     required this.entries,
   });
 
   @override
   int get hashCode =>
-      usedBytes.hashCode ^ budgetBytes.hashCode ^ entries.hashCode;
+      usedBytes.hashCode ^
+      requestedBytes.hashCode ^
+      budgetBytes.hashCode ^
+      entries.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -552,6 +550,7 @@ class BridgeVramCacheStats {
       other is BridgeVramCacheStats &&
           runtimeType == other.runtimeType &&
           usedBytes == other.usedBytes &&
+          requestedBytes == other.requestedBytes &&
           budgetBytes == other.budgetBytes &&
           entries == other.entries;
 }

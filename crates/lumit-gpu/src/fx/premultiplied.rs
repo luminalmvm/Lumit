@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use super::work_texture;
 use crate::{ColourEngine, DisplayParams, GpuContext, OcioArtefact};
 
 impl ColourEngine {
@@ -17,26 +16,37 @@ impl ColourEngine {
             None => (&self.pipeline_layout, "fs_copy_alpha_in"),
         };
         let format = ctx.working();
-        let build = || Arc::new(self.linearise_with(ctx, format, layout, entry, entry));
-        let pipeline = match self.premultiplied.lock() {
-            Ok(mut made) => Arc::clone(made.entry((format, entry)).or_insert_with(build)),
-            Err(_) => build(),
-        };
-        let (w, h) = (src.width(), src.height());
-        let out = work_texture(ctx, w, h, "linearise-premultiplied");
-        ctx.fills(&out, w, h, &[]);
-        self.draw_onto(
+        let key = (format, entry);
+        let cached = self
+            .premultiplied
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&key).cloned());
+        let pipeline = cached.unwrap_or_else(|| {
+            let pipeline = Arc::new(crate::colour::fullscreen_pipeline(
+                &ctx.device,
+                layout,
+                &self.shader,
+                format,
+                entry,
+                "vs_fullscreen",
+                entry,
+            ));
+            if let Ok(mut cache) = self.premultiplied.lock() {
+                cache.insert(key, pipeline.clone());
+            }
+            pipeline
+        });
+        self.pass(
             ctx,
             &pipeline,
             src,
-            &out,
-            None,
-            false,
+            format,
+            wgpu::TextureUsages::COPY_SRC,
             "linearise",
             DisplayParams::NEUTRAL,
             ocio,
-        );
-        out
+        )
     }
 }
 

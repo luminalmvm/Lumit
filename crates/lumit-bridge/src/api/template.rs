@@ -26,6 +26,8 @@ use crate::api::{
 pub mod copy;
 pub mod data;
 pub mod library;
+pub mod library_source;
+pub mod media_library;
 pub mod menu;
 pub mod rows;
 
@@ -663,7 +665,7 @@ impl CompositionReference {
         };
         match &layer.kind {
             LayerKind::Footage { item } | LayerKind::Precomp { comp: item } => {
-                copy::picture_size(self.project, &doc, comp, *item)
+                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, *item)
             }
             _ => Ok((0, 0)),
         }
@@ -876,7 +878,7 @@ impl CompositionReference {
         let control = template.control(&id).ok_or(BridgeError::InvalidParam)?;
         let size = match &value {
             BridgeControlValue::Picture { item, .. } => {
-                copy::picture_size(self.project, &doc, comp, *item)?
+                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, *item)?
             }
             _ => (0, 0),
         };

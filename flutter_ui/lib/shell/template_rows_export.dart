@@ -36,7 +36,7 @@ import 'export_dialog_frb.dart'
         exportRowGap,
         exportTokenComp,
         exportTokenDate;
-import 'export_queue_frb.dart' show showExportQueueFrb;
+import '../state/export_session.dart';
 import 'status_line_frb.dart';
 
 typedef CopyHost = ({LayerReference layer, UuidValue? clip, BridgeCopy copy});
@@ -259,7 +259,7 @@ class _RowsExportState extends State<_RowsExport> {
     statusLineExportStarted.value++;
     widget.onClose();
     if (widget.opener.mounted) {
-      unawaited(showExportQueueFrb(context: widget.opener));
+      unawaited(openExportPage(context: widget.opener));
     }
   }
 

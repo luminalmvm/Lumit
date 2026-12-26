@@ -10,6 +10,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 
 import 'frb_test_support.dart';
@@ -24,8 +25,8 @@ void main() {
     final comp = p.state.project!.newComposition(name: 'Montage');
     p.uiState.setSelectedComp(comp);
     final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
-    final layer = comp.getLayers().first..convertToSequenced();
+    comp.addFootageLayer(footage: footage);
+    final layer = comp.getLayers().first;
     layer.cutClipAt(frame: 40);
     p.uiState.model.refresh();
 
@@ -40,8 +41,10 @@ void main() {
     ));
     await tester.pump();
 
-    final name =
-        find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+    final name = find.descendant(
+      of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+      matching: find.text(layer.getName()),
+    );
     await tester.tap(name);
     await tester.pump(kDoubleTapMinTime);
     await tester.tap(name);
@@ -52,6 +55,7 @@ void main() {
     final outgoing = clips[0];
     final incoming = clips[1];
 
+    expect(find.byKey(ValueKey('seq-clip-${outgoing.id}')), findsOneWidget);
     expect(find.byKey(ValueKey<String>('seq-crossfade-${outgoing.id}')),
         findsNothing,
         reason: 'a butt cut gets no crossfade');
@@ -78,11 +82,8 @@ void main() {
         .firstWhere((c) => c.id == outgoing.id)
         .endFrame
         .toInt();
-    final perFrame = (tester
-                .getRect(find.byKey(const ValueKey('tl-ruler')))
-                .width -
-            12) /
-        comp.durationFrames();
+    final perFrame =
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.perFrame;
     final gesture = await tester.startGesture(
       tester.getCenter(outHandle),
       kind: PointerDeviceKind.mouse,

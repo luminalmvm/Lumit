@@ -476,7 +476,9 @@ fn sequence_keys_the_active_clip() {
         Clip::new(ClipSource::Footage(b), r(0), r(2), r(3), r(2)),
     ];
     let mut l = text_layer("", 0.0, 10.0, 0.0);
-    l.kind = LayerKind::Sequence { clips };
+    l.kind = LayerKind::Sequence {
+        clips: clips.into(),
+    };
     let comp = comp_with(vec![l]);
     let k = |t| {
         comp_frame_key(
@@ -507,7 +509,7 @@ fn a_composition_clip_is_named_by_what_its_composition_holds() {
         row.id = Uuid::from_u128(3);
         let plays = ClipSource::Comp(Uuid::from_u128(2));
         row.kind = LayerKind::Sequence {
-            clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))],
+            clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))].into(),
         };
         let mut outer = comp_with(vec![row]);
         outer.id = Uuid::from_u128(4);
@@ -526,7 +528,9 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let row = |clips: Vec<Clip>| {
         let mut l = text_layer("", 0.0, 10.0, 0.0);
         l.id = Uuid::from_u128(3);
-        l.kind = LayerKind::Sequence { clips };
+        l.kind = LayerKind::Sequence {
+            clips: clips.into(),
+        };
         let mut comp = comp_with(vec![l]);
         comp.id = Uuid::from_u128(4);
         comp
@@ -534,12 +538,12 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 155, which renamed every frame.
+    // Pinned under ALGO_VERSION 157, which renamed every frame.
     assert_eq!(
         (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
         (
-            166_025_635_328_426_262_810_892_167_651_983_628_608,
-            289_306_962_747_322_283_123_199_972_971_760_924_995
+            158_353_118_879_631_813_506_591_422_897_247_384_391,
+            171_148_986_687_756_345_775_496_563_154_834_349_697
         )
     );
 

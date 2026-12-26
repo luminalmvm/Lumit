@@ -335,7 +335,7 @@ impl FxEngine {
         h: u32,
         op: &FractalNoiseOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-fractal-noise-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-fractal-noise-out");
         // bit 0 Perlin, bit 1 Turbulent, bit 2 Invert — three switches in one
         // lane rather than three u32s and a pad.
         let flags =

@@ -154,6 +154,8 @@ fn provider_code(provider: &str) -> u32 {
     match provider {
         "DirectML" => 1,
         "CoreML" => 2,
+        "CUDA" => 3,
+        "Vulkan" => 4,
         _ => 0,
     }
 }
@@ -1366,7 +1368,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
                     out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
                     continue;
                 }
-                ClipSource::Solid(_) => continue,
+                ClipSource::Solid(_) | ClipSource::Adjustment => continue,
             };
             if let Some((path, fingerprint)) = source_of(media) {
                 let job = |fx| job_for(fx, path.clone(), &fingerprint, false);

@@ -19,7 +19,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
-    show HouseTextField, LumitTooltip;
+    show HouseTextField;
 
 import 'frb_test_support.dart';
 
@@ -91,9 +91,12 @@ void main() {
     /// double-clicked is a comp to put it in, already its size, rate and
     /// length. Renaming footage moved to the row menu with this.
     testWidgets(
-        'clicking footage selects it, and a double-click makes a comp of it',
+        'double-clicking footage in a layout without a Viewer makes a comp of it',
         (tester) async {
       final p = freshProject();
+      p.uiState.workspace.dock = DockSplit(DockAxis.horizontal,
+          [DockPane(Panel.project), DockPane(Panel.timeline)], [0.4, 0.6]);
+      expect(p.uiState.canOpenInSource, isFalse);
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -142,7 +145,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a double-click on a folder opens and shuts it',
+
+  testWidgets('a folder expands in place and double-click enters it',
         (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');
@@ -157,15 +161,20 @@ void main() {
       expect(rowText('Scene'), findsOneWidget,
           reason: 'a folder starts open, showing what it holds');
 
-      await doubleClick(tester, rowText('Compositions'));
-      await tester.pump(const Duration(milliseconds: 400));
+      final folder = p.state.project!.getItems().whereType<ItemReference_Folder>().single;
+      final arrow = find.byKey(ValueKey('project-twirl-${projectItemId(folder)}'));
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
       expect(rowText('Scene'), findsNothing, reason: 'the folder shut');
-      expect(find.byKey(const ValueKey('rename-field')), findsNothing,
-          reason: 'and it is not a rename any more');
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
+      expect(rowText('Scene'), findsOneWidget, reason: 'and opened again');
 
       await doubleClick(tester, rowText('Compositions'));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(rowText('Scene'), findsOneWidget, reason: 'and opened again');
+      expect(rowText('Compositions'), findsNothing);
+      expect(rowText('Scene'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rename-field')), findsNothing);
     });
 
     /// **A run of stills takes its speed from the item menu** (docs/07 §3.1).
@@ -579,8 +588,9 @@ void main() {
       final folder = p.state.project!.newFolder(name: 'Old');
       ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
       await tester.pumpAndSettle();
-      await doubleClick(tester, rowText('Old'));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find
+          .byKey(ValueKey<String>('project-twirl-${folder.internalid}')));
+      await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
@@ -655,7 +665,7 @@ void main() {
       final comp = project.newComposition(name: 'Scene');
       final footage =
           project.importFootage(path: _probeableImageFile('small.bmp'));
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       p.uiState.setSelectedComp(comp);
       p.uiState.openFootageView(footage);
       (double, int?) measured() => (
@@ -895,6 +905,28 @@ void main() {
           reason: 'a per-panel binding is live in the focused panel only');
     });
 
+    testWidgets('F2 renames a folder, which Enter goes inside', (tester) async {
+      final p = freshProject();
+      p.state.project!.newFolder(name: 'Shots');
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      p.uiState.activePane.value = Panel.project.pane();
+      await tester.tap(rowText('Shots'));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('rename-field')), 'Takes');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(rowText('Takes'), findsOneWidget);
+    });
+
     testWidgets('the bottom bar makes a folder, filed into the picked one',
         (tester) async {
       final p = freshProject();
@@ -969,9 +1001,7 @@ void main() {
           reason: 'the neutral chip is the way back out');
     });
 
-    /// **A sound file gets a play button where a picture would be** — the
-    /// owner's answer to the footage-previews request (2026-09-07).
-    testWidgets('a sound file is played from the preview card', (tester) async {
+    testWidgets('sound opens in the source viewer without a composition',(tester)async{
       final p = freshProject();
       p.state.project!.importFootage(path: _probeableMediaFile('take.wav'));
       tester.view.physicalSize = const Size(480, 760);
@@ -985,31 +1015,16 @@ void main() {
       ));
       await settleFrb(tester, minRounds: 8);
 
-      final button = find.byKey(const ValueKey('project-preview-sound'));
-      expect(button, findsNothing, reason: 'nothing is picked yet');
-
       await tester.tap(rowText('take.wav'));
-      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
-      await settleFrb(tester, minRounds: 8);
-
-      expect(button, findsOneWidget,
-          reason: 'a file with sound and no picture offers the play button');
-      expect(find.byKey(const ValueKey('project-preview-scrub')), findsNothing);
-
-      String says() => tester
-          .widget<LumitTooltip>(
-              find.ancestor(of: button, matching: find.byType(LumitTooltip)))
-          .message;
-
-      final idle = says();
-      await tester.tap(button);
-      await settleFrb(tester, minRounds: 4);
-      expect(says(), isNot(idle),
-          reason: 'the button turned round: it stops the preview now');
-
-      await tester.tap(button);
-      await settleFrb(tester, minRounds: 4);
-      expect(says(), idle);
+      await tester.pump(kDoubleTapTimeout+const Duration(milliseconds:50));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      expect(p.uiState.sourceView?.itemId,isNull);
+      await doubleClick(tester,rowText('take.wav'));
+      await settleFrb(tester,minRounds:8);
+      final source=p.uiState.sourceView!;
+      expect(p.uiState.soundPath(source),endsWith('take.wav'));
+      await tester.pump(kDoubleTapTimeout);
+      expect(p.uiState.selectedComp,isNull);
     });
 
     testWidgets('the proxy commands round-trip from the row menu',

@@ -1,4 +1,6 @@
 
+import '../src/rust/api/project.dart';
+import '../state/property_changes.dart';
 import '../state/os_keys.dart';
 import 'dart:math';
 
@@ -12,7 +14,7 @@ import 'stagger.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'key_block.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
@@ -55,7 +57,12 @@ class KeyBlockOverlay extends StatefulWidget {
   /// Everything the stretched end can land on — the area's one gathered list,
   /// the same one a lane key's drag snaps against (§4.3, docs/07 §4.5).
   final List<SnapTarget> snapTargets;
-  final ProjectReference? project;
+  final int fpsNum;
+  final int fpsDen;
+
+  /// For a group header's rows, whose stack lives on the comp.
+  final CompositionReference? comp;
+  final PropertyScope scope;
   final ValueChanged<Offset> onEase;
   final ValueChanged<KeyStretch> onMove;
   final void Function(KeyStretch moved) onStage;
@@ -73,7 +80,10 @@ class KeyBlockOverlay extends StatefulWidget {
     required this.stretch,
     required this.magnet,
     required this.snapTargets,
-    required this.project,
+    required this.fpsNum,
+    required this.fpsDen,
+    this.comp,
+    required this.scope,
     required this.onEase,
     required this.onMove,
     required this.onStage,
@@ -106,6 +116,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// would make the snap sticky — a caught end would drag the next event's
   /// delta out of the target it had just landed on and back into it, so a
   /// block could not be pulled off a target it had passed.
+  final _snap = PlayheadSnap();
   double _rawTo = 0;
 
   SnapTarget? _caught;
@@ -135,6 +146,22 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
       widget.magnet &&
       !snapSuspended(
           controlPressed: ctrlHeld());
+
+  /// Commit a finished stretch: every touched row re-timed, the whole set one
+  /// undo step.
+  ///
+  /// Grouped by row before anything is written, so a row's keys move together
+  /// and the strictly-ascending check inside [moveLaneKeys] sees the finished
+  /// list rather than one key at a time.
+  bool _write(KeyStretch moved) => commitKeyGesture(
+        places: widget.places,
+        moved: moved,
+        whole: _whole,
+        fpsNum: widget.fpsNum,
+        fpsDen: widget.fpsDen,
+        scope: widget.scope,
+        comp: widget.comp,
+      );
 
   void _abandon() {
     _tick.cancel();
@@ -194,8 +221,9 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
         final last = fanned?.reduce(max) ?? frameOf(block.last);
         final left = widget.axis.xOf(first);
         final right = widget.axis.xOf(last);
-        final boxTop = top + _blockBoxInset;
-        final boxBottom = bottom - _blockBoxInset;
+        final inset = min(_blockBoxInset, (bottom - top) / 5);
+        final boxTop = top + inset;
+        final boxBottom = bottom - inset;
         final caught = _caught;
         return Stack(
           children: [
@@ -313,6 +341,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final from = start ? block.first : block.last;
               final anchor = start ? block.last : block.first;
               _rawTo = from;
+              _snap.begin(from);
               _draggingStart = start;
               _moving = {for (final p in widget.places) p.frame};
               widget.stretch.value = KeyStretch(
@@ -338,21 +367,23 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 from: held.from,
                 to: _rawTo + d.delta.dx / widget.axis.perFrame,
               );
-              final snapped = snapFrame(
+              final caught = _snap.update(
                 frame: _rawTo,
-                targets: widget.snapTargets.where((s) =>
-                    s.kind != SnapKind.keyframe || !_moving.contains(s.frame)),
+                targets: widget.snapTargets,
+                exclude: (s) => s.kind == SnapKind.keyframe && _moving.contains(s.frame),
                 perFrame: widget.axis.perFrame,
-                magnet: _whole,
+                includePlayhead: true,
+                wholeFrames: false,
+                enabled: _whole,
               );
-              setState(() => _caught = snapped.caught);
+              setState(() => _caught = caught);
               final moved = held.movedTo(clampStretch(
                 anchor: held.anchor,
                 from: held.from,
-                to: snapped.frame,
+                to: caught?.frame ?? (_whole ? _rawTo.roundToDouble() : _rawTo),
               ));
               widget.stretch.value = moved;
-              _tick.tick(widget.project, () => widget.onStage(moved));
+              _tick.tick(widget.scope.app.project, () => _write(moved));
             },
             onHorizontalDragEnd: (_) {
               final held = widget.stretch.value;
@@ -503,6 +534,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
 
   final StagedEdit _tick = StagedEdit();
 
+  final _dragSnap = TimelineDragSnap();
   void _moveBy(double dx, KeyBlock block) {
     final perFrame = widget.axis.perFrame;
     if (!_escape.running || perFrame <= 0) return;
@@ -510,7 +542,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     var by = _deltaPx / perFrame;
     if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
       final moving = {for (final p in widget.places) p.frame};
-      by = snappedDelta(
+      by = snappedDelta(drag:_dragSnap,
         rawFrames: by,
         perFrame: perFrame,
         sources: _units == null ? [block.first, block.last] : const [],
@@ -552,14 +584,15 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
       if (p.top < top) top = p.top;
       if (p.top + p.height > bottom) bottom = p.top + p.height;
     }
+    final inset = min(_blockBoxInset, (bottom - top) / 5);
     return Stack(
       children: [
         Positioned(
           key: const ValueKey('tl-block-move'),
           left: left,
-          top: top + _blockBoxInset,
+          top: top + inset,
           width: right - left,
-          height: bottom - top - _blockBoxInset * 2,
+          height: bottom - top - inset * 2,
           child: MouseRegion(
             cursor: SystemMouseCursors.grab,
             hitTestBehavior: HitTestBehavior.translucent,
@@ -570,11 +603,12 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
               // the hand.
               dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragStart: (d) {
+                _dragSnap.reset();
                 _deltaPx = 0;
                 final units =
                     staggerKeysHeld() ? widget.staggerUnits?.call() : null;
                 _units = units != null && units.length > 1 ? units : null;
-                final y = top + _blockBoxInset + d.localPosition.dy;
+                final y = top + inset + d.localPosition.dy;
                 _heldRow = widget.places
                     .where((p) => y >= p.top && y < p.top + p.height)
                     .firstOrNull
@@ -629,6 +663,7 @@ class LaneKeysPainter extends CustomPainter {
   /// (§4.2): far enough to answer the hand, short of the mark a selected key
   /// carries, so a hovered key is never mistaken for a caught one. Null on a
   /// summary row, whose marks are a statement rather than a target.
+  final Set<int> unseen;
   final int? hovered;
 
   /// The hovered index as a listenable, for a dense lane whose hover must not
@@ -642,9 +677,18 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
-  final Set<int> unseen;
+  final ({double start, double end, Color tint})? ownership;
 
-  const LaneKeysPainter({
+  final Animation<double>? motion;
+  final List<double> before;
+  final Set<int> beforeSelection;
+
+  LaneKeysPainter({
+    this.unseen = const {},
+    this.motion,
+    this.before = const [],
+    this.beforeSelection = const {},
+    this.ownership,
     required this.frames,
     required this.selected,
     required this.axis,
@@ -656,8 +700,7 @@ class LaneKeysPainter extends CustomPainter {
     this.hovered,
     this.hoverOf,
     this.rings = const [],
-    this.unseen = const {},
-  }) : super(repaint: hoverOf);
+  }) : super(repaint: motion == null ? hoverOf : Listenable.merge([motion, hoverOf]));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -671,6 +714,22 @@ class LaneKeysPainter extends CustomPainter {
     final reach = half * 2;
     // One Paint per state, not one per key: an imported camera lane carries
     // thousands of marks, and the allocation per mark was most of the record.
+    if (ownership case final owner? when frames.isNotEmpty) {
+      final start = axis.xOf(owner.start);
+      final end = axis.xOf(owner.end);
+      final ink = owner.tint;
+      final active = selected.isNotEmpty || (hoverOf?.value ?? this.hovered) != null;
+      final paint = Paint()..color = ink.withValues(alpha: active ? 0.2 : 0.09);
+      canvas.drawRect(Rect.fromLTRB(start, 0, end, size.height), paint);
+      final line = Color.lerp(ink, chosen, active ? 0.48 : 0.18)!;
+      paint.color = line.withValues(alpha: active ? 0.85 : 0.52);
+      final left = axis.xOf(frames.reduce(min));
+      final right = axis.xOf(frames.reduce(max));
+      canvas.drawLine(Offset(min(left, end), mid), Offset(max(right, start), mid), paint);
+      for (final edge in [start, end]) {
+        canvas.drawLine(Offset(edge, 1), Offset(edge, size.height - 1), paint);
+      }
+    }
     final plain = Paint()..color = colour;
     final caught = Paint()..color = chosen;
     final under = Paint()..color = Color.lerp(colour, chosen, 0.5)!;
@@ -679,13 +738,26 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    final phase = motion == null ? 1.0 : Curves.easeOutCubic.transform(motion!.value);
+    final moving = phase < 1 && before.length == frames.length;
+    final resizing = phase < 1 && !moving;
+    if (resizing) {
+      for (final old in before) {
+        if (frames.contains(old)) continue;
+        final x = axis.xOf(old);
+        final arm = half * (1 - phase);
+        canvas.drawPath(keyMarkPath((KeyShape.diamond, KeyShape.diamond), x, mid, arm), plain);
+      }
+    }
+    double position(int i) => axis.xOf(moving
+        ? before[i] + (frames[i] - before[i]) * phase : frames[i]);
     final faint = Paint()..color = colour.withValues(alpha: colour.a * 0.35);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
-      final x = axis.xOf(frames[i]);
+      final x = position(i);
       if (x < clip.left - reach || x > clip.right + reach) continue;
-      final state = selected.contains(i)
+      var state = selected.contains(i)
           ? caught
           : i == hovered
               ? under
@@ -707,7 +779,12 @@ class LaneKeysPainter extends CustomPainter {
       }
       // One path, one call: two anti-aliased halves meeting on the centre line
       // left a seam down the middle of every mark (§5).
-      final mark = keyMarkPath((into, out), x, mid, half - corner * 1.4142);
+      if (moving && beforeSelection.contains(i) != selected.contains(i)) {
+        state = Paint()..color = Color.lerp(beforeSelection.contains(i) ? chosen : colour,
+            state.color, phase)!;
+      }
+      final scale = resizing && !before.contains(frames[i]) ? phase : 1.0;
+      final mark = keyMarkPath((into, out), x, mid, (half - corner * 1.4142) * scale);
       canvas.drawPath(mark, state);
       if (corner > 0) {
         canvas.drawPath(mark, round..color = state.color);
@@ -719,7 +796,7 @@ class LaneKeysPainter extends CustomPainter {
       ..strokeWidth = 1.5;
     for (final (index, colour, inside) in rings) {
       if (index < 0 || index >= frames.length) continue;
-      final x = axis.xOf(frames[index]);
+      final x = position(index);
       final far = half + 3 + 3.0 * inside;
       if (x < clip.left - far || x > clip.right + far) continue;
       ring.color = colour;
@@ -737,6 +814,8 @@ class LaneKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LaneKeysPainter old) =>
+      motion != old.motion || before != old.before ||
+      ownership != old.ownership ||
       !listEquals(old.frames, frames) ||
       !setEquals(old.selected, selected) ||
       old.colour != colour ||

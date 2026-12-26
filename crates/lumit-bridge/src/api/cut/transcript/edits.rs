@@ -2,10 +2,6 @@
 //! copying and inserting them, putting removed words back and laying a
 //! source's words down.
 
-use std::collections::BTreeMap;
-
-use lumit_core::group::order::GroupOrder;
-
 use super::*;
 
 /// The fade a sound clip's new edge gets so a cut through a word's tail does
@@ -16,75 +12,13 @@ fn anti_click() -> Rational {
 }
 
 impl Edit<'_> {
-    /// Make Sequence layers of the Footage layers an edit is about to cut:
-    /// any unlocked one whose bar meets one of `spans`, or that runs across one
-    /// of `points`. Each keeps its id and its
-    /// place in the stack, and is a row of this edit from here on.
-    pub(super) fn convert_met(
-        &mut self,
-        spans: &[(Rational, Rational)],
-        points: &[Rational],
-    ) -> Cut {
-        let inside = |a: Rational, b: Rational| spans.iter().any(|(s, e)| a < *e && *s < b);
-        let mut converting: Vec<Uuid> = Vec::new();
-        for layer in &self.comp.layers {
-            let footage = matches!(layer.kind, LayerKind::Footage { .. });
-            if !footage || layer.retime.is_some() || layer.switches.locked {
-                continue;
-            }
-            let met = inside(layer.in_point.0, layer.out_point.0);
-            let across = points
-                .iter()
-                .any(|p| layer.in_point.0 < *p && *p < layer.out_point.0);
-            if met || across {
-                converting.push(layer.id);
-            }
-        }
-        for id in converting {
-            let Some(index) = self.comp.layers.iter().position(|l| l.id == id) else {
-                continue;
-            };
-            let converted = crate::api::layer::sequenced(&self.comp.layers[index])?;
-            let LayerKind::Sequence { clips } = &converted.kind else {
-                continue;
-            };
-            let offset = converted.start_offset.0;
-            let mut clips = clips.clone();
-            for c in &mut clips {
-                c.place_start = c.place_start.checked_add(offset)?;
-            }
-            // Rows are in stack order, as `Edit::open` reads them.
-            let above = self.comp.layers[..index]
-                .iter()
-                .filter(|l| matches!(l.kind, LayerKind::Sequence { .. }))
-                .count();
-            self.rows.insert(
-                above.min(self.rows.len()),
-                Row {
-                    id,
-                    audio_only: converted.audio_only,
-                    locked: false,
-                    audible: converted.switches.audible,
-                    offset,
-                    clips,
-                    fresh: None,
-                    at: 0,
-                },
-            );
-            let made = GroupOrder::replace(&self.comp, id, converted.clone());
-            self.first.extend(made.map_err(BridgeError::OpError)?);
-            self.comp.layers[index] = converted;
-        }
-        Ok(())
-    }
-
     /// Take `spans` (in order, apart) out of every unlocked row, the latest
     /// first so an earlier one is still where it was read. With `ripple` each
     /// closes up. Each sound clip edge it makes gets the anti-click fade
     /// where it has no fade. `Nothing` when a lift finds no clip.
     pub(super) fn take_spans(&mut self, spans: &[(Rational, Rational)], ripple: bool) -> Cut {
         let rows: Vec<usize> = (0..self.rows.len())
-            .filter(|r| !self.rows[*r].locked)
+            .filter(|r| !self.rows[*r].locked && (!ripple || self.rows[*r].ripples()))
             .collect();
         let mut edges: Vec<Rational> = Vec::new();
         let mut gone = 0;
@@ -103,6 +37,11 @@ impl Edit<'_> {
         if !ripple && gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
+        self.fade_cuts(rows, &edges);
+        Ok(())
+    }
+
+    pub(in crate::api::cut) fn fade_cuts(&mut self, rows: Vec<usize>, edges: &[Rational]) {
         // Only on sound rows: on a picture row a fade fades the picture.
         let click = anti_click();
         for r in rows {
@@ -119,7 +58,6 @@ impl Edit<'_> {
                 }
             }
         }
-        Ok(())
     }
 
     /// What every unlocked row holds under `spans`, as copied clips laid one
@@ -127,17 +65,48 @@ impl Edit<'_> {
     /// its start, and the next span starts where it ends. A locked row is left
     /// as it is, as a ripple leaves it, so its pieces neither move nor land.
     /// `Nothing` when no row holds anything there.
-    pub(super) fn held_spans(&self, spans: &[(Rational, Rational)]) -> Cut<Vec<Held>> {
+    pub(in crate::api::cut) fn held_spans(
+        &self,
+        spans: &[(Rational, Rational)],
+        include: impl Fn(&Row) -> bool,
+    ) -> Cut<Vec<Held>> {
+        self.hold(spans, include, |_, a, b| Ok((a, b)))
+    }
+
+    pub(in crate::api::cut) fn held_region(
+        &self,
+        start: Rational,
+        end: Rational,
+        include: impl Fn(&Row) -> bool,
+    ) -> Cut<Vec<Held>> {
+        let clocks = GroupClocks::new(&self.comp);
+        self.hold(&[(start, end)], include, |id, a, b| {
+            let a = self.on_clock(&clocks, None, id, a)?;
+            let b = self.on_clock(&clocks, None, id, b)?;
+            Ok((a.min(b), a.max(b)))
+        })
+    }
+
+    fn hold(
+        &self,
+        spans: &[(Rational, Rational)],
+        include: impl Fn(&Row) -> bool,
+        range: impl Fn(Uuid, Rational, Rational) -> Cut<(Rational, Rational)>,
+    ) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
-        for (start, end) in spans {
-            for (r, row) in self.rows.iter().enumerate().filter(|(_, row)| !row.locked) {
+        for (excerpt, (start, end)) in spans.iter().enumerate() {
+            for (r, row) in self.rows.iter().enumerate().filter(|(_, row)| include(row)) {
+                let (start, end) = range(row.id, *start, *end)?;
+                if start == end {
+                    continue;
+                }
                 let lane = self.rows[..r]
                     .iter()
                     .filter(|o| o.audio_only == row.audio_only)
                     .count();
-                for clip in row.clips.iter().filter(|c| covers(c, *start, *end)) {
-                    let (a, b) = (clip.place_start.max(*start), clip.place_end().min(*end));
+                for clip in row.clips.iter().filter(|c| covers(c, start, end)) {
+                    let (a, b) = (clip.place_start.max(start), clip.place_end().min(end));
                     let mut piece = trimmed(clip, a, b).ok_or(BridgeCutResult::Uncuttable)?;
                     // A cut edge is not the clip's own end, so it has no fade.
                     if a > clip.place_start {
@@ -146,8 +115,9 @@ impl Edit<'_> {
                     if b < clip.place_end() {
                         piece.fade_out = Default::default();
                     }
-                    piece.place_start = piece.place_start.checked_sub(*start)?.checked_add(at)?;
+                    piece.place_start = piece.place_start.checked_sub(start)?.checked_add(at)?;
                     held.push(Held {
+                        excerpt,
                         clip: piece,
                         sound: row.audio_only,
                         lane,
@@ -165,24 +135,9 @@ impl Edit<'_> {
     /// Insert `held` at `at`: every unlocked row cut there and opened by its
     /// length, and each piece on the row it came from, counted among rows of
     /// its kind, as a paste with a target lands them.
-    pub(super) fn insert_held(mut self, held: Vec<Held>, at: Rational, end_frame: &mut i64) -> Cut {
-        let length = held.iter().map(|h| h.clip.place_end()).max();
-        let lead = held.iter().map(|h| (h.sound, h.lane)).min();
-        let (Some(length), Some((sound, lane))) = (length, lead) else {
-            return Err(BridgeCutResult::Nothing.into());
-        };
-        let open: Vec<usize> = (0..self.rows.len())
-            .filter(|r| !self.rows[*r].locked)
-            .collect();
-        self.razor(&open, at, false)?;
-        self.ripple(at, length)?;
-        let of_kind: Vec<usize> = (0..self.rows.len())
-            .filter(|r| self.rows[*r].audio_only == sound)
-            .collect();
-        let target = of_kind
-            .get(lane)
-            .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id));
-        self.paste_held(held, at, target, end_frame)
+    pub(super) fn insert_held(self, held: Vec<Held>, at: Rational, end_frame: &mut i64) -> Cut {
+        let at_frame = self.comp.frame_rate.nearest_frame_at(CompTime(at));
+        self.insert_clipboard(held, at_frame, None, None, end_frame)
     }
 
     /// A drag of words to `to_frame`, as
@@ -202,8 +157,7 @@ impl Edit<'_> {
         if still || spans.is_empty() || spans.iter().any(|(a, b)| *a < to && to < *b) {
             return Err(BridgeCutResult::Nothing.into());
         }
-        self.convert_met(&spans, &[to])?;
-        let held = self.held_spans(&spans)?;
+        let held = self.held_spans(&spans, Row::ripples)?;
         let mut at = to;
         if !copy {
             self.take_spans(&spans, true)?;
@@ -315,7 +269,6 @@ impl Edit<'_> {
         // much further in. Its picture, a second microphone and the music
         // under it all get their stretch back, so the rows stay in step.
         let mut pieces: Vec<(usize, Clip)> = Vec::new();
-        let mut links: BTreeMap<Uuid, Uuid> = BTreeMap::new();
         for (mr, row) in self.rows.iter().enumerate() {
             for mate in &row.clips {
                 if mate.place_end() != edit || mate.retime.is_some() {
@@ -344,11 +297,11 @@ impl Edit<'_> {
                                 && n.place_start == b.place_start
                                 && n.source_in.checked_sub(mate.source_out).ok() == Some(taken)
                         });
-                    if !split || row.locked {
+                    if !split || !row.ripples() {
                         continue;
                     }
                 }
-                let mut piece = mate.duplicate();
+                let mut piece = mate.clone();
                 piece.source_in = mate.source_out.checked_add(from_out)?;
                 piece.source_out = mate.source_out.checked_add(to_out)?;
                 piece.place_start = place;
@@ -356,9 +309,7 @@ impl Edit<'_> {
                 piece.fade_in = Default::default();
                 piece.fade_out = Default::default();
                 piece.transition = None;
-                piece.link = mate
-                    .link
-                    .map(|old| *links.entry(old).or_insert_with(Uuid::now_v7));
+                piece.group = None;
                 pieces.push((mr, piece));
             }
         }
@@ -371,12 +322,17 @@ impl Edit<'_> {
                 .any(|o| covers(o, place, until))
         });
         if !room {
+            for (r, _) in &pieces {
+                self.rows[*r].exclude_from_ripple = false;
+            }
             let open: Vec<usize> = (0..self.rows.len())
-                .filter(|r| !self.rows[*r].locked)
+                .filter(|r| self.rows[*r].ripples())
                 .collect();
             self.razor(&open, place, false)?;
             self.ripple(place, length)?;
         }
+        self.divisions
+            .duplicate(pieces.iter_mut().map(|(_, clip)| clip));
         self.land(pieces, false)
     }
 
@@ -398,7 +354,6 @@ impl Edit<'_> {
         at: Rational,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
     ) -> Cut<Rational> {
         if spans.is_empty() {
@@ -427,7 +382,6 @@ impl Edit<'_> {
                 0,
                 insert,
                 linked,
-                with_picture,
                 arrival,
                 Some((at, until)),
             )?;

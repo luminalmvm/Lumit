@@ -259,6 +259,7 @@ pub fn layer_rect(
                 ClipSource::Footage(item) => footage(item),
                 ClipSource::Comp(id) => doc.comp(id).and_then(|c| frame(c.width, c.height)),
                 ClipSource::Solid(id) => doc.solid(id).and_then(|s| frame(s.width, s.height)),
+                ClipSource::Adjustment => frame(comp.width, comp.height),
             },
         },
         LayerKind::Adjustment => frame(comp.width, comp.height),

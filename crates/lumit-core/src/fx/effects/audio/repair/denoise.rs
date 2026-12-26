@@ -283,28 +283,50 @@ impl AudioProcessor for Denoise {
         !self.learned
     }
 
-    fn look(&self, input: &[f32], _values: &[Vec<(ParamId, f64)>]) {
+    fn can_prepare_analysis(&self) -> bool {
+        !self.learned
+    }
+
+    fn prepared_analysis(
+        &self,
+        input: &[f32],
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Option<crate::fx::audio_chain::AudioAnalysis> {
         if self.learned {
-            return;
+            return None;
         }
-        let mut held = self.state.lock();
-        let framing = &held.framing;
-        let floors: Vec<Option<Vec<f64>>> = {
-            use rayon::prelude::*;
-            (0..AUDIO_CHANNELS)
-                .into_par_iter()
-                .map(|c| {
-                    let _flush = Denormals::on();
-                    adaptive_floor(input, AUDIO_CHANNELS, c, framing)
-                })
-                .collect()
+        use rayon::prelude::*;
+        let framing = self.state.lock().framing.clone();
+        let floors: Vec<Option<Vec<f64>>> = (0..AUDIO_CHANNELS)
+            .into_par_iter()
+            .map(|c| {
+                let _flush = Denormals::on();
+                adaptive_floor(input, AUDIO_CHANNELS, c, &framing, cancel)
+            })
+            .collect();
+        Some(Arc::new(floors))
+    }
+
+    fn use_analysis(&self, analysis: &crate::fx::audio_chain::AudioAnalysis) -> bool {
+        let Some(floors) = analysis.downcast_ref::<Vec<Option<Vec<f64>>>>() else {
+            return false;
         };
+        let mut held = self.state.lock();
         for (channel, floor) in held.channels.iter_mut().zip(floors) {
             if let Some(floor) = floor {
-                channel.set_floor(&floor);
+                channel.set_floor(floor);
             }
         }
         held.lows_for = (f64::NAN, f64::NAN);
+        true
+    }
+
+    fn look(&self, input: &[f32], _values: &[Vec<(ParamId, f64)>]) {
+        if let Some(analysis) =
+            self.prepared_analysis(input, &std::sync::atomic::AtomicBool::new(false))
+        {
+            self.use_analysis(&analysis);
+        }
     }
 }
 

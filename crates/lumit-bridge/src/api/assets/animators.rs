@@ -40,14 +40,22 @@ fn read_selector(s: &RangeSelector, offset: lumit_core::time::Rational) -> Bridg
             SelectorShape::Custom => BridgeSelectorShape::Custom,
         },
         curve: s.curve.iter().map(|xy| xy.to_vec()).collect(),
+        shape_graph: s
+            .shape_graph
+            .as_ref()
+            .map(|p| BridgeScalar::read_at(p, lumit_core::time::Rational::ZERO)),
         mode: match s.mode {
             SelectorMode::Range => BridgeSelectorMode::Range,
             SelectorMode::Current => BridgeSelectorMode::Current,
             SelectorMode::Said => BridgeSelectorMode::Said,
             SelectorMode::Unsaid => BridgeSelectorMode::Unsaid,
             SelectorMode::Emphasis => BridgeSelectorMode::Emphasis,
+            SelectorMode::CaptionIn => BridgeSelectorMode::CaptionIn,
+            SelectorMode::CaptionOut => BridgeSelectorMode::CaptionOut,
         },
         ease: s.ease,
+        caption_frames: s.caption_frames,
+        caption_stagger: s.caption_stagger,
         kind: match s.kind {
             SelectorKind::Range => BridgeSelectorKind::Range,
             SelectorKind::Proximity => BridgeSelectorKind::Proximity,
@@ -189,6 +197,11 @@ fn selector_from(
             BridgeSelectorShape::Bell => SelectorShape::Bell,
             BridgeSelectorShape::Custom => SelectorShape::Custom,
         },
+        shape_graph: s
+            .shape_graph
+            .as_ref()
+            .map(|p| write_property(p, lumit_core::time::Rational::ZERO))
+            .transpose()?,
         curve: s
             .curve
             .iter()
@@ -201,7 +214,11 @@ fn selector_from(
             BridgeSelectorMode::Said => SelectorMode::Said,
             BridgeSelectorMode::Unsaid => SelectorMode::Unsaid,
             BridgeSelectorMode::Emphasis => SelectorMode::Emphasis,
+            BridgeSelectorMode::CaptionIn => SelectorMode::CaptionIn,
+            BridgeSelectorMode::CaptionOut => SelectorMode::CaptionOut,
         },
+        caption_frames: s.caption_frames.map(|n| n.max(1)),
+        caption_stagger: s.caption_stagger.map(|n| n.min(100)),
         ease: Some(s.ease)
             .filter(|e| e.is_finite())
             .map_or(0.0, |e| e.max(0.0)),

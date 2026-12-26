@@ -1,9 +1,6 @@
 //! Tests of the bar strip and the audio chase.
 
-use super::{
-    audio_chase, bar_byte, refine_bar_strip, sample_bar_strip, sweep_anchor, AudioChase,
-    AUDIO_REALTIME_FRAMES,
-};
+use super::{audio_chase, bar_byte, refine_bar_strip, AudioChase, AUDIO_REALTIME_FRAMES};
 use crate::framecache::bar::pack;
 
 /// **The bar says not just "cached" but "cached at what size"**
@@ -153,52 +150,25 @@ fn the_sound_stays_on_while_the_picture_makes_up_for_another_view() {
 }
 
 #[test]
-fn a_playhead_moved_during_a_sweep_skips_no_frame() {
-    let mut strip = vec![0u8; 12];
-    let (mut kept, mut done) = (0, 0);
-    for playhead in [2, 9, 5] {
-        let anchor = sweep_anchor(&mut kept, playhead, done, false, 12);
-        done = refine_bar_strip(&mut strip, anchor, done, 4, &mut |_| 2);
-    }
-    assert_eq!((done, strip), (12, vec![2; 12]));
-    assert_eq!(sweep_anchor(&mut kept, 7, 0, false, 12), 7);
-}
+fn the_sweep_resumes_after_yielding_without_repainting_checked_frames() {
+    let mut strip = vec![0; 12];
+    let mut budget = 3;
+    let refined = refine_bar_strip(&mut strip, 10, 0, 12, &mut |frame, _| {
+        if budget == 0 {
+            return None;
+        }
+        budget -= 1;
+        Some(1 + frame as u8)
+    });
+    assert_eq!(refined, 3);
+    assert_eq!(strip, vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 12]);
 
-/// A long one is sampled: one frame in four is named and stands for the four.
-/// The whole stripe therefore has an answer immediately — the alternative is a
-/// bar that fills in from one end, which reads as the *cache* filling in from
-/// one end.
-#[test]
-fn a_long_composition_is_sampled_then_refined_to_the_truth() {
-    // Frame 4 is the only one held, and it is not a sample point (samples are
-    // 0, 4, 8, … with stride 4 — so it IS one here; use 5 instead).
-    let held = |frame: u64| frame == 5;
-    let tier = move |frame: u64| u8::from(held(frame)) * 2;
-
-    let mut sampled = sample_bar_strip(12, 4, &mut { tier });
-    assert_eq!(
-        sampled.tiers,
-        vec![0; 12],
-        "frame 5 is not a sample point, so the coarse pass misses it"
-    );
-    assert_eq!(sampled.refined_to, 0, "and the strip needs refining");
-
-    // Two turns of four frames each: the truth appears where it belongs, and
-    // only there.
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, 0, 4, &mut { tier });
-    assert_eq!(refined, 4);
-    assert_eq!(sampled.tiers, vec![0; 12], "the first four hold nothing");
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, refined, 4, &mut { tier });
-    assert_eq!(refined, 8);
-    assert_eq!(
-        sampled.tiers,
-        vec![0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0],
-        "frame 5 alone, not the run of four it sits in"
-    );
-
-    // And the sweep finishes rather than running past the end.
-    let refined = refine_bar_strip(&mut sampled.tiers, 0, refined, 100, &mut { tier });
+    let refined = refine_bar_strip(&mut strip, 10, refined, 12, &mut |frame, _| {
+        assert!((1..10).contains(&frame));
+        Some(1 + frame as u8)
+    });
     assert_eq!(refined, 12);
+    assert_eq!(strip, (1..=12).collect::<Vec<_>>());
 }
 
 /// Degenerate spans do nothing rather than panicking — an empty composition
@@ -206,11 +176,8 @@ fn a_long_composition_is_sampled_then_refined_to_the_truth() {
 #[test]
 fn empty_strips_and_empty_turns_are_calm() {
     let mut none: Vec<u8> = Vec::new();
-    assert_eq!(refine_bar_strip(&mut none, 0, 0, 8, &mut |_| 2), 0);
+    assert_eq!(refine_bar_strip(&mut none, 0, 0, 8, &mut |_, _| Some(2)), 0);
     let mut some = vec![0u8; 4];
-    assert_eq!(refine_bar_strip(&mut some, 0, 0, 0, &mut |_| 2), 0);
+    assert_eq!(refine_bar_strip(&mut some, 0, 0, 0, &mut |_, _| Some(2)), 0);
     assert_eq!(some, vec![0; 4]);
-    assert!(sample_bar_strip(0, 4, &mut |_| 2).tiers.is_empty());
-    // A stride of zero would divide by nothing; it is floored to one.
-    assert_eq!(sample_bar_strip(2, 0, &mut |_| 2).tiers, vec![2, 2]);
 }

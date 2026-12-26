@@ -778,7 +778,7 @@ fn make(
     if options.disabled.contains(identifier) || is_disabled(identifier) {
         return Made::Refused(format!("{identifier}: switched off in preferences"));
     }
-    if known(&format!("ofx:{identifier}")) {
+    if known(&descriptor.match_name()) {
         return Made::Known;
     }
     let schema = match schema_of(descriptor) {
@@ -811,7 +811,7 @@ fn offer(
     outcome: &mut ScanOutcome,
 ) {
     let identifier = descriptor.identifier.clone();
-    let match_name = format!("ofx:{identifier}");
+    let match_name = descriptor.match_name();
     let def = match made {
         Made::Ready(def) if !known(&match_name) => def,
         Made::Refused(why) => {

@@ -176,9 +176,7 @@ class DynamicEasingCurve extends EasingCurve {
   double xAt(double u) => u;
 
   @override
-  double yAt(double u) => dynamicShape(side, u)
-      .clamp(-easingHandleReach, 1 + easingHandleReach)
-      .toDouble();
+  double yAt(double u) => dynamicShape(side, u);
 
   @override
   double valueAt(double x) => yAt(x);
@@ -192,6 +190,24 @@ class DynamicEasingCurve extends EasingCurve {
 
   @override
   int get hashCode => side.hashCode;
+}
+
+bool easeSpan(List<BridgeKeyframe> keys, int index, EasingCurve curve, EaseSides sides) {
+  final a = keys[index], b = keys[index + 1];
+  final dt = rationalSeconds(b.time) - rationalSeconds(a.time);
+  if (dt <= 0) return false;
+  final eased = curve.sidesFor((b.value - a.value) / dt);
+  if (sides != EaseSides.into) {
+    keys[index] = BridgeKeyframe(
+      time: a.time, value: a.value, interpIn: a.interpIn, interpOut: eased.out,
+    );
+  }
+  if (sides != EaseSides.outOf && eased.out is! BridgeSideInterp_Dynamic) {
+    keys[index + 1] = BridgeKeyframe(
+      time: b.time, value: b.value, interpIn: eased.inTo, interpOut: b.interpOut,
+    );
+  }
+  return true;
 }
 
 /// The shape the span from `keys[index]` to the key after it is drawn in:

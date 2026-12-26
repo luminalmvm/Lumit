@@ -113,6 +113,8 @@ void main() {
         closeTo(0.1171875, 1e-12));
     expect(shape(BridgeDynamicKind.elastic, BridgeEaseDirection.out, 0.5),
         closeTo(1 + 31 / 2046, 1e-12));
+    final spring = defaultDynamicSide(BridgeDynamicKind.elastic, BridgeEaseDirection.out);
+    expect(dynamicShape(spring.withValues(damping: 4), 0.5), closeTo(1.1, 1e-12));
     for (final (kind, direction) in dynamicShapes) {
       final side = defaultDynamicSide(kind, direction);
       final keys = [

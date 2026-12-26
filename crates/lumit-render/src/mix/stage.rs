@@ -195,6 +195,7 @@ fn runs_at(
                 let Some((at, out)) = read_retimed(
                     &bus.retime,
                     bus.span,
+                    bus.span,
                     zero,
                     rate,
                     || frames,

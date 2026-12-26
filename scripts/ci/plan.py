@@ -73,6 +73,15 @@ ENGINE = Area(
         "flutter_ui/assets/fonts",
         "web-docs/src/content/docs/reference/scripting.md",
         "web/public/projects",
+        "web/src/assets/projects",
+        "web-docs/src/assets/effect-plate.jpg",
+        ".github/workflows/desktop-media.yml",
+        "scripts/crate-patches",
+        "scripts/desktop-media.py",
+        "scripts/desktop-prebuilt.json",
+        "scripts/desktop-runtime.json",
+        "scripts/prebuilt.py",
+        "scripts/prepare-crates.py",
     ],
 )
 LINUX_BUILD = only(
@@ -117,25 +126,25 @@ JOBS = {
     "windows-lint": {
         "tier": "merge",
         "reads": ENGINE,
-        "early": only("Cargo.lock", "vendor"),
+        "early": only("Cargo.lock", "scripts/crate-patches", "vendor"),
         "code": ("differs on windows", ENGINE),
     },
     "windows": {
         "tier": "merge",
         "reads": ENGINE,
-        "early": only("vendor"),
+        "early": only("scripts/crate-patches", "vendor"),
         "code": ("changed on windows", only("crates")),
     },
     "windows-render": {
         "tier": "merge",
         "reads": ENGINE,
-        "early": only("vendor"),
+        "early": only("scripts/crate-patches", "vendor"),
         "code": ("changed on windows", only("crates/lumit-gpu", "crates/lumit-render")),
     },
     "macos-lint": {
         "tier": "merge",
         "reads": ENGINE,
-        "early": only("Cargo.lock", "vendor"),
+        "early": only("Cargo.lock", "scripts/crate-patches", "vendor"),
         "code": ("differs on macos", ENGINE),
     },
     "checks": {"tier": "pr", "reads": ENGINE},
@@ -172,6 +181,8 @@ JOBS = {
     "ofx": {"tier": "full", "reads": ENGINE, "early": OFX},
     "ofx-fuzz": {"tier": "full", "reads": ENGINE, "early": OFX},
 }
+# The jobs that build the engine for Windows or Linux, and so need Lumit's FFmpeg.
+DESKTOP = set(JOBS) - {"macos", "macos-lint", "dart", "deps", "web", "coverage", "ofx-fuzz"}
 TIERS = ["pr", "merge", "full"]
 # A platform's own job runs the same clippy, so its lint job stands aside.
 COVERED = {"windows-lint": "windows", "macos-lint": "macos"}
@@ -396,6 +407,7 @@ def main():
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"jobs={json.dumps(jobs)}\n")
         out.write(f"engine={digest(files, ENGINE + LINUX_BUILD)}\n")
+        out.write(f"desktop={str(bool(DESKTOP & jobs.keys())).lower()}\n")
 
 
 if __name__ == "__main__":

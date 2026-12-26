@@ -1,9 +1,11 @@
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import '../../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show kDoubleTapTimeout, kDoubleTapTouchSlop, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -196,6 +198,7 @@ class DragValueField extends StatefulWidget {
   /// the plain number.
   final String Function(num value)? reading;
   final num? resetTo;
+  final bool doubleTapReset;
 
   /// Whether a positive value is shown with its `+`, for a field whose zero is
   /// a *middle* rather than a floor. Display only: what is typed, copied and
@@ -250,6 +253,7 @@ class DragValueField extends StatefulWidget {
     this.zeroLabel,
     this.reading,
     this.resetTo,
+    this.doubleTapReset = false,
     this.signed = false,
     this.keyed = false,
     this.fill,
@@ -280,6 +284,7 @@ class DragValueField extends StatefulWidget {
 
 class _DragValueFieldState extends State<DragValueField>
     implements TextSelectionGestureDetectorBuilderDelegate {
+  (Duration, Offset)? _firstPress;
   bool _editing = false;
   bool _typed = false;
 
@@ -719,8 +724,33 @@ class _DragValueFieldState extends State<DragValueField>
     );
   }
 
+  void _press(PointerDownEvent event) {
+    final first = _firstPress;
+    _firstPress = null;
+    if (event.buttons != kPrimaryButton) return;
+    if (!_editing) {
+      _firstPress = (event.timeStamp, event.position);
+    } else if (!_typed && first != null &&
+        event.timeStamp - first.$1 <= kDoubleTapTimeout &&
+        (event.position - first.$2).distance <= kDoubleTapTouchSlop) {
+      setState(() => _editing = false);
+      _focus.unfocus();
+      if (!_atDefault) _reset();
+    }
+  }
+
+  void _reset() => _edit(true,
+      () => widget.onChanged(widget.resetTo!.clamp(widget.min, widget.max)));
+
   @override
   Widget build(BuildContext context) {
+    final field = _field(context);
+    return widget.doubleTapReset && widget.resetTo != null
+        ? Listener(onPointerDown: _press, child: field)
+        : field;
+  }
+
+  Widget _field(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final motion = scope.motion;

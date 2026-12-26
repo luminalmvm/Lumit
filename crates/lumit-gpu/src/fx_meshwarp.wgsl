@@ -22,40 +22,10 @@ struct Params {
     pts: array<vec4<f32>, 2048>, // a crossing and its row handle, then its column handle
 };
 
-@group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var orig: texture_2d<f32>;
-@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(3) var<uniform> p: Params;
-@group(0) @binding(4) var matte: texture_2d<f32>;
-
 const MIN_DET: f32 = 1e-12;
 const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
 const SETTLED: f32 = 1e-5;
-
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let inside = x >= 0 && x < size.x && y >= 0 && y < size.y;
-    let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
-    return select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureLoad(src, c, 0), inside);
-}
-
-fn bilinear_transparent(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
-}
 
 fn pt(i: i32) -> vec2<f32> {
     return p.pts[i * 2].xy;
@@ -152,14 +122,7 @@ fn lands(uv: vec2<f32>, t: vec2<f32>, fw: f32, fh: f32) -> bool {
     return max(abs((s.x - t.x) * fw), abs((s.y - t.y) * fh)) <= MAX_RESIDUAL_PX;
 }
 
-@compute @workgroup_size(8, 8)
-fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
-        return;
-    }
-    let o = textureLoad(src, xy, 0);
+fn address(xy: vec2<i32>) -> vec2<f32> {
     let ox = p.frame.x;
     let oy = p.frame.y;
     let fw = p.frame.z;
@@ -168,8 +131,7 @@ fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     let py = f32(xy.y) + 0.5;
     let t = vec2<f32>((px - ox) / fw, (py - oy) / fh);
     if (past_the_grid(t)) {
-        textureStore(dst, xy, o * (1.0 - p.mix_amt));
-        return;
+        return vec2<f32>(-2.0);
     }
     var uv = solve(t, t);
     var found = lands(uv, t, fw, fh);
@@ -205,7 +167,6 @@ fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
             found = lands(uv, t, fw, fh);
         }
     }
-    var v4 = vec4<f32>(0.0);
     if (found) {
         var sx = ox + uv.x * fw;
         var sy = oy + uv.y * fh;
@@ -213,7 +174,7 @@ fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
             sx = px;
             sy = py;
         }
-        v4 = bilinear_transparent(sx, sy, size);
+        return vec2<f32>(sx, sy);
     }
-    textureStore(dst, xy, o * (1.0 - p.mix_amt) + v4 * p.mix_amt);
+    return vec2<f32>(-2.0);
 }

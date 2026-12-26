@@ -75,6 +75,7 @@ flutter:
     # lottie-web 5.12.2, the player most pages use, for the window's browser
     # player (widgets/web_player.dart). Its MIT licence sits beside it.
     - assets/players/lottie/
+    - assets/licenses/
     - assets/licences/
   fonts:
     # The two redesign faces: Hanken Grotesk for UI text, Paper Mono for every

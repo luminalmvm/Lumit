@@ -7,7 +7,7 @@
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{overwrite_texture, source_bounded_output, work_texture, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetMatteOp {
@@ -119,7 +119,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &SetMatteOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-set-matte-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-set-matte-out");
         self.dispatch_matted(
             ctx,
             &self.set_matte,
@@ -212,7 +212,15 @@ impl FxEngine {
         h: u32,
         op: &CropOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-crop-out");
+        if (w, h) == (src.width(), src.height())
+            && (op.mix == 0.0
+                || (op.band <= 1.0
+                    && op.edges == [0.0; 4]
+                    && (op.radius == 0.0 || op.corners == 0)))
+        {
+            return src.clone();
+        }
+        let out = source_bounded_output(ctx, src, w, h, "fx-crop-out");
         self.dispatch_matted(
             ctx,
             &self.crop,
@@ -226,7 +234,8 @@ impl FxEngine {
                 edges: op.edges,
                 band: op.band,
                 mix_amt: op.mix,
-                _pad: [0.0; 2],
+                radius: op.radius,
+                corners: op.corners,
             }),
         );
         out
@@ -578,6 +587,8 @@ impl FxEngine {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropOp {
+    pub radius: f32,
+    pub corners: u32,
     /// Left, top, right and bottom, each 0..1 from its own side.
     pub edges: [f32; 4],
     /// The feather's width in raster pixels, floored above zero.
@@ -592,7 +603,8 @@ struct CropParams {
     edges: [f32; 4],
     band: f32,
     mix_amt: f32,
-    _pad: [f32; 2],
+    radius: f32,
+    corners: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -746,7 +758,7 @@ impl FxEngine {
 impl FxEngine {
     pub fn premultiply(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
         let (w, h) = (src.width(), src.height());
-        let out = work_texture(ctx, w, h, "fx-premultiply-out");
+        let out = overwrite_texture(ctx, w, h, "fx-premultiply-out");
         self.dispatch(ctx, &self.premultiply, src, src, &out, w, h, &[0u8; 16]);
         out
     }

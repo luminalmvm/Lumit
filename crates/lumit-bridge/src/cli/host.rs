@@ -181,12 +181,8 @@ impl Headless {
     /// Every comp in the project, in the Project panel's order.
     pub fn comps(&self) -> Vec<(Uuid, String)> {
         let doc = self.store.snapshot();
-        doc.items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some((c.id, c.name.clone())),
-                _ => None,
-            })
+        doc.project_compositions()
+            .map(|c| (c.id, c.name.clone()))
             .collect()
     }
 
@@ -194,39 +190,28 @@ impl Headless {
     /// comp.
     pub fn find_comp(&self, key: Option<&str>) -> Result<(Uuid, String), String> {
         let doc = self.store.snapshot();
-        let comps: Vec<&Composition> = doc
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                ProjectItem::Composition(c) => Some(&**c),
-                _ => None,
-            })
-            .collect();
-        let found = match key {
-            Some(key) => {
-                let id = Uuid::try_parse(key).ok();
-                comps
-                    .iter()
-                    .find(|c| Some(c.id) == id)
-                    .or_else(|| comps.iter().find(|c| c.name == key))
-                    .ok_or_else(|| format!("There is no comp called \"{key}\"."))?
+        if let Some(key) = key {
+            return doc
+                .project_composition(key)
+                .map(|c| (c.id, c.name.clone()))
+                .ok_or_else(|| format!("There is no comp called \"{key}\"."));
+        }
+        let comps: Vec<_> = doc.project_compositions().collect();
+        let found = match comps.as_slice() {
+            _ if self.main.is_some() => comps
+                .iter()
+                .find(|c| Some(c.id) == self.main)
+                .ok_or("The graphics template has no comp of its own.")?,
+            [only] => only,
+            [] => return Err("The project has no comp.".into()),
+            more => {
+                let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
+                return Err(format!(
+                    "The project has {} comps. Name one with --comp: {}.",
+                    more.len(),
+                    names.join(", ")
+                ));
             }
-            None => match comps.as_slice() {
-                _ if self.main.is_some() => comps
-                    .iter()
-                    .find(|c| Some(c.id) == self.main)
-                    .ok_or("The graphics template has no comp of its own.")?,
-                [only] => only,
-                [] => return Err("The project has no comp.".into()),
-                more => {
-                    let names: Vec<&str> = more.iter().map(|c| c.name.as_str()).collect();
-                    return Err(format!(
-                        "The project has {} comps. Name one with --comp: {}.",
-                        more.len(),
-                        names.join(", ")
-                    ));
-                }
-            },
         };
         Ok((found.id, found.name.clone()))
     }
@@ -556,7 +541,10 @@ impl Host for Headless {
         let revision = self.store.revision();
         self.claim(&target)?;
         let dir = target.parent().unwrap_or(Path::new("."));
-        let doc = lumit_project::rebase_for_save(&self.store.snapshot(), dir);
+        let failed =
+            |e| ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()));
+        let (doc, _) =
+            lumit_project::publication::snapshot(&self.store.snapshot(), dir).map_err(failed)?;
         let saved = if doc.packed.is_empty() {
             lumit_project::save(&doc, &target)
         } else {
@@ -566,9 +554,7 @@ impl Host for Headless {
             lumit_project::pack::save_packed(&doc, &target, previous, &[], &mut |_, _| true)
                 .map(|_| ())
         };
-        saved.map_err(|e| {
-            ScriptError::Failed(format!("{} could not be saved: {e}.", target.display()))
-        })?;
+        saved.map_err(failed)?;
         *self.path.borrow_mut() = Some(target.clone());
         self.saved.set(Some(revision));
         Ok(target)
@@ -634,11 +620,10 @@ impl Host for Headless {
         // relinked.
         let doc = self.store.snapshot();
         let (layer, beside) = CompositionReference::footage_layers(
-            &self.bridge_state(),
+            &mut crate::editorial_placement::sources::Sources::new(self.path.borrow().clone()),
             &doc,
             comp,
             item,
-            false,
             false,
             BridgeStreamsArrival::First,
         )
@@ -649,6 +634,11 @@ impl Host for Headless {
             _ => ScriptError::Failed("That footage cannot be placed.".into()),
         })?;
         Ok(std::iter::once(layer).chain(beside).collect())
+    }
+
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
@@ -787,7 +777,7 @@ impl Host for Headless {
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let (file, template) =
-            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside)
+            library::save_to_library(&doc, comp, name, group, pack_fonts, &beside, None)
                 .map_err(crate::script::not_saved)?;
         // The project's copy wears the marks of the save, as in Lumit.
         self.store.commit(Op::SetCompTemplate {
@@ -911,10 +901,7 @@ impl Host for Headless {
     /// There is no Viewer here, so a project with one comp has that one open.
     fn active_comp(&self) -> Option<Uuid> {
         let doc = self.store.snapshot();
-        let mut comps = doc.items.iter().filter_map(|i| match i {
-            ProjectItem::Composition(c) => Some(c.id),
-            _ => None,
-        });
+        let mut comps = doc.project_compositions().map(|c| c.id);
         match (comps.next(), comps.next()) {
             (Some(only), None) => Some(only),
             _ => None,

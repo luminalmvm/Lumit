@@ -10,18 +10,23 @@
 // This panel calls its rows tracks, in its own strings and files only. Every
 // one of them is a layer, and the ones that hold clips are Sequence layers.
 
+import '../state/group_clock.dart';
 import 'dart:math';
-import 'dart:ui' show Offset, Rect;
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
-import '../state/group_clock.dart';
-import 'clip_fades.dart' show clipFadeEdge;
+import '../state/timeline_update.dart' show TimelinePlacements;
+import 'timeline_clip_window.dart';
+import 'audio_timeline_clips_frb.dart' show audioClipHeader;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
-import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis;
+import 'timeline_clip.dart' show clipChevronMinWidth, clipStripHeight;
+import 'timeline_disclosure.dart' show timelineDisclosureSize;
+import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis, clipEdgeWidth;
 import 'timeline_snap.dart' show SnapTarget;
 
 /// The tools the strip offers, in the strip's order. Select moves and trims
@@ -46,6 +51,27 @@ enum CutTrackKind {
   bus,
 }
 
+class CutTrackIndex {
+  int? layer(UuidValue id) => _byLayer[id];
+  CutTrackIndex(this._placements, List<CutTrack> tracks) : _byLayer = {
+    for (final (i, track) in tracks.indexed)
+      if (track.takesClips) track.entry.layer.internallayerId: i,
+  };
+  const CutTrackIndex.empty() : _placements = null, _byLayer = const {};
+
+  final TimelinePlacements? _placements;
+  final Map<UuidValue, int> _byLayer;
+
+  int? operator [](String id) => _byLayer[_placements?[id]?.entry.layer.internallayerId];
+  bool containsKey(String id) => this[id] != null;
+
+  Set<String> expand(Iterable<String> ids) =>
+      _placements?.links.expand(ids, visible: containsKey) ?? ids.toSet();
+
+  Iterable<String> mates(String id) =>
+      _placements?.links.contains(id) == true ? expand([id]) : const [];
+}
+
 class CutTrack {
   final BridgeLayerEntry entry;
   final String id;
@@ -54,22 +80,57 @@ class CutTrack {
   /// The layer's clips sorted by start frame, with a prefix of how far the
   /// clips up to each index reach, so the clips over a stretch of time are
   /// found by two binary searches rather than a walk.
-  final List<BridgeClip> clips;
-  final List<int> _reach;
-
-  CutTrack._(this.entry, this.id, this.kind, this.clips)
-      : _reach = List<int>.filled(clips.length, 0) {
-    var far = 0;
-    for (var i = 0; i < clips.length; i++) {
-      final end = clips[i].endFrame.toInt();
-      if (i == 0 || end > far) far = end;
-      _reach[i] = far;
-    }
+  final TimelineClipWindow _window;
+  List<BridgeClip> get clips => _window.clips;
+  late final bool hasRetime = clips.any((c) => c.retimed);
+  List<BridgeClip> get keyedClips => _window.keyed;
+  late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
+  late final bool allSolid = clips.every((c) => c.solid != null);
+  late final bool hasFades =
+      clips.any((c) => c.fadeIn.seconds > 0 || c.fadeOut.seconds > 0);
+  late final int longestClip =
+      clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
+  bool get hasOverlaps => _window.hasOverlaps;
+  Rect headerBox(BridgeClip clip, Rect box, double perFrame,
+      [(num, num) Function(BridgeClip)? span]) {
+    if (sound || !hasOverlaps) return box;
+    final (before, after) = _window.headerInsets(clip, perFrame, span);
+    return Rect.fromLTRB(box.left + before, box.top, box.right - after, box.bottom);
   }
+  static final _main = Expando<CutTrack>();
+  static final _sound = Expando<CutTrack>();
+
+  factory CutTrack._(BridgeLayerEntry entry, String id, CutTrackKind kind,
+      {bool pictureCarriesAudio = false}) {
+    final cache = kind == CutTrackKind.layerSound ? _sound : _main;
+    final found = cache[entry];
+    if (found != null && found.kind == kind &&
+        found.pictureCarriesAudio == pictureCarriesAudio) {
+      return found;
+    }
+    final track = CutTrack._read(entry, id, kind, pictureCarriesAudio);
+    cache[entry] = track;
+    return track;
+  }
+
+  CutTrack._read(this.entry, this.id, this.kind, this.pictureCarriesAudio)
+      : _window = TimelineClipWindow.of(entry.info.clips);
 
   bool get sound => kind == CutTrackKind.sound;
 
   bool get bus => kind == CutTrackKind.bus;
+
+  final bool pictureCarriesAudio;
+
+  bool get layerWave => kind == CutTrackKind.layerSound ||
+      (sound && clips.isEmpty && entry.info.source != null);
+
+  bool holdsRipple(CutDrag? drag) {
+    final switches = entry.info.switches;
+    return switches.locked ||
+        (switches.excludeFromRipple &&
+            (drag == null || !drag.clips.any(_clipsById.containsKey)));
+  }
 
   bool get below => sound || bus || kind == CutTrackKind.layerSound;
 
@@ -79,62 +140,9 @@ class CutTrack {
   /// The index range `[lo, hi)` of the clips touching `[from, to]` in comp
   /// frames. Both ends by binary search: the starts are sorted, and the
   /// prefix reach is monotone by construction.
-  (int, int) window(int from, int to) {
-    if (clips.isEmpty) return (0, 0);
-    var lo = 0;
-    var hi = clips.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (_reach[mid] < from) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    final first = lo;
-    lo = first;
-    hi = clips.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (clips[mid].startFrame.toInt() <= to) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return first < lo ? (first, lo) : (0, 0);
-  }
+  (int, int) window(int from, int to) => _window.window(from, to);
 
-  late final Map<String, BridgeClip> _byId = {
-    for (final clip in clips.reversed) clip.id.toString(): clip,
-  };
-
-  BridgeClip? clip(String id) => _byId[id];
-}
-
-Map<String, Set<String>> cutMatesOf(Iterable<Set<String>> ties) {
-  final tied = <String, List<Set<String>>>{};
-  for (final tie in ties) {
-    for (final id in tie) {
-      (tied[id] ??= []).add(tie);
-    }
-  }
-  final near = Map<Set<String>, Set<Set<String>>>.identity();
-  final spread = Map<Set<String>, Set<String>>.identity();
-  for (final tie in ties) {
-    final met = near[tie] = Set.identity();
-    for (final id in tie) {
-      met.addAll(tied[id]!);
-    }
-  }
-  Set<String> reached(Set<String> tie) => spread[tie] ??=
-      near[tie]!.length == 1 ? tie : {for (final met in near[tie]!) ...met};
-  return {
-    for (final MapEntry(key: id, value: on) in tied.entries)
-      id: on.skip(1).every((tie) => near[on.first]!.containsAll(near[tie]!))
-          ? reached(on.first)
-          : {for (final tie in on) ...reached(tie)},
-  };
+  BridgeClip? clip(String id) => _clipsById[id];
 }
 
 /// Every track the panel draws: the picture and plain rows in stack order,
@@ -155,48 +163,26 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
   final below = <CutTrack>[];
   final own = <CutTrack>[];
   final buses = <CutTrack>[];
-  if (anyOrder) {
-    final all = <CutTrack>[];
-    for (final entry in layers.where(_cuttable)) {
-      final info = entry.info;
-      final id = entry.layer.internallayerId.toString();
-      final clips = [...info.clips]
-        ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
-      if (info.kind == BridgeLayerKind.audio) {
-        all.add(CutTrack._(entry, id, CutTrackKind.sound, clips));
-      } else if (info.kind == BridgeLayerKind.bus) {
-        all.add(CutTrack._(entry, id, CutTrackKind.bus, clips));
-      } else if (clips.isNotEmpty || info.kind == BridgeLayerKind.sequence) {
-        all.add(CutTrack._(entry, id, CutTrackKind.picture, clips));
-      } else {
-        all.add(CutTrack._(entry, id, CutTrackKind.plain, clips));
-        if (info.kind == BridgeLayerKind.footage && (hasAudio[id] ?? false)) {
-          all.add(
-              CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
-        }
-      }
-    }
-    return all;
-  }
-  for (final entry in layers.where(_cuttable)) {
+  for (final entry in layers) {
     final info = entry.info;
     final id = entry.layer.internallayerId.toString();
-    final clips = [...info.clips]
-      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    final clips = info.clips;
+    final sound = info.sourceSound ?? hasAudio[id] ?? false;
     if (info.kind == BridgeLayerKind.audio) {
-      below.add(CutTrack._(entry, id, CutTrackKind.sound, clips));
+      (anyOrder ? above : below).add(CutTrack._(entry, id, CutTrackKind.sound));
     } else if (info.kind == BridgeLayerKind.bus) {
-      buses.add(CutTrack._(entry, id, CutTrackKind.bus, clips));
+      (anyOrder ? above : buses).add(CutTrack._(entry, id, CutTrackKind.bus));
     } else if (clips.isNotEmpty || info.kind == BridgeLayerKind.sequence) {
-      above.add(CutTrack._(entry, id, CutTrackKind.picture, clips));
+      above.add(CutTrack._(entry, id, CutTrackKind.picture,
+          pictureCarriesAudio: sound));
     } else {
-      above.add(CutTrack._(entry, id, CutTrackKind.plain, clips));
-      // An id of its own, since the rows are keyed by it.
-      if (info.kind == BridgeLayerKind.footage && (hasAudio[id] ?? false)) {
-        own.add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
+      above.add(CutTrack._(entry, id, CutTrackKind.plain));
+      if (info.kind == BridgeLayerKind.footage && sound) {
+        (anyOrder ? above : own).add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound));
       }
     }
   }
+  if (anyOrder) return above;
   return [...above, ...below, ...own, ...buses];
 }
 
@@ -205,12 +191,75 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
 bool cutSameSide(CutTrack from, CutTrack to) =>
     from.below == to.below && from.bus == to.bus;
 
-/// The project clips were last copied in, which is as far as a paste of them
-/// reaches.
-Object? cutClipsCopiedIn;
+/// Row displacement is counted among tracks of the grabbed kind. Plain
+/// layers and audio tracks interleaved with video do not consume a step.
+typedef CutDestination = ({int from, int? track, int delta});
 
-bool cutClipsHeld(Object? project) =>
-    project != null && identical(project, cutClipsCopiedIn);
+class CutMoveRows {
+  final List<CutTrack> tracks;
+  final _lanes = <CutTrackKind, List<int?>>{};
+  final _position = <int, int>{};
+
+  CutMoveRows(this.tracks, {List<CutTrack>? allTracks}) {
+    final visible = allTracks == null ? null : {for (final (i, track) in tracks.indexed) track.id: i};
+    for (final (i, track) in (allTracks ?? tracks).indexed) {
+      if (!track.takesClips) continue;
+      final rows = _lanes[track.kind] ??= [];
+      final index = visible == null ? i : visible[track.id];
+      if (index != null) _position[index] = rows.length;
+      rows.add(index);
+    }
+  }
+
+  int? moved(CutDestination target, int row, {bool reverse = false}) {
+    final kind = tracks[target.from].kind;
+    if (tracks[row].kind != kind) return row;
+    final lanes = _lanes[kind]!;
+    final at = _position[row]! + (reverse ? -target.delta : target.delta);
+    return at < 0 || at >= lanes.length ? null : lanes[at];
+  }
+
+  CutDestination? target(int from, int over, Set<int> rows, {required bool create}) {
+    final kind = tracks[from].kind;
+    final lanes = _lanes[kind];
+    if (lanes == null || !_position.containsKey(from)) return null;
+    bool valid(CutDestination destination) => rows.every((row) {
+      if (destination.track == null && row == destination.from) return true;
+      final dest = moved(destination, row);
+      return dest != null && !tracks[dest].entry.info.switches.locked;
+    });
+    if (create) {
+      final audio = tracks[from].sound;
+      final outer = rows.where((r) => tracks[r].kind == kind)
+          .fold<int>(from, (a, b) => audio ? max(a, b) : min(a, b));
+      final fresh = (from: outer, track: null,
+          delta: (audio ? lanes.length : -1) - _position[outer]!);
+      if (valid(fresh)) return fresh;
+    }
+    final step = (over - from).sign;
+    for (var to = over; to != from; to -= step) {
+      if (tracks[to].kind != kind || !_position.containsKey(to)) continue;
+      final destination = (from: from, track: to, delta: _position[to]! - _position[from]!);
+      if (valid(destination)) return destination;
+    }
+    return null;
+  }
+}
+
+/// Sound nudges are committed as integral 48 kHz ticks. Round towards
+/// the legal side of zero when the very first placement is between ticks.
+(int, double) cutBoundMove(int whole, double sub, double earliest, double fps,
+    {bool fractional = false}) {
+  final limit = -earliest;
+  if (!fractional && sub == 0) return (max(whole, limit.ceil()), 0);
+  final ticksPerFrame = 48000 / fps;
+  if (whole + (sub * ticksPerFrame).round() / ticksPerFrame >= limit) {
+    return (whole, sub);
+  }
+  final frame = limit.floor();
+  final ticks = ((limit - frame) * ticksPerFrame).ceil();
+  return (frame, ticks / ticksPerFrame);
+}
 
 /// How far a copy of [picked] lands from them: straight after them, or at the
 /// far end of the [tracks] they sit on where something is in the way, since a
@@ -235,17 +284,6 @@ int cutDuplicateFrames(
   return clear ? span : last - from;
 }
 
-bool _cuttable(BridgeLayerEntry entry) => switch (entry.info.kind) {
-      BridgeLayerKind.camera ||
-      BridgeLayerKind.light ||
-      BridgeLayerKind.nullLayer ||
-      BridgeLayerKind.particles ||
-      BridgeLayerKind.smoke ||
-      BridgeLayerKind.cloud =>
-        false,
-      _ => true,
-    };
-
 int cutPictureCount(List<CutTrack> tracks) {
   final at = tracks.indexWhere((track) => track.below);
   return at < 0 ? tracks.length : at;
@@ -255,13 +293,6 @@ int cutPictureCount(List<CutTrack> tracks) {
 /// the box's top at full, at its foot at none, as Vegas draws event opacity.
 double cutOpacityY(double opacity, double height) =>
     2 + (1 - opacity.clamp(0.0, 1.0)) * max(0.0, height - 4);
-
-/// What a clip's thumbnail is filed under: the source and the frame it opens
-/// on are part of the key, so a take, a head trim, a slip or a re-speed
-/// fetches again, and a move along the comp keeps the pictures it has.
-String cutThumbKey(BridgeClip clip) => '${clip.id}@${clip.source}'
-    '@${clip.angle?.id}'
-    '@${clip.sourceIn.num}/${clip.sourceIn.den}@${clip.retime.hashCode}';
 
 /// Whether the join of [a] and [b] on one row is a through edit: a cut with
 /// nothing changed across it. [b] starts where [a] ends, both play the same
@@ -284,28 +315,6 @@ bool cutThroughEdit(BridgeClip a, BridgeClip b) =>
     listEquals([for (final fx in a.effects) fx.name],
         [for (final fx in b.effects) fx.name]);
 
-/// How far apart the pictures along a clip are asked for, in pixels. The
-/// painter draws whole frames and takes the nearest one it has.
-const double cutFilmStep = 48;
-
-/// How many comp frames apart the pictures along a clip are at [perFrame]
-/// pixels a frame: a power of two at least [cutFilmStep] wide, so nearby
-/// zooms share their pictures.
-int cutFilmFrames(double perFrame) {
-  if (perFrame <= 0) return 1;
-  var frames = 1;
-  while (frames * perFrame < cutFilmStep && frames < 1 << 20) {
-    frames *= 2;
-  }
-  return frames;
-}
-
-/// How many comp frames into its clip picture [k] along shows.
-int cutFilmOffset(int k, double perFrame) => k * cutFilmFrames(perFrame);
-
-String cutFilmKey(BridgeClip clip, int offset) =>
-    '${cutThumbKey(clip)}+$offset';
-
 /// Where each track's top stands, measured down from the top of the first,
 /// with the foot of the last on the end: one more entry than [heights].
 List<double> cutTrackTops(List<double> heights) {
@@ -321,6 +330,8 @@ List<double> cutTrackTops(List<double> heights) {
 /// drawn with, and what its start or end caught.
 typedef CutLanding = ({
   int? track,
+  bool sound,
+  int fresh,
   int frame,
   int length,
   String label,
@@ -378,11 +389,12 @@ List<TimelineAxis> cutAxesOf(CutTrack track, TimelineAxis axis) =>
 
 (TimelineAxis, double) cutAxisAt(
     CutTrack? track, TimelineAxis axis, double x) {
-  if (track == null || cutClock(track) == null) return (axis, x);
+  final clock = track == null ? null : cutClock(track);
+  if (clock == null || axis is ClockedAxis) return (axis, x);
   final frame = axis.frameAtExact(x);
-  final all = cutAxesOf(track, axis).cast<ClockedAxis>();
-  final on = all.lastWhere((on) => on.run.from <= frame,
-      orElse: () => all.first);
+  final run = clock.runs.lastWhere((run) => run.from <= frame,
+      orElse: () => clock.runs.first);
+  final on = ClockedAxis(axis, clock, run, mirrored: run.backwards);
   return (on, on.mirrored ? axis.width - x : x);
 }
 
@@ -401,32 +413,46 @@ double cutShownAt(CutTrack track, num own, {num? near}) =>
 
 /// Where a clip's box begins and how wide it is drawn: never under two pixels,
 /// so a clip of one frame is still something the pointer can find.
+num cutOpens(BridgeClip clip, (num, num) span, CutDrag? held,
+    {required bool sound}) {
+  if (!sound) return span.$1;
+  final moved = held != null &&
+      held.grab == BarGrab.move &&
+      held.clips.contains(clip.id.toString());
+  return span.$1 + clip.startExact - clip.startFrame + (moved ? held.sub : 0);
+}
+
 (double, double) cutClipBox(TimelineAxis axis, num start, num end) {
   final left = axis.xOf(start);
   return (left, (axis.xOf(end) - left).clamp(2.0, double.infinity));
 }
+
+(double, double) cutPlacedBox(TimelineAxis axis, BridgeClip clip,
+        {required bool sound}) =>
+    sound
+        ? cutClipBox(axis, clip.startExact, clip.endExact)
+        : cutClipBox(axis, clip.startFrame, clip.endFrame);
 
 /// Which clip a press at [x] takes hold of, and what of it, or null on empty
 /// ground. Every clip's edges are hit before any clip's body, which is what
 /// keeps the earlier clip's tail reachable under the later clip of a
 /// crossfade. Only the clips near [x] are looked at.
 ({BridgeClip clip, BarGrab grab})? cutClipGrabAt(
-    CutTrack track, TimelineAxis axis, double x) {
+    CutTrack track, TimelineAxis timeline, double at) {
+  final (axis, x) = cutAxisAt(track, timeline, at);
   final frame = axis.frameAtExact(x);
   final slack = axis.framesOfPx(8).ceil();
   final (lo, hi) = track.window(frame.floor() - slack, frame.ceil() + slack);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (left, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (x < left || x > left + width) continue;
     final grab = barGrabAt(x - left, width);
     if (grab != BarGrab.move) return (clip: clip, grab: grab);
   }
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (left, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (x >= left && x <= left + width) return (clip: clip, grab: BarGrab.move);
   }
   return null;
@@ -453,11 +479,25 @@ int cutFadeFrames(BridgeClip clip, double fps,
   return (now + (into ? shift : -shift)).clamp(0, max(0, length));
 }
 
+double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps,
+        {required bool into, int shift = 0}) =>
+    (into ? clip.transitionIn : clip.transitionOut) != null ? 0 :
+    min(width, _fadePixels(clip, axis,
+        cutFadeFrames(clip, fps, into: into, shift: shift), into: into));
+
+double _fadePixels(BridgeClip clip, TimelineAxis axis, int frames,
+        {required bool into}) =>
+    axis is! ClockedAxis
+        ? frames * axis.perFrame
+        : into
+            ? axis.xOf(clip.startFrame + frames) - axis.xOf(clip.startFrame)
+            : axis.xOf(clip.endFrame) - axis.xOf(clip.endFrame - frames);
+
+double cutFadeOffset(double pixels, bool joined) =>
+    joined ? max(5.5, pixels) : pixels;
+
 /// Which fade handle a press at [x], [y] down from the track's top, takes
-/// hold of, or null. A handle stands at each end nothing meets, since an end
-/// a neighbour meets or overlaps is a dissolve and its edge already drags
-/// that; and only on a box wide enough for a corner to be told from the trim
-/// zone. Asked before [cutClipGrabAt], so the handle has the whole of its own
+/// hold of, or null. Asked before [cutClipGrabAt], so the handle has the whole of its own
 /// box, as the Audio timeline's has, and the edge is trimmed from below it.
 /// Only the clips near [x] are looked at.
 ({BridgeClip clip, bool into})? cutFadeGrabAt(
@@ -468,12 +508,21 @@ int cutFadeFrames(BridgeClip clip, double fps,
   final (lo, hi) = track.window(frame.floor() - slack, frame.ceil() + slack);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (_, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (width < cutFadeHandleMinWidth) continue;
     for (final into in const [true, false]) {
-      if (cutClipAcross(track, clip, endEdge: !into) != null) continue;
-      final at = axis.xOf(clipFadeEdge(clip, into: into, fps: fps));
+      if ((into ? clip.transitionIn : clip.transitionOut) != null) continue;
+      final other = cutClipAcross(track, clip, endEdge: !into);
+      if (other != null && (into
+          ? other.endFrame > clip.startFrame
+          : other.startFrame < clip.endFrame)) {
+        continue;
+      }
+      final pixels = cutFadeWidth(clip, axis, width, fps, into: into);
+      final offset = cutFadeOffset(pixels, other != null);
+      final inward = into ? x - left : left + width - x;
+      if (other != null && (inward <= 2.5 || (pixels < 6 && (inward > 10 || y > 9)))) continue;
+      final at = into ? left + offset : left + width - offset;
       if ((x - at).abs() <= cutFadeHandleWidth / 2) {
         return (clip: clip, into: into);
       }
@@ -483,15 +532,17 @@ int cutFadeFrames(BridgeClip clip, double fps,
 }
 
 /// The ids of every clip whose box the marquee [left]..[right] crosses on
-/// [track], in comp frames.
-Set<String> cutClipsBetween(CutTrack track, int from, int to) {
-  final (lo, hi) = track.window(from, to);
-  return {
-    for (var i = lo; i < hi; i++)
-      if (track.clips[i].endFrame.toInt() >= from &&
-          track.clips[i].startFrame.toInt() <= to)
-        track.clips[i].id.toString(),
-  };
+/// [track], in timeline pixels.
+Set<String> cutClipsBetween(CutTrack track, TimelineAxis axis, double left, double right) {
+  final (lo, hi) = track.window(
+      axis.frameAtExact(left - 2).floor(), axis.frameAtExact(right).ceil());
+  final hits = <String>{};
+  for (var i = lo; i < hi; i++) {
+    final clip = track.clips[i];
+    final (x, width) = cutPlacedBox(axis, clip, sound: track.sound);
+    if (x + width >= left && x <= right) hits.add(clip.id.toString());
+  }
+  return hits;
 }
 
 /// A clip gesture in flight, as the painters read it: which tool, which clips
@@ -513,7 +564,7 @@ typedef CutDrag = ({
   BarGrab grab,
   int shift,
   int? track,
-  int trackShift,
+  CutDestination? destination,
   int? editPoint,
   int? rippleFrom,
   Map<String, (int, int)> others,
@@ -532,6 +583,35 @@ int cutRippleOf(CutDrag? drag) {
   if (drag.grab == BarGrab.move) return drag.shift;
   if (drag.tool != CutTool.ripple) return 0;
   return drag.grab == BarGrab.trimIn ? -drag.shift : drag.shift;
+}
+
+int cutSourceShift(BridgeClip clip, CutDrag? drag) {
+  if (drag == null || drag.fade != null) return 0;
+  final id = clip.id.toString();
+  if (drag.others[id] case (final head, _)) return head;
+  if (!drag.clips.contains(id)) return 0;
+  if (drag.tool == CutTool.roll) {
+    return clip.startFrame == drag.editPoint ? drag.shift : 0;
+  }
+  if (drag.tool == CutTool.slip || drag.grab == BarGrab.trimIn) {
+    return drag.shift;
+  }
+  return 0;
+}
+
+(double, double) cutPreviewBox(TimelineAxis axis, BridgeClip clip, (num, num) span, CutDrag? held,
+    {required bool sound}) {
+  if (!sound) return cutClipBox(axis, span.$1, span.$2);
+  var start = span.$1 + (clip.startExact - clip.startFrame.toInt());
+  var end = span.$2 + (clip.endExact - clip.endFrame.toInt());
+  if (held != null &&
+      held.sub != 0 &&
+      held.grab == BarGrab.move &&
+      held.clips.contains(clip.id.toString())) {
+    start += held.sub;
+    end += held.sub;
+  }
+  return cutClipBox(axis, start, end);
 }
 
 /// Where a clip's box stands while [drag] is on: its own frames shifted by
@@ -704,23 +784,6 @@ BridgeClip? cutClipAfter(CutTrack track, BridgeClip clip) {
   return null;
 }
 
-/// [cutBadges] for [clip] on [track], less any where the clip across its end
-/// runs over it: an overlap shows its transition, not the outgoing clip's
-/// buttons.
-List<(CutBadge, Rect)> cutBadgesOf(
-    CutTrack track, BridgeClip clip, Rect box, TimelineAxis axis,
-    {required bool picture}) {
-  final next = cutEdgeOverlaps(track, clip, endEdge: true)
-      ? cutClipAcross(track, clip, endEdge: true)
-      : null;
-  final into =
-      next == null ? double.infinity : axis.xOf(next.startFrame.toInt());
-  return [
-    for (final badge in cutBadges(box, picture: picture))
-      if (badge.$2.right <= into) badge,
-  ];
-}
-
 /// [shift] held to what the source can give. The engine allows overrun, a
 /// held frame past the media's end, but an edit that reaches for frames the
 /// file has not got is nearly always a slip of the hand, so the drag stops at
@@ -778,20 +841,14 @@ int cutClampShift({
   return shift.clamp(lo, hi);
 }
 
-enum CutBadge { fx, panCrop }
+double cutPictureHeader(double height) =>
+    height >= clipStripHeight * 2 ? clipStripHeight : height;
 
-/// Where a clip's buttons sit in its [box]: fx at the top right of every
-/// clip, and Pan/Crop beside it on a picture clip. None on a box too small to
-/// keep room for its name.
-List<(CutBadge, Rect)> cutBadges(Rect box, {required bool picture}) {
-  // Below the band the fade handles are taken in, so a short fade-out's
-  // handle and the fx button never share a pixel.
-  final top = box.top + cutFadeHandleHeight - 1;
-  final side = min(16.0, box.bottom - top - 2);
-  if (side < 10 || box.width < side * 4 + 24) return const [];
-  final fx = Rect.fromLTWH(box.right - 3 - side, top, side, side);
-  return [
-    (CutBadge.fx, fx),
-    if (picture) (CutBadge.panCrop, fx.shift(Offset(-side - 2, 0))),
-  ];
+Rect? cutClipChevron(Rect box, {bool sound = false}) {
+  if (box.width < clipChevronMinWidth || box.height < clipStripHeight) return null;
+  final band = !sound
+      ? cutPictureHeader(box.height)
+      : box.height >= audioClipHeader * 2 ? audioClipHeader : box.height;
+  return Rect.fromLTWH(box.left + clipEdgeWidth + 1, box.top,
+      timelineDisclosureSize, band);
 }

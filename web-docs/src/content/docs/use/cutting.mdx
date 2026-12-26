@@ -1,6 +1,6 @@
 ---
 title: Cutting
-description: Cut footage on tracks of clips in the Cut workspace.
+description: Cut footage on tracks of clips in the NLE workspace.
 sidebar:
   order: 8.5
 ---
@@ -8,31 +8,93 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
-The **Cut** workspace arranges Lumit for cutting footage: the composition in the Viewer, with a
-**source view** beside it once footage is loaded, and the **Cut timeline** across the bottom
-with the [Mixer](/panels/audio/#mixer) at its right. **Window ▸ Panels ▸ Cut timeline** shows the
-Cut timeline in any workspace.
+The **NLE** workspace arranges Lumit for cutting footage: the composition in the Viewer, with a
+**source view** beside it once footage is loaded, and the **NLE timeline** across the bottom
+with the [Mixer](/panels/audio/#mixer) at its right. **Window ▸ Panels ▸ NLE timeline** shows the
+NLE timeline in any workspace.
 
-<Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the Cut timeline with the Mixer at its right." eager/>
+<Shot file="cut-workspace.png" caption="The NLE workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
 
-The Cut timeline shows the open composition. Each track is a layer of that composition, and
-the same composition opens in the [Timeline](/panels/timeline/) and the
+After importing footage into a project without a composition, choose **New composition**
+in the Viewer. **Start in NLE with video and audio tracks** selects **Automatic**
+duration by default. Change it in **Composition settings** at any time.
+
+Automatic duration follows the last picture or sound, including gaps before it.
+Trim or remove the last clip and the end moves back. Empty tracks, markers and
+keyframes beyond a clip leave the end alone. To keep a precise length, including
+an intentional pause at the end, clear **Automatic** and enter a duration.
+Existing projects keep their saved duration until you enable **Automatic**.
+
+Pan or zoom past the end in the NLE, Audio or Compositing timeline to place
+material later. Browsing empty time leaves playback, caching and export alone.
+Changing a nested composition’s duration preserves the length of clips already
+placed in its parent.
+
+The NLE timeline shows the open composition. Each track is a layer of that composition, and
+the same composition opens in the [Compositing timeline](/panels/timeline/) and the
 [Audio timeline](/panels/audio/#audio-timeline).
+
+Choose **Composition ▸ New composition…** and select **Start in NLE with video and
+audio tracks** for an empty Video track and Audio track. Open a nested composition
+through a clip to work at the frame shown by that placement. The timeline header shows how you got there. Click a parent name to
+return to its original playhead position and selection. A shared source shows
+how many times the project uses it.
+
+You can reuse a composition in several places. Lumit refuses edits that would
+put a composition inside itself. For example, if Programme contains Intro,
+you can paste another copy of Intro into Programme, but you can’t paste
+Programme into Intro.
+
+### Exchange timelines
+
+Choose **File ▸ Import ▸ OpenTimelineIO timeline…** to bring an `.otio` file
+into the current project as a new timeline. The import opens in NLE and is
+one undo step. Missing media keeps its place and can be relinked in Project.
+
+Choose **File ▸ Export as ▸ OpenTimelineIO timeline…** to write the current
+timeline. Take the source media along when moving the file to another machine.
+Tracks, trims, gaps, standard dissolves, markers and starting timecode travel
+with the edit. When a track or timeline is trimmed, its markers follow the
+retained picture and sound. Regions end at the trim boundaries.
+
+Before you choose where to save, Lumit lists unavailable media, simplified
+transitions and any picture or audio changes that will be left out. A title
+or nested composition keeps its place as an offline clip. A shot with Retime
+keeps its edit duration and plays at the original speed. Choose **Cancel**
+to revise the edit or **Export…** to save the timeline you reviewed.
+Keep your `.lum` project for editable effects, Retime curves and mixing.
 
 ## Tracks
 
 <Shot file="cut-timeline.png" caption="Picture tracks above the line and sound tracks below, with two dissolves and a fade out." />
 
-- A picture track is a [Sequence layer](/use/sequence-layers/). Picture tracks stand above
+- A Video track is a [Sequence layer](/use/sequence-layers/). Video tracks stand above
   the dividing line, and the top one wins the picture.
-- A sound track is an audio-only Sequence layer. Sound tracks stand below the line.
-- Any other layer with a picture draws as one plain bar on a track of its own. A Camera, a
-  Light and a Null have no track here, and stay in the Timeline.
-- A footage layer with sound also draws its sound on a track below the line. Both tracks are
-  the same layer.
-- A [Bus layer](/use/mixing/#buses) is a bus track, below the sound tracks, with the bus
-  glyph before its name. Its bar draws the mix routed into it. A clip let go on a bus track
-  is **refused**, and a notice says *Clips don't go on a bus track.*
+- The colour strip shows the average visible colour of each source frame. On taller
+  tracks it sits below the clip name. On compact tracks the strip spans the
+  full clip, with a thin solid line along the bottom showing the clip’s label colour.
+  The chevron stays visible on compact tracks. Zoom out to see scene changes, or zoom in
+  to see a change that lasts a single frame.
+- An Audio track is an audio-only Sequence layer. Audio tracks stand below the line.
+- Footage, a solid and a nested composition each have a clip you
+  can trim or split, including when you placed the source in another workspace.
+- Text or shapes drawn directly in the composition have layer bars. Drag the middle to move
+  one, drag its ends to trim it or use Razor to split it. Its paths, effects and keyframes
+  stay on the layer. The picture stack includes compact timing rows for authored text,
+  shapes, cameras, lights, nulls and adjustment layers in composition order.
+- In either timeline, drag either edge of a still image, title, caption, shape,
+  solid or adjustment clip to extend it. Existing keyframes and timed words
+  stay at the same time. Recorded video, audio and ordinary nested
+  compositions can extend only as far as their source allows.
+- Split or trim a shot with a speed ramp from Layers at any point, including inside a
+  freeze or a reverse section. Each piece keeps the curve. Extending an edge reveals the
+  timing you trimmed away. The sound follows the same source time as the picture.
+- Use the [Mixer](/panels/audio/#mixer) to control [buses](/use/mixing/#buses) and
+  their levels and routing.
+
+If the video or audio tracks need more room, the dividing line uses spare space
+on the other side. Opening properties keeps the line in place. Drag it to set a
+split that Lumit remembers. Double-click it to restore automatic sizing.
 
 A track's header carries the layer's name and switches: audible, solo, visible and lock on
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
@@ -41,24 +103,106 @@ on, or with the pointer over the header. On headers narrower than 150 pixels a
 picture track's solo is on its menu, and shows on the header only while it is on. Click the
 name to select the layer. Double-click it, or press `Enter`, to rename the layer.
 
-With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
-composition's layer order and there is no line. Drag a track's name up or down to move it.
-With the setting off, a track moves only among the tracks on its side of the line, and a bus
-track only among the bus tracks.
+Media excerpts with a trimmed start show the source offset before the filename.
 
-Drag the lower edge of a track's header to make the track taller or shorter, from half to
-four times the usual height. Double-click the edge to put it back. Heights are saved with the
+Right-click a selected clip and choose **Mark selected clips** to set a region from the
+earliest selected start to the latest selected end, including any gaps. **Zoom to selected
+clips** fits that span in the timeline. Both commands keep the playhead in place.
+
+### Keyframes and curves
+
+Small diamonds on a clip strip show where its effects and Retime have keys. A collapsed
+track also shows its layer keys. Clip keys travel with the clip. Layer keys stay at their
+position on the timeline.
+
+Open the chevron beside a track name to see its controls. On a video track,
+**Transform** moves, scales or rotates the entire track. Open a clip's chevron for
+that shot's controls. For a narrow clip, choose **Properties** from its context menu.
+
+Each track has one area for clip properties. Once it's open, select another clip
+on that track to switch the controls to that clip. Panning and zooming leave the
+controls in place. The track's own properties stay open independently.
+**Add effect** beside a name applies the effect to that track or clip.
+Use the arrow beside an effect to open its parameters.
+
+Use the stopwatch to
+animate a property, the diamond to add or remove a key at the playhead, and the arrows
+to move between keys. Drag a diamond in the lane to change its timing. Hold the middle
+mouse button and drag over an effect name or its lane to pan the timeline in both directions.
+
+Select a property name and switch to **Graph** or press `Shift+F3` to shape its curve
+in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their curves
+together. Switch to **Layers** to return to the same expanded track.
+
+Press `U` to see the selected clips' keyed properties, or press it twice quickly to
+see all changed properties. Press `U` again after half a second to restore the previous rows.
+
+When you drag several clips, snapping uses the earliest start and latest end of
+the whole selection, including linked clips that move with it. You can grab any
+of the selected clips.
+
+**Effect Controls** groups selected clips by picture and sound. You can change
+a shared Transform property across the selected pictures and **Gain** across
+the selected audio clips. Locked tracks keep their settings.
+
+Select several clips on one track and press `U` to see matching animated properties
+on one row. For example, if two shots animate the same blur, both sets of keys
+share that row. Click the property name to select both sets,
+then drag between the first and last selected keys to move them together.
+One undo restores both.
+
+Dragging a clip moves its keyframes with it in expanded rows. A shared
+row keeps each clip’s keys with their owner. Timeline shortcuts keep working
+over expanded rows, including **C** to move the playhead with the pointer
+and **S** to toggle snapping. With keyframes selected, **Alt+Left** and
+**Alt+Right** move the keys by one frame. Hold **Shift** as well for five
+frames. Click the clip again to move the clip instead.
+
+The tint marks each clip's duration. A thin line connects keys beyond a cut
+to the clip they belong to. Where animations overlap, their keys sit above
+and below each other on the same row. Hover over a key to see the clip's
+name and start time. You can drag either key even when both share a frame.
+
+Open any selected clip's chevron to see one set of common controls for that
+track. Use **Add effect** there to apply an effect to those clips. Close any
+selected chevron to collapse the set. Select just one shot for its own controls.
+
+**Effect Controls** groups shared controls by media type. For example, select
+picture and sound together to change Transform and Gain separately. Select
+several Text clips to adjust their transforms together. Locked clips stay unchanged.
+
+The value field shows the shot under the playhead. Changing a shared value
+edits the participating clips together. For example, change a blur key 12 frames
+into one shot and the other shots take that value 12 frames from their own starts.
+Shorter shots that end before that point keep their animation. In a gap, move
+the playhead onto a selected shot to edit an animated value.
+
+Opening an unselected clip's chevron selects that clip in Effect controls too.
+The timeline remembers the time range and the keyed rows you were looking at
+when you switch pages.
+
+The reveal updates as you add or remove keyframes. Shortcuts follow the selection.
+For example, `P` shows a selected clip's Position. Select the track header and press
+`P` for the whole track's Position.
+
+With **Settings ▸ Timeline ▸ NLE tracks in any order** on, the tracks stand in the
+composition's layer order and there is no line. Drag a track's name up or down to move it.
+With the setting off, a track moves among the tracks on its side of the line.
+
+Drag the top edge of a video header upwards to make the track taller. For audio,
+drag the bottom edge downwards. With **NLE tracks in any order** on, every track
+resizes from the bottom. Double-click the resize edge to reset its height. Heights are saved with the
 project. Drag the headers' right edge to make them wider or narrower, from 120 to 480
 pixels. Double-click that edge, or right-click it for **Reset width**, to put them back.
 
-A track's header has a **Vol** and a **Pan** slider on a sound track or a bus track and a
-**Level** slider on a picture track, where the track is tall enough. Drag across one to
+A track's header has a **Vol** and a **Pan** slider on an Audio track and a **Level**
+slider on a Video track, where the track is tall enough. Use the Mixer for bus controls. Drag across one to
 change it, with `Ctrl` for finer steps. Double-click puts it back. On a keyed property the
 slider sets a key at the playhead.
 
 A track wears its layer's label colour: its clips are tinted with it and their waveforms
 drawn in it. Right-click a track's header, or a plain bar, for the layer's commands:
-**Rename**, **Convert to sequence layer** or **Convert to footage layer**, its switches,
+**Rename**, its switches,
 **Reset level**, **Select layer**, **Move up**, **Move down**, **Minimise all tracks**,
 **Reset height** on a track that has been dragged, **Duplicate**, **Label colour** and
 **Delete**. A sound track has the menu a track head has in the
@@ -74,45 +218,118 @@ colour of their own, and **Track colour** hands it back.
 
 A picture clip shows a strip of its frames. A retimed clip's frames follow its speed. A sound
 clip draws its waveform, the left channel over the right where the sound is stereo.
+At the smallest track heights the strip or waveform fills the clip. Increase the
+height to see the name above it.
 
-A clip's name line carries what the clip has of its own. Its gain follows the name where it
-is off 0 dB and has no keys, and its blend mode and **fx**, for its effects, are at the
-right. Before the
-name, a held frame has two bars, a multicam clip four squares, and a clip that plays a
-composition the composition's icon.
+Opening a track or clip scrolls its controls into view when there is too little
+room below the arrow.
 
-<Shot file="use-cutting-clip-names.webp" caption="Name lines with a gain reading, a blend mode, fx, a held frame's two bars, a composition's icon and a multicam clip's four squares." />
+Right-click the empty ground or a gap and choose **Insert title** (`Ctrl`+`T`) or
+**Insert rectangle**. A marked region sets the start and end. Otherwise the graphic
+lasts five seconds, starting at the playhead or the gap you clicked. A graphic goes on
+a free picture layer above the shot. You can trim it, fade it and move it across cuts.
 
-Right-click the empty ground under the tracks for **Insert footage…**, **Insert title**
-(`Ctrl`+`T`), **Insert solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence
-layer** and **Insert adjustment layer**. Each adds a track above the selected one, or at the
-top. The first three are also under **Layer ▸ New**. With nothing selected an audio layer or a bus goes to the
-bottom. A title or a solid is five seconds long from the playhead, and a title opens for
-typing with the composition's name in it. With a
-[graphics template](/use/graphics-templates/) set to **Use for Insert title**, that template
-is placed as a clip instead, on the selected picture track or a new one. The clip is five
-seconds long where the template has an intro or an outro, and the template's own length
-otherwise. The cursor goes to its first text box in
-[Effect controls](/panels/effect-controls/). A gap on a track has the footage, the title and
-the solid too, at the frame under the pointer.
+Open a title's chevron for **Source**, **Transform** and **Animators**, the same
+timeline rows a Text layer has. Use **Properties** or the **Text** panel for text
+and paragraph formatting. A shape clip has the same **Contents** rows as a shape layer,
+including its shapes, groups and modifiers. Use **Transform** under the clip's chevron
+to animate its artwork. The Viewer handles edit that same Transform. Select an animated
+property to work on its curve in the graph editor. Its keys follow the source through
+speed changes. On a reverse pass they appear in reverse order. When a frame plays
+twice, changing its source key updates both appearances. If a freeze ends with
+a jump, the key at that cut belongs to the new frame. The last frozen frame
+is immediately before it.
+**Properties** and **Effect controls**
+show the same artwork sections as the compositing layer. Effects added to the clip
+appear under its name in the timeline. New and existing title and shape clips take their
+colour from the artwork. Use **Clip colour** to override it for one placement.
+Choose **Default colour** to clear that override.
+When you switch to Edit, the open clip keeps its artwork rows and keyframes in
+the sequence view.
+Paint strokes and Puppet pins appear under **Paint** and **Puppet** in both
+timelines. Their keyframes follow the clip, and a change after splitting applies
+to the selected half. When you split the selected clip, the half at the
+playhead keeps the selection and its expanded controls. Dragging several curves
+together in the graph shows the whole change in the Viewer. Releasing the drag
+creates one Undo step.
+Extruded artwork also keeps its **Geometry options** and material controls when
+you switch timelines.
 
-**Insert footage…** picks video, image or sound files, imports them and puts them down as
-clips in one undo step. From the ground a picture goes on a new track at the top, and a sound
-on the first sound track with room or a new one at the bottom. In a gap they go on that
-track and overwrite what they run into, as a drop does. Several files lie end to end, and a
-still is five seconds long. See [Importing](/use/importing/#insert-footage).
+Select a picture clip and open **Transform** in Effect controls. **Sizing** sets
+the starting size before your Scale animation. **Fit** shows the whole picture.
+**Fill** covers the frame and crops the edges if needed. **Original size** keeps
+the source dimensions. **Stretch** matches both edges, changing the proportions.
+
+New footage starts at **Fit**. Scale at 100% means the starting size you chose.
+Changing Sizing keeps your keyframes. Resetting Transform keeps the sizing choice.
+Anchor point is measured in the source picture and Position in the composition.
+A Transform you add as an effect works on the picture before placement.
+
+Open a solid clip's **Source** section to set its colour and size. This edits the
+project solid, so every clip and layer using that solid updates together.
+Open **Transform** to animate that clip's Anchor point, Position, Scale, Rotation
+and Opacity with the same rows as a Solid layer. These values belong to the clip.
+Double-click a title or a rectangle to open its source for detailed path
+and layer editing. Each plain title or rectangle has its own artwork. Titles inserted
+using a favourite template show the template's published controls.
+
+To draw artwork directly, use the **Type**, **Shape** or **Pen** tool in the Viewer.
+In NLE, new artwork is placed as a clip. In the compositing layouts, the tools work
+with layers. **Layer ▸ New** also places Text, Solid and Adjustment clips when
+you use it from NLE. Select a Shape clip in NLE to
+add shapes to it in the Viewer, or hold `Alt` to draw a mask. With a title selected,
+click its words with the Type tool to edit them in the programme. Holding `Alt` on a
+Video track header lets you draw a mask for the whole track.
+
+Selected titles and shapes show the standard Viewer handles. Rotate, Anchor point,
+Paint and Puppet act on their artwork. Select a picture clip to move it, resize it,
+turn it or move its anchor in the Viewer. Select the track instead to transform
+all its clips. To make a roto matte, select a footage clip, put the playhead inside
+it and draw with **Roto brush** in the Viewer. The first stroke adds **Roto brush**
+to the clip. Use **Propagate** in the clip's Roto controls to solve the trimmed shot.
+For a composition clip, **Edit clip contents** opens its source for Roto.
+Click the previous timeline's name in the timeline header to return to the programme.
+3D shapes and cameras are placed in the composition's shared scene.
+
+The ground menu also offers **Insert video track**, **Insert audio track**, **Insert solid**
+and **Insert adjustment clip**. An empty track is available for clips. Footage, stills,
+titles, rectangles, solids, compositions and adjustments can share a Video track at
+different times and move to other Video tracks. Insert a solid in a gap to put it on
+that Video track. If the span is occupied, the solid goes on a free track above it.
+
+An adjustment clip applies its effects to the picture below its track during its
+span. Insert one over a region or at the playhead, then trim, split or move it like
+other clips. It can share a Video track with other clips at different times. Use its
+own fade handles to ease the adjustment in or out. With a new adjustment clip selected,
+draw a mask with a Shape or Pen tool in the Viewer. Open its chevron or the **Properties**
+panel to edit and keyframe the mask and Transform. The mask and Transform move with
+the clip, and edits to one half after a split apply to that half. A node graph added
+to the adjustment receives the live composite through **Picture below**. On a
+previously saved adjustment clip, choose **Enable masks and Transform** to add
+these controls.
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 
-Double-clicking the bar of a Precomp layer opens its composition.
+Drag a [node graph](/use/node-graphs/) from Project onto a picture clip
+to apply it to that clip. Drop it on the Video track header to affect the
+whole track. Drop it on empty timeline space to place a composition clip.
+
+Double-click a composition clip to open its source at the frame shown in the programme.
 
 ## The source view
 
 Double-click footage in the [Project panel](/panels/project/) to load it into the source
 view, which opens beside the composition. Its close button lets the footage go, and the
-composition has the Viewer back. Drag along the strip under the picture to move through it.
+composition has the Viewer back. Drag along the ruler under the picture to move through it.
+For sound files, click the waveform to seek or drag across it to hear the sound at
+the pointer. Click the Source timecode and type a time to jump to an exact frame.
 
-<Shot file="use-cutting-source-view.webp" caption="The source view, with In and Out marked on the strip under the picture." />
+Right-drag on the ruler or waveform to mark a region in either direction. The
+source playhead moves to its start. Drag the edges to change **In** and **Out**.
+Hold `Shift` while dragging to bypass snapping. Right-click and choose **Clear marks**
+to use the whole file again. The region in the composition stays where you left it.
+
+<Shot file="use-cutting-source-view.webp" caption="The source view, with In and Out marked on the ruler under the picture." />
 
 | Control | What it does |
 | --- | --- |
@@ -123,7 +340,9 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 | **Out**, `O` | Marks the frame shown as its end. |
 | **Insert**, `,` | Places the marked stretch at the playhead and moves everything after it later. |
 | **Overwrite**, `.` | Places the marked stretch at the playhead, over what is there. |
-| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place, its length and the dissolves either side of it. |
+| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the NLE timeline, which keeps its place and length. |
+| **Fit to fill**, `Shift+F` | Places the marked stretch over the NLE time selection, at whatever speed fills it. |
+| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the NLE timeline, which keeps its place, its length and the dissolves either side of it. |
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the work area, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
@@ -134,28 +353,43 @@ a mark set, **In**, **Out** and the marked length stand before it, the length in
 colour. In a narrow bar only the length stays, with In and Out in its tooltip.
 
 `Shift+M` or `*` puts a marker on the footage at the frame shown, while the Viewer is active
-with the source view in front. The strip shows the markers. **Add marker** and **Clear
-markers** are on the source view's right-click menu, and right-clicking a marker on the strip
+with the source view in front. The ruler shows the markers. **Add marker** and **Clear
+markers** are on the source view's right-click menu, and right-clicking a marker on the ruler
 offers **Delete marker**. The menu also has **Reveal in Project panel** and **Close source**.
 
 With no marks set, the whole item is placed. The clip lands on the selected picture track,
 or the lowest one, or a new track when the composition has none. The playhead moves to the
-end of the placed clip. Replace lands on the picked clip's own track, and is **refused**
-where the footage ends before the clip does. Each is one undo step. **Replace** needs one
-clip picked in the Cut timeline, and **Fit to fill** a work area. In a narrow source view
-**Replace** and **Fit to fill** are on its menu only, and the steps and the jumps to the marks
-show where the bar has room for them.
+end of the placed clip.
 
-In and Out are kept on the footage item and saved with the project. Setting them is one
-undo step, **Mark In and Out**. An In marked after the Out clears the Out, and an Out marked
-before the In clears the In.
+**Replace** keeps the clip's effects, fades, gain, animation and speed curve. With
+**Linked** on, picture and sound from the same placement change together. A sound
+edit that starts before the picture keeps its lead. To replace just the voice,
+hold `Alt` when you select the sound clip. The new source needs the selected
+streams and enough material for the whole speed curve, including reverse sections.
+If a track is locked or the new source is too short, the edit stays as it was.
+
+Each edit is one undo step. In a narrow source view
+**Replace** and **Fit to fill** are on its menu only, and narrower still the steps go.
+
+The duration beside the Source timecode shows how much footage is marked. In and Out
+are kept on the footage item and saved with the project. Setting them is one
+undo step, **Mark In and Out**. An Out that is not after the In is **refused**.
 
 A video with marks brings only its marked stretch wherever it is placed. Dropped in the
 Timeline, its In lands where it is dropped. Dropped on a track, the clip holds the
 marked stretch, and several files dropped together are spaced by their marked lengths.
 
-`I` and `O` mark the source while the source view has the keyboard. With the Cut timeline
-active they set the start and end of the work area at the playhead. `Shift+I` and `Shift+O`,
+New picture clips placed in NLE fit inside the composition without changing their aspect
+ratio. Expand **Transform** under a picture clip to adjust its placement. It stays
+with the clip when you bypass or remove effects. **Reset** restores the original
+fit. For example, a 2560 × 1440 picture in a 1920 × 1080 composition has its anchor
+at 1280, 720, its position at 960, 540 and its scale at 75%.
+
+Moving the last clip off a track leaves the track available for another edit.
+The empty track has no picture or sound span. Its own markers and keyframes stay
+in place.
+
+`I` and `O` mark the source while the source view has the keyboard. `Shift+I` and `Shift+O`,
 **Go to In** and **Go to Out** on the source view's menu, stand the source on its marks.
 
 With the source view in front and the Viewer active, the transport keys play and step the
@@ -163,20 +397,29 @@ clip instead of the composition: `Space` plays it, `Page Up` and `Page Down` or 
 and `Ctrl+→` step a frame, `Shift+Page Up` and `Shift+Page Down` step ten, and `Home` and
 `End` go to its start and end.
 
-Choosing any workspace other than Cut takes the source view away. **One view** in the Viewer
-keeps the composition.
+A loaded source and its marks stay beside the programme when you switch workspaces.
+Choose **One view** in the Viewer to give the programme the whole pane.
 
-Footage dragged from the Project panel onto a track makes a clip where it is dropped.
-Dropped on empty ground it makes a new track, named for its kind: **Picture 1**, **Sound 1**
-and so on. Several files dropped together land one after another on one track, in the
-Project panel's order. Hold `Shift` to give each a track of its own, all at the drop point.
-A still takes five seconds, and so does a solid. Files dragged in from outside Lumit are
-imported and land the same way. While dragging, the clip-to-be shows where it will land, and
-its start or end snaps as a moved clip does. A composition with no layers reads *Drop
+Drag footage from Project over either a Video track or an Audio track in NLE.
+The outlines show where the picture and sound will land together. The start or end
+snaps as it does when you move a clip. The Audio timeline takes only sound.
+
+Drop on empty ground to create a track. New tracks are named **Video Track 1**,
+**Audio Track 1** and so on. Several files land one after another in Project order.
+Hold `Shift` to give each a track of its own at the same time. A still or solid takes
+five seconds. For files dragged from outside Lumit, a line marks the start time.
+Lumit imports the files when you drop them. An empty composition reads *Drop
 footage here.* across the tracks.
 
-A composition or a solid dragged from the Project panel goes down as one clip, on the
-picture track under the pointer or a new one.
+A composition or a solid dragged from the Project panel places a picture clip on the
+video track under the pointer or a new one. A composition containing sound also places a
+linked clip on an audio track.
+
+To move an existing clip onto a new track, drag its picture above the video tracks
+or its sound below the audio tracks. Release when the new track appears in the
+preview. A line marks the insertion point when there is too little space to
+show the new track. The linked clip on the other side keeps its track. Undo reverses both the
+move and the new track.
 
 A clip placed past the end of the composition lengthens the composition to fit.
 
@@ -187,14 +430,25 @@ the item.
 
 ## Linked clips
 
-Footage with picture and sound is placed as two **linked clips**: the picture on a picture
-track, its sound on a sound track. While **Linked** is on they select, move, trim and cut
-together. `Alt`+click selects one alone. `Shift`+`L` turns **Linked** on and off.
+Footage with picture and sound arrives as **linked clips**. The video track shows the
+picture and the audio track plays the sound. While **Linked** is on they select, move,
+trim and cut together. `Alt`+click selects one alone for a temporary independent edit.
+A chain at the right of a clip name shows that the clip is linked. It appears in both
+the NLE Timeline and expanded clips in the Compositing Timeline when there is room.
+Turning off **Linked** lets you edit the clips separately without removing the link.
+Audio clips use a sound tint and show their waveform below the name when the track
+is tall enough.
 
-The picture clip is silent, and its sound is heard from the linked clip. With **Settings ▸
-Timeline ▸ Video sound in Cut** set to **With the picture**, the sound stays on the picture
-clip and is drawn along its foot. A picture track whose audible switch is off keeps its sound
-on linked clips either way.
+Right-click and choose **Unlink clips** to edit the picture and sound independently.
+Select one video clip and one or more audio clips, then choose **Link clips** to join
+them again. Linking keeps each clip where it is, so a sound edit that leads or trails
+the picture keeps its offset. A manual link moves the selected clips together.
+It leaves each source independent. You can link a separate narration to a picture
+and still replace the picture without changing the narration.
+
+Click the picture to work on its effects, Roto or node graph. Click the sound to
+work on its gain or audio effects. The controls follow the part you clicked even
+when both parts move together. Audio clips, audio tracks and buses accept only audio effects.
 
 Right-click a sound clip for **Normalise**, which sets the gain of every picked clip so its
 loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio), as one undo step,
@@ -205,19 +459,33 @@ lands on the target and the rest keep their balance. **Keep pitch** is the
 [track's setting](/use/retime/#sound), and **Add audio effect ▸** adds an
 [audio effect](/use/audio/#audio-effects) to the clip.
 
-Right-click a picture clip for **Detach audio**, which puts its sound on a sound track as a
-linked clip, and **Attach audio**, which puts it back. **Attach audio** needs the sound clip
-to cover the same stretch as the picture. A retimed clip, and a clip that plays a composition
-or a solid, has neither. Where a picture clip has several rows about its sound, they are
-under **Sound ▸**.
-
-A sound file dropped on a picture track plays on that track, and sound clips move between
-sound tracks and picture tracks. A picture clip never goes on a sound track.
+Drop footage on an audio track to bring in its sound alone. Sound files land on audio
+tracks, and video clips move between video tracks.
 
 Footage with several [audio streams](/use/audio/#audio-streams) places every stream, mixed,
 unless the **Several audio streams arrive as** setting says otherwise. Right-click a clip
-for **Split audio streams**, which puts each stream on a sound track of its own as a linked
-clip, and **Merge audio streams**, which puts them back on one clip.
+for **Split audio streams** to put each stream on its own audio track. **Merge audio
+streams** brings the linked streams back together when their timing and mix settings
+still match. [Audio streams](/use/audio/#audio-streams) explains what stays separate.
+
+## Record from a microphone
+
+On the desktop app, move the playhead to the start of the take and click the
+microphone beside the volume and pan controls on an unlocked audio track. You can
+also right-click the track and choose **Record microphone**.
+
+Lumit uses the system's default microphone unless you choose a track's input in
+the [Audio workspace](/panels/audio/#record-a-take). The timeline plays as a guide and
+the toolbar shows the recording time and input level. The microphone is never
+fed back to the speakers. Recording continues if the timeline reaches its end.
+Click **Stop recording** to keep the take.
+
+Lumit lines the recorded samples up with playback using the timing reported by
+the audio device. The take appears as a regular audio clip and a Project item in one
+undo step.
+If the recording overlaps an existing clip, it goes on another audio track.
+The WAV is kept in a `.recordings` folder next to a saved project, or in Lumit's
+local recordings folder for an unsaved project.
 
 ## Tools
 
@@ -234,12 +502,12 @@ tool before on release.
 
 | Tool | Key | What a drag does |
 | --- | --- | --- |
-| **Select** | `V` | Moves clips in time and between tracks. An edge trims, and `Shift`+drag on an edge stretches. A drag over empty ground selects every clip it crosses. `Alt`+drag leaves the clips and moves copies. `Ctrl`+`A` selects every clip. |
-| **Razor** | `C` | A click cuts the clip under the pointer. On a footage layer's plain bar, or its sound track, the click makes the layer a Sequence layer and cuts it, as one undo step. A footage layer with a Retime is not cut. `Shift`+click cuts every track but the plain bars. |
-| **Ripple** | `B` | An edge trims, or with `Shift` stretches, and everything after the clip follows. |
+| **Select** | `V` | Moves clips in time and between tracks. Start vertically to keep the original timing through 18 pixels of sideways drift. Start horizontally, move farther sideways or hold `Shift` to release the hold for the rest of the drag. Drag an edge to trim or `Ctrl`+drag it to stretch. |
+| **Razor** | Unassigned | A click on a source placement splits the clip. A click on a native layer bar splits the layer and preserves its animation. `Shift`+click cuts every track but the plain bars. |
+| **Ripple** | `B` | An edge trims, or with `Ctrl` stretches, and everything after the clip follows. |
 | **Roll** | `N` | An edit point moves: one clip trims as the next extends. |
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
-| **Slide** | `U` | The clip moves between its neighbours, which trim and extend to meet it. |
+| **Slide** | `Shift`+`Y` | The clip moves between its neighbours, which trim and extend to meet it. |
 
 `Shift`+click or `Ctrl`+click a clip to add it to the selection or take it out, with its
 linked clips while **Linked** is on. A click on one clip of a larger selection,
@@ -249,48 +517,77 @@ let go without a drag, narrows the selection to that clip, with its linked clips
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
 
+With **Select**, drag either edge of a composition clip to trim its placement,
+or drag its middle to move it in time. Drag a trimmed edge back out to reveal the
+rest of the animation. To play a five-second animation over eight seconds, hold `Ctrl` and
+drag its right edge to the new end. This changes the speed of that placement alone.
+
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
 outline of its whole source, and a readout beside the pointer counts the frames moved.
 During a stretch the readout gives the speed, in per cent.
 
-**Snap** holds a dragged edge to the start and end of every clip, the playhead, markers, the
-[beat grid](/use/markers/#beat-grid) and the ends of the work area. It is on to begin with. `S` turns it on and off, and `Ctrl`
-suspends it. `Esc` abandons a drag, and with no drag
-under way it deselects the clips.
+With **Snap** on, clip moves, trims, and razor placement latch as they cross a target.
+The ruler, the playhead moved with `C`, and the moving end of a time selection behave
+the same way. Targets include
+edit points, markers, [beat grid](/use/markers/#beat-grid) marks and keyframes. A clip edge or time selection can also latch to
+the playhead. Keep moving past a target or reverse direction to release it.
+Hold `Shift` during the gesture to suspend snapping.
 
-## Vegas drags
+Tall audio lanes show the left and right channels separately. Short lanes show peaks from both channels together. The lighter
+envelope shows peaks and the solid centre shows sustained energy. The waveform
+updates as you zoom, trim, change takes, or retime a clip. A thin line marks the cut
+between touching clips. In Lantern each clip keeps its rounded corners.
+Zoom in to inspect quiet sections shorter than a pixel at the current scale.
 
-**Settings ▸ Shortcuts ▸ Clip drags in Cut** set to **Vegas** changes what a drag with
-**Select** does. The **Vegas** shortcut preset sets it.
+## Mouse gestures
+
+With the **Select** tool active:
 
 | Drag | What it does |
 | --- | --- |
 | `Ctrl`+drag a clip | Moves copies. A `Ctrl`+click still adds to the selection. |
 | `Ctrl`+drag an edge | Stretches the clip. |
-| `Alt`+drag a clip | Slips it. |
+| `Alt`+drag a clip | Drags a copy of the selection. Drop on a track or beyond the outer track to create one. Use the Slip tool for a slip edit. |
 | `Ctrl`+`Alt`+drag a clip | Slides it. |
 | `Shift` held | Suspends snapping. |
-| Drag on empty track space | Sets the work area. `Ctrl` held draws a selection box. |
+| Left-drag on empty track space | Draws a selection box around clips. The box fades in place on release. Hold `Shift` to add to the selection. |
+| Right-drag across tracks | Selects time and puts the playhead at the start. A right-click opens the menu. |
 | `Shift`+click a clip | Selects every clip from the last one clicked, across the tracks between. |
 
-A click on the tracks also moves the playhead there.
+Clips light up as soon as the box touches them. Drag back to leave a clip
+out, or press `Esc` before releasing to restore your original selection.
+By default, clicking clips or empty track space leaves the playhead in place. Click or drag
+on the ruler to seek, or hold `C` to move the playhead with the pointer.
 
+In **Settings → Shortcuts**, choose **Vegas** for **Clip drags in NLE** to slip a clip with `Alt`+drag and seek with a click. Use `Ctrl`+drag to copy in either mode.
+
+Swipe on a trackpad or Magic Mouse to scroll. Hold `Ctrl` while swiping to zoom.
 With the Vegas preset the wheel zooms with no key held and scrolls the tracks with `Ctrl`.
+
+Drag either grip at the bottom of the ruler to adjust the time selection.
+You can also drag its edges in empty track space. Hold `Shift` to suspend
+snapping or press `Esc` during the drag to restore the previous range.
+Playback uses the time selection as its range. Click empty track space to clear it.
+Export opens with **Selected region** when a time selection is active.
 Its keys are under [The Vegas shortcuts](#the-vegas-shortcuts).
 
-Choosing **Vegas** when Lumit first opens loads the Vegas preset and turns on **Clip drags in
-Cut** and **Auto crossfade**.
+Choosing **Vegas** when Lumit first opens loads the Vegas shortcut preset and turns on
+**Auto crossfade**.
 
 ## Switches
 
 | Switch | Key | While it is on |
 | --- | --- | --- |
+| **Zoom around playhead** | — | Zooming brings the playhead towards the centre as far as the timeline edges allow. Leave this off to zoom around the pointer with the wheel. All three timelines share this setting with **Scroll wheel zooms about the playhead** in Settings. |
 | **Auto ripple** | `Shift`+`B` | `Delete` closes the gap, an edge dragged with **Select** is a ripple trim, and a moved clip takes everything after it along. |
 | **Auto crossfade** | `Shift`+`X` | A clip dragged across the end of another keeps the overlap, which dissolves or crossfades. A clip dropped over the whole of another, or inside one, overwrites it. An edge pulled into the clip it meets dissolves into it. |
 | **Quantise** | `Alt`+`F8` | Sound clips move in whole frames. Off, a sound clip dragged alone lands where the pointer is, between frames. |
 
-With **Auto crossfade** off, a moved clip overwrites what it lands on. **Quantise** is on to
-begin with, and the other two off.
+With **Auto crossfade** off, a moved clip overwrites what it lands on. During
+the drag, the incoming clip covers the overwritten portion in the timeline.
+With Live Update on, the Viewer previews the move before you release. It shows
+the playhead frame if it falls inside the moved clip, or the clip's new first
+frame otherwise.
 
 A switch turned on or off from the keyboard says so in a notice.
 
@@ -303,12 +600,13 @@ the Audio timeline and Audio layers in the Timeline follow it.
 
 | Key | What it does |
 | --- | --- |
-| `Q`, `W` | Removes the clip's start, or its end, up to the playhead and closes the cut. With nothing selected it acts across every track, to the nearest edit point. |
+| `Q`, `W` | Removes the clip's start, or its end, up to the playhead and closes the cut. With nothing selected it acts across unlocked tracks, up to the exact edit point even when the media ends between frames. |
 | `Alt`+`Q`, `Alt`+`W` | The same, leaving the gap. |
 | `Shift`+`Q`, `Shift`+`W` | Rolls the previous, or the next, edit point to the playhead. |
 | `Ctrl`+`K` | Cuts the selected clips' tracks at the playhead, or every track with nothing selected. The pieces stay selected. |
 | `Ctrl`+`Shift`+`K` | Cuts every track at the playhead. |
 | `D` | Selects the clip under the playhead. |
+| `←`, `→` | Steps the playhead one frame while the NLE timeline has focus. |
 | `↑`, `↓` | Moves the playhead to the previous or the next edit point. |
 | `Alt`+`←`, `Alt`+`→` | Moves the selected clips one frame. With `Shift`, five. |
 | `Alt`+`↑`, `Alt`+`↓` | Moves the selected clips up or down a track. |
@@ -324,67 +622,108 @@ the Audio timeline and Audio layers in the Timeline follow it.
   every clip after it, and **Select layer** every clip on its track.
 - **Trim to playhead ▸** on a clip's menu has **Trim start**, **Trim end**, **Ripple trim
   start** and **Ripple trim end**, the same edits as `Alt`+`Q`, `Alt`+`W`, `Q` and `W`.
-- A cut that changed nothing, where the clip after carries straight on from the clip
-  before, is drawn dotted. **Join** on either clip's menu takes it away. A cut with a
-  retimed clip on either side is never dotted, and has no **Join**.
-- Right-click a gap for **Paste**, **Close gap**, **Insert footage…**, **Insert title**,
-  **Insert solid**,
-  **Select layer**, **Select all**, **Add marker here**, **Work area starts here**, **Work
-  area ends here** and **Clear work area**.
+- While dragging a trim, a highlighted grip marks the exact edit point the edge has
+  snapped to.
+- With **Select**, drag the centre of a cut to roll both edges together. Drag a
+  little to either side to trim just that clip. The opposing arrows mark the roll.
+- Click the cut and press **Delete** to rejoin consecutive pieces of the same
+  source. **Join** on the clip menu does the same. Both sides must have matching
+  settings and effects, with no fade or retime at the cut. If they cannot be
+  joined, both clips stay put. Press **Esc** to clear the cut selection.
+- Click the empty space between two clips to select that gap. Press **Delete** or
+  **Ripple delete** to close it. Click the same gap again or press **Esc** to clear the selection. Dragging still box-selects clips.
+- Right-click a gap for **Paste**, **Close gap**, **Insert footage…**, **Insert title**, **Insert rectangle**, **Insert solid**,
+  **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
-  and the same marker and work area rows.
-- `;` lifts the work area: everything inside it is removed and the gap is left. `'` extracts
-  it: the gap is closed. Both act on the selected clips' tracks, or on every track with
-  nothing selected. **Lift work area** and **Extract work area** on the ruler's menu do
+  and the same marker command.
+- **Lift selection** (`;`) always leaves a gap. **Ripple delete** (`Shift+Delete`
+  or `'`) closes it. Both act on the time selection first, then on selected
+  clips when there is no time selection. Neither replaces your clipboard.
+  **Lift time selection** and **Extract time selection** on the ruler menu do
   the same, and **Split all tracks**, `Ctrl`+`Shift`+`K`, cuts every track at the playhead.
 - `Ctrl`+`C` copies the selected clips, `Ctrl`+`X` cuts them, and `Ctrl`+`V` pastes at the
-  playhead, onto the selected track when there is one. The playhead moves to the end of what
-  was pasted.
+  playhead. For a linked pair, select either the video or audio destination.
+  The other part returns to its original track. The playhead moves to the end of
+  what was pasted.
 - `Ctrl`+`D`, or **Duplicate** on a clip's menu, places a copy of the selected clips straight
   after them, or at the end of their tracks where something is in the way.
 
 <Shot file="use-cutting-clip-menu.webp" caption="A picture clip's right-click menu." />
 
-<Shot file="use-cutting-dotted-cut.webp" caption="A cut that changed nothing, drawn dotted between the last two clips on the picture track." />
+Ripple edits also move layer keyframes, including audio automation, on layers that
+participate in the edit. Removing time deletes keys inside the removed interval.
+A key at the far edge moves to the join. Inserting time moves keys at and after
+the insertion point. Clip keyframes travel with their own clip.
+
+## Ripple cut silence
+
+Select audio clips and right-click **Ripple cut silence**. You can also right-click
+the linked picture. The red bands across participating clips show what will go. Drag the
+dialogue aside and zoom, pan or scrub the timeline to inspect the cuts. Press
+`Esc` to cancel. Editing the composition or switching to another one closes the preview.
+
+- **Threshold** sets how quiet the sound must be. Raise it to include louder room
+  noise. The scan uses the source audio with clip gain, before effects, and checks
+  both channels. Where selected recordings overlap, all must be quiet.
+- **Minimum silence** sets the shortest pause to consider.
+- **Keep before sound** and **Keep after sound** leave room around words. The
+  remaining cut is rounded to whole frames.
+
+Drag a number to adjust the preview in steps of 0.01 seconds or 0.1 dB.
+Hold `Ctrl` or `Alt` for finer pointer control, or `Shift` for larger changes.
+
+The footer shows the number of cuts and the time removed. **Ripple cut** takes
+out the marked intervals across participating tracks and closes the gaps.
+The next scan starts with the threshold, minimum silence and padding you last
+applied. Canceling a preview leaves those settings unchanged.
+
+Turn off **Include in ripple** on a music track before scanning to keep a song continuous.
+Cancel to leave the edit alone, or undo the whole operation in one step.
 
 ## Fades and dissolves
 
 Two picture clips that overlap on a track **dissolve** across the overlap. Two sound clips
 that overlap crossfade.
 
-- `Ctrl`+`Shift`+`D` puts a one-second dissolve on the edit point nearest the playhead. Each
-  clip is extended into its own source to make the overlap, as far as its media allows.
+- `Ctrl`+`Shift`+`D` adds the default transition at the edit point nearest the playhead.
+  Select the picture for a video transition or the sound for an audio crossfade.
+  Each clip extends into its own source as far as the media allows.
 - Drag either edge of a dissolve to lengthen or shorten it.
-- With **Linked** on, the sound linked to either clip crossfades at the same edit point, or
-  fades where nothing meets it.
+- Picture and sound transitions are independent even with **Linked** on. You can
+  change a wipe and keep dialogue at a clean cut, or crossfade the sound separately.
 - **Transition ▸** on a clip's menu offers **Fade in** and **Fade out**, which bring a
   picture clip up from or down to transparent, and a sound clip from or to silence. Each is
-  one second long, and goes on every selected clip.
+  one second long and applies to selected clips of the same type.
 - A fade comes before the clip's effects and its track's.
 - Where another clip meets the end nearer the pointer, a sound clip's **Transition ▸** offers
   **Add dissolve** for that edit point.
 - A fade or a dissolve already in place is offered as **Remove fade in**, **Remove fade
   out** or **Remove dissolve**.
-- With **Select**, drag the handle at a clip's top corner to set the length of its fade.
-  A readout beside the pointer gives the length in frames. Dragged back to the corner, the
-  fade is removed.
-- An edit point on a picture track can be something other than a dissolve. **Transition ▸**
-  on a clip's menu lists **Dissolve**, then **Wipes ▸**, **Moves ▸** and **Hits ▸**, and
-  **Remove transition** where there is an overlap. A kind with several looks lists them
-  under its name.
-- A wipe runs over the outgoing clip with the incoming clip beneath it, from nothing to
-  everything across the overlap. A move runs on both clips. A hit runs on both clips while
-  they dissolve about the middle of the overlap: nothing at either end, strongest in the
-  middle.
-- Right-click an overlap on a picture track to change what it is. **Effect controls** on that
-  menu opens its rows in [Effect controls](/panels/effect-controls/), marked **Transition**,
-  less the ones the overlap decides. A hit keeps the row it sweeps, as its strength in the
-  middle of the overlap. Bypassed there, it is a dissolve again.
+- With **Select**, point at a clip or select it to show its fade handles. At a cut,
+  drag the dot just inside either clip to fade that side without moving the cut.
+  Drag the centre of the cut below the dots to roll it. An overlap keeps its transition.
+  Drag a handle towards the middle to set the fade length. A readout beside the
+  pointer gives the length in frames. An existing fade keeps its handle visible.
+  Drag it back to the corner to remove the fade.
+- Open **Effects ▸ Transitions** or **Presets ▸ Transitions**. Drag a look onto a picture
+  clip in the NLE timeline or the expanded clips of a Sequence layer in the Compositing
+  timeline. The highlighted span shows which end will change. On a free end the picture
+  comes from or goes to transparency, so a title reveals the layers beneath it. At a cut
+  Lumit uses spare footage from both shots to make the overlap. If the clips already
+  overlap, replacing the look keeps that length.
+- You can also right-click near the end of the clip and choose **Transition**.
+  An OpenFX plug-in that supports both filters and transitions appears in its usual effect group and under **Transitions**. Choose the transition version to use both shots.
+  A diagonal block shows the transition's duration. Hover over a short block to see its name.
+- Click the transition strip to open [Effect controls](/panels/effect-controls/).
+  Drag the strip horizontally to change its length. Right-click it to copy, paste, save
+  or remove the transition. Removing a transition between shots closes the overlap.
 - **Settings ▸ Timeline ▸ Default transition** picks what `Ctrl`+`Shift`+`D` adds, and what a
-  clip dragged across another under **Auto crossfade** takes.
+  clip dragged across another under **Auto crossfade** takes. **Transition duration**
+  sets the starting length in seconds. A saved transition can carry its own length.
 - Right-click a fade, a dissolve or a crossfade for its curve: **Linear**, **Fast**,
   **Slow**, **Smooth** or **Sharp**. **Length…** on the same menu types its length in frames,
-  and the last row removes it.
+  and the last row removes it. On an audio clip, choose **Custom…** to shape the fade.
+  On a crossfade you can adjust both curves together.
 - A dissolve between two clips with no spare media at the cut is **refused**.
 
 <Shot file="use-cutting-wipe.webp" caption="The Viewer halfway through an Iris wipe." />
@@ -416,40 +755,32 @@ repeat** at 100.
 
 A clip carries an effect stack of its own, which runs ahead of its track's. Selecting one
 clip shows its stack in [Effect controls](/panels/effect-controls/), marked **Clip**. An
-effect or a preset dragged from [Effects & presets](/panels/effects-presets/) onto a clip
+effect or a preset dragged from [Effects](/panels/effects-presets/) onto a clip
 lands on that clip, and a double-click there applies to the selected clip. An effect chosen
 from the Effect menu or the [Effects console](/use/fx-console/) is added to the selected clip
 too. Click a track's name to see the track's own stack.
 
-A selected clip, or the one under the pointer, has an **fx** button at its top right, lit
-while the clip has effects that are on. Clicking it with **Select** selects the clip and shows
-its stack, as **Effect controls** on the clip's menu does. **Bypass effects** on the clip's
-menu turns the stack off, and **Use effects** turns it back on, on a clip that has effects.
-A clip's buttons are not drawn under an overlap with the next clip.
+With several independent clips selected, Effect controls lists their names and start
+times. Click a name to inspect that clip, or use **Add effect** to apply an effect to
+the whole selection. With linked picture and sound, the member you clicked is the
+one you are editing.
 
-<Shot file="use-cutting-clip-buttons.webp" caption="A selected picture clip, with the Pan/Crop and fx buttons at its right end." />
+Right-click a clip and choose **Effect controls** to edit it. **Bypass effects**
+switches off its applied effects. **Use effects** switches them back on.
 
-A picture clip also has a **Pan/Crop** button beside it, and **Pan/Crop…** on its menu. It
-puts a [Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and
-opens the **Pan/Crop** window: the clip's frame with a box over the part that fills the
-picture.
-
-- Drag inside the box to pan, a corner or an edge to zoom, and the knob above it to turn it.
-- **X**, **Y**, **Width**, **Height** and **Rotation** type the box exactly.
-- **Lock aspect** keeps its proportions, and **Fill frame** puts it back over the whole frame.
-- Right-click the picture for **Fill frame**, **Centre**, **Reset rotation** and **Lock
-  aspect**.
-
-<Shot file="use-cutting-pan-crop.webp" caption="The Pan/Crop window, with the box over part of the frame and Lock aspect ticked." />
-
-The box writes the Transform's anchor, scale and rotation, at the playhead on a keyed
-property. The Crop's edges are set in Effect controls.
+Open **Transform** and expand [Crop](/effects/utility/crop/) to trim the picture
+in the Viewer. Transform handles follow the cropped edges. With a still 2D
+transform and the anchor at the centre, cropping also moves the pivot to the
+new centre. Position compensates so the remaining picture stays put. A custom
+anchor or animated transform keeps its pivot. The layer's Transform moves
+the whole track.
 
 **Blend mode** on a picture clip's menu, or under the header of Effect controls with the clip
 selected, gives the clip a blend mode of its own. **From layer** hands it back to the track's.
 
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
-the stack.
+the stack. A shared grade still follows its group. During a wipe, each clip keeps
+its grade on its side of the transition.
 
 Inside a dissolve each clip's effects are on that clip alone. A clip's effect that reads
 other frames, such as **Echo**, **Motion blur**, **Denoise** or **Datamosh**, reads that
@@ -460,11 +791,17 @@ half of the picture.
 
 ## Speed
 
+When a Retime expression changes direction, Lumit checks each frame of the
+containing composition for visits to the artwork’s keys. On long clips the keys
+can take a moment to appear. A jump past a key does not count as a visit.
+The graph shows a source key again each time the shot returns to it. Editing
+one occurrence changes the source key for all of its visits in that clip.
+
 Each picture clip carries its speed as a line across it, in per cent, which is edited where it
 lies. The **Speed** switch on the strip, `Shift`+`E`, shows the lines on every clip. It is
-off to begin with. **Speed line** on a clip's **Speed** menu shows the line on that clip
-alone, and a retimed clip shows its line either way. The lines show while **Select** is the
-tool. The points and curves behave as in the [speed envelope](/use/retime/#speed-on-a-clip).
+off to begin with. **Retime ▸ Speed envelope** on a clip shows or hides its own line.
+A retimed clip shows its line by default. The points and curves behave as in the
+[speed envelope](/use/retime/#speed-on-a-clip).
 
 <Shot file="use-cutting-speed-line.webp" caption="The Speed switch on: a line across each picture clip, with a ramp in the second." />
 
@@ -477,10 +814,16 @@ tool. The points and curves behave as in the [speed envelope](/use/retime/#speed
 
 <Shot file="use-cutting-speed-menu.webp" caption="A picture clip's menu, with Speed open." />
 
-A speed line changes the picture clip alone, and its linked sound clip plays at normal speed.
-A stretch with **Linked** on stretches both.
+When **Linked** is on, sound placed with the picture follows the same speed
+changes. If you trimmed one part separately, its offset is preserved. Hold
+`Alt` when selecting one clip to retime it on its own.
 
 ## Gain
+
+The waveform follows the clip's source trim and speed, including on picture clips
+that play their own sound.
+NLE reuses the overview when you zoom back out. At close zoom, short windows
+from a constant-speed clip can use decoded audio samples for finer peaks.
 
 A sound clip's level is a line across it, from −60 dB at the foot to +24 dB at the top. Drag
 it to turn the clip up or down, with `Ctrl` for finer steps. Double-click it to put it back
@@ -491,9 +834,13 @@ curve like a [volume envelope](#envelopes). Its menu has **Reset gain** and no *
 volume** or **Paste volume**. The keys move with the clip. A cut keeps the curve across
 both halves. Removing the last key leaves the clip at that key's level.
 
-A picture clip's opacity is the same line along its top edge. Drag it down to make the clip
+The line along a picture clip's top edge controls **Transform > Opacity**. Drag it down to make the clip
 see-through, and double-click it to put it back at full. Below full the line shows across
 the clip.
+
+The sound clip's line edits **Audio > Gain**. Expand the clip or open Effect controls
+to set an exact value or keyframe it. On a sound layer, **Gain** is applied before
+effects, while **Volume** and **Pan** control its mix.
 
 ## Takes
 
@@ -506,16 +853,30 @@ A clip can hold several takes: other footage shown in the same place, as in Vega
 
 <Shot file="use-cutting-take-menu.webp" caption="A clip's menu with Take open, on a clip of three takes." />
 
-A take keeps the clip's place, length, speed, effects and fades. A linked sound clip of the
-same footage changes take with it.
+A take keeps the clip's place, length, speed, effects and fades. Sound placed
+with the picture changes take with it. A separate voiceover that you linked
+by hand keeps its own source. Lumit checks the new take against the whole
+visible speed curve before switching.
 
 ## Paste attributes
 
-**Paste attributes** on a clip's menu, or `Ctrl`+`Alt`+`V`, gives the selected clips the
-copied clip's effects, whether they are bypassed, gain, opacity, blend mode, fades and speed.
-A fade longer than a clip is held to the clip's length, and the speed line is laid along it
-at the same speeds. Copy the clip first with `Ctrl`+`C`. With several clips copied, the
-first one's are given.
+Copy a clip or layer with **Ctrl+C**. Select one or more destinations and press
+**Ctrl+Alt+V** or choose **Paste attributes**. Ordinary **Ctrl+V** keeps its usual behaviour.
+With several sources, Lumit takes the first picture and first sound separately.
+Only compatible properties appear. A count beside a choice shows when it applies to
+part of the selection. Locked layers stay as they are.
+
+- Expand a heading to pick individual properties. **Modified only** hides defaults.
+  Pasting text style leaves the words and their timings alone. Select **Retime**
+  explicitly to copy speed.
+- **Append** adds the selected effects. **Update matching** changes an existing instance
+  or adds a missing one. Expand an effect to choose between repeated instances.
+  **Replace stack** removes the destination's applied effects before adding the chosen ones.
+- **Include animation** keeps keyframes. Preserve their timing from the start, fit them
+  to the destination duration, or align them to its end. Turn it off to take values
+  from the frame where you copied.
+- **Paste last attributes** repeats the previous choices on compatible destinations.
+  You can assign it a shortcut. One undo restores the entire selection.
 
 ## Envelopes
 
@@ -549,30 +910,125 @@ track's envelope cannot be dragged, and a property driven by an expression has n
 ## Groups
 
 `Ctrl`+`G`, or **Group** on a clip's menu, puts the selected clips in a group. While
-**Linked** is on, selecting one clip in a group selects the rest, so they move, trim, cut and
-delete together. A cut through a group leaves two groups, one each side. `Ctrl`+`Shift`+`G`,
+**Linked** is on, selection follows both groups and links. For example, if you
+group a title with a shot, clicking the linked sound selects the picture and the
+title too. The selection moves, trims, cuts and deletes together.
+A cut through a group leaves two groups, one each side. `Ctrl`+`Shift`+`G`,
 or **Ungroup**, takes the selected clips out of their group. A copy of a clip is outside the
 original's group.
 
+## Working on a shot in context
+
+Right-click a clip and choose **Focus selected layers** to see just the layers holding
+your selection. NLE and Audio share this view. The Viewer still shows the whole picture
+and the rest of the mix keeps playing. Choose **Show all layers** above either timeline
+to return. Focus changes the view without adding an undo step.
+
+On a picture clip, **Add node graph to clip** starts with the incoming picture
+wired to Output. If you have graphs in Project, pick **New node graph** or choose
+one to reuse. Editing a shared graph changes every shot that uses it. Each shot
+feeds its own picture into the graph. Add an effect between the Input and Output
+and watch it on the finished shot.
+An **Audio level** node can listen to a layer or a particular sound clip in the edit.
+Choose **Return to edit** to pick up the same clip at the same programme frame. Reopen
+the graph from the clip’s **Effect controls** to keep working on it. When a selected
+clip has one graph, switching to **Nodes** opens that graph with the programme
+in the Viewer. With several graph effects, use **Open graph** on the one you
+want in Effect Controls.
+
+If an effect such as [Audio spectrum](/effects/generate/audio-spectrum/) listens to a
+specific sound clip, moving that clip to another audio track keeps the effect connected.
+An effect listening to a whole track stays with that track. Copy a picture clip and
+its sound together to make the copy listen to its own cue. Copy the picture alone
+to keep listening to the original sound.
+
+If you split picture and sound together, each half listens to its own piece.
+If you split only the sound, a title starting after the cut listens to the later
+piece. A title spanning the cut keeps the piece it starts on. To hear both
+pieces throughout the title, set the effect's source to **Layer** and put the
+sound on its own track.
+
 ## Clips as compositions
+
+A composition you precompose in place appears in NLE as the same kind of clip as a
+composition dragged in from Project. You can split it, move it between picture layers,
+ripple delete it or edit its speed. Each placement has its own timing. Opening either
+half of a split takes you into the same editable source composition.
+
+In NLE, **Layer → Precompose** packs the selected clips into a composition at their
+original position. With **Linked** on, their linked sound comes with them. Other clips
+on the same layer stay in the programme.
 
 **New composition from clip** on a clip's menu turns the clip's footage into a composition and
 opens it. The clip plays that composition from then on, showing what it showed. Its linked
 sound clip is left as it was. On a clip that already plays a composition the row reads
-**Open composition**, and double-clicking the clip does the same. Double-clicking a copy of a
-[graphics template](/use/graphics-templates/#editing-a-copy) with words puts the cursor in its
-first text box instead.
+**Open composition**. Opening it maps the programme playhead to the frame this particular
+occurrence shows. Returning to the programme tab restores its playhead and the selected
+occurrence.
 
-A [multicam clip](/use/multicam/#afterwards) has neither row. Its menu has **Angle ▸**,
-**Sound angle ▸**, **Add sound ▸**, **Show angles**, **Open multicam comp** and **Flatten**,
-and double-clicking it shows its angles.
+**Make independent** gives that use its own editable copy of the composition.
+Picture and sound placed together follow the same copy, even if their edges
+differ. Other uses keep the original. If you want the sound to keep following
+the original while the picture changes, choose **Unlink clips** first.
+If a required track is locked, unlock it before making the copy.
+
+While the source is open, switch between the NLE and Compositing timelines to edit it.
+On the NLE timeline, drag the middle of an authored layer's bar to move it, or drag an
+edge to trim it. This edits that layer in the source. Its animation and parenting
+remain attached, and the enclosing clip keeps its timing on the programme.
+
+To start an edit around a composition you already made, right-click it in the Project
+panel and choose **Nest in new composition**. The NLE timeline opens in your
+current workspace. Its first clip plays the original composition and follows its changes.
 
 With more than one clip picked, the row reads **New composition from selection**. The clips
 move into a new composition as long as their span, on the same tracks with their effects, fades
 and speed, and their linked sound comes too. One clip playing it takes their place. It goes on
-the first of their tracks if nothing there would act on it twice, and on a new track otherwise.
-**Layer ▸ New composition from selection** does the same for the picture clips picked in the
-Cut timeline, in a composition that holds clips.
+the top selected Video track when there is room and its effects would not be applied twice.
+Otherwise Lumit tries the Video track immediately above it, then creates a track if needed.
+Parent and matte links between layers moved together follow them inside. When you nest
+all the clips on one otherwise plain picture layer, its external matte or parent can
+stay live on the placement. Editing the original matte still changes the nested picture.
+If the selected
+sound shares a bus output or a fixed post-fader send, the new placement keeps that routing
+in the parent mix. The bus and its effects stay live there. Lumit explains when separate
+routes, a pre-fader send, ducking, a layer link, a group effect or the picture order
+would change.
+In that case the selection stays in place. Use **Focus selected layers** to work on those
+elements together in the programme.
+
+To move a title, logo or cue into a shot you have already nested, select it along with
+the destination clip. Right-click the destination and choose **Move other selected clips
+into this composition**. Lumit opens the shot and keeps the transferred material selected.
+In the Compositing timeline, select the layers, put the playhead over the
+destination and choose **Move into composition** from the layer menu. Choose
+the shot from the list.
+
+To bring something back out, open the shot from its occurrence, select clips
+or layers and choose **Move selection to parent**. A title at frame 48 inside
+a shot that starts at frame 120 lands at frame 168 in the parent when the shot
+plays from its beginning. The title keeps its animation. Each move is one undo step.
+
+The selection must fit inside the shot. At 200% speed, a title two seconds into the
+shot appears one second after the start of the clip. When you bring it out, its
+animation takes half as long. Moving it back restores the timing inside the shot.
+The workspaces use the frame rate of the composition you are editing. The shot can
+have a different frame size, a fixed position and a uniform scale.
+
+The shot must play forwards at a constant speed. A speed ramp, freeze or repeated
+pass can put the same key at different times. Lumit leaves the selection where it
+is if it cannot carry its timing across.
+
+A single picture can keep its parent and live matte when you lift it and put it
+back. This requires the matte to affect only that picture during the edit. A
+fixed post-fader send or bus output stays in the parent mix. To move sound back
+inside, the routes of the sound and its destination must match.
+
+Picture overlays enter at the top
+of the shot and come back out above it. If the shot has other uses, choose **Make
+independent** on the occurrence first. Lumit checks the timing, intervening layers and
+routing before moving anything. A title can move through a muted picture layer. A fade
+on the destination clip matters when it overlaps the material you are moving.
 
 ## Freezing a frame
 
@@ -586,8 +1042,45 @@ freeze** is on. In the Audio timeline the same row holds a sound clip.
 
 ## What a ripple moves
 
-A ripple moves the clips after the edit on every unlocked Sequence layer, and the other
-layers that start after it. A clip that straddles the point stays where it is.
+The playhead follows the edit. Ripple delete an earlier clip and the playhead
+stays on the same frame of the later shot. Ripple trim the beginning of that
+shot and the playhead follows the change in its length. If the frame under the
+playhead is removed, it lands at the join. Undo and redo restore the corresponding
+playhead position.
+
+With full animations enabled, the NLE and Audio timelines show clips moving into
+place together with the playhead. A split draws the cut from top to bottom.
+Undo draws it back up and joins the two halves. Redo draws the same cut again.
+Inserting a
+new clip reveals it from its start at full size. Dragging an edge previews the ripple directly.
+The Viewer goes straight to the resulting frame when you release.
+
+Deleting a clip draws its end back towards its start. When a region starts inside
+a clip, the waveform to the left stays in place as the selection clears.
+A ripple slides the remaining clips together, and
+undo reveals the removed material as the gap opens. A slip moves the media within
+the clip. Keyframe changes and expanded clips in the Compositing timeline
+use the same animation preference. Fade handles appear as you hover or select a
+clip. Removing a marker shrinks its flag. When you remove a track, the rows
+close up. Dragging a clip follows the pointer in time while it slides between
+tracks. The drop preview follows the destination, including a new track.
+
+Opening or closing properties moves the layer headers and their lanes together.
+Drag a header vertically to preview the new order before you let go. To change
+height smoothly, hold Shift and scroll over the video or audio rows.
+
+Right-click a layer header and turn off **Include in ripple** to keep music cues or
+graphics at their programme times while cutting other layers. Region ripple cut
+leaves that layer out of both the cut and the clipboard. You can still mix it,
+trim a clip or explicitly ripple an edit on that layer. **Lock** protects the
+layer from direct edits as well.
+
+
+Ripple delete, ripple trims and **Close gap** remove the same interval from
+participating clip tracks. A clip spanning the interval is split and the two
+remaining pieces meet at the cut. Extending an edge with a ripple trim opens
+space on the other participating tracks. Standalone composition layers move
+when they start after the edit. A standalone layer spanning it stays intact.
 
 A ripple that would move a clip onto one that stays is **refused**, and a notice says
 so. Lock the track holding that clip, or clear the space.
@@ -602,7 +1095,7 @@ An edit that cannot be made changes nothing, and a notice says why.
 | *Clips can't start before the composition.* | A clip would start before the composition does. |
 | *A track this edit needs is locked.* | A layer the edit has to change is locked. |
 | *No more footage in that direction.* | An edge would pass the clip's other edge, a neighbour would be left with no length, or a slip would run off the source. |
-| *Clips with a Retime expression can't be cut.* | The clip's Retime is driven by an expression. |
+| *Clips with a Retime expression can't be cut.* | The expression uses the clip's own clock. A Retime brought across from Layers keeps its original clock and supports cuts. |
 | *Nothing there to edit.* | There is no clip under the razor, no gap at that time, or no edit point at that edge. |
 | *Picture goes on picture tracks, sound on sound tracks.* | A clip is moved or dropped onto a track of the other kind. |
 
@@ -627,7 +1120,7 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 | `Ctrl`+`Shift`+`E` | Turns **Speed** on and off. |
 | `V`, `P` | Shows and hides the volume and the pan envelope. |
 | `Shift`+`V` | Picks **Select**. |
-| `Ctrl`+`Shift`+`V` | Pastes a clip's attributes onto the selected clips. |
+| `Ctrl`+`Alt`+`V` | Opens Paste attributes for the selection. |
 | `G`, `U` | Groups and ungroups the selected clips. |
 | `Q` | Turns looping on and off. |
 | `Enter` | Stops playback and leaves the playhead there. `Space` stops and goes back. |
@@ -638,20 +1131,27 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 
 ## View
 
-`=` and `-` zoom about the playhead. `\` fits the whole composition, and again returns to
-the zoom before. During playback, or after a key moves the playhead, the view pages along
-when the playhead leaves it.
+`=` and `-` zoom about the playhead. `\` fits the whole composition. Press it again to
+restore the previous zoom and scroll position. During playback, or after a key moves the
+playhead, the view pages along when the playhead leaves it.
 
 Markers run as lines down through the tracks, and a region, a marker with a length, as a
-faint band. `R` adds a region over the work area.
+faint band. **Add Marker** (`Shift+M` by default, `M` in the Vegas preset) saves the
+active time selection as a region or marks the playhead when no range is selected.
+Right-click a saved region to restore its range, select the clips it touches, zoom to it, loop playback, or export that span. On the Audio and compositing timelines, the region menu can also set the composition work area.
+Clicking a clip clears the time selection. A range marked after picking clips takes priority over them.
+`Ctrl+C` copies that span. `Ctrl+X` copies it and closes the gap on layers
+included in ripple edits. Delete follows **Auto ripple**. A successful removal
+clears the time selection. In Settings → Shortcuts, change **Ripple delete**
+under **NLE timeline** to rebind it for both kinds of selection.
 
-The ruler carries the playhead, the work area and [markers](/use/markers/) as the
+The ruler carries the playhead and [markers](/use/markers/) as the
 [Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole
 composition with a window on the part in view. The slider on the bottom bar zooms.
-`Shift`+wheel scrolls sideways, `Ctrl`+wheel zooms time about the pointer, or about the
-playhead with **Scroll wheel zooms about the playhead** on in
-[Settings](/use/settings/#timeline), and a middle-button drag pans. A swipe on a trackpad or
-Magic Mouse scrolls, and with `Ctrl` held zooms time.
+Hold `Shift` and scroll over the video tracks to change their height. Scroll with
+`Shift` over the audio tracks to change those independently. This works over
+track headers and clips. The track height slider adjusts both groups together.
+`Ctrl`+wheel zooms time about the pointer and a middle-button drag pans.
 
 :::note[Not built yet]
 EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.

@@ -71,6 +71,13 @@ void Accent(HWND window, int state) {
 bool SetBackdrop(HWND window, const std::string& kind, bool dark) {
   const bool tint = kind == "tint";
   const bool on = (tint || kind == "blur") && TransparencyOn();
+  // Read by the Vulkan shell, which blends the window only while this is on it
+  // (native/vulkan/windows_compositor.cc).
+  if (on) {
+    ::SetPropW(window, L"LumitSeeThrough", reinterpret_cast<HANDLE>(1));
+  } else {
+    ::RemovePropW(window, L"LumitSeeThrough");
+  }
   // The material is drawn in the window's frame, so the frame is stretched
   // over the whole window, under Flutter's clear pixels.
   const MARGINS margins = on ? MARGINS{-1, -1, -1, -1} : MARGINS{0, 0, 0, 0};

@@ -1,13 +1,13 @@
 use std::sync::mpsc::Receiver;
 
-use crate::api::composition::BridgePlaybackMode;
+use crate::api::composition::{BridgePlaybackMode, BridgeShuttleAudio};
 use flutter_rust_bridge::frb;
 use lumit_render::headless::HeadlessRenderer;
 
 // The quality policy is v0's, shared rather than copied: two implementations of
 // "what does a scale of 0.5 mean for the decode" would drift, and the two
 // frontends would then decode at different sizes for the same on-screen scale.
-use crate::render::{quality_for, HARDWARE_RETRY};
+use crate::render::quality_for;
 use cut::{set_prefix, viewed};
 use dropper::cut_patch;
 #[cfg(not(target_arch = "wasm32"))]
@@ -16,48 +16,57 @@ use dropper::sample_layer_alone;
 use dropper::soloed;
 use frame_watch::{profile_of, watched};
 #[cfg(not(target_arch = "wasm32"))]
-use scope::{trace_scope, trace_shown};
+use scope::trace_scope;
 use uuid::Uuid;
 use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed};
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
-use cache_bar::*;
-use idle::*;
-use prepare::*;
-use presentation::*;
-use publish::*;
-use requests::*;
-use runtime::*;
-use storage::*;
-use timing::*;
-
 #[cfg(not(target_arch = "wasm32"))]
 mod adaptive_preview;
 mod ahead;
 mod cache_bar;
+use cache_bar::*;
+mod idle;
+use idle::*;
+mod playback_clock;
+use playback_clock::*;
+mod lifecycle;
+use lifecycle::*;
+mod requests;
+use requests::*;
+mod cache_transfers;
+use cache_transfers::{
+    card_backed_up, collect_disk_loads, drain_demotions, line_up_frame, Unparked,
+};
 mod cut;
 mod dropper;
 mod frame_watch;
-mod idle;
 mod item;
 mod over_budget;
+#[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+mod paced;
 mod panics;
-mod playback_clock;
-mod prepare;
+mod playback_picture;
+mod playback_schedule;
+use playback_schedule::{play_one_frame, start_playback};
+pub(crate) mod preview;
+use preview::{
+    publish_preview, render_comp_with_preview, render_edit_preview, RenderCompRequestWithPreview,
+};
 mod presentation;
-mod publish;
-mod requests;
+use lumit_render::profile::viewer as frame_trace;
+use presentation::{prepare_frame, publish_frame};
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
-mod runtime;
 mod scope;
 mod scrub;
 mod sharpen;
 mod shuttle;
 mod staged;
 mod storage;
-mod timing;
+use storage::sync_disk;
+pub(super) mod viewer_engines;
 mod views;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -69,12 +78,16 @@ mod web;
 // why they share this import, the `publish_zero_copy` body and the Dart
 // `RenderedSharedTexture` case.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
 use crate::api::state::BridgeSharedFrameInfo;
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 use crate::api::state::{BridgeDrmNode, BridgeSharedFrameInfoLinux};
 
 use crate::api::{
@@ -188,23 +201,13 @@ pub struct WorkerState {
     /// the whole composition at that frame, and the bar, the look-ahead and
     /// the fill all ask for the same ones — each is computed once per edit.
     names: crate::names::NameCache,
-    /// The disk budget last applied, the clear count last honoured, and the
-    /// location epoch last opened — all arriving as atomics from the settings
-    /// ops (see [`crate::framecache::disk`]). With them, the room on the drive
-    /// last sent down, and when the drive was last asked
-    /// ([`crate::framecache::disk::room`]).
-    disk_sent: DiskSent,
+    disk_sent: storage::DiskSent,
     seen_disk_clears: u64,
-    /// The VRAM budget last applied and the clear-request count last honoured
-    /// (both arrive as atomics from the settings ops — see
-    /// [`crate::framecache::vram`]).
-    applied_vram_budget: usize,
+    card_cache: crate::framecache::vram::CardCache,
     seen_vram_clears: u64,
     /// Frames too big for the memory budget, said once ([`over_budget::tell`]).
     refusals: over_budget::Refusals,
-    /// `(used, entries)` last published for the VRAM meter, so an unchanged
-    /// cache publishes nothing.
-    published_vram: (u64, u64),
+    published_vram_version: u64,
     /// What the cache bar's published strip was computed from, so an unchanged
     /// world is not hashed again: what the bar asked for, the document revision,
     /// and each tier's own change counter.
@@ -235,6 +238,8 @@ pub struct WorkerState {
     /// has left the renderer on a CPU rasteriser; `None` on a card, or when
     /// the session began on the rasteriser ([`return_to_hardware`]).
     hardware_check: Option<web_time::Instant>,
+    /// The frame last read ahead of the one on screen ([`decode_next`]).
+    decoded_next: Option<(Uuid, u64, u32)>,
     /// When the last request arrived — the fill waits out a ~200 ms lull
     /// after it (docs/06 §5.5), so a scrub in progress is never contended.
     last_request: web_time::Instant,
@@ -256,7 +261,6 @@ pub struct WorkerState {
     /// picture (serve the hit, measure afterwards). One slot: only the
     /// frame being looked at is worth the numbers.
     pending_measure: Option<(Uuid, u64, lumit_render::plan::Quality)>,
-    decoded_next: Option<(Uuid, u64, u32)>,
     sharpen: Option<sharpen::Sharpen>,
     /// The last picture each view showed of each comp, newest last, so going
     /// back to a comp shows it at once while its frame is made ([`stand_in`]).
@@ -320,6 +324,39 @@ struct DiskWant {
     asked: web_time::Instant,
 }
 
+/// Name one frame through the worker's memo: computed at most once per
+/// document revision however many consumers ask, served as a lookup after
+/// that. A file the frame shows is probed the first time a name asks about
+/// it, so the first name across an edit point costs that file's probe.
+#[frb(ignore)]
+fn frame_name(
+    state: &mut WorkerState,
+    document: &std::sync::Arc<lumit_core::model::Document>,
+    revision: u64,
+    comp: Uuid,
+    frame: u64,
+    quality: lumit_render::plan::Quality,
+) -> Option<u128> {
+    if !crate::framecache::preview_enabled() {
+        return None;
+    }
+    // The name folds in the look the renderer is set to
+    // (`named_under_view`), and each view looks its own way, so the memo is
+    // keyed by view as well (docs/impl/multi-viewer.md §2.3).
+    let view = state.view_id();
+    let WorkerState {
+        renderer, names, ..
+    } = state;
+    names.get_or_compute(
+        revision,
+        view,
+        comp,
+        frame,
+        crate::names::tag(quality),
+        || renderer.frame_key_presynced(document, comp, frame, quality),
+    )
+}
+
 /// One soloed-layer render, held for the dropper (see [`sample_layer_alone`]).
 #[frb(ignore)]
 struct LayerSample {
@@ -372,64 +409,73 @@ struct ViewLatch {
     matte: Option<lumit_core::grade::matte_view::MatteView>,
 }
 
-/// The device and engines between one worker's renderer and the next, and
-/// whose turn it is to build a set.
+/// Make the renderer look the way `view` looks, if it does not already.
 ///
-/// A set takes seconds to build and has nothing to do with the project, so a
-/// worker that stops leaves its set in `parked` and the next worker takes it.
-/// `out` is the projects whose workers hold a set, which is how a new worker
-/// knows one is about to come back.
+/// **The renderer holds exactly one look and there are several views**
+/// (docs/impl/multi-viewer.md §2.3), so the view about to render sets its own
+/// look first. Skipped when the renderer is already looking that way, which is
+/// every frame of an ordinary one-view session and every frame of a two-up
+/// whose views agree.
 ///
-/// Held across [`HeadlessRenderer::new`] when a set has to be built — never
-/// across a render, a lock on document state, or anything that can await — so
-/// it orders GPU device creation. See the note at its use in
-/// [`build_viewer_renderer`] for why the order matters.
-///
-/// This is the one lock in the engine deliberately held across driver work,
-/// against docs/14 §"A lock MUST NOT be held across … an FFI call". The rule
-/// exists so a slow call cannot stall a thread waiting for *data*, and the
-/// slow call here is the very thing being ordered.
-static ENGINES: std::sync::Mutex<Engines> = std::sync::Mutex::new(Engines {
-    parked: None,
-    out: Vec::new(),
-    built_in: std::time::Duration::ZERO,
-});
-
-/// Woken when a worker lets go of its set.
-static ENGINES_BACK: std::sync::Condvar = std::sync::Condvar::new();
-
+/// The frame's *name* already folds the look in
+/// (`HeadlessRenderer::named_under_view`), so two views looking at one comp
+/// differently bank separate frames and neither can be served the other's.
 #[frb(ignore)]
-struct Engines {
-    parked: Option<lumit_gpu::SharedGpu>,
-    out: Vec<Uuid>,
-    /// How long the last set took to build, which is how long a new worker
-    /// waits for one to come back before it builds its own.
-    built_in: std::time::Duration,
-}
-
-/// A worker's hold on a set, let go of however the worker ends.
-#[frb(ignore)]
-struct EnginesOut(Uuid);
-
-impl Drop for EnginesOut {
-    fn drop(&mut self) {
-        let mut pool = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
-        pool.out.retain(|id| *id != self.0);
-        drop(pool);
-        ENGINES_BACK.notify_all();
+fn look_at(state: &mut WorkerState, view: u32) {
+    let mut want = state.looks.get(&view).cloned().unwrap_or_default();
+    want.ground = state.grounds.get(&view).copied();
+    want.display = state
+        .camera_views
+        .get(&view)
+        .map_or_else(Default::default, |v| v.display);
+    if state.applied_look.0 == view && state.applied_look.1 == want {
+        return;
     }
+    apply_viewer_look(&mut state.renderer, &want);
+    state.applied_look = (view, want);
 }
 
-/// Whether a renderer is still worth building for this project.
-///
-/// Asked once, after the worker's turn to build has come round: a project
-/// closed while it waited has nothing left to draw and no one left to ask, so
-/// the device would be built only to be dropped. `state` is the liveness test —
-/// [`crate::api::project::ProjectReference::close`] forgets the project, and
-/// every call through the reference answers `InvalidProject` from then on.
+/// Put a look on a renderer. The only place these four setters are called.
 #[frb(ignore)]
-fn worth_building_for(project: &ProjectReference) -> bool {
-    project.state().is_ok()
+fn apply_viewer_look(renderer: &mut HeadlessRenderer, look: &ViewerLook) {
+    renderer.set_display_view(lumit_gpu::DisplayParams::from_stops(
+        look.stops,
+        look.tone_map,
+    ));
+    renderer.set_transparent_background(look.transparent_background);
+    renderer.set_region(look.region);
+    renderer.set_colour_view(look.colour_view.clone());
+    renderer.set_ground(look.ground);
+    lumit_render::model::show_models(look.display);
+}
+
+/// The quality one **still** frame is made and named under — a scrub, a drag
+/// preview, or the republish after a lens bake.
+///
+/// It is the scale the caller asked for, and deliberately **not** scaled by
+/// the adaptive tier. The tier is playback's own instrument: it buys a
+/// cheaper composite so a run keeps time, and [`playback_quality`] applies it
+/// where that trade is being made. Nothing still is being paced.
+///
+/// The idle fill and the display path must derive this the same way or the
+/// fill banks frames the scrub cannot find, so they both come here.
+#[frb(ignore)]
+fn still_quality(scale: f32) -> lumit_render::plan::Quality {
+    quality_for(scale)
+}
+
+#[frb(ignore)]
+fn playback_quality(
+    scale: f32,
+    mode: BridgePlaybackMode,
+    tier: u32,
+) -> lumit_render::plan::Quality {
+    let effective = if matches!(mode, BridgePlaybackMode::Adaptive) {
+        scale * crate::realtime::tier_scale(tier)
+    } else {
+        scale
+    };
+    quality_for(effective)
 }
 
 #[frb(ignore)]
@@ -437,6 +483,8 @@ pub enum WorkerRequest {
     #[cfg(any(windows, target_os = "macos"))]
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
+    RenderCompWithPreview(RenderCompRequestWithPreview),
+    RenderEditPreview(super::cut::EditPreview),
     RenderStaged(Option<u64>),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
@@ -548,6 +596,7 @@ pub struct PlayRequest {
     /// How many times the comp's rate the leg runs at: the J and L shuttle.
     /// Above 1 the leg keeps time by skipping frames, whatever `mode` says.
     pub speed: u32,
+    pub shuttle_audio: BridgeShuttleAudio,
     /// How many times slower than the comp's rate the leg plays: the
     /// Viewer's playback speed. Every frame is shown, and the sound is
     /// slowed with its pitch kept.
@@ -566,8 +615,24 @@ pub struct PlayRequest {
     pub audio: Option<std::sync::Arc<lumit_core::model::Document>>,
 }
 
+/// Playback in progress: what is being played, and where it has got to.
+///
+/// The scheduler shape (docs/impl/playback-scheduler.md §5): renders run AHEAD
+/// of the clock into `ring`, a bounded queue of finished frames still on the
+/// graphics card, and each is PRESENTED — one cheap GPU copy — only when it is
+/// due. The slack is the point: a span of cheap or cached frames fills the
+/// ring, and an expensive frame then spends the banked time instead of
+/// stalling the picture. How far ahead is `capacity()`, adapted from the
+/// measured p95 render cost. Dropping this struct (stop, seek, a new play)
+/// drops the ring and every in-flight frame with it — the cancellation edge.
+/// How many banked frames count as a full pre-roll, and how long the sound is
+/// ever made to wait for them (docs/impl/playback-scheduler.md §5).
+const PRE_ROLL_FRAMES: usize = 3;
+const PRE_ROLL_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
+
 #[frb(ignore)]
 struct Playback {
+    session: u64,
     comp: CompositionReference,
     /// The view that is playing.
     view: u32,
@@ -579,9 +644,8 @@ struct Playback {
     first: u64,
     /// Counting down rather than up. A reverse leg ends after frame zero.
     reverse: bool,
-    /// How many frames each step of the leg covers: 1, or a shuttle's 2, 4 or
-    /// 8. Above 1 the leg runs on the wall clock, heard through the jog.
-    speed: u64,
+    rate: crate::playback::Rate,
+    shuttle: shuttle::Sound,
     /// How many times slower than the comp's rate the leg plays. `fps` is
     /// already divided by it; the sound still counts the comp's seconds.
     slow: u32,
@@ -608,14 +672,17 @@ struct Playback {
     /// first present of a run; adaptive mode paces on the clock instead.
     next_present_due: Option<web_time::Instant>,
     /// Frames rendered ahead of the clock, oldest first, waiting to be shown.
-    ring: std::collections::VecDeque<(u64, u32, lumit_render::headless::PreparedFrame)>,
-    pressure: presentation::Pressure,
-    serving_cache: bool,
-    ahead_cost: std::time::Duration,
+    ring: std::collections::VecDeque<(u64, playback_picture::PlaybackPicture)>,
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+    presenter: Option<paced::Presenter>,
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
     heard: u64,
+    pressure: Pressure,
+    /// The last frame made came out of a cache, and what making it cost.
+    serving_cache: bool,
+    ahead_cost: std::time::Duration,
     /// Recent render costs, sizing the ring (`capacity()`).
     costs: crate::playback::CostWindow,
     /// The highest frame whose source decodes have been posted to the
@@ -668,8 +735,6 @@ struct Playback {
     /// [`present_ring_frame`] — beside `costs`' renders. The pace report's
     /// numbers (see [`Self::report_pace`]).
     present_costs: crate::playback::CostWindow,
-    showing: Option<lumit_render::headless::Showing>,
-    tracing: bool,
     /// When the pace was last printed, so the report stays sparse.
     pace_reported: web_time::Instant,
 }
@@ -787,21 +852,68 @@ pub struct WorkerGone;
 #[frb(ignore)]
 #[derive(Default)]
 struct WorkerEpochs {
+    stops: std::sync::Mutex<crate::lanes::Lanes>,
     any: lumit_eval::epoch::Epoch,
     transport: lumit_eval::epoch::Epoch,
-    lanes: std::sync::Mutex<Vec<(u32, lumit_eval::epoch::Epoch)>>,
-    stops: std::sync::Mutex<crate::lanes::Lanes>,
+    lanes: std::sync::Mutex<std::collections::HashMap<u32, PictureLane>>,
+}
+
+#[frb(ignore)]
+#[derive(Default)]
+struct PictureLane {
+    epoch: lumit_eval::epoch::Epoch,
+    settled: lumit_eval::epoch::Epoch,
+    motion: Option<(MotionView, u64)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MotionView {
+    project: uuid::Uuid,
+    comp: uuid::Uuid,
+    mode: BridgePlaybackMode,
+    scale: u32,
+    active: bool,
 }
 
 impl WorkerEpochs {
-    fn lane(&self, lane: u32) -> lumit_eval::epoch::Epoch {
+    fn lane(&self, view: u32) -> lumit_eval::epoch::Epoch {
+        self.lanes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(view)
+            .or_default()
+            .epoch
+            .clone()
+    }
+
+    fn supersede(&self, view: u32, request: &WorkerRequest, dragging: bool) {
         let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, epoch)) = lanes.iter().find(|(l, _)| *l == lane) {
-            return epoch.clone();
+        let lane = lanes.entry(view).or_default();
+        let motion = match request {
+            WorkerRequest::RenderComp(r) if r.prefix.is_none() => Some((
+                MotionView {
+                    project: r.comp.project,
+                    comp: r.comp.id,
+                    mode: r.mode,
+                    scale: r.scale.to_bits(),
+                    active: r.active,
+                },
+                r.frame,
+            )),
+            _ => None,
+        };
+        // Finish one picture while the pointer moves. The queue retains only
+        // the latest pending position. Changes of view settings or a refresh
+        // of the current frame still invalidate the picture immediately.
+        let moving = matches!((lane.motion, motion), (Some((old_view, old_frame)), Some((view, frame)))
+            if old_view == view && old_frame != frame);
+        if matches!(request, WorkerRequest::RenderComp(_)) && !dragging {
+            lane.settled.bump();
         }
-        let epoch = lumit_eval::epoch::Epoch::new();
-        lanes.push((lane, epoch.clone()));
-        epoch
+        if !moving {
+            lane.epoch.bump();
+        }
+        lane.motion = motion;
     }
 }
 
@@ -815,6 +927,8 @@ impl WorkerSender {
 
     /// Err when the worker has stopped.
     pub(crate) fn send(&self, request: WorkerRequest) -> Result<(), WorkerGone> {
+        // A worker can take the new request as soon as send wakes it. Retire
+        // the old picture first, so this send cannot cancel its own render.
         if matches!(
             &request,
             WorkerRequest::Play(_) | WorkerRequest::StopPlayback
@@ -824,12 +938,15 @@ impl WorkerSender {
         if let WorkerRequest::Play(req) = &request {
             self.epochs.lane(req.view).bump();
         } else if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
-            self.epochs.lane(lane).bump();
+            self.epochs.supersede(lane, &request, sharpen::dragged());
         }
-        // Sent first, so a render that sees the turn finds the request queued.
+        if let WorkerRequest::RenderComp(req) = &request {
+            frame_trace::queued(req.comp.id, req.view, req.frame);
+        }
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
         crate::turns::wake();
+        // An interrupted idle fill can now find the queued request.
         self.epochs.any.bump();
         Ok(())
     }
@@ -858,17 +975,17 @@ pub fn run_worker(project: ProjectReference, stream: WorkerResponseStream) {
     resolve::start(project.clone());
 
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(move || worker_loop(project, receive_from_app, stream, epochs));
+    viewer_engines::schedule(project, receive_from_app, stream, epochs);
     #[cfg(target_arch = "wasm32")]
     worker_loop(project, receive_from_app, stream, epochs);
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests;
+mod schedule_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod transport_tests;
+mod tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

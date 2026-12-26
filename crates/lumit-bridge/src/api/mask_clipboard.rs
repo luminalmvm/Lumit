@@ -12,7 +12,7 @@ impl LayerReference {
     /// [`Self::paste_masks`]. Their keys keep the layer's own times.
     #[frb(sync)]
     pub fn copy_masks(&self, masks: Vec<Uuid>) -> Result<String, BridgeError> {
-        let layer = self.leaving()?;
+        let layer = self.graph_subject()?;
         let taken: Vec<&Mask> = (layer.masks.iter())
             .filter(|m| masks.contains(&m.id))
             .collect();
@@ -41,11 +41,11 @@ impl LayerReference {
         if copied.kind != "masks" || copied.masks.is_empty() {
             return Err(BridgeError::NoSuchMask);
         }
-        let mut masks = self.item()?.masks;
+        let mut masks = self.graph_subject()?.masks;
         let copies = fresh(&masks, copied.masks);
         let made = copies.iter().map(|m| m.id).collect();
         masks.extend(copies);
-        self.commit_layer_masks(masks)?;
+        self.commit_masks(masks)?;
         Ok(made)
     }
 
@@ -53,7 +53,7 @@ impl LayerReference {
     /// one undo step. Answers the copies' ids, in stack order.
     #[frb(sync)]
     pub fn duplicate_masks(&self, masks: Vec<Uuid>) -> Result<Vec<Uuid>, BridgeError> {
-        let held = self.item()?.masks;
+        let held = self.graph_subject()?.masks;
         let taken: Vec<Mask> = (held.iter())
             .filter(|m| masks.contains(&m.id))
             .cloned()
@@ -72,17 +72,8 @@ impl LayerReference {
                 stack.extend(copies.next());
             }
         }
-        self.commit_layer_masks(stack)?;
+        self.commit_masks(stack)?;
         Ok(made)
-    }
-
-    #[frb(ignore)]
-    fn commit_layer_masks(&self, masks: Vec<Mask>) -> Result<(), BridgeError> {
-        self.commit(lumit_core::ops::Op::SetLayerMasks {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            masks,
-        })
     }
 }
 

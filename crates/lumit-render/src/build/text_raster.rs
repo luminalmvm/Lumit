@@ -7,7 +7,7 @@ use lumit_core::text::{GlyphXform, ParagraphStyle, TextStyle};
 use lumit_text::window::Window;
 use lumit_text::TextBlock;
 
-use super::kept_raster::{held, kept, Lifted};
+use super::kept_raster::Lifted;
 use super::raster_scale::Seen;
 use super::region::{self, Region, Sight};
 use crate::extrude::name_of;
@@ -125,11 +125,9 @@ impl TextArt {
         let (natural, origin) = (self.natural, self.origin);
         let corner = self.region.corner;
         let format = super::kept_raster::depth(self.deep);
-        let raster = move || Arc::new(self.make());
-        let make = move || held(name).unwrap_or_else(|| kept(name, &raster));
-        let bytes = crate::draw::Bytes::raster(name, held(name), Box::new(make));
-        let raster = ((bytes, w, h, natural), Some(name));
-        (raster, origin, format, corner)
+        let make = move || crate::draw::pixels::Raster::Bytes(Arc::new(self.make()));
+        let bytes = super::kept_raster::generated(name, make);
+        (((bytes, w, h, natural), Some(name)), origin, format, corner)
     }
 }
 

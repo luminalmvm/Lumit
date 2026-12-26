@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart' show LayerBox;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_type.dart';
@@ -86,6 +87,39 @@ void main() {
       tester.widget<EditableText>(find.byType(EditableText)).controller;
 
   group('Type tool (frb)', () {
+    testWidgets('a preset range stays visible with the Type tool',
+        (tester) async {
+      final p = withLine();
+      p.uiState.setSelection([p.layer]);
+      await mount(tester, p);
+      final offset = find.byKey(const ValueKey('viewer-range-0-0-offset'));
+      expect(offset, findsNothing);
+      expect(addTextPreset(p.layer, TextAnimationPreset.fadeByLetter, p.comp, 0),
+          isTrue);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      expect(offset, findsOneWidget);
+      List<BridgeKeyframe> keys() =>
+          (p.layer.getText()!.animators.single.selector.offset
+                  as BridgeScalar_Keyframed)
+              .field0;
+      final before = keys();
+      p.uiState.scrubTo(p.comp.fps().round() ~/ 2);
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(tester.getCenter(offset),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(5, 0));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pump();
+      expect(keys(), hasLength(before.length + 1));
+      expect(keys().first.value, before.first.value);
+      expect(keys().last.value, before.last.value);
+    });
+
     testWidgets('the box round a line is the line the engine draws',
         (tester) async {
       final p = withLine();

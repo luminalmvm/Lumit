@@ -10,8 +10,6 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
-import '../icons/icons.dart';
-import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
@@ -24,17 +22,19 @@ import '../widgets/drag_escape.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/row_marquee.dart' show NoRowMarquee;
-import '../widgets/twirl_sweep.dart';
 import 'control_rows.dart' show ControlMark;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
 import 'property_link.dart' show LinkDrop;
 import 'timeline_extras_frb.dart';
+import 'timeline_disclosure.dart';
 import 'timeline_group_row_frb.dart' show TimelineEntryDrag, groupIndent;
 import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
+import 'timeline_layer_rows_frb.dart' show timelineAddEffect;
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'media_placement.dart';
 import 'timeline_switch.dart';
 import 'transform_rows_frb.dart' show hasThreeDSwitch, hasVisibilitySwitch;
 
@@ -82,7 +82,6 @@ class RowRenameField extends StatelessWidget {
         onCancelled: onCancel,
       );
 }
-
 class OutlineRow extends StatefulWidget {
   final CompositionReference comp;
   final BridgeLayerEntry entry;
@@ -90,6 +89,7 @@ class OutlineRow extends StatefulWidget {
   /// Open or close this layer's view in place: a Sequence layer's clips, or
   /// a caption layer's captions. Null on a layer with no such view.
   final VoidCallback? onOpenSequence;
+  final bool clipsOpen;
 
   final List<BridgeLayerEntry> layers;
 
@@ -109,6 +109,7 @@ class OutlineRow extends StatefulWidget {
   /// still leaves the slot when a row above it has one.
   final bool matteToggles;
   final int index;
+  final int count;
   final bool groupDrag;
   final int depth;
   final bool selected;
@@ -150,6 +151,7 @@ class OutlineRow extends StatefulWidget {
     required this.comp,
     required this.entry,
     this.onOpenSequence,
+    this.clipsOpen = false,
     required this.layers,
     required this.stack,
     required this.number,
@@ -157,6 +159,7 @@ class OutlineRow extends StatefulWidget {
     required this.widths,
     required this.matteToggles,
     required this.index,
+    required this.count,
     this.groupDrag = false,
     this.depth = 0,
     required this.selected,
@@ -327,6 +330,7 @@ class _OutlineRowState extends State<OutlineRow> {
 
   LayerReference get layer => widget.entry.layer;
   int get index => widget.index;
+  int get count => widget.count;
 
   /// What a command invoked on this row acts on: **the whole selection
   /// when this row is part of it, and this row alone when it is not**.
@@ -471,6 +475,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// control always sets this before the row reads it.
   bool _claimed = false;
   bool _selectOnNameTap = false;
+  final DoubleTap _nameTaps = DoubleTap();
 
   void _namePointerDown(PointerDownEvent event) {
     final keys = HardwareKeyboard.instance;
@@ -489,6 +494,9 @@ class _OutlineRowState extends State<OutlineRow> {
 
   Widget _ownClick(Widget child) =>
       Listener(onPointerDown: (_) => _claimed = true, child: child);
+
+  bool get _audioOnly => widget.entry.info.kind == BridgeLayerKind.audio ||
+      widget.entry.info.kind == BridgeLayerKind.bus;
 
   Widget _rowBody(BuildContext context, LumitTheme t, BridgeLayerInfo info) {
     // The pitch outside, the drawn row inside: Lantern leaves a pixel of
@@ -540,12 +548,16 @@ class _OutlineRowState extends State<OutlineRow> {
                           t, info, widget.widths[TimelineGroup.switches] ?? 0)),
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
-                      TimelineGroup.compose => _ownClick(NoRowMarquee(
-                          child: _composeCells(info,
-                              widget.widths[TimelineGroup.compose] ?? 0))),
-                      TimelineGroup.parent => _ownClick(NoRowMarquee(
-                          child: _parentCell(info,
-                              widget.widths[TimelineGroup.parent] ?? 0))),
+                      TimelineGroup.compose => _audioOnly
+                          ? const SizedBox.shrink()
+                          : _ownClick(NoRowMarquee(
+                              child: _composeCells(info,
+                                  widget.widths[TimelineGroup.compose] ?? 0))),
+                      TimelineGroup.parent => _audioOnly
+                          ? const SizedBox.shrink()
+                          : _ownClick(NoRowMarquee(
+                              child: _parentCell(info,
+                                  widget.widths[TimelineGroup.parent] ?? 0))),
                       // What this layer's own picture cost in the last measured
                       // frame (docs/13 §7.1). A readout, not a control: it neither
                       // selects the layer nor claims the click.
@@ -671,36 +683,7 @@ class _OutlineRowState extends State<OutlineRow> {
         // The twirl: the layer's properties, where AE puts them. Its own
         // gesture, so opening a layer does not also select it — you often
         // want to look at one layer's values while another is selected.
-        LumitTooltip(
-          message: widget.open ? l10n.tipHideProperties : l10n.tipProperties,
-          child: _ownClick(TwirlSweep(
-            open: widget.open,
-            onToggle: widget.onToggleOpen,
-            child: GestureDetector(
-            key: ValueKey<String>('tl-twirl-$id'),
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onToggleOpen,
-            child: HoverMark(
-              snaps: true,
-              builder: (context, lit) => SizedBox(
-                width: 16,
-                height: t.density.laneRow,
-                child: Center(
-                  child: TwirlTurn(
-                    open: widget.open,
-                    child: glyph.LumitIcon(
-                      widget.open ? LumitIcons.collapse : LumitIcons.expand,
-                      size: iconSize,
-                      colour: widget.open
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ))),
-        ),
+        _ownClick(timelineLayerTwirl(t, id, widget.open, widget.onToggleOpen)),
         const SizedBox(width: identityGap),
         // The layer number: **mono**, because it is a number (§7.1's rule has
         // no exceptions), muted, and in the same cell the header's `#`
@@ -757,7 +740,16 @@ class _OutlineRowState extends State<OutlineRow> {
                     _carryRow();
                     _scrollToPointer();
                   },
-                  onVerticalDragEnd: (_) => _commitDrag(),
+                  onVerticalDragEnd: (details) {
+                    final save = libraryTargetAt(details.globalPosition, View.of(context).viewId,
+                        layer: layer.internallayerId.toString());
+                    if (save == null) {
+                      _commitDrag();
+                    } else if (_dragEscape.end()) {
+                      _dropLift();
+                      save();
+                    }
+                  },
                   onVerticalDragCancel: () {
                     if (_dragEscape.end()) _dropLift();
                   },
@@ -815,7 +807,11 @@ class _OutlineRowState extends State<OutlineRow> {
                   tip: switches.fx
                       ? l10n.switchEffectsOn
                       : l10n.switchEffectsBypassed),
-          ModeCell.motionBlur => _switch(context, id, 'mb', switches.motionBlur,
+          ModeCell.motionBlur => _audioOnly ? blank : _switch(
+              context,
+              id,
+              'mb',
+              switches.motionBlur,
               BridgeLayerSwitch.motionBlur,
               mark: LumitIcons.motionBlur, tip: l10n.switchMotionBlur),
           // Blank on a camera and a light: both are three-dimensional by being
@@ -844,9 +840,9 @@ class _OutlineRowState extends State<OutlineRow> {
           // because that is what flow *is* underneath ("the option surfaces
           // the policy").
           ModeCell.flow => hasFlow(info.kind)
-              ? _switch(context, id, 'flow', info.flow, null,
+              ? _switch(context, id, 'flow', info.flow!=null, null,
                   mark: LumitIcons.flow,
-                  tip: info.flow ? l10n.tipFlowOn : l10n.tipFlowOff,
+                  tip: info.flow!=null ? l10n.tipFlowOn : l10n.tipFlowOff,
                   onSet: (to) {
                   // A locked layer refuses, and quietly.
                   try {
@@ -981,50 +977,62 @@ class _OutlineRowState extends State<OutlineRow> {
         onCancel: _cancelRename,
       );
     }
+    final sequence = hasTimelineClips(widget.entry);
+    void tapName() {
+      _finishNameSelection();
+      if (_nameTaps.tap()) _openLayer();
+    }
+
     // A property link dropped on the name writes the layer alone.
     return LinkDrop(
       ref: (link) => PropertyRef.layer(info.name,
           sameLayer: link.layer == layer.internallayerId),
       child: GestureDetector(
-      key: ValueKey<String>('tl-name-$id'),
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.groupDrag ? _finishNameSelection : null,
-      onDoubleTap: () {
-        _finishNameSelection();
-        _openLayer();
-      },
-      child: SizedBox(
-        height: t.density.laneRow,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          // The chosen layer's name is the one thing on its row read at full
-          // strength — the mockup brightens the name, and only the name, on
-          // the selected row; every other row keeps `body`.
-          child: Row(children: [
-            Flexible(
-              // A copy of a graphics template goes by its first text
-              // control until the layer is renamed.
-              child: Text(shownLayerName(info),
-                  style: widget.selected
-                      ? t.bodyPrimary
-                      : hasVisibilitySwitch(info.kind,
-                                  hasPicture: widget.hasPicture) &&
-                              !info.switches.visible
-                          ? t.body.copyWith(color: t.textDisabled)
-                          : t.body,
-                  textDirection: nameDirection(shownLayerName(info)),
-                  textAlign: TextAlign.left,
-                  overflow: TextOverflow.ellipsis),
-            ),
-            ControlMark.layer(layer.internallayerId),
-            // Its eye does nothing, as a light reads it whether it's on or off.
-            if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
-              const SizedBox(width: identityGap),
-              Text(l10n.layerRowEnvironmentSource, style: t.caption),
-            ],
-          ]),
+        key: ValueKey<String>('tl-name-$id'),
+        behavior: HitTestBehavior.opaque,
+        onTap: sequence ? _finishNameSelection : tapName,
+        child: SizedBox(
+          height: t.density.laneRow,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Row(children: [
+              Flexible(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: sequence ? tapName : null,
+                  child: Text(shownLayerName(info),
+                    style: widget.selected
+                        ? t.bodyPrimary
+                        : hasVisibilitySwitch(info.kind,
+                                    hasPicture: widget.hasPicture) &&
+                                !info.switches.visible
+                            ? t.body.copyWith(color: t.textDisabled)
+                            : t.body,
+                    textDirection: nameDirection(shownLayerName(info)),
+                    textAlign: TextAlign.left,
+                    overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              ControlMark.layer(layer.internallayerId),
+              if (widget.open && !info.switches.locked)
+                _ownClick(timelineAddEffect(t, layer)),
+              if (widget.onOpenSequence case final open? when sequence) ...[
+                const SizedBox(width: 4),
+                _ownClick(timelineLayerTwirl(
+                  t, 'clips-$id', widget.clipsOpen, open,
+                  tooltip: widget.clipsOpen
+                      ? l10n.sequenceViewClose : l10n.sequenceViewOpen,
+                  label: l10n.sequenceClips,
+                )),
+              ],
+              // Its eye does nothing, as a light reads it whether it's on or off.
+              if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
+                const SizedBox(width: identityGap),
+                Text(l10n.layerRowEnvironmentSource, style: t.caption),
+              ],
+            ]),
+          ),
         ),
-      ),
       ),
     );
   }

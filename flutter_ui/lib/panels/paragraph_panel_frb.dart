@@ -16,12 +16,14 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/text_documents.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import 'text_target.dart';
 
 class ParagraphPanelFrb extends StatefulWidget {
-  const ParagraphPanelFrb({super.key, this.section});
+  const ParagraphPanelFrb({super.key, this.section, this.artwork});
 
   final Widget Function(List<Widget> rows)? section;
+  final ClipArtworkBinding? artwork;
 
   @override
   State<ParagraphPanelFrb> createState() => _ParagraphPanelFrbState();
@@ -29,6 +31,9 @@ class ParagraphPanelFrb extends StatefulWidget {
 
 class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
     with TextTargetState<ParagraphPanelFrb> {
+  @override
+  ClipArtworkBinding? get clipArtwork => widget.artwork;
+
   @override
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);

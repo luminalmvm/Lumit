@@ -1,5 +1,5 @@
 //! Which installed plugins the user has switched off (docs/12 §2.6), the
-//! folders of extensions they added, and what the audio plugin scan last found.
+//! folders they added.
 //!
 //! # In plain terms
 //!
@@ -22,7 +22,20 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use lumit_ingress::files;
 use serde::{Deserialize, Serialize};
+
+pub fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        files::create_dir_all(parent)?;
+    }
+    let part = path.with_extension(format!("{}.part", uuid::Uuid::now_v7()));
+    let result = files::write(&part, bytes).and_then(|()| files::rename(&part, path));
+    if result.is_err() {
+        let _ = files::remove_file(&part);
+    }
+    result
+}
 
 /// Where the list is kept. `None` only when the platform has no home
 /// directory, in which case nothing is remembered and nothing is an error.
@@ -41,24 +54,38 @@ pub struct PluginPrefs {
     /// Folders of extensions the person added, scanned after Lumit's own
     /// and the machine's.
     pub extension_folders: Vec<PathBuf>,
-    /// What the audio plugin scan learned about each module, so start-up need
-    /// not open it again. The plugin host's own shape, kept opaque here so this
-    /// crate need not depend on the host.
-    pub audio_cache: serde_json::Value,
+    pub audio_folders: Vec<PathBuf>,
     /// "Render plugins on the graphics card" turned off, which keeps every OFX
     /// plugin on the CPU. The way out for a bad graphics driver.
     pub plugins_on_cpu: bool,
 }
 
 impl PluginPrefs {
+    pub fn update_default(update: impl FnOnce(&mut Self)) -> Result<Self, String> {
+        static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _writer = WRITER.lock().map_err(|error| error.to_string())?;
+        let path =
+            plugin_prefs_path().ok_or("this machine has no place to keep plugin preferences")?;
+        let mut prefs =
+            Self::read(&path).map_err(|error| format!("plugin preferences: {error}"))?;
+        update(&mut prefs);
+        prefs.save(&path)?;
+        Ok(prefs)
+    }
+
     /// Read the list from `path`. An absent or damaged file is "nothing has
     /// been switched off".
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
-            .unwrap_or_default()
+        Self::read(path).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> std::io::Result<Self> {
+        match files::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(std::io::Error::other),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
     }
 
     #[must_use]
@@ -84,12 +111,9 @@ impl PluginPrefs {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("plugin preferences: {e}"))?;
-        }
-        let text =
-            serde_json::to_string_pretty(self).map_err(|e| format!("plugin preferences: {e}"))?;
-        std::fs::write(path, text).map_err(|e| format!("plugin preferences: {e}"))
+        let bytes =
+            serde_json::to_vec_pretty(self).map_err(|e| format!("plugin preferences: {e}"))?;
+        replace(path, &bytes).map_err(|e| format!("plugin preferences: {e}"))
     }
 
     /// Save to [`plugin_prefs_path`]; a platform with no home directory keeps

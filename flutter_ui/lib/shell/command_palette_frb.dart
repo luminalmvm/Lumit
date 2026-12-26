@@ -81,12 +81,14 @@ Future<void> showCommandPaletteFrb({
   required List<PaletteCommand> commands,
   required List<String> recent,
   required void Function(String label) onRun,
+  Future<List<PaletteCommand>>? presets,
 }) =>
     showLumitModal<void>(
       context: context,
       still: true,
       builder: (close) => _Palette(
         commands: commands,
+        presets: presets,
         recent: recent,
         onRun: onRun,
         onClose: () => close(null),
@@ -162,11 +164,13 @@ int? _wholeAtWord(String want, String text) {
 
 class _Palette extends StatefulWidget {
   final List<PaletteCommand> commands;
+  final Future<List<PaletteCommand>>? presets;
   final List<String> recent;
   final void Function(String label) onRun;
   final VoidCallback onClose;
   const _Palette({
     required this.commands,
+    this.presets,
     required this.recent,
     required this.onRun,
     required this.onClose,
@@ -181,10 +185,19 @@ class _PaletteState extends State<_Palette> {
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
   int _highlighted = 0;
+  late List<PaletteCommand> _commands = widget.commands;
 
   @override
   void initState() {
     super.initState();
+    widget.presets?.then((items) {
+      if (!mounted || items.isEmpty) return;
+      final on = _rows.elementAtOrNull(_highlighted);
+      setState(() {
+        _commands = [..._commands, ...items];
+        if (on != null) _highlighted = _rows.indexOf(on);
+      });
+    }, onError: (_) {});
     _query.addListener(() {
       if (_scroll.hasClients) _scroll.jumpTo(0);
       setState(() => _highlighted = 0);
@@ -212,11 +225,14 @@ class _PaletteState extends State<_Palette> {
     super.dispose();
   }
 
+  List<PaletteCommand> get _rows =>
+      _entries(_matches).whereType<PaletteCommand>().toList();
+
   List<PaletteCommand> get _matches {
     final needle = _query.text.trim();
     final scored = <(int, int, int, int)>[];
-    for (var i = 0; i < widget.commands.length; i++) {
-      final label = widget.commands[i].label;
+    for (var i = 0; i < _commands.length; i++) {
+      final label = _commands[i].label;
       final crumbs = label.split(palettePathSeparator);
       // A menu command is known by its last step, so "solid" ranks
       // "Layer › New › Solid" as it would rank "Solid". The steps before it
@@ -226,11 +242,11 @@ class _PaletteState extends State<_Palette> {
       final leaf = paletteScore(needle, crumbs.last);
       final score = leaf ??
           _crumbScore(needle, crumbs) ??
-          _crumbScore(needle, widget.commands[i].otherNames);
+          _crumbScore(needle, _commands[i].otherNames);
       if (score == null) continue;
       final recency = widget.recent.indexOf(label);
       scored.add((
-        (widget.commands[i].disabled == null ? 0 : 2) + (leaf == null ? 1 : 0),
+        (_commands[i].disabled == null ? 0 : 2) + (leaf == null ? 1 : 0),
         score,
         recency < 0 ? widget.recent.length : recency,
         i,
@@ -248,7 +264,7 @@ class _PaletteState extends State<_Palette> {
       final byRecency = a.$3.compareTo(b.$3);
       return byRecency != 0 ? byRecency : a.$4.compareTo(b.$4);
     });
-    return [for (final entry in scored) widget.commands[entry.$4]];
+    return [for (final entry in scored) _commands[entry.$4]];
   }
 
   /// Where [needle] sits whole in one of [crumbs], or null when it is in
@@ -279,10 +295,18 @@ class _PaletteState extends State<_Palette> {
   /// Before anything is typed the last eight run come first, under their own.
   List<Object> _entries(List<PaletteCommand> matches) {
     final out = <Object>[];
+    if (_query.text.trim().isNotEmpty) {
+      String? last;
+      for (final match in matches) {
+        if (match.category != last) out.add(match.category);
+        out.add(match);
+        last = match.category;
+      }
+      return out;
+    }
     final recent = [
-      if (_query.text.trim().isEmpty)
-        for (final m in matches)
-          if (widget.recent.contains(m.label)) m,
+      for (final m in matches)
+        if (widget.recent.contains(m.label)) m,
     ].take(paletteRecentShown).toList();
     if (recent.isNotEmpty) {
       out

@@ -79,11 +79,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
   /// stage is made of.
   bool _wasFollowing = false;
 
-  /// The outline of the angle just cut to, fading back over 180 ms.
-  late final AnimationController _flash = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 180));
-  late final Animation<double> _fade =
-      CurvedAnimation(parent: _flash, curve: Curves.easeOut);
+  late final _flash = AnimationController(vsync: this);
+  late final _fade = CurvedAnimation(parent: _flash, curve: Curves.linear);
   final ValueNotifier<UuidValue?> _flashed = ValueNotifier(null);
 
   /// The cell under the pointer, where it is, and whether Alt is held, which
@@ -139,6 +136,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _unbind();
     _changes?.cancel();
+    _fade.dispose();
     _flash.dispose();
     _flashed.dispose();
     _hover.dispose();
@@ -218,6 +216,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
         ThemeScope.of(context).motion.isStill) {
       return;
     }
+    final step = ThemeScope.of(context).motion.mark;
+    _flash.duration = step.duration;
+    _fade.curve = step.curve;
     _flashed.value = angle;
     _flash.forward(from: 0);
   }
@@ -236,8 +237,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     return angles.sublist(start, (start + grid.count).clamp(start, angles.length));
   }
 
-  /// A click on an angle. Following a clip it cuts, switches with Alt, paints
-  /// the work area with Shift, or with Mod+Alt hears the angle as well. Over
+  /// A click on an angle. Following a clip it cuts, switches with Alt, fills
+  /// the time selection with Shift, or with Mod+Alt hears the angle as well. Over
   /// ordinary footage that one angle holds it puts another angle in step on
   /// the row above. On its own it picks the angle to place.
   void _tap(LumitUiState ui, BridgeAngle angle, BridgeMulticamAt? following) {
@@ -254,8 +255,12 @@ class _AngleStageFrbState extends State<AngleStageFrb>
       } else if (keys.isShiftPressed) {
         final comp = ui.selectedComp;
         if (comp == null) return;
-        final work = workAreaFrames(comp);
-        ui.multicam.paint(angle.id, work.start, work.end);
+        if (ui.activeCutTimeSelection case final range?) {
+          ui.multicam.paint(angle.id, range.start, range.end);
+        } else if (!ui.isCutEditing) {
+          final work = workAreaFrames(comp);
+          ui.multicam.paint(angle.id, work.start, work.end);
+        }
       } else if (keys.isAltPressed) {
         ui.multicam.switchTo(angle.id);
       } else {
@@ -615,7 +620,6 @@ class _AngleStageFrbState extends State<AngleStageFrb>
                   },
                 ),
               ),
-              const Positioned.fill(child: ViewerGpuMismatchNotice()),
             ],
           );
         },
@@ -644,7 +648,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     // Following a clip its time is the program's: no strip, no bar.
     final strip = following != null
         ? null
-        : SourceStrip(
+        : SourceTimeline(
+            key: ValueKey((view.id,view.sourceKey)),
+            facts: _facts(info, frames),
             view: view,
             frames: frames,
             detached: round,

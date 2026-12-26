@@ -234,6 +234,8 @@ class _MixerStripState extends State<MixerStrip> {
       position: at,
       width: 200,
       rows: (close) => audioLayerRows(
+        revision: _ui.model.heldRevision,
+        hasPicture: _ui.model.media.hasPicture(_entry),
         theme: ThemeScope.of(context).theme,
         comp: _comp,
         app: widget.scope.app,
@@ -463,7 +465,7 @@ class _MixerStripState extends State<MixerStrip> {
             valueListenable: ui.selectedLayers,
             builder: (context, picked, child) {
               final ground =
-                  info.kind == BridgeLayerKind.bus ? t.surface1 : t.surface0;
+                  info.kind == BridgeLayerKind.bus ? t.m.panel : t.m.sunk;
               final on =
                   picked.any((l) => l.internallayerId == layer.internallayerId);
               return AnimatedContainer(
@@ -473,7 +475,7 @@ class _MixerStripState extends State<MixerStrip> {
                   color: on
                       ? Color.alphaBlend(t.m.fill, ground)
                       : ground,
-                  border: Border(right: BorderSide(color: t.hairline)),
+                  border: Border(right: BorderSide(color: t.m.line, width: t.m.edge)),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: child,
@@ -491,9 +493,8 @@ class _MixerStripState extends State<MixerStrip> {
     );
   }
 
-  Widget _dim(Widget child) => AnimatedOpacity(
+  Widget _dim(Widget child) => Opacity(
         opacity: widget.silenced ? 0.45 : 1,
-        duration: ThemeScope.of(context).motion.mark.duration,
         child: child,
       );
 

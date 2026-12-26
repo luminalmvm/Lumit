@@ -13,7 +13,7 @@ fn a_marker_added_while_beats_are_detected_is_kept() {
     let footage = project
         .import_footage(clicks.to_string_lossy().into_owned())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let music = comp.get_layers().expect("layers").remove(0);
     if !music.has_audio().expect("asked") {

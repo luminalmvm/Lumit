@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'text_keys.dart';
 
-// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `put_text_held`, `shift_property`, `with_camera_at`
+// These functions are ignored because they are not marked as `pub`: `colour_of`, `linear_of`, `read`, `shift_property`, `with_camera_at`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The style a text layer has before anything is styled.
@@ -314,10 +314,13 @@ class BridgeRangeSelector {
   final BridgeSelectorBasis basis;
   final BridgeSelectorShape shape;
   final List<Float32List> curve;
+  final BridgeScalar? shapeGraph;
   final BridgeSelectorMode mode;
 
   /// Seconds a spoken word takes to change.
   final double ease;
+  final int? captionFrames;
+  final int? captionStagger;
   final BridgeSelectorKind kind;
 
   /// The layer a Proximity selector measures from, in the same comp.
@@ -377,8 +380,11 @@ class BridgeRangeSelector {
     required this.basis,
     required this.shape,
     required this.curve,
+    this.shapeGraph,
     required this.mode,
     required this.ease,
+    this.captionFrames,
+    this.captionStagger,
     required this.kind,
     this.target,
     required this.radius,
@@ -414,8 +420,11 @@ class BridgeRangeSelector {
       basis.hashCode ^
       shape.hashCode ^
       curve.hashCode ^
+      shapeGraph.hashCode ^
       mode.hashCode ^
       ease.hashCode ^
+      captionFrames.hashCode ^
+      captionStagger.hashCode ^
       kind.hashCode ^
       target.hashCode ^
       radius.hashCode ^
@@ -453,8 +462,11 @@ class BridgeRangeSelector {
           basis == other.basis &&
           shape == other.shape &&
           curve == other.curve &&
+          shapeGraph == other.shapeGraph &&
           mode == other.mode &&
           ease == other.ease &&
+          captionFrames == other.captionFrames &&
+          captionStagger == other.captionStagger &&
           kind == other.kind &&
           target == other.target &&
           radius == other.radius &&
@@ -527,6 +539,8 @@ enum BridgeSelectorMode {
   said,
   unsaid,
   emphasis,
+  captionIn,
+  captionOut,
   ;
 }
 
@@ -938,6 +952,7 @@ class BridgeTextDocument {
 class BridgeTextStyle {
   /// The font family as the system lists it. Empty is the built-in Inter.
   final String family;
+  final String? emojiFamily;
 
   /// The face inside the family, such as "Bold Italic". Empty is the
   /// family's regular face.
@@ -998,6 +1013,7 @@ class BridgeTextStyle {
 
   const BridgeTextStyle({
     required this.family,
+    this.emojiFamily,
     required this.face,
     required this.axes,
     required this.axisSpacing,
@@ -1029,6 +1045,7 @@ class BridgeTextStyle {
   @override
   int get hashCode =>
       family.hashCode ^
+      emojiFamily.hashCode ^
       face.hashCode ^
       axes.hashCode ^
       axisSpacing.hashCode ^
@@ -1062,6 +1079,7 @@ class BridgeTextStyle {
       other is BridgeTextStyle &&
           runtimeType == other.runtimeType &&
           family == other.family &&
+          emojiFamily == other.emojiFamily &&
           face == other.face &&
           axes == other.axes &&
           axisSpacing == other.axisSpacing &&

@@ -53,6 +53,9 @@ impl Host for Bare {
     fn footage_layers(&self, _: &Composition, _: Uuid) -> Result<Vec<Layer>, ScriptError> {
         Err(ScriptError::Failed("no footage here".into()))
     }
+    fn layer_has_audio(&self, _: &Document, _: &Layer) -> bool {
+        false
+    }
     fn export_start(&self, _: Uuid, _: Option<&Path>) -> Result<u64, ScriptError> {
         Err(ScriptError::Failed("no export here".into()))
     }

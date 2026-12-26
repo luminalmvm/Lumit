@@ -226,7 +226,8 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
       return false;
     }
     try {
-      box.layer.deleteLastStroke();
+      if (box.placement != null && box.toolOwner.getPaint().isEmpty) return false;
+      box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
       widget.onChanged();
       return true;
     } catch (_) {
@@ -394,8 +395,8 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     try {
       // Numbered by what the layer already carries, so the Timeline reads
       // "Brush 1, Brush 2" rather than a column of identical names.
-      final number = box.layer.getPaint().length + 1;
-      box.layer.addStroke(
+      final number = box.toolOwner.getPaint().length + 1;
+      box.edit(widget.uiState, (layer) => layer.addStroke(
         stroke: BridgeStroke(
           id: UuidValue.fromString(const Uuid().v4()),
           name: '${widget.tool.label} $number',
@@ -416,7 +417,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
           cloneOffsetX: offsetX,
           cloneOffsetY: offsetY,
         ),
-      );
+      ));
       widget.onChanged();
     } catch (_) {
       // The layer went away mid-stroke, or the stroke had nothing in it after

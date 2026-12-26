@@ -53,33 +53,39 @@
 // next, and clippy can only ever see one of the two.
 #![allow(clippy::unnecessary_cast)]
 
-use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentHandler, IComponentHandlerTrait, IComponentTrait, IEditController,
-    IEditControllerTrait, IParamValueQueue, IParamValueQueueTrait, IParameterChanges,
-    IParameterChangesTrait, MediaTypes_, ParamID, ParamValue, ParameterInfo, ProcessData,
-    ProcessModes_, ProcessSetup, SymbolicSampleSizes_, TChar,
+    IComponentHandler, IComponentTrait, IEditController, IEditControllerTrait, IHostApplication,
+    IHostApplicationTrait, MediaTypes_, ParameterInfo, String128, TChar,
 };
 use vst3::Steinberg::{
-    kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream, IBStreamTrait,
-    IPluginBaseTrait, IPluginFactory, IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait,
-    PClassInfo, PClassInfo2, TUID,
+    kInvalidArgument, kResultOk, tresult, FUnknown, IPluginBaseTrait, IPluginFactory,
+    IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComWrapper};
 
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
-use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
-use crate::vst3_buses::Buses;
-use crate::vst3_handle::Handle;
-use crate::vst3_link::{HostContext, Link};
-use crate::vst3_units::{clap_flags_of, Units};
+use crate::port_routing::PortRouting;
+use crate::vst3_units::Units;
+mod binary;
+mod handler;
+mod messages;
+mod ports;
+mod processing;
+mod queues;
+mod state;
+use handler::Handler;
+use queues::Changes;
+pub(crate) mod editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod run_loop;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -88,20 +94,27 @@ const AUDIO_MODULE_CLASS: &str = "Audio Module Class";
 
 pub const BUNDLE_EXTENSION: &str = "vst3";
 
+/// The binary inside a `.vst3` bundle, or the bundle itself where it is a plain
+/// library.
+///
+/// A VST3 bundle is a folder with the plugin's real library at
+/// `Contents/<architecture>/<name>.vst3`, and the architecture folder is named
+/// by the platform rather than by anything readable off the file. The legacy
+/// shape — a plain DLL called `Something.vst3` — is still installed by plenty of
+/// vendors and is accepted as it is.
+#[must_use]
+pub fn payload(bundle: &Path) -> Option<PathBuf> {
+    crate::vst3_bundle::payload(bundle)
+}
+
 /// One loaded `.vst3` bundle.
 ///
 /// The mirror of [`crate::module::Module`], and **not `Sync`** for the same
 /// reason: one instance is driven by one thread, and parallelism is across
 /// layers (docs/impl/audio-plugins.md §5).
 pub struct Vst3Module {
-    /// Released before the module is shut down and the library unloaded, which
-    /// is why it is an `Option` rather than a plain pointer: `Drop` has to take
-    /// it out in order.
-    factory: Option<ComPtr<IPluginFactory>>,
-    exit: Option<unsafe extern "system" fn() -> bool>,
-    /// Kept so the library outlives every pointer taken out of it.
-    library: libloading::Library,
-    _handle: Handle,
+    factory: ComPtr<IPluginFactory>,
+    _binary: binary::Binary,
     /// The **bundle**, not the binary: it is the key the broker table is keyed
     /// by, and the thing a person would point at.
     path: PathBuf,
@@ -118,56 +131,10 @@ unsafe impl Sync for Vst3Module {}
 
 impl Vst3Module {
     pub fn open(bundle: &Path) -> Result<Self, ModuleError> {
-        let binary = crate::vst3_bundle::payload(bundle).ok_or(ModuleError::BadPath)?;
-        // SAFETY: loading a library runs its initialisers, which is inherently
-        // third-party code. The isolation that makes it survivable is the
-        // broker process, not a Rust keyword.
-        let library = unsafe { libloading::Library::new(&binary) }
-            .map_err(|error| ModuleError::NotLoaded(error.to_string()))?;
-        let (handle, library) = Handle::of(bundle, library);
-
-        // The module's own start-up, called once before anything else, exactly
-        // as the SDK requires. A bundle that exports none is not broken — some
-        // ship without one — so a missing symbol is not a refusal.
-        for name in entry_symbols() {
-            // SAFETY: the symbol, where present, is the module's own entry
-            // point, whose signature the SDK fixes.
-            let found =
-                unsafe { library.get::<unsafe extern "system" fn(*mut c_void) -> bool>(name) };
-            if let Ok(entry) = found {
-                // SAFETY: the module's own function, called once, first.
-                if !unsafe { entry(handle.get()) } {
-                    return Err(ModuleError::InitRefused);
-                }
-                break;
-            }
-        }
-
-        // SAFETY: the one symbol every VST3 module must export, with the
-        // signature the SDK fixes.
-        let get_factory = unsafe {
-            library.get::<unsafe extern "system" fn() -> *mut IPluginFactory>(b"GetPluginFactory\0")
-        }
-        .map_err(|_| ModuleError::NoEntry)?;
-        // SAFETY: the module's own function, called after its entry point.
-        let raw = unsafe { get_factory() };
-        // SAFETY: the factory comes back with one reference already taken,
-        // which is what `from_raw` adopts.
-        let factory = unsafe { ComPtr::from_raw(raw) }.ok_or(ModuleError::NoFactory)?;
-
-        let exit = exit_symbols().iter().find_map(|name| {
-            // SAFETY: the symbol, where present, is the module's own
-            // shutdown, whose signature the SDK fixes.
-            unsafe { library.get::<unsafe extern "system" fn() -> bool>(name) }
-                .ok()
-                .map(|symbol| *symbol)
-        });
-
+        let (binary, factory) = binary::Binary::load(bundle)?;
         let mut module = Self {
-            factory: Some(factory),
-            exit,
-            library,
-            _handle: handle,
+            factory,
+            _binary: binary,
             path: bundle.to_path_buf(),
             entries: Vec::new(),
         };
@@ -186,9 +153,7 @@ impl Vst3Module {
     }
 
     fn read_entries(&self) -> Vec<ModuleEntry> {
-        let Some(factory) = self.factory.as_ref() else {
-            return Vec::new();
-        };
+        let factory = &self.factory;
         let two = factory.cast::<IPluginFactory2>();
         // SAFETY: the factory's own function, on a live factory.
         let count = unsafe { factory.countClasses() };
@@ -242,7 +207,7 @@ impl Vst3Module {
     }
 
     fn create<I: vst3::Interface>(&self, cid: &TUID) -> Option<ComPtr<I>> {
-        let factory = self.factory.as_ref()?;
+        let factory = &self.factory;
         let mut obj: *mut c_void = std::ptr::null_mut();
         let iid = I::IID;
         // SAFETY: the factory's own function, with a class id and an interface
@@ -262,50 +227,11 @@ impl Vst3Module {
     }
 }
 
-impl Drop for Vst3Module {
-    fn drop(&mut self) {
-        // The factory goes before the module is shut down, and the module before
-        // the library is unloaded. Any other order unloads a library somebody is
-        // still inside.
-        drop(self.factory.take());
-        if let Some(exit) = self.exit {
-            // SAFETY: the module's own function, paired with the entry point
-            // that succeeded in `open`, after every object from it is released
-            // — each instance holds an `Arc` of this module.
-            unsafe { exit() };
-        }
-        let _ = &self.library;
-    }
-}
-
-fn entry_symbols() -> &'static [&'static [u8]] {
-    #[cfg(target_os = "windows")]
-    {
-        &[b"InitDll\0"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &[b"bundleEntry\0", b"BundleEntry\0"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &[b"ModuleEntry\0"]
-    }
-}
-
-fn exit_symbols() -> &'static [&'static [u8]] {
-    #[cfg(target_os = "windows")]
-    {
-        &[b"ExitDll\0"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &[b"bundleExit\0", b"BundleExit\0"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &[b"ModuleExit\0"]
-    }
+#[derive(Default)]
+pub struct ControllerUpdates {
+    controller: Option<ComPtr<IEditController>>,
+    module: Option<Arc<Vst3Module>>,
+    values: Vec<(u32, f64)>,
 }
 
 pub struct Vst3Instance {
@@ -318,7 +244,6 @@ pub struct Vst3Instance {
     /// wearing a second face. It decides one thing, and it decides it twice: a
     /// single-object plugin is initialised once and terminated once.
     split: bool,
-    link: Option<Link>,
     /// The handler the controller was given, kept alive for as long as it holds
     /// the pointer.
     handler: ComWrapper<Handler>,
@@ -326,15 +251,23 @@ pub struct Vst3Instance {
     context: ComWrapper<HostContext>,
     /// The queues one block's parameter values are laid into, allocated once.
     changes: ComWrapper<Changes>,
-    buses: Buses,
+    outgoing: ComWrapper<Changes>,
     /// The project's values, in **plain** units, by the plugin's own parameter
-    /// id. Laid into every block as its baseline: VST3's processor has no door
+    /// id. Sent as its initial values: VST3's processor has no door
     /// for a value outside a block, so the host carries them (see this module's
     /// note).
     initial: Vec<(u32, f64)>,
+    applied: BTreeMap<u32, f64>,
+    audio: processing::AudioState,
     offline: bool,
     activated: bool,
     processing: bool,
+    routing: Option<PortRouting>,
+    inputs: processing::Buses,
+    outputs: processing::Buses,
+    connections: Option<messages::Connections>,
+    editor: Option<editor::Editor>,
+    edits: crate::gestures::EditorEvents,
     /// Last, so the module outlives the plugin.
     module: Arc<Vst3Module>,
 }
@@ -352,7 +285,7 @@ impl Vst3Instance {
             .ok_or_else(|| HostError::NoSuchPlugin(plugin_id.to_owned()))?;
         let component: ComPtr<IComponent> = module.create(&cid).ok_or(HostError::NotCreated)?;
 
-        let context = ComWrapper::new(HostContext);
+        let context = ComWrapper::new(HostContext::default());
         let as_unknown = context
             .to_com_ptr::<FUnknown>()
             .ok_or(HostError::NotCreated)?;
@@ -393,7 +326,11 @@ impl Vst3Instance {
             None => component.cast::<IEditController>(),
         };
 
-        let handler = ComWrapper::new(Handler);
+        let handler = ComWrapper::new(Handler::default());
+        let connections = controller
+            .as_ref()
+            .filter(|_| split)
+            .and_then(|controller| messages::Connections::open(&component, controller));
         if let Some(controller) = controller.as_ref() {
             if let Some(pointer) = handler.to_com_ptr::<IComponentHandler>() {
                 // SAFETY: the controller's own function, with a handler that
@@ -401,24 +338,28 @@ impl Vst3Instance {
                 unsafe { controller.setComponentHandler(pointer.as_ptr()) };
             }
         }
-        let halves = controller.as_ref().filter(|_| split);
-        let link = halves.and_then(|controller| Link::between(&component, controller));
-
         Ok(Self {
             module,
             component,
             processor,
             controller,
             split,
-            link,
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
-            buses: Buses::default(),
+            outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
+            applied: BTreeMap::new(),
+            audio: processing::AudioState::default(),
             offline: false,
             activated: false,
             processing: false,
+            routing: None,
+            inputs: Default::default(),
+            outputs: Default::default(),
+            connections,
+            editor: None,
+            edits: Default::default(),
         })
     }
 
@@ -519,7 +460,7 @@ impl Vst3Instance {
                 min,
                 max,
                 default,
-                flags: clap_flags_of(&info, max - min),
+                flags: crate::vst3_units::clap_flags_of(&info, max - min),
             });
         }
         params
@@ -529,22 +470,6 @@ impl Vst3Instance {
         let controller = self.controller.as_ref()?;
         // SAFETY: the controller's own functions, on a live controller.
         Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
-    }
-
-    pub(crate) fn settle(&self) {
-        let state = ComWrapper::new(Stream::default());
-        let (Some(controller), Some(pointer)) = (&self.controller, state.to_com_ptr::<IBStream>())
-        else {
-            return;
-        };
-        // SAFETY: the plugin's own functions, on its two live halves, with a
-        // stream that outlives both calls, outside a block.
-        unsafe {
-            if self.component.getState(pointer.as_ptr()) == kResultOk {
-                state.rewind();
-                controller.setComponentState(pointer.as_ptr());
-            }
-        }
     }
 
     /// The latency the plugin reports, in samples.
@@ -561,304 +486,13 @@ impl Vst3Instance {
         self.offline = offline;
         true
     }
-
-    /// Hand both halves the blob the project saved.
-    ///
-    /// The blob is the two VST3 streams, length-prefixed
-    /// ([`split_state`]): the processor's, then the controller's. **Both** are
-    /// delivered — the processor gets its own, and the controller gets the
-    /// processor's through `setComponentState` as well as its own through
-    /// `setState`. Skipping the middle one is §9's first trap: the knobs and the
-    /// sound then disagree after a reload.
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream, and
-    /// [`HostError::StateRefused`] when the component will not take the blob.
-    pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        let (processor_state, controller_state) = split_state(bytes);
-        let stream = ComWrapper::new(Stream::over(processor_state.to_vec()));
-        let pointer = stream
-            .to_com_ptr::<IBStream>()
-            .ok_or(HostError::StateRefused)?;
-        // SAFETY: the plugin's own function, with a stream that outlives the
-        // call, while the plugin is deactivated.
-        if unsafe { self.component.setState(pointer.as_ptr()) } != kResultOk {
-            return Err(HostError::StateRefused);
-        }
-        if let Some(controller) = self.controller.as_ref() {
-            stream.rewind();
-            // SAFETY: as above — the controller reads the *processor's* blob so
-            // that the two halves agree.
-            unsafe { controller.setComponentState(pointer.as_ptr()) };
-            let own = ComWrapper::new(Stream::over(controller_state.to_vec()));
-            if let Some(pointer) = own.to_com_ptr::<IBStream>() {
-                // SAFETY: as above, with the controller's own blob.
-                unsafe { controller.setState(pointer.as_ptr()) };
-            }
-        }
-        Ok(())
-    }
-
-    /// The blob to write into the `.lum`: both halves, length-prefixed. Never
-    /// parsed, always round-tripped (§4).
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream and
-    /// [`HostError::StateUnsaved`] when the component will not save.
-    pub fn save_state(&self) -> Result<Vec<u8>, HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        let processor_state = ComWrapper::new(Stream::default());
-        let pointer = processor_state
-            .to_com_ptr::<IBStream>()
-            .ok_or(HostError::StateUnsaved)?;
-        // SAFETY: the plugin's own function, with a stream that outlives the
-        // call, while the plugin is not processing.
-        if unsafe { self.component.getState(pointer.as_ptr()) } != kResultOk {
-            return Err(HostError::StateUnsaved);
-        }
-        let mut controller_bytes = Vec::new();
-        if let Some(controller) = self.controller.as_ref() {
-            let own = ComWrapper::new(Stream::default());
-            if let Some(pointer) = own.to_com_ptr::<IBStream>() {
-                // SAFETY: as above.
-                if unsafe { controller.getState(pointer.as_ptr()) } == kResultOk {
-                    controller_bytes = own.taken();
-                }
-            }
-        }
-        Ok(join_state(&processor_state.taken(), &controller_bytes))
-    }
-
-    /// Remember the project's values, and put them on the controller so that its
-    /// own saved state agrees with them.
-    ///
-    /// This is VST3's stand-in for CLAP's `params.flush`, and it runs at the
-    /// same moment: after the state, because a saved blob is last year's answer
-    /// and the project's keyframes are this year's.
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream.
-    pub fn flush_params(&mut self, events: &[ParamEvent]) -> Result<(), HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        for event in events {
-            if let Some(slot) = self.initial.iter_mut().find(|(id, _)| *id == event.id) {
-                slot.1 = event.value;
-            } else {
-                self.initial.push((event.id, event.value));
-            }
-            if let Some(controller) = self.controller.as_ref() {
-                // SAFETY: the controller's own functions, on a live controller,
-                // outside a block.
-                unsafe {
-                    let normalised = controller.plainParamToNormalized(event.id, event.value);
-                    controller.setParamNormalized(event.id, normalised);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Prepare the plugin for 512-frame blocks at `rate` hertz, on a stereo
-    /// pair.
-    ///
-    /// The buses are negotiated here rather than at describe because
-    /// `setBusArrangements` is an inactive-state call that changes what the
-    /// plugin *is*: v1 hosts stereo effect plugins, main in and main out, and
-    /// every other bus is left inactive (§4).
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::BusRefused`] when the plugin will not take a stereo pair,
-    /// and [`HostError::ActivateRefused`].
-    pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
-        if self.activated {
-            return Ok(());
-        }
-        let wide = |is_input| -> Vec<u32> {
-            let ports = self.buses(is_input);
-            ports.iter().map(|port| port.channels).collect()
-        };
-        let (inputs, outputs) = (wide(true), wide(false));
-        self.buses.arrange(&self.processor, &inputs, &outputs)?;
-
-        // The mains carry the layer's sound; anything else — an aux, a
-        // sidechain — is switched off rather than fed silence.
-        for (is_input, direction) in [
-            (true, BusDirections_::kInput),
-            (false, BusDirections_::kOutput),
-        ] {
-            let count = self.bus_count(is_input);
-            for index in 0..count {
-                let on = u8::from(index == 0);
-                // SAFETY: `index` is below the count the plugin reported.
-                unsafe {
-                    self.component.activateBus(
-                        MediaTypes_::kAudio as i32,
-                        direction as i32,
-                        index,
-                        on,
-                    );
-                }
-            }
-        }
-
-        let mut setup = ProcessSetup {
-            processMode: if self.offline {
-                ProcessModes_::kOffline as i32
-            } else {
-                ProcessModes_::kRealtime as i32
-            },
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
-            maxSamplesPerBlock: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            sampleRate: rate,
-        };
-        // SAFETY: the plugin's own function, with a live setup, while inactive.
-        if unsafe { self.processor.setupProcessing(&mut setup) } != kResultOk {
-            return Err(HostError::ActivateRefused);
-        }
-        // SAFETY: the plugin's own function, after a successful setup.
-        if unsafe { self.component.setActive(1) } != kResultOk {
-            return Err(HostError::ActivateRefused);
-        }
-        self.activated = true;
-        Ok(())
-    }
-
-    pub fn start_processing(&mut self) -> Result<(), HostError> {
-        if self.processing {
-            return Ok(());
-        }
-        if !self.activated {
-            return Err(HostError::StartRefused);
-        }
-        // SAFETY: the plugin's own function, after a successful `setActive`.
-        let started = unsafe { self.processor.setProcessing(1) };
-        if started != kResultOk && started != kNotImplemented {
-            return Err(HostError::StartRefused);
-        }
-        self.processing = true;
-        Ok(())
-    }
-
-    pub fn process(&mut self, block: &mut Block, events: &[ParamEvent]) -> Result<(), HostError> {
-        if !self.processing {
-            return Err(HostError::NotProcessing);
-        }
-        self.load_changes(events);
-
-        let (input, output, context) = block.planes();
-        // Separate in and out, always: in-place is where plugin bugs live (§9).
-        let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
-        let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
-        let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
-        let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
-
-        let (incoming, outgoing) = self.buses.filled(&mut in_planes, &mut out_planes);
-        let changes = self
-            .changes
-            .to_com_ptr::<IParameterChanges>()
-            .ok_or(HostError::ProcessFailed)?;
-
-        let mut data = ProcessData {
-            processMode: if self.offline {
-                ProcessModes_::kOffline as i32
-            } else {
-                ProcessModes_::kRealtime as i32
-            },
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
-            numSamples: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            numInputs: i32::try_from(incoming.len()).unwrap_or(1),
-            numOutputs: i32::try_from(outgoing.len()).unwrap_or(1),
-            inputs: incoming.as_mut_ptr(),
-            outputs: outgoing.as_mut_ptr(),
-            inputParameterChanges: changes.as_ptr(),
-            outputParameterChanges: std::ptr::null_mut(),
-            inputEvents: std::ptr::null_mut(),
-            outputEvents: std::ptr::null_mut(),
-            processContext: context,
-        };
-
-        // Denormals off for the call and restored after it, as both standards
-        // assume (§3).
-        let _denormals = lumit_core::fx::audio_chain::Denormals::on();
-        // SAFETY: every pointer in `data` is to a live local that outlives this
-        // call, the planes are `numSamples` long, and the plugin is in the
-        // processing state VST3 requires.
-        if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
-            return Err(HostError::ProcessFailed);
-        }
-        Ok(())
-    }
-
-    /// Lay this block's values into the queues: the project's baseline first,
-    /// then whatever automation this block carries over the top.
-    fn load_changes(&self, events: &[ParamEvent]) {
-        self.changes.reset();
-        for (id, plain) in &self.initial {
-            if events.iter().any(|event| event.id == *id) {
-                continue;
-            }
-            self.changes.point(*id, 0, self.normalise(*id, *plain));
-        }
-        let mut sorted: Vec<&ParamEvent> = events.iter().collect();
-        sorted.sort_by_key(|event| event.time);
-        for event in sorted {
-            let offset = i32::try_from(event.time).unwrap_or(0);
-            self.changes
-                .point(event.id, offset, self.normalise(event.id, event.value));
-        }
-    }
-
-    /// One plain value as the queue carries it. **Asked of the controller every
-    /// time** — never cached, because a plugin re-scales its ranges out of a
-    /// state blob (§9's second trap).
-    fn normalise(&self, id: u32, plain: f64) -> f64 {
-        match self.controller.as_ref() {
-            // SAFETY: the controller's own function, on a live controller, from
-            // the one thread that drives this instance.
-            Some(controller) => unsafe { controller.plainParamToNormalized(id, plain) },
-            None => plain.clamp(0.0, 1.0),
-        }
-    }
-
-    pub fn stop_processing(&mut self) {
-        if !self.processing {
-            return;
-        }
-        self.processing = false;
-        // SAFETY: the plugin's own function, paired with the `setProcessing`
-        // that succeeded.
-        unsafe { self.processor.setProcessing(0) };
-    }
-
-    /// Undo [`Vst3Instance::activate`]. Stops processing first: a plugin may not
-    /// be deactivated while it is processing.
-    pub fn deactivate(&mut self) {
-        self.stop_processing();
-        if !self.activated {
-            return;
-        }
-        self.activated = false;
-        // SAFETY: the plugin's own function, paired with the `setActive` that
-        // succeeded.
-        unsafe { self.component.setActive(0) };
-    }
 }
 
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
+        self.editor.take();
         self.deactivate();
-        drop(self.link.take());
+        self.connections.take();
         if let Some(controller) = self.controller.as_ref() {
             // SAFETY: the controller's own functions — the handler is dropped
             // after this, so it is still alive while the controller lets go of
@@ -876,316 +510,55 @@ impl Drop for Vst3Instance {
         // succeeded. The module `Arc` is dropped after this, so the library is
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.context.sources.clear();
         let _ = (&self.context, &self.handler, &self.changes);
     }
 }
 
-/// What a plugin can ask of the host from inside a callback.
+/// The host, as the plugin sees it.
 ///
-/// Nothing is kept: a changed latency is read off the plugin after each block.
-/// The gestures — begin, perform, end — are
-/// accepted and dropped: v1 has nowhere to put a value the plugin changed,
-/// because the plugin's own window is the follow-on package (§6).
-struct Handler;
-
-impl Class for Handler {
-    type Interfaces = (IComponentHandler,);
-}
-
-impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn performEdit(&self, _id: ParamID, _value: ParamValue) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn restartComponent(&self, _flags: i32) -> tresult {
-        kResultOk
-    }
-}
-
+/// It answers its name and refuses to build anything, which is a complete and
+/// honest answer: the objects a plugin asks a host to create — messages,
+/// attribute lists — belong to the connection between the two halves, and v1
+/// does not wire one (see [`Vst3Instance::create`]).
 #[derive(Default)]
-struct Stream {
-    bytes: RefCell<Vec<u8>>,
-    at: Cell<i64>,
+struct HostContext {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    sources: run_loop::Sources,
 }
 
-impl Stream {
-    fn over(bytes: Vec<u8>) -> Self {
-        Self {
-            bytes: RefCell::new(bytes),
-            at: Cell::new(0),
-        }
-    }
+impl Class for HostContext {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    type Interfaces = (IHostApplication, vst3::Steinberg::Linux::IRunLoop);
+    #[cfg(any(windows, target_os = "macos"))]
+    type Interfaces = (IHostApplication,);
 }
 
-trait Rewind {
-    fn rewind(&self);
-    fn taken(&self) -> Vec<u8>;
-}
-
-impl Rewind for ComWrapper<Stream> {
-    fn rewind(&self) {
-        self.at.set(0);
-    }
-
-    fn taken(&self) -> Vec<u8> {
-        self.bytes
-            .try_borrow()
-            .map(|bytes| bytes.clone())
-            .unwrap_or_default()
-    }
-}
-
-impl Class for Stream {
-    type Interfaces = (IBStream,);
-}
-
-impl IBStreamTrait for Stream {
-    unsafe fn read(&self, buffer: *mut c_void, num_bytes: i32, read: *mut i32) -> tresult {
-        if buffer.is_null() || num_bytes < 0 {
+impl IHostApplicationTrait for HostContext {
+    unsafe fn getName(&self, name: *mut String128) -> tresult {
+        if name.is_null() {
             return kInvalidArgument;
         }
-        let Ok(bytes) = self.bytes.try_borrow() else {
-            return kInvalidArgument;
-        };
-        let at = usize::try_from(self.at.get()).unwrap_or(usize::MAX);
-        let left = bytes.len().saturating_sub(at);
-        let wanted = usize::try_from(num_bytes).unwrap_or(0).min(left);
-        if wanted > 0 {
-            // SAFETY: `wanted` bytes remain in the blob and the caller
-            // guarantees the buffer holds them.
-            unsafe {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr().add(at), buffer.cast::<u8>(), wanted);
-            }
-        }
-        self.at.set(
-            self.at
-                .get()
-                .saturating_add(i64::try_from(wanted).unwrap_or(0)),
-        );
-        if !read.is_null() {
-            // SAFETY: the caller guarantees a writable count.
-            unsafe { *read = i32::try_from(wanted).unwrap_or(0) };
-        }
+        // SAFETY: the caller guarantees a writable `String128`.
+        unsafe { write_wide(&mut *name, "Lumit") };
         kResultOk
     }
 
-    unsafe fn write(&self, buffer: *mut c_void, num_bytes: i32, written: *mut i32) -> tresult {
-        if buffer.is_null() || num_bytes < 0 {
-            return kInvalidArgument;
-        }
-        let Ok(mut bytes) = self.bytes.try_borrow_mut() else {
-            return kInvalidArgument;
-        };
-        let count = usize::try_from(num_bytes).unwrap_or(0);
-        // A plugin in a loop must not fill our memory (docs/12 §2.3), the same
-        // ceiling the CLAP stream carries.
-        const CAP: usize = 64 * 1024 * 1024;
-        if bytes.len().saturating_add(count) > CAP {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees `count` readable bytes.
-        let incoming = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), count) };
-        let at = usize::try_from(self.at.get()).unwrap_or(usize::MAX);
-        if at > bytes.len() {
-            bytes.resize(at, 0);
-        }
-        let end = at.saturating_add(count);
-        if end > bytes.len() {
-            bytes.resize(end, 0);
-        }
-        if let Some(slot) = bytes.get_mut(at..end) {
-            slot.copy_from_slice(incoming);
-        }
-        self.at.set(i64::try_from(end).unwrap_or(i64::MAX));
-        if !written.is_null() {
-            // SAFETY: the caller guarantees a writable count.
-            unsafe { *written = i32::try_from(count).unwrap_or(0) };
-        }
-        kResultOk
-    }
-
-    unsafe fn seek(&self, pos: i64, mode: i32, result: *mut i64) -> tresult {
-        let Ok(bytes) = self.bytes.try_borrow() else {
-            return kInvalidArgument;
-        };
-        const SET: i32 = 0;
-        const CUR: i32 = 1;
-        const END: i32 = 2;
-        let base = match mode {
-            SET => 0,
-            CUR => self.at.get(),
-            END => i64::try_from(bytes.len()).unwrap_or(i64::MAX),
-            _ => return kInvalidArgument,
-        };
-        let at = base.saturating_add(pos).max(0);
-        self.at.set(at);
-        if !result.is_null() {
-            // SAFETY: the caller guarantees a writable position.
-            unsafe { *result = at };
-        }
-        kResultOk
-    }
-
-    unsafe fn tell(&self, pos: *mut i64) -> tresult {
-        if pos.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees a writable position.
-        unsafe { *pos = self.at.get() };
-        kResultOk
-    }
-}
-
-#[derive(Default)]
-struct Queue {
-    id: Cell<u32>,
-    points: RefCell<Vec<(i32, f64)>>,
-}
-
-impl Class for Queue {
-    type Interfaces = (IParamValueQueue,);
-}
-
-impl IParamValueQueueTrait for Queue {
-    unsafe fn getParameterId(&self) -> ParamID {
-        self.id.get()
-    }
-
-    unsafe fn getPointCount(&self) -> i32 {
-        self.points
-            .try_borrow()
-            .map_or(0, |points| i32::try_from(points.len()).unwrap_or(0))
-    }
-
-    unsafe fn getPoint(&self, index: i32, offset: *mut i32, value: *mut ParamValue) -> tresult {
-        let Ok(points) = self.points.try_borrow() else {
-            return kInvalidArgument;
-        };
-        let Some(point) = usize::try_from(index).ok().and_then(|at| points.get(at)) else {
-            return kInvalidArgument;
-        };
-        if offset.is_null() || value.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees both are writable.
-        unsafe {
-            *offset = point.0;
-            *value = point.1;
-        }
-        kResultOk
-    }
-
-    unsafe fn addPoint(&self, offset: i32, value: ParamValue, index: *mut i32) -> tresult {
-        let Ok(mut points) = self.points.try_borrow_mut() else {
-            return kInvalidArgument;
-        };
-        points.push((offset, value));
-        if !index.is_null() {
-            // SAFETY: the caller guarantees a writable index.
-            unsafe { *index = i32::try_from(points.len().saturating_sub(1)).unwrap_or(0) };
-        }
-        kResultOk
-    }
-}
-
-/// The queues one block carries, allocated once and refilled.
-///
-/// A plugin reads them from inside `process` and never after it, so the same
-/// objects serve every block — which is what keeps a block free of allocation
-/// (docs/14's budgeted allocations).
-#[derive(Default)]
-struct Changes {
-    queues: RefCell<Vec<ComWrapper<Queue>>>,
-    live: Cell<usize>,
-}
-
-impl Class for Changes {
-    type Interfaces = (IParameterChanges,);
-}
-
-impl Changes {
-    fn reset(&self) {
-        self.live.set(0);
-        if let Ok(queues) = self.queues.try_borrow() {
-            for queue in queues.iter() {
-                if let Ok(mut points) = queue.points.try_borrow_mut() {
-                    points.clear();
-                }
-            }
-        }
-    }
-
-    /// One value for one parameter at one frame. Points for the same parameter
-    /// share a queue, which is what VST3 expects and what lets a plugin read a
-    /// ramp in order.
-    fn point(&self, id: u32, offset: i32, normalised: f64) {
-        let Ok(mut queues) = self.queues.try_borrow_mut() else {
-            return;
-        };
-        let live = self.live.get();
-        let existing = queues
-            .iter()
-            .take(live)
-            .position(|queue| queue.id.get() == id);
-        let at = match existing {
-            Some(at) => at,
-            None => {
-                if queues.len() <= live {
-                    queues.push(ComWrapper::new(Queue::default()));
-                }
-                if let Some(queue) = queues.get(live) {
-                    queue.id.set(id);
-                }
-                self.live.set(live.saturating_add(1));
-                live
-            }
-        };
-        if let Some(queue) = queues.get(at) {
-            if let Ok(mut points) = queue.points.try_borrow_mut() {
-                points.push((offset, normalised));
-            }
-        }
-    }
-}
-
-impl IParameterChangesTrait for Changes {
-    unsafe fn getParameterCount(&self) -> i32 {
-        i32::try_from(self.live.get()).unwrap_or(0)
-    }
-
-    unsafe fn getParameterData(&self, index: i32) -> *mut IParamValueQueue {
-        let Ok(queues) = self.queues.try_borrow() else {
-            return std::ptr::null_mut();
-        };
-        let Some(at) = usize::try_from(index)
-            .ok()
-            .filter(|at| *at < self.live.get())
-        else {
-            return std::ptr::null_mut();
-        };
-        queues.get(at).map_or(std::ptr::null_mut(), |queue| {
-            queue
-                .as_com_ref::<IParamValueQueue>()
-                .map_or(std::ptr::null_mut(), |reference| reference.as_ptr())
-        })
-    }
-
-    unsafe fn addParameterData(
+    unsafe fn createInstance(
         &self,
-        _id: *const ParamID,
-        _index: *mut i32,
-    ) -> *mut IParamValueQueue {
-        // The host writes this list; a plugin adding to it would be a plugin
-        // automating the host, which is the editor window's business (§6).
-        std::ptr::null_mut()
+        cid: *mut TUID,
+        iid: *mut TUID,
+        obj: *mut *mut c_void,
+    ) -> tresult {
+        let (Some(cid), Some(iid), Some(obj)) =
+            (unsafe { cid.as_ref() }, unsafe { iid.as_ref() }, unsafe {
+                obj.as_mut()
+            })
+        else {
+            return kInvalidArgument;
+        };
+        messages::create(cid, iid, obj)
     }
 }
 

@@ -1,7 +1,10 @@
 //! Lens dirt's passes (`fx_lens_dirt.wgsl`): the highlights at an eighth of the
 //! size and spread, the soft dirt at a quarter, the rest drawn and lit at full size.
 
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+
+use crate::GpuContext;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
@@ -138,13 +141,16 @@ impl LensDirtFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_noise_core.wgsl"),
-                    include_str!("../fx_lens_dirt.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_noise_core.wgsl"),
+                        include_str!("../fx_lens_dirt.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         let compute = |label: &str, entry: &str, slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
@@ -153,7 +159,7 @@ impl LensDirtFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,

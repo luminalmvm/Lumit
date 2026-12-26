@@ -43,7 +43,7 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a text layer can be retyped, resized and recoloured',
+    testWidgets('a text layer can be retyped and resized in the shared controls',
         (tester) async {
       final p = withComp();
       final text = p.comp.addTextLayer();
@@ -60,7 +60,9 @@ void main() {
       expect(text.getText()!.text, 'Hello',
           reason: 'the words reached the document');
 
-      await tester.tap(find.byKey(const ValueKey('src-text-size')));
+      final size = find.byKey(const ValueKey('text-size'));
+      await tester.ensureVisible(size);
+      await tester.tap(size);
       await tester.pump();
       await tester.enterText(find.byType(EditableText).last, '96');
       await tester.testTextInput.receiveAction(TextInputAction.done);

@@ -1,7 +1,7 @@
 use rsmpeg::avutil::AVFrame;
 use rsmpeg::ffi;
 
-use super::{send_picture, Encoder, VideoTrack};
+use super::{write_video_frame, Encoder, VideoTrack};
 use crate::MediaError;
 
 const ONE: i64 = 1 << 16;
@@ -74,8 +74,7 @@ fn table(cs: i32) -> [i64; 4] {
 
 fn takes_planes(track: &VideoTrack) -> bool {
     cfg!(target_arch = "x86_64")
-        && track.encode_pix_fmt == ffi::AV_PIX_FMT_YUV420P
-        && track.src_pix_fmt == ffi::AV_PIX_FMT_RGBA
+        && matches!(&track.input, super::VideoInput::Cpu {source, encode_pix_fmt: ffi::AV_PIX_FMT_YUV420P, ..} if source.format == ffi::AV_PIX_FMT_RGBA)
         && track.width % 2 == 0
         && track.height % 2 == 0
         && track.height >= 16
@@ -133,13 +132,13 @@ impl Encoder {
         let mut frame = AVFrame::new();
         frame.set_width(track.width);
         frame.set_height(track.height);
-        frame.set_format(track.encode_pix_fmt);
+        frame.set_format(ffi::AV_PIX_FMT_YUV420P);
         frame
             .alloc_buffer()
             .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
         copy_plane(frame.data[0], frame.linesize[0], y, luma, (width, height))?;
         copy_plane(frame.data[1], frame.linesize[1], u, chroma, (half, rows))?;
         copy_plane(frame.data[2], frame.linesize[2], v, chroma, (half, rows))?;
-        send_picture(track, output, frame)
+        write_video_frame(track, output, frame)
     }
 }

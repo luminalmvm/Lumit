@@ -37,7 +37,9 @@ pub(super) fn render_item(
         }),
         _ => state.angles.take().filter(|latch| latch.view != req.view),
     };
-    let document = {
+    let document = if let crate::scratch::ScratchOf::Library { doc, .. } = &req.of {
+        doc.clone()
+    } else {
         let document = req.project.state()?;
         let document = document.read().map_err(|_| BridgeError::ReadFailed)?;
         document.store.snapshot()
@@ -57,6 +59,7 @@ pub(super) fn render_item(
         return Ok(());
     };
     let duration = lumit_core::time::Duration(duration);
+    let comp = req.of.comp_id();
     let Some(document) =
         crate::scratch::document_with(&document, req.of, req.effects, req.size, rate, duration)
     else {
@@ -74,7 +77,6 @@ pub(super) fn render_item(
     if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
         state.sharpen = None;
     }
-    let comp = req.of.comp_id();
     watched(state, stream, req.frame, true, |state, stream| {
         publish_frame(
             state,

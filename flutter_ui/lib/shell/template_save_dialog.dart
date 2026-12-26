@@ -13,6 +13,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../panels/preset_library.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -22,19 +23,21 @@ import 'settings_account.dart' show askBefore;
 const double _labelColumn = 64;
 
 Future<void> saveGraphicsTemplate(
-    BuildContext context, CompositionReference comp) async {
+    BuildContext context, CompositionReference comp,
+    {String? initialGroup}) async {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
+  final project = app.project;
   final ownId = comp.getTemplate()?.id;
   List<BridgeLibraryTemplate> library;
   try {
-    library = listTemplates();
+    library = (await PresetLibrary.read(ui)).index.templates;
   } catch (_) {
     library = const [];
   }
-  final saved = ownId == null
-      ? null
-      : library.where((t) => t.id == ownId).firstOrNull;
+  if (!context.mounted || app.project != project) return;
+  final saved =
+      ownId == null ? null : library.where((t) => t.id == ownId).firstOrNull;
   List<BridgeFontUse> fonts;
   try {
     fonts = comp.templateFonts();
@@ -46,11 +49,10 @@ Future<void> saveGraphicsTemplate(
       for (var g = t.group; g.isNotEmpty; g = _parentOf(g)) g,
   }.toList()
     ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-  final name = TextEditingController(
-      text: saved?.name ?? comp.getSettings().name);
-  name.selection =
-      TextSelection(baseOffset: 0, extentOffset: name.text.length);
-  final group = TextEditingController(text: saved?.group ?? '');
+  final name =
+      TextEditingController(text: saved?.name ?? comp.getSettings().name);
+  name.selection = TextSelection(baseOffset: 0, extentOffset: name.text.length);
+  final group = TextEditingController(text: initialGroup ?? saved?.group ?? '');
   final done = await showLumitModal<bool>(
     context: context,
     id: 'save-graphics-template',
@@ -67,6 +69,7 @@ Future<void> saveGraphicsTemplate(
   name.dispose();
   group.dispose();
   if (done ?? false) {
+    ui.model.refresh();
     ui.presetsChanged.value++;
     app.notifyDocumentChanged();
   }
@@ -104,6 +107,9 @@ class _SaveTemplate extends StatefulWidget {
 
 class _SaveTemplateState extends State<_SaveTemplate> {
   bool _packFonts = false;
+  bool _poster = false;
+  bool _area = false;
+  late final bool _hasArea;
   bool _saving = false;
 
   String? _failed;
@@ -125,6 +131,7 @@ class _SaveTemplateState extends State<_SaveTemplate> {
   @override
   void initState() {
     super.initState();
+    _hasArea = widget.comp.getWorkArea() != null;
     widget.name.addListener(_changed);
   }
 
@@ -148,8 +155,8 @@ class _SaveTemplateState extends State<_SaveTemplate> {
     final there = templateAt(name: name, group: group);
     if (there != null &&
         there != widget.ownId &&
-        !await askBefore(context, l10n.templateReplace(name),
-            l10n.gradeLookReplaceYes)) {
+        !await askBefore(
+            context, l10n.templateReplace(name), l10n.gradeLookReplaceYes)) {
       return;
     }
     if (!mounted) return;
@@ -160,7 +167,10 @@ class _SaveTemplateState extends State<_SaveTemplate> {
     _holdEscape = EscapeLadder.register(EscapeRung.dialog, () => true);
     try {
       await widget.comp
-          .saveTemplate(name: name, group: group, packFonts: _packFonts);
+          .saveTemplate(name: name, group: group, packFonts: _packFonts,
+              preview: BridgeTemplatePreview(
+                  poster: _poster ? Provider.of<LumitUiState>(context,listen:false).playheadFrame.value : null,
+                  workArea: _area));
     } catch (error) {
       _holdEscape?.call();
       _holdEscape = null;
@@ -196,7 +206,7 @@ class _SaveTemplateState extends State<_SaveTemplate> {
                   start: group.isEmpty ? 0 : '/'.allMatches(group).length * 18),
               child: Text(
                   group.isEmpty
-                      ? l10n.graphicsTemplates
+                      ? l10n.presetGenerators
                       : group.substring(group.lastIndexOf('/') + 1),
                   overflow: TextOverflow.ellipsis),
             ),
@@ -246,7 +256,7 @@ class _SaveTemplateState extends State<_SaveTemplate> {
                         child: HouseTextField(
                           key: const ValueKey('template-save-group'),
                           controller: widget.group,
-                          hint: l10n.graphicsTemplates,
+                          hint: l10n.presetGenerators,
                           width: double.infinity,
                           onSubmitted: (_) => _save(),
                         ),
@@ -262,8 +272,8 @@ class _SaveTemplateState extends State<_SaveTemplate> {
                               final box =
                                   context.findRenderObject() as RenderBox?;
                               if (box == null) return;
-                              _pickGroup(box.localToGlobal(
-                                  Offset(0, box.size.height)));
+                              _pickGroup(box
+                                  .localToGlobal(Offset(0, box.size.height)));
                             },
                             child: lumitIcon(LumitIcon.twirlOpen,
                                 size: iconSize, color: t.textMuted),
@@ -275,6 +285,20 @@ class _SaveTemplateState extends State<_SaveTemplate> {
                 ),
                 const SizedBox(height: 10),
                 HouseCheckbox(
+                  value: _poster,
+                  label: l10n.presetPosterHere,
+                  onChanged: _saving ? null : (v) => setState(() => _poster = v),
+                ),
+                if (_hasArea) ...[
+                  const SizedBox(height: 8),
+                  HouseCheckbox(
+                    value: _area,
+                    label: l10n.presetLoopArea,
+                    onChanged: _saving ? null : (v) => setState(() => _area = v),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                HouseCheckbox(
                   key: const ValueKey('template-save-pack-fonts'),
                   value: _packFonts && packable,
                   label: l10n.templatePackFonts,
@@ -284,8 +308,8 @@ class _SaveTemplateState extends State<_SaveTemplate> {
                 ),
                 for (final font in widget.fonts)
                   Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                        start: 22, top: 4),
+                    padding:
+                        const EdgeInsetsDirectional.only(start: 22, top: 4),
                     child: Row(
                       children: [
                         Flexible(

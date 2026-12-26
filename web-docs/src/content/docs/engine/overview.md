@@ -34,8 +34,8 @@ Each OpenFX plugin bundle and each audio plugin file runs in a process of its ow
 
 ## GPU first
 
-On Windows and Linux, Lumit renders with Vulkan alone. Where only a software Vulkan
-driver answers, Lumit draws on the processor. On macOS it uses Metal.
+Lumit renders on the GPU using Vulkan on Windows and Linux and Metal on macOS.
+On Windows and Linux the desktop interface and renderer share a Vulkan device.
 
 ## Related
 

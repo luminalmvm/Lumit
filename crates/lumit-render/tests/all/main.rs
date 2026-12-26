@@ -41,7 +41,6 @@ mod psd_layers_end_to_end;
 mod roto_end_to_end;
 mod scene_passes;
 mod shake_still;
-mod shared_present;
 mod sim_end_to_end;
 mod sim_reference;
 mod smoke_end_to_end;

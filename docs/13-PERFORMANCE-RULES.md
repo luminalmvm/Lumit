@@ -165,8 +165,7 @@ with Undo when an edit caused it. Export draws it anyway.
   under about 500 ms.
 - The renderer owns its device. On loss the worker drops it, builds a new one, refills
   from RAM and disk, republishes the frame and shows one status line.
-- Still owed: the shader cache, DRED, CPU fallback after repeated loss, resuming an export
-  mid-item.
+- Still owed: DRED, CPU fallback after repeated loss, and resuming an export mid-item.
 
 ## 6. Effect authors
 
@@ -178,7 +177,21 @@ with Undo when an edit caused it. Export draws it anyway.
 - Ship the CPU twin. It's the oracle and the fallback.
 - Be deterministic. The cache depends on it.
 
-## 7. CI
+## 7. Shader and pipeline preparation
+
+Windows and Linux keep the Vulkan driver's pipeline data in Lumit's cache directory.
+The GPU and driver choose the compatible file. Lumit replaces the file atomically
+and ignores incomplete or damaged data. This cache is independent of preview frames.
+
+The Viewer gets the shared GPU engines first. The built-in preparation worker then
+uses those same engines across supported working formats and sample counts. Pipeline
+builds and cache saves wait for the Viewer to go idle. A project snapshot prepares
+its custom shader and LFX programs in the background. A newer committed snapshot
+supersedes the previous request. Footage and working textures remain subject to the
+existing streaming and memory budgets. NLE read-ahead uses the shared GPU engines
+to upload assets and reserve working textures.
+
+## 8. CI
 
 - A frame submits one command buffer however many layers it has. A test holds that.
 - `lumit-bench` runs B3 to B7, B11, B12 to B31, B33 to B42, B44, B48 to B55 and compares each that has an entry in

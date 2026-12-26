@@ -15,6 +15,17 @@ It holds an ordered stack of [layers](/use/layers/).
 One project can have multiple compositions. A composition is an asset, so it sits in 
 the Project panel.
 
+In **New composition…**, select **Start in NLE with video and audio tracks** to open
+the composition in NLE with a Video track and an Audio track. Lumit remembers the
+choice. **New composition from selection** and dropping footage on
+**New composition** offer the same choice. In NLE, the selected items start at
+zero and follow one another as clips. Picture and sound stay linked. With the
+option clear, the selected items become layers and you stay in the same workspace,
+or go to Edit from NLE. You can open
+the same composition in any workspace. To edit around it, right-click it in
+Project and choose **Nest in new composition**. The new composition follows the
+length of its contents and holds a live reference to the original.
+
 ## Make a composition
 
 1. Choose **Composition ▸ New composition…**, `Ctrl+N` by default, or **New composition**
@@ -26,8 +37,10 @@ The dialogue opens named *Comp* and a number, with the size, frame rate, duratio
 background, shutter angle and samples of the last composition made with it, and at
 1920 × 1080, 60 fps and 30 seconds the first time. **New node graph…** shares what is
 remembered, and it is kept with the [profile](/use/profiles/).
-Opened from footage, by a double-click on a footage row, a drop on **New composition** in
-the Project panel or **New composition from selection** on a row's menu, it opens at the
+Drop footage on **New composition** in the Project panel or choose **New composition
+from selection** on a row's menu. A double-click on footage opens it in the source
+view when a Viewer is available. In a layout without a Viewer, it opens the
+creation dialogue instead. A composition made from footage opens at the
 footage's size and frame rate, and the footage lands in the new composition as a layer.
 Its length is that of the longest item, or the remembered duration when none has a length
 of its own, as with stills. With several items the size and frame rate are those of the
@@ -38,7 +51,7 @@ what is remembered.
 The new composition is fronted in the Viewer and Timeline, and filed in the project's
 *Compositions* folder.
 
-Each open composition has a tab at the top of the [Timeline](/panels/timeline/#the-header).
+Each open composition has a tab at the top of the [Compositing timeline](/panels/timeline/#the-header).
 
 ## The settings
 
@@ -67,10 +80,10 @@ picture in the [Viewer](/panels/viewer/).
 
 A change shows in the Viewer at once and is written on **Save**. **Cancel** puts it back.
 
-Changing the width or height keeps the picture centred: every layer without a parent moves
-by half the change. Where the composition is nested in another, the layers that nest it keep
-its picture where it was. Their masks, the points their effects are set to and the layers
-parented to them move with it. Their paint and puppet pins do not.
+When you change the width or height, **Scale contents to fit** keeps the entire old frame
+centred and scales it uniformly, including animated positions. Changing the aspect ratio
+can leave space on two sides. Turn it off to keep the picture at its original pixel size
+and crop or extend the canvas evenly around the centre.
 
 Changing the frame rate does not move your layers or keyframes. If they no longer line up
 with composition frames and snapping is enabled, the next time you move them they will

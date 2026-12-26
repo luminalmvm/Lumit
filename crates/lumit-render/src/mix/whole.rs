@@ -15,8 +15,8 @@ use lumit_audio::stream::Source;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::bake::chain_bake_until;
-use super::graph::Cancelled;
+use super::bake::routed_until;
+use super::graph::GraphError;
 use super::jobs::AudioChain;
 use super::live::{Baked, RackBakes, WholeKey};
 
@@ -34,17 +34,17 @@ pub(super) fn bake_all(
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<MixPlan, Cancelled> {
+) -> Result<MixPlan, GraphError> {
     let mut kept: Vec<(WholeKey, Baked)> = Vec::new();
     for (node, chain) in whole {
         match bake_one(&plan, node, chain, rate, offline, bakes, cancel) {
             Ok((key, baked)) => {
-                plan = replace(plan, node, &baked, key.start_frame);
+                plan = replace(plan, node, &baked, key.start_frame)?;
                 kept.push((key, baked));
             }
-            Err(Cancelled) => {
+            Err(error) => {
                 bakes.whole.extend(kept);
-                return Err(Cancelled);
+                return Err(error);
             }
         }
     }
@@ -60,7 +60,7 @@ fn bake_one(
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<(WholeKey, Baked), Cancelled> {
+) -> Result<(WholeKey, Baked), GraphError> {
     let stopped = || cancel.load(Ordering::Relaxed);
     let feeds = feeders(plan, node);
     let span = plan
@@ -89,21 +89,51 @@ fn bake_one(
     let end = if rings { plan.total_frames as i64 } else { 0 };
     let frames = (sounds + second).max(end - lo) as usize;
     let mut input = vec![0.0f32; frames * 2];
+    let mut sidechains = plan
+        .nodes
+        .get(node)
+        .and_then(|n| n.rack)
+        .and_then(|r| plan.racks.get(usize::from(r)))
+        .map(|r| r.sidechain_buffers(frames))
+        .unwrap_or_default();
     let mut work = MixWork::new(rate);
     let mut racks = RackPuller::new(rate, offline);
     let mut at = lo as usize;
     for chunk in input.chunks_mut(STEP_FRAMES * 2) {
         if stopped() {
-            return Err(Cancelled);
+            return Err(GraphError::Cancelled);
         }
         let n = chunk.len() / 2;
-        plan.warm(at, at + n + rate as usize);
-        plan.mix_block(at, chunk, &mut work, &mut racks, None, Some(node as u16));
+        if !plan.prepare(at, at + n, offline, cancel) {
+            return Err(GraphError::Cancelled);
+        }
+        plan.mix_rack_input(
+            at,
+            chunk,
+            &mut work,
+            &mut racks,
+            (node as u16, &mut sidechains, (at - lo as usize) * 2),
+        );
         at += n;
     }
-    let loud = input.iter().rposition(|s| s.abs() > QUIET).unwrap_or(0) / 2;
-    input.truncate(frames.min(loud.max(sounds as usize) + rate as usize) * 2);
-    let heard = fingerprint(&input);
+    let loud = std::iter::once(&input)
+        .chain(sidechains.iter().map(|key| &key.samples))
+        .filter_map(|s| s.iter().rposition(|s| s.abs() > QUIET))
+        .max()
+        .unwrap_or(0)
+        / 2;
+    let kept = frames.min(loud.max(sounds as usize) + rate as usize) * 2;
+    input.truncate(kept);
+    for key in &mut sidechains {
+        key.samples.truncate(kept);
+    }
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&fingerprint(&input));
+    for key in &sidechains {
+        hasher.update(&key.effect.to_le_bytes());
+        hasher.update(&fingerprint(&key.samples));
+    }
+    let heard = *hasher.finalize().as_bytes();
     let key = WholeKey {
         chain,
         rate,
@@ -114,18 +144,25 @@ fn bake_one(
         let (key, baked) = bakes.whole.swap_remove(at);
         return Ok((key, baked));
     }
-    let baked = chain_bake_until(&key.chain, &input, lo, rate, offline, cancel);
+    let baked = routed_until(&key.chain, &input, &sidechains, lo, rate, offline, cancel);
     if stopped() {
-        return Err(Cancelled);
+        return Err(GraphError::Cancelled);
     }
     let (samples, latency) = baked.unwrap_or((input, 0));
     let source = Source::whole(Arc::new(lumit_media::audio::AudioBuffer { rate, samples }));
     Ok((key, Some((source, latency))))
 }
 
-fn replace(mut plan: MixPlan, node: usize, baked: &Baked, start_frame: i64) -> MixPlan {
+fn replace(
+    mut plan: MixPlan,
+    node: usize,
+    baked: &Baked,
+    start_frame: i64,
+) -> Result<MixPlan, GraphError> {
     let n = node as u16;
-    plan.clips.retain(|c| c.node != n);
+    for clip in plan.clips.iter_mut().filter(|clip| clip.node == n) {
+        clip.silent = true;
+    }
     for other in &mut plan.nodes {
         if other.out == Some(n) {
             other.out_on = false;
@@ -157,10 +194,7 @@ fn replace(mut plan: MixPlan, node: usize, baked: &Baked, start_frame: i64) -> M
             silent: false,
         });
     }
-    let total = plan.total_frames;
-    let fallback = plan.clips.clone();
-    plan.finish()
-        .unwrap_or_else(|_| super::graph::unrouted(fallback, total))
+    Ok(plan.finish()?)
 }
 
 /// Which nodes' sound reaches node `n`'s input: those feeding it, those

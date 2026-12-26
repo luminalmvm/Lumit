@@ -233,7 +233,7 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                 ),
               ),
             if (lead != null)
-              Entrance.fade(
+              Entrance(
                 key: ValueKey<String>(
                     'lead-${(items[lead] as PortfolioPiece).review}'),
                 spec: motion.swap,
@@ -262,8 +262,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
               child: PortfolioOnce(
                 spec: motion.reveal.exit,
                 onDone: () => setState(() => _leaving.removeWhere((x) => x.$5 == run)),
-                builder: (t) => Opacity(
-                  opacity: 1 - t,
+                builder: (t) => EdgeReveal(
+                  progress: 1 - t,
                   child: PortfolioTile(
                     index: -1,
                     piece: piece,
@@ -624,8 +624,8 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                     final rect = box == null ? null : portfolioBoxOf(box);
                     final over = carried != null &&
                         (rect?.contains(carried) ?? false);
-                    return AnimatedOpacity(
-                      opacity: carried == null ? 0 : 1,
+                    return MotionVisibility(
+                      visible: carried != null,
                       duration: spec.duration,
                       child: AnimatedPadding(
                         padding: EdgeInsets.all(over ? 0 : 18),
@@ -805,12 +805,12 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
                 ? PortfolioOnce(
                     key: ValueKey<int>(_settled),
                     spec: settle,
-                    builder: (t) => DecoratedBox(
+                    builder: (t) => t >= 1 ? const SizedBox.shrink() : DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(portfolioCard + 3),
                         border: Border.all(
-                            color: ink.accent.withValues(alpha: 1 - t),
-                            width: 2.5 * (1 - t) + 0.5,
+                            color: ink.accent.withValues(alpha: 1 - 0.1 * t),
+                            width: 3 * (1 - t),
                             strokeAlign: 3),
                       ),
                     ),

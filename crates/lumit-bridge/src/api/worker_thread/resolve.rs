@@ -79,8 +79,8 @@ impl Drop for Transfer {
 
 pub(crate) enum Preview {
     Memory(u32, u32, Vec<u8>),
-    #[cfg_attr(not(all(windows, feature = "shared-texture")), allow(dead_code))]
-    Shared(u32, u32, u64),
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    Shared(u32, u32, Box<lumit_render::resolve_vulkan::Picture>),
 }
 
 #[frb(ignore)]
@@ -99,18 +99,11 @@ pub(super) fn frame(
     gpu: bool,
     end: Option<f64>,
 ) -> Result<Preview, String> {
-    let document = measure_document(&state.project).ok_or("The Lumit project closed.")?;
+    let (document, _) = presentation::current(&state.project).ok_or("The Lumit project closed.")?;
+    let id = uuid::Uuid::try_parse(name).ok();
     let matches: Vec<_> = document
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Composition(c)
-                if c.id.to_string() == name || c.name == name =>
-            {
-                Some(c)
-            }
-            _ => None,
-        })
+        .project_compositions()
+        .filter(|c| Some(c.id) == id || c.name == name)
         .collect();
     let [comp] = matches.as_slice() else {
         return Err("Choose one uniquely named Lumit composition.".into());
@@ -155,7 +148,7 @@ pub(super) fn frame(
     let scale = state.resolve_scales.get(&id).copied().unwrap_or(1.0);
     let view = state.serve_active();
     look_at(state, view);
-    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     state.fill_at = Some((
         CompositionReference {
             project: state.project.id,
@@ -179,13 +172,13 @@ pub(super) fn frame(
     if u64::from(width) * u64::from(height) * 4 > 256 << 20 {
         return Err("Preview exceeds the transfer limit.".into());
     }
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
     if gpu {
-        // A delivery surface in the existing viewer pool, independent of the
-        // visible view. No second renderer or frame cache. The client finishes
-        // its GPU read before requesting another frame.
-        let shared = state.renderer.present_prepared(&prepared, u32::MAX)?;
-        return Ok(Preview::Shared(width, height, shared.handle));
+        return Ok(Preview::Shared(
+            width,
+            height,
+            Box::new(state.renderer.export_resolve_frame(&prepared)?),
+        ));
     }
     if gpu {
         return Err("This Lumit build does not support GPU frame delivery.".into());
@@ -224,11 +217,14 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     }
     let mut word = [0; 4];
     stream.read_exact(&mut word)?;
-    if u32::from_le_bytes(word) != 3 {
+    let protocol = if cfg!(windows) { 4 } else { 3 };
+    if u32::from_le_bytes(word) != protocol {
         return Err(std::io::Error::other("Update Lumit and the OFX together."));
     }
     #[cfg(windows)]
     let mut transfer: Option<Transfer> = None;
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    let mut lease: Option<Box<lumit_render::resolve_vulkan::Picture>> = None;
     loop {
         // Probe before consuming a packet, so an idle timeout cannot discard
         // half a length prefix and desynchronise the next frame request.
@@ -248,20 +244,20 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
         }
         stream.read_exact(&mut word)?;
         let command = u32::from_le_bytes(word);
+        #[cfg(all(windows, feature = "desktop-vulkan"))]
+        drop(lease.take());
         if command == 1 {
             let document = measure_document(&project)
                 .ok_or_else(|| std::io::Error::other("Project closed."))?;
             let mut payload = Vec::new();
             let mut count = 0;
-            for item in &document.items {
-                if let lumit_core::model::ProjectItem::Composition(comp) = item {
-                    payload.extend_from_slice(comp.id.to_string().as_bytes());
-                    payload.extend_from_slice(&(comp.name.len() as u32).to_le_bytes());
-                    payload.extend_from_slice(comp.name.as_bytes());
-                    count += 1;
-                    if payload.len() > 1 << 20 {
-                        return Err(std::io::Error::other("Composition list is too large."));
-                    }
+            for comp in document.project_compositions() {
+                payload.extend_from_slice(comp.id.to_string().as_bytes());
+                payload.extend_from_slice(&(comp.name.len() as u32).to_le_bytes());
+                payload.extend_from_slice(comp.name.as_bytes());
+                count += 1;
+                if payload.len() > 1 << 20 {
+                    return Err(std::io::Error::other("Composition list is too large."));
                 }
             }
             for value in [
@@ -277,13 +273,13 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
             stream.write_all(&payload)?;
             continue;
         }
-        if !matches!(command, 0 | 2 | 4 | 5) {
+        if !matches!(command, 0 | 2 | 4..=7) {
             return Err(std::io::Error::other("Unknown preview request."));
         }
         let composition = text(&mut stream)?;
         let mut time = [0; 8];
         stream.read_exact(&mut time)?;
-        let end = if command == 4 || command == 5 {
+        let end = if matches!(command, 4 | 5 | 7) {
             let mut bytes = [0; 8];
             stream.read_exact(&mut bytes)?;
             Some(f64::from_le_bytes(bytes))
@@ -304,7 +300,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
                 .send(WorkerRequest::ResolveFrame(Request {
                     composition,
                     seconds: f64::from_le_bytes(time),
-                    gpu: command == 2 || command == 5,
+                    gpu: matches!(command, 2 | 5..=7),
                     end,
                     reply,
                 }))
@@ -315,7 +311,17 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
             .map_err(std::io::Error::other)?;
         let (status, width, height, bytes) = match result {
             Ok(Preview::Memory(w, h, bytes)) => (0u32, w, h, bytes),
-            Ok(Preview::Shared(w, h, handle)) => (3u32, w, h, handle.to_le_bytes().to_vec()),
+            #[cfg(all(windows, feature = "desktop-vulkan"))]
+            Ok(Preview::Shared(w, h, picture)) => {
+                let bytes = picture
+                    .descriptor()
+                    .into_iter()
+                    .take(if command >= 6 { 5 } else { 3 })
+                    .flat_map(u64::to_le_bytes)
+                    .collect();
+                lease = Some(picture);
+                (3u32, w, h, bytes)
+            }
             Err(error) => (1, 0, 0, error.into_bytes()),
         };
         #[cfg(windows)]
@@ -487,6 +493,7 @@ mod tests {
     ) -> Result<(u32, u32, Vec<u8>), String> {
         match super::frame(state, name, seconds, false, None)? {
             Preview::Memory(w, h, bytes) => Ok((w, h, bytes)),
+            #[cfg(all(windows, feature = "desktop-vulkan"))]
             Preview::Shared(..) => Err("Expected CPU pixels".into()),
         }
     }
@@ -495,14 +502,15 @@ mod tests {
         let _cache = crate::framecache::test_guard();
         let (project, comp) = super::super::tests::project_with_solid_of(30);
         let mut state = super::super::tests::worker_state(project.clone()).expect("GPU renderer");
-        let document = measure_document(&project).expect("document");
+        let (document, _) = presentation::current(&project).expect("document");
+        let bgra = zero_copy_wants_bgra();
         let prepared = prepare_frame(
             &mut state,
             &document,
             comp,
             0,
             still_quality(1.0),
-            true,
+            bgra,
             true,
         )
         .expect("viewer frame");
@@ -510,8 +518,10 @@ mod tests {
             .renderer
             .read_back_prepared(&prepared)
             .expect("viewer pixels");
-        for pixel in expected.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
+        if bgra {
+            for pixel in expected.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
         }
         let hits = state.renderer.frame_texture_hits();
         let (width, height, pixels) =
@@ -534,13 +544,13 @@ mod tests {
         );
         assert!(frame(&mut state, "missing", 0.0).is_err());
         assert!(frame(&mut state, "Scene", f64::NAN).is_err());
-        #[cfg(all(windows, feature = "shared-texture"))]
-        if !state.renderer.software() {
+        #[cfg(all(windows, feature = "desktop-vulkan"))]
+        {
             let hits = state.renderer.frame_texture_hits();
             match super::frame(&mut state, "Scene", 0.0, true, None).expect("GPU delivery") {
                 Preview::Shared(w, h, handle) => {
                     assert_eq!((w, h), (32, 16));
-                    assert_ne!(handle, 0);
+                    assert_ne!(handle.descriptor()[0], 0);
                 }
                 Preview::Memory(..) => panic!("GPU delivery read back to CPU"),
             }

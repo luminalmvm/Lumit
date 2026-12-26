@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+import '../widgets/drag_escape.dart';
 // The speed envelope: a Sequence layer's clips drawn as their speed in per
 // cent, the editor under the sequence view.
 //
@@ -12,28 +14,30 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
-import 'dart:math' show min;
-
+import 'timeline_snap.dart';
+import 'package:provider/provider.dart';
+import '../state/staged_edit.dart';
+import '../state/ui_state.dart';
 import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
-import '../widgets/drag_escape.dart';
+import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay;
 import 'graph_key_fields.dart';
+import '../src/rust/api/cut/selection.dart';
+import 'clip_curve_clock.dart';
+import 'retime_commands.dart' show applyClipCurves;
+import 'timeline_clip_window.dart';
 import 'graph_maths.dart';
-import 'layer_fold_frb.dart';
+import 'layer_fold_frb.dart' show timeOfSubframe;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
@@ -43,13 +47,13 @@ List<BridgeKeyframe>? speedLineClipboard;
 
 class SpeedEnvelope extends StatefulWidget {
   final BridgeLayerEntry entry;
-  final CompositionReference? comp;
   final TimelineAxis axis;
   final ScrollController? hScroll;
   final double fps;
   final int fpsNum;
   final int fpsDen;
-  final VoidCallback onChanged;
+  final List<SnapTarget> snapTargets;
+  final bool magnet;
 
   /// Reports a click and answers whether it was the second of a double.
   final bool Function() onTapped;
@@ -68,13 +72,13 @@ class SpeedEnvelope extends StatefulWidget {
   const SpeedEnvelope({
     super.key,
     required this.entry,
-    this.comp,
     required this.axis,
     this.hScroll,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
-    required this.onChanged,
+    this.snapTargets = const [],
+    this.magnet = true,
     required this.onTapped,
     this.onClip = false,
     this.shows,
@@ -96,86 +100,43 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// The point whose speed is being typed, as `clipId#index`, so it stays lit
   /// for as long as its box is open.
   String? _typing;
+  final _timeSnap = PlayheadSnap();
+  double? _snappedTime;
 
   /// A right-button press, which opens a point's menu and is no part of a
   /// click or a drag.
+  final _escape = DragEscape();
+  void _abandon() => setState(() {
+    _preview.cancel();
+    _drag = null;
+    _moving = false;
+    _frozen = null;
+    _marquee.cancel();
+    _secondary = false;
+  });
   bool _secondary = false;
-
-  /// The speed at which each clip shows every frame of its footage once, by
-  /// clip id, for the clips whose footage runs faster than the comp. A null
-  /// entry is a clip already asked about.
-  final Map<String, double?> _everyFrame = {};
-
-  /// Each footage item's probe, by item id, so a row cut from one file asks
-  /// about that file once.
-  final Map<String, Future<BridgeMediaInfo?>> _probes = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _probeRates();
-  }
-
-  @override
-  void dispose() {
-    _escape.dispose();
-    _tick.cancel();
-    super.dispose();
-  }
 
   @override
   void didUpdateWidget(SpeedEnvelope oldWidget) {
     super.didUpdateWidget(oldWidget);
     _clipList = null;
     _fitted = null;
-    // A point gone or added (Thin, Delete, an undo) shifts every index after
-    // it, so a selection kept by index no longer means the same points.
-    if (_shape(oldWidget) != _shape(widget)) _selected.clear();
-    _probeRates();
-  }
-
-  static String _shape(SpeedEnvelope w) => [
-        for (final c in w.entry.info.clips)
-          '${c.id}#${keysOf(c.retime).length}'
-      ].join(',');
-
-  (int?, double)? _ratesFor;
-
-  void _probeRates() {
-    final comp = widget.comp;
-    if (comp == null) return;
-    final key = (
-      Provider.of<LumitState?>(context, listen: false)?.itemsRevision,
-      widget.fps
-    );
-    if (key != _ratesFor) {
-      _ratesFor = key;
-      _everyFrame.clear();
-      _probes.clear();
+    if (_selected.isEmpty ||
+        identical(oldWidget.entry.info.clips, widget.entry.info.clips)) {
+      return;
     }
-    for (final clip in _clips) {
-      final id = clip.id.toString();
-      if (clip.sourceIsComp || clip.sourceIsSolid) continue;
-      if (_everyFrame.containsKey(id)) continue;
-      _everyFrame[id] = null;
-      final FootageReference? footage;
-      try {
-        footage = comp
-            .cutMatchFrame(frame: clip.startFrame, layer: widget.entry.layer)
-            ?.footage;
-      } catch (_) {
-        continue;
+    final old = oldWidget.entry.info.clips;
+    final now = widget.entry.info.clips;
+    int count(BridgeClip c) => c.retime == null ? 2 : keysOf(c.retime!).length;
+    if (old.length == now.length) {
+      var i = 0;
+      while (i < old.length && old[i].id == now[i].id &&
+          count(old[i]) == count(now[i])) {
+        i++;
       }
-      if (footage == null) continue;
-      (_probes[footage.internalid.toString()] ??= footage.mediaInfo())
-          .then((info) {
-        if (!mounted || info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
-          return;
-        }
-        final speed = everyFrameSpeed(widget.fps, info.fpsNum / info.fpsDen);
-        if (speed != null) setState(() => _everyFrame[id] = speed);
-      });
+      if (i == old.length) return;
     }
+    _selected.clear();
   }
 
   /// The speed the grabbed point had when the gesture began, and how far the
@@ -202,7 +163,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// curve at that x, which is a generous target and the one gesture that
   /// obviously means "take hold of this". Everywhere else in the strip is
   /// empty space, so it is free to select across.
-  Rect? _box;
+  final _marquee = MarqueeDrag<String>();
   final Set<String> _selected = {};
 
   static const double _lineGrab = 10;
@@ -213,17 +174,15 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// moves both ends by the same amount.
   bool _segment = false;
 
-  final StagedEdit _tick = StagedEdit();
-  final DragEscape _escape = DragEscape();
+  final _preview = StagedEdit();
 
-  void _abandon() => setState(() {
-        _tick.cancel();
-        _drag = null;
-        _moving = false;
-        _frozen = null;
-        _box = null;
-        _secondary = false;
-      });
+  @override
+  void dispose() {
+    _escape.dispose();
+    _marquee.dispose();
+    _preview.cancel();
+    super.dispose();
+  }
 
   List<BridgeClip>? _clipList;
 
@@ -232,12 +191,18 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         null => widget.entry.info.clips,
       };
 
-  /// A clip's envelope keys — the map it actually plays by, which the engine
-  /// hands over whether or not the clip has one of its own.
-  ///
-  /// Nothing is constructed here on purpose: every clip after a cut begins part
-  /// way into its media, so a flat line from source **zero** is wrong for it.
-  List<BridgeKeyframe> _keysOf(BridgeClip clip) => keysOf(clip.retime);
+  Iterable<BridgeClip> _window(double left, double right) {
+    final clips = TimelineClipWindow.of(widget.entry.info.clips);
+    final axis = widget.axis;
+    final (start, end) = clips.window(
+        axis.frameAtExact(left - 14).floor(),
+        axis.frameAtExact(right + 14).ceil());
+    final slice = clips.clips.getRange(start, end);
+    final visible = widget.shows;
+    return visible == null ? slice : slice.where(visible);
+  }
+
+  List<BridgeKeyframe> _keysOf(BridgeClip clip) => keysOf(clip.displayedRetime);
 
   /// The axis as it was when the drag began, held for the whole gesture.
   ///
@@ -258,7 +223,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// The range the strip draws over: the documented default, grown to hold
   /// every point on every clip.
   (double, double) _fit() {
-    var (lo, hi) = fitEnvelopeRange([for (final c in _clips) _keysOf(c)]);
+    var (lo, hi) = fitEnvelopeRange([for (final c in _clips) if (c.retimed) _keysOf(c)]);
     // A little air past whatever the curves reach, so a point at the extreme
     // is not drawn half outside its own row. The *default* range carries its
     // own headroom, so an ordinary clip needs none added.
@@ -283,7 +248,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// Where a clip's key sits on the comp's own clock, in x pixels.
   double _xOfKey(BridgeClip clip, BridgeKeyframe key) =>
       widget.axis.xOf(clip.startFrame.toInt() +
-          (rationalSeconds(key.time) * widget.fps).round());
+          rationalSeconds(key.time) * widget.fps);
 
   @override
   Widget build(BuildContext context) {
@@ -313,8 +278,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                 child: ClipRect(
                   child: CustomPaint(
                     painter: _SpeedEnvelopePainter(
-                      lanes: [
-                        for (final c in _clips)
+                      lanes: (left, right) => [
+                        for (final c in _window(left, right))
                           (
                             clip: c,
                             keys: c.id == dragged?.clip.id
@@ -324,6 +289,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       ],
                       xOfKey: _xOfKey,
                       y: (s) => _y(s, height),
+                      chosen: t.m.ink,
                       selected: _selected,
                       typing: _typing ??
                           (dragged == null
@@ -331,32 +297,25 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                               : '${dragged.clip.id}#${dragged.index}'),
                       hover: _hover,
                       lit: t.textPrimary,
-                      guides: {
-                        for (final c in _clips)
-                          if (_everyFrame[c.id.toString()] case final speed?)
-                            c.id.toString(): speed,
-                      },
                       guideLabel: (speed) => l10n.speedGuideEveryFrame(
                           '${guideSpeedText(speed)}${l10n.unitSymbolPercent}'),
                       guide: t.textMuted,
                       caught: switch (_drag) {
                         final held?
                             when held.speed ==
-                                _everyFrame[held.clip.id.toString()] =>
+                                held.clip.everyFrameSpeed =>
                           held.clip.id.toString(),
                         _ => null,
                       },
-                      line: t.hairline,
+                      range: _range,
+                      line: t.m.line,
                       curve: t.curve.first,
                       // A halo in the ground's colour, so the words keep
                       // their edge where the curve runs through them.
                       label: t.small.copyWith(color: t.textMuted, shadows: [
                         for (final blur in const [2.0, 4.0])
-                          Shadow(color: t.surface1, blurRadius: blur),
+                          Shadow(color: t.m.timeline.ground, blurRadius: blur),
                       ]),
-                      viewportLeft: (widget.hScroll?.hasClients ?? false)
-                          ? widget.hScroll!.offset
-                          : 0,
                       scroll: widget.hScroll,
                       bare: widget.onClip,
                     ),
@@ -368,23 +327,17 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
             // speed is a number you are aiming at, and reading it off the
             // height of a dot against an axis that reframes as you drag is
             // not aiming.
-            if (dragged != null) _readout(dragged, draggedKeys!, height),
-            if (_box case final box?)
+            if (dragged != null && _snappedTime != null &&
+                (rationalSeconds(draggedKeys![dragged.index].time) - _snappedTime!).abs() < 1e-8)
               Positioned(
-                key: const ValueKey('seq-envelope-box'),
-                left: box.left,
-                top: box.top,
-                width: box.width,
-                height: box.height,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.m.inkAt(0.1),
-                      border: Border.all(color: t.m.inkAt(0.5)),
-                    ),
-                  ),
-                ),
+                key: const ValueKey('seq-envelope-time-latch'),
+                left: _xOfKey(dragged.clip, draggedKeys[dragged.index]) - 0.5,
+                top: 0, bottom: 0, width: 1,
+                child: IgnorePointer(child: ColoredBox(
+                    color: t.m.accentLine)),
               ),
+            if (dragged != null) _readout(dragged, draggedKeys!, height),
+            MarqueeOverlay(box: _marquee.box, boxKey: const ValueKey('seq-envelope-box')),
             // Last, so it is on top, and keyed, so it keeps its element
             // however the children above it come and go.
             // The line itself: click to plant a point, drag one to re-speed.
@@ -439,15 +392,14 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                               _pointAt(e.localPosition, height) != null)) {
                         _startDrag(e.localPosition, height);
                       } else if (!widget.onClip) {
-                        setState(() => _box =
-                            Rect.fromPoints(e.localPosition, e.localPosition));
+                        _marquee.begin(e.localPosition, _selected,
+                            (ids) => setState(() => _selected..clear()..addAll(ids)));
                       }
                     },
                     onPointerMove: (e) => setState(() {
-                      final from = _downAt;
-                      if (_box != null && from != null) {
+                      if (_marquee.active) {
                         _moving = true;
-                        _box = Rect.fromPoints(from, e.localPosition);
+                        _marquee.update(e.localPosition, (box) => _pointsIn(box, height));
                         return;
                       }
                       final held = _drag;
@@ -467,6 +419,27 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       final perPixel = span / (height <= 0 ? 1 : height);
                       // Down is slower: the axis runs fast at the top.
                       final asked = _grabbedAt - _travelled * perPixel;
+                      final dx = fine || _segment ? held.dx : held.dx + e.delta.dx;
+                      if (!fine && !_segment && widget.axis.perFrame > 0) {
+                        final points = _keysOf(held.clip);
+                        final index = held.index;
+                        if (index > 0 && index < points.length - 1) {
+                          final start = held.clip.startFrame.toDouble();
+                          final base = start + rationalSeconds(points[index].time) * widget.fps;
+                          final caught = _timeSnap.update(
+                            frame: base + widget.axis.travel(
+                                _xOfKey(held.clip, points[index]), dx),
+                            perFrame: widget.axis.perFrame,
+                            targets: widget.snapTargets,
+                            enabled: widget.magnet,
+                            includePlayhead: true,
+                            wholeFrames: false,
+                            exclude: (target) => target.kind == SnapKind.keyframe &&
+                                target.clipId == held.clip.id.toString() && target.frame == base,
+                          );
+                          _snappedTime = caught == null ? null : (caught.frame - start) / widget.fps;
+                        }
+                      }
                       _drag = (
                         clip: held.clip,
                         index: held.index,
@@ -476,20 +449,18 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                             ? asked
                             : snapEnvelopeSpeed(
                                 asked,
-                                _everyFrame[held.clip.id.toString()],
+                                held.clip.everyFrameSpeed,
                                 envelopeSnapReach * perPixel),
-                        dx: fine || _segment ? held.dx : held.dx + e.delta.dx,
+                        dx: dx,
                         fine: fine,
                       );
-                      // The picture and the sound follow the point. A retime
-                      // decides *which* frame is decoded and what is heard, so
-                      // the gesture's own write is staged on every move.
-                      _tick.tick(
-                          Provider.of<LumitState>(context, listen: false)
-                              .project,
-                          () => _writeAll(_writesNow()));
+                      final ui = context.read<LumitUiState>();
+                      _preview.tick(ui.propertyScope.app.project, () {
+                        if (mounted && _drag != null) _commit(preview: true);
+                      });
                     }),
                     onPointerUp: (e) {
+                      _preview.cancel();
                       if (_secondary) {
                         _secondary = false;
                         return;
@@ -499,12 +470,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         return;
                       }
                       setState(() => _frozen = null);
-                      final box = _box;
-                      if (box != null) {
-                        setState(() {
-                          _box = null;
-                          if (_moving) _catch(box, height);
-                        });
+                      if (_marquee.active) {
+                        _marquee.end();
                       } else if (!_moving) {
                         setState(() => _drag = null);
                         _tap(_downAt ?? e.localPosition, height);
@@ -515,7 +482,6 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _downAt = null;
                     },
                     onPointerCancel: (_) {
-                      _secondary = false;
                       _escape.end();
                       _abandon();
                     },
@@ -569,10 +535,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   List<BridgeKeyframe> _moved(
       BridgeClip clip, List<BridgeKeyframe> keys, int index, double dx) {
     if (index <= 0 || index >= keys.length - 1) return keys;
-    final frames = widget.axis.travel(_xOfKey(clip, keys[index]), dx).round();
-    if (frames == 0) return keys;
+    final perFrame = widget.axis.perFrame;
+    if (perFrame <= 0) return keys;
+    final frames = widget.axis.travel(_xOfKey(clip, keys[index]), dx);
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
-    final wanted = rationalSeconds(keys[index].time) + frames / fps;
+    final base = rationalSeconds(keys[index].time);
+    final wanted = _snappedTime ?? base + (widget.magnet ? frames.round() : frames) / fps;
+    if (wanted == base) return keys;
     // One frame of daylight either side, so two keys can never share a time.
     final lo = rationalSeconds(keys[index - 1].time) + 1 / fps;
     final hi = rationalSeconds(keys[index + 1].time) - 1 / fps;
@@ -665,7 +634,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   }
 
   bool _nearClipEdge(double x) {
-    for (final c in _clips) {
+    for (final c in _window(x, x)) {
       if ((widget.axis.xOf(c.startFrame.toInt()) - x).abs() < 8 ||
           (widget.axis.xOf(c.endFrame.toInt()) - x).abs() < 8) {
         return true;
@@ -674,16 +643,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     return false;
   }
 
-  /// Take every point inside [box] into the selection. `Shift` adds to what
-  /// was already there; a plain box replaces it, and an empty one clears.
-  void _catch(Rect box, double height) {
-    if (!HardwareKeyboard.instance.isShiftPressed) _selected.clear();
-    for (final clip in _clips) {
+  Iterable<String> _pointsIn(Rect box, double height) sync* {
+    for (final clip in _window(box.left, box.right)) {
       final keys = _keysOf(clip);
       final speeds = envelopeSpeeds(keys);
       for (var i = 0; i < keys.length; i++) {
         final at = Offset(_xOfKey(clip, keys[i]), _y(speeds[i], height));
-        if (box.contains(at)) _selected.add('${clip.id}#$i');
+        if (box.contains(at)) yield '${clip.id}#$i';
       }
     }
   }
@@ -693,7 +659,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   ({BridgeClip clip, int index})? _pointAt(Offset local, double height) {
     ({BridgeClip clip, int index})? best;
     var bestD = 14.0;
-    for (final clip in _clips) {
+    for (final clip in _window(local.dx, local.dx)) {
       if (widget.axis.xOf(clip.startFrame.toInt()) - bestD > local.dx ||
           widget.axis.xOf(clip.endFrame.toInt()) + bestD < local.dx) {
         continue;
@@ -713,7 +679,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   }
 
   BridgeClip? _clipAt(double x) {
-    for (final c in _clips) {
+    for (final c in _window(x, x)) {
       final left = widget.axis.xOf(c.startFrame.toInt());
       final right = widget.axis.xOf(c.endFrame.toInt());
       if (x >= left && x < right) return c;
@@ -733,6 +699,9 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     final speeds = envelopeSpeeds(_keysOf(found.clip));
     if (found.index >= speeds.length) return;
     final at = speeds[found.index];
+    _snappedTime = null;
+    _timeSnap.begin(found.clip.startFrame.toDouble() +
+        rationalSeconds(_keysOf(found.clip)[found.index].time) * widget.fps);
     setState(() {
       _segment = over != null;
       _frozen = _range;
@@ -983,18 +952,9 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     _write(clip, envelopeToKeys(grown, [...speeds]..insert(index, planted)));
   }
 
-  void _commit() {
-    final writes = _writesNow();
-    // Let go first, so a refused write never leaves the drag held.
-    setState(() => _drag = null);
-    final wrote = _writeAll(writes);
-    _tick.cancel();
-    if (wrote) widget.onChanged();
-  }
-
-  List<(BridgeClip, List<BridgeKeyframe>)> _writesNow() {
+  void _commit({bool preview = false}) {
     final held = _drag;
-    if (held == null) return const [];
+    if (held == null) return;
     // Every clip the selection reaches into, not just the one under the
     // pointer: a box drawn across two clips moves the points in both.
     final touched = _shifting
@@ -1016,58 +976,50 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
               : _withSpeed(clip, _keysOf(clip), held.index, held.speed),
         ),
     ];
-    return writes;
+    // Let go first, so a refused write never leaves the drag held.
+    if (!preview) setState(() => _drag = null);
+    _writeMaps(writes, preview: preview);
   }
 
-  bool _writeAll(List<(BridgeClip, List<BridgeKeyframe>)> writes) {
-    var wrote = false;
-    // One undo step for the whole gesture, however many clips it reached.
-    asOneUndoStep(
-        writes.length > 1
-            ? Provider.of<LumitState>(context, listen: false).project
-            : null, () {
-      for (final (clip, keys) in writes) {
-        wrote = _put(clip, keys) || wrote;
+  void _write(BridgeClip clip, List<BridgeKeyframe> keys) =>
+      _writeMaps([(clip, keys)]);
+
+  void _writeMaps(List<(BridgeClip, List<BridgeKeyframe>)> writes, {bool preview = false}) {
+    final edits = <BridgeClipCurve>[];
+    for (final (clip, keys) in writes) {
+      final was = _keysOf(clip);
+      if (listEquals(keys, was) ||
+          (!clip.retimed && keys.length == was.length &&
+              envelopeSpeeds(keys).every((s) => (s - 100).abs() < 1e-9))) {
+        continue;
       }
-    });
-    return wrote;
-  }
-
-  void _write(BridgeClip clip, List<BridgeKeyframe> keys) {
-    if (_put(clip, keys)) widget.onChanged();
-  }
-
-  /// Write [clip]'s map, unless it changes nothing. False when it was not
-  /// written, a locked track among the reasons.
-  bool _put(BridgeClip clip, List<BridgeKeyframe> keys) {
-    final was = _keysOf(clip);
-    // A clip never retimed and still flat at 100% would only be marked
-    // retimed, and lose its sound band, for nothing.
-    if (listEquals(keys, was) ||
-        (!clip.retimed &&
-            keys.length == was.length &&
-            envelopeSpeeds(keys).every((s) => (s - 100).abs() < 1e-9))) {
-      return false;
+      edits.add(BridgeClipCurve(clip: clip.id, value: BridgeScalar.keyframed(keys)));
     }
-    try {
-      widget.entry.layer.setClipRetime(
-        clip: clip.id,
-        value: BridgeScalar.keyframed(keys),
+    if (edits.isEmpty) return;
+    if (preview) {
+      final ui = context.read<LumitUiState>();
+      final host = ui.selectedComp;
+      if (host == null || host.internalid != widget.entry.layer.internalcompId) return;
+      host.editSelection(
+        revision: ui.model.heldRevision,
+        action: BridgeSelectionEdit.curves(
+            curves: edits, linked: ui.carryTiming(edits.map((e) => e.clip))),
       );
-      return true;
-    } catch (_) {
-      return false;
+    } else {
+      applyClipCurves(context, edits);
     }
   }
 }
 
 class _SpeedEnvelopePainter extends CustomPainter {
-  final List<({BridgeClip clip, List<BridgeKeyframe> keys})> lanes;
+  final List<({BridgeClip clip, List<BridgeKeyframe> keys})> Function(double, double) lanes;
   final double Function(BridgeClip, BridgeKeyframe) xOfKey;
   final double Function(double) y;
+  final (double, double) range;
   final Color line;
   final Color curve;
 
+  final Color chosen;
   final Set<String> selected;
 
   final String? typing;
@@ -1075,7 +1027,6 @@ class _SpeedEnvelopePainter extends CustomPainter {
 
   final String? hover;
 
-  final Map<String, double> guides;
   final String Function(double speed) guideLabel;
   final Color guide;
 
@@ -1083,7 +1034,6 @@ class _SpeedEnvelopePainter extends CustomPainter {
   final TextStyle label;
 
   /// Where the viewport's left edge sits in the canvas's own coordinates.
-  final double viewportLeft;
 
   final ScrollController? scroll;
 
@@ -1093,35 +1043,35 @@ class _SpeedEnvelopePainter extends CustomPainter {
     required this.lanes,
     required this.xOfKey,
     required this.y,
+    required this.range,
     required this.line,
     required this.curve,
+    required this.chosen,
     required this.selected,
     required this.typing,
     this.hover,
     required this.lit,
-    required this.guides,
     required this.guideLabel,
     required this.guide,
     this.caught,
     required this.label,
-    required this.viewportLeft,
     this.scroll,
     this.bare = false,
   }) : super(repaint: scroll);
 
   double get edge {
     final s = scroll;
-    return s != null && s.hasClients ? s.offset : viewportLeft;
+    return s != null && s.hasClients ? s.offset : 0;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     final s = scroll;
-    final (left, right) = s != null && s.hasClients
+    final (left, right) = s != null && s.hasClients && s.position.hasViewportDimension
         ? (s.offset, s.offset + s.position.viewportDimension)
-        : (double.negativeInfinity, double.infinity);
+        : (0.0, size.width);
     final lanes = [
-      for (final lane in this.lanes)
+      for (final lane in this.lanes(left, right))
         if (lane.keys.isNotEmpty &&
             xOfKey(lane.clip, lane.keys.last) >= left &&
             xOfKey(lane.clip, lane.keys.first) <= right)
@@ -1139,7 +1089,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
       final paint = Paint()
         ..color = line
         ..strokeWidth = 1;
-      for (var x = 0.0; x < size.width; x += 6) {
+      for (var x = (left / 6).floor() * 6.0; x < right; x += 6) {
         canvas.drawLine(
             Offset(x, at), Offset((x + 3).clamp(0, size.width), at), paint);
       }
@@ -1149,10 +1099,10 @@ class _SpeedEnvelopePainter extends CustomPainter {
       )..layout();
       // At the window's edge, not the content's: a label at canvas x 0 is at
       // the start of time and scrolls away the moment the lane moves.
-      painter.paint(canvas, Offset(edge + 2, at - painter.height));
+      painter.paint(canvas, Offset(left + 2, at - painter.height));
     }
 
-    if (!bare) _paintGuides(canvas, size, lanes);
+    if (!bare) _paintGuides(canvas, size, lanes, left, right);
 
     final stroke = Paint()
       ..color = curve
@@ -1221,8 +1171,9 @@ class _SpeedEnvelopePainter extends CustomPainter {
   /// guide is often a few pixels off the zero line and two labels cannot share
   /// a corner.
   void _paintGuides(Canvas canvas, Size size,
-      List<({BridgeClip clip, List<BridgeKeyframe> keys})> lanes) {
-    if (guides.isEmpty) return;
+      List<({BridgeClip clip, List<BridgeKeyframe> keys})> lanes,
+      double left, double right) {
+    if (!lanes.any((lane) => lane.clip.everyFrameSpeed != null)) return;
     final paint = Paint()..strokeWidth = 1;
     final column = (TextPainter(
       text: TextSpan(text: '100%', style: label),
@@ -1231,7 +1182,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
         .width;
     final named = <double>{};
     for (final lane in lanes) {
-      final speed = guides[lane.clip.id.toString()];
+      final speed = lane.clip.everyFrameSpeed;
       if (speed == null || lane.keys.length < 2) continue;
       final at = y(speed);
       if (at < 0 || at > size.height) continue;
@@ -1240,7 +1191,8 @@ class _SpeedEnvelopePainter extends CustomPainter {
       paint.color = lane.clip.id.toString() == caught
           ? lit
           : guide.withValues(alpha: 0.7);
-      for (var x = from; x < to; x += 10) {
+      final first = left > from ? from + ((left - from) / 10).floor() * 10 : from;
+      for (var x = first; x < to && x < right; x += 10) {
         canvas.drawLine(
             Offset(x, at), Offset((x + 6).clamp(from, to), at), paint);
       }
@@ -1250,12 +1202,20 @@ class _SpeedEnvelopePainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       painter.paint(
-          canvas, Offset(edge + column + 10, at - painter.height));
+          canvas, Offset(left + column + 10, at - painter.height));
     }
   }
 
   @override
-  bool shouldRepaint(_SpeedEnvelopePainter old) => true;
+  bool shouldRepaint(_SpeedEnvelopePainter old) =>
+      old.lanes != lanes ||
+      old.range != range ||
+      old.curve != curve ||
+      old.selected != selected ||
+      old.typing != typing ||
+      old.hover != hover ||
+      old.caught != caught ||
+      old.bare != bare;
 }
 
 class _HitWhere extends SingleChildRenderObjectWidget {

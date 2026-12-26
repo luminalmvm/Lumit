@@ -16,7 +16,7 @@ void main() {
     // before the frame it first shows, and its one clip sits a second into the
     // row. The clip's box is therefore drawn at frame 90, and the row's own in
     // point is frame 60.
-    BridgeLayerEntry rowWithAClip() {
+    BridgeLayerEntry sequence({bool empty = false, BridgeLayerKind kind = BridgeLayerKind.sequence}) {
       final id = UuidValue.fromString(const Uuid().v4());
       return BridgeLayerEntry(
         layer: LayerReference(
@@ -25,6 +25,7 @@ void main() {
           internallayerId: id,
         ),
         info: BridgeLayerInfo(
+          hasTimelineSpan: !empty,
           pitchFollowsSpeed: false,
           sends: const [],
           audioGainDb: 0,
@@ -34,9 +35,8 @@ void main() {
           volumeDb: const BridgeScalar.static_(0),
           pan: const BridgeScalar.static_(0),
           wired: false,
-          textAnimators: const [],
           name: 'Music',
-          kind: BridgeLayerKind.sequence,
+          kind: kind,
           switches: const BridgeLayerSwitches(
             visible: true,
             audible: true,
@@ -57,8 +57,7 @@ void main() {
           ),
           inFrame: 60,
           outFrame: 180,
-          clipFrames: [90],
-          clips: [
+          clips: empty ? const [] : [
             BridgeClip(
               id: id,
               audible: true,
@@ -71,7 +70,6 @@ void main() {
               startExact: 90,
               endExact: 150,
               retimed: false,
-              retime: const BridgeScalar.static_(0),
               fadeIn: const BridgeClipFade(
                   seconds: 0, shape: BridgeClipFadeShape.linear()),
               fadeOut: const BridgeClipFade(
@@ -82,7 +80,6 @@ void main() {
               sourceIn: const BridgeRational(num: 0, den: 1),
               sourceOut: const BridgeRational(num: 1, den: 1),
               sourceIsComp: false,
-              sourceIsSolid: false,
               source: id,
               opacity: 1,
               takes: const [],
@@ -115,7 +112,6 @@ void main() {
           paint: const [],
           shapeContents: const [],
           markers: const [],
-          flow: false,
           flowInputRate: const BridgeScalar.static_(0),
           trackCorrected: false,
         ),
@@ -144,6 +140,39 @@ void main() {
           reason: 'a drag lands on where the playhead is, not where it was');
     });
 
+    test('indexed Cut snapping preserves ties, exclusions and live scrubbing', () {
+      final a = sequence(), b = sequence();
+      final empty = [sequence(empty: true), sequence(empty: true, kind: BridgeLayerKind.audio)];
+      final moving = a.info.clips.single.id.toString();
+      final playhead = ValueNotifier<int>(90);
+      addTearDown(playhead.dispose);
+      final indexed = snapTargetsOf(
+        layers: [a, ...empty, b],
+        compMarkers: const [],
+        keyRows: const [(rowId: 'keys', frames: [89.6, 90.4, 149.5])],
+        playheadFrame: 90,
+        playhead: playhead,
+        fps: 60,
+        cutTargets: true,
+      );
+      expect(indexed.where((t) => t.layerId != null).map((t) => t.frame), [90, 150, 90, 150]);
+      for (final head in [90, 150, 500]) {
+        playhead.value = head;
+        final linear = indexed.toList();
+        for (final scale in [0.05, 2.0, 40.0]) {
+          final indexedLatch = PlayheadSnap()..begin(80);
+          final linearLatch = PlayheadSnap()..begin(80);
+          for (final at in [89.6, 90.0, 90.25, 91.0, 152.5, 150.0, 149.0]) {
+            SnapTarget? scrub(PlayheadSnap latch, List<SnapTarget> targets) =>
+                latch.update(frame: at, targets: targets, perFrame: scale,
+                    exclude: (t) => t.clipId == moving,
+                    enabled: true, lastFrame: 1000);
+            expect(scrub(indexedLatch, indexed), scrub(linearLatch, linear));
+          }
+        }
+      }
+    });
+
     test('take in a typed grid, finer the closer the view', () {
       final targets = snapTargetsOf(
         layers: const [],
@@ -156,30 +185,30 @@ void main() {
             bpm: 128, phaseSeconds: 0, beatsPerBar: 4, byHand: true),
         frames: 3000,
       );
-      double? caught(double frame, double perFrame) => snapFrame(
-            frame: frame,
-            targets: targets,
-            perFrame: perFrame,
-            magnet: true,
-          ).caught?.frame;
-      expect(caught(1469, 10), 1470, reason: 'a quarter');
+      double? caught(double frame, double perFrame) =>
+          (PlayheadSnap()..begin(frame - 1)).update(
+            frame: frame, targets: targets, perFrame: perFrame, enabled: true,
+          )?.frame;
+      expect(caught(1470, 10), 1470, reason: 'a quarter');
       expect(caught(1466.5, 10), isNull);
-      expect(caught(1449, 1.5), 1448, reason: 'a half');
-      expect(caught(1448.5, 1), isNull);
-      expect(caught(1440, 1), 1434, reason: 'a beat');
-      expect(caught(1435, 0.1), 1463, reason: 'a bar');
-      expect(caught(1435, 0.05), isNull);
+      expect(caught(1448, 1.5), 1448, reason: 'a half');
+      expect(caught(1448, 1), isNull);
+      expect(caught(1434, 1), 1434, reason: 'a beat');
+      expect(caught(1463, 0.1), 1463, reason: 'a bar');
+      expect(caught(1463, 0.05), isNull);
     });
 
     test('are the frames the clips are drawn at, offset and all', () {
+      final row = sequence();
       final targets = snapTargetsOf(
-        layers: [rowWithAClip()],
+        layers: [row, sequence(empty: true), sequence(empty: true, kind: BridgeLayerKind.audio)],
         compMarkers: const [],
         keyRows: const [],
         playheadFrame: 0,
         work: (start: 0, end: 180, whole: true),
         fps: 60,
       );
+      expect(targets.where((t) => t.layerId != null).map((t) => t.frame), [60, 180, 90, 150]);
       expect(
         targets
             .where((t) => t.kind == SnapKind.editPoint)
@@ -189,75 +218,113 @@ void main() {
         reason: "a row's in point is not its start offset, and a clip's end "
             'is a place to land as much as its start',
       );
+      expect(
+        targets.where((t) => t.kind == SnapKind.editPoint).map((t) => t.clipId),
+        everyElement(row.info.clips.single.id.toString()),
+      );
+    });
+  });
+
+  group('Cut playhead snapping', () {
+    const edge = SnapTarget(10, SnapKind.editPoint, clipId: 'clip');
+    const playhead = SnapTarget(8, SnapKind.playhead);
+    final snap = PlayheadSnap();
+
+    setUp(() => snap.begin(7));
+
+    SnapTarget? seek(double frame, {bool enabled = true, double zoom = 10}) =>
+        snap.update(
+          frame: frame,
+          perFrame: zoom,
+          targets: const [edge, playhead],
+          enabled: enabled,
+          lastFrame: 50,
+        );
+
+    test('a nearby edge catches only when the pointer crosses it', () {
+      expect(seek(9.8), isNull);
+      expect(seek(10.2), edge);
+      expect(seek(11), edge);
+      expect(seek(11.3), isNull);
+    });
+
+    test('reversing releases immediately and can catch from the other side', () {
+      expect(seek(10.6), edge);
+      expect(seek(10.4), isNull);
+      expect(seek(9.9), edge);
+      expect(seek(8.7), isNull);
+    });
+
+    test('the latch uses screen pixels and ignores the playhead itself', () {
+      expect(seek(8.1), isNull);
+      expect(seek(10.5, zoom: 30), isNull);
+    });
+
+    test('bypassing the latch consumes the pointer movement', () {
+      expect(seek(10.3, enabled: false), isNull);
+      expect(seek(10.5), isNull);
     });
   });
 
   group('What a drag lands on', () {
+    test('a moving clip can latch onto the stationary side of a cut', () {
+      const previousEnd = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');
+      const movingStart = SnapTarget(30, SnapKind.editPoint, clipId: 'moving');
+      const linkedStart = SnapTarget(30, SnapKind.editPoint, clipId: 'audio');
+      final latch = TimelineDragSnap();
+      ({int delta, SnapTarget? caught}) move(double frames) => snappedDelta(
+        rawFrames: frames,
+        perFrame: 10,
+        sources: [30],
+        targets: [movingStart, linkedStart, previousEnd],
+        magnet: true,
+        movingClipIds: {'moving', 'audio'},
+        drag: latch,
+      );
+      expect(move(-0.8).caught, isNull);
+      expect(move(0.8), (delta: 0, caught: previousEnd));
+      expect(move(1.5).caught, isNull);
+    });
+
+    test('a drag back to where it began moves nothing, target near or not', () {
+      final latch = TimelineDragSnap();
+      ({int delta, SnapTarget? caught}) move(double frames) => snappedDelta(
+        rawFrames: frames,
+        perFrame: 10,
+        sources: const [40, 80],
+        targets: const [SnapTarget(41, SnapKind.marker)],
+        magnet: true,
+        drag: latch,
+      );
+      expect(move(1.1).delta, 1);
+      expect(move(0), (delta: 0, caught: null));
+    });
+
     // Ten pixels per frame: the default twelve-pixel slop is therefore
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;
 
-    test('a target within the slop takes the drag exactly', () {
-      final r = snapFrame(
-        frame: 12.37,
-        targets: const [SnapTarget(12.5, SnapKind.marker)],
-        perFrame: perFrame,
-        magnet: true,
+    test('a fractional key can be caught after crossing its time', () {
+      const key = SnapTarget(12.5, SnapKind.keyframe);
+      final latch = PlayheadSnap()..begin(11);
+      SnapTarget? move(double frame) => latch.update(
+        frame: frame, targets: const [key], perFrame: perFrame,
+        enabled: true, wholeFrames: false,
       );
-      expect(r.frame, 12.5, reason: 'it lands ON the marker, not near it');
-      expect(r.caught, const SnapTarget(12.5, SnapKind.marker));
+      expect(move(12.37), isNull);
+      expect(move(12.55), key);
+      expect(move(12.52), isNull);
     });
 
-    test('a drag back to where it began moves nothing, target near or not', () {
-      ({int delta, SnapTarget? caught}) after(double frames) => snappedDelta(
-            rawFrames: frames,
-            perFrame: perFrame,
-            sources: const [40, 80],
-            targets: const [SnapTarget(41, SnapKind.marker)],
-            magnet: true,
-          );
-      expect(after(0), (delta: 0, caught: null));
-      expect(after(0.2).delta, 1);
+    test('crossing the same key feels different at different zooms', () {
+      const target = SnapTarget(14, SnapKind.keyframe);
+      SnapTarget? cross(double scale) => (PlayheadSnap()..begin(13)).update(
+        frame: 15, targets: const [target], perFrame: scale, enabled: true,
+      );
+      expect(cross(5), target);
+      expect(cross(50), isNull);
     });
 
-    test('the nearest target wins when several are in reach', () {
-      final r = snapFrame(
-        frame: 12.4,
-        targets: const [
-          SnapTarget(12.0, SnapKind.layerIn),
-          SnapTarget(12.5, SnapKind.marker),
-          SnapTarget(12.7, SnapKind.playhead),
-        ],
-        perFrame: perFrame,
-        magnet: true,
-      );
-      expect(r.caught?.kind, SnapKind.marker);
-      expect(r.frame, 12.5);
-    });
-
-    /// **The spec's rule that makes snapping feel right at every zoom**:
-    /// distance is measured in screen pixels, never in time. The same target,
-    /// the same distance in frames, is caught when zoomed out and missed when
-    /// zoomed in.
-    test('the reach is in pixels, so the magnification is the precision', () {
-      const target = [SnapTarget(14, SnapKind.marker)];
-      expect(
-        snapFrame(
-                frame: 12, targets: target, perFrame: 6.0, magnet: true)
-            .caught,
-        isNull,
-      );
-      expect(
-        snapFrame(frame: 12, targets: target, perFrame: 5.0, magnet: true)
-            .caught,
-        const SnapTarget(14, SnapKind.marker),
-      );
-      expect(
-        snapFrame(frame: 12, targets: target, perFrame: 50.0, magnet: true)
-            .caught,
-        isNull,
-      );
-    });
   });
 
   /// **A place is offered once.** A baked After Effects camera keys all seven
@@ -265,7 +332,7 @@ void main() {
   /// keyframe targets for the two thousand frames they sit on — a list rebuilt
   /// with the panel and walked again on every pointer move of a drag.
   group('The keyframe places the gatherer offers', () {
-    List<double> keyFrames(List<Iterable<double>> rows) =>
+    List<double> keyFrames(List<SnapKeyRow> rows, {String? exceptRow}) =>
         snapTargetsOf(
           layers: const [],
           compMarkers: const [],
@@ -273,6 +340,7 @@ void main() {
           playheadFrame: 0,
           work: (start: 0, end: 100, whole: true),
           fps: 25,
+          exceptRow: exceptRow,
         )
             .where((t) => t.kind == SnapKind.keyframe)
             .map((t) => t.frame)
@@ -281,10 +349,22 @@ void main() {
     test('a frame two lanes are keyed on is offered once', () {
       expect(
         keyFrames(const [
-          [4.0, 9.0],
-          [4.0],
+          (rowId: 'a', frames: [4.0, 9.0]),
+          (rowId: 'b', frames: [4.0]),
         ]),
         [4.0, 9.0],
+      );
+    });
+
+    test('a frame the dragged lane shares with another is still offered', () {
+      // Leaving the dragged row out may not take away a place another lane
+      // also has: frame four stands because `b` is keyed there too.
+      expect(
+        keyFrames(const [
+          (rowId: 'a', frames: [4.0, 9.0]),
+          (rowId: 'b', frames: [4.0]),
+        ], exceptRow: 'a'),
+        [4.0],
       );
     });
   });

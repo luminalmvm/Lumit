@@ -8,7 +8,9 @@ license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-arc-swap = "1"
+arc-swap = "1.7"
+blake3 = "1"
+bytemuck = "1"
 cpal = "0.15"
 lumit-media = { path = "../lumit-media" }
 parking_lot = "0.12"
@@ -20,6 +22,9 @@ web-time = "1"
 version = "0.58"
 default-features = false
 features = ["Win32_Foundation", "Win32_System_Threading"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
 
 # The page's sound card (src/web.rs).
 [target.'cfg(target_arch = "wasm32")'.dependencies]

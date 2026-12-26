@@ -2,8 +2,6 @@ use super::*;
 use crate::index::build_frame_index;
 use crate::index::tests_support::{exr_fixture, fixture, fixture_as, EXR_FIXTURE_VALUE};
 
-mod decode_threads;
-
 fn frame_hash(f: &DecodedFrame) -> String {
     blake3::hash(&f.rgba).to_hex().to_string()
 }
@@ -92,9 +90,6 @@ fn an_interpreted_source_is_read_in_interpreted_frames() {
     assert_eq!((stretched.width, stretched.height), (640, 240));
 }
 
-/// Fields and pulldown on real video, not made-up rows: a clip interlaced
-/// and a clip telecined by ffmpeg must come apart into exactly the frames
-/// they were made from. Lossless and unsubsampled, so "exactly" is bytes.
 #[test]
 fn real_interlaced_and_telecined_video_comes_apart_into_its_frames() {
     use crate::index::tests_support::ffmpeg_bin;
@@ -152,10 +147,6 @@ fn real_interlaced_and_telecined_video_comes_apart_into_its_frames() {
         assert_eq!(row(&fields[n], y), row(&pictures[n], y), "field {n}");
     }
 
-    // Colour stored at half height, a row of it to each field in turn,
-    // which is how nearly all interlaced video keeps it. A red picture
-    // woven with a blue one must come apart red and blue, each the colour
-    // it is in a file that was never woven, and not two shades of purple.
     let flat = "color=c=black:size=160x120:rate=60:duration=1";
     let tones = "format=yuv444p,geq=lum='if(mod(N,2),60,90)':\
                  cb='if(mod(N,2),230,100)':cr='if(mod(N,2),110,230)',format=yuv420p";
@@ -229,11 +220,6 @@ fn real_interlaced_and_telecined_video_comes_apart_into_its_frames() {
     }
 }
 
-/// The point of the whole float path: a value four times brighter than
-/// white is still four times brighter than white after decoding.
-///
-/// On the eight-bit path this pixel came back as 255, and every stop above
-/// white in a render went with it.
 #[test]
 fn an_exr_keeps_its_values_above_white() {
     let dir = tempfile::tempdir().unwrap();
@@ -248,10 +234,7 @@ fn an_exr_keeps_its_values_above_white() {
     assert_eq!(frame.format, PixelFormat::LinearF32);
     assert_eq!(frame.rgba.len(), (frame.width * frame.height) as usize * 16);
     let [r, g, b, a] = float_px(&frame, 0);
-    // The file stores 32-bit floats and so does the buffer, and swscale has
-    // no conversion to do between them — so this is a copy, and the
-    // tolerance is here to absorb the fixture's own decimal literal rather
-    // than any arithmetic of ours.
+
     for (name, got) in [("red", r), ("green", g), ("blue", b)] {
         assert!(
             (got - EXR_FIXTURE_VALUE).abs() < 1e-5,
@@ -329,8 +312,6 @@ fn a_float_picture_is_tracked_on_the_brightness_it_shows() {
 /// whole list of ways this can break.
 #[test]
 fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
-    /// Pearson correlation; `None` where either side is flat and there is
-    /// nothing to correlate.
     fn correlation(a: &[f64], b: &[f64]) -> Option<f64> {
         let n = a.len() as f64;
         let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
@@ -374,8 +355,6 @@ fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
             "frame {n}: the luma tap is not the frame the RGBA decode gives ({upright})"
         );
 
-        // The same picture with its rows reversed correlates worse, which is
-        // what says the stride walk is the right way up.
         let flipped: Vec<f64> = (0..h)
             .rev()
             .flat_map(|y| want[y * w..(y + 1) * w].iter().copied())
@@ -463,20 +442,6 @@ fn a_phone_clip_filmed_upright_comes_back_upright() {
     );
 }
 
-/// **The playback-collapse regression.** Adaptive playback drops frames when
-/// it falls behind, so it asks for n, then n+2, then n+3 — always forward,
-/// never the same frame twice. Every one of those used to count as a seek
-/// (`next_sequential != Some(n)`), and a seek means a backwards jump plus a
-/// `flush_buffers`, throwing away the decoder state that made the *next*
-/// frame cheap.
-///
-/// Measured on 1080p60: 4.4 ms a frame sequentially (227 fps) against 92 ms
-/// when every request seeks (11 fps). So one late frame made decoding twenty
-/// times dearer, which dropped more frames, which seeked further — playback
-/// collapsed from a single frame of jitter and never recovered.
-///
-/// Counted rather than timed: "did that need a seek?" is the property, and
-/// it answers the same on a loaded CI box as on a quiet desk.
 #[test]
 fn playing_forward_with_dropped_frames_never_seeks() {
     let dir = tempfile::tempdir().unwrap();
@@ -490,17 +455,11 @@ fn playing_forward_with_dropped_frames_never_seeks() {
     dec.frame_rgba(0, None).unwrap();
     let after_start = dec.seeks();
 
-    // Forward in threes, exactly as dropping two frames in three asks for
-    // them. The fixture is 120 frames with a keyframe every 30.
     let wanted: Vec<usize> = (1..40).map(|k| k * 3).collect();
     for &n in &wanted {
         dec.frame_rgba(n, None).unwrap();
     }
 
-    // Crossing into a later keyframe may still seek, and should: jumping to
-    // it decodes fewer frames than walking there. What must never happen is
-    // a seek *per request* — that is the collapse. So the bound is the
-    // number of keyframes in the range, not the number of frames asked for.
     let seeks = dec.seeks() - after_start;
     assert!(
         seeks <= 3,
@@ -509,14 +468,67 @@ fn playing_forward_with_dropped_frames_never_seeks() {
         wanted.len()
     );
 
-    // Going backwards still seeks: there is no way to un-decode, so this is
-    // the case the machinery exists for.
     let before_back = dec.seeks();
     dec.frame_rgba(1, None).unwrap();
     assert!(
         dec.seeks() > before_back,
         "a backwards jump has to seek — that is what seeking is for"
     );
+}
+
+#[test]
+fn hevc_seek_preroll_preserves_reordered_pictures() {
+    let Some(bin) = crate::index::tests_support::ffmpeg_bin() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b-frames.mp4");
+    let encoded = std::process::Command::new(bin)
+        .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x96:r=24"])
+        .args(["-frames:v", "96", "-c:v", "libx265", "-x265-params"])
+        .arg("keyint=24:min-keyint=24:scenecut=0:bframes=4:b-adapt=0:open-gop=0:pools=1:log-level=error")
+        .arg(&path)
+        .output()
+        .unwrap();
+    if !encoded.status.success()
+        && String::from_utf8_lossy(&encoded.stderr).contains("Unknown encoder")
+    {
+        return;
+    }
+    assert!(
+        encoded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&encoded.stderr)
+    );
+    let index = build_frame_index(&path).unwrap();
+    let mut reference = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+    reference.passes_over = false;
+    let expected: Vec<_> = (0..96)
+        .map(|n| frame_hash(&reference.frame_rgba(n, None).unwrap()))
+        .collect();
+    let mut reader = VideoDecoder::open_with(&path, index, false).unwrap();
+    assert!(reader.passes_over);
+    let packets = std::cell::Cell::new(0);
+    assert!(matches!(
+        reader.decode_exact_until(89, || {
+            packets.set(packets.get() + 1);
+            packets.get() == 5
+        }),
+        Err(MediaError::Interrupted)
+    ));
+    for n in [7, 89, 90] {
+        assert_eq!(
+            frame_hash(&reader.frame_rgba(n, None).unwrap()),
+            expected[n]
+        );
+    }
+    for n in (0..96).rev().chain((0..96).step_by(5)).chain(0..96) {
+        assert_eq!(
+            frame_hash(&reader.frame_rgba(n, None).unwrap()),
+            expected[n],
+            "frame {n}"
+        );
+    }
 }
 
 #[test]
@@ -545,6 +557,8 @@ fn seeking_still_lands_exactly_on_a_vfr_source() {
     }
 }
 
+mod decode_threads;
+
 #[test]
 fn video_decoder_open_on_truncated_file_errors_not_panics() {
     let dir = tempfile::tempdir().unwrap();
@@ -556,7 +570,8 @@ fn video_decoder_open_on_truncated_file_errors_not_panics() {
     let index = FrameIndex {
         timebase_num: 1,
         timebase_den: 30,
-        entries: Vec::new(),
+        entries: std::sync::Arc::default(),
+        vfr_keys: Default::default(),
         vfr: false,
         median_delta: 0,
         fingerprint: crate::Fingerprint {

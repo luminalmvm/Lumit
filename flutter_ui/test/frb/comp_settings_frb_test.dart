@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/timecode.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -92,6 +93,38 @@ void main() {
       expect(comp.getStartTimecode(), const BridgeRational(num: 1, den: 7));
     });
 
+    testWidgets('automatic duration and typed length undo as one setting', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newTimeline(name: 'Output');
+      comp.addSolidLayer();
+      expect(comp.durationFrames(), 300);
+      await tester.pumpWidget(hostPanel(
+        child: Builder(builder: (context) => GestureDetector(
+          key: const ValueKey('open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showCompSettingsFrb(context: context, comp: comp),
+          child: const SizedBox(width: 200, height: 40),
+        )),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('comp-automatic-duration')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('comp-duration')), '00:00:10:00');
+      await tester.tap(find.byKey(const ValueKey('comp-apply')));
+      await tester.pumpAndSettle();
+      expect(comp.durationInfo(), (false, 300));
+      expect(comp.durationFrames(), 600);
+      project.undo();
+      expect(comp.durationInfo(), (true, 300));
+      expect(comp.durationFrames(), 300);
+      project.redo();
+      expect(comp.durationFrames(), 600);
+    });
+
     /// **The regression this dialogue exists to fix.** Change only the rate and
     /// press Save: the comp must keep its length and its layers their timing.
     /// The old dialogue wrote yesterday's frame *count* back at the new rate,
@@ -148,6 +181,61 @@ void main() {
           reason: 'the layer occupies the same time — the rate is not a speed');
     });
   });
+
+  group('Starting a composition on tracks (frb)', () {
+    setUpAll(initEngineForTests);
+
+    testWidgets('the tick is remembered, and only it changes the workspace',
+        (tester) async {
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final p = freshProject();
+      final workspace = p.uiState.workspace;
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => GestureDetector(
+            key: const ValueKey('open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => p.state.newComposition(context),
+            child: const SizedBox(width: 200, height: 40),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1000, 800),
+      ));
+      final tick = find.byKey(const ValueKey('comp-start-in-cut'));
+      Future<void> make({required bool opensOn, bool press = false}) async {
+        await tester.tap(find.byKey(const ValueKey('open')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<HouseCheckbox>(tick).value, opensOn);
+        if (press) {
+          await tester.tap(tick);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(const ValueKey('comp-apply')));
+        await tester.pumpAndSettle();
+      }
+
+      workspace.applyWorkspacePreset(WorkspacePreset.colour);
+      await make(opensOn: false);
+      expect(workspace.activePreset, WorkspacePreset.colour);
+
+      await make(opensOn: false, press: true);
+      expect(workspace.activePreset, WorkspacePreset.cut);
+      expect(workspace.toJson()['start_in_cut'], isTrue);
+
+      workspace.applyWorkspacePreset(WorkspacePreset.colour);
+      await make(opensOn: true);
+      expect(workspace.activePreset, WorkspacePreset.cut);
+
+      await make(opensOn: true, press: true);
+      expect(workspace.activePreset, WorkspacePreset.edit);
+      await make(opensOn: false);
+      expect(workspace.activePreset, WorkspacePreset.edit);
+    });
+  }, skip: !engineAvailable);
 
   /// The dialog measured against its own drawing. It is the same popup
   /// the export dialog is built from, at its own width and with its own row:

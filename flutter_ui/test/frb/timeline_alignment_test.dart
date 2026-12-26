@@ -14,6 +14,7 @@
 // it; a test that names `_Outline`, `_vOutline`, or "the second scroll view"
 // would only be measuring today's implementation.
 
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -26,8 +27,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
-import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
@@ -176,48 +175,33 @@ void main() {
       }
     });
 
-    /// 3. **A Sequence layer's open view keeps the stack level.** Its outline
-    /// side is a blank spacer (`sequenceExtra`) while its lane side draws real
-    /// clips: two different widgets that must agree on one height, which is
-    /// exactly the sort of pairing a merge is liable to drop.
+    /// 3. **A Sequence layer's open view keeps the stack level.**
     testWidgets('an open Sequence view keeps the layers below it level',
         (tester) async {
       final p = withComp();
       final below = p.comp.addSolidLayer();
-      final seq = p.comp.addSequenceLayer();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
+      final seq = p.comp.getLayers().first;
       final above = p.comp.addSolidLayer();
       p.uiState.model.refresh();
       await mount(tester, p);
 
       final beforeRow = outlineRow(tester, below).top;
 
-      // Double-clicking a Sequence layer's bar opens its view. Retried,
-      // because the first tap selects and can rebuild the row under the
-      // second tap - on a loaded runner the rebuild lands between the two
-      // and the gesture reads as two singles. The retry re-issues the
-      // GESTURE; every assertion about what the open view looks like below
-      // is as strict as it ever was.
-      final bar = find.byKey(ValueKey<String>('tl-bar-body-${idOf(seq)}'));
+      final clips = find.byKey(ValueKey<String>('tl-twirl-clips-${idOf(seq)}'));
       final room = find.byKey(ValueKey<String>('tl-seq-room-${idOf(seq)}'));
-      for (var attempt = 0; attempt < 3; attempt++) {
-        await tester.tap(bar);
-        await tester.pump(const Duration(milliseconds: 30));
-        await tester.tap(bar);
-        await tester.pumpAndSettle();
-        await settleFrb(tester, until: () => room.evaluate().isNotEmpty);
-        if (room.evaluate().isNotEmpty) break;
-        await tester.pump(const Duration(milliseconds: 400));
-      }
+      await tester.tap(clips);
+      await tester.pumpAndSettle();
       final view = find.byKey(ValueKey<String>('tl-seq-${idOf(seq)}'));
-      expect(room, findsOneWidget,
-          reason: 'the outline leaves the view its room');
+      expect(room, findsNothing);
       expect(view, findsOneWidget, reason: 'the lanes draw the view');
-      expect(tester.getRect(room).height,
-          closeTo(tester.getRect(view).height - _seqOwnRow, 0.5),
-          reason:
-              'the spacer holds everything the view added below the bar row');
+      expect(tester.getRect(view).top,
+          closeTo(outlineRow(tester, seq).top, 0.5));
+      expect(tester.getRect(view).bottom, closeTo(beforeRow, 0.5));
+      expect(find.byKey(ValueKey('tl-bar-${idOf(seq)}')), findsNothing);
 
-      expect(outlineRow(tester, below).top, greaterThan(beforeRow));
+      expect(outlineRow(tester, below).top, closeTo(beforeRow, 0.5));
       expectLevel(tester, below, why: 'below an open Sequence view');
       expectLevel(tester, above, why: 'above an open Sequence view');
     });
@@ -324,6 +308,8 @@ void main() {
       // handle in.
       const pad = TimelineAxis.pad;
       final span = ruler.width - pad * 2;
+      final extent = tester.widget<TimelineRuler>(find.byType(TimelineRuler).first).axis.frames;
+      expect(extent, greaterThan(frames));
       expect(playhead().center.dx, closeTo(ruler.left + pad, 1.0),
           reason: 'frame zero stands a padding in from the edge of the ruler');
       expect(playhead().left, greaterThan(ruler.left),
@@ -332,8 +318,8 @@ void main() {
       p.uiState.playheadFrame.value = frames ~/ 2;
       await tester.pump();
       expect(playhead().center.dx,
-          closeTo(ruler.left + pad + span * (frames ~/ 2) / frames, 1.0),
-          reason: 'half way along the comp is half way along the axis');
+          closeTo(ruler.left + pad + span * (frames ~/ 2) / extent, 1.0),
+          reason: 'the playhead uses the full scrollable axis');
 
       final marker = playhead();
       expect(marker.top, lessThan(ruler.bottom),
@@ -440,8 +426,10 @@ void main() {
           reason: 'the lane row and the ruler are the same width');
       expect(bar.left, closeTo(row.left + TimelineAxis.pad, 0.5),
           reason: 'the lanes carry the same padding the ruler has');
-      expect(bar.right, closeTo(row.right - TimelineAxis.pad, 0.5),
-          reason: 'and the far end is padded too');
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler).first).axis;
+      expect(bar.right, closeTo(row.left + axis.xOf(p.comp.durationFrames()), 0.5),
+          reason: 'the bar ends at the composition boundary');
+      expect(row.left + axis.xOf(axis.frames), closeTo(row.right - TimelineAxis.pad, 0.5));
 
       final handle =
           tester.getRect(find.byKey(const ValueKey('tl-work-start')));
@@ -699,10 +687,11 @@ void main() {
     /// the phase.
     test('the outline and the lanes rule their rows on the same pixel', () {
       const step = 23.0;
+      final stops = [for (var i = 1; i <= 24; i++) i * step];
       // The lane side: no phase, because it draws inside the scrolled
       // content. Every seam is a whole pixel plus the half a 1px stroke needs
       // to fill one row of pixels rather than straddle two.
-      final lanes = rowSeamOffsets(step: step, height: 200);
+      final lanes = rowSeamOffsets(stops: stops, height: 200);
       expect(lanes, isNotEmpty);
       for (final y in lanes) {
         expect(y + 0.5, closeTo((y + 0.5).roundToDouble(), 1e-9),
@@ -710,17 +699,16 @@ void main() {
       }
       for (final scroll in [0.0, 0.3, 7.5, 11.9, 22.4]) {
         final outline =
-            rowSeamOffsets(step: step, height: 200, phase: -(scroll % step));
+            rowSeamOffsets(stops: stops, height: 200, phase: -scroll);
         expect(outline, isNotEmpty);
         for (final y in outline) {
           expect(y + 0.5, closeTo((y + 0.5).roundToDouble(), 1e-9),
               reason: 'a seam at scroll $scroll must not land on a fraction');
         }
       }
-      final blanked =
-          rowSeamOffsets(step: step, height: 200, blanks: [(23, 92)]);
-      expect(blanked.where((y) => (y - 45.5).abs() < 0.01), isEmpty);
-      expect(blanked.where((y) => (y - 22.5).abs() < 0.01), isNotEmpty);
+      final expanded = rowSeamOffsets(
+          stops: const [23, 58, 81, 104], height: 200);
+      expect(expanded, [22.5, 57.5, 80.5, 103.5]);
     });
 
     /// 10b-ter. **Both halves rule the same physical pixel at any scroll
@@ -737,12 +725,13 @@ void main() {
     /// halves round where the line will be seen.
     test('the two halves rule the same pixel at any scroll offset', () {
       const step = 23.0;
+      final stops = [for (var i = 1; i <= 24; i++) i * step + (i >= 2 ? 12 : 0)];
       for (final scroll in [0.0, 7.5, 10.4, 22.9, 61.37, 287.3]) {
         final outline = rowSeamOffsets(
-            step: step, height: 200, phase: -(scroll % step));
+            stops: stops, height: 200, phase: -scroll);
         final lanes = [
           for (final y in rowSeamOffsets(
-              step: step, height: 200 + scroll, origin: -(scroll % 1.0)))
+              stops: stops, height: 200 + scroll, origin: -(scroll % 1.0)))
             y - scroll,
         ];
         for (final y in lanes.where((y) => y > 0 && y <= 200 - step)) {
@@ -1511,9 +1500,3 @@ void main() {
     }
   });
 }
-
-/// The Sequence view takes the layer's own bar row as the top of its clip
-/// strip, so the outline's spacer holds everything *below* that row — one row
-/// less than the view is tall. That row is the table's, and so the
-/// density's, not one of the view's own.
-final double _seqOwnRow = DensityTokens.regular.laneRow;

@@ -1484,7 +1484,11 @@ impl Global {
             .map(|id| command_buffer_guard.get(*id))
             .collect::<Vec<_>>();
         drop(command_buffer_guard);
-        queue.submit(&command_buffers)
+        let result = queue.submit(&command_buffers);
+        if result.is_err() {
+            crate::FAILED_SUBMISSIONS.set(crate::FAILED_SUBMISSIONS.get().wrapping_add(1));
+        }
+        result
     }
 
     pub fn queue_get_timestamp_period(&self, queue_id: QueueId) -> f32 {

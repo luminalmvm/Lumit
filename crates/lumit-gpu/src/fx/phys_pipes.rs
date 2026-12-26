@@ -1,4 +1,6 @@
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 pub const LANES: u32 = 64;
 pub const SCAN_BLOCK: u32 = 256;
@@ -228,7 +230,7 @@ pub(crate) fn compile_with(
     });
     let (device, module) = (device.clone(), module.clone());
     crate::compiling::Compiling::start(move || {
-        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(entry),
             layout: Some(&layout),
             module: &module,

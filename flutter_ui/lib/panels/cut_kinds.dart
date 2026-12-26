@@ -1,6 +1,3 @@
-// The kinds an overlap can be, asked of the engine once, since a panel's build
-// reads them and the list never changes.
-
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
@@ -8,8 +5,39 @@ import 'package:lumit_flutter/panels/layer_fold_frb.dart' show asOneUndoStep;
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show MenuEntry;
 import 'package:lumit_flutter/src/rust/api/clip_edits.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
+import 'package:uuid/uuid.dart';
 
-final List<BridgeTransitionKind> transitionKinds = cutTransitionKinds();
+BridgeSelectionEdit setClipTransition({
+  required UuidValue clip,
+  required bool endEdge,
+  required int frames,
+  required String? kind,
+  int? look,
+  String? settings,
+}) =>
+    BridgeSelectionEdit.transitionKind(
+        clip: clip,
+        endEdge: endEdge,
+        frames: frames,
+        kind: kind,
+        look: look,
+        settings: settings,
+        linked: false);
+
+BridgeSelectionEdit sizeClipTransition({
+  required UuidValue clip,
+  required bool endEdge,
+  required int frames,
+}) =>
+    BridgeSelectionEdit.transition(
+        clip: clip, endEdge: endEdge, frames: frames, linked: false);
+
+List<BridgeTransitionKind> transitionKinds = cutTransitionKinds();
+
+void refreshTransitions() {
+  transitionKinds = cutTransitionKinds();
+}
 
 String kindLabel(BridgeTransitionKind kind) =>
     engineLabel(kind.looks.length == 1 ? kind.looks.first : kind.label);

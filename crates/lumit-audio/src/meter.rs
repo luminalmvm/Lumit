@@ -22,9 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 /// Node `i` meters into slot `i`.
 pub const MASTER: usize = MAX_NODES;
 
-pub const SLOTS: usize = MAX_NODES + 1;
-
-pub type MeterAccs = [MeterAcc; SLOTS];
+pub type MeterAccs = [MeterAcc];
 
 /// One slot's meter, as the panel reads it. Linear sample amplitudes, not
 /// decibels: the mix works in amplitudes, and a bar that wants dB converts
@@ -168,7 +166,8 @@ pub struct LoudnessReading {
 }
 
 pub struct Meters {
-    slots: Box<[Slot]>,
+    slots: parking_lot::RwLock<Vec<Slot>>,
+    master: Slot,
     momentary: AtomicU32,
     short_term: AtomicU32,
     integrated: AtomicU32,
@@ -183,7 +182,8 @@ impl Default for Meters {
     fn default() -> Self {
         let silent = f32::NEG_INFINITY.to_bits();
         Self {
-            slots: (0..SLOTS).map(|_| Slot::default()).collect(),
+            slots: parking_lot::RwLock::new((0..8).map(|_| Slot::default()).collect()),
+            master: Slot::default(),
             momentary: AtomicU32::new(silent),
             short_term: AtomicU32::new(silent),
             integrated: AtomicU32::new(silent),
@@ -195,16 +195,25 @@ impl Default for Meters {
 }
 
 impl Meters {
+    pub(crate) fn reserve(&self, nodes: usize) {
+        let mut slots = self.slots.write();
+        if slots.len() < nodes {
+            slots.resize_with(nodes, Slot::default);
+        }
+    }
+
     /// Publish a callback's worth of accumulated numbers for the first
     /// `nodes` nodes and the master. Called once per buffer from the realtime
     /// callback: one set of relaxed stores per slot, no allocation, nothing
     /// that can block.
     pub fn publish(&self, acc: &MeterAccs, nodes: usize) {
-        for (slot, a) in self.slots.iter().zip(acc.iter()).take(nodes.min(MASTER)) {
-            slot.store(a.reading());
+        if let Some(slots) = self.slots.try_read() {
+            for (slot, a) in slots.iter().zip(acc.iter()).take(nodes) {
+                slot.store(a.reading());
+            }
         }
-        if let (Some(slot), Some(a)) = (self.slots.get(MASTER), acc.get(MASTER)) {
-            slot.store(a.reading());
+        if let Some(a) = acc.get(nodes) {
+            self.master.store(a.reading());
         }
     }
 
@@ -212,20 +221,31 @@ impl Meters {
     /// transport publishes, so the meters fall rather than freezing at
     /// whatever was playing when the button was pressed.
     pub fn silence(&self) {
-        for slot in self.slots.iter() {
-            slot.store(MeterReading::default());
+        if let Some(slots) = self.slots.try_read() {
+            for slot in slots.iter() {
+                slot.store(MeterReading::default());
+            }
         }
+        self.master.store(MeterReading::default());
     }
 
     /// One slot's newest reading; [`MASTER`] for the output. An index past
     /// the bank reads as silence rather than refusing.
     #[must_use]
     pub fn read(&self, slot: usize) -> MeterReading {
-        self.slots.get(slot).map(Slot::load).unwrap_or_default()
+        if slot == MASTER {
+            self.master.load()
+        } else {
+            self.slots
+                .read()
+                .get(slot)
+                .map(Slot::load)
+                .unwrap_or_default()
+        }
     }
 
     pub fn reset_clip(&self) {
-        for slot in self.slots.iter() {
+        for slot in self.slots.read().iter().chain([&self.master]) {
             slot.clipped.store(false, Ordering::Relaxed);
         }
     }
@@ -270,12 +290,12 @@ mod tests {
     #[test]
     fn the_clip_light_stays_on_until_it_is_put_out() {
         let meters = Meters::default();
-        let mut quiet = [MeterAcc::default(); SLOTS];
+        let mut quiet = [MeterAcc::default(); 2];
         quiet[0].add(0.3, 0.3, 1.0);
         meters.publish(&quiet, 1);
         assert!(!meters.read(0).clipped);
 
-        let mut hot = [MeterAcc::default(); SLOTS];
+        let mut hot = [MeterAcc::default(); 2];
         hot[0].add(1.0, 0.1, 1.0);
         meters.publish(&hot, 1);
         assert!(meters.read(0).clipped);

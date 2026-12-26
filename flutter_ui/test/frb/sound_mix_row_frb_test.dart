@@ -1,27 +1,12 @@
-// The Sound mix row in the layer Timeline (docs/impl/audio-timeline.md §5,
-// docs/07 §4.2, plan 13), against the real document.
-//
-// The row is the comp's mark and nothing else: no row until the comp has been
-// mixed, and from then on the Audio layers stand behind it with the twirl
-// bringing them back for a look. Its two gestures are here too - a double
-// click opens the Audio workspace, and the menu's Convert to precomp packs the
-// layers into a nested comp and takes the row away for good.
-
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/widgets/controls.dart'
-    show DragValueField, closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
 
@@ -42,7 +27,7 @@ void main() {
     p.uiState.setSelectedComp(comp);
     comp.addSolidLayer();
     final wav = p.state.project!.importFootage(path: _toneWavFile());
-    comp.addFootageLayer(footage: wav, asSequence: false);
+    comp.addFootageLayer(footage: wav);
     final music = [
       for (final layer in comp.getLayers())
         if (layer.getKind() == BridgeLayerKind.audio)
@@ -80,105 +65,16 @@ void main() {
     await settleFrb(tester, minRounds: 2);
   }
 
-  testWidgets('the row stands on the mark, and the twirl is a peek behind it',
-      (tester) async {
+  testWidgets('a saved mix mark keeps audio layers visible in Edit', (tester) async {
     final p = await mount(tester);
     final music = find.byKey(ValueKey<String>('tl-rowbody-${p.music}'));
-
-    expect(row, findsNothing,
-        reason: 'a comp that has never been mixed has no row');
-    expect(music, findsOneWidget, reason: 'and keeps its Audio layer in stack');
+    expect(music, findsOneWidget);
 
     await mix(tester, p);
 
-    expect(row, findsOneWidget, reason: 'the mark is what puts the row up');
-    expect(music, findsNothing,
-        reason: 'and a mixed comp keeps its Audio layers behind it');
-    expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('tl-sound-mix-count')))
-            .data,
-        l10n.timelineSoundMixFolded(1),
-        reason: 'the row says how many it has taken');
-
-    // The row's double click stops short of the twirl, so the tap lands on
-    // the frame after it rather than a double-tap timeout later.
-    await tester.tap(find.byKey(const ValueKey('tl-sound-mix-twirl')));
-    await tester.pump();
-    expect(music, findsOneWidget,
-        reason: 'the twirl brings them back for a look');
-  });
-
-  testWidgets('a level typed on the row goes into the master keys',
-      (tester) async {
-    final p = await mount(tester);
-    p.comp.setMasterVolume(
-        value: BridgeScalar.keyframed([
-      for (final (frame, db) in [(0, -20.0), (60, 0.0)])
-        BridgeKeyframe(
-            time: p.comp.timeOfFrame(frame: frame),
-            value: db,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.linear()),
-    ]));
-    await mix(tester, p);
-
-    DragValueField well() => tester.widget<DragValueField>(
-        find.byKey(const ValueKey('tl-sound-mix-db')));
-    expect(well().value, -20);
-
-    well().onChanged(-6);
-    await tester.pump();
-    final now = p.comp.masterVolume() as BridgeScalar_Keyframed;
-    expect([for (final k in now.field0) k.value], [-6, 0]);
-    expect(well().value, -6);
-  });
-
-  testWidgets('the row menu converts the mix to a precomp', (tester) async {
-    final p = await mount(tester);
-    await mix(tester, p);
-
-    final gesture = await tester.startGesture(tester.getCenter(row),
-        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
-    await gesture.up();
-    await tester.pumpAndSettle();
-
-    expect(lumitPopupOpen, isTrue);
-    expect(find.byKey(const ValueKey('tl-sound-mix-open')), findsOneWidget,
-        reason: 'the menu offers the workspace as well');
-
-    await tester.tap(find.byKey(const ValueKey('tl-sound-mix-precompose')));
-    await settleFrb(tester, minRounds: 4);
-
-    // One row stands where the Audio layers stood, and it holds sound and
-    // nothing else, so it reads as an Audio row as any sound-only layer does.
-    // What says it is the pack is the comp underneath it.
-    final layers = p.comp.getLayers();
-    expect(layers, hasLength(2), reason: 'the solid, and the mix beside it');
-    expect(p.comp.soundMix(), isFalse, reason: 'the parent is not mixed now');
-    expect(row, findsNothing, reason: 'so the row goes with them');
-
-    final nested = layers
-        .firstWhere((layer) => layer.getKind() == BridgeLayerKind.audio)
-        .getSourceItem();
-    expect(nested, isA<ItemReference_Composition>(),
-        reason: 'the layer left behind stands on the mix comp, not on media');
-
-    // Two levels down: the mix comp holds one row per track, standing on a
-    // comp of the track's own, and that comp holds one layer per clip. The row
-    // still reads as an Audio one, because that is what any sound-only layer
-    // reads as whatever kind it is.
-    final rows = (nested! as ItemReference_Composition).field0.getLayers();
-    final trackComp = rows.single.getSourceItem();
-    expect(trackComp, isA<ItemReference_Composition>(),
-        reason: 'a track stands on a comp of its own');
-    final clipRows =
-        (trackComp! as ItemReference_Composition).field0.getLayers();
-    expect(clipRows.single.getKind(), BridgeLayerKind.audio,
-        reason: 'and it holds the Audio layer it was, as one clip');
-    expect(clipRows.single.getClips(), hasLength(1));
-    closeLumitPopups();
-    await tester.pumpAndSettle();
+    expect(music, findsOneWidget);
+    expect(row, findsNothing);
+    expect(p.comp.getLayers(), hasLength(2));
   });
 }
 

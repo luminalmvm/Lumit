@@ -1,8 +1,15 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // The Flow group: what a footage layer does when it has to invent a frame.
 //
 // Flow is a layer *option* rather than an effect or a dropdown entry, and this
 // group holds the parameters behind it. It sits beside Transform and Effects,
 // and appears only while the layer's flow switch is on.
+//
+// Every control here changes the picture, which is why every one of them is
+// part of the frame's cache identity on the engine side. Nothing in this file
+// decides anything: it reads the group, writes the group, and lets the engine
+// work out what that means (the thin-view rule).
 
 import 'dart:async';
 
@@ -27,6 +34,7 @@ import 'layer_fold_frb.dart' show flowPath, hasFlow;
 
 class FlowRowsFrb extends StatelessWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   final CompositionReference comp;
@@ -41,6 +49,7 @@ class FlowRowsFrb extends StatelessWidget {
   const FlowRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
     required this.playheadFrame,
@@ -51,12 +60,9 @@ class FlowRowsFrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kind = layer.getKind();
-    if (!hasFlow(kind)) return const SizedBox.shrink();
-    if (!layer.getFlowEnabled()) return const SizedBox.shrink();
+    final p = info.flow;
+    if (p == null || !hasFlow(info.kind)) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
-    final p = layer.getFlowParams();
-
     // One write path: read the group, change one field, write it whole. The
     // engine takes it as a single undo step, which is what the user means by
     // "I changed the smoothness" — not eight separate edits waiting to happen.
@@ -258,17 +264,17 @@ class FlowRowsFrb extends StatelessWidget {
   /// are the same thing to the document — and it stays keyframeable, because a
   /// scene's cadence is not always constant.
   Widget _inputRateRow(BuildContext context, LumitTheme t) {
-    final rate = layer.getFlowInputRate();
-    // An animated rate shows what the curve reads at the playhead — the same
-    // answer the render will use, from the one reader every row shares rather
-    // than an interpolation of this row's own.
-    final shown = switch (rate) {
+    final rate = info.flowInputRate;
+    // An animated rate shows what the curve reads at the playhead, sampled
+    // engine-side — the same answer the render will use, rather than a second
+    // implementation of the interpolation living in the view.
+    final shown = switch (rate.baseCurve) {
       BridgeScalar_Static(:final field0) => field0,
-      // An expression is read the same way, so it needs no case of its own
-      // here — `sampledScalar` is the one place either is evaluated.
-      BridgeScalar_Keyframed() ||
+      // An expression is sampled engine-side too, so it needs no case of its
+      // own here — `sampleScalar` is the one place either is evaluated.
+      BridgeScalar_Layered() || BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
-        sampledScalar(rate, timeOfFrame(comp, playheadFrame)),
+        sampledScalar(rate.baseCurve, timeOfFrame(comp, playheadFrame)),
     };
 
     void writeRate(double fps) {
@@ -293,7 +299,7 @@ class FlowRowsFrb extends StatelessWidget {
       // columns.
       fixedColumns: true,
     );
-    return ParamRowMenu(
+    final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys),
       child: fxTwoColumnRow(
         context: context,
@@ -306,6 +312,7 @@ class FlowRowsFrb extends StatelessWidget {
             ? contentExpressionField(rate,
                 layer: layer,
                 comp: comp,
+                frame: playheadFrame,
                 onWrite: (next) => write([next]))
             : FlowRateControl(
                 shown: shown,
@@ -314,6 +321,7 @@ class FlowRowsFrb extends StatelessWidget {
               ),
       ),
     );
+    return effectAnimationRows(context,row,'${layer.internallayerId}/flow/inputRate',comp,[rate],onSeek,onChanged);
   }
 
   Widget _row(
@@ -336,7 +344,9 @@ class FlowRowsFrb extends StatelessWidget {
 /// The choice controls' labels, in code order, so an option's index *is* the
 /// stored value — the same order the engine's `OPTIONS` constants declare,
 /// which is what keeps a stored index and its name from drifting apart.
-/// Getters rather than consts so each read speaks the current language.
+/// Shared with the Timeline fold-out so the two surfaces cannot disagree.
+/// Getters rather than consts so each read speaks the current language; the
+/// index-to-engine-code order is the part that must never change.
 List<String> get flowEngineOptions =>
     [l10n.flowEngineBuiltIn, l10n.flowEngineRife];
 List<String> get flowResolutionOptions => [
@@ -379,6 +389,9 @@ class FlowChoice extends StatelessWidget {
       );
 }
 
+/// The Input rate's two controls — the typed rate and the cadence presets —
+/// shared by this section and the Timeline fold-out's row. Only the widths
+/// differ between the two homes, so they come in as parameters.
 class FlowRateControl extends StatelessWidget {
   final double shown;
   final double fieldWidth;
@@ -440,6 +453,9 @@ class FlowRateControl extends StatelessWidget {
 /// arithmetic the editor should not have to do at the point of use. The rates
 /// cover the common animation cadences at 24 fps and the film/broadcast rates
 /// worth conforming high-speed capture to.
+/// A list rather than a map, because Dart will not const a map keyed by
+/// doubles — and the order here is the order the menu shows. A getter so each
+/// read speaks the current language.
 List<(double, String)> get flowRatePresets => [
       (0, l10n.flowPresetAuto),
       (12, l10n.flowPresetCadence('2', '12')),
@@ -475,6 +491,8 @@ String? flowEngineNotice(BridgeFlowEngineState state) => switch (state) {
     };
 
 /// Copy-with over the generated struct, which has no `copyWith` of its own.
+/// Shared with the Timeline fold-out's rows, so one definition of "change one
+/// field of the group" serves both surfaces.
 BridgeFlowParams flowParamsWith(
   BridgeFlowParams p, {
   int? engine,

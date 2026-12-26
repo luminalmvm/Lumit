@@ -25,6 +25,7 @@ mod events;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use interprocess::local_socket::RecvHalf;
 use interprocess::local_socket::SendHalf;
@@ -34,11 +35,18 @@ use lumit_aplug::describe::describe_module_except;
 use lumit_aplug::ipc::handles::{Handle, Registry, KIND_INSTANCE};
 use lumit_aplug::ipc::pipe::{self};
 use lumit_aplug::ipc::proto::{
-    Bring, BrokerMessage, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
+    Bring, BrokerMessage, EditorCommand, EditorStatus, HostMessage, InstanceId, Slot,
+    PROTOCOL_VERSION,
 };
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
 use lumit_aplug::transport::Transport;
+
+#[cfg(not(windows))]
+mod desktop;
+mod pump;
+#[cfg(windows)]
+mod windows;
 
 /// The protocol version this broker announces. Normally [`PROTOCOL_VERSION`];
 /// an environment variable overrides it so that a test can put a host and a
@@ -48,6 +56,9 @@ const PROTOCOL_ENV: &str = "LUMIT_APLUG_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {
     lumit_tether::end_with_parent();
+    #[cfg(windows)]
+    lumit_aplug::win_editor::enable_per_monitor_dpi();
+
     let mut args = std::env::args_os().skip(1);
     let (Some(module), Some(pipe_name)) = (args.next(), args.next()) else {
         eprintln!("usage: lumit-aplug-broker <module.clap|module.vst3> <pipe name>");
@@ -114,14 +125,17 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
     let mut session = Session {
         module_path,
         module: None,
-        receiver,
         sender,
         ring: None,
         instances: Registry::new(KIND_INSTANCE),
         scratch: vec![0.0; INTERLEAVED_LEN],
+        sidechain: vec![0.0; INTERLEAVED_LEN],
         played: vec![0.0; INTERLEAVED_LEN],
+        editors: BTreeSet::new(),
+        notified: BTreeSet::new(),
+        feedback: Vec::new(),
     };
-    session.serve()
+    session.serve(receiver)
 }
 
 fn say(sender: &mut SendHalf, message: &BrokerMessage) -> Result<(), String> {
@@ -131,36 +145,32 @@ fn say(sender: &mut SendHalf, message: &BrokerMessage) -> Result<(), String> {
 struct Session {
     module_path: PathBuf,
     module: Option<AnyModule>,
-    receiver: RecvHalf,
     sender: SendHalf,
     ring: Option<Ring>,
     /// The live plugins, by the handle the host minted. The handle carries a
     /// magic pattern and a kind, and a message quoting one that fails either is
     /// answered rather than followed.
-    instances: Registry<LocalHost>,
+    instances: Registry<Arc<LocalHost>>,
     scratch: Vec<f32>,
+    sidechain: Vec<f32>,
     /// The block going out, allocated once and never the same buffer as the
     /// one coming in.
     played: Vec<f32>,
+    editors: BTreeSet<InstanceId>,
+    notified: BTreeSet<InstanceId>,
+    feedback: Vec<InstanceId>,
+}
+
+enum EditorResult {
+    Shown,
+    Read {
+        visible: bool,
+        origin: Option<[i32; 2]>,
+    },
+    Failed(String),
 }
 
 impl Session {
-    fn serve(&mut self) -> Result<(), String> {
-        loop {
-            let message: HostMessage = match pipe::recv(&mut self.receiver) {
-                Ok(message) => message,
-                // The host closing the pipe is the ordinary way this program
-                // ends. It is not a failure and it is not reported as one.
-                Err(_) => return Ok(()),
-            };
-            match message {
-                HostMessage::Shutdown => return Ok(()),
-                other => self.handle(other)?,
-            }
-            events::deliver();
-        }
-    }
-
     fn handle(&mut self, message: HostMessage) -> Result<(), String> {
         match message {
             // The handshake happened before the module was opened, in `run`.
@@ -193,17 +203,93 @@ impl Session {
             HostMessage::Process {
                 instance,
                 input,
+                sidechain,
                 output,
                 events,
                 at,
-            } => self.process(instance, input, output, &events, at),
+            } => self.process(instance, input, sidechain, output, &events, at),
             HostMessage::Save { instance } => self.save(instance),
             HostMessage::Destroy { instance } => {
+                self.editors.remove(&instance);
+                self.notified.remove(&instance);
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
+            HostMessage::AcceptEditor { instance, through } => {
+                if let Some(plugin) = self.instances.get(Handle::from_bits(instance)) {
+                    plugin.accept_editor(through);
+                }
+                Ok(())
+            }
+            HostMessage::Editor {
+                request,
+                instance,
+                command,
+            } => {
+                let task = self.editor_task(instance, command);
+                self.editor_reply(request, instance, task())
+            }
             HostMessage::Shutdown => Ok(()),
         }
+    }
+
+    fn editor_task(
+        &self,
+        instance: InstanceId,
+        command: EditorCommand,
+    ) -> impl FnOnce() -> EditorResult + 'static {
+        let plugin = self.instances.get(Handle::from_bits(instance)).cloned();
+        move || {
+            let Some(plugin) = plugin else {
+                return EditorResult::Failed("no such plugin instance".to_owned());
+            };
+            match command {
+                EditorCommand::Show { title, placement } => {
+                    match plugin.show_editor(&title, placement) {
+                        Ok(()) => EditorResult::Shown,
+                        Err(why) => EditorResult::Failed(why.to_string()),
+                    }
+                }
+                EditorCommand::Poll | EditorCommand::Close => {
+                    let (visible, origin) =
+                        plugin.detach_editor(matches!(command, EditorCommand::Close));
+                    EditorResult::Read { visible, origin }
+                }
+            }
+        }
+    }
+
+    fn editor_reply(
+        &mut self,
+        request: u64,
+        instance: InstanceId,
+        reply: EditorResult,
+    ) -> Result<(), String> {
+        let result = match reply {
+            EditorResult::Shown => Ok(EditorStatus {
+                visible: true,
+                ..Default::default()
+            }),
+            EditorResult::Failed(why) => Err(why),
+            EditorResult::Read { visible, origin } => self
+                .instances
+                .get(Handle::from_bits(instance))
+                .ok_or_else(|| "no such plugin instance".to_owned())
+                .and_then(|plugin| {
+                    plugin
+                        .editor_status(visible, origin)
+                        .map_err(|why| why.to_string())
+                }),
+        };
+        self.notified.remove(&instance);
+        if let Ok(status) = &result {
+            if status.visible {
+                self.editors.insert(instance);
+            } else {
+                self.editors.remove(&instance);
+            }
+        }
+        say(&mut self.sender, &BrokerMessage::Editor { request, result })
     }
 
     /// The module, opening it if this is the first question that needs it.
@@ -226,13 +312,7 @@ impl Session {
             return self.failed("describe", "the module did not load");
         };
         let report = describe_module_except(&module, &skip);
-        say(
-            &mut self.sender,
-            &BrokerMessage::Described {
-                plugins: report.described,
-                rejected: report.rejected,
-            },
-        )
+        say(&mut self.sender, &BrokerMessage::Described(report))
     }
 
     /// Make one instance, in the order [`lumit_aplug::HOST_ACTIONS`] pins.
@@ -251,12 +331,12 @@ impl Session {
             rate: bring.rate,
             offline: bring.offline,
         };
-        match LocalHost::open(&module, &setup) {
+        match LocalHost::open_routed(&module, &setup, bring.ports) {
             Ok(host) => {
                 events::deliver();
                 let latency = host.latency();
                 let warning = host.warning().map(str::to_owned);
-                if !self.instances.insert(handle, host) {
+                if !self.instances.insert(handle, Arc::new(host)) {
                     return self.failed("createInstance", "that is not an instance handle");
                 }
                 say(
@@ -272,18 +352,19 @@ impl Session {
         &mut self,
         instance: InstanceId,
         input: Slot,
+        sidechain: Option<Slot>,
         output: Slot,
         events: &[ParamEvent],
         at: Transport,
     ) -> Result<(), String> {
-        match self.play(instance, input, output, events, at) {
-            Ok(restart) => {
-                let slot = output;
-                say(
-                    &mut self.sender,
-                    &BrokerMessage::Processed { slot, restart },
-                )
-            }
+        match self.play(instance, input, sidechain, output, events, at) {
+            Ok(restart) => say(
+                &mut self.sender,
+                &BrokerMessage::Processed {
+                    slot: output,
+                    restart,
+                },
+            ),
             Err(why) => self.failed("process", &why),
         }
     }
@@ -299,14 +380,16 @@ impl Session {
         &mut self,
         instance: InstanceId,
         input: Slot,
+        sidechain: Option<Slot>,
         output: Slot,
-        events: &[ParamEvent],
+        _events: &[ParamEvent],
         at: Transport,
     ) -> Result<bool, String> {
         let Self {
             ring,
             instances,
             scratch,
+            sidechain: auxiliary,
             played,
             ..
         } = self;
@@ -318,8 +401,20 @@ impl Session {
         let host = instances
             .get(Handle::from_bits(instance))
             .ok_or_else(|| "no such plugin instance".to_owned())?;
-        host.process(scratch, played, events, at)
-            .map_err(|error| error.to_string())?;
+        let key = if let Some(slot) = sidechain {
+            ring.read_block(slot, auxiliary)
+                .map_err(|error| error.to_string())?;
+            Some(auxiliary.as_slice())
+        } else {
+            None
+        };
+        if host
+            .process_staged(scratch, key, played, at)
+            .map_err(|error| error.to_string())?
+            && !self.feedback.contains(&instance)
+        {
+            self.feedback.push(instance);
+        }
         ring.write_block(output, played)
             .map_err(|error| error.to_string())?;
         Ok(host.wants_restart())

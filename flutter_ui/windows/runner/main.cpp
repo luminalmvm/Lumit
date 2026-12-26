@@ -119,6 +119,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"Lumit", origin, size)) {
+    // Flutter and the Viewer both draw with Vulkan, and there is nothing to
+    // draw with instead.
+    FlutterWindow::VulkanUnavailable();
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -130,6 +133,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   ::DestroyWindow(window.GetHandle());
 
+  // Dart can approve an exit by posting WM_QUIT while the window still
+  // exists. Release the viewer and Flutter while COM is available.
+  if (window.GetHandle()) {
+    ::DestroyWindow(window.GetHandle());
+  }
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

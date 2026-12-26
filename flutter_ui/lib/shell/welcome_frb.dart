@@ -646,6 +646,16 @@ class EmptyStageFrb extends StatelessWidget {
         hint: l10n.selectACompositionFirst,
       );
     }
+    if (app.hasFootage) {
+      return Center(
+        child: HouseButton(
+          child: Text(l10n.newComposition),
+          onPressed: () async {
+            await app.newComposition(context);
+          },
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, box) => Center(
         key: const ValueKey('empty-stage'),

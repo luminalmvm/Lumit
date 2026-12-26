@@ -2,7 +2,14 @@ use super::colour_name::ColourNameRole;
 use super::params::Unit;
 
 mod category;
+mod controls;
 mod matte_role;
+
+pub type ParamSchema = Parameter<&'static str>;
+pub type ParamGroup = Group<&'static str, &'static [&'static str]>;
+pub type EffectSchema = Declaration<&'static str, &'static [ParamSchema], &'static [ParamGroup]>;
+pub type PluginGroup = Group<String, Vec<String>>;
+pub type PluginSchema = Declaration<String, Vec<Parameter<String>>, Vec<PluginGroup>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CostClass {
@@ -57,11 +64,11 @@ pub struct EffectTraits {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ParamSchema {
+pub struct Parameter<Text> {
     /// Stable snake_case identifier (expressions address this).
-    pub id: &'static str,
+    pub id: Text,
     /// Sentence-case UI label.
-    pub label: &'static str,
+    pub label: Text,
     pub kind: ParamKind,
     /// What the number *means* (docs/impl/effect-registry.md §2.2): a plain
     /// number, pixels at comp size, a per cent, degrees, seconds, frames.
@@ -569,12 +576,12 @@ impl EdgesMode {
 /// ids must be a contiguous run in the schema's `params` (they render in
 /// place, where the group's first member sits).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ParamGroup {
+pub struct Group<Text, Rows> {
     /// Sentence-case disclosure header. An EMPTY label renders headerless:
     /// the member rows appear in place with no twirl — the shape a
     /// conditional run of parameters wants (the Lens flare's matte rows).
-    pub label: &'static str,
-    pub params: &'static [&'static str],
+    pub label: Text,
+    pub params: Rows,
     pub collapsed: bool,
     /// When set, the whole group is shown only while the named sibling
     /// Choice parameter holds one of the given indices — how an effect's
@@ -871,18 +878,18 @@ pub enum MatteRole {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EffectSchema {
+pub struct Declaration<Text, Rows, Groups> {
     /// Stable match name (participates in the cache key with `version`).
-    pub match_name: &'static str,
-    pub label: &'static str,
+    pub match_name: Text,
+    pub label: Text,
     pub version: u32,
     pub category: FxCategory,
     pub traits: EffectTraits,
-    pub params: &'static [ParamSchema],
+    pub params: Rows,
     /// Collapsible parameter groups (P4): each names a contiguous run
     /// of `params` the Effect Controls tucks behind a twirl. Empty for the
     /// effects that declare none.
-    pub groups: &'static [ParamGroup],
+    pub groups: Groups,
     pub enabled_when: &'static [EnabledWhen],
     /// What this effect's Matte row means, and therefore who consumes it — see
     /// [`MatteRole`].
@@ -899,166 +906,4 @@ pub struct EffectSchema {
     /// names it and does not already declare it, so no declaration repeats the
     /// row and none can forget it.
     pub matte: MatteRole,
-}
-
-impl EffectSchema {
-    /// The [`ParamKind::MaskPath`] row this effect declares — its id and
-    /// whether an unset row means the layer's first mask.
-    ///
-    /// **The one predicate.** `build.rs` flattens a slot per op that answers
-    /// `Some`, and `fxops::run_ops` consumes one per op that answers `Some`,
-    /// in the same order — one predicate and one order, so the two lists
-    /// cannot drift apart silently. Anything that needs to know
-    /// whether an effect takes a path asks here rather than matching on the
-    /// parameter list itself.
-    ///
-    /// The first declaration wins: an effect takes at most one path, because a
-    /// second would need a second carriage and nothing has asked for one.
-    /// Whether this effect carries the injected Channel row beside its matte —
-    /// and therefore whether the seam prepares the matte (channel pick and
-    /// Invert, once) before the kernel or the dissolve sees it. An
-    /// effect that owns its channel choice (Depth of field, Displacement map,
-    /// Set matte, the Lens flare) carries none and keeps reading the raw RGBA
-    /// matte itself, Invert included.
-    #[must_use]
-    pub fn matte_channel(&self) -> bool {
-        self.params.iter().any(|p| p.id == MATTE_CHANNEL_PARAM)
-    }
-
-    /// Whether this effect carries the injected Blend row: every
-    /// effect with a Mix slider that does not declare a `blend` of its own.
-    ///
-    /// **The options are the test, not the id.** The Lens flare declares a
-    /// `blend` under the same id, holding its own curated light-combine set
-    /// (`lens_flare::BLEND_OPTIONS`) which its combine kernel applies itself.
-    /// Reading the id alone made the seam blend the flare a second time, by an
-    /// index into the wrong menu — a fresh flare (its Add, index 1) came back
-    /// as the layer modes' Darken against the untouched input, which on any
-    /// picture darker than the flare is black. So the row counts only when it
-    /// is the injected one, and the injected one is the row offering the layer
-    /// modes verbatim.
-    #[must_use]
-    pub fn blend(&self) -> bool {
-        self.params.iter().any(|p| {
-            p.id == BLEND_PARAM
-                && matches!(
-                    p.kind,
-                    ParamKind::Choice { options, .. }
-                        if options == crate::model::BlendMode::NAMES
-                )
-        })
-    }
-
-    /// This effect's **vector pairs**: the `foo_x` / `foo_y` runs the panel
-    /// draws as one row of two wells with a link glyph between them.
-    ///
-    /// # In plain terms
-    ///
-    /// A point has never been a parameter *kind* in Lumit — it is two adjacent
-    /// number parameters whose ids end `_x` and `_y`, which is why an effect can
-    /// have a Centre without the schema growing a Point type (see
-    /// [`ParamKind::Angle`]'s note). That convention was read off the ids at the
-    /// seam, in the frontend, by whoever happened to need it. It is read here
-    /// now: this is the declaration answering "which of my parameters are two
-    /// halves of one thing", so the panel, the link flag on the instance
-    /// ([`EffectInstance::pair_linked`](crate::model::EffectInstance::
-    /// pair_linked)) and anything else that asks all get one answer.
-    ///
-    /// The rule is exactly the one the panel already folded rows by, written
-    /// down once: **adjacent** in schema order, x then y, the same stem, and
-    /// both [`ParamKind::Float`] — so a `_x` with no `_y`, or a pair with a
-    /// dropdown wedged between them, is not a pair and is not silently made
-    /// one. `every_x_parameter_has_its_y_pair` fails the build on the first
-    /// half of that, which is the one an effect declaration can get wrong.
-    pub fn pairs(&self) -> impl Iterator<Item = ParamPair> + '_ {
-        self.params.windows(2).filter_map(|w| {
-            let stem = w[0].id.strip_suffix("_x")?;
-            let y = w[1].id.strip_suffix("_y")?;
-            (y == stem
-                && matches!(w[0].kind, ParamKind::Float { .. })
-                && matches!(w[1].kind, ParamKind::Float { .. }))
-            .then_some(ParamPair {
-                stem,
-                x: w[0].id,
-                y: w[1].id,
-            })
-        })
-    }
-
-    /// The x and y pairs that are a place on the picture, as a Centre or a
-    /// noise field's origin is. They move with the picture when it is given
-    /// room or set further in on a bigger raster. A pair that is a distance,
-    /// as Offset's Shift is, does not.
-    pub fn place_pairs(&self) -> impl Iterator<Item = ParamPair> + '_ {
-        let px = |id: &str| {
-            self.params
-                .iter()
-                .any(|row| row.id == id && row.unit == Unit::Px)
-        };
-        self.pairs().filter(move |pair| {
-            px(pair.x) && px(pair.y) && !is_distance(self.match_name, pair.stem)
-        })
-    }
-
-    #[must_use]
-    pub fn drags_as_a_point(&self, pair: &ParamPair) -> bool {
-        let moves_the_picture = matches!(pair.stem, "shift" | "offset" | "position");
-        moves_the_picture || !is_distance(self.match_name, pair.stem)
-    }
-
-    #[must_use]
-    pub fn mask_path(&self) -> Option<(&'static str, bool)> {
-        self.mask_paths().next()
-    }
-
-    /// **Every** [`ParamKind::MaskPath`] row this effect declares, in
-    /// declaration order — id and `self_default` apiece.
-    ///
-    /// [`Self::mask_path`] answers the first, which is the whole story for the
-    /// three effects that walk one line. The Matte key takes two (an inside
-    /// hold-out and an outside one), so the carriage counts rows rather than
-    /// ops: `build.rs` flattens one polyline per row this yields and
-    /// `fxops::run_ops` consumes one per row, in this order. One predicate,
-    /// one order — the same rule, now over rows instead of effects.
-    pub fn mask_paths(&self) -> impl Iterator<Item = (&'static str, bool)> + '_ {
-        self.params.iter().filter_map(|p| match p.kind {
-            ParamKind::MaskPath { self_default } => Some((p.id, self_default)),
-            _ => None,
-        })
-    }
-
-    #[must_use]
-    pub fn mask_path_count(&self) -> usize {
-        self.mask_paths().count()
-    }
-
-    /// The **auxiliary layer** this effect samples beside its own input
-    /// ([impl/layer-input.md](../../../docs/impl/layer-input.md)):
-    /// the first [`ParamKind::Layer`] row that is not the effect's matte.
-    ///
-    /// **The one predicate**, exactly as [`EffectSchema::mask_path`] is one:
-    /// `build.rs` renders a slot per op that answers `Some` and
-    /// `fxops::run_ops` consumes one per op that answers `Some`, in the same
-    /// order, so the two lists cannot drift apart silently. It replaced a table
-    /// of match names in `build.rs` — a table is a second rule, and a
-    /// second rule is a thing to forget when an effect gains a layer row.
-    ///
-    /// It is deliberately *independent* of the matte carriage and of whatever
-    /// else the effect consumes: Motion blur reads a whole flow field and
-    /// a Motion vectors layer and a matte, and Set matte reads a layer and no
-    /// matte at all. An effect with more than one such row still fills one
-    /// slot: the slot holds them all as a list, in
-    /// [`layer_inputs`](Self::layer_inputs) order.
-    #[must_use]
-    pub fn layer_input(&self) -> Option<&'static str> {
-        self.layer_inputs().next()
-    }
-
-    pub fn layer_inputs(&self) -> impl Iterator<Item = &'static str> + '_ {
-        let matte = self.matte.param();
-        self.params
-            .iter()
-            .filter(move |p| matches!(p.kind, ParamKind::Layer { .. }) && Some(p.id) != matte)
-            .map(|p| p.id)
-    }
 }

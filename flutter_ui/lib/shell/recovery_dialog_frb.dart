@@ -14,6 +14,7 @@
 // for anyone who wants it in words.
 
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart' show cancelImport;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
@@ -57,6 +58,7 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
   if (autosaves.isEmpty && !crashed) return null;
   if (!context.mounted) return null;
 
+  final ui = context.read<LumitUiState>();
   if (crashed) state.recoveryPending = true;
   final choice = await showLumitModal<RecoveryChoice>(
     context: context,
@@ -100,12 +102,13 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
             projectPath: projectPath,
             crashed: crashed);
       }
+      if (!identical(state.project, project)) return null;
       if (restored.replayed < restored.found) {
         state.postNotice(l10n.recoveryPartial, error: true);
       }
       state.sharingLetGo();
-      state.handleChange(
-          ScopedChange(project: project, items: true, local: false));
+      state.handleChange(ScopedChange(project: project, items: true, local: false));
+      ui.restoreRecoveredSession();
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
       final before = state.project;

@@ -20,7 +20,7 @@
 use lumit_audio::live::LiveBank;
 use lumit_audio::mix::{db_to_gain, pan_gains, GainEnvelope, MASTER_CEILING};
 use lumit_audio::plan::{
-    Fader, MixNode, MixPlan, MixSend, PlacedClip, PlanRack, MAX_NODES, MAX_SENDS, NONE,
+    Fader, MixNode, MixPlan, MixSend, PlanError, PlanRack, MAX_NODES, MAX_SENDS, NONE,
 };
 use lumit_audio::rack::{RackOpener, RackRing};
 use lumit_audio::stream::Source;
@@ -32,8 +32,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::bake::{moves, read};
-use super::jobs::{AudioChain, AudioJob, Carrier, DrivenVolume, ExpressionScope};
-use super::live::{place_clips, RackBakes};
+use super::jobs::{AudioChain, AudioJob, DrivenVolume, ExpressionScope};
+use super::live::{place_clips, PlacedAudio, RackBakes};
 use super::order::{edges_on, order, Edges};
 use super::rack_stream::{sounds, NodeRack};
 
@@ -73,9 +73,15 @@ pub struct GraphPrev<'a> {
     pub info: &'a GraphInfo,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the mix was stopped for a newer one")]
-pub struct Cancelled;
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum GraphError {
+    #[error("the mix was stopped for a newer one")]
+    Cancelled,
+    #[error("a sound has no layer in the mix")]
+    MissingLayer,
+    #[error(transparent)]
+    Plan(#[from] PlanError),
+}
 
 struct Spec<'a> {
     layer: Uuid,
@@ -97,7 +103,7 @@ struct Spec<'a> {
 /// job's sound at `rate`. `bakes` carries racked clips' sound from one build
 /// to the next. `prev` is the plan this one replaces, if any. `offline` for
 /// an export: exact lengths and the racks' slower path. `cancel` stops it
-/// between jobs and between rack blocks, with [`Cancelled`]. `listen` is a
+/// between jobs and between rack blocks, with [`GraphError::Cancelled`]. `listen` is a
 /// layer asked for by name: it stands as soloed, so it is heard whatever its
 /// switches and any solo elsewhere say.
 ///
@@ -122,10 +128,13 @@ pub fn build_graph(
     offline: bool,
     cancel: &AtomicBool,
     listen: Option<Uuid>,
-) -> Result<(MixPlan, GraphInfo), Cancelled> {
+) -> Result<(MixPlan, GraphInfo), GraphError> {
     let total_frames = (duration_s * f64::from(rate)).round().max(0.0) as usize;
     bakes.fader_build = bakes.fader_build.wrapping_add(1);
     let mut specs = specs(doc, comp, &jobs);
+    if specs.len() > MAX_NODES {
+        return Err(PlanError::TooManyNodes { nodes: specs.len() }.into());
+    }
     let index: HashMap<Uuid, usize> = specs
         .iter()
         .enumerate()
@@ -133,10 +142,7 @@ pub fn build_graph(
         .collect();
 
     for job in &mut jobs {
-        let Some(&s) = index.get(&job.layer) else {
-            fold_gain(job, comp);
-            continue;
-        };
+        let &s = index.get(&job.layer).ok_or(GraphError::MissingLayer)?;
         take_strip(&mut specs[s], job);
     }
 
@@ -159,6 +165,7 @@ pub fn build_graph(
                 sends: e.sends.iter().map(|&w| at[w]).collect(),
                 quiet: e.quiet.iter().map(|&w| at[w]).collect(),
                 key: e.key.map(|k| at[k]),
+                sidechains: e.sidechains.iter().map(|&k| at[k]).collect(),
                 ..e.clone()
             }
         })
@@ -168,17 +175,24 @@ pub fn build_graph(
         order.iter().filter_map(|&s| slots[s].take()).collect()
     };
     let on = edges_on(&edges);
-    let keys: Vec<bool> = (0..edges.len())
-        .map(|k| edges.iter().any(|e| e.key == Some(k)))
-        .collect();
+    let mut keys = vec![false; edges.len()];
+    for edge in &edges {
+        for &key in edge.key.iter().chain(&edge.sidechains) {
+            keys[key] = true;
+        }
+    }
 
     let node_at: HashMap<Uuid, u16> = specs
         .iter()
         .enumerate()
         .map(|(i, s)| (s.layer, i as u16))
         .collect();
-    let mut clips = place_clips(
+    let PlacedAudio {
+        mut clips,
+        racks: clip_racks,
+    } = place_clips(
         &jobs,
+        comp.id,
         source_of,
         &|layer| node_at.get(&layer).copied().unwrap_or(NONE),
         rate,
@@ -267,6 +281,9 @@ pub fn build_graph(
             }
         });
         let mut node = MixNode {
+            mono: spec
+                .of
+                .is_some_and(|layer| !layer.audio_routes.layout.is_stereo()),
             fader,
             out: e.out.map(|o| o as u16),
             out_on: on[i].0,
@@ -279,19 +296,66 @@ pub fn build_graph(
             // A rack that has to hear its whole input is baked once the plan
             // is checked; until then its rack stands, so mixing its input
             // mixes only what feeds it.
-            let opener = NodeRack::new(Arc::clone(chain), bakes.stamp);
+            let opener =
+                NodeRack::new(Arc::clone(chain), bakes.stamp).with_preview(bakes.preview.clone());
             if opener.bakes_whole(rate) {
                 whole.push((i, Arc::clone(chain)));
             }
             node.rack = Some(racks.len() as u16);
             racks.push(PlanRack {
                 node: i as u16,
+                input_clip: None,
+                sidechains: spec
+                    .of
+                    .into_iter()
+                    .flat_map(|layer| &layer.audio_routes.sidechains)
+                    .map(|route| {
+                        let source = node_at.get(&route.source).copied().filter(|&source| {
+                            let at = usize::from(source);
+                            e.sidechains.contains(&at) && !edges[at].muted
+                        });
+                        (route.effect.as_u128(), source.unwrap_or(NONE))
+                    })
+                    .collect(),
                 ring: ring_for(prev, spec, opener.identity(), rate),
                 opener: Arc::new(opener),
             });
         }
         nodes.push(node);
         info.nodes.push(graph_node);
+    }
+    let old_racks: HashMap<u64, _> = prev
+        .into_iter()
+        .flat_map(|previous| {
+            previous.plan.racks.iter().filter_map(|rack| {
+                let clip = previous.plan.clips.get(rack.input_clip?)?;
+                Some((rack.opener.identity(), (clip, &rack.ring)))
+            })
+        })
+        .collect();
+    for (input, opener) in clip_racks {
+        let Some(clip) = clips.get(input) else {
+            continue;
+        };
+        let ring = old_racks
+            .get(&opener.identity())
+            .filter(|(old, _)| {
+                old.start_frame == clip.start_frame
+                    && old.src_start == clip.src_start
+                    && old.len == clip.len
+                    && Arc::ptr_eq(&old.source, &clip.source)
+            })
+            .map_or_else(
+                || Arc::new(RackRing::lazy(rate)),
+                |(_, ring)| Arc::clone(ring),
+            );
+        racks.push(PlanRack {
+            node: clip.node,
+            input_clip: Some(input),
+            sidechains: Vec::new(),
+            ring,
+            opener: Arc::new(opener),
+        });
     }
 
     let mut master = match &comp.master_keys {
@@ -327,7 +391,6 @@ pub fn build_graph(
             .map_or(NONE, |o| o as u16)
         })
         .collect();
-    let fallback = clips.clone();
     let mut plan = MixPlan::default();
     plan.live = Arc::new(LiveBank::new(nodes.len(), slots.min(MAX_SENDS)));
     plan.clips = clips;
@@ -337,18 +400,21 @@ pub fn build_graph(
     plan.ceiling = ceiling;
     plan.racks = racks;
     plan.carry = carry;
-    let plan = match plan.finish() {
-        Ok(plan) => super::whole::bake_all(plan, whole, rate, offline, bakes, cancel)?,
-        Err(_) => unrouted(fallback, total_frames),
-    };
+    if offline || !bakes.defer_analysis || !whole.is_empty() {
+        bakes.take_clip_analysis().run(Some(cancel));
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(GraphError::Cancelled);
+        }
+    }
+    let plan = super::whole::bake_all(plan.finish()?, whole, rate, offline, bakes, cancel)?;
+    bakes.analyses.finish();
     Ok((plan, info))
 }
 
 /// The nodes of the comp being mixed, in layer order: each Bus layer, each
 /// layer with jobs, each muted layer that would sound (no clips, so its meter
 /// reads nought and its fader still answers), then any node graph Read the
-/// jobs name. Past [`MAX_NODES`] the last strips have no node: their jobs keep
-/// their strip parts and go straight to the master.
+/// jobs name.
 fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> Vec<Spec<'a>> {
     let with_jobs: std::collections::HashSet<Uuid> = jobs.iter().map(|j| j.layer).collect();
     let mut sounding = crate::headless::AudioJobsBuilder::new();
@@ -361,20 +427,14 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
             continue;
         }
         let rack = if l.is_bus() {
-            crate::headless::audio_jobs::audio_chain_of(
-                doc,
-                comp,
-                l,
-                l.start_offset.0.to_f64(),
-                0.0,
-            )
+            crate::headless::sound::bus_chain_of(doc, comp, l, l.start_offset.0.to_f64(), 0.0)
         } else {
             None
         };
         let driven = l
             .is_bus()
             .then(|| {
-                crate::headless::audio_jobs::driven_volume_of(
+                crate::headless::sound::driven_volume_of(
                     doc,
                     comp,
                     l,
@@ -399,13 +459,9 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
             span,
         });
     }
-    let mut reads: Vec<Uuid> = Vec::new();
-    for job in jobs {
-        if !comp.layers.iter().any(|l| l.id == job.layer) && !reads.contains(&job.layer) {
-            reads.push(job.layer);
-        }
-    }
-    specs.extend(reads.into_iter().map(|layer| Spec {
+    let mut seen: std::collections::HashSet<_> = specs.iter().map(|s| s.layer).collect();
+    let reads = jobs.iter().map(|j| j.layer).filter(|id| seen.insert(*id));
+    specs.extend(reads.map(|layer| Spec {
         layer,
         of: None,
         bus: false,
@@ -415,18 +471,6 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
         below: false,
         span: (f64::INFINITY, f64::NEG_INFINITY),
     }));
-    let buses = specs.iter().filter(|s| s.bus).count().min(MAX_NODES);
-    let mut strips = 0usize;
-    let mut kept_buses = 0usize;
-    specs.retain(|s| {
-        if s.bus {
-            kept_buses += 1;
-            kept_buses <= MAX_NODES
-        } else {
-            strips += 1;
-            strips + buses <= MAX_NODES
-        }
-    });
     specs
 }
 
@@ -441,7 +485,8 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
         return;
     };
     let gain = Property::fixed(layer.audio_gain_db);
-    let grouped = |c: &Carrier| c.retime.as_ref().is_some_and(|r| r.separate_strips);
+    let grouped =
+        |c: &crate::mix::jobs::Carrier| c.retime.as_ref().is_some_and(|r| r.separate_strips);
     let own = job.carriers.iter().take_while(|c| grouped(c)).count();
     if let Some(group) = job.carriers.first_mut().filter(|_| own > 0) {
         group.volume = gain;
@@ -489,28 +534,6 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
     }
 }
 
-/// A job whose strip has no node keeps its strip parts and goes straight to
-/// the master; its layer's Gain rides in as one more gain below the strip.
-fn fold_gain(job: &mut AudioJob, comp: &Composition) {
-    let gain_db = comp
-        .layers
-        .iter()
-        .find(|l| l.id == job.layer)
-        .map_or(0.0, |l| l.audio_gain_db);
-    if gain_db != 0.0 {
-        job.carriers.push(Carrier {
-            volume: Property::fixed(gain_db),
-            pan: Property::zero(),
-            offset_s: 0.0,
-            fade: None,
-            driven: None,
-            chain: None,
-            retime: None,
-            scope: None,
-        });
-    }
-}
-
 fn edges_of(
     me: usize,
     spec: &Spec<'_>,
@@ -546,6 +569,25 @@ fn edges_of(
             .duck
             .and_then(|d| index.get(&d.behind).copied())
             .filter(|&k| k != me),
+        sidechains: l
+            .audio_routes
+            .sidechains
+            .iter()
+            .filter(|route| {
+                spec.rack.as_ref().is_some_and(|chain| {
+                    chain
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == route.effect && effect.enabled)
+                })
+            })
+            .filter_map(|route| {
+                index
+                    .get(&route.source)
+                    .copied()
+                    .filter(|&source| source != me)
+            })
+            .collect(),
         marked: l.switches.solo || l.switches.solo_safe || named || heard,
         solo: l.switches.solo || heard,
         muted: !l.switches.audible && !spec.has_jobs,
@@ -626,6 +668,7 @@ fn fader_of(
         gain: [1.0, 1.0],
         envelope: Some(Arc::new(GainEnvelope {
             stride,
+            phase: 0,
             points,
             exact: Vec::new(),
         })),
@@ -655,14 +698,4 @@ fn ring_for(
         (rack.opener.identity() == identity).then(|| Arc::clone(&rack.ring))
     })
     .unwrap_or_else(|| Arc::new(RackRing::new(rate)))
-}
-
-/// What plays if a built plan fails its own check, which it never should:
-/// every clip summed at unity straight out, so the comp is heard with its
-/// strips' faders left out rather than not at all.
-pub(super) fn unrouted(mut clips: Vec<PlacedClip>, total_frames: usize) -> MixPlan {
-    for clip in &mut clips {
-        clip.silent = false;
-    }
-    MixPlan::single(clips, total_frames)
 }

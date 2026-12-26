@@ -21,9 +21,7 @@ fn keyed(pairs: [(Rational, f64); 2]) -> Property {
     }
 }
 
-#[test]
-fn a_layers_keys_and_markers_stay_put_when_its_zero_moves() {
-    let (project, comp, row) = offset_audio_row();
+fn key_and_mark(row: &LayerReference) {
     row.commit(Op::SetLayerVolume {
         comp: row.comp_id,
         layer: row.layer_id,
@@ -37,46 +35,51 @@ fn a_layers_keys_and_markers_stay_put_when_its_zero_moves() {
         markers: vec![Marker::user(Uuid::now_v7(), at(1, 1))],
     })
     .expect("marked");
-    let held = |zero: Rational, reads: Rational| {
-        let layer = comp.get_layers().expect("layers").remove(0);
-        let layer = layer.item().expect("layer");
-        let Animation::Keyframed(keys) = &layer.volume_db.animation else {
-            panic!("still keyed");
-        };
-        let offset = layer.start_offset.0;
-        assert_eq!(offset, zero);
-        for time in [keys[0].time, layer.markers[0].time.0] {
-            assert_eq!(time.checked_add(offset).expect("a time"), at(3, 2));
-        }
-        if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
-            assert_eq!(clips[0].source_in, reads);
-        } else {
-            let local = layer.in_point.0.checked_sub(offset).expect("a time");
-            assert_eq!(layer.source_time_at(local.to_f64()), reads.to_f64());
-        }
-    };
-    let half = at(1, 2);
-    held(half, half);
+}
 
+fn held(comp: &CompositionReference, zero: Rational, reads: Rational) {
+    let layer = comp.get_layers().expect("layers").remove(0);
+    let layer = layer.item().expect("layer");
+    let Animation::Keyframed(keys) = &layer.volume_db.animation else {
+        panic!("still keyed");
+    };
+    let offset = layer.start_offset.0;
+    assert_eq!(offset, zero);
+    for time in [keys[0].time, layer.markers[0].time.0] {
+        assert_eq!(time.checked_add(offset).expect("a time"), at(3, 2));
+    }
+    if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+        assert_eq!(clips[0].source_in, reads);
+    } else {
+        let local = layer.in_point.0.checked_sub(offset).expect("a time");
+        assert_eq!(layer.source_time_at(local.to_f64()), reads.to_f64());
+    }
+}
+
+#[test]
+fn a_layers_keys_and_markers_stay_put_when_its_zero_moves() {
+    let half = at(1, 2);
+    let (_project, comp, row) = offset_audio_row();
+    key_and_mark(&row);
+    held(&comp, half, half);
     let clip = row.get_clips().expect("clips").remove(0);
     row.slide_clip(clip.id, 0, false, 0).expect("slid");
-    held(Rational::ZERO, half);
+    held(&comp, Rational::ZERO, half);
 
-    row.convert_from_sequenced().expect("converted");
-    held(at(-1, 2), half);
-
-    let row = comp.get_layers().expect("layers").remove(0);
-    row.commit(Op::SetRetimeProperty {
-        comp: row.comp_id,
-        layer: row.layer_id,
-        retime: Some(keyed([(half, 2.0), (at(3, 1), 3.0)])),
-    })
-    .expect("retimed");
-    row.toggle_retime_property().expect("off");
-    held(at(-2, 1), at(2, 1));
-
+    let (project, comp, layer) = offset_audio_layer();
+    key_and_mark(&layer);
+    held(&comp, half, half);
+    layer
+        .commit(Op::SetRetimeProperty {
+            comp: layer.comp_id,
+            layer: layer.layer_id,
+            retime: Some(keyed([(half, 2.0), (at(3, 1), 3.0)])),
+        })
+        .expect("retimed");
+    layer.toggle_retime_property().expect("off");
+    held(&comp, at(-1, 1), at(2, 1));
     project.undo().expect("undone");
-    held(at(-1, 2), at(2, 1));
+    held(&comp, half, at(2, 1));
 }
 
 #[test]

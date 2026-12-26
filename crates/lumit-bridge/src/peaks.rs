@@ -21,17 +21,14 @@
 //! least recently asked-for entry is dropped when a new one will not fit
 //! (docs/14 §5, budgeted allocations).
 //!
-//! **The lock is never held across the decode.** Look-up takes the lock, clones
-//! an `Arc` and lets go; a miss decodes with nothing held and takes the lock
-//! back only to store the result. Two lanes racing on the same cold file each
-//! decode it once and the second simply overwrites the first with an equal
-//! answer — cheaper than making either wait behind a lock held across FFmpeg
-//! (docs/14 §3).
+//! Reads and writes hold the cache lock briefly. A cold source has its own
+//! build lock, so a timeline split into several clips shares one decode while
+//! unrelated sources can still build in parallel.
 
 #[cfg(feature = "media")]
 use lumit_media::audio::SoundSource;
 #[cfg(feature = "media")]
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 #[cfg(feature = "media")]
 use lumit_audio::peaks::PeakPyramid;
@@ -40,7 +37,7 @@ use lumit_audio::peaks::PeakPyramid;
 /// signal path, so one rate for all of them keeps the buckets comparable
 /// between a 44.1 kHz song and a 48 kHz camera track.
 #[cfg(feature = "media")]
-pub(crate) const PEAK_RATE: u32 = 48_000;
+pub(crate) const PEAK_RATE: u32 = lumit_render::mix::waveform::RATE;
 
 /// How many sources' summaries to keep in memory at once. The byte ceiling is
 /// the one that binds; this only bounds the list a look-up walks.
@@ -83,6 +80,37 @@ fn cache() -> &'static Mutex<PeakCache> {
     CACHE.get_or_init(|| Mutex::new(PeakCache::default()))
 }
 
+#[cfg(feature = "media")]
+fn peak_build_lock(sound: &SoundSource, stereo: bool) -> Option<Arc<Mutex<()>>> {
+    type Builds = Vec<(SoundSource, bool, Weak<Mutex<()>>)>;
+    static BUILDS: OnceLock<Mutex<Builds>> = OnceLock::new();
+    let mut builds = BUILDS.get_or_init(Mutex::default).lock().ok()?;
+    builds.retain(|(_, _, lock)| lock.strong_count() > 0);
+    if let Some(lock) = builds
+        .iter()
+        .find(|(source, sides, _)| source == sound && *sides == stereo)
+        .and_then(|(_, _, lock)| lock.upgrade())
+    {
+        return Some(lock);
+    }
+    let lock = Arc::new(Mutex::new(()));
+    builds.push((sound.clone(), stereo, Arc::downgrade(&lock)));
+    Some(lock)
+}
+
+#[cfg(feature = "media")]
+fn cached_pyramid(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
+    let mut held = cache().lock().ok()?;
+    held.tick = held.tick.wrapping_add(1);
+    let tick = held.tick;
+    let entry = held.entries.iter_mut().find(|e| e.sound == *sound)?;
+    entry.used = tick;
+    let pyramid = Arc::clone(&entry.pyramid);
+    // A close view can load samples and increase the pyramid's footprint.
+    held.trim(sound);
+    Some(pyramid)
+}
+
 /// This sound's summary: from memory, else from its peak file, else built by
 /// decoding the file through once (a stretch at a time, never the whole of
 /// it in hand) and written to a peak file for next time. `None` when the file
@@ -90,21 +118,15 @@ fn cache() -> &'static Mutex<PeakCache> {
 /// lane draws as no waveform at all rather than as an error.
 #[cfg(feature = "media")]
 pub(crate) fn pyramid_for(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
-    if let Ok(mut held) = cache().lock() {
-        held.tick = held.tick.wrapping_add(1);
-        let tick = held.tick;
-        if let Some(entry) = held.entries.iter_mut().find(|e| e.sound == *sound) {
-            entry.used = tick;
-            let pyramid = Arc::clone(&entry.pyramid);
-            // A pyramid grows when a lane first zooms right in on it, so the
-            // budget is held to on a hit as well as on a miss.
-            held.trim(sound);
-            return Some(pyramid);
-        }
+    if let Some(pyramid) = cached_pyramid(sound) {
+        return Some(pyramid);
+    }
+    let build = peak_build_lock(sound, false)?;
+    let _build = build.lock().ok()?;
+    if let Some(pyramid) = cached_pyramid(sound) {
+        return Some(pyramid);
     }
 
-    // Nothing held while the file is read or FFmpeg runs. The peak files live
-    // beside the frame indexes: both describe the file and not the project.
     let pyramid = Arc::new(lumit_audio::peaks::load_or_build(
         sound,
         PEAK_RATE,
@@ -131,10 +153,21 @@ pub(crate) fn pyramid_for(sound: &SoundSource) -> Option<Arc<PeakPyramid>> {
 #[cfg(feature = "media")]
 pub(crate) fn channel_pyramids_for(sound: &SoundSource) -> Option<Arc<[PeakPyramid; 2]>> {
     let cache = channels_cache();
-    if let Ok(held) = cache.lock() {
-        if let Some((_, found)) = held.iter().find(|(s, _)| s == sound) {
-            return found.clone();
-        }
+    let cached = || {
+        cache
+            .lock()
+            .ok()?
+            .iter()
+            .find(|(s, _)| s == sound)
+            .map(|(_, p)| p.clone())
+    };
+    if let Some(pyramids) = cached() {
+        return pyramids;
+    }
+    let build = peak_build_lock(sound, true)?;
+    let _build = build.lock().ok()?;
+    if let Some(pyramids) = cached() {
+        return pyramids;
     }
     let built = lumit_audio::stereo_peaks::load_or_build_channels(
         sound,
@@ -288,6 +321,8 @@ pub(crate) fn spectrogram_for(
 /// when a project closes: the next project's files are different files, and a
 /// stale entry is memory held for nothing.
 pub(crate) fn clear() {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    crate::wave_tiles::clear();
     #[cfg(feature = "media")]
     if let Ok(mut held) = cache().lock() {
         held.entries.clear();

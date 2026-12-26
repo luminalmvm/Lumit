@@ -73,11 +73,19 @@ pub struct BridgeLanguage {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeTranscribeOptions {
+    #[frb(default = "")]
+    pub model: String,
+    pub aligner: Option<String>,
+    #[frb(default = false)]
+    pub restart: bool,
+    pub start: Option<BridgeRational>,
+    pub end: Option<BridgeRational>,
     /// A language code, or empty to have it heard.
     pub language: String,
     /// Nought tells speakers apart by ear, one puts every word to one
     /// speaker, more puts them to that many.
     pub speakers: u32,
+    pub separate_overlap: Option<bool>,
     /// Which audio stream of each file to hear, or `None` for its first.
     pub stream: Option<u32>,
     /// Write the words down in English, whatever was said.
@@ -91,6 +99,35 @@ pub struct BridgeTranscribeOptions {
     pub vocabulary: String,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeSpeechActivity {
+    pub name: String,
+    pub provider: String,
+    pub bytes: u64,
+    pub loading: bool,
+    pub alignment: bool,
+    pub detecting: bool,
+    pub idle: bool,
+}
+
+pub fn unload_speech_model() {
+    crate::speech::session::unload(None);
+}
+
+#[frb(sync)]
+pub fn speech_activity() -> Option<BridgeSpeechActivity> {
+    lumit_ml::speech::resident::activity().map(|m| BridgeSpeechActivity {
+        name: m.name,
+        provider: m.provider.into(),
+        bytes: m.bytes,
+        loading: m.loading,
+        alignment: m.alignment,
+        detecting: m.detecting,
+        idle: crate::speech::session::idle(),
+    })
+}
+
 /// Where a transcription has got to.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,13 +136,25 @@ pub enum BridgeTranscribeStage {
     Loading,
     /// Hearing a file.
     Listening,
+    Correcting,
+    Passage,
     /// Telling the voices apart.
     Speakers,
+    Separating,
     /// One file finished and landed.
     Done,
     /// One file could not be heard.
     Failed,
     /// The job was stopped.
+    Cancelled,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeCorrection {
+    Applied,
+    Estimated,
+    Unavailable,
     Cancelled,
 }
 
@@ -264,4 +313,109 @@ pub fn transcription_languages() -> Vec<BridgeLanguage> {
 #[frb(sync)]
 pub fn speech_ready() -> BridgeSpeechReady {
     crate::speech::ready()
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone)]
+pub struct BridgeSpeechRoute {
+    pub language: String,
+    pub models: Vec<String>,
+    pub aligners: Vec<String>,
+    pub native_models: Vec<String>,
+    pub compact: String,
+}
+
+#[frb(sync)]
+pub fn speech_routes() -> Vec<BridgeSpeechRoute> {
+    use lumit_ml::speech::{languages, routes};
+    std::iter::once("")
+        .chain(languages().iter().map(|(code, _)| *code))
+        .filter_map(|language| {
+            let models = routes::models(language);
+            let aligners = routes::aligners(language);
+            (!models.is_empty()).then(|| BridgeSpeechRoute {
+                language: language.into(),
+                compact: routes::compact(&models).to_owned(),
+                native_models: models
+                    .iter()
+                    .filter(|id| routes::native(id) && !aligners.contains(&"native"))
+                    .map(|&id| id.to_owned())
+                    .collect(),
+                models: models.into_iter().map(String::from).collect(),
+                aligners: aligners.iter().copied().map(String::from).collect(),
+            })
+        })
+        .collect()
+}
+
+#[frb(sync)]
+pub fn speech_pack_for(
+    language: String,
+    model: String,
+    translate: bool,
+    aligner: Option<String>,
+) -> Option<String> {
+    let pack = lumit_ml::speech::select(translate, language.trim(), &model)?;
+    if aligner.is_some() {
+        lumit_ml::speech::routes::alignment(language.trim(), aligner.as_deref(), &pack).ok()?;
+    }
+    Some(pack.manifest.id)
+}
+
+#[frb(sync)]
+pub fn speech_catalogue(
+    manifests: Vec<String>,
+    language: String,
+    model: String,
+    translate: bool,
+) -> Vec<String> {
+    let mut fits = manifests
+        .into_iter()
+        .filter_map(|s| {
+            let p = lumit_ml::manifest::parse(&s).ok()?;
+            let rank = lumit_ml::speech::preference(&p, translate, language.trim(), &model)?;
+            Some((rank, p.id))
+        })
+        .collect::<Vec<_>>();
+    fits.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
+    fits.into_iter().map(|(_, id)| id).collect()
+}
+
+/// What a speech model is for.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeSpeechGroup {
+    Recognition,
+    WordTiming,
+    Speakers,
+}
+
+/// One speech model of the catalogue.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeSpeechModel {
+    pub id: String,
+    pub name: String,
+    pub group: BridgeSpeechGroup,
+    /// Bytes to download on this platform.
+    pub size: u64,
+    /// The codes of the languages it hears, empty for one that hears no words.
+    pub languages: Vec<String>,
+    pub installed: bool,
+    /// The word timing models it works with, the recommended first, when it
+    /// must have one beside it.
+    pub needs: Vec<String>,
+    /// Takes words to expect.
+    pub vocabulary: bool,
+    /// Writes other languages down in English.
+    pub translates: bool,
+}
+
+/// The speech models among the catalogue's `manifests`, in its order.
+#[frb(sync)]
+pub fn speech_models(manifests: Vec<String>) -> Vec<BridgeSpeechModel> {
+    manifests
+        .iter()
+        .filter_map(|text| crate::speech::model(text))
+        .collect()
 }

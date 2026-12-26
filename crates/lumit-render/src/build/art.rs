@@ -1,4 +1,6 @@
 use super::kept_raster::{file_later, kept, later_held, lent, moved_art};
+use crate::draw::pixels::Raster;
+use crate::draw::PicturePixels;
 use lumit_core::model::Layer;
 use lumit_media::decode::PixelFormat;
 use std::sync::Arc;
@@ -7,12 +9,12 @@ pub(super) fn stamped(
     layer: &Layer,
     lt: f64,
     origin: Option<(f32, f32)>,
-    rgba: crate::draw::Bytes,
+    rgba: PicturePixels,
     (w, h, natural): (u32, u32, (f32, f32)),
     format: PixelFormat,
-) -> crate::draw::Bytes {
-    let Some(raster) = rgba.raster_name() else {
-        let mut made = rgba.into_arc();
+) -> PicturePixels {
+    let Some(raster) = rgba.name() else {
+        let mut made = rgba.into_bytes();
         stamp(layer, lt, origin, &mut made, (w, h, natural), format);
         return made.into();
     };
@@ -35,16 +37,16 @@ pub(super) fn stamped(
     let (masks, paint) = (masks.into_owned(), paint.into_owned());
     let make = move || {
         let stamp = || {
-            let mut made = rgba.transient();
+            let mut made = rgba.transient().bytes();
             stamp_art((&masks, &paint), lt, &mut made, (w, h, natural), format);
-            made
+            Raster::Bytes(made)
         };
         match paint.is_empty() && lumit_core::mask::coverage_is_held(coverage) {
             true => kept(name, stamp),
             false => lent(name, stamp),
         }
     };
-    file_later(name, crate::draw::Bytes::raster(name, None, Box::new(make)))
+    file_later(name, PicturePixels::generated(name, None, Box::new(make)))
 }
 
 pub(super) fn stamp(
@@ -132,7 +134,7 @@ pub(super) fn before(
     source: &crate::draw::DrawSource,
     natural: (f32, f32),
     solo_at: &impl Fn(&Layer, f64) -> Option<super::LayerPixels>,
-) -> Option<crate::draw::Bytes> {
+) -> Option<PicturePixels> {
     let (_, rgba, w, h) = neighbours.iter().find(|(o, ..)| *o == -1)?;
     if !melts(layer) {
         return None;
@@ -144,8 +146,6 @@ pub(super) fn before(
     let sizes = (*w, *h, natural);
     let rgba = stamped(layer, lt, None, Arc::clone(rgba).into(), sizes, format);
     let mut made = (rgba, *w, *h, natural, format);
-    if let Some(block) = &layer.puppet {
-        super::puppet_warp::warp_puppet(&mut made, layer, block, (lt, false), solo_at);
-    }
+    super::puppet_warp::apply(&mut made, layer, (lt, false), solo_at);
     Some(made.0)
 }

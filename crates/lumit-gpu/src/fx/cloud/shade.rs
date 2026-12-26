@@ -5,7 +5,7 @@ use super::{
 use crate::fx::lighting::{LightingKind, LightingLight};
 use crate::fx::FxEngine;
 use crate::pace::{tiles, Pace};
-use crate::{GpuContext, OwnShaders};
+use crate::{own_shader::OwnShaders as _, pipeline_cache::DevicePipelines as _, GpuContext};
 use bytemuck::Zeroable;
 use glam::Vec3;
 use wgpu::util::DeviceExt;
@@ -92,7 +92,7 @@ impl Bake {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("cloud-shade"),
             layout: Some(&pl),
             module: &module,

@@ -19,9 +19,8 @@ pub(super) fn layer_switch_op(
     switch: BridgeLayerSwitch,
     on: bool,
 ) -> Option<lumit_core::ops::Op> {
-    use lumit_core::ops::Op;
-    let layer = l.id;
     let current = match switch {
+        BridgeLayerSwitch::ExcludeFromRipple => l.switches.exclude_from_ripple,
         BridgeLayerSwitch::Visible => l.switches.visible,
         BridgeLayerSwitch::Audible => l.switches.audible,
         BridgeLayerSwitch::Locked => l.switches.locked,
@@ -39,7 +38,23 @@ pub(super) fn layer_switch_op(
     if current == on {
         return None;
     }
-    Some(match switch {
+    Some(switch_op(comp, l, switch, on))
+}
+
+pub(crate) fn switch_op(
+    comp: Uuid,
+    l: &lumit_core::model::Layer,
+    switch: BridgeLayerSwitch,
+    on: bool,
+) -> lumit_core::ops::Op {
+    use lumit_core::ops::Op;
+    let layer = l.id;
+    match switch {
+        BridgeLayerSwitch::ExcludeFromRipple => Op::SetLayerRipple {
+            comp,
+            layer,
+            excluded: on,
+        },
         BridgeLayerSwitch::Visible => Op::SetLayerVisible {
             comp,
             layer,
@@ -103,5 +118,5 @@ pub(super) fn layer_switch_op(
             layer,
             effect_room: on,
         },
-    })
+    }
 }

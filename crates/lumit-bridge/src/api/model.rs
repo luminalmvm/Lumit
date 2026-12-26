@@ -364,9 +364,7 @@ impl LayerReference {
     pub(crate) fn snapshot(
         &self,
     ) -> Result<std::sync::Arc<lumit_core::model::Document>, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        Ok(proj.store.snapshot())
+        self.document()
     }
 
     /// Replace a Model layer's settings, as one undo step. Refused on any
@@ -494,7 +492,14 @@ impl LayerReference {
         edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
         light_names: Option<&[String]>,
     ) -> Result<(), BridgeError> {
-        // A plugin on the list answers the edit in the same undo step.
+        if matches!(home, InstanceHome::Effects | InstanceHome::Clip(_)) {
+            let doc = self.document()?;
+            if let Some((op, audio)) = self.stack_op(&doc, home, edit)? {
+                self.commit_stack(&doc, op)?;
+                self.refresh_edited_audio(audio);
+            }
+            return Ok(());
+        }
         let edit = |list: &mut Vec<EffectInstance>| {
             let before = list.clone();
             edit(list)?;
@@ -502,23 +507,16 @@ impl LayerReference {
             Ok(())
         };
         let op = match home {
-            InstanceHome::Effects | InstanceHome::Styles => {
-                let layer = self.item()?;
-                let mut list = if home == InstanceHome::Styles {
-                    layer.styles.clone()
-                } else {
-                    layer.effects.clone()
-                };
-                edit(&mut list)?;
-                if home == InstanceHome::Styles {
-                    lumit_core::ops::Op::SetLayerStyles {
-                        comp: self.comp_id,
-                        layer: self.layer_id,
-                        styles: list,
-                    }
-                } else {
-                    let (doc, comp) = (self.document()?, self.composition()?);
-                    lumit_core::fx::effects::depth_points::set_effects(&doc, &comp, &layer, list)
+            InstanceHome::Effects | InstanceHome::Clip(_) => {
+                return Err(BridgeError::InvalidEffect)
+            }
+            InstanceHome::Styles => {
+                let mut styles = self.item()?.styles;
+                edit(&mut styles)?;
+                lumit_core::ops::Op::SetLayerStyles {
+                    comp: self.comp_id,
+                    layer: self.layer_id,
+                    styles,
                 }
             }
             InstanceHome::Group(group) => {
@@ -536,22 +534,20 @@ impl LayerReference {
                     effects: list,
                 }
             }
-            // Through `commit_clips`, like every other clip write, so the
-            // whole-list replace and the row's bar stay one undo step. The
-            // op's inverse clones every clip's stack, plugin state and all;
-            // ponytail: that is the ceiling, and reusing the untouched clips
-            // is the upgrade if an edit ever breaks the docs/13 budget.
-            InstanceHome::Clip(clip) => {
+            InstanceHome::ClipTransition(clip, edge) => {
                 let (mut clips, index) = self.clips_and_index(clip)?;
-                edit(&mut clips[index].effects)?;
-                return self.commit_clips(clips);
-            }
-            // One instance, carried as a list of at most one, as the Inputs are.
-            InstanceHome::ClipTransition(clip) => {
-                let (mut clips, index) = self.clips_and_index(clip)?;
-                let mut list: Vec<_> = clips[index].transition.take().into_iter().collect();
+                let slot = &mut clips[index];
+                let effect = match edge {
+                    None => slot.transition.take(),
+                    Some(end) => slot.edges[usize::from(end)].take().map(|e| *e),
+                };
+                let mut list: Vec<_> = effect.into_iter().collect();
                 edit(&mut list)?;
-                clips[index].transition = list.into_iter().next();
+                let next = list.into_iter().next();
+                match edge {
+                    None => slot.transition = next,
+                    Some(end) => slot.edges[usize::from(end)] = next.map(Box::new),
+                }
                 return self.commit_clips(clips);
             }
             InstanceHome::ModelRows => self.model_rows_op(edit)?,
@@ -612,10 +608,21 @@ impl LayerReference {
                 }
             }
         };
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(op).map_err(BridgeError::OpError)?;
-        Ok(())
+        self.commit(op)
+    }
+
+    #[frb(ignore)]
+    fn refresh_edited_audio(&self, changed: bool) {
+        #[cfg(feature = "media")]
+        if changed {
+            if let Some(edit) = &self.edit {
+                edit.audio_changed();
+            } else if let Ok(doc) = self.document() {
+                crate::audio::refresh_effect_mix(doc);
+            }
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = changed;
     }
 
     /// The op that keeps a Model layer's material rows once `edit` has
@@ -700,3 +707,5 @@ pub fn material_preset(
     lumit_core::preset::to_json(&name, &[material.get_effects()])
         .map_err(|_| BridgeError::InvalidPreset)
 }
+
+mod stack;

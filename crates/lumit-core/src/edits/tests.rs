@@ -51,7 +51,12 @@ fn each_kind_starts_on_its_own_label() {
         (LayerKind::Solid { def: id }, 2),
         (LayerKind::Precomp { comp: id }, 3),
         (LayerKind::Text { document: text }, 4),
-        (LayerKind::Sequence { clips: Vec::new() }, 6),
+        (
+            LayerKind::Sequence {
+                clips: Default::default(),
+            },
+            6,
+        ),
         (LayerKind::Adjustment, 7),
         (LayerKind::Null, 8),
         (
@@ -409,6 +414,14 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
     let rig = named("rig");
     let mut arm = named("arm");
     arm.parent = Some(rig.id);
+    let mut driver = crate::fx::builtins::instantiate(crate::comp_graph::NODE_GRAPH).unwrap();
+    driver.params.push(crate::model::EffectParam {
+        id: "target".into(),
+        value: crate::model::EffectValue::Layer(Some(rig.id)),
+        seed_keys: None,
+        extra: Default::default(),
+    });
+    arm.effects.push(driver);
     let mut hand = named("hand");
     hand.parent = Some(arm.id);
     let mut shadow = named("shadow");
@@ -427,6 +440,7 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
     let arm_copy = copies.inside.iter().find(|l| l.name == "arm").unwrap();
     assert_eq!(copies.inside_ids[&arm.id], arm_copy.id);
     assert_eq!(arm_copy.parent, Some(copies.inside_ids[&rig.id]));
+    assert_eq!(arm_copy.effects[0].layer_ref("target"), arm_copy.parent);
     assert!(copies
         .inside
         .iter()
@@ -582,13 +596,14 @@ fn a_text_layers_target_follows_it_across_the_cut() {
 }
 
 #[test]
-fn nested_comps_are_found_everywhere_and_can_be_repointed() {
+fn nested_comps_are_found_everywhere_and_can_be_repointed() -> Result<(), Box<dyn std::error::Error>>
+{
     use lumit_core::comp_graph::{CompGraph, GraphNode, NODE_GRAPH};
     use lumit_core::fx::effects::node_graph;
 
     let mut doc = Document::new();
     let outer = add_comp(&mut doc, CompSettings::default());
-    let [a, b, c, d, e] = [(); 5].map(|_| add_comp(&mut doc, CompSettings::default()));
+    let [a, b, c, d, e, f] = [(); 6].map(|_| add_comp(&mut doc, CompSettings::default()));
     let graph = CompGraph::new_with_output();
     let bound = |to| {
         let mut inst = lumit_core::fx::builtins::instantiate(NODE_GRAPH).unwrap();
@@ -605,14 +620,19 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
         Rational::ZERO,
         rat(1, 1),
     );
-    clip.effects.push(bound(a));
+    clip.effects.push(bound(f));
     let mut fx_layer = named("fx");
     fx_layer.effects.push(bound(c));
     nest.layers = vec![
         precomp(a),
         precomp(a),
         precomp(Uuid::now_v7()),
-        layer("s", LayerKind::Sequence { clips: vec![clip] }),
+        layer(
+            "s",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        ),
         fx_layer,
     ];
     nest.layers[0].graph_inputs = Some(bound(a));
@@ -635,11 +655,24 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
     g.nodes.push(GraphNode::Fx(bound(a)));
     nest.graph = Some(g);
 
-    assert_eq!(nested_comps(&doc, &nest), vec![a, b, c, d, e]);
+    assert_eq!(nested_comps(&doc, &nest), vec![a, b, f, c, d, e]);
 
+    doc.comp_mut(outer).ok_or("missing composition")?.layers = nest.layers.clone();
+    assert!(doc.item_is_used(f));
+    let before = doc.clone();
+    let ops = crate::ops::delete_item_ops(&doc, f).ok_or("missing item")?;
+    let undo = apply(&mut doc, &Op::Batch { ops })?;
+    assert!(!doc.item_is_used(f));
+    let LayerKind::Sequence { clips } = &comp(&doc, outer).layers[3].kind else {
+        return Err("unrelated clip was lost".into());
+    };
+    assert_eq!(clips.len(), 1);
+    assert!(clips[0].effects.is_empty());
+    apply(&mut doc, &undo)?;
+    assert_eq!(doc, before);
     let swap = Uuid::now_v7();
     visit_comp_refs(&mut nest, &mut |id| {
-        if *id == c || *id == a {
+        if *id == c || *id == a || *id == f {
             *id = swap;
         }
     });
@@ -647,19 +680,22 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
     let inputs = nest.layers[0].graph_inputs.as_ref().unwrap();
     assert_eq!(node_graph::comp_of(inputs), Some(swap));
     assert_eq!(node_graph::comp_of(&nest.layers[4].effects[0]), Some(swap));
-    let LayerKind::Sequence { clips } = &nest.layers[3].kind else {
-        panic!("a Sequence layer");
-    };
-    assert_eq!(node_graph::comp_of(&clips[0].effects[0]), Some(swap));
+    assert_eq!(nested_comps(&doc, &nest), vec![b, d, e]);
     assert_eq!(node_graph::comp_of(&nest.groups[0].effects[0]), Some(d));
     assert!(matches!(
         nest.graph.as_ref().unwrap().nodes.last(),
         Some(GraphNode::Fx(inst)) if node_graph::comp_of(inst) == Some(swap)
     ));
+    Ok(())
 }
 
 #[test]
 fn fresh_ids_follow_links_inside_and_keep_those_outside() {
+    use crate::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use crate::model::{EffectParam, EffectValue};
+    use crate::routes::AudioSidechain;
+    use crate::wire_tie::WireTie;
+
     let mut doc = Document::new();
     let elsewhere = add_comp(&mut doc, CompSettings::default());
     let c = add_comp(&mut doc, CompSettings::default());
@@ -667,17 +703,73 @@ fn fresh_ids_follow_links_inside_and_keep_those_outside() {
     let parent = named("parent");
     let mut child = layer("child", LayerKind::Precomp { comp: elsewhere });
     child.parent = Some(parent.id);
+    let mut marker = crate::markers::Marker::user(Uuid::now_v7(), Rational::ZERO);
+    marker.label = parent.id.to_string();
+    nest.markers.push(marker.clone());
+    let mut fx = crate::fx::builtins::instantiate(crate::comp_graph::NODE_GRAPH).unwrap();
+    let knob = Uuid::now_v7();
+    let old = fx.id;
+    let literal = format!("driver:{old}/amount");
+    for (id, value) in [
+        (knob.to_string(), EffectValue::Text(literal.clone())),
+        ("target".to_owned(), EffectValue::Layer(Some(parent.id))),
+    ] {
+        fx.params.push(EffectParam {
+            id,
+            value,
+            seed_keys: None,
+            extra: Default::default(),
+        });
+    }
+    child.effects.push(fx);
+    child.audio_routes.sidechains.push(AudioSidechain {
+        source: parent.id,
+        effect: old,
+    });
+    child.graph.edges.push(Edge {
+        from: OutputRef::SourceMatte,
+        to: InputRef::Param {
+            node: NodeRef::Effect(old),
+            port: knob.to_string(),
+        },
+    });
+    child.graph.ties.push(WireTie {
+        at: [1.0, 2.0],
+        wires: vec![format!("effect:{old}/{knob}")],
+        point: false,
+    });
     nest.layers = vec![parent.clone(), child.clone()];
 
     let mut comps = [nest];
-    fresh_ids(&mut comps).unwrap();
+    let ids = fresh_ids(&mut comps);
     let [nest] = comps;
     assert_eq!(nest.id, c);
+    assert_ne!(nest.markers[0].id, marker.id);
+    assert_eq!(nest.markers[0].label, marker.label);
     let (p, ch) = (&nest.layers[0], &nest.layers[1]);
     assert_ne!(p.id, parent.id);
     assert_ne!(ch.id, child.id);
     assert_eq!(ch.parent, Some(p.id));
     assert!(matches!(ch.kind, LayerKind::Precomp { comp } if comp == elsewhere));
+    let copied = &ch.effects[0];
+    assert_ne!(old, copied.id);
+    assert_eq!(ids[&old], copied.id);
+    assert!(!ids.contains_key(&knob));
+    assert_eq!(copied.text(&knob.to_string()), Some(literal.as_str()));
+    assert_eq!(copied.layer_ref("target"), Some(p.id));
+    assert_eq!(ch.audio_routes.sidechains[0].source, p.id);
+    assert_eq!(ch.audio_routes.sidechains[0].effect, copied.id);
+    assert_eq!(
+        ch.graph.edges[0].to,
+        InputRef::Param {
+            node: NodeRef::Effect(copied.id),
+            port: knob.to_string(),
+        }
+    );
+    assert_eq!(
+        ch.graph.ties[0].wires,
+        [format!("effect:{}/{knob}", copied.id)]
+    );
 }
 
 #[test]
@@ -692,7 +784,12 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
         rat(2, 1),
     );
     clip.link = Some(Uuid::now_v7());
-    let mut row = layer("row", LayerKind::Sequence { clips: vec![clip] });
+    let mut row = layer(
+        "row",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+    );
     row.effects = vec![lumit_core::fx::builtins::instantiate("blur").unwrap()];
     row.effects[0].params.push(lumit_core::model::EffectParam {
         id: "itself".into(),
@@ -737,14 +834,16 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     assert_eq!(*node, copy.graph.nodes[0].id);
     assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
 
-    let mut ties = ClipTies::new();
-    let [first, second] = [(); 2].map(|()| layer_copy_among(&row, &mut ties).unwrap());
+    let mut other = row.clone();
+    other.id = Uuid::now_v7();
+    let copies = layer_copies(&[row.clone(), other]).unwrap();
+    let (first, second) = (&copies[0], &copies[1]);
     let link = |layer: &Layer| match &layer.kind {
         LayerKind::Sequence { clips } => clips[0].link,
         _ => panic!("a Sequence layer"),
     };
-    assert_eq!(link(&first), link(&second));
-    assert_ne!(link(&first), link(&row));
+    assert_eq!(link(first), link(second));
+    assert_ne!(link(first), link(&row));
 
     let kept = layer_copy_keeping(&row, Some(row.effects[0].id)).unwrap();
     assert_eq!(kept.effects[0].id, row.effects[0].id);
@@ -904,12 +1003,16 @@ fn precompose_keeps_the_layers_effects_point_at() {
 fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     let mut doc = Document::new();
     let c = add_comp(&mut doc, CompSettings::default());
-    let mut a = spanned("a", 0, 4);
+    let mut a = spanned("a", 2, 6);
+    a.start_offset = CompTime(rat(1, 1));
     a.transform.rotation = Property::fixed(30.0);
+    a.transform.position_x.animation = Animation::Keyframed(vec![key(1), key(3)]);
+    a.volume_db.animation = a.transform.position_x.animation.clone();
+    a.markers
+        .push(crate::markers::Marker::user(Uuid::now_v7(), rat(1, 1)));
     let b = spanned("b", 0, 4);
     a.adjustment = true;
     a.duck = Some(lumit_core::mixer::Duck::behind(b.id));
-    a.volume_db = Property::fixed(-6.0);
     a.pan = Property::fixed(20.0);
     a.pitch_follows_speed = true;
     a.puppet = Some(lumit_core::puppet::PuppetBlock::new(Rational::ZERO));
@@ -964,6 +1067,13 @@ fn precompose_leaving_attributes_keeps_them_on_the_precomp_layer() {
     assert_eq!(id, a.id);
     let pre = comp(&doc, c).layers.iter().find(|l| l.id == id).unwrap();
     assert_eq!(value(&pre.transform.rotation), 30.0);
+    let at = 3.0 - pre.start_offset.0.to_f64();
+    assert_eq!(pre.transform.position_x.value_at(at), 2.0);
+    assert_eq!(pre.volume_db.value_at(at), 2.0);
+    assert_eq!(
+        pre.start_offset.0.checked_add(pre.markers[0].time.0),
+        Ok(rat(2, 1))
+    );
     let kept = |l: &Layer| {
         (
             l.volume_db.clone(),
@@ -1128,6 +1238,33 @@ fn grouped_pair(doc: &mut Document) -> (Uuid, Uuid) {
 }
 
 #[test]
+fn a_level_reset_in_a_slowed_group_keys_the_time_it_shows() {
+    let mut doc = Document::new();
+    let (c, group) = grouped_pair(&mut doc);
+    let half = Keyframe {
+        time: rat(4, 1),
+        ..key(2)
+    };
+    let slowed = doc.comp_mut(c).unwrap();
+    slowed.frame_rate = FrameRate::new(24, 1).unwrap();
+    slowed.groups[0].retime = Some(Property {
+        animation: Animation::Keyframed(vec![key(0), half]),
+        ..Property::zero()
+    });
+    slowed.layers[0].volume_db.animation = Animation::Keyframed(vec![key(0), key(5)]);
+    assert_eq!(slowed.groups[0].id, group);
+    let op = layers::reset_level(comp(&doc, c), &comp(&doc, c).layers[0], false, 48)
+        .unwrap()
+        .unwrap();
+    run(&mut doc, &[op]);
+    let Animation::Keyframed(keys) = &comp(&doc, c).layers[0].volume_db.animation else {
+        panic!("a keyed volume");
+    };
+    let keys: Vec<_> = keys.iter().map(|k| (k.time, k.value)).collect();
+    assert_eq!(keys, [(rat(0, 1), 0.0), (rat(1, 1), 0.0), (rat(5, 1), 5.0)]);
+}
+
+#[test]
 fn precomposing_layers_in_a_group_keeps_their_place_in_it() {
     for picks in [vec!["a"], vec!["b"], vec!["a", "b"]] {
         let mut doc = Document::new();
@@ -1247,4 +1384,43 @@ fn a_locked_layer_outside_follows_the_copy_of_a_packed_parent() {
     assert!(glove
         .parent
         .is_some_and(|p| p != hand.id && layers.iter().any(|l| l.id == p)));
+}
+
+#[test]
+fn scaling_the_contents_scales_a_three_d_view_with_them() {
+    let mut doc = Document::new();
+    let id = add_comp(&mut doc, CompSettings::default());
+    let mut camera = spanned("camera", 0, 4);
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(1000.0),
+        options: Default::default(),
+        solve_link: None,
+        correction_base: None,
+    };
+    camera.transform.position_z = Property::fixed(-1000.0);
+    let mut deep = spanned("deep", 0, 4);
+    deep.switches.three_d = true;
+    deep.transform.position_z = Property::fixed(300.0);
+    let ids = [camera.id, deep.id];
+    doc.comp_mut(id).unwrap().layers = vec![camera, deep];
+    let half = CompSettings {
+        width: 960,
+        height: 540,
+        ..CompSettings::default()
+    };
+    let ops = comp_settings_with_resize(comp(&doc, id), half, true);
+    run(&mut doc, &ops);
+    let at = |layer: Uuid, prop| {
+        let layer = comp(&doc, id)
+            .layers
+            .iter()
+            .find(|l| l.id == layer)
+            .unwrap();
+        value(layer.prop(prop).unwrap())
+    };
+    assert_eq!(at(ids[0], TransformProp::Zoom), 500.0);
+    assert_eq!(at(ids[0], TransformProp::PositionZ), -500.0);
+    assert_eq!(at(ids[1], TransformProp::PositionZ), 150.0);
+    assert_eq!(at(ids[1], TransformProp::ScaleX), 50.0);
+    assert_eq!(at(ids[1], TransformProp::ScaleZ), 50.0);
 }

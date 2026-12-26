@@ -8,7 +8,9 @@
 // typing uses, and the document is written once when the drag ends. One drag
 // is then one undo step, and several selected layers are one step too.
 
+import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -17,14 +19,17 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry, menuEntriesFlyout;
-import '../state/staged_edit.dart';
 import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'fx_section.dart'
-    show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
-import 'text_animation_presets.dart' show textPresetRows;
+import '../state/property_changes.dart';
+import '../state/staged_edit.dart';
+import 'artwork_target.dart';
+import 'clip_artwork_binding.dart';
+import 'fx_section.dart' show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
+import 'text_animation_presets.dart'
+    show TextAnimationPreset, textPresetAnimators, textPresetRows;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 typedef TextChange = BridgeTextDocument Function(BridgeTextDocument document);
@@ -42,26 +47,55 @@ class TextTarget {
   final BridgeTextDocument document;
 
   final BridgeTextDocument held;
+  final ViewerClipTarget? artwork;
+  final ClipArtworkBinding? binding;
 
   const TextTarget({
     required this.layers,
     required this.name,
     required this.document,
     required this.held,
+    this.artwork,
+    this.binding,
   });
 }
 
 mixin TextTargetState<T extends StatefulWidget> on State<T> {
+  final PreviewThrottle _throttle = PreviewThrottle();
   final StagedEdit _tick = StagedEdit();
+  ClipArtworkBinding? get clipArtwork;
 
   static BridgeTextStyle? _copiedStyle;
   static BridgeParagraphStyle? _copiedParagraph;
 
+  VoidCallback? _restoreTrackStyle(LumitUiState ui, TextTarget target) {
+    final clip = target.artwork;
+    if (clip == null ||
+        !isCaptionLayer(ui.model.byId(clip.layer.internallayerId))) {
+      return null;
+    }
+    return () {
+      if (target.binding?.host != ui.selectedComp) return;
+      if (PropertyChanges.run(clip.layer, (changes) {
+        changes.bind(clip.layer).resetCaptionStyle(clip: clip.clip);
+        return true;
+      }, scope: ui.propertyScope)) {
+        context.read<LumitState>().notifyDocumentChanged();
+        ui.model.refresh();
+      }
+    };
+  }
+
   Widget styleMenu(LumitUiState ui, TextTarget target, Widget child) =>
       textPanelMenu(
         context,
-        animate: textPresetRows(
-            Provider.of<LumitState>(context, listen: false), ui),
+        animate: target.artwork == null
+            ? textPresetRows(context.read<LumitState>(), ui)
+            : [
+                for (final preset in TextAnimationPreset.values)
+                  MenuEntry(preset.title, () => _animateArtwork(ui, target, preset)),
+              ],
+        onUseTrackStyle: _restoreTrackStyle(ui, target),
         onCopy: () => _copiedStyle = target.document.style,
         onPaste: _copiedStyle == null
             ? null
@@ -81,6 +115,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   Widget paragraphMenu(LumitUiState ui, TextTarget target, Widget child) =>
       textPanelMenu(
         context,
+        onUseTrackStyle: _restoreTrackStyle(ui, target),
         onCopy: () => _copiedParagraph = target.document.paragraph,
         onPaste: _copiedParagraph == null
             ? null
@@ -98,34 +133,105 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       );
 
   BridgeTextDocument? _staged;
+  LumitUiState? _ui;
+  ClipArtworkBinding? _artwork;
+  bool _queued = false;
+
+  void _animateArtwork(
+      LumitUiState ui, TextTarget target, TextAnimationPreset preset) {
+    final clip = target.artwork;
+    final host = ui.selectedComp;
+    if (clip == null ||
+        host == null ||
+        (target.binding == null && clip != selectedViewerClip(ui))) {
+      return;
+    }
+    try {
+      final binding = target.binding;
+      if (binding == null) return;
+      final source = binding.source;
+      final frame = binding.placement.sourceFrame(ui.playheadFrame.value);
+      final animators = textPresetAnimators(preset, source, frame);
+      commitText(ui, target, (current) =>
+          current.copyWith(animators: [...current.animators, ...animators]));
+    } catch (_) {
+      context.read<LumitState>().postNotice(l10n.cutCouldNotEditClipContents, error: true);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ui = context.read<LumitUiState>();
+    if (_ui == ui) return;
+    _listen(false);
+    _ui = ui;
+    _listen(true);
+    _queueArtwork();
+  }
+
+  void _listen(bool add) {
+    final ui = _ui;
+    if (ui == null) return;
+    for (final source in [ui.model, ui.cutClip, ui.timelineClipIds]) {
+      if (add) {
+        source.addListener(_queueArtwork);
+      } else {
+        source.removeListener(_queueArtwork);
+      }
+    }
+  }
+
+  void _queueArtwork() {
+    if (_queued || clipArtwork != null) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      final ui = _ui;
+      if (!mounted || ui == null) return;
+      final clip = selectedViewerClip(ui);
+      final comp = ui.selectedComp;
+      final read = clip == null || comp == null
+          ? null
+          : ui.artworkTargets.read(comp, ui.model, clip);
+      if (_artwork?.placement != read) {
+        setState(() => _artwork =
+            read == null ? null : ClipArtworkBinding.read(ui, read));
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _throttle.cancel();
     _tick.cancel();
+    _listen(false);
     super.dispose();
   }
 
   TextTarget targetOf(LumitUiState ui) {
+    final binding = clipArtwork ??
+        (_artwork?.target == selectedViewerClip(ui) ? _artwork : null);
+    if (binding?.text case final text?) {
+      return TextTarget(
+          layers: [binding!.layer],
+          name: binding.info.name,
+          held: text,
+          document: _staged ?? text,
+          artwork: binding.target,
+          binding: binding);
+    }
     final selected = ui.selectedLayerIds;
     final layers = <LayerReference>[];
     String? name;
     BridgeTextDocument? document;
     for (final entry in ui.model.heldLayers) {
-      if (entry.info.kind != BridgeLayerKind.text) continue;
       if (!selected.contains(entry.layer.internallayerId)) continue;
-      try {
-        // The first one's document is the one shown, and the only one read:
-        // this runs on every build, and a drag with thirty layers selected
-        // was thirty reads across the bridge for each move of the pointer.
-        if (document == null) {
-          final read = entry.layer.getText();
-          if (read == null) continue;
-          document = read;
-        }
-        name ??= entry.info.name;
-        layers.add(entry.layer);
-      } catch (_) {
-      }
+      final text = entry.info.textSource;
+      if (text == null) continue;
+      document ??= text;
+      name ??= entry.info.name;
+      layers.add(entry.layer);
     }
     final held = document ?? _newText(ui.tools);
     return TextTarget(
@@ -146,33 +252,58 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
         paragraph: tools.paragraphStyle,
       );
 
-  /// Show [change] on the picture without writing it. Only the first selected
-  /// layer is previewed, the rest follow when the drag ends.
+  /// Show [change] on the picture without writing it.
   void previewText(LumitUiState ui, TextTarget target, TextChange change) {
     final document = change(target.held);
     setState(() => _staged = document);
     final comp = ui.selectedComp;
     if (target.layers.isEmpty || comp == null) return;
+    if (target.artwork != null && target.binding == null) {
+      return;
+    }
     final layer = target.layers.first;
-    ui.liveText.value = {layer.internallayerId: document};
-    _tick.tick(Provider.of<LumitState>(context, listen: false).project,
-        () => _write(target, change));
+    if (target.binding == null) {
+      ui.liveText.value = {layer.internallayerId: document};
+      _tick.tick(context.read<LumitState>().project, () {
+        for (final layer in target.layers) {
+          final current = layer.getText();
+          if (current != null) layer.setText(document: change(current));
+        }
+      });
+      return;
+    }
+    _throttle.request(() {
+      try {
+        ui.liveText.value = {layer.internallayerId: document};
+        comp.renderFrameWithTextPreview(
+          occurrence: target.binding?.placement.occurrence,
+          frame: ui.playheadFrame.value,
+          scale: ui.viewerScale,
+          layer: layer,
+          document: document,
+        );
+      } catch (_) {
+        // A preview is a courtesy, the edit carries on without it.
+      }
+    });
   }
 
   void cancelTextPreview(LumitUiState ui, TextTarget target) {
+    _throttle.cancel();
     _tick.cancel();
     setState(() => _staged = null);
     if (ui.liveText.value.isNotEmpty) ui.liveText.value = const {};
-  }
-
-  void _write(TextTarget target, TextChange change) {
-    for (final layer in target.layers) {
-      try {
-        final current = layer.getText();
-        if (current != null) layer.setText(document: change(current));
-      } catch (_) {
-        // A layer that went mid-gesture keeps nothing of it.
-      }
+    final comp = ui.selectedComp;
+    if (target.layers.isEmpty || target.binding == null || comp == null) return;
+    try {
+      comp.renderFrameWithTextPreview(
+        occurrence: target.binding?.placement.occurrence,
+        frame: ui.playheadFrame.value,
+        scale: ui.viewerScale,
+        layer: target.layers.first,
+        document: target.held,
+      );
+    } catch (_) {
     }
   }
 
@@ -189,19 +320,34 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
             fill: ToolColour(next.fill.r, next.fill.g, next.fill.b))
         ..textStyle = next.style
         ..paragraphStyle = next.paragraph;
-      _tick.cancel();
+      _throttle.cancel();
       return;
     }
-    final project = Provider.of<LumitState>(context, listen: false).project;
-    final group = target.layers.length > 1 && project != null;
-    if (group) project.beginUndoGroup();
-    try {
-      _write(target, change);
-    } finally {
-      if (group) project.endUndoGroup();
-      _tick.cancel();
+    final app = context.read<LumitState>();
+    void write(LayerReference layer) {
+      final current = layer.getText() ?? PropertyChanges.refuse();
+      layer.setText(document: change(current));
     }
-    ui.model.refresh();
+
+    final binding = target.binding;
+    if (binding != null &&
+        (binding.host != ui.selectedComp ||
+            (clipArtwork == null && binding.target != selectedViewerClip(ui)))) {
+      return;
+    }
+    final changed = binding != null
+        ? binding.placement.edit(write)
+        : PropertyChanges.run(target.layers.first, (changes) {
+            for (final layer in target.layers) {
+              write(changes.bind(layer));
+            }
+            return true;
+          }, scope: ui.propertyScope);
+    _tick.cancel();
+    if (changed) {
+      app.notifyDocumentChanged();
+      ui.model.refresh();
+    }
   }
 }
 
@@ -232,6 +378,7 @@ Widget textPanelMenu(
   required VoidCallback onCopy,
   required VoidCallback? onPaste,
   required VoidCallback onReset,
+  VoidCallback? onUseTrackStyle,
   required Widget child,
   List<MenuEntry>? animate,
 }) =>
@@ -252,6 +399,11 @@ Widget textPanelMenu(
               onPressed: () => run(onReset),
               child: Text(l10n.reset),
             ),
+            if (onUseTrackStyle != null)
+              MenuRow(
+                onPressed: () => run(onUseTrackStyle),
+                child: Text(l10n.captionsUseTrackStyle),
+              ),
             const MenuDivider(),
             MenuRow(
               key: const ValueKey('text-menu-copy-style'),

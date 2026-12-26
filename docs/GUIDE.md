@@ -8,6 +8,7 @@ The other docs here:
 | Doc | What it holds |
 |---|---|
 | [01-GLOSSARY.md](01-GLOSSARY.md) | What things are called. Binding on code, UI text and commits |
+| [Editing across workspaces](cut-editing-design.md#what-owns-an-edit) | How sources, placements and layers share editing commands across NLE, Layers, Nodes and Audio |
 | [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, the evaluation graph, the GPU |
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |
@@ -18,23 +19,30 @@ The user manual is docs.lumitlab.com, built from `web-docs/`.
 
 ## 1. Build and run
 
+Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the repository root. It verifies the published crates and applies Lumit's Vulkan and FFmpeg patches. Use `--offline` with populated Cargo registry caches.
+
 | Tool | Version | Why |
 |---|---|---|
 | Rust | pinned by `rust-toolchain.toml` | rustup reads the file, you don't pick one |
-| FFmpeg | 8.x, shared build | rsmpeg's bindings describe FFmpeg 8, and `lumit-media` stops the build on any other major |
+| FFmpeg | 9.1 on Windows and Linux, 8 on macOS | the Rust bindings are generated from the headers of the linked SDK |
 | LLVM | 18 | The binding generator reads FFmpeg's headers through libclang. Newer ones emit blank structures |
-| Flutter | stable (CI pins the version) | On Windows you also need Visual Studio's C++ desktop workload |
+| Flutter | see `scripts/desktop-runtime.json` | On Windows you also need Visual Studio's C++ desktop workload |
 
 ### Windows
 
-1. Unzip `ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip` from the BtbN FFmpeg builds under
-   `%USERPROFILE%\ffmpeg\`. Unzipped anywhere else it needs `-FfmpegDir <folder>`.
-2. `winget install LLVM.LLVM --version 18.1.8` and `winget install Rustlang.Rustup`.
-3. From the repo root: `. .\scripts\win-dev-env.ps1 -Persist`. The leading dot matters.
-4. `cargo test --workspace`, then `cd flutter_ui; flutter run -d windows`.
+1. Follow [Windows build setup](../README.md#building-from-source) for the paired media SDK and LLVM 18. Install Rust with `winget install Rustlang.Rustup`.
+2. From the repository root, run `. .\scripts\win-dev-env.ps1`. The leading dot sets the environment for this shell. Use `-Persist` to keep it in new shells.
+3. Get the [debug Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package) once with `python flutter_ui/native/vulkan/desktop_shell.py build --mode debug`, which downloads it. Run `.\scripts\check.ps1`, then `cd flutter_ui` and `flutter run -d windows`.
 
-If the window opens and closes straight away, FFmpeg's `bin` isn't on `PATH` in that
-terminal.
+For Windows validation use the Vulkan SDK 1.4.363.1 or later. In 1.4.357.0 the
+validation layer can crash when the thread that loaded it exits before the next
+test creates a texture. To test with a separate SDK, set `VK_LAYER_PATH` in the
+test shell to the folder containing its validation layer manifest and DLL.
+
+On a fresh checkout Flutter creates plug-in links for both Windows and Linux.
+If Flutter reports that building with plug-ins requires symlink support, check
+that your account can create symbolic links. Windows Developer Mode allows
+Flutter to create them without running the editor as administrator.
 
 ### macOS
 
@@ -51,11 +59,10 @@ builds both architectures and Homebrew only has FFmpeg for yours.
 
 ### Linux
 
-Ubuntu 26.04 is the only release here whose own FFmpeg is 8, so there it's the FFmpeg
-dev packages, `pkg-config`, `libclang-18-dev` and the desktop libraries. Debian 13 and
-older Ubuntu are on 7 and Arch is on 9, so they unpack the BtbN 8.1 tarball instead. The
-commands for both are in the README's Linux section. Set
-`LIBCLANG_PATH` to LLVM 18's `lib` either way (on Arch, install `clang18 llvm18`).
+Follow the [Linux setup](../README.md#building-from-source) for the paired media SDK,
+development libraries and environment. Use LLVM 18 (`clang18 llvm18` on Arch).
+Build a [Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package)
+for each Flutter mode you use. `flutter run` uses debug by default.
 
 ### Commands
 
@@ -72,6 +79,10 @@ cargo build -p lumit_bridge                 # the library the Flutter tests load
 scripts/check.sh                            # on a Mac or Linux: workspace lint, changed crates' tests
 scripts/check.sh lumit-core                 # or these crates, or --all
 ```
+
+`scripts/check.ps1` and `flutter test` keep test playback out of your speakers.
+For other local playback tests, set `LUMIT_TEST_SILENT_OUTPUT=1` on the test process only.
+The mix, meters, playback clock and exported sound still run as usual.
 
 From `flutter_ui/`:
 

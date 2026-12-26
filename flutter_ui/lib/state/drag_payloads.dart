@@ -45,6 +45,10 @@ class CompDragData {
   const CompDragData(this.comp, this.label, {this.items = const []});
 }
 
+class NodeGraphDragData extends CompDragData {
+  const NodeGraphDragData(super.comp, super.label);
+}
+
 class SolidDragData {
   final SolidReference solid;
 
@@ -52,6 +56,21 @@ class SolidDragData {
   final List<ItemReference> items;
   const SolidDragData(this.solid, this.label, {this.items = const []});
 }
+
+List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
+      FootageDragData(:final items) ||
+      CompDragData(:final items) ||
+      SolidDragData(:final items)
+          when items.isNotEmpty =>
+        items,
+      FootageDragData(:final footage) => [
+          for (final f in footage) ItemReference.footage(f),
+        ],
+      CompDragData(:final comp) => [ItemReference.composition(comp)],
+      SolidDragData(:final solid) => [ItemReference.solid(solid)],
+      ProjectItemsDragData(:final items) => items,
+      _ => null,
+    };
 
 class ProjectItemsDragData {
   final List<ItemReference> items;
@@ -63,13 +82,23 @@ class ProjectItemsDragData {
 /// A graphics template dragged from the library in Effects & presets. It is
 /// brought into the project where it lands, and then placed as a composition
 /// dragged from the Project panel would be.
+class LibraryDragData {
+  final List<String> paths;
+  final List<String> ids;
+  final String label;
+  final bool arrangement;
+  final double seconds;
+  const LibraryDragData(this.paths,this.ids,this.label,{this.seconds=0,this.arrangement=false});
+}
+
 class TemplateDragData {
+  final bool pictureInput;
   final String path;
 
   final String label;
 
   final double seconds;
-  const TemplateDragData(this.path, this.label, {this.seconds = 0});
+  const TemplateDragData(this.path, this.label, {this.seconds = 0, this.pictureInput = false});
 }
 
 class EffectDragData {
@@ -82,10 +111,15 @@ class EffectDragData {
   final String label;
 
   final String? presetPath;
-  const EffectDragData(this.name, this.label) : presetPath = null;
+  final bool audio;
+  bool get supportsAudio => audio || presetPath != null;
+
+  const EffectDragData(this.name, this.label, {this.audio = false})
+      : presetPath = null;
   const EffectDragData.preset(String path, this.label)
       : name = '',
-        presetPath = path;
+        presetPath = path,
+        audio = false;
 
   /// Put what was dragged onto [layer]'s stack, or with [clip] onto that
   /// clip's own. With [group] a preset goes onto that group's. A preset's keys start at the comp frame [atFrame]. Quiet when

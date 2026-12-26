@@ -3,60 +3,77 @@
 
 use super::*;
 
+pub(super) const KEPT: &str = "resume_voices";
+
 #[derive(Default)]
 pub(super) struct Voices {
-    heard: Vec<Vec<lumit_ml::speech::Voice>>,
-    given: Vec<Vec<Uuid>>,
+    profiles: Vec<(Uuid, Vec<f32>)>,
     names: Vec<(Uuid, String)>,
     one: Option<Uuid>,
 }
-
 impl Voices {
-    /// The speakers for a newly heard file's voices. Every file so far is
-    /// clustered together; a cluster that already holds voices given a
-    /// speaker keeps that speaker, and a new one gets a new speaker.
     pub(super) fn speakers_for(
         &mut self,
         voices: Vec<lumit_ml::speech::Voice>,
-        count: Option<u32>,
         template: &str,
-    ) -> Vec<Uuid> {
-        self.heard.push(voices);
-        let all: Vec<&[lumit_ml::speech::Voice]> = self.heard.iter().map(Vec::as_slice).collect();
-        let clusters = lumit_ml::speech::cluster(&all, count);
-        let mut votes: BTreeMap<u32, BTreeMap<Uuid, usize>> = BTreeMap::new();
-        for (file, given) in self.given.iter().enumerate() {
-            for (voice, speaker) in given.iter().enumerate() {
-                if let Some(cluster) = clusters.get(file).and_then(|c| c.get(voice)) {
-                    *votes
-                        .entry(*cluster)
-                        .or_default()
-                        .entry(*speaker)
-                        .or_default() += 1;
+        known: &mut Vec<Uuid>,
+    ) {
+        let voices = voices.into_iter().skip(known.len()).collect::<Vec<_>>();
+        let mut scores = Vec::new();
+        for (i, v) in voices.iter().enumerate() {
+            for (id, profile) in self.profiles.iter().filter(|(id, _)| !known.contains(id)) {
+                let similarity: f32 = v.embedding.iter().zip(profile).map(|(x, y)| x * y).sum();
+                if similarity >= 0.28 {
+                    scores.push((similarity, i, *id));
                 }
             }
         }
-        let mut chosen: BTreeMap<u32, Uuid> = BTreeMap::new();
-        let newest = clusters.last().cloned().unwrap_or_default();
-        let ids: Vec<Uuid> = newest
-            .iter()
-            .map(|cluster| {
-                if let Some(id) = chosen.get(cluster) {
-                    return *id;
-                }
-                let id = votes
-                    .get(cluster)
-                    .and_then(|v| v.iter().max_by_key(|(_, n)| **n).map(|(id, _)| *id))
-                    .unwrap_or_else(|| self.make(template));
-                chosen.insert(*cluster, id);
+        scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut ids = vec![None; voices.len()];
+        for (_, i, id) in scores {
+            if ids[i].is_none() && !ids.contains(&Some(id)) {
+                ids[i] = Some(id);
+            }
+        }
+        known.extend(voices.into_iter().zip(ids).map(|(voice, id)| {
+            id.unwrap_or_else(|| {
+                let id = self.make(template);
+                self.profiles.push((id, voice.embedding));
                 id
             })
-            .collect();
-        self.given.push(ids.clone());
-        ids
+        }));
     }
 
-    pub(super) fn only(&mut self, template: &str) -> Uuid {
+    pub(super) fn kept(&self, speakers: &[Speaker]) -> serde_json::Map<String, serde_json::Value> {
+        let whole = |v: &f32| (v * 1000.0).round() as i32;
+        self.profiles
+            .iter()
+            .filter(|(id, _)| speakers.iter().any(|s| s.id == *id))
+            .map(|(id, voice)| (id.to_string(), voice.iter().map(whole).collect()))
+            .collect()
+    }
+
+    pub(super) fn remember(&mut self, transcript: &Transcript) {
+        for speaker in &transcript.speakers {
+            let kept = transcript.extra.get(KEPT);
+            let voice = kept.and_then(|v| v.get(speaker.id.to_string())?.as_array());
+            let Some(voice) = voice else { continue };
+            if self.names.iter().all(|(id, _)| *id != speaker.id) {
+                self.names.push((speaker.id, speaker.name.clone()));
+                let voice = voice.iter().filter_map(serde_json::Value::as_f64);
+                let voice = voice.map(|v| v as f32 / 1000.0).collect();
+                self.profiles.push((speaker.id, voice));
+            }
+        }
+    }
+    pub(super) fn only(&mut self, template: &str, prior: Option<&Speaker>) -> Uuid {
+        if let Some(speaker) = prior {
+            if !self.names.iter().any(|(id, _)| *id == speaker.id) {
+                self.names.push((speaker.id, speaker.name.clone()));
+            }
+            return speaker.id;
+        }
+
         if let Some(one) = self.one {
             return one;
         }

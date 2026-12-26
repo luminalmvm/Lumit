@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../state/timecode.dart';
@@ -14,6 +16,7 @@ TimeReadout playheadClock({
   required TextStyle style,
   required ValueChanged<int> onCommit,
   required String tooltip,
+  int? longest,
   bool well = false,
 }) =>
     TimeReadout(
@@ -23,7 +26,7 @@ TimeReadout playheadClock({
           ? '${f + startFrame}'
           : timecodeOfRate(f + startFrame, fpsNum, fpsDen),
       widthChars: inFrames
-          ? '${startFrame + (lastFrame < 0 ? 0 : lastFrame)}'.length
+          ? '${startFrame + math.max(0, longest ?? lastFrame)}'.length
           : timecodeChars(fpsNum, fpsDen),
       style: style,
       parse: (text) => switch (inFrames

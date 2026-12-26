@@ -3,7 +3,7 @@
 // In plain terms: every question a panel used to ask the engine while drawing
 // — layer names, switches, bar positions, effect values — is answered from
 // this one held copy instead. The copy is refreshed by ONE bridge call
-// (`getModel`), and only when the engine says the document changed. So a
+// (`readTimeline`), and only when the engine says the document changed. So a
 // rebuild costs no bridge calls at all, and pure-interface changes (selecting
 // a layer, moving the playhead) never touch the engine to redraw.
 //
@@ -15,6 +15,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
+import 'timeline_update.dart';
+import 'clip_key_times.dart';
+import 'timecode.dart' show timecodeOfRateSigned;
+import 'timeline_media.dart';
+import 'comp_time.dart' show rememberRuler;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show modelReads;
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -23,12 +29,30 @@ import 'package:uuid/uuid.dart';
 class CompModel extends ChangeNotifier {
   CompositionReference? _comp;
   BridgeCompModel? _model;
+  final media = TimelineMedia();
+  List<BridgeLayerEntry>? _cutLayers;
 
   /// The engine revision [_model] was read at, or null before the first read.
   /// Comparing it per read is what makes every rebuild honest: a widget that
   /// rebuilds for any reason sees the current document, exactly as when every
   /// widget re-read the engine itself — for one call instead of dozens.
   int? _revision;
+  (int, int)? _workArea;
+  bool _isTemplate = false;
+
+  int get heldDurationFrames => _model?.durationFrames.toInt() ?? 0;
+  bool get heldIsTemplate => _model != null && _isTemplate;
+  ({int start, int end, bool whole}) get heldWorkArea {
+    final duration = heldDurationFrames;
+    if (_model != null && _workArea != null) {
+      final (start, end) = _workArea!;
+      if (start < duration && end > start && end > 0) {
+        return (start: start.clamp(0, duration - 1), end: end.clamp(1, duration),
+            whole: start <= 0 && end >= duration);
+      }
+    }
+    return (start: 0, end: duration < 1 ? 1 : duration, whole: true);
+  }
 
   /// The revision listeners were last told about. A getter re-reads without
   /// telling anyone, so after an undo the new revision may already be read
@@ -48,7 +72,15 @@ class CompModel extends ChangeNotifier {
   /// comp is fronted (panels then show their placeholder anyway).
   List<BridgeLayerEntry> get layers {
     _freshen();
-    return _model?.layers ?? const [];
+    return heldLayers;
+  }
+
+  List<BridgeLayerEntry> layersFor(CompositionReference comp) =>
+      comp == _comp ? layers : comp.layerOverview();
+
+  List<BridgeLayerEntry> get cutLayers {
+    _freshen();
+    return heldCutLayers;
   }
 
   /// The comp's **layer groups**, already resolved by the engine to the
@@ -61,7 +93,7 @@ class CompModel extends ChangeNotifier {
 
   int get durationFrames {
     _freshen();
-    return _model?.durationFrames.toInt() ?? 0;
+    return heldDurationFrames;
   }
 
   /// The comp's rate as a plain number — what maps seconds onto the time
@@ -127,8 +159,14 @@ class CompModel extends ChangeNotifier {
   /// has just *committed* an edit and wants to read it back keeps the checking
   /// getters above.
   List<BridgeLayerEntry> get heldLayers => _model?.layers ?? const [];
+  List<BridgeLayerEntry> get heldCutLayers => _cutLayers ?? heldLayers;
   int? get heldRevision => _revision;
 
+  String heldTimecode(int frame) {
+    final m = _model;
+    return timecodeOfRateSigned(frame + (m?.startFrame.toInt() ?? 0),
+        m?.fpsNum ?? 60, m?.fpsDen ?? 1);
+  }
   List<BridgeLayerGroup> get heldGroups => _model?.groups ?? const [];
 
   /// The comp's rate from the copy in hand, on the same terms — what turns a
@@ -162,9 +200,35 @@ class CompModel extends ChangeNotifier {
   /// already refuses to throw), and this is how they find out for free.
   bool get compGone => _comp != null && _model == null;
 
+  bool holds(CompositionReference comp, int revision) =>
+      _comp == comp && _revision == revision;
+
+  void animationReady(CompositionReference comp, int revision) {
+    if (holds(comp, revision)) notifyListeners();
+  }
+
+  int? _firstFrame;
+
   void bind(CompositionReference? comp) {
+    if (_comp != comp) {
+      media.clear();
+      _controls.clear();
+      _model = null;
+      _placements = null;
+      _cutLayers = null;
+      _revision = null;
+      _told = null;
+      _reading?.cancel();
+      _reading = null;
+    }
     _comp = comp;
     refresh();
+    if (comp != null) {
+      _firstFrame ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _firstFrame = null;
+        refreshIfMoved();
+      });
+    }
   }
 
   /// Re-read the whole model — one bridge call — and repaint whoever listens.
@@ -172,9 +236,8 @@ class CompModel extends ChangeNotifier {
   /// Called by panels right after they commit an op, so their own edit is on
   /// screen without waiting for the change stream's round trip.
   void refresh() {
-    _revision = null;
     _checkedIn = null;
-    _freshen();
+    _freshen(explicit: true);
     _told = _revision;
     notifyListeners();
   }
@@ -188,98 +251,161 @@ class CompModel extends ChangeNotifier {
   /// (docs/impl/ui-performance.md §4.5); a change nobody in Dart caused — an
   /// undo, a recovery, the engine's own edit — still moves the number, so it
   /// still refreshes and still notifies.
-  void refreshIfMoved() {
+  void refreshIfMoved({bool sourcesChanged = false}) {
     _checkedIn = null;
-    _freshen();
+    _freshen(explicit: true, sourcesChanged: sourcesChanged);
     if (_revision == _told) return;
     _told = _revision;
     notifyListeners();
   }
 
-  void _freshen() {
+  final _controls = <Object, Set<UuidValue>>{};
+  bool _readScheduled = false;
+  Set<UuidValue> get _visibleControls =>
+      {for (final ids in _controls.values) ...ids};
+
+  void showControls(Object owner, Set<UuidValue> ids) {
+    if (ids.isEmpty) {
+      _controls.remove(owner);
+      return;
+    }
+    if (setEquals(_controls[owner], ids)) return;
+    _controls[owner] = ids;
+    if (_model == null || !ids.any(_missing)) return;
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      _loadControls();
+      return;
+    }
+    if (_readScheduled) return;
+    _readScheduled = true;
+    binding.addPostFrameCallback((_) {
+      _readScheduled = false;
+      if (_controls.isNotEmpty) _loadControls();
+    });
+  }
+
+  bool _missing(UuidValue id) =>
+      placement(id.toString())?.clip.controlsLoaded == false;
+
+  void _loadControls() {
+    final needed = _visibleControls.where(_missing).toList();
+    if (needed.isEmpty) return;
+    _checkedIn = null;
+    _freshen(explicit: true, reveal: needed);
+    _told = _revision;
+    notifyListeners();
+  }
+
+  void _freshen(
+      {bool explicit = false,
+      bool sourcesChanged = false,
+      List<UuidValue> reveal = const []}) {
     final comp = _comp;
     if (comp == null) {
       _model = null;
+      _placements = null;
+      _cutLayers = null;
       return;
     }
     // Between frames there is no timestamp to group by — and a read there is
     // usually code checking its own edit landed — so those always ask.
     final binding = SchedulerBinding.instance;
+    if (!explicit &&
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      return;
+    }
     final frame = binding.schedulerPhase == SchedulerPhase.idle
         ? null
         : binding.currentFrameTimeStamp;
     if (frame != null && frame == _checkedIn && _model != null) return;
     _checkedIn = frame;
     try {
-      final revision = comp.documentRevision();
-      if (revision == _revision && _model != null) return;
+      if (_model != null &&
+          reveal.isEmpty &&
+          comp.documentRevision() == _revision) {
+        if (sourcesChanged) {
+          media.read(comp, heldLayers, notifyListeners, sourcesChanged: true);
+        }
+        return;
+      }
       // Asked before the model is, so a read landing between the two is seen.
-      final reads = modelReads();
-      _model = _patched(comp);
-      _revision = revision;
-      _whileReading(reads);
+      final update = comp.readTimeline(
+          since: _revision,
+          controls: BridgeTimelineControls(
+              visible: _visibleControls.toList(), reveal: reveal));
+      final next = mergeTimelineRead(_model, update);
+      final changes = update.changes;
+      if (changes == null) {
+        _placements = null;
+        _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
+            ? next.layers.map(timelineLayer).toList()
+            : null;
+      } else if (changes.isNotEmpty &&
+          (_cutLayers != null ||
+              update.model.layers.any((entry) => entry.cutInfo != null))) {
+        final cut = List.of(heldCutLayers);
+        for (final change in changes) {
+          cut[change.index] = timelineLayer(next.layers[change.index]);
+        }
+        _cutLayers = cut;
+      }
+      final previous = _model;
+      if (previous == null || changes == null || changes.any((change) {
+        final was = previous.layers[change.index];
+        final now = next.layers[change.index];
+        return was.layer.internallayerId != now.layer.internallayerId ||
+            was.info.name != now.info.name || was.info.label != now.info.label;
+      })) {
+        stackStamp++;
+      }
+      _model = next;
+      if (changes != null && previous != null) {
+        _placements?.update(heldCutLayers, changes,
+            projected: (i) =>
+                previous.layers[i].cutInfo != null ||
+                next.layers[i].cutInfo != null);
+      }
+      rememberRuler(comp, update.markers, update.beatGrid);
+      _workArea = update.workArea;
+      _isTemplate = update.isTemplate;
+      _revision = update.revision;
+      for (final entry in update.model.layers) {
+        for (final clip in (entry.cutInfo ?? entry.info).clips) {
+          if (clip.sourceMap?.pendingKeys != null) {
+            scheduleMicrotask(() => _projectStripKeys(comp, clip));
+          }
+        }
+      }
+      media.readRates(update);
+      media.read(comp, next.layers, notifyListeners,
+          sourcesChanged: sourcesChanged);
+      _whileReading(update.modelReads);
     } catch (_) {
       // The comp has gone (deleted, or the project closed): an empty model,
       // not a crash — the panels show their placeholders. The revision goes
       // too, so `refreshIfMoved` tells its listeners and the shell can front
       // a comp that is still there.
       _model = null;
+      _placements = null;
+      _cutLayers = null;
       _revision = null;
-      _token = 0;
+      media.clear();
     }
   }
 
-  int _token = 0;
+
+  int stripRevision = 0;
+
+  Future<void> _projectStripKeys(CompositionReference comp, BridgeClip clip) async {
+    bool live() => _comp == comp && identical(placement(clip.id.toString())?.clip, clip);
+    if (await clip.resolveStripKeys(live) && live()) {
+      stripRevision++;
+      notifyListeners();
+    }
+  }
 
   int stackStamp = 0;
-
-  List<UuidValue> _order = const [];
-
-  BridgeCompModel _patched(CompositionReference comp) {
-    final patch = comp.getModelPatch(held: _token);
-    final held = {
-      for (final e in _model?.layers ?? const <BridgeLayerEntry>[])
-        e.layer.internallayerId: e,
-    };
-    final fresh = {
-      for (final e in patch.model.layers) e.layer.internallayerId: e,
-    };
-    final layers = <BridgeLayerEntry>[];
-    for (final id in patch.order) {
-      final e = fresh[id] ?? held[id];
-      if (e == null) {
-        _token = 0;
-        stackStamp++;
-        return comp.getModel();
-      }
-      layers.add(e);
-    }
-    if (!listEquals(patch.order, _order) ||
-        patch.model.layers.any((e) {
-          final was = held[e.layer.internallayerId];
-          return was == null ||
-              was.info.name != e.info.name ||
-              was.info.label != e.info.label;
-        })) {
-      stackStamp++;
-    }
-    _order = patch.order;
-    _token = patch.token;
-    final m = patch.model;
-    return BridgeCompModel(
-      durationFrames: m.durationFrames,
-      startFrame: m.startFrame,
-      fps: m.fps,
-      fpsNum: m.fpsNum,
-      fpsDen: m.fpsDen,
-      motionBlurEnabled: m.motionBlurEnabled,
-      background: m.background,
-      isNodeGraph: m.isNodeGraph,
-      graphBoxes: m.graphBoxes,
-      layers: layers,
-      groups: m.groups,
-    );
-  }
 
   /// Held while a Model layer's file is still being read, so the rows that
   /// come with the file are read again once a read lands.
@@ -294,18 +420,31 @@ class CompModel extends ChangeNotifier {
       if (modelReads() == reads) return;
       tick.cancel();
       _reading = null;
+      _revision = null;
       refresh();
     });
   }
 
   @override
   void dispose() {
+    _comp = null;
+    _revision = null;
+    _controls.clear();
+    media.clear();
     _reading?.cancel();
+    if (_firstFrame case final id?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    }
     super.dispose();
   }
 
-  BridgeLayerEntry? byId(UuidValue id) {
-    for (final entry in layers) {
+  TimelinePlacements? _placements;
+  TimelinePlacements get placements =>
+      _placements ??= TimelinePlacements(heldCutLayers);
+  TimelinePlacement? placement(String id) => placements[id];
+
+  BridgeLayerEntry? byId(UuidValue id, {bool placement = false}) {
+    for (final entry in placement ? cutLayers : layers) {
       if (entry.layer.internallayerId == id) return entry;
     }
     return null;

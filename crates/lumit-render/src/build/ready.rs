@@ -1,7 +1,7 @@
 use super::kept_raster::PLANNED_BYTES;
-use crate::draw::{Bytes, CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, PicturePixels};
 
-fn collect(draws: &[CompLayerDraw], into: &mut Vec<(u128, u64, Bytes)>) {
+fn collect(draws: &[CompLayerDraw], into: &mut Vec<(u128, u64, PicturePixels)>) {
     for draw in draws {
         match &draw.source {
             DrawSource::Pixels {
@@ -12,7 +12,7 @@ fn collect(draws: &[CompLayerDraw], into: &mut Vec<(u128, u64, Bytes)>) {
                 ..
             } if rgba.made().is_none() => {
                 let bytes = u64::from(*tex_w) * u64::from(*tex_h) * format.bytes_per_px() as u64;
-                into.extend(rgba.raster_name().map(|name| (name, bytes, rgba.clone())));
+                into.extend(rgba.name().map(|name| (name, bytes, rgba.clone())));
             }
             DrawSource::Nested {
                 draws, key: None, ..
@@ -38,11 +38,9 @@ pub(crate) fn draw_waiting(draws: &[CompLayerDraw], mut kept: impl FnMut(u128) -
         return;
     }
     waiting.par_iter().for_each(|(_, _, bytes)| {
-        bytes.made_now();
+        bytes.raster();
     });
     for (name, _, bytes) in &waiting {
-        if let Some(rgba) = bytes.made() {
-            super::kept_raster::remember(*name, rgba);
-        }
+        super::kept_raster::remember(*name, bytes.raster());
     }
 }

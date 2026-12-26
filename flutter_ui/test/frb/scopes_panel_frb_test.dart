@@ -1,15 +1,9 @@
 
-import 'dart:io' hide Platform;
-
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/scopes_panel_frb.dart';
-import 'package:lumit_flutter/src/rust/frb_generated.dart';
-import 'package:lumit_flutter/state/workspace.dart';
 
 import 'frb_test_support.dart';
-import 'package:lumit_flutter/state/platform.dart'
-    if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 /// Counts the trace requests that cross the bridge. The name is the generated
 /// one for `CompositionReference.renderScope`, so nothing else is counted.
@@ -37,20 +31,7 @@ class _ScopeCounter extends BaseHandler {
 void main() {
   final counter = _ScopeCounter();
 
-  setUpAll(() async {
-    final stem = Platform.isWindows
-        ? 'lumit_bridge.dll'
-        : Platform.isMacOS
-            ? 'liblumit_bridge.dylib'
-            : 'liblumit_bridge.so';
-    await BridgeLib.init(
-      externalLibrary: ExternalLibrary.open('../target/debug/$stem'),
-      handler: counter,
-    );
-    // Never the developer's own settings file (see `initEngineForTests`).
-    Workspace.storeOverride =
-        '${Directory.systemTemp.createTempSync('lumit-ws').path}/workspace.json';
-  });
+  setUpAll(() => initEngineForTests(handler: counter));
 
   group('Scopes (frb)', () {
     /// **An edit at a stationary playhead refreshes the trace — once.**

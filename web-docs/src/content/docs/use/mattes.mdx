@@ -24,7 +24,7 @@ Both can be inverted.
 ## Set a matte
 
 The dropdown is in the **Matte** column of the
-[Timeline](/panels/timeline/#the-outline-columns), beside the blend mode. It lists every
+[Compositing timeline](/panels/timeline/#the-outline-columns), beside the blend mode. It lists every
 other layer in the composition that has a picture. Camera, Null and Audio layers are not
 offered. **No matte** takes the matte off. Dragging the
 [pick whip](/panels/timeline/#the-outline-columns) beside it onto a layer's row picks that
@@ -37,6 +37,7 @@ With a matte set, two marks sit beside the dropdown:
 
 <Shot file="mattes-column.webp" caption="The Matte column: the lower layer matted by the upper, with the two marks beside its dropdown." />
 
+On a video track the matte also follows the active clip’s effects and any transition between clips.
 The matte layer is read with its own transform, masks, effects,
 [layer styles](/use/layer-styles/) and matte. A Precomp matte layer's own masks, effects and
 styles apply too. The chain stops at the layer whose matte would close a loop. Setting a matte does

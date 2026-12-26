@@ -134,8 +134,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
     final clip = ui.cutClip.value;
     if (clip == null) return;
     if (ui.selectedLayer.value?.internallayerId != clip.layer.internallayerId) {
-      ui.cutClip.value = null;
-      ui.cutClips.value = const [];
+      ui.clearTimelineClips();
     }
   }
 

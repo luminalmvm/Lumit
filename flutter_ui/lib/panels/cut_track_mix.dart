@@ -381,7 +381,7 @@ class _MixBarState extends State<_MixBar> {
                 right: 0,
                 bottom: 0,
                 height: 1,
-                child: ColoredBox(color: t.hairline),
+                child: ColoredBox(color: t.m.line),
               ),
               Positioned(
                 left: math.min(from, to),
@@ -391,13 +391,13 @@ class _MixBarState extends State<_MixBar> {
                 child: ColoredBox(color: fill.withValues(alpha: 0.6)),
               ),
               Positioned(
-                left: math.min(from, to),
-                width: (to - from).abs(),
+                left: math.min(from, from + (to - from) * bar),
+                width: (to - from).abs() * bar,
                 top: 0,
                 bottom: 0,
                 child: ColoredBox(
                     color: fill.withValues(
-                        alpha: ((changed ? 0.25 : 0.1) + 0.2 * lit) * bar)),
+                        alpha: (changed ? 0.25 : 0.1) + 0.2 * lit)),
               ),
               // The origin, so Pan at centre reads as a centred slider.
               if (widget.origin != null)
@@ -420,8 +420,9 @@ class _MixBarState extends State<_MixBar> {
                     const SizedBox(width: 4),
                   ],
                   Expanded(
-                    child: Opacity(
-                      opacity: bar,
+                    child: EdgeReveal(
+                      edge: Alignment.centerRight,
+                      progress: bar,
                       child: Text(
                         widget.text(shown),
                         style: value,

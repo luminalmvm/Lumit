@@ -8,7 +8,13 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 
 Lumit's **panels** dock and split. An arrangement of panels is a **workspace**, and there
-are seven shipped ones plus however many you save.
+are eight shipped ones plus however many you save.
+
+Select a clip and change workspace. The selection, playhead and marked time range follow
+you. Clicking a layer header selects the whole layer. For example, **Precompose** acts on
+the selected clips even after you open Audio. Select the header to include the entire layer.
+**Open graph** on a clip effect brings its graph into your current layout. **Return to edit**
+takes you back to the same placement and restores the previous inspector tab.
 
 <Shot file="workspace.png" caption="A workspace: Viewer, Timeline, and Project docked together." eager/>
 
@@ -17,18 +23,22 @@ are seven shipped ones plus however many you save.
 Every panel is under **Window ▸ Panels**, with a tick showing whether it is in the
 arrangement. Toggling one adds or drops it.
 
+On a crowded tab strip, **Controls** opens Effect controls and **Effects** opens
+Effects. Point to a tab to see its full name.
+
 <Shot file="workspaces-panels-menu.webp" caption="Window ▸ Panels, with a tick beside each panel in the arrangement."/>
 
 | Panel | What it is for |
 | --- | --- |
 | [**Viewer**](/panels/viewer/) | The picture, and the tools that work on it. |
 | [**Project**](/panels/project/) | Assets and folders. |
-| [**Timeline**](/panels/timeline/) | Time, layers, keyframes, and the graph editor. |
-| **Cut timeline** | The composition's layers as tracks of clips. See [Cutting](/use/cutting/). |
-| **Transcript** | What the Cut timeline's composition says, as text that cuts it. See [Editing by transcript](/use/editing-by-transcript/). |
+| [**Compositing timeline**](/panels/timeline/) | Time, layers, keyframes, and the graph editor. |
+| **NLE timeline** | The composition's layers as tracks of clips. See [Cutting](/use/cutting/). |
+| **Transcript** | What the NLE timeline's composition says, as text that cuts it. See [Editing by transcript](/use/editing-by-transcript/). |
 | [**Effect controls**](/panels/effect-controls/) | The selected layer's whole effect stack, parameter by parameter. |
 | [**Properties**](/panels/properties/) | The selected layer's own properties: its transform, and what its kind adds. |
-| [**Effects & presets**](/panels/effects-presets/) | Every effect, preset and installed [plugin](/use/plugins/). |
+| [**Effects**](/panels/effects-presets/) | Every effect and installed [plugin](/use/plugins/). |
+| [**Presets**](/use/presets/) | Reusable setups, grouped by type or folder. |
 | **Node graph** | Boxes and wires: the selected layer's stack, a Custom shader's inner graph, or a [node graph composition](/use/node-graphs/). See [The node graph](/use/nodes/). |
 | **Node** | The parameter rows of whichever box the Node graph has picked, and the form of a Read or Input box. |
 | [**Easing**](/panels/easing/) | Shape a curve and apply it to the selected keyframes. |
@@ -49,6 +59,8 @@ arrangement. Toggling one adds or drops it.
 | [**Hierarchy**](/panels/hierarchy/) | The open composition's layers as a tree, precomps expandable. |
 | [**Debug**](/panels/debug-view/) | Engine readouts. Off, and out of the Panels list, until you turn it on from the Help menu. |
 | **Mixer** | A strip per layer that makes a sound, then the buses and the Master strip. See [Mixer](/panels/audio/#mixer). |
+| **Export settings** | Choose the range, format and destination. See [Export](/use/export/). |
+| **Export queue** | Inspect, reorder and run queued exports. |
 | **Audio** | Output levels, beats, and the selected layer's sound. See [Audio panel](/panels/audio/#audio-panel). |
 | **Audio timeline** | A row per layer that makes a sound, with its wave on the lane. See [Audio timeline](/panels/audio/#audio-timeline). |
 
@@ -207,28 +219,32 @@ The strip at the right-hand end of the toolbar switches between them, and so doe
 Workspace**. With the toolbar on the left, the strip is on the menu bar's line. In either
 place, where the whole strip does not fit, it folds to the name of the workspace in use, or
 **Workspace** when none is, and a click on it lists them all.
-`Alt+Shift+1` to `Alt+Shift+9` reach them by position, counting the presets
-first and then your own. Each button's tooltip gives its name and its shortcut.
+Drag a workspace name left or right onto another to move it to that position.
+Lumit remembers the order across launches. The Window menu follows that order,
+and `Alt+Shift+1` to `Alt+Shift+9` reach the first nine by position.
+Each button's tooltip gives its name and its shortcut.
 
 <Shot file="workspaces-strip.webp" caption="The workspace strip, on Edit."/>
 
 | Workspace | Arranged for |
 | --- | --- |
-| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects & presets open, with Properties, Text, Paragraph, Captions, Graphics template, Align and Stagger shut below it. |
-| **Effects** | Project and Effect controls tabbed on the left, Viewer centre, the Easing panel beside it, and a stack at the right-hand edge with Effects & presets open and Expressions, Scopes and Graphics template shut. |
-| **Nodes** | The [Node graph](/use/nodes/) across most of the window, the Timeline under it, a small Viewer down the right, and the Node panel open under it with Effects & presets and Expressions shut. |
+| **Edit** | The default. Project, Effect controls and Notes tabbed on the left, Viewer centre, Timeline across the bottom, and a stack on the right: Effects open, with Properties, Text, Paragraph, Captions, Graphics template, Align and Stagger shut below it. |
+| **Effects** | Project and Effect controls tabbed on the left, Viewer centre, the Easing panel beside it, and a stack at the right-hand edge with Effects open and Expressions, Scopes and Graphics template shut. |
+| **Export** | Settings on the left, with the Viewer, NLE timeline and Export queue on the right. |
+| **Nodes** | The [Node graph](/use/nodes/) across most of the window, the Timeline under it, a small Viewer down the right, and the Node panel open under it with Effects, Presets and Expressions shut. |
 | **Colour** | Gallery and Project tabbed on the left, the Viewer over Shots in the centre, Grade nodes and Effect controls tabbed over Scopes on the right, and Grade across the bottom with the Timeline behind it. See [Grading](/use/grading/). |
-| **Audio** | Mixer in front of Project and Effect controls on the left, Viewer centre, the Audio panel open on the right with Effects & presets shut below it, and the Audio timeline across the bottom. |
-| **Retiming** | Project, Effect controls and Effects & presets tabbed on the left, the Retime panel open on the right, with Easing, Stagger and Expressions shut below it, and the Timeline on the speed graph. |
-| **Cut** | Project, Transcript, Effect controls, Effects & presets and Notes tabbed on the left, a Viewer showing a source view beside the composition, and the [Cut timeline](/use/cutting/) across the bottom with the Mixer at its right. |
+| **Audio** | Mixer and Project on the left, Viewer centre, Audio and Effect controls on the right, and the Audio timeline across the bottom. |
+| **Retiming** | Project, Effect controls and Effects tabbed on the left, the Retime panel open on the right, with Easing, Stagger and Expressions shut below it, and the Timeline on the speed graph. |
+| **NLE** | Project, Transcript, Effect controls, Effects, Presets and Notes tabbed on the left, a Viewer showing a source view beside the composition, and the [NLE timeline](/use/cutting/) across the bottom with the Mixer at its right. |
 
-Each preset keeps how you last left it, through a switch to another workspace and a restart,
-and carries a dot on the strip while it is in use and differs from how it shipped. Choosing it again
+Drag a tab to the left or right edge of another tab to insert it there. Each preset keeps how you last left it, through a switch to another workspace and a restart,
+and carries a dot on the strip while that differs from how it shipped. Choosing it again
 brings your arrangement back, and only **Reset workspace** goes back to the shipped one.
 
 A right-click on a name on the strip has the rows of **Window ▸ Workspace** for that
 workspace. On a preset, **Reset workspace** there puts that preset back to how it shipped.
-**Window ▸ Workspace ▸ Reset workspace** does the same for the preset in use. With no
+**Window ▸ Workspace ▸ Reset workspace** does the same for the preset in use.
+Reset keeps the workspace strip in your chosen order. With no
 preset in use it switches to **Edit**, and a workspace of your own stays as it was saved.
 **Settings ▸ General ▸ Panel layout** has the same button.
 
@@ -272,7 +288,7 @@ you have changed or saved is touched.
 | The floating windows, and the arrangement each project was last left in on this machine | The panel arrangement at the last save, without floating windows |
 | Timeline column visibility and widths | Which compositions are open, and which is in front |
 | Interface scale, tooltips, motion | Per-composition Viewer state: resolution, magnification, channel, guides |
-| Where a settings or export window was left | Per-composition Timeline state: twirls, work area, playhead, zoom, horizontal and vertical scroll |
+| Where the settings window was left | Per-composition Timeline state: twirls, work area, playhead, zoom, horizontal and vertical scroll |
 | | Guides, markers, the region of interest |
 
 Switching workspace never closes, reloads or re-renders anything. It only moves panels.
@@ -306,7 +322,7 @@ run, from it or from the menus, under **Recent**.
 | **Command** | Runs the menu command. The row carries its menu path, its shortcut, and a tick when it is a switch that is on. |
 | **Comp** | Opens the composition in the Viewer and Timeline. |
 | **Layer** | Selects that layer in the open composition. |
-| **Effect** | Adds the effect to the selected layers. The row reads *Select a layer first* while no layer is selected. An effect is also found by its other names, as in the [Effects & presets](/panels/effects-presets/#search) search. |
+| **Effect** | Adds the effect to the selected layers. The row reads *Select a layer first* while no layer is selected. An effect is also found by its other names, as in the [Effects](/panels/effects-presets/#search) search. |
 | **Panel** | Shows the panel, brings it to the front and gives it the keyboard. |
 | **Setting** | Opens Settings on that page, at that setting. |
 

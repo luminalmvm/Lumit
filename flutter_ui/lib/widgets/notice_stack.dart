@@ -223,8 +223,8 @@ class _Toast extends StatelessWidget {
       foregroundDecoration:
           m.part(context, 'menu').edge(BorderRadius.circular(m.rLg)),
       padding: const EdgeInsetsDirectional.only(start: 12, end: 6),
-      child: AnimatedOpacity(
-        opacity: read ? 1 : 0,
+      child: MotionVisibility(
+        visible: read,
         duration: motion.toast.duration,
         child: IgnorePointer(
           ignoring: !read || leaving,
@@ -301,7 +301,7 @@ class _Toast extends StatelessWidget {
         offset: swept
             ? Offset(motion.toastSweep * gone, 0)
             : Offset(0, motion.toastRise / 3 * gone),
-        child: Opacity(opacity: 1 - gone, child: child),
+        child: EdgeReveal(progress: 1 - gone, edge: swept ? Alignment.centerLeft : Alignment.topCenter, child: child!),
       ),
       child: IgnorePointer(child: face),
     );

@@ -26,7 +26,6 @@ void main() {
         startExact: start.toDouble(),
         endExact: end.toDouble(),
         retimed: false,
-        retime: const BridgeScalar.static_(0),
         fadeIn: BridgeClipFade(seconds: fadeIn, shape: shape),
         fadeOut: BridgeClipFade(seconds: fadeOut, shape: shape),
         effects: const [],
@@ -35,7 +34,6 @@ void main() {
         sourceIn: const BridgeRational(num: 0, den: 1),
         sourceOut: const BridgeRational(num: 1, den: 1),
         sourceIsComp: false,
-        sourceIsSolid: false,
         source: UuidValue.fromString(const Uuid().v4()),
         opacity: 1,
         takes: const [],
@@ -64,21 +62,17 @@ void main() {
   });
 
   group('where a fade runs', () {
-    test('an overlap is the crossfade, drawn once for the pair', () {
+    test('the overlap determines the crossfade span on both clips', () {
       final outgoing = clip(start: 0, end: 60, fadeOut: 1);
       final incoming = clip(start: 40, end: 100, fadeIn: 1);
       final clips = [outgoing, incoming];
       expect(clipFadePartner(clips, incoming, into: true)?.id, outgoing.id);
       expect(clipFadePartner(clips, outgoing, into: false)?.id, incoming.id);
 
-      final ramps = clipFadeRamps(clips, 25);
-      expect(ramps.length, 2, reason: 'the pair is drawn once, not twice');
-      for (final ramp in ramps) {
-        expect(ramp.from, 40);
-        expect(ramp.to, 60,
-            reason: 'the overlap is the length, whatever the seconds say');
-      }
-      expect(ramps.map((ramp) => ramp.into), containsAll([true, false]));
+      expect(clipFadeSideAt(clips, outgoing, 39, 25), isNull);
+      expect(clipFadeSideAt(clips, outgoing, 41, 25), isFalse);
+      expect(clipFadeSideAt(clips, incoming, 59, 25), isTrue);
+      expect(clipFadeSideAt(clips, incoming, 61, 25), isNull);
     });
 
     test('the partners held for a list are the ones a walk of it finds', () {

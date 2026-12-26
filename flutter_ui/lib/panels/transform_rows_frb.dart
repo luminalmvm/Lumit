@@ -1,5 +1,14 @@
+import 'package:lumit_flutter/src/rust/api/orient.dart';
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // A layer's Transform properties as editable rows — the one implementation of
 // them, used by both panels that show them.
+//
+// The Effect controls panel wraps these in its Transform card; the Timeline
+// twirls them open under a layer. They were the Effect controls card's private
+// business first, and the Timeline's fold-out would have been a second copy of
+// the same eleven properties, the same staging, and the same preview throttle —
+// which is exactly the kind of copy that drifts. So they moved here whole.
 //
 // **What a row is.** Keyframe controls (the stopwatch and the ◄ ◆ ► navigator),
 // a label, and one draggable value per axis. A property group that has more than
@@ -14,16 +23,19 @@
 // An animated property is not draggable at all —
 // writing a static value over a curve would delete it — and says so instead.
 
+import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
+import 'picture_crop.dart';
+import 'preset_save.dart' show saveBuiltInTransform;
+import '../state/file_dialogs.dart' show pickPresetToOpen;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/orient.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:provider/provider.dart';
 
 import '../l10n/engine_labels.dart';
@@ -34,7 +46,6 @@ import '../shell/menu_layer_frb.dart'
     show freshTransform, onSelection, transformRows;
 import '../state/comp_time.dart';
 import '../state/scene_layers.dart' show hasNoSurface;
-import '../state/staged_edit.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart' show ShapeTokens;
@@ -48,7 +59,10 @@ import 'graph_maths.dart' show keysWithKeyOnCurve;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
-import 'layer_fold_frb.dart' show transformGroupPath;
+import '../state/property_changes.dart';
+import 'clip_artwork_binding.dart';
+import 'clip_property_edit.dart';
+import 'layer_fold_frb.dart' show PlacementTransform, transformGroupPath, FoldTransformRow, asOneUndoStep;
 import 'light_rows_frb.dart';
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -94,8 +108,6 @@ class TransformGroup {
   /// nothing to separate. It is what the row's menu acts on.
   final BridgeTransformPair? pair;
 
-  /// The pair's mode. [BridgeAxisMode.separated] means this row is one axis of
-  /// it; [BridgeAxisMode.linked] means the row draws one box for two axes.
   final BridgeAxisMode mode;
 
   /// The heading the row sits under: a camera's lens numbers and a light's
@@ -472,6 +484,8 @@ List<TransformGroup> transformGroups({
 class TransformRowsFrb extends StatelessWidget {
   final CompositionReference comp;
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
+  final BridgeClip? placement;
 
   /// The layer's transform and 3D flag, from the read model — so
   /// drawing the rows costs no bridge calls.
@@ -486,6 +500,7 @@ class TransformRowsFrb extends StatelessWidget {
   final BridgeMaterialSettings? material;
 
   final BridgeAxisModes axisModes;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -505,6 +520,8 @@ class TransformRowsFrb extends StatelessWidget {
     super.key,
     required this.comp,
     required this.layer,
+    this.artwork,
+    this.placement,
     required this.transform,
     required this.threeD,
     this.kind = BridgeLayerKind.footage,
@@ -513,6 +530,7 @@ class TransformRowsFrb extends StatelessWidget {
     this.acceptsLights = true,
     this.material,
     required this.axisModes,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -550,10 +568,12 @@ class TransformRowsFrb extends StatelessWidget {
         TransformSection.material => l10n.materialOptions,
       };
       if (twoColumn && heading != null) out.add(_OptionsHeading(heading));
+      if (placement != null) return;
       for (final setting in settings) {
         if (setting.section != section || !kept(setting)) continue;
         out.add(LayerSettingRowFrb(
           layer: layer,
+          artwork: artwork,
           setting: setting,
           light: light,
           material: material,
@@ -585,8 +605,11 @@ class TransformRowsFrb extends StatelessWidget {
       out.add(TransformRowFrb(
         comp: comp,
         layer: layer,
+        artwork: artwork,
+        placement: placement,
         transform: transform,
         group: group,
+        playheadFrame: playheadFrame,
         onSeek: onSeek,
         onChanged: onChanged,
         keyPrefix: keyPrefix,
@@ -631,11 +654,14 @@ class _OptionsHeading extends StatelessWidget {
 class TransformRowFrb extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
+  final BridgeClip? placement;
 
   /// The layer's transform as the owner last read it — one read shared by all
   /// the rows, rather than one crossing per row.
   final BridgeTransform transform;
   final TransformGroup group;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final String keyPrefix;
@@ -672,8 +698,11 @@ class TransformRowFrb extends StatefulWidget {
     super.key,
     required this.comp,
     required this.layer,
+    this.artwork,
+    this.placement,
     required this.transform,
     required this.group,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.keyPrefix = 'tf',
@@ -697,10 +726,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// The swatch's and the expression box's staged edit, shown and heard on
   /// each change and written once when it is picked or committed.
-  final StagedEdit _tick = StagedEdit();
+  final PreviewThrottle _throttle = PreviewThrottle();
 
-  ProjectReference get _project =>
-      ProjectReference(internalid: widget.layer.internalprojectId);
 
   /// A linked row's ratio of each other axis to x, taken once per gesture.
   /// Once, because re-reading it every tick would read the value the tick
@@ -747,6 +774,137 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// the element is already being taken down and an ancestor lookup throws.
   late final LumitUiState _ui;
 
+  ValueListenable<int> get _playhead => widget.artwork?.playhead ?? _ui.playheadFrame;
+
+  String _graphPath(TransformGroup group) {
+    if (widget.placement case final clip?) {
+      return clip.transformPath(group.axes.first.prop);
+    }
+    final path = transformGroupPath(widget.layer.internallayerId.toString(), group);
+    return widget.artwork?.placement.propertyPath(path) ?? path;
+  }
+
+  BridgeExpressionRow _expressionRow(BridgeTransformProp prop) =>
+      switch (widget.placement) {
+        final clip? => BridgeExpressionRow.effect(
+          effect: clip.transformEffect ?? clip.id, param: clip.parameterOf(prop)!),
+        null => BridgeExpressionRow.transform(prop),
+      };
+
+  void _edit(void Function(LayerReference) write) {
+    if (widget.artwork case final artwork?) {
+      artwork.edit(write);
+    } else {
+      write(widget.layer);
+    }
+  }
+
+  void _setTransforms({required List<BridgeTransformProp> props,
+      required List<BridgeScalar> values}) {
+    final batch = ClipPropertyEdit.of(context);
+    if ((batch, widget.artwork) case (final batch?, final source?)) {
+      final owner = source.placement;
+      PropertyChanges.run(source.layer, (draft) {
+        for (final member in batch.members) {
+          final target = member.artwork?.placement;
+          if (target == null || member.row is! FoldTransformRow) PropertyChanges.refuse();
+          final other = (member.row as FoldTransformRow).transform;
+          final next = <BridgeScalar>[];
+          for (final (i, prop) in props.indexed) {
+            if (member.clip.id == batch.active.id) {
+              next.add(values[i]);
+              continue;
+            }
+            final original = read(other, prop);
+            final value = batch.scalar(source.host, member.clip,
+                owner.onProgrammeClock(read(widget.transform, prop)),
+                owner.onProgrammeClock(values[i]), target.onProgrammeClock(original));
+            if (value == null) break;
+            next.add(target.onSourceClock(value, original));
+          }
+          if (next.length == props.length) {
+            target.bind(draft).setTransforms(props: props, values: next);
+          }
+        }
+        return true;
+      }, scope: owner.scope);
+      return;
+    }
+    if (batch == null || widget.placement == null) {
+      _edit((layer) => layer.setTransforms(
+          props: props, values: values, clip: widget.placement?.id));
+      return;
+    }
+    asOneUndoStep(context.read<LumitState>().project, () {
+      for (final member in batch.members) {
+        if (member.row is! FoldTransformRow) continue;
+        final other = (member.row as FoldTransformRow).transform;
+        final next = <BridgeScalar>[];
+        for (final (i, prop) in props.indexed) {
+          final value = member.clip.id == widget.placement!.id ? values[i] :
+              batch.scalar(widget.comp, member.clip, read(widget.transform, prop),
+                  values[i], read(other, prop));
+          if (value == null) break;
+          next.add(value);
+        }
+        if (next.length == props.length) {
+          member.layer.setTransforms(props: props, values: next, clip: member.clip.id);
+        }
+      }
+    });
+  }
+
+  void _setTransform({required BridgeTransformProp prop, required BridgeScalar value}) =>
+      _setTransforms(props: [prop], values: [value]);
+
+  void _setAxisMode({required BridgeTransformPair pair, required BridgeAxisMode mode}) {
+    final batch = ClipPropertyEdit.of(context);
+    if ((batch, widget.artwork) case (final batch?, final source?)) {
+      PropertyChanges.run(source.layer, (draft) {
+        for (final member in batch.members) {
+          final target = member.artwork?.placement;
+          if (target == null) PropertyChanges.refuse();
+          target.bind(draft).setAxisMode(pair: pair, mode: mode);
+        }
+        return true;
+      }, scope: source.placement.scope);
+      return;
+    }
+    if (batch == null || widget.placement == null) {
+      _edit((layer) => layer.setAxisMode(pair: pair, mode: mode, clip: widget.placement?.id));
+      return;
+    }
+    asOneUndoStep(context.read<LumitState>().project, () {
+      for (final member in batch.members) {
+        member.layer.setAxisMode(pair: pair, mode: mode, clip: member.clip.id);
+      }
+    });
+  }
+
+  void _setAfterEffectsOrder({required bool on_}) =>
+      _edit((layer) => layer.setAfterEffectsOrder(on_: on_));
+
+  void _writeTransforms({required List<BridgeTransformProp> props,
+      required List<BridgeScalar> values}) {
+    if (widget.placement != null) {
+      _setTransforms(props: props, values: values);
+    } else {
+      _edit((layer) => writeTransforms(layer, widget.transform, props: props, values: values));
+    }
+  }
+
+  void _preview(BridgeTransform value) {
+    _throttle.request(() => (widget.artwork?.host ?? widget.comp)
+        .renderFrameWithTransformPreview(
+          occurrence: widget.artwork?.placement.occurrence,
+          frame: _ui.playheadFrame.value,
+          scale: _ui.viewerScale,
+          layer: widget.layer,
+          transform: value,
+        clip: widget.placement?.id,
+        ));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -757,7 +915,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// previewed at `staged`; without this the wireframe drawn from the document
   /// sits still until the drag is let go (see [LumitUiState.liveTransforms]).
   void _publishLive(BridgeTransform staged) {
-    _ui.liveTransforms.value = {widget.layer.internallayerId: staged};
+    _ui.liveTransforms.value = {widget.placement?.id ?? widget.layer.internallayerId: staged};
   }
 
   void _dropLive() {
@@ -775,7 +933,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   @override
   void dispose() {
-    _tick.cancel();
+    _throttle.cancel();
     // A drag cut short by the panel closing or the selection changing must not
     // leave the box frozen at a provisional value nothing will ever replace.
     // After the frame, not in it: dispose can run inside a build, and the
@@ -795,10 +953,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // The live playhead: an animated cell shows (and edits) the value under
     // the playhead, so it must follow a scrub rather than hold the frame the
     // panel last drew at.
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
-    final id = widget.layer.internallayerId;
-    return ListenableBuilder(
+    final playhead = _playhead;
+    final id = widget.placement?.id ?? widget.layer.internallayerId;
+    final child=ListenableBuilder(
       listenable: Listenable.merge(
           [playhead, _ui.liveTransforms, _ui.gizmoTransforms]),
       builder: (context, _) => _row(
@@ -809,18 +966,27 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           widget.group,
           playhead.value),
     );
+    if (!widget.twoColumn || widget.valueColumn != null) return child;
+    return effectAnimationRows(context,child,_graphPath(widget.group),widget.comp,[
+      for(final axis in widget.group.axes)
+        widget.artwork?.placement.onProgrammeClock(read(widget.transform,axis.prop)) ?? read(widget.transform,axis.prop)
+    ],widget.onSeek,widget.onChanged);
   }
 
   Widget _row(BridgeTransform transform, TransformGroup group, int frame) {
     final t = ThemeScope.of(context).theme;
-    // A linked row draws one box for two axes: the second follows the first, so
-    // a box for it would be a box that can only ever be told what it already
-    // knows. The stopwatch above still covers both. A 3D layer's linked Scale
-    // shows all three, as After Effects does, so a z off the others' ratio can
-    // be seen and typed.
-    final cells = (group.isLinked && group.axes.length < 3) || group.colour
-        ? group.axes.sublist(0, 1)
-        : group.axes;
+    final cells = group.colour ? group.axes.take(1).toList() : group.axes;
+    final canLink = group.pair == BridgeTransformPair.scale && cells.length > 1;
+    Widget gap(int index, double width) => canLink && index == 1
+        ? AxisLinkButton(
+            key: ValueKey('${widget.keyPrefix}-scale-link'),
+            linked: group.isLinked,
+            onToggle: () {
+              _setAxisMode(pair: BridgeTransformPair.scale, mode: group.isLinked
+                  ? BridgeAxisMode.combined : BridgeAxisMode.linked);
+              widget.onChanged();
+            })
+        : SizedBox(width: width);
     // One stopwatch, every axis in the row — and one undo step, because
     // `setTransforms` commits them as a batch.
     final keyframes = KeyframeControlsFrb(
@@ -829,6 +995,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       onExpression: () => _altExpression(group, cells, transform),
       comp: widget.comp,
       onSeek: widget.onSeek,
+      playheadOverride: widget.artwork?.playhead,
+      steps: widget.artwork?.canSeek ?? true,
       rowKey: '${widget.keyPrefix}-${group.axes.first.prop.name}',
       // The Effect controls panel's fixed columns; the Timeline's
       // fold-out draws the same rows against its own column group and keeps
@@ -852,7 +1020,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               : null,
       blended: group.colour,
       onWrite: (next) {
-        widget.layer.setTransforms(
+        _setTransforms(
           props: [for (final axis in group.axes) axis.prop],
           values: next,
         );
@@ -866,10 +1034,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       behavior: HitTestBehavior.opaque,
       onTap: widget.onLabelTap,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          ...flatGroupPrefix(t, widget.nameGroup),
-          Flexible(
-            child: Text(
+          propertyLabel(t, widget.nameGroup, Text(
               t.propertyCase(group.label),
               style: widget.graphColours?.isNotEmpty ?? false
                   ? t.body.copyWith(color: widget.graphColours!.first)
@@ -880,8 +1047,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                           t.textPrimary,
                           lit)),
               overflow: TextOverflow.ellipsis,
-            ),
-          ),
+            )),
           ControlMark(
               transformControlRow(widget.layer.internallayerId, group)),
           if ((widget.graphColours?.length ?? 0) > 1)
@@ -912,16 +1078,16 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         context: context,
         name: label,
         keyframeControls: keyframes,
-        lane: FxKeyLane(
+        lane: widget.artwork == null ? FxKeyLane(
           rowKey: keyframes.rowKey,
           scalars: keyframes.scalars,
           onWrite: keyframes.onWrite,
-        ),
+        ) : widget.artwork!.lane(keyframes.rowKey, keyframes.scalars, keyframes.onWrite),
         control: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (var i = 0; i < cells.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
+              if (i > 0) gap(i, 6),
               // Flexible so an expression's field gives way in a narrow
               // panel; a fixed-width value box ignores the loose constraint.
               Flexible(child: _cell(transform, cells[i], frame, group: group)),
@@ -930,7 +1096,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         ),
         trailing: _linkMark(group, transform),
         controlNeeds:
-            cells.length * transformCellWidth + (cells.length - 1) * 6,
+            cells.length * transformCellWidth + (cells.length - 1) * 6 + (canLink ? 12 : 0),
       );
       final height = widget.rowHeight;
       return LinkDrop(
@@ -962,7 +1128,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               child: Row(
                 children: [
                   for (var i = 0; i < cells.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 4),
+                    if (i > 0) gap(i, 4),
                     Expanded(
                         child: _cell(transform, cells[i], frame,
                             fixed: false, group: group)),
@@ -975,8 +1141,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                     col.rightInset -
                     _valueAreaWidth(col, cells.length)),
           ] else
-            for (final axis in cells) ...[
-              const SizedBox(width: 6),
+            for (final (i, axis) in cells.indexed) ...[
+              gap(i, 6),
               Flexible(child: _cell(transform, axis, frame, group: group)),
             ],
         ],
@@ -996,19 +1162,22 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// How much room the row's value boxes take in the Timeline's fold-out.
   ///
-  /// **The Modes column is a minimum, not a cage.** One box fills the column
-  /// exactly. A row of more than one asks for [transformCellWidth] each, and
-  /// **runs on to the right** rather than squeezing — into room a property row
-  /// has going spare anyway, since it draws no matte, no blend and no parent
-  /// under those columns. Half the column each is narrower than a value well
-  /// can hold `100.0%`, and the unit drops to a second line inside a lane one
-  /// line tall.
+  /// **The Modes column is a minimum, not a cage** (owner, desk test). One box
+  /// fills the column exactly, as it always has. Two — an unlinked Scale, a
+  /// Position — were being squeezed into half of it each, which is narrower
+  /// than a value well can hold `100.0%`: the unit dropped to a second line
+  /// inside a lane one line tall. A row of more than one box therefore asks
+  /// for the width those same boxes are drawn at in the Effect controls panel,
+  /// [transformCellWidth] each, and **runs on to the right** rather than
+  /// squeezing — into room a property row has going spare anyway, since it
+  /// draws no matte, no blend and no parent under those columns.
   ///
   /// Capped at what the outline actually holds ([ValueColumn.rightInset] is
   /// everything to the right of the Modes column), so a narrow outline gives
   /// back the squeeze rather than pushing the boxes off the panel.
   double _valueAreaWidth(ValueColumn col, int cells) {
-    final wanted = cells * transformCellWidth + (cells - 1) * 4;
+    final wanted = cells * transformCellWidth + (cells - 1) * 4 +
+        (widget.group.pair == BridgeTransformPair.scale && cells > 1 ? 14 : 0);
     if (wanted <= col.width) return col.width;
     return math.min(wanted, col.width + col.rightInset);
   }
@@ -1016,7 +1185,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   Widget _cell(BridgeTransform transform, TransformAxis axis, int frame,
       {bool fixed = true, required TransformGroup group}) {
     if (group.colour) return _swatch(transform, group, frame);
-    final scalar = read(transform, axis.prop);
+    final scalar = read(transform, axis.prop).baseCurve;
     final partners = [
       if (group.isLinked)
         for (final other in group.axes)
@@ -1027,12 +1196,14 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // value under the playhead, and a change writes it into the key sitting
     // there — or plants a new one — never flattening the curve.
 
-    // No Flexible of its own: the caller wraps the cell, and a Flexible here
-    // fights an Expanded over the same slot (a ParentDataWidget error).
+    // No Flexible of its own: two of the three call sites place the cell
+    // straight into a Row and wrap it themselves, and the third wraps it in
+    // Expanded — a Flexible here fought that Expanded over the same slot and
+    // took the whole Reveal fold down with a ParentDataWidget error.
     if (scalar case BridgeScalar_Expression scalar) {
       return EffectParamRowExpression(
           value: scalar,
-          row: BridgeExpressionRow.transform(axis.prop),
+          row: _expressionRow(axis.prop),
           decimals: axis.decimals,
           onRemove: () => _unexpress(group, axis.prop),
           onConvert: (draft) => _expressionToKeys(group, axis.prop, draft),
@@ -1041,6 +1212,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           setLive: (value) => _liveExpression(_along(group, axis.prop),
               (value as BridgeEffectValue_Float).field0),
           comp: widget.comp,
+          frame: frame,
           layer: widget.layer);
     }
 
@@ -1179,19 +1351,16 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           for (final (i, v) in values(p).indexed) {
             staged = writeScalar(staged, group.axes[i].prop, v);
           }
-          _tick.tick(
-              _project,
-              () => widget.layer.setTransforms(
-                    props: [for (final axis in group.axes) axis.prop],
-                    values: [for (final a in group.axes) read(staged, a.prop)],
-                  ));
+
+          _preview(staged);
         },
         onPicked: (p) {
-          widget.layer.setTransforms(
+          _throttle.cancel();
+          _setTransforms(
             props: [for (final axis in group.axes) axis.prop],
             values: values(p),
           );
-          _tick.cancel();
+          _throttle.cancel();
           widget.onChanged();
         },
       ),
@@ -1205,7 +1374,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// Returns whether it planted one.
   bool _keyOnDragStart(BridgeTransformProp prop, BridgeScalar scalar,
       double value, int frame, List<BridgeTransformProp> mates) {
-    if (scalar is! BridgeScalar_Keyframed) return false;
+    if (widget.artwork?.shared == true || scalar is! BridgeScalar_Keyframed) return false;
     final props = <BridgeTransformProp>[];
     final values = <BridgeScalar>[];
     if (keysOnFrame(widget.comp, scalar.field0, frame).isEmpty) {
@@ -1216,7 +1385,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     props.addAll(mateProps);
     values.addAll(mateValues);
     if (props.isEmpty) return false;
-    widget.layer.setTransforms(props: props, values: values);
+    _setTransforms(props: props, values: values);
     widget.onChanged();
     return true;
   }
@@ -1292,7 +1461,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final written = scalarWithValueAt(scalar, value, widget.comp, frame);
     rowValueDrag.value = RowValueDrag(
       layer: widget.layer.internallayerId.toString(),
-      prop: prop.name,
+      prop: widget.placement == null ? prop.name : null,
+      effectId: (widget.placement?.transformEffect ?? widget.placement?.id)?.toString(),
+      paramId: widget.placement?.parameterOf(prop),
       frame: frame,
       value: value,
       keys: (written as BridgeScalar_Keyframed).field0,
@@ -1307,10 +1478,13 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         _linkedScalar(prop, partner, written, value, frame),
       );
     }
-    // The provisional truth, for anything drawing this layer. It is published
-    // because the contract is "what the drag is doing", not "what the box can
-    // use".
+    // The provisional truth, for anything drawing this layer. A keyed property
+    // draws no box today — the boxes want a static value and this one is a
+    // curve — so this changes nothing on screen yet; it is published because
+    // the contract is "what the drag is doing", not "what the box can use".
     _publishLive(staged);
+
+    _preview(staged);
   }
 
   /// Write `value` into the animated property's key at `frame` (or plant one
@@ -1324,7 +1498,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // provisional picture back, and the graph reads the document again.
     _clearLive();
     _writeKeyed(prop, scalar, value, frame, partners, mates);
-    _tick.cancel();
+    _throttle.cancel();
     _linkRatios.clear();
     widget.onChanged();
   }
@@ -1335,12 +1509,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final written = scalarWithValueAt(scalar, value, widget.comp, frame);
     final (mateProps, mateValues) = _mateKeys(mates, frame);
     if (mateProps.isNotEmpty) {
-      widget.layer.setTransforms(
+      _setTransforms(
           props: [prop, ...mateProps], values: [written, ...mateValues]);
     } else if (partners.isEmpty) {
-      widget.layer.setTransform(prop: prop, value: written);
+      _setTransform(prop: prop, value: written);
     } else {
-      widget.layer.setTransforms(props: [
+      _setTransforms(props: [
         prop,
         ...partners
       ], values: [
@@ -1362,6 +1536,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // The wireframe follows the picture: both are drawn from this value until
     // the drag is let go.
     _publishLive(staged);
+
+    _preview(_staged ?? staged);
   }
 
   void _liveExpression(List<BridgeTransformProp> props, BridgeScalar value) {
@@ -1371,9 +1547,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     }
     setState(() => _staged = staged);
     _publishLive(staged);
-    _tick.tick(_project,
-        () => widget.layer.setTransforms(
-            props: props, values: [for (final _ in props) value]));
+
+    _preview(_staged ?? staged);
   }
 
   List<BridgeTransformProp> _along(
@@ -1384,29 +1559,29 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// Seeded with the number showing, so turning one on moves nothing.
   void _seedExpression(TransformGroup group, BridgeTransformProp prop) {
-    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
+    final time = timeOfFrame(widget.comp, _playhead.value);
     final language = newExpressionLanguage(context);
     final targets = _along(group, prop);
     final values = [
       for (final q in targets)
         BridgeScalar.expression(_shownAt(q, time).toString(), language),
     ];
-    _commitExpressions(targets, values.first, values: values);
+    _writeExpressions(targets, values);
   }
 
   void _unexpress(TransformGroup group, BridgeTransformProp p) {
     final targets = _along(group, p);
-    final time = timeOfFrame(widget.comp, _ui.playheadFrame.value);
+    final time = timeOfFrame(widget.comp, _playhead.value);
     final values = [
       for (final q in targets)
-        switch (read(widget.transform, q)) {
+        switch (read(widget.transform, q).baseCurve) {
           final BridgeScalar_Expression e => expressionTakenOff(
               e,
               sampleScalarWithContext(
                   scalar: e,
                   time: time,
                   layer: widget.layer,
-                  row: BridgeExpressionRow.transform(q))),
+                  row: _expressionRow(q))),
           final other => other,
         },
     ];
@@ -1414,7 +1589,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       _commit(p, field0);
       return;
     }
-    _commitExpressions(targets, values.first, values: values);
+    _writeExpressions(targets, values);
   }
 
   void _expressionToKeys(TransformGroup group, BridgeTransformProp prop,
@@ -1423,20 +1598,20 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final values = [
       for (final q in targets)
         if (axisAsKeys(
-                read(widget.transform, q),
-                read(widget.transform, prop),
+                read(widget.transform, q).baseCurve,
+                read(widget.transform, prop).baseCurve,
                 expression,
                 (e) => expressionAsKeys(_ui,
                     expression: e,
                     comp: widget.comp,
                     layer: widget.layer,
-                    held: read(widget.transform, q),
-                    row: BridgeExpressionRow.transform(q)))
+                    held: read(widget.transform, q).baseCurve,
+                    row: _expressionRow(q)))
             case final keys?)
           keys,
     ];
     if (values.length == targets.length) {
-      _commitExpressions(targets, values.first, values: values);
+      _writeExpressions(targets, values);
     }
   }
 
@@ -1446,7 +1621,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       [List<BridgeTransformProp> partners = const [], int frame = 0]) {
     _clearLive();
     _writeStatic(prop, value, partners, frame);
-    _tick.cancel();
+    _throttle.cancel();
     _linkRatios.clear();
     setState(() => _staged = null);
     widget.onChanged();
@@ -1455,9 +1630,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   void _writeStatic(BridgeTransformProp prop, double value,
       [List<BridgeTransformProp> partners = const [], int frame = 0]) {
     if (partners.isEmpty) {
-      widget.layer.setTransform(prop: prop, value: BridgeScalar.static_(value));
+      _setTransform(prop: prop, value: BridgeScalar.static_(value));
     } else {
-      widget.layer.setTransforms(props: [
+      _setTransforms(props: [
         prop,
         ...partners
       ], values: [
@@ -1481,7 +1656,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final separated = group.mode == BridgeAxisMode.separated;
     void set(BridgeAxisMode mode) {
       close();
-      widget.layer.setAxisMode(pair: pair, mode: mode);
+      _setAxisMode(pair: pair, mode: mode);
       widget.onChanged();
     }
 
@@ -1519,18 +1694,18 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // worked out on the press. A camera or a light was placed, so has none.
     final placed = canDefault
         ? null
-        : _ui.model.heldLayers
+        : widget.artwork?.placement.entry ?? _ui.model.heldLayers
             .where((e) =>
                 e.layer.internallayerId == widget.layer.internallayerId &&
                 e.info.kind != BridgeLayerKind.camera &&
                 e.info.kind != BridgeLayerKind.light)
             .firstOrNull;
-    final playhead = _ui.playheadFrame;
+    final playhead = _playhead;
     double shown(BridgeTransformProp p) =>
         _shownAt(p, timeOfFrame(widget.comp, playhead.value));
     final expression = [
       for (final p in props)
-        if (read(widget.transform, p) is BridgeScalar_Expression) p,
+        if (read(widget.transform, p).baseCurve is BridgeScalar_Expression) p,
     ];
     // A linked row's axes take one expression together, so its menu speaks of
     // the lead's and writes to them all.
@@ -1538,7 +1713,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         ? [props.first]
         : expression;
     void writeAll(List<double> values) {
-      writeTransforms(widget.layer, widget.transform,
+      _writeTransforms(
         props: props,
         values: [
           for (final (i, p) in props.indexed)
@@ -1550,8 +1725,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     }
 
     return ParamMenu(
-      control: ControlRow(widget.comp,
-          transformControlRow(widget.layer.internallayerId, group)),
+      control: widget.placement == null ? ControlRow(widget.comp,
+          transformControlRow(widget.layer.internallayerId, group)) : null,
       linkTo: (link) => _linkRef(link, group, cells),
       linkFrom: _link(group, transform),
       own: group.pair != null || _turnsIn3d(group)
@@ -1560,7 +1735,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       keys: expression.isEmpty ? keys : null,
       reset: canDefault
           ? () {
-              widget.layer.setTransforms(props: props, values: [
+              _setTransforms(props: props, values: [
                 for (final d in defaults) BridgeScalar.static_(d!),
               ]);
               widget.onChanged();
@@ -1570,7 +1745,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               : () {
                   final fresh = freshTransform(_ui, placed);
                   if (!props.every(fresh.containsKey)) return;
-                  writeTransforms(widget.layer, widget.transform,
+                  _writeTransforms(
                       props: props,
                       values: [
                         for (final p in props) BridgeScalar.static_(fresh[p]!),
@@ -1590,7 +1765,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                       scalar: read(widget.transform, p),
                       time: timeOfFrame(widget.comp, playhead.value),
                       layer: widget.layer,
-                      row: BridgeExpressionRow.transform(p))
+                      row: _expressionRow(p))
                   : shown(p),
           ]),
       paste: expression.isNotEmpty
@@ -1599,15 +1774,18 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               final n = pastedAxes(text, props.length);
               if (n != null) writeAll(n);
             },
-      setExpression: cells.length == 1 && expression.isEmpty && !group.colour
+      setExpression: (cells.length == 1 || group.isLinked) && expression.isEmpty && !group.colour
           ? () => _seedExpression(group, props.first)
           : null,
-      axisExpressions: cells.length < 2 || group.colour
+      axisExpressions: cells.length < 2 || group.colour || group.isLinked
           ? const []
           : [
               for (final (i, axis) in cells.indexed)
                 if (!expression.contains(axis.prop))
-                  (axis: axisName(i), set: () => _seedExpression(group, axis.prop)),
+                  (
+                    axis: axisName(i),
+                    set: () => _seedExpression(group, axis.prop)
+                  ),
             ],
       removeExpression:
           picked.length != 1 ? null : () => _unexpress(group, picked.first),
@@ -1620,10 +1798,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
               showExpressionEditor(
                 context: context,
                 over: box.localToGlobal(Offset.zero) & box.size,
-                value: read(widget.transform, prop) as BridgeScalar_Expression,
+                value: read(widget.transform, prop).baseCurve as BridgeScalar_Expression,
                 comp: widget.comp,
                 layer: widget.layer,
-                row: BridgeExpressionRow.transform(prop),
+                row: _expressionRow(prop),
                 decimals: cells.firstWhere((c) => c.prop == prop).decimals,
                 onLive: (draft) => _liveExpression(_along(group, prop), draft),
                 // Removed in the editor, it leaves what the menu's Remove does.
@@ -1636,15 +1814,15 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       convertExpression: picked.length != 1
           ? null
           : () => _expressionToKeys(group, picked.first,
-              read(widget.transform, picked.first) as BridgeScalar_Expression),
-      graphPath: expression.isEmpty
-          ? transformGroupPath(
-              widget.layer.internallayerId.toString(), group)
+              read(widget.transform, picked.first).baseCurve as BridgeScalar_Expression),
+      graphPath: widget.artwork?.canSeek != false
+          ? _graphPath(group)
           : null,
       // No socket on a transform, so Wiggle is written as an expression on
       // every axis of the row, as one op. A tenth of a turn for a rotation, a
       // tenth of the row's own range otherwise.
-      drive: group.colour || expression.isNotEmpty
+      drive: widget.artwork != null || widget.placement != null ||
+          group.colour || expression.isNotEmpty
           ? null
           : DriveRow(
               layer: widget.layer,
@@ -1657,9 +1835,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                             props.first == BridgeTransformProp.scaleX
                         ? 10.0
                         : 50.0;
-                _tick.cancel();
+                _throttle.cancel();
                 _clearLive();
-                widget.layer.setTransforms(props: props, values: [
+                _setTransforms(props: props, values: [
                   for (final (i, p) in props.indexed)
                     BridgeScalar.expression(
                         wiggleExpression(language, shown(p), amount, i),
@@ -1674,7 +1852,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// What [prop] goes back to, where there is one value for every layer: the
   /// rest depend on the layer's source.
-  double? _defaultOf(BridgeTransformProp prop) => switch (prop) {
+  double? _defaultOf(BridgeTransformProp prop) =>
+      placementDefault(widget.placement, prop) ?? switch (prop) {
         BridgeTransformProp.scaleX ||
         BridgeTransformProp.scaleY ||
         BridgeTransformProp.scaleZ ||
@@ -1713,6 +1892,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// The rotation rows' own row: the rotation order, ticked while the layer
   /// turns in it. A change keeps the pose and is one undo step.
   List<Widget> _orderRows(VoidCallback close) {
+    if (widget.placement != null) return const [];
     final on = widget.transform.depth?.afterEffectsOrder ?? false;
     return [
       MenuRow(
@@ -1720,7 +1900,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         onPressed: () {
           close();
           try {
-            widget.layer.setAfterEffectsOrder(on_: !on);
+            _setAfterEffectsOrder(on_: !on);
           } catch (_) {
             // An expression drives a rotation, so there is no pose to keep.
             Provider.of<LumitState>(context, listen: false)
@@ -1739,7 +1919,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   PropertyRef? _linkRef(
       PropertyLink link, TransformGroup group, List<TransformAxis> cells) {
     final at = widget.layer.internallayerId;
-    if (group.colour || cells.any((c) => link.from.contains((at, c.prop)))) {
+    if (widget.artwork != null || widget.placement != null ||
+        group.colour || cells.any((c) => link.from.contains((at, c.prop)))) {
       return null;
     }
     final name = _ui.model.byId(at)?.info.name;
@@ -1763,7 +1944,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   PropertyLink? _link(TransformGroup group, BridgeTransform transform) {
     final props = [for (final axis in group.axes) axis.prop];
-    if (group.colour ||
+    if (widget.artwork != null || widget.placement != null || group.colour ||
         props.any((p) => read(transform, p) is BridgeScalar_Expression)) {
       return null;
     }
@@ -1771,10 +1952,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       layer: widget.layer.internallayerId,
       from: {for (final p in props) (widget.layer.internallayerId, p)},
       write: (text, language) {
-        _tick.cancel();
+        _throttle.cancel();
         _clearLive();
         noteSetExpression(select: false);
-        widget.layer.setTransforms(props: props, values: [
+        _setTransforms(props: props, values: [
           for (final _ in props) BridgeScalar.expression(text, language),
         ]);
         setState(() => _staged = null);
@@ -1795,7 +1976,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     final over = box.localToGlobal(Offset.zero) & box.size;
     void open(TransformAxis axis) {
       final prop = axis.prop;
-      final held = read(transform, prop);
+      final held = read(transform, prop).baseCurve;
       final fresh = held is! BridgeScalar_Expression;
       showExpressionEditor(
         context: context,
@@ -1804,14 +1985,14 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             ? held
             : BridgeScalar_Expression(
                 sampledScalar(
-                        held, timeOfFrame(widget.comp, _ui.playheadFrame.value))
+                        held, timeOfFrame(widget.comp, _playhead.value))
                     .toString(),
                 newExpressionLanguage(context)),
         fresh: fresh,
         held: held,
         comp: widget.comp,
         layer: widget.layer,
-        row: BridgeExpressionRow.transform(prop),
+        row: _expressionRow(prop),
         decimals: axis.decimals,
         // A new one is not previewed: a cancel would write it back.
         onLive: fresh
@@ -1823,8 +2004,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       );
     }
 
-    if (cells.length == 1) {
-      open(cells.single);
+    if (cells.length == 1 || group.isLinked) {
+      open(cells.firstWhere(
+          (axis) => read(transform, axis.prop).baseCurve is BridgeScalar_Expression,
+          orElse: () => cells.first));
       return;
     }
     showMenuAt<void>(
@@ -1845,28 +2028,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     );
   }
 
-  /// [value] on every one of [props] in one step: a linked row's axes all
-  /// take the expression, each over its own keys.
-  void _commitExpressions(List<BridgeTransformProp> props, BridgeScalar value,
-      {List<BridgeScalar>? values}) {
-    if (props.length == 1 && values == null) {
-      return _commitExpression(props.single, value);
-    }
-    _tick.cancel();
+  void _commitExpressions(List<BridgeTransformProp> props, BridgeScalar value) =>
+      _writeExpressions(props, [for (final _ in props) value]);
+
+  void _writeExpressions(List<BridgeTransformProp> props, List<BridgeScalar> values) {
+    _throttle.cancel();
     _clearLive();
-    widget.layer.setTransforms(
-        props: props, values: values ?? [for (final _ in props) value]);
+    _setTransforms(props: props, values: values);
     setState(() => _staged = null);
     widget.onChanged();
   }
 
-  void _commitExpression(BridgeTransformProp prop, BridgeScalar value) {
-    _clearLive();
-    widget.layer.setTransform(prop: prop, value: value);
-    _tick.cancel();
-    setState(() => _staged = null);
-    widget.onChanged();
-  }
 }
 
 ({
@@ -1876,14 +2048,61 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   bool? aeOrder,
 })? _copiedTransform;
 
+double? placementDefault(BridgeClip? clip, BridgeTransformProp prop) {
+  final content = clip?.placementTransform;
+  if (content == null) return null;
+  late final centre = pictureCentre(clip!.effects, Size(content.width, content.height));
+  return switch (prop) {
+    BridgeTransformProp.anchorX => centre.dx,
+    BridgeTransformProp.anchorY => centre.dy,
+    BridgeTransformProp.positionX => content.centre.$1,
+    BridgeTransformProp.positionY => content.centre.$2,
+    BridgeTransformProp.scaleX || BridgeTransformProp.scaleY => 100,
+    BridgeTransformProp.rotation => 0,
+    BridgeTransformProp.opacity => 100,
+    _ => null,
+  };
+}
+
+void resetPlacement(LayerReference layer, BridgeClip clip, VoidCallback changed) {
+  final props = [for (final p in BridgeTransformProp.values)
+    if (placementDefault(clip, p) != null) p];
+  layer.setTransforms(clip: clip.id, props: props,
+      values: [for (final p in props) BridgeScalar.static_(placementDefault(clip, p)!)]);
+  changed();
+}
+
 /// The Transform heading's menu, in Effect controls and in the Timeline: a
 /// keyframe on every transform property at the playhead, the Layer menu's own
 /// Transform rows, and the whole transform as one thing to copy to other
 /// layers. A heading outside the selection is about its own layer.
 void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
-    {required VoidCallback onChanged}) {
+    {required VoidCallback onChanged, ClipArtworkBinding? artwork}) {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
+  final presets = [
+    MenuEntry(l10n.savePresetEllipsis, () => saveBuiltInTransform(context,layer)),
+    MenuEntry(l10n.loadPresetEllipsis, () async {
+      final path=await pickPresetToOpen();
+      if(path==null)return;
+      try {
+        final text=await readEffectPreset(path:path);
+        final frame=ui.playheadFrame.value;
+        if(artwork!=null){
+          artwork.placement.edit((target) => target.pasteEffects(text:text,atFrame:artwork.placement.sourceFrame(frame)));
+        }else{
+          layer.pasteEffects(text:text,atFrame:frame);
+        }
+        onChanged();
+      } catch (_) {
+        app.postNotice(l10n.presetFileNotPreset,error:true);
+      }
+    }),
+  ];
+  if (layer.graphClip!=null||artwork!=null) {
+    showMenuEntriesAt(context,at,presets);
+    return;
+  }
   if (!ui.selectedLayerIds.contains(layer.internallayerId)) {
     ui.setSelection([layer]);
   }
@@ -1903,10 +2122,8 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
       ];
   final groups = groupsOf(entry);
   final locked = entry.info.switches.locked;
-  final channels = graphChannels(
-    layers: ui.model.layers,
-    selected: [for (final group in groups) transformGroupPath(id, group)],
-  );
+  final channels = currentGraphChannels(
+      ui, [for (final group in groups) transformGroupPath(id, group)]);
   final copied = _copiedTransform;
   showMenuEntriesAt(context, at, [
     MenuEntry(
@@ -1919,6 +2136,8 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
         action: 'keyframe.toggle'),
     MenuEntry.divider(),
     ...transformRows(app, ui),
+    MenuEntry.divider(),
+    ...presets,
     MenuEntry.divider(),
     MenuEntry(l10n.menuCopy, () {
       _copiedTransform = (
@@ -2086,7 +2305,8 @@ void writeTransforms(LayerReference layer, BridgeTransform tf,
 
 /// A copy of `tf` with one property replaced — what the preview renders.
 ///
-/// Rebuilt field by field because the generated type has no `copyWith`.
+/// Rebuilt field by field because the generated type has no `copyWith`: it is a
+/// plain data class across the seam, which is the point of it.
 BridgeTransform write(
         BridgeTransform tf, BridgeTransformProp prop, double value) =>
     writeScalar(tf, prop, BridgeScalar.static_(value));

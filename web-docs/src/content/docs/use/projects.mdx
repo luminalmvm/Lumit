@@ -56,6 +56,14 @@ Lumit refuses to open:
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
 
+A title or shape made directly on a clip stays editable in the project. Its contents
+stay with that clip when you bring the composition into another project. Project,
+scripts and the Resolve preview list show the compositions you created. Saving
+leaves out private artwork after you remove its last use. Compositions you keep
+in the Project panel stay in the file, even if the timeline does not use them.
+Undo and local recovery can still restore deleted artwork. Older project versions
+and backups keep their original contents.
+
 ## Packed projects
 
 A packed project carries its footage inside the `.lum` file. It opens on a machine that has
@@ -272,7 +280,7 @@ along it is.
 
 ### Exporting without the originals
 
-The export dialogue shows **Missing footage** when the composition uses footage the
+The Export page shows **Missing footage** when the composition uses footage the
 computer has no original of.
 
 | Choice | What happens |

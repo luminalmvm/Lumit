@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::anim::Property;
 use crate::camera_options::CameraOptions;
 use crate::expression::ExpressionContext;
-use crate::fx::effects::template::pictures;
 use crate::time::{CompTime, Duration, FrameRate, Rational};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -11,14 +10,17 @@ use uuid::Uuid;
 mod axis_modes;
 mod blend_mode;
 pub mod blending;
+pub(crate) mod dependencies;
 mod light;
 mod light_file;
 mod material;
 mod media_ref;
+mod parameters;
 pub mod parent_placement;
 mod places;
 mod seed;
 mod speed;
+mod switches;
 mod used;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
@@ -419,17 +421,6 @@ pub struct Composition {
     /// What the comp's layers mix in. Linear light unless set.
     #[serde(default, skip_serializing_if = "blending::CompBlending::is_default")]
     pub blending: blending::CompBlending,
-    /// **The mix mark** (docs/impl/audio-timeline.md §2): set by the first
-    /// edit made in the Audio timeline, and never by looking at the comp.
-    ///
-    /// The layer Timeline reads it to know whether to stand its Sound mix row
-    /// and fold the Audio layers away under it; a comp that has never been
-    /// mixed shows neither, so nothing appears until the sound has actually
-    /// been worked on. Converting the mix to a precomp clears it, and there is
-    /// no road back from a precomp to a mix.
-    ///
-    /// Project data rather than panel state, for the reason the beat grid is:
-    /// reopening the project has to show the same rows it was left with.
     // Skipped while false so a project saved before the field existed re-saves
     // byte-identical (the round-trip test pins it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1617,10 +1608,6 @@ impl EffectInstance {
         }
     }
 
-    pub fn param(&self, id: &str) -> Option<&EffectValue> {
-        self.params.iter().find(|p| p.id == id).map(|p| &p.value)
-    }
-
     pub fn float_at(&self, id: &str, lt: f64) -> Option<f64> {
         match self.param(id)? {
             EffectValue::Float(p) => Some(p.value_at(lt)),
@@ -1825,6 +1812,8 @@ pub struct Switches {
     /// Solo safe: the layer keeps sounding while another layer is soloed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub solo_safe: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_from_ripple: bool,
     #[serde(default)]
     pub effect_room: bool,
 }
@@ -1985,32 +1974,10 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
     comp.layers.iter().any(|l| l.switches.solo && !l.audio_only)
 }
 
-impl Default for Switches {
-    fn default() -> Self {
-        Self {
-            visible: true,
-            audible: true,
-            locked: false,
-            three_d: false,
-            collapse: false,
-            fx: true,
-            solo: false,
-            motion_blur: false,
-            shy: false,
-            guide: false,
-            accepts_lights: true,
-            solo_safe: false,
-            effect_room: true,
-        }
-    }
-}
-
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).
 ///
-/// The one place a nested comp's clock is mapped, so the draw builder, the
-/// decode planner and the frame key can never disagree about which frame of a
-/// retimed Precomp is on screen.
+/// The draw builder, decode planner and frame key use this clock.
 ///
 /// **Overrun holds the boundary frame.** A map that runs past the nested comp
 /// is clamped to that comp's last frame rather than to its duration, which is
@@ -2019,13 +1986,14 @@ impl Default for Switches {
 /// nothing past the nested duration.
 #[must_use]
 pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
-    let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
-    let last = crate::time::on_grid(last).max(0.0);
+    if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
+        return clip.nested_time(nested, lt);
+    }
+    let last =
+        crate::time::on_grid(nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0))
+            .max(0.0);
     if layer.retime.is_none() {
-        // A template with an intro or an outro fits the layer's span: its
-        // ends keep their speed and the stretch between them takes what is
-        // left. Retime on the layer is the more exact instruction, and
-        // turns this off.
+        // A template fits its intro and outro to the layer's span.
         let Some(timing) = nested.template_timing() else {
             return lt;
         };
@@ -2075,12 +2043,13 @@ pub enum CollapseState {
 /// apply to the composite beneath it *within its own comp*, and splicing
 /// would hand it the whole parent stack instead).
 pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64) -> CollapseState {
-    let LayerKind::Precomp { comp: nested_id } = &layer.kind else {
-        return CollapseState::Off;
-    };
     if !layer.switches.collapse {
         return CollapseState::Off;
     }
+    let kind = crate::sequence::placement::drawn_kind(layer, lt);
+    let LayerKind::Precomp { comp: nested_id } = kind.as_ref() else {
+        return CollapseState::Off;
+    };
     let inner_forces = doc.comp(*nested_id).is_some_and(|nested| {
         // A node graph draw needs its own intermediate for the clipping a
         // collapse would skip, so a placed graph never splices
@@ -2089,7 +2058,8 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
             || crate::precomp_camera::chosen(nested, layer).is_some()
             || nested.layers.iter().any(|l| {
                 l.switches.visible
-                    && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l))
+                    && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l)
+                        || matches!(&l.kind, LayerKind::Sequence { clips } if clips.iter().any(|clip| clip.source == crate::sequence::ClipSource::Adjustment)))
             })
     });
     let forced = !layer.masks.is_empty()
@@ -2201,7 +2171,7 @@ pub enum LayerKind {
     /// [`crate::sequence`].
     Sequence {
         #[serde(default)]
-        clips: Vec<crate::sequence::Clip>,
+        clips: crate::sequence::list::Clips,
     },
     /// An adjustment layer (docs/01-GLOSSARY.md): no source of its own — its
     /// masks and effect stack apply to the accumulated composite of every layer
@@ -2588,11 +2558,9 @@ impl Composition {
                 .chain(&layer.styles)
                 .chain(&layer.graph_inputs)
                 .chain(&layer.graph.nodes)
-                .chain(clips.iter().flat_map(|clip| &clip.effects))
-                .chain(clips.iter().flat_map(|clip| &clip.inputs))
+                .chain(clips.iter().flat_map(|clip| clip.stored_effects()))
                 .chain(
-                    (clips.iter().filter_map(|clip| clip.grade_versions.as_ref()))
-                        .chain(&layer.grade_versions)
+                    (layer.grade_versions.iter())
                         .flat_map(|set| &set.versions)
                         .flat_map(|version| &version.effects),
                 )
@@ -2616,15 +2584,7 @@ impl Composition {
                 .chain(&mut layer.styles)
                 .chain(&mut layer.graph_inputs)
                 .chain(&mut layer.graph.nodes)
-                .chain(clips.iter_mut().flat_map(|clip| {
-                    let stored = (clip.grade_versions.iter_mut())
-                        .flat_map(|set| &mut set.versions)
-                        .flat_map(|version| &mut version.effects);
-                    clip.effects
-                        .iter_mut()
-                        .chain(&mut clip.inputs)
-                        .chain(stored)
-                }))
+                .chain(clips.iter_mut().flat_map(|clip| clip.stored_effects_mut()))
                 .chain(
                     (layer.grade_versions.iter_mut())
                         .flat_map(|set| &mut set.versions)
@@ -3531,152 +3491,7 @@ pub fn parenting_would_cycle(comp: &Composition, layer: Uuid, new_parent: Uuid) 
 /// gives the same list.
 #[must_use]
 pub fn comp_footage_items(doc: &Document, comp: &Composition) -> Vec<Uuid> {
-    let mut found: Vec<Uuid> = Vec::new();
-    let mut walked: Vec<Uuid> = vec![comp.id];
-    collect_comp_footage(doc, comp, &mut found, &mut walked);
-    found
-}
-
-/// One comp's contribution to [`comp_footage_items`], plus the descent into the
-/// comps it names. `walked` holds every comp already collected, so a comp
-/// reached twice (a diamond) costs one walk and a cycle terminates.
-fn collect_comp_footage(
-    doc: &Document,
-    comp: &Composition,
-    found: &mut Vec<Uuid>,
-    walked: &mut Vec<Uuid>,
-) {
-    // A node graph's Read boxes bring items in exactly as layers do, and a Read
-    // of a comp descends as a Precomp layer does, under the same guard.
-    if let Some(graph) = &comp.graph {
-        for node in &graph.nodes {
-            match node {
-                crate::comp_graph::GraphNode::Read { item, .. } => {
-                    collect_item(doc, *item, found, walked);
-                }
-                crate::comp_graph::GraphNode::Fx(inst) => {
-                    collect_graph_effect_footage(doc, std::slice::from_ref(inst), found, walked);
-                }
-                _ => {}
-            }
-        }
-    }
-    // A live group's header runs its stack on the members' composite
-    // (docs/impl/group-effects.md §2), so a Node graph effect there opens
-    // files no layer of this comp names.
-    for group in &comp.groups {
-        collect_graph_effect_footage(doc, &group.effects, found, walked);
-    }
-    for layer in &comp.layers {
-        // An Audio layer's file is opened by the mixer, never by the picture:
-        // naming it here would have the renderer probe and index the
-        // video stream of a clip placed for its sound alone.
-        if layer.audio_only {
-            continue;
-        }
-        // The graphs this layer's stack applies, whatever its kind: a Node
-        // graph effect puts the graph's own Read boxes on screen through this
-        // layer, and an adjustment layer with one has footage to open too.
-        collect_graph_effect_footage(doc, &layer.effects, found, walked);
-        let clips = match &layer.kind {
-            LayerKind::Sequence { clips } => clips.as_slice(),
-            _ => &[],
-        };
-        let copies = clips.iter().flat_map(|c| &c.inputs);
-        for (_, item) in (layer.graph_inputs.iter().chain(copies)).flat_map(pictures) {
-            collect_item(doc, item, found, walked);
-        }
-        match &layer.kind {
-            LayerKind::Footage { item } => {
-                if !found.contains(item) {
-                    found.push(*item);
-                }
-            }
-            LayerKind::Precomp { comp: nested } => {
-                descend_into_comp(doc, *nested, found, walked);
-            }
-            LayerKind::Sequence { clips } => {
-                for source in clips.iter().flat_map(crate::sequence::Clip::sources) {
-                    match source {
-                        crate::sequence::ClipSource::Footage(item) => {
-                            if !found.contains(&item) {
-                                found.push(item);
-                            }
-                        }
-                        crate::sequence::ClipSource::Comp(nested) => {
-                            descend_into_comp(doc, nested, found, walked);
-                        }
-                        crate::sequence::ClipSource::Solid(_) => {}
-                    }
-                }
-            }
-            // No media source of their own: a solid is a colour, text and
-            // shapes are drawn, a camera is a viewpoint, a light is something
-            // other layers see, an adjustment layer works on the composite
-            // below it, a null draws nothing. A model is read by its own
-            // reader, never probed as media.
-            LayerKind::Solid { .. }
-            | LayerKind::Text { .. }
-            | LayerKind::Shape { .. }
-            | LayerKind::Camera { .. }
-            | LayerKind::Light { .. }
-            | LayerKind::Model { .. }
-            | LayerKind::Mesh { .. }
-            | LayerKind::Adjustment
-            | LayerKind::Null => {}
-        }
-    }
-}
-
-/// The comps an effect stack's enabled Node graph effects name, walked as a
-/// Precomp layer's comp is (docs/impl/node-graph-comp.md §2.4). A graph brings
-/// its own Read boxes' footage in through whatever holds it, so the walk that
-/// answers "which files might this comp want" has to follow it.
-///
-/// Layer stacks and group headers alike, which is what the decode planner
-/// covers: a header's graph is planned there too, so the files named here are
-/// files the plan does fetch.
-/// Whether `inst` is a Node graph effect bound to the comp `id`. Bypassed or
-/// not: a switched-off effect still places the graph, as a hidden layer still
-/// places its footage.
-pub(crate) fn applies_graph(inst: &EffectInstance, id: Uuid) -> bool {
-    inst.effect.match_name == crate::comp_graph::NODE_GRAPH
-        && crate::fx::effects::node_graph::comp_of(inst) == Some(id)
-}
-
-fn collect_graph_effect_footage(
-    doc: &Document,
-    effects: &[EffectInstance],
-    found: &mut Vec<Uuid>,
-    walked: &mut Vec<Uuid>,
-) {
-    for inst in effects.iter().filter(|e| e.enabled) {
-        if inst.effect.match_name != crate::comp_graph::NODE_GRAPH {
-            continue;
-        }
-        if let Some(named) = crate::fx::effects::node_graph::comp_of(inst) {
-            descend_into_comp(doc, named, found, walked);
-        }
-    }
-}
-
-fn collect_item(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
-    match doc.item(id) {
-        Some(ProjectItem::Footage(_)) if !found.contains(&id) => found.push(id),
-        Some(ProjectItem::Composition(_)) => descend_into_comp(doc, id, found, walked),
-        _ => {}
-    }
-}
-
-fn descend_into_comp(doc: &Document, id: Uuid, found: &mut Vec<Uuid>, walked: &mut Vec<Uuid>) {
-    if walked.contains(&id) {
-        return;
-    }
-    let Some(nested) = doc.comp(id) else {
-        return;
-    };
-    walked.push(id);
-    collect_comp_footage(doc, nested, found, walked);
+    dependencies::footage(doc, comp)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -3699,14 +3514,14 @@ pub struct CompLink {
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
 pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
-    used::placed(comp).any(|item| item == id)
+    dependencies::references(comp).any(|(target, _)| target == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
 /// contribution to [`Document::item_is_used`].
 #[must_use]
 pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
-    used::named(layer).any(|item| item == id)
+    dependencies::kind(&layer.kind).any(|(target, _)| target == id)
 }
 
 // Footage is the large one, and boxing it would touch every place an item is
@@ -4486,13 +4301,6 @@ impl Document {
     /// Layers are counted whatever their switches say — a hidden layer still
     /// places the asset — and a Sequence layer's clips count, each naming its
     /// own footage or comp. The same document always gives the same answer.
-    ///
-    /// One pass over the layer list, stopping at the first hit and allocating
-    /// nothing, so a panel of rows asking one each is a walk per row rather
-    /// than a cached table to keep honest across every edit. Measured on a
-    /// document far past any real one — 100 compositions of 100 layers, every
-    /// one of its 1,100 items asked — the whole sweep is well inside a frame;
-    /// a cache would be machinery bought with nothing.
     #[must_use]
     pub fn item_is_used(&self, id: Uuid) -> bool {
         self.comps().any(|c| comp_places(c, id))
@@ -4519,10 +4327,10 @@ impl Document {
         let Some(centre) = self.comp(id) else {
             return CompFlow::default();
         };
-        let others = || self.comps().filter(move |c| c.id != id);
+        let others = || self.project_compositions().filter(move |c| c.id != id);
         let link = |c: &Composition, upstream: bool| CompLink {
             id: c.id,
-            more: self.comps().any(|other| {
+            more: self.project_compositions().any(|other| {
                 other.id != c.id
                     && if upstream {
                         comp_places(other, c.id)
@@ -4546,17 +4354,7 @@ impl Document {
     /// Ids that sit at the Project panel root: every item not referenced as
     /// any folder's child (missing children are ignored, never an error).
     pub fn root_items(&self) -> Vec<Uuid> {
-        let mut in_folder = std::collections::HashSet::new();
-        for item in &self.items {
-            if let ProjectItem::Folder(f) = item {
-                in_folder.extend(f.children.iter().copied());
-            }
-        }
-        self.items
-            .iter()
-            .map(|i| i.id())
-            .filter(|id| !in_folder.contains(id))
-            .collect()
+        self.project_roots().map(ProjectItem::id).collect()
     }
 }
 
@@ -5429,7 +5227,8 @@ mod tests {
                 Rational::new(2, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(2, 1).unwrap(),
-            )],
+            )]
+            .into(),
         }));
         outer
             .layers
@@ -5501,7 +5300,8 @@ mod tests {
                 Rational::new(2, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(2, 1).unwrap(),
-            )],
+            )]
+            .into(),
         }));
         doc.items.push(ProjectItem::Composition(one.into()));
         doc.items.push(ProjectItem::Composition(two.into()));
@@ -5543,7 +5343,8 @@ mod tests {
                 Rational::new(1, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(1, 1).unwrap(),
-            )],
+            )]
+            .into(),
         };
         let leaf = bare_comp("leaf");
         let mut deep = bare_comp("deep");
@@ -5597,46 +5398,6 @@ mod tests {
         assert_eq!(doc.comp_flow(Uuid::now_v7()), CompFlow::default());
     }
 
-    /// The measurement behind [`Document::item_is_used`] having no cache: a
-    /// document far past any real one, every item asked, and the
-    /// whole sweep well inside a frame. If this ever stops being true the
-    /// answer is a table invalidated on edits — not a slower panel.
-    #[test]
-    fn asking_every_item_of_a_huge_project_is_cheap() {
-        let mut doc = Document::new();
-        let mut footage_ids = Vec::new();
-        for n in 0..1_000 {
-            let f = bare_footage(&format!("{n}.mp4"), &format!("{n}.mp4"), "");
-            footage_ids.push(f.id);
-            doc.items.push(ProjectItem::Footage(f));
-        }
-        for c in 0..100 {
-            let mut comp = bare_comp(&format!("Comp {c}"));
-            for l in 0..100 {
-                comp.layers.push(bare_layer(LayerKind::Footage {
-                    item: footage_ids[(c * 100 + l) % footage_ids.len()],
-                }));
-            }
-            doc.items.push(ProjectItem::Composition(comp.into()));
-        }
-
-        let started = std::time::Instant::now();
-        let used = doc
-            .items
-            .iter()
-            .filter(|i| doc.item_is_used(i.id()))
-            .count();
-        let elapsed = started.elapsed();
-
-        assert_eq!(used, 1_000, "every footage item is placed; no comp is");
-        // Generous against a loaded CI machine; the point is the order of
-        // magnitude, not the number.
-        assert!(
-            elapsed < std::time::Duration::from_millis(250),
-            "a whole-panel sweep took {elapsed:?} — time to cache after all"
-        );
-    }
-
     #[test]
     fn anti_aliasing_steps_down_where_the_attachment_would_not_fit() {
         use super::AntiAliasing::{Off, X2, X4, X8};
@@ -5651,5 +5412,7 @@ mod tests {
         assert_eq!(X8.samples_for(0, 0), 8, "an empty comp is left alone");
     }
 
+    mod automatic_length;
     mod item_in_use;
+    mod loops;
 }

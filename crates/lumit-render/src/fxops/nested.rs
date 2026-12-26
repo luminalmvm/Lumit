@@ -21,7 +21,77 @@ impl AheadMeta {
     }
 }
 
+pub(super) struct InFrame {
+    uses: std::collections::HashMap<u128, usize>,
+    held: std::collections::HashMap<u128, (Tex, lumit_budget::Reservation)>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PictureKey {
+    WithinFrame(u128),
+    Stored(u128),
+}
+
 impl FxCache {
+    pub(crate) fn share_nested(&mut self, uses: std::collections::HashMap<u128, usize>) {
+        self.in_frame = (!uses.is_empty()).then_some(InFrame {
+            uses,
+            held: Default::default(),
+        });
+    }
+
+    pub(crate) fn finish_nested(&mut self) {
+        self.in_frame = None;
+    }
+
+    pub(crate) fn picture_key(&self, key: u128, scale: f32, samples: u32) -> Option<PictureKey> {
+        let texture = || super::nested_texture_key(key, scale, samples);
+        match self
+            .in_frame
+            .as_ref()
+            .and_then(|frame| frame.uses.get(&key))
+        {
+            Some(0 | 1) => None,
+            Some(_) => Some(PictureKey::WithinFrame(texture())),
+            None => Some(PictureKey::Stored(texture())),
+        }
+    }
+
+    pub(crate) fn picture(&mut self, key: PictureKey) -> Option<Tex> {
+        match key {
+            PictureKey::WithinFrame(k) => self
+                .in_frame
+                .as_ref()?
+                .held
+                .get(&k)
+                .map(|(tex, _)| tex.clone()),
+            PictureKey::Stored(k) => self.nested(k),
+        }
+    }
+
+    pub(crate) fn finish_picture(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        key: PictureKey,
+        tex: &Tex,
+    ) {
+        let key = match key {
+            PictureKey::WithinFrame(k) => k,
+            PictureKey::Stored(k) => return self.put_nested(k, tex.clone()),
+        };
+        let Some(frame) = &mut self.in_frame else {
+            return;
+        };
+        if ctx.vram_pressure().should_trim() {
+            frame.held.clear();
+            return;
+        }
+        let bytes = lumit_gpu::texture_bytes(tex.format(), tex.width(), tex.height());
+        if let Some(room) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            frame.held.insert(key, (tex.clone(), room));
+        }
+    }
+
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
         let held = self.moment(key);
         self.nested_made += u64::from(held.is_none());

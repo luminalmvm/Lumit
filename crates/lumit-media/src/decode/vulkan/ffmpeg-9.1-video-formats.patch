@@ -1,0 +1,87 @@
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -3244,6 +3244,73 @@
+     return 1;
+ }
+ 
++/* Generic format features do not express what can coexist with a particular
++ * video profile. Intersect the optional processing usages and creation flags
++ * with the capabilities for the actual profile and chosen image format. */
++static int constrain_video_image(VulkanDevicePriv *p, AVVulkanFramesContext *pool)
++{
++    const VkVideoProfileListInfoKHR *profiles = ff_vk_find_struct(pool->create_pnext,
++                                                   VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR);
++    VkVideoFormatPropertiesKHR *formats;
++    VkPhysicalDeviceVideoFormatInfoKHR query = {
++        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_FORMAT_INFO_KHR,
++        .pNext = profiles,
++        .imageUsage = pool->usage & (VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
++                                     VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR |
++                                     VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR |
++                                     VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
++                                     VK_IMAGE_USAGE_SAMPLED_BIT),
++    };
++    uint32_t count = 0;
++    int err = AVERROR(ENOSYS);
++    VkResult ret;
++
++    if (!profiles || !profiles->profileCount ||
++        !(pool->usage & (VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR |
++                         VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR)) ||
++        pool->tiling != VK_IMAGE_TILING_OPTIMAL)
++        return 0;
++    /* The decoder can request encode interop opportunistically even when
++     * only a decode profile is present. Such images cannot be encode inputs. */
++    int encode_profile = 0;
++    for (uint32_t i = 0; i < profiles->profileCount; ++i)
++        encode_profile |= profiles->pProfiles[i].videoCodecOperation & 0xffff0000;
++    if (!encode_profile) {
++        pool->usage &= ~VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR;
++        query.imageUsage &= ~VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR;
++    }
++    if (encode_profile && !(pool->usage & VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR)) {
++        /* The converted NV12 image is copied into this encoder-only pool.
++         * Do not require sampled/storage access just because the generic
++         * format supports it. The video profile is the actual consumer. */
++        query.imageUsage = VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++    }
++    ret = p->vkctx.vkfn.GetPhysicalDeviceVideoFormatPropertiesKHR(p->p.phys_dev, &query, &count, NULL);
++    if (ret != VK_SUCCESS || !count)
++        return AVERROR(ENOSYS);
++    formats = av_calloc(count, sizeof(*formats));
++    if (!formats)
++        return AVERROR(ENOMEM);
++    for (uint32_t i = 0; i < count; ++i)
++        formats[i].sType = VK_STRUCTURE_TYPE_VIDEO_FORMAT_PROPERTIES_KHR;
++    ret = p->vkctx.vkfn.GetPhysicalDeviceVideoFormatPropertiesKHR(p->p.phys_dev, &query, &count, formats);
++    if (ret == VK_SUCCESS) {
++        for (uint32_t i = 0; i < count; ++i) {
++            if (formats[i].format != pool->format[0] || formats[i].imageType != VK_IMAGE_TYPE_2D ||
++                formats[i].imageTiling != pool->tiling)
++                continue;
++            if (encode_profile && !(pool->usage & VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR))
++                pool->usage = query.imageUsage;
++            pool->usage &= formats[i].imageUsageFlags;
++            pool->img_flags &= formats[i].imageCreateFlags;
++            err = 0;
++            break;
++        }
++    }
++    av_free(formats);
++    return err;
++}
++
+ static int vulkan_frames_init(AVHWFramesContext *hwfc)
+ {
+     int err;
+@@ -3386,6 +3453,10 @@
+                 hwctx->img_flags |= VK_IMAGE_CREATE_VIDEO_PROFILE_INDEPENDENT_BIT_KHR;
+         }
+     }
++
++    err = constrain_video_image(p, hwctx);
++    if (err < 0)
++        return err;
+ 
+     /* Drop the host transfer if it isn't usable for this image configuration. */
+     if ((hwctx->usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT) &&

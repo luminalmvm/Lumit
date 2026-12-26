@@ -189,7 +189,7 @@ impl Realiser<'_> {
 
     pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {
         self.ctx.flush();
-        self.ctx.nested_handle()
+        self.ctx.child_composite()
     }
 }
 

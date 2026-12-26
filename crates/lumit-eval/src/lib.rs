@@ -222,6 +222,10 @@ pub trait SourceStamper {
         None
     }
 
+    fn emoji_identity(&self, _family: &str) -> Option<[u8; 32]> {
+        None
+    }
+
     /// Where a file a row names is read from when it isn't at the path the
     /// document holds, such as a LUT in the user's library.
     fn file_on_this_machine(&self, _path: &str) -> Option<String> {

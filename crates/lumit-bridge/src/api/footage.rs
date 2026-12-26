@@ -23,6 +23,28 @@ pub struct FootageReference {
     pub id: Uuid,
 }
 
+#[frb(opaque)]
+pub struct WaveformSource {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    data: crate::wave_tiles::SourceRange,
+}
+
+impl WaveformSource {
+    #[frb(sync)]
+    pub fn columns(&self, samples: Vec<f64>) -> Vec<f32> {
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        return self.data.columns(&samples).unwrap_or_default();
+        #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
+        {
+            let _ = samples;
+            Vec::new()
+        }
+    }
+}
+
+pub mod analysis;
+mod preview;
+
 pub enum LumitMediaStatus {
     Missing,
     Ready,
@@ -118,11 +140,7 @@ impl FootageReference {
 
     #[frb(ignore)]
     pub(crate) fn project(&self) -> Result<Arc<std::sync::RwLock<LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects.get(&self.project);
-
-        let p = project.ok_or(BridgeError::InvalidProject)?;
-        Ok(p.clone())
+        crate::api::state::lookup::project(self.project)
     }
 
     #[frb(ignore)]
@@ -144,12 +162,15 @@ impl FootageReference {
     /// (so there is no directory to resolve against), or one that no longer
     /// exists on disk. The caller reports that as missing media, which is what
     /// it is; it is not an error worth surfacing separately.
-    pub(crate) fn resolve_in(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
+    pub(crate) fn resolve_in(
+        project: Option<&std::path::Path>,
+        f: &FootageItem,
+    ) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
             if f.media.by_name_only() {
                 return None;
             }
-            let dir = p?.parent()?;
+            let dir = project?.parent()?;
             dir.join(&f.media.relative_path).canonicalize().ok()
         } else {
             Some(PathBuf::from(&f.media.absolute_path))
@@ -184,10 +205,23 @@ impl FootageReference {
         p: &LumitBridgeState,
         f: &FootageItem,
     ) -> Option<lumit_media::sequence::MediaSource> {
-        Some(Self::source_at(Self::resolve_path(p, f)?, f))
+        Self::source_at(p.path.as_deref(), f)
     }
 
-    pub(crate) fn source_at(path: PathBuf, f: &FootageItem) -> lumit_media::sequence::MediaSource {
+    #[frb(ignore)]
+    #[cfg(feature = "media")]
+    pub(crate) fn source_at(
+        project: Option<&std::path::Path>,
+        f: &FootageItem,
+    ) -> Option<lumit_media::sequence::MediaSource> {
+        Some(Self::source_file(Self::resolve_in(project, f)?, f))
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn source_file(
+        path: PathBuf,
+        f: &FootageItem,
+    ) -> lumit_media::sequence::MediaSource {
         lumit_media::sequence::MediaSource {
             path,
             sequence_fps: f
@@ -354,178 +388,6 @@ impl FootageReference {
         Ok(())
     }
 
-    /// A small decoded picture of one frame of this footage, for the Project
-    /// panel row and the preview card's hover scrub. `frame` counts from the
-    /// start of the file, so `0` is the poster frame every row asks for.
-    /// `None` when the file cannot be resolved or decoded — a missing
-    /// or unsupported item shows its type glyph instead.
-    ///
-    /// Deliberately **not** `#[frb(sync)]`: a cold video decode is FFmpeg work
-    /// measured in tens of milliseconds, so it must not run on Dart's UI isolate.
-    /// frb puts an async call on its own worker pool and Dart simply awaits it —
-    /// which is the whole of what v0 needed a hand-rolled isolate, a wire
-    /// protocol, a `TransferableTypedData` hand-off and a generation map to
-    /// achieve. Memoised per (item, size, frame) in the project's media cache,
-    /// so a rebuild costs nothing and a scrub back over ground already covered
-    /// answers from RAM.
-    ///
-    /// The pixels are small enough that frb's per-byte `Vec<u8>` encoding does not
-    /// matter here: at the panel's 56 px longer edge this is a few kilobytes, not
-    /// the megabytes a Viewer frame carries.
-    ///
-    /// Declared whatever the features are, so the generated Dart is one shape:
-    /// a build with no decoder answers `None` rather than the method being
-    /// absent and the Dart side failing to compile against it.
-    #[cfg(not(feature = "media"))]
-    pub fn thumbnail(
-        &self,
-        max_edge: u32,
-        frame: i64,
-    ) -> Result<Option<BridgeRenderedFrame>, BridgeError> {
-        let _ = (max_edge, frame);
-        Ok(None)
-    }
-
-    #[cfg(feature = "media")]
-    pub fn thumbnail(
-        &self,
-        max_edge: u32,
-        frame: i64,
-    ) -> Result<Option<BridgeRenderedFrame>, BridgeError> {
-        let project = self.project()?;
-
-        // **The path and any cached picture under the guard, then let it go.**
-        // An FFmpeg decode is far too slow to hold a project across, and the
-        // write half is worse than the read half — a Rust `RwLock` with a
-        // writer waiting turns new readers away, so a decode under the write
-        // guard is every `#[frb(sync)]` question queued behind a video file
-        // opening (docs/14 §1, and the freeze of 9d96a24f). The lock comes back
-        // only to store the result, which is what `clip_thumbnail` already
-        // does for the Timeline's version of this picture.
-        let (src, cached) = {
-            let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = proj.store.snapshot();
-            let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
-                return Ok(None);
-            };
-            let Some(src) = Self::resolve_source(&proj, footage) else {
-                return Ok(None);
-            };
-            let cached = crate::media::thumb_cached(&proj.media, self.id, &src, max_edge, frame);
-            (src, cached)
-        };
-
-        let thumb = match cached {
-            Some(hit) => hit,
-            None => {
-                let Some(decoded) = crate::media::thumb_decode(&src, max_edge, frame) else {
-                    return Ok(None);
-                };
-                if let Ok(mut proj) = project.write() {
-                    crate::media::thumb_store(
-                        &mut proj.media,
-                        self.id,
-                        &src,
-                        max_edge,
-                        frame,
-                        &decoded,
-                    );
-                }
-                decoded
-            }
-        };
-
-        let (width, height, rgba) = thumb;
-        Ok(Some(BridgeRenderedFrame {
-            // The moment this picture is of, in the file's own frames. Not a
-            // composition's playhead: there is no comp behind a thumbnail.
-            frame: frame.max(0).unsigned_abs(),
-            width,
-            height,
-            rgba,
-        }))
-    }
-
-    /// Play this file's own sound from the top — the Project panel's preview
-    /// (docs/07 §3.1). `false` when the file cannot be found on this machine,
-    /// so the panel can hush the button rather than offer a play that is silent.
-    /// [`Self::preview_audio_from`] starts part way in.
-    ///
-    /// There is no composition behind it and no layer made: the file is decoded
-    /// and heard as it is. Stopping is [`crate::api::audio::audio_stop`] and
-    /// where it has got to is [`crate::api::audio::audio_clock`] — one pair of
-    /// speakers, so one transport, and playing a comp silences a preview.
-    ///
-    /// Whether this file *has* any sound is [`Self::media_info`]'s
-    /// `audio_codec`, which the panel already holds; asking again here would be
-    /// a second probe for an answer that is on the screen.
-    ///
-    /// A build with no decoder can open nothing, so it says so and the button
-    /// never appears.
-    ///
-    /// **A file with several audio streams is heard as it would be placed.**
-    /// `arrival` is the setting *Several audio streams arrive as*: left out
-    /// or the first stream, the preview is the first stream; mixed or a layer
-    /// each, it is every stream together, which is what the layers it would
-    /// become sound like.
-    #[frb(sync)]
-    pub fn preview_audio(
-        &self,
-        arrival: Option<crate::api::streams::BridgeStreamsArrival>,
-    ) -> Result<bool, BridgeError> {
-        self.preview_audio_from(0.0, arrival)
-    }
-
-    /// [`Self::preview_audio`] from `start_seconds` into the file, which is
-    /// what the Source viewer plays from its own playhead.
-    ///
-    /// `audio_clock` then reads **the file's own time**: seconds from the top
-    /// of the file, so it starts at `start_seconds` and not at zero. A start
-    /// past the end of the file is held to the end, and a negative one is
-    /// the top.
-    #[cfg(not(feature = "media"))]
-    #[frb(sync)]
-    pub fn preview_audio_from(
-        &self,
-        start_seconds: f64,
-        arrival: Option<crate::api::streams::BridgeStreamsArrival>,
-    ) -> Result<bool, BridgeError> {
-        let _ = (start_seconds, arrival);
-        Ok(false)
-    }
-
-    #[cfg(feature = "media")]
-    #[frb(sync)]
-    pub fn preview_audio_from(
-        &self,
-        start_seconds: f64,
-        arrival: Option<crate::api::streams::BridgeStreamsArrival>,
-    ) -> Result<bool, BridgeError> {
-        let project = self.project()?;
-        let proj = project.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
-        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
-            return Err(BridgeError::InvalidItem);
-        };
-        let Some(src) = Self::resolve_source(&proj, footage) else {
-            return Ok(false);
-        };
-        // Every stream the file would be placed with, heard together.
-        let arrival = arrival.unwrap_or(crate::api::streams::BridgeStreamsArrival::First);
-        let count = crate::streams::of_item(&proj, footage).len();
-        let places: Vec<u32> = arrival
-            .sounds(count)
-            .iter()
-            .flat_map(|plays| plays.places().to_vec())
-            .collect();
-        let sound = lumit_media::audio::SoundSource::streams_of(src.path, &places);
-        // The lock goes before the decode does: `preview` spawns and returns,
-        // so nothing slow happens under the project guard (docs/14 §1).
-        drop(proj);
-        crate::audio::preview::preview(self.id, sound, start_seconds);
-        Ok(true)
-    }
-
     /// This footage's declared size, rate and length, or `None` when the file
     /// cannot be resolved or does not probe.
     ///
@@ -605,11 +467,6 @@ impl FootageReference {
             return Ok(None);
         };
 
-        // The only sanctioned route back from the container's floating-point
-        // duration is an explicit grid (docs/impl/rational-time.md §4); the
-        // millisecond grid is the resolution the Duration field edits in anyway.
-        let duration = lumit_core::time::Rational::from_f64_on_grid(info.duration_seconds, 1000)
-            .unwrap_or(lumit_core::time::Rational::ZERO);
         let video = info.video.as_ref();
         let shown = video.and_then(|v| {
             let (num, den) = (
@@ -620,37 +477,7 @@ impl FootageReference {
         });
         let (start_frame, start_drop_frame) =
             crate::api::interpret::start_timecode(footage, &src, shown).unwrap_or((0, false));
-        Ok(Some(BridgeMediaInfo {
-            width: video.map_or(0, |v| v.width),
-            height: video.map_or(0, |v| v.height),
-            fps_num: video
-                .and_then(|v| u32::try_from(v.fps_num).ok())
-                .unwrap_or(0),
-            fps_den: video
-                .and_then(|v| u32::try_from(v.fps_den).ok())
-                .unwrap_or(1),
-            duration: crate::api::effect::BridgeRational {
-                num: duration.num(),
-                den: duration.den(),
-            },
-            video_codec: video.map(|v| v.codec.clone()),
-            audio_codec: info.audio.as_ref().map(|a| a.codec.clone()),
-            channels: info
-                .audio
-                .as_ref()
-                .and_then(|a| u32::try_from(a.channels).ok())
-                .unwrap_or(0),
-            sample_rate: info
-                .audio
-                .as_ref()
-                .and_then(|a| u32::try_from(a.sample_rate).ok())
-                .unwrap_or(0),
-            audio_streams: info.audio_streams().count() as u32,
-            // Has a picture, but it does not run.
-            is_still: info.has_picture() && !info.runs_as_video(),
-            start_frame,
-            start_drop_frame,
-        }))
+        Ok(Some(media_details(&info, start_frame, start_drop_frame)))
     }
 
     /// Where this item's file is, as the *project* records it: the relative
@@ -663,7 +490,6 @@ impl FootageReference {
     /// question about the disk, and this deliberately touches none.
     /// Show this footage's file in the desktop's own file manager. False when
     /// the file can't be found, or no window could be opened.
-    #[frb(sync)]
     #[must_use]
     pub fn reveal(&self) -> bool {
         let path = self.project().ok().and_then(|proj| {
@@ -985,4 +811,46 @@ pub fn proxy_poll() -> BridgeProxyState {
 #[frb(sync)]
 pub fn proxy_cancel() {
     crate::proxy::cancel();
+}
+
+#[cfg(feature = "media")]
+#[frb(ignore)]
+pub(crate) fn media_details(
+    info: &lumit_media::probe::MediaProbe,
+    start_frame: u64,
+    start_drop_frame: bool,
+) -> BridgeMediaInfo {
+    let duration = crate::probe::duration(info).unwrap_or(lumit_core::time::Rational::ZERO);
+    let video = info.video.as_ref();
+    BridgeMediaInfo {
+        width: video.map_or(0, |v| v.width),
+        height: video.map_or(0, |v| v.height),
+        fps_num: video
+            .and_then(|v| u32::try_from(v.fps_num).ok())
+            .unwrap_or(0),
+        fps_den: video
+            .and_then(|v| u32::try_from(v.fps_den).ok())
+            .unwrap_or(1),
+        duration: crate::api::effect::BridgeRational {
+            num: duration.num(),
+            den: duration.den(),
+        },
+        video_codec: video.map(|v| v.codec.clone()),
+        audio_codec: info.audio.as_ref().map(|a| a.codec.clone()),
+        channels: info
+            .audio
+            .as_ref()
+            .and_then(|a| u32::try_from(a.channels).ok())
+            .unwrap_or(0),
+        sample_rate: info
+            .audio
+            .as_ref()
+            .and_then(|a| u32::try_from(a.sample_rate).ok())
+            .unwrap_or(0),
+        audio_streams: info.audio_streams().count() as u32,
+        // Has a picture, but it does not run.
+        is_still: info.has_picture() && !info.runs_as_video(),
+        start_frame,
+        start_drop_frame,
+    }
 }

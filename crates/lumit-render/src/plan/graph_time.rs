@@ -220,6 +220,7 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
     };
     let (media, probe) = crate::source::effective_media(ctx.doc, ctx.probes, item)?;
     let mut job = CompJob {
+        needs_host: false,
         channels: None,
         layer: want.node,
         at: want.base,

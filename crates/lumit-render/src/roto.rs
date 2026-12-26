@@ -1439,7 +1439,7 @@ impl MediaRgba {
     /// file is seen, which is why this is called on the propagation thread.
     #[must_use]
     pub fn open(path: &lumit_media::sequence::MediaSource) -> Option<Self> {
-        let video = lumit_media::probe::probe(path).ok()?.video?;
+        let video = crate::media_index::probe(path).ok()?.video?;
         let index = crate::media_index::load_or_build_index(path).ok()?;
         let frames = index.frame_count();
         let decoder = lumit_media::decode::VideoDecoder::open(path, index).ok()?;
@@ -1520,24 +1520,8 @@ pub fn job_for_comp(
     }
 }
 
-fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> RotoJob {
-    let block = fx.roto.clone().unwrap_or_default();
-    let mut settings = RotoSettings::of(fx);
-    if settings.segments() {
-        settings.identity = lumit_ml::segment::installed_identity().unwrap_or_default();
-    }
-    RotoJob {
-        instance: fx.id,
-        key: Some(RotoKey::rendered(fx.id, comp, &block, settings)),
-        settings,
-        block,
-        open: Box::new(|| None),
-        model: Box::new(open_segment),
-        propagate: false,
-        stop_after: None,
-        range: None,
-    }
-}
+mod warm;
+use warm::warm_job_for_comp;
 
 /// Every cached run a document could be holding, as warm-pass jobs: one per
 /// enabled Roto brush on a footage layer whose media has a fingerprint or on a
@@ -1575,7 +1559,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
                     out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
                     continue;
                 }
-                ClipSource::Solid(_) => continue,
+                ClipSource::Solid(_) | ClipSource::Adjustment => continue,
             };
             if let Some((path, fingerprint)) = source_of(media) {
                 let job = |fx| job_for(fx, path.clone(), &fingerprint, false);

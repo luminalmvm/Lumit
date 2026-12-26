@@ -218,6 +218,37 @@ fn a_plain_footage_layer_goes_straight_to_the_composite() {
     );
 }
 
+#[test]
+fn deep_video_is_linearised_for_compositing_and_effects() {
+    use lumit_gpu::fx::common::{f16_bits, upload_linear_f16};
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let pixel = [0.5, 0.5, 0.5, 1.0].map(f16_bits);
+    let texture = upload_linear_f16(&ctx, &pixel.repeat((W * H) as usize), W, H);
+    let mut layer = draw(&plate());
+    layer.source = DrawSource::Resident {
+        texture: texture.clone(),
+        colour_space: None,
+        coverage: None,
+        neighbours: Vec::new(),
+        motion: Vec::new(),
+    };
+    let (plain, _) = made_once(&ctx, &|| {
+        realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&layer))
+    });
+    let (stacked, _) = made_once(&ctx, &|| {
+        realiser.resident_picture(&texture, &None, None, true)
+    });
+    for pixels in [plain, stacked] {
+        assert!((pixels[0] - 0.214_041).abs() < 0.001, "{}", pixels[0]);
+    }
+}
+
 /// **An Echo trail on a float plate is the plate's own colour.** The
 /// neighbour frames come out of the same decode as the frame they sit beside,
 /// so a float plate's neighbours are floats too, and they were uploaded as
@@ -390,6 +421,7 @@ fn slowed_frames_share_the_two_moments_they_are_made_from() {
     let moments = [first.clone(), std::sync::Arc::new(second)];
     let moment = |rgba: &std::sync::Arc<Vec<u8>>| {
         LayerInputDraw::Layer(crate::draw::DofInputDraw {
+            resident: None,
             rgba: rgba.clone().into(),
             tex_w: W,
             tex_h: H,
@@ -580,6 +612,10 @@ fn a_layer_faded_right_out_is_not_drawn() {
     }
 }
 
+fn plain() -> crate::draw::pixels::Raster {
+    crate::draw::pixels::Raster::Bytes(plate())
+}
+
 #[test]
 fn a_shape_uploaded_twice_in_a_frame_is_kept_on_a_nearly_full_card() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -596,7 +632,7 @@ fn a_shape_uploaded_twice_in_a_frame_is_kept_on_a_nearly_full_card() {
     let free = ctx.ledger().free(tier);
     let _held = ctx.ledger().try_reserve(tier, free / 20 * 19);
     assert!(ctx.vram_pressure().should_trim());
-    let shape = crate::draw::Bytes::raster(7, None, Box::new(plate));
+    let shape = crate::draw::PicturePixels::generated(7, None, Box::new(plain));
     let l = draw(&plate());
     let uploaded = || realiser.kept_source(&l, (&shape, Some(7)), W, H, false);
     flow.borrow_mut().next_frame((l.layer, 1));
@@ -622,10 +658,11 @@ fn a_shape_asked_for_again_takes_the_place_of_one_asked_for_once() {
     let tier = lumit_budget::Tier::Vram;
     ctx.ledger().set_budget(tier, 1 << 30);
     let l = draw(&plate());
-    let shape = |name| crate::draw::Bytes::raster(name, None, Box::new(plate));
+    let shape = |name| crate::draw::PicturePixels::generated(name, None, Box::new(plain));
     let (once, often) = (shape(7), shape(8));
-    let uploaded =
-        |s: &crate::draw::Bytes, name| realiser.kept_source(&l, (s, Some(name)), W, H, false);
+    let uploaded = |s: &crate::draw::PicturePixels, name| {
+        realiser.kept_source(&l, (s, Some(name)), W, H, false)
+    };
     flow.borrow_mut().next_frame((l.layer, 1));
     let kept = uploaded(&once, 7);
     let free = ctx.ledger().free(tier);

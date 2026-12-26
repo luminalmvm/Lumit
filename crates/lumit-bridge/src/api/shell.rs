@@ -41,8 +41,10 @@ pub fn boot_log() -> Vec<String> {
         "compositor: linked — GPU adapter probed on first render".to_owned(),
         format!(
             "zero-copy Viewer: {}",
-            if cfg!(all(windows, feature = "shared-texture"))
-                || cfg!(all(target_os = "linux", feature = "shared-texture-linux"))
+            if cfg!(all(
+                any(windows, target_os = "linux"),
+                feature = "desktop-vulkan"
+            )) || cfg!(all(target_os = "linux", feature = "shared-texture-linux"))
                 || cfg!(all(target_os = "macos", feature = "shared-texture-macos"))
             {
                 "shared texture"
@@ -103,9 +105,8 @@ pub fn set_full_res_drag_previews(full_res: bool) {
     crate::realtime::set_full_res_drags(full_res);
 }
 
-/// The **Adaptive resolution limit** (Settings → Performance): how coarse a
-/// drag may go when its frames come slower than 50 ms. 0 is Auto (down to an
-/// eighth); 2, 4, 8 or 16 cap it there. Held as the drag setting above is.
+/// The **Adaptive resolution limit** for scrubbing, edits and adaptive playback.
+/// Zero is Auto, one disables reductions and 2, 4, 8 or 16 cap the divisor.
 #[frb(sync)]
 pub fn set_drag_resolution_limit(divisor: u32) {
     crate::realtime::set_drag_limit(divisor);
@@ -397,29 +398,24 @@ impl ProjectReference {
     ) -> Result<BridgeRecovery, BridgeError> {
         crate::packing::begin();
         let path = lumit_project::behind_link(std::path::PathBuf::from(project_path));
-        let (mut doc, _manifest) =
-            lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
-
-        let journal = crate::api::state::journal_file(doc.id, Some(&path));
-        let ops = match &journal {
-            Some(journal) => journal.read().map_err(|_| BridgeError::ReadFailed)?,
-            None => Vec::new(),
-        };
-        let found = ops.len() as u32;
-        let mut replayed = 0_u32;
         let mut report = crate::packing::progress(|fraction| {
             if let Some(sink) = &on_progress {
                 let _ = sink.add(fraction);
             }
         });
-        for op in &ops {
-            if !report(u64::from(replayed), u64::from(found))
-                || lumit_core::ops::apply(&mut doc, op).is_err()
-            {
-                break;
-            }
-            replayed += 1;
-        }
+        let mut journal = None;
+        let (mut doc, found, replayed) = lumit_project::recover(
+            &path,
+            |id| {
+                journal = crate::api::state::journal_file(id, Some(&path));
+                journal
+                    .as_ref()
+                    .map_or_else(|| Ok(Vec::new()), |j| j.read())
+            },
+            |done, of| report(done as u64, of as u64),
+        )
+        .map_err(|_| BridgeError::ReadFailed)?;
+        let (found, replayed) = (found as u32, replayed as u32);
         // The switch for packing every save, as an open leaves it: believed
         // only when this machine switched it on for this file.
         let auto_pack_here = doc.auto_pack && crate::packing::auto_packs(doc.id, &path);
@@ -428,7 +424,9 @@ impl ProjectReference {
         // made. Nothing is copied here unless that copy has been deleted.
         let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
         crate::packing::restore(&mut doc, &path, dir, |_| {});
-        crate::footage::find_all(&mut doc, Some(&path), dir);
+        if !crate::packing::cancelled() {
+            crate::footage::find_all(&mut doc, Some(&path), dir);
+        }
         if crate::packing::cancelled() {
             return Ok(BridgeRecovery {
                 found,

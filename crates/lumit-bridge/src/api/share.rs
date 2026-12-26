@@ -2258,32 +2258,29 @@ impl ProjectReference {
         if with_sharing(self.id, online) != Some(true) {
             return Ok(Vec::new());
         }
-        let doc = {
-            let state = self.state()?;
-            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-            state.store.snapshot()
-        };
+        let doc = self.item_snapshot()?;
+        let used = doc.used_items();
         let footage = doc.items.iter().filter_map(|item| match item {
             lumit_core::model::ProjectItem::Footage(f) if f.sequence.is_none() => Some(f),
             _ => None,
         });
-        let used = doc.used_items();
-        let listed = footage.map(|footage| {
-            let (here, bytes) = match crate::footage::sized_here(footage) {
-                (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
-                (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
-                (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
-            };
-            BridgeOnlineFootage {
-                item: FootageReference::new(self.id, footage.id),
-                name: footage.name.clone(),
-                key: crate::footage::key(footage),
-                here,
-                used: used.contains(&footage.id),
-                bytes,
-            }
-        });
-        Ok(listed.collect())
+        Ok(footage
+            .map(|footage| {
+                let (here, bytes) = match crate::footage::sized_here(footage) {
+                    (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
+                    (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
+                    (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
+                };
+                BridgeOnlineFootage {
+                    item: FootageReference::new(self.id, footage.id),
+                    name: footage.name.clone(),
+                    key: crate::footage::key(footage),
+                    here,
+                    used: used.contains(&footage.id),
+                    bytes,
+                }
+            })
+            .collect())
     }
 
     /// Seal the file at `source` into a new file at `sealed`, for Lumit's

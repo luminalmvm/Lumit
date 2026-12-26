@@ -65,6 +65,7 @@ impl<'a> Look<'a> {
         let name = serde_json::to_vec(doc).ok().map(|json| {
             let mut h = blake3::Hasher::new();
             h.update(b"word/1/");
+            h.update(&lumit_text::fonts::epoch().to_le_bytes());
             h.update(&json);
             h
         });

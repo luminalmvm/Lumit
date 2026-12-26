@@ -58,22 +58,6 @@ pub fn respawn(versions: &mut Option<GradeVersions>) {
     }
 }
 
-/// A copy of `versions` with fresh ids and every stored key moved by `delta`,
-/// for a clip made from another: a duplicate, or the later piece of a cut,
-/// whose keys count from its own start.
-#[must_use]
-pub fn respawned(
-    versions: &Option<GradeVersions>,
-    delta: crate::time::Rational,
-) -> Option<GradeVersions> {
-    let mut copy = versions.clone();
-    respawn(&mut copy);
-    for v in copy.iter_mut().flat_map(|s| s.versions.iter_mut()) {
-        crate::preset::shift_keys(&mut v.effects, delta);
-    }
-    copy
-}
-
 fn places(stack: &[EffectInstance]) -> Vec<usize> {
     let grade = stack.iter().enumerate().filter(|(_, e)| is_grade(e));
     grade.enumerate().map(|(n, (at, _))| at - n).collect()

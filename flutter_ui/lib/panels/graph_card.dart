@@ -711,13 +711,14 @@ class GraphNodeFrame extends StatelessWidget {
     return DecoratedBox(
       decoration: m.nodeBox(context, flat: dashed),
       position: DecorationPosition.background,
-      child: DecoratedBox(
-        decoration: m.pickRing(
-                selected: selected, error: error, radius: radius) ??
-            const BoxDecoration(),
-        position: DecorationPosition.foreground,
-        child: dashed && !selected && !error
-            ? CustomPaint(painter: _DashPainter(m.inkAt(0.34), radius))
+      child: SelectionFrame(
+        selected: selected,
+        radius: radius,
+        error: error,
+        underlay: dashed
+            ? (amount) => CustomPaint(
+                painter: _DashPainter(m.inkAt(0.34 * amount), radius),
+              )
             : null,
       ),
     );

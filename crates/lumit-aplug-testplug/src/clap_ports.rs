@@ -51,28 +51,35 @@ unsafe extern "C" fn ports_get(
         } else {
             0
         },
-        channel_count: 2,
+        channel_count: if index == 0 { 2 } else { 1 },
         port_type: CLAP_PORT_STEREO.as_ptr(),
         in_place_pair: CLAP_INVALID_ID,
     };
-    fill(&mut filled.name, if is_input { b"In" } else { b"Out" });
+    let name: &[u8] = match (is_input, index) {
+        (true, 0) => b"In",
+        (true, _) => b"Sidechain",
+        (false, _) => b"Out",
+    };
+    fill(&mut filled.name, name);
     // SAFETY: the host gave a writable `clap_audio_port_info`.
     unsafe { *info = filled };
     true
 }
 
-/// The second input's sound, for a kind that declares one.
+/// The sidechain's sound, for a kind that declares one.
 ///
 /// # Safety
 ///
 /// The input buffers must be the host's, live for the call, and as many as the
 /// kind declares.
-pub(crate) unsafe fn side(kind: Kind, p: &clap_process, channel: usize) -> Option<*mut f32> {
+pub(crate) unsafe fn key(kind: Kind, p: &clap_process) -> Option<*mut f32> {
     if kind.inputs() < 2 {
         return None;
     }
     // SAFETY: the caller guarantees a second buffer.
     let port = unsafe { &*p.audio_inputs.add(1) };
-    // SAFETY: `channel` is below the buffer's channel count.
-    (channel < port.channel_count as usize).then(|| unsafe { *port.data32.add(channel) })
+    let plane = (!port.data32.is_null() && port.channel_count > 0)
+        // SAFETY: the port has at least one channel.
+        .then(|| unsafe { *port.data32 })?;
+    (!plane.is_null()).then_some(plane)
 }

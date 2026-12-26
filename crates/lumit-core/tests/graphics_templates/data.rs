@@ -423,10 +423,19 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
         &gone[0],
         Op::SetLayerGraphInputs { inputs: None, .. }
     ));
-    let Op::SetSequenceClips { clips, .. } = &gone[1] else {
-        panic!("the clip is fed again too: {gone:?}");
+    let refeed = |op: &Op| {
+        let mut edited = kit.doc.clone();
+        let undo = ops::apply(&mut edited, op).unwrap();
+        let layer = kit::layer_named(edited.comp(show).unwrap(), "Cut");
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            panic!("the cut is a Sequence layer");
+        };
+        let inputs = clips[0].inputs.clone();
+        ops::apply(&mut edited, &undo).unwrap();
+        assert_eq!(kit.doc.comp(show), edited.comp(show));
+        inputs
     };
-    assert!(clips[0].inputs.is_none());
+    assert!(refeed(&gone[1]).is_none());
 
     let owner = kit.doc.comp(show).unwrap();
     let copy = kit::layer_named(owner, "Copy").id;
@@ -468,11 +477,9 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
         &pictures,
     )
     .unwrap();
-    let [Op::SetSequenceClips { clips, .. }] = rv.ops.as_slice() else {
-        panic!("one op for the clip: {:?}", rv.ops);
-    };
+    assert_eq!(rv.ops.len(), 1);
     assert_eq!(
-        title_of(clips[0].inputs.as_ref().unwrap(), &template),
+        title_of(&refeed(&rv.ops[0]).unwrap(), &template),
         Some(Value::Text("Ada".into()))
     );
     assert_eq!(

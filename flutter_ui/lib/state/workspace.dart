@@ -43,18 +43,21 @@ enum LayerStaggerOrder { topDown, bottomUp, clicked, random }
 /// rather than a pixel offset so the view comes back to the same stretch of
 /// time whatever width the panel has since been dragged to). [scrollY] is how
 /// far down the layers were scrolled, in pixels, since rows keep their height.
-typedef CompView = ({int frame, double zoom, double scroll, double scrollY});
+///
+/// A record for the same reason [ViewerLook] is: a few numbers with no
+/// behaviour, compared by value.
+typedef CompView = ({int frame, int extent, double zoom, double scroll, double scrollY});
 
-const CompView newCompView = (frame: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
+const CompView newCompView = (frame: 0, extent: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
 
 /// Which of the Viewer's marks are drawn over one composition: the proportional
 /// grid, the title/action safe rectangles, the rulers along the picture's
 /// top and left edges, and the outline of how far a node graph's picture
 /// reaches past the frame.
-typedef ViewerOverlays = ({bool grid, bool safeAreas, bool rulers, bool reach});
+typedef ViewerOverlays = ({bool grid, bool safeAreas, bool rulers, bool guides, bool reach});
 
 const ViewerOverlays noViewerOverlays =
-    (grid: false, safeAreas: false, rulers: false, reach: false);
+    (grid: false, safeAreas: false, rulers: false, guides: true, reach: false);
 
 /// How far a node graph composition's picture reaches past its frame, in
 /// comp pixels from the frame's top-left corner, and whether it got as far as
@@ -167,6 +170,14 @@ class SavedSession {
   /// to it. A composition with every row at the usual height is absent.
   final Map<String, Map<String, double>> cutTrackHeights;
 
+  final List<String> stars;
+  final Map<String, int> posters;
+  final List<String> recentItems;
+
+  /// The folder the Project panel shows, and the folders open beside it.
+  final String projectFolder;
+  final List<String> projectTabs;
+
   const SavedSession({
     this.openComps = const [],
     this.activeComp,
@@ -187,6 +198,11 @@ class SavedSession {
     this.folds,
     this.cutTrackHeights = const {},
     this.setupDocks = const {},
+    this.stars = const [],
+    this.posters = const {},
+    this.recentItems = const [],
+    this.projectFolder = '',
+    this.projectTabs = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -203,6 +219,11 @@ class SavedSession {
         'folds': folds,
         'cut_track_heights': cutTrackHeights,
         if (setupDocks.isNotEmpty) 'setup_docks': setupDocks,
+        if (stars.isNotEmpty) 'stars': stars,
+        if (posters.isNotEmpty) 'posters': posters,
+        if (recentItems.isNotEmpty) 'recent_items': recentItems,
+        if (projectFolder.isNotEmpty) 'project_folder': projectFolder,
+        if (projectTabs.isNotEmpty) 'project_tabs': projectTabs,
         'viewer_looks': {
           for (final e in viewerLooks.entries)
             e.key: {'stops': e.value.stops, 'tone_map': e.value.toneMap},
@@ -215,6 +236,7 @@ class SavedSession {
               'grid': e.value.grid,
               'safe_areas': e.value.safeAreas,
               'rulers': e.value.rulers,
+              'guides': e.value.guides,
               'reach': e.value.reach,
             },
         },
@@ -231,6 +253,7 @@ class SavedSession {
               'zoom': e.value.zoom,
               'scroll': e.value.scroll,
               'scroll_y': e.value.scrollY,
+              if (e.value.extent > 0) 'extent': e.value.extent,
             },
         },
       };
@@ -302,7 +325,21 @@ class SavedSession {
             : null,
         cutTrackHeights: _heightsFromJson(j['cut_track_heights']),
         setupDocks: setupDocksFromJson(j['setup_docks']),
+        stars: _idsFromJson(j['stars']),
+        posters: {
+          if (j['posters'] case final Map<dynamic, dynamic> posters)
+            for (final e in posters.entries)
+              if (e.key is String && e.value is int)
+                e.key as String: e.value as int,
+        },
+        recentItems: _idsFromJson(j['recent_items']),
+        projectFolder:
+            j['project_folder'] is String ? j['project_folder'] : '',
+        projectTabs: _idsFromJson(j['project_tabs']),
       );
+
+  static List<String> _idsFromJson(Object? raw) =>
+      raw is List ? raw.whereType<String>().toList() : const [];
 
   static Map<String, Map<String, double>> _heightsFromJson(Object? raw) {
     if (raw is! Map) return const {};
@@ -347,6 +384,9 @@ class SavedSession {
       other._guideKey == _guideKey &&
       other._regionKey == _regionKey &&
       mapEquals(other.compViews, compViews) &&
+      mapEquals(other.posters, posters) &&
+      listEquals(other.stars, stars) &&
+      listEquals(other.recentItems, recentItems) &&
       listEquals(other.openComps, openComps);
 
   @override
@@ -373,6 +413,11 @@ class SavedSession {
           for (final e in viewerOverlays.entries) Object.hash(e.key, e.value),
         ]),
         _guideKey,
+        Object.hashAll([
+          ...stars,
+          ...recentItems,
+          for (final e in posters.entries) Object.hash(e.key, e.value),
+        ]),
       );
 
   /// The guides compared (and hashed) as text, for [_regionKey]'s reason: a map
@@ -417,6 +462,7 @@ Map<String, CompView> _compViewsFromJson(Object? raw) {
     if (!zoom.isFinite || !scroll.isFinite || !scrollY.isFinite) continue;
     out[k] = (
       frame: max(0, (v['frame'] as num).toInt()),
+      extent: v['extent'] is num ? (v['extent'] as num).toInt().clamp(0, 0x7fffffff) : 0,
       zoom: zoom < 1.0 ? 1.0 : zoom,
       scroll: scroll.clamp(0.0, 1.0),
       scrollY: max(0.0, scrollY),
@@ -439,6 +485,7 @@ Map<String, ViewerOverlays> _overlaysFromJson(Object? raw) {
       grid: v['grid'] == true,
       safeAreas: v['safe_areas'] == true,
       rulers: v['rulers'] == true,
+      guides: v['guides'] != false,
       reach: v['reach'] == true,
     );
     if (overlays != noViewerOverlays) out[k] = overlays;
@@ -545,7 +592,7 @@ class UserWorkspace {
       // hand-edited or truncated file is full of. Refused, not raised.
       return null;
     }
-    return UserWorkspace(name.trim(), tree);
+    return UserWorkspace(name.trim(), _upgradedDock(tree));
   }
 }
 
@@ -586,8 +633,17 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
   return {
     for (final e in raw.entries)
       if (e.key is String && e.value is Map)
-        e.key as String: (e.value as Map).cast<String, dynamic>(),
+        e.key as String: _upgradedDock((e.value as Map).cast<String, dynamic>()),
   };
+}
+
+Map<String, dynamic> _upgradedDock(Map<String, dynamic> dock) {
+  if (dock[presetsStamp] == true) return dock;
+  try {
+    return {...dock, ...?DockNode.fromJson(dock)?.toJson()};
+  } catch (_) {
+    return dock;
+  }
 }
 
 const setupWorkspace = 'workspace';
@@ -653,6 +709,17 @@ class WindowPlacement {
 
 bool showColourMixingRows = false;
 
+class WorkspaceTab {
+  final WorkspacePreset? preset;
+  final String? user;
+
+  WorkspaceTab.preset(WorkspacePreset page) : preset = page, user = null;
+  WorkspaceTab.user(String name) : user = name, preset = null;
+
+  String get id => preset?.name ?? 'user-$user';
+  String get title => preset?.title ?? user!;
+}
+
 class Workspace extends ChangeNotifier {
   DockSplit dock = defaultLayout();
 
@@ -687,6 +754,8 @@ class Workspace extends ChangeNotifier {
   static String? libraryHome;
 
   static String stylesFolder() => _libraryFolder('styles');
+
+  static String mediaLibraryFolder() => _libraryFolder('media-library');
 
   static String themesFolder() => _libraryFolder('themes');
 
@@ -801,7 +870,7 @@ class Workspace extends ChangeNotifier {
 
   /// Called just before the look changes as a whole: a style or shape
   /// picked, a style's fonts arriving, the window turning see-through. The
-  /// shell fades from the look as it was (shell/look_fade.dart).
+  /// shell draws back the look as it was (shell/look_fade.dart).
   VoidCallback? beforeLookChange;
 
   void setCustomStyle(String name) {
@@ -954,9 +1023,18 @@ class Workspace extends ChangeNotifier {
   /// Lumit's own green and blue. On by default.
   bool themedSplash = true;
 
-  /// The effects and presets the owner has starred in Effects & presets, by the
-  /// panel's own key: an effect's match name, or `preset:` and the preset's
-  /// name.
+  /// The effects and presets the owner has starred in Effects & presets
+  /// (owner, desk test), by the panel's own key — an effect's match name, or
+  /// `preset:` and the preset's name.
+  ///
+  /// Here rather than in the panel because a favourite is a preference, not a
+  /// view state: it has to survive the panel being closed, the workspace being
+  /// switched and the application being restarted, which is exactly what this
+  /// file is for. Opaque keys, so the panel decides what may be starred
+  /// without this file learning about effect schemas.
+  final Map<String, dynamic> assetBrowser = {};
+  final Map<String, dynamic> presetBrowser = {};
+
   final Set<String> favouriteEffects = <String>{};
 
   bool isFavouriteEffect(String key) => favouriteEffects.contains(key);
@@ -1120,6 +1198,9 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic>? lastCompSettings;
 
+  /// The Start in Cut tick of the New composition window, as it was last left.
+  bool startInCut = false;
+
   Map<String, dynamic> captionSettings = {};
 
   List<Map<String, dynamic>> captionStyles = [];
@@ -1202,17 +1283,8 @@ class Workspace extends ChangeNotifier {
   /// they came from after months of work would be absurd.
   bool firstRunDone = true;
 
-  /// Take the first-run screen's editing answer: whether the Retime graph
-  /// opens to speed, and whether video arrives as a Sequence layer. The two
-  /// move together here and separately in Settings: each card is a pair the
-  /// screen offers, not a mode the rest of the code reads. After Effects is
-  /// neither, Vegas is both (or the speed graph alone, by its tick), and
-  /// Premiere Pro or Resolve is Sequence layers alone. Marks the screen
-  /// answered, so it is asked exactly once.
-  void setEditingStyle(
-      {required bool speedGraph, required bool sequenceLayers}) {
+  void setEditingStyle({required bool speedGraph}) {
     interface.retimeOpensToSpeed = speedGraph;
-    interface.videoAsSequenceLayer = sequenceLayers;
     firstRunDone = true;
     settingsChanged();
   }
@@ -1243,6 +1315,7 @@ class Workspace extends ChangeNotifier {
   /// user changes a binding, which is what makes the shipped defaults the
   /// default rather than a copy of them written out at first launch.
   String? keymapJson;
+  bool earlierShortcuts = false;
 
   /// Where [keymapJson] was last taken from whole: a shipped preset's name,
   /// or a saved set's file name. Null once a binding has changed since.
@@ -1253,6 +1326,7 @@ class Workspace extends ChangeNotifier {
   bool keysByPlace = false;
 
   void setKeymapJson(String json, {String? set}) {
+    earlierShortcuts = false;
     keymapJson = json;
     keymapSet = set;
     save();
@@ -1321,6 +1395,51 @@ class Workspace extends ChangeNotifier {
   void setTouchReturnMs(int ms) {
     touchReturnMs = ms;
     save();
+  }
+
+  static const shuttleSpeeds = [2, 3, 4, 5, 6, 7, 8, 16, 32];
+  static const defaultShuttleSpeeds = {2, 4, 8, 16, 32};
+  Set<int> _selectedShuttleSpeeds = defaultShuttleSpeeds;
+  Set<int> get selectedShuttleSpeeds => _selectedShuttleSpeeds;
+  int _shuttleStepPercent = 50;
+  double get shuttleStep => _shuttleStepPercent / 100;
+  BridgeShuttleAudio shuttleAudio = BridgeShuttleAudio.speech;
+
+  void setShuttleSpeeds(Set<int> speeds) {
+    _selectedShuttleSpeeds = Set.unmodifiable(shuttleSpeeds.where(speeds.contains));
+    save();
+  }
+
+  void setShuttleStep(double value) {
+    final percent = (value * 100).round().clamp(1, 3100);
+    if (percent == _shuttleStepPercent) return;
+    _shuttleStepPercent = percent;
+    save();
+  }
+
+  void setShuttleAudio(BridgeShuttleAudio mode) {
+    shuttleAudio = mode;
+    save();
+  }
+
+  int nextShuttlePercent(int current, int direction, {required bool fine}) {
+    if (direction == 0) return current;
+    if (current == 0) return direction.sign * 100;
+    final speed = current.abs();
+    final faster = current.sign == direction.sign;
+    if (!faster && speed == 100) return 0;
+    if (fine) {
+      final next = speed + (faster ? _shuttleStepPercent : -_shuttleStepPercent);
+      return current.sign * next.clamp(100, shuttleSpeeds.last * 100);
+    }
+    for (final preset in faster ? shuttleSpeeds : shuttleSpeeds.reversed) {
+      if (!_selectedShuttleSpeeds.contains(preset)) continue;
+      final percent = preset * 100;
+      if (faster ? percent > speed : percent < speed) {
+        return current.sign * percent;
+      }
+    }
+    return faster ? current : current.sign * 100;
   }
 
   bool scrubOnDrag = false;
@@ -2026,6 +2145,12 @@ class Workspace extends ChangeNotifier {
     settingsChanged();
   }
 
+  void rememberStartInCut(bool value) {
+    if (startInCut == value) return;
+    startInCut = value;
+    settingsChanged();
+  }
+
   void setCaptionSettings(Map<String, dynamic> settings) {
     captionSettings = settings;
     settingsChanged();
@@ -2079,15 +2204,15 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  void resetWorkspaceLayout() =>
-      applyWorkspacePreset(activePreset ?? WorkspacePreset.edit,
-          shipped: activePreset != null);
+  void resetWorkspaceLayout([WorkspacePreset? target]) =>
+      applyWorkspacePreset(target ?? activePreset ?? WorkspacePreset.edit,
+          shipped: target != null || activePreset != null);
 
   /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
   /// arrangement changes: no panel closes, reloads or re-evaluates anything.
   void applyWorkspacePreset(WorkspacePreset preset, {bool shipped = false}) {
     if (activePreset != preset || borrowed) {
-      keepPresetDock();
+      rememberActiveWorkspaceLayout();
       dock = _keptPresetDock(preset) ?? presetLayout(preset);
       _chosen();
     }
@@ -2120,6 +2245,12 @@ class Workspace extends ChangeNotifier {
   /// preset after a restart.
   WorkspacePreset? activePreset;
 
+  bool get audioWorkspace {
+    if (activePreset == WorkspacePreset.audio) return true;
+    final panes = panesIn(dock);
+    return panes.contains(Panel.audioTimeline.pane()) &&
+        !panes.contains(Panel.cutTimeline.pane());
+  }
   Map<String, Map<String, dynamic>> presetDocks = {};
 
   ({Map<String, dynamic> dock, WorkspacePreset? preset, String? user})? _own;
@@ -2310,22 +2441,8 @@ class Workspace extends ChangeNotifier {
                 : _nearestPreset());
   }
 
-  /// The arrangements the user has saved, in name order — which is the order
-  /// the strip lists them in, after the shipped presets.
-  ///
-  /// Name order rather than the order they were saved in, because the store is
-  /// a folder of files: an insertion order would have to be a number written
-  /// into each of them, kept in step across rename, delete and import, to
-  /// answer a question the alphabet already answers. Name order also means
-  /// `Alt+Shift+7` reaches the same workspace on the next launch.
   final List<UserWorkspace> userWorkspaces = [];
-
-  /// Which of the user's own the arrangement was last set to, for the strip to
-  /// tick and for a drag to be written back to.
-  ///
-  /// Ticked again after a restart only while the panels still match it
-  /// ([tickMatchingPreset]), so a name never claims a layout that has moved
-  /// away from it.
+  final _workspaceOrder = <String>[];
   String? activeUserWorkspace;
 
   /// The folder the user's workspaces live in — `%APPDATA%\lumit\workspaces`
@@ -2405,6 +2522,7 @@ class Workspace extends ChangeNotifier {
   /// new workspace…*) and switch to it, unless it is another project's own.
   /// Returns the name it landed under, if [wanted] was taken another one.
   String saveWorkspaceAs(String wanted) {
+    rememberActiveWorkspaceLayout();
     final saved = UserWorkspace(availableWorkspaceName(wanted), dock.toJson());
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
@@ -2426,7 +2544,7 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return;
     final parsed = DockNode.fromJson(userWorkspaces[at].dock);
     if (parsed is! DockSplit) return;
-    keepPresetDock();
+    rememberActiveWorkspaceLayout();
     _chosen();
     dock = parsed;
     activePreset = null;
@@ -2444,16 +2562,14 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return null;
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
-    final renamed = UserWorkspace(
-        availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
+    final renamed =
+        UserWorkspace(availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
+    if (!_writeUserWorkspace(renamed)) return from;
+    final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
+    if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
-    if (renamed.name.toLowerCase() == from.toLowerCase()) {
-      _deleteUserWorkspaceFile(from);
-      _writeUserWorkspace(renamed);
-    } else if (_writeUserWorkspace(renamed)) {
-      _deleteUserWorkspaceFile(from);
-    }
+    _deleteUserWorkspaceFile(from, keep: renamed.name);
     _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
   }
@@ -2475,14 +2591,22 @@ class Workspace extends ChangeNotifier {
     if (!userWorkspaces.any((w) => w.name == name)) return;
     userWorkspaces.removeWhere((w) => w.name == name);
     _deleteUserWorkspaceFile(name);
+    _workspaceOrder.remove(WorkspaceTab.user(name).id);
     _userWorkspaceIsNow(name, null);
   }
 
-  static void _deleteUserWorkspaceFile(String name) {
+  static void _deleteUserWorkspaceFile(String name, {String? keep}) {
     try {
       final f = userWorkspaceFile(name);
-      if (f.existsSync()) f.deleteSync();
-    } catch (_) {}
+      if (!f.existsSync()) return;
+      if (keep != null &&
+          FileSystemEntity.identicalSync(f.path, userWorkspaceFile(keep).path)) {
+        return;
+      }
+      f.deleteSync();
+    } on FileSystemException {
+      return;
+    }
   }
 
   /// Take an imported workspace in. Returns the name it landed under, which
@@ -2498,47 +2622,62 @@ class Workspace extends ChangeNotifier {
     return landed.name;
   }
 
-  /// The workspace in strip slot [slot], counting the shipped presets first
-  /// and the user's own after them — what `Alt+Shift+1…9` switches by (docs/07
-  /// §1.4, §15). Answers whether there was one, so a chord pointing past the
-  /// end of the strip falls through to whatever else wants it rather than
-  /// appearing to do nothing.
-  bool switchToWorkspaceSlot(int slot) {
-    const presets = WorkspacePreset.values;
-    if (slot < 1) return false;
-    if (slot <= presets.length) {
-      applyWorkspacePreset(presets[slot - 1]);
-      return true;
+  List<WorkspaceTab> get workspaceTabs {
+    final tabs = [
+      for (final preset in WorkspacePreset.values) WorkspaceTab.preset(preset),
+      for (final saved in userWorkspaces) WorkspaceTab.user(saved.name),
+    ];
+    if (_workspaceOrder.isEmpty) return tabs;
+    final remaining = {for (final tab in tabs) tab.id: tab};
+    return [
+      for (final id in _workspaceOrder)
+        if (remaining.remove(id) case final tab?) tab,
+      ...remaining.values,
+    ];
+  }
+
+  bool isActiveTab(WorkspaceTab tab) => tab.preset != null
+      ? activePreset == tab.preset
+      : activeUserWorkspace == tab.user;
+
+  void openWorkspace(WorkspaceTab tab) {
+    if (tab.preset case final preset?) {
+      applyWorkspacePreset(preset);
+    } else {
+      applyUserWorkspace(tab.user!);
     }
-    final at = slot - presets.length - 1;
-    if (at >= userWorkspaces.length) return false;
-    applyUserWorkspace(userWorkspaces[at].name);
+  }
+
+  void moveWorkspace(WorkspaceTab from, WorkspaceTab to) {
+    final ids = workspaceTabs.map((t) => t.id).toList();
+    final old = ids.indexOf(from.id);
+    final next = ids.indexOf(to.id);
+    if (old < 0 || next < 0 || old == next) return;
+    ids.insert(next, ids.removeAt(old));
+    _workspaceOrder
+      ..clear()
+      ..addAll(ids);
+    notifyListeners();
+    save();
+  }
+
+  bool switchToWorkspaceSlot(int slot) {
+    final tabs = workspaceTabs;
+    if (slot < 1 || slot > tabs.length) return false;
+    openWorkspace(tabs[slot - 1]);
     return true;
   }
 
-  /// Which strip slot the arrangement in force occupies, or null when it is
-  /// not one of the workspaces on the strip — the inverse of
-  /// [switchToWorkspaceSlot], and what Window ▸ Assign shortcut binds.
-  ///
-  /// **The chord follows the slot, not the name**. Slots count the presets
-  /// first and then the user's own in name order, so a workspace renamed past
-  /// one of its neighbours changes slot with it. That is what makes
-  /// `Alt+Shift+7` reach the same *place* on the strip every launch, and it is
-  /// what the dialogue says out loud.
   int? get activeWorkspaceSlot {
-    const presets = WorkspacePreset.values;
-    if (activePreset case final preset?) return presets.indexOf(preset) + 1;
-    final active = activeUserWorkspace;
-    if (active == null) return null;
-    final at = userWorkspaces.indexWhere((w) => w.name == active);
-    return at < 0 ? null : presets.length + at + 1;
+    final index = workspaceTabs.indexWhere(isActiveTab);
+    return index < 0 ? null : index + 1;
   }
 
-  /// The arrangement moved: write it back to the user workspace in force, if
-  /// there is one (docs/07 §1.4 — layout changes persist automatically to the
-  /// active workspace). A no-op under a preset, whose factory layout is not the
-  /// user's to overwrite.
   void rememberActiveWorkspaceLayout() {
+    if (activePreset != null) {
+      keepPresetDock(moved: true);
+      return;
+    }
     final active = activeUserWorkspace;
     if (active == null || borrowed || _asGiven) return;
     final at = userWorkspaces.indexWhere((w) => w.name == active);
@@ -2701,6 +2840,7 @@ class Workspace extends ChangeNotifier {
         // 2: the playback mode is taken back to the shipped default once, for
         // stores written before it changed — see [applyJson].
         'version': 2,
+        if (_workspaceOrder.isNotEmpty) 'workspace_order': _workspaceOrder.toList(),
         'dock': ownDock,
         'preset': (borrowed ? _own!.preset : activePreset)?.name ?? '',
         'user_workspace': (borrowed ? _own!.user : activeUserWorkspace) ?? '',
@@ -2750,6 +2890,9 @@ class Workspace extends ChangeNotifier {
         'audio_offset_ms': audioOffsetMs,
         'touch_return_ms': touchReturnMs,
         'scrub_on_drag': scrubOnDrag,
+        'shuttle_speeds': selectedShuttleSpeeds.toList(),
+        'shuttle_step_percent': _shuttleStepPercent,
+        'shuttle_audio': shuttleAudio.name,
         'share_name': shareName,
         'share_router': shareOutside,
         'share_relay': shareRelay,
@@ -2781,6 +2924,8 @@ class Workspace extends ChangeNotifier {
           for (final e in scopeSetups.entries) '${e.key}': e.value,
         },
         'themed_splash': themedSplash,
+        'asset_browser': assetBrowser,
+        'preset_browser': presetBrowser,
         'favourite_effects': favouriteEffects.toList()..sort(),
         'saved_expressions': savedExpressions,
         'saved_expression_languages': _encodedExpressionLanguages(),
@@ -2802,6 +2947,7 @@ class Workspace extends ChangeNotifier {
         'precompose_adjust_duration': precomposeAdjustDuration,
         'precompose_open_new_comp': precomposeOpenNewComp,
         'last_comp_settings': lastCompSettings,
+        'start_in_cut': startInCut,
         'caption_settings': captionSettings,
         'caption_styles': captionStyles,
         'stagger_step': staggerStep,
@@ -2830,9 +2976,13 @@ class Workspace extends ChangeNotifier {
       final parsed = DockNode.fromJson(d);
       if (parsed is DockSplit) dock = parsed;
     }
-    presetDocks = {...setupDocksFromJson(j['preset_docks'])};
+    _workspaceOrder.clear();
+    if (j['workspace_order'] case final List order) {
+      _workspaceOrder.addAll(order.whereType<String>().toSet());
+    }
+    presetDocks = {...setupDocksFromJson(j['preset_docks'] ?? j['page_layouts'])};
     _own = null;
-    tickMatchingPreset(saved: j['preset'], user: j['user_workspace']);
+    tickMatchingPreset(saved: j['preset'] ?? j['active_page'], user: j['user_workspace']);
     _given = placedPanels(dock.toJson());
     colorScheme = LumitColorScheme.values.asNameMap()[j['color_scheme']] ??
         LumitColorScheme.dark;
@@ -2938,6 +3088,9 @@ class Workspace extends ChangeNotifier {
     lastUpdateCheckMs = j['last_update_check_ms'] as int? ?? 0;
     keymapJson = j['keymap'] is String ? j['keymap'] as String : null;
     keymapSet = j['keymap_set'] is String ? j['keymap_set'] as String : null;
+    earlierShortcuts = keymapJson == null &&
+        j.containsKey('keymap') &&
+        !j.containsKey('start_in_cut');
     keyLayout = j['key_layout'] is String ? j['key_layout'] as String : null;
     keysByPlace = j['keys_by_place'] == true;
     // Absent, or empty from a hand-edited file, means follow the machine —
@@ -2948,6 +3101,14 @@ class Workspace extends ChangeNotifier {
     audioOffsetMs = j['audio_offset_ms'] as int? ?? 0;
     touchReturnMs = (j['touch_return_ms'] as int? ?? 250).clamp(0, 2000);
     scrubOnDrag = j['scrub_on_drag'] == true;
+    final speeds = j['shuttle_speeds'] ?? j['shuttle_steps'];
+    _selectedShuttleSpeeds = speeds is List
+        ? Set.unmodifiable(shuttleSpeeds.where(speeds.contains))
+        : defaultShuttleSpeeds;
+    final step = j['shuttle_step_percent'];
+    _shuttleStepPercent = step is int ? step.clamp(1, 3100) : 50;
+    shuttleAudio = BridgeShuttleAudio.values.asNameMap()[j['shuttle_audio']] ??
+        BridgeShuttleAudio.speech;
     final sharedAs = j['share_name'];
     shareName = sharedAs is String && sharedAs.isNotEmpty ? sharedAs : null;
     // Under a new name: the old one was written as off for everybody, back
@@ -3037,6 +3198,12 @@ class Workspace extends ChangeNotifier {
               n: value.cast<String, dynamic>(),
       });
     themedSplash = j['themed_splash'] != false;
+    assetBrowser
+      ..clear()
+      ..addAll({if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
+    presetBrowser
+      ..clear()
+      ..addAll({if (j['preset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
     favouriteEffects
       ..clear()
       ..addAll([
@@ -3086,6 +3253,7 @@ class Workspace extends ChangeNotifier {
     precomposeMoveAttributes = j['precompose_move_attributes'] as bool? ?? true;
     precomposeAdjustDuration = j['precompose_adjust_duration'] as bool? ?? true;
     precomposeOpenNewComp = j['precompose_open_new_comp'] as bool? ?? false;
+    startInCut = j['start_in_cut'] == true;
     lastCompSettings = j['last_comp_settings'] is Map<String, dynamic>
         ? j['last_comp_settings'] as Map<String, dynamic>
         : null;

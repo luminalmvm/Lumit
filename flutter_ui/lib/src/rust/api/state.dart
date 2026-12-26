@@ -12,6 +12,7 @@ import 'folder.dart';
 import 'footage.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -21,7 +22,7 @@ import 'share.dart';
 import 'solid.dart';
 part 'state.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `adopt`, `discard_unsaved_journal`, `forget_streams_except`, `journal_file`, `journal_for`, `phase_fraction`, `report_phase`
+// These functions are ignored because they are not marked as `pub`: `adopt`, `discard_unsaved_journal`, `forget_streams_except`, `journal_file`, `journal_for`, `phase_fraction`, `report_phase`, `resolve_project_footage`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<LumitBridgeState>>
@@ -170,9 +171,7 @@ class BridgeEffectTiming {
 /// render-time column and the Effect controls panel's readouts (docs/13 §7.1).
 ///
 /// Published only while the frontend has asked to be measuring
-/// (`set_render_profiling`), because measuring is not free: it fences the
-/// graphics card at each node so a millisecond means the work rather than the
-/// paperwork.
+/// (`set_render_profiling`).
 class BridgeFrameProfile {
   final int frame;
 
@@ -504,13 +503,9 @@ class BridgeScopeTrace {
           rgba == other.rgba;
 }
 
-/// The Windows zero-copy Viewer frame: a handle to a shared
-/// texture the Flutter runner imports directly, so no pixels cross the FFI
-/// boundary. The handle is stable for the session and changes only when the
-/// comp's dimensions do. The format is always RGBA8, so it is not carried.
+/// Identifies a renderer-owned viewer image to the native desktop shell.
 class BridgeSharedFrameInfo {
-  /// The NT `HANDLE` value. `u64` because a Windows handle is 64-bit; it
-  /// reaches Dart as a `BigInt`.
+  /// A Vulkan mailbox token or a Metal IOSurface ID.
   final int handle;
 
   /// Which frame of the composition this is. The frontend does not track this

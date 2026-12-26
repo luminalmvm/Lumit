@@ -171,6 +171,10 @@ impl LiveBank {
         self.sends.get(i)
     }
 
+    pub(crate) fn send_count(&self) -> usize {
+        self.sends.len()
+    }
+
     pub(crate) fn send_carried(&self, i: usize) -> Option<u16> {
         let from = self.send_from.get(i)?.load(Ordering::Relaxed);
         (from != NONE).then_some(from)

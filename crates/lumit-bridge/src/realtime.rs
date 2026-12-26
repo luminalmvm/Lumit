@@ -71,20 +71,25 @@ pub(crate) fn full_res_drags() -> bool {
     FULL_RES_DRAGS.load(Ordering::Relaxed)
 }
 
-/// **Adaptive resolution limit** (Settings → Performance), as After Effects
-/// CS6 had it: how coarse a drag may go when the Viewer's own size is
-/// too slow. 0 is Auto, which goes as far as an eighth; 2, 4, 8 and 16 cap the
-/// divisor there.
+/// The divisor limit is shared by adaptive playback, scrubbing and live edits.
+/// Zero uses each controller's default. One keeps the chosen Viewer size.
 static DRAG_LIMIT: AtomicU32 = AtomicU32::new(0);
 
-/// Set the adaptive resolution limit: 0 for Auto, else 2, 4, 8 or 16. A new
-/// limit applies from the next drag.
 pub(crate) fn set_drag_limit(divisor: u32) {
-    let divisor = match divisor {
-        0 => 0,
-        d => d.clamp(2, 16),
+    let limit = match divisor {
+        1 | 2 | 4 | 8 | 16 => divisor,
+        _ => 0,
     };
-    DRAG_LIMIT.store(divisor, Ordering::Relaxed);
+    if DRAG_LIMIT.swap(limit, Ordering::Relaxed) != limit {
+        reset();
+    }
+}
+
+pub(crate) fn playback_limit() -> u32 {
+    match drag_limit() {
+        0 => COARSEST_TIER,
+        limit => limit.min(COARSEST_TIER),
+    }
 }
 
 pub(crate) fn drag_limit() -> u32 {
@@ -190,12 +195,16 @@ pub(crate) fn draft_flares(document: &mut lumit_core::model::Document) {
 /// (the `render` feature); the tier read-back ops compile in every build.
 pub(crate) fn observe(cost_secs: f64, fps: f64, scale: f32) -> u32 {
     with_controller(|c| {
+        let limit = playback_limit();
+        if limit == FINEST_TIER {
+            return FINEST_TIER;
+        }
         let expected = tier_scale(c.tier());
         // A small tolerance: Dart's Auto scale is derived from the same
         // `tier_scale`, so an exact match is expected, but float equality is
         // fragile — accept anything within half a tier step.
         if (scale - expected).abs() <= 0.01 {
-            c.record(cost_secs, fps)
+            c.record_limited(cost_secs, fps, limit)
         } else {
             c.tier()
         }
@@ -204,7 +213,7 @@ pub(crate) fn observe(cost_secs: f64, fps: f64, scale: f32) -> u32 {
 
 /// The tier currently in force (1..=4).
 pub(crate) fn tier() -> u32 {
-    with_controller(|c| c.tier())
+    with_controller(|c| c.tier().min(playback_limit()))
 }
 
 /// Restart the controller — optimistic at Full again. Called when playback

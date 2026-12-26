@@ -20,7 +20,7 @@ whatever its in and out points.
 - **Layer ▸ New ▸ Bus**, **New layer ▸ Bus** on the Timeline's ground menu, or
   `Ctrl`+`Alt`+`Shift`+`B` makes one. The selected layers that make a sound are routed into
   it, as one undo step.
-- **Insert bus**, on the ground menus of the Mixer, the Cut timeline and the Audio timeline,
+- **Insert bus**, on the ground menus of the Mixer, the NLE timeline and the Audio timeline,
   makes an empty one.
 - **New bus** on a Mixer strip's output chip makes one and routes the strip into it.
 
@@ -37,7 +37,7 @@ Each layer that makes a sound, and each bus, has one **output** and any number o
   bring it back.
 
 **Output ▸**, **Send to ▸** and **Mute send ▸** are on the right-click menu of a Mixer strip,
-an Audio timeline track head and a Cut timeline sound track's head. **Mute send** is also on a
+an Audio timeline track head and an NLE timeline sound track's head. **Mute send** is also on a
 send's menu in the Mixer, on its row in the Timeline's **Sends** fold and on its lane in the
 Audio timeline.
 
@@ -46,6 +46,11 @@ Audio timeline.
 A bus can feed another bus. A bus that would bring the sound back round to where it started
 is greyed in the lists, and such a route is **refused**: a notice says *That route
 would send the sound round in a circle.*
+
+When you use **New composition from selection** in NLE, sounds with the same bus output
+and fixed post-fader sends keep feeding those buses through the new placement. A room
+reverb on a parent bus still receives the cue and plays its tail. Separate routes,
+pre-fader or automated sends, and ducking stay in the current mix.
 
 ## Solo and mute
 
@@ -59,6 +64,9 @@ would send the sound round in a circle.*
   solo, as one undo step.
 
 The Mixer dims the strips a solo silences.
+
+In the Audio timeline you can mute, solo or bypass a layer's effects while keeping the
+current clip selected. Click the layer name to select the layer itself.
 
 ## Gain and Volume
 
@@ -126,6 +134,12 @@ heard at once.
 :::note[Not built yet]
 Recording a Volume, Pan or send level driven by an expression.
 :::
+
+## Channel format
+
+Right-click a sound track or bus and choose **Format ▸ Mono** or **Format ▸ Stereo**.
+Mono combines the left and right signals before the strip's effects. The Pan control
+positions that signal in the stereo mix. Stereo keeps the channels separate.
 
 ## Lower behind
 

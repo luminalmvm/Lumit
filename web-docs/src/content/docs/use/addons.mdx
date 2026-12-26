@@ -31,30 +31,44 @@ machine. Lumit works without any of them.
 | **BiRefNet** | 928 MB | The same from a larger model, with a cleaner matte. | [Remove background](#remove-background) |
 | **SAM 2.1 Hiera Tiny** | 111 MB | The outline of the thing you click on. | [Roto brush](#roto-brush) |
 | **SAM 2.1 Hiera Large** | 768 MB | The same from a larger model, with a cleaner outline. | [Roto brush](#roto-brush) |
-| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#captions-whisper) |
-| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#captions-whisper) |
+| **Cohere Transcribe 2.0** | 2.32 GB | Multilingual speech with word timing (Q4). | [Transcription](#transcription) |
+| **Cohere Transcribe 2.0 Nano** | 773 MB | The smaller multilingual pack (INT8). | [Transcription](#transcription) |
+| **GigaAM v4** | 509 MB | Russian and Russian with English. | [Transcription](#transcription) |
+| **Orukeet** | 700 MB | Additional European languages with word timing. | [Transcription](#transcription) |
+| **Qwen3 ASR 1.7B** | 2.38 GB | Multilingual speech with a separate aligner. | [Transcription](#transcription) |
+| **Qwen3 ASR 0.6B** | 1.10 GB | Compact speech with a separate aligner. | [Transcription](#transcription) |
+| **Qwen3 ForcedAligner Ultra** | 1.86 GB | Word timing including Cantonese. | [Transcription](#transcription) |
+| **Omnilingual CTC 300M v2** | 1.30 GB | Macedonian, Malay and Persian word timing. | [Transcription](#transcription) |
+| **Nemotron Word Alignment** | 2.76 GB | Refines word boundaries using the recording. | [Transcription](#transcription) |
+| **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
+| **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
 
 Every addon is an analysis model. Nothing generative is listed.
 
 ## Install them
 
-**1. Open Edit ▸ Settings… ▸ Addons.** Nothing is installed yet.
+**1. Open Edit ▸ Settings… ▸ Addons.**
 
-**2. Press Check for addons.** Lumit fetches the catalogue. It looks only on this button,
-and when a transcription [asks for the speech model](#captions-whisper). Each pack lists its
-licence and size, then any terms the catalogue adds, such as a training set's, and reads
-**Needs the runtime** until the runtime is in. A pack made for a newer Lumit than yours is
-left out of the list. Update Lumit and check again. On an Intel Mac the catalogue has no
-runtime, and no pack is listed.
+**2. Press Check for addons.** Lumit checks the catalogue when you press the button
+or when transcription needs a speech pack. It lists compatible downloads for this
+machine. The current runtime supports Apple silicon on Mac.
 
 <Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
 
-**3. Install the Model runtime.** Press **Install** on its row.
+**3. Install a model pack.** Its download size includes the shared **Model runtime**
+if you need it. You can also install the runtime on its own. Lumit checks each
+download against its published hash and asks before installing a pack with
+non-commercial terms.
 
-**4. Install the packs you want.** Each download is checked against its published hash
-before Lumit uses it. A pack for non-commercial use asks first: **Non-commercial use only**,
-with **Cancel** and **Install**.
+**4. Choose acceleration if needed.** Leave **Preferred device** on **Automatic**
+to let Lumit choose for each model. A preference applies when a model next opens.
+A model that cannot use that device can still use another supported device.
+
+On a supported NVIDIA system, **NVIDIA acceleration** appears after installing
+the runtime. It shows the extra download and disk space for CUDA. Press **Install**
+to add it or **Remove** to keep just the base runtime. Your model packs stay in
+place. If the runtime is in use, restart Lumit and open Addons before using a model.
 
 One addon installs at a time. A download shows a bar and **Cancel**. If the connection
 drops, press **Install** again within a day and it carries on from where it stopped. A pack already
@@ -62,8 +76,8 @@ installed at another version reads **Update**.
 
 <Shot file="addons-downloading.webp" caption="BiRefNet Lite downloading, with its bar and Cancel on the row."/>
 
-The runtime loads the first time an effect asks for it. The line under its row then names
-the graphics provider it is running on and its version, or reads **Installed. Would not
+The runtime loads the first time a model needs it. The line under its row then names
+the most recently selected provider and the runtime version, or reads **Installed. Would not
 load.** with the reason.
 
 An installed pack's row gives its licence, its size and its job: **Depth**, **Matte**,
@@ -93,7 +107,7 @@ An install or a removal takes effect at once. An install that fails says why und
 - An effect that needs a pack wears **This effect needs an addon that is not installed**,
   names the pack beneath, or `runtime` with no runtime, and passes its picture, or its
   sound, through unchanged.
-- The Flow group, the Roto brush and the export dialogue show **Open addons**, which opens
+- The Flow group, the Roto brush and the Export page show **Open addons**, which opens
   the Addons page.
 - An installed addon whose files are gone or the wrong size reads **Files are missing** and
   does not run.
@@ -162,18 +176,65 @@ the outline, and `Alt`-click marks what is not the subject. Then press **Propaga
 With both SAM 2.1 packs installed, SAM 2.1 Hiera Large runs. Without SAM 2.1, a propagation
 seeded by **Segment** is **refused**.
 
-### Captions: Whisper
+### Transcription
 
-[Create captions](/use/captions/#make-captions) hears speech with a Whisper pack. Both packs
-hear about a hundred languages, tell voices apart and find where speech starts and stops.
-With both installed, **Whisper Large v3 Turbo** is used, and **Whisper Small** for **Into
-English**.
+Choose **Transcribe** in Project or Transcript, or [create captions](/use/captions/#make-captions).
+If a download is needed, **Speech models** opens with the recommended packs for the
+recording ticked. Click the arrow beside a model to see its languages. Tick any other
+models you want to keep, or untick ones you won't use. You can install several at once.
 
-With the runtime or a Whisper pack missing, starting a transcription opens **Speech model**.
-It fetches the catalogue and lists what is missing with its size, the larger Whisper pack
-picked. **Install** installs it.
+The total includes the **Model runtime** if you need it. **Install** is available when
+the selection and the packs already on your computer cover the recording and there is
+room on the disk. **Cancel** stops the download.
 
-<Shot file="addons-speech-model.webp" caption="Speech model, with the runtime missing and Whisper Large v3 Turbo picked."/>
+For an offline pack, use **Install from file** in **Settings ▸ Addons**. Recognition, speaker identification and word timing
+run locally. You can reopen, edit and export saved transcripts without downloading the packs again.
+
+For more than one voice, install **Speaker Diarization** once. All speech models
+share this pack. **One** skips speaker analysis and works without it. With
+**Separate overlapping speech** on, Lumit separates simultaneous voices for
+transcription only. The original recording stays intact.
+
+Use **Check for addons** and then **Update** to replace Nano 1.0 with the INT8 version.
+Saved transcripts keep their text and timing.
+
+Choose the language in **Transcribe** or **Create Captions** to see matching speech
+and timing models. You can change either choice for this recording. The same timing
+pack is used when you correct the transcript. Choose **Transcribe again** to change
+models on a completed recording. Lumit keeps word edges you adjusted by hand.
+
+- **Cohere** is the default for its 14 languages and **Detect**.
+- **GigaAM v4** is the first choice for Russian. With **Detect**, an installed
+  GigaAM pack can also recognize Russian passages alongside Cohere.
+- **Orukeet** covers additional European languages.
+- **Qwen3 ASR** adds Cantonese, Filipino (Tagalog), Hindi, Indonesian, Macedonian,
+  Malay, Persian, Thai and Turkish. Select the language explicitly. Orukeet and
+  Qwen3 use pauses to split long recordings and keep both sides of each split.
+
+**Word timing** uses **Qwen3 Ultra** for Cantonese, **Omnilingual 300M** for
+Macedonian, Malay and Persian, and **Nemotron Ultra V2** elsewhere. Nemotron tries
+a normalized spelling or uses the surrounding sounds for unfamiliar characters.
+When available, **Speech model timing** uses the speech model's own word times
+without a separate alignment pack. Ticking either Qwen3 speech model also selects
+a compatible word timing pack if you need one.
+
+If you installed an earlier **GigaAM v4** pack, update it in **Addons** for its
+built-in speech detection.
+
+Transcription shares the **Model runtime** with effects. Lumit chooses acceleration
+for each model. Windows offers DirectML and Vulkan, Linux offers Vulkan, and
+Apple silicon uses Core ML. CUDA is optional on Windows and Linux.
+Transcription also works on the CPU.
+
+Click **Cache** in the status bar to see the active speech model, the processor it uses
+and the memory reserved for it. This estimate is separate from the preview cache sizes.
+Lumit unloads the speech model before loading a word aligner. When the aligner
+shows **Ready**, you can correct words without waiting for it to load again.
+Click **Unload** to free its memory. Lumit also releases it after five minutes
+without use, when you close the project, when it needs another model or when
+export or memory pressure needs the space.
+
+Whisper packs still work for other languages. **Whisper Small** also supports **Into English**.
 
 ### Voice isolation
 

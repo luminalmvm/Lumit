@@ -7,52 +7,45 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Every available effect can be found in this panel grouped by category. Within a category
-the effects are in alphabetical order, here and in the **Effect** menu.
-Saved presets are listed above the categories.
+Open **Effects** with `Ctrl+5` to find an effect or installed plugin by category.
+Open **Window ▸ Panels ▸ Presets** to reuse a saved setup. Both panels can stay open
+together. [Preview a preset](/use/presets/#preview-a-preset) on a sample or on your selection before applying it.
+A project’s footage and live node graphs stay in [Project](/panels/project/).
 
-Open it from **Window ▸ Panels ▸ Effects & presets**, or press `Ctrl+5`.
-
-| Group | What it holds |
+| In Effects | What it holds |
 | --- | --- |
-| **Favourites** | The starred effects, presets and graphics templates. Drawn once something is starred. |
-| **Graphics templates** | The library of [graphics templates](/use/graphics-templates/#the-library), as tiles. |
-| **Saved presets** | The presets in the preset library, in their groups, and the presets that come with Lumit under **Film**, **Lens**, **Looks**, **Particles** and **Stylise**. See [Effect presets](/use/presets/). |
+| **Favourites** | Starred effects. |
 | The categories | The effects that ship with Lumit, and the effects of installed [extensions](/use/extensions/). [Drivers](/use/nodes/#drivers) are under **Controls**, and [audio plugins](/use/audio-plugins/) under **Audio**. |
 | A plugin's own heading | [OpenFX plugins](/use/plugins/), under the grouping each declares. One that declares none is under **Plugins**. |
 
 A click on a heading folds it. Right-click any heading for **Collapse** or **Expand**,
 **Expand all** and **Collapse all**.
 
-<Shot file="effects-presets.png" caption="The Effects & presets panel." eager/>
-
 ## Search
 
-The box at the top filters effects by their name or their heading's, presets by their
-name or their group's, and graphics templates by their name or their controls'. It also finds an effect by the After Effects or plugin name it is
-imported from, such as Deep Glow or S_Glow for Glow. While it holds text every heading
-with a match is open. `Ctrl+F` puts the cursor in it while the panel is focused. With
-nothing found the panel reads **No effects match**.
+Press `Ctrl+F` in either panel. Effects searches names, headings and aliases such as Deep Glow.
+Presets searches names, types, folders, expression code and template controls.
+Choose a category in the sidebar or use **All types** in a narrow panel. **Generators**
+holds complete compositions and node graphs. **Nodes** holds reusable groups of boxes.
+Use **Favourites** or **Recent** to narrow the results within any category.
 
 <Shot file="effects-presets-search.webp" caption="A search for glow, with Stylise open on its one match." />
 
 ## Apply one
 
-Drag an effect or a saved preset onto a layer in the Timeline or the
-[Viewer](/panels/viewer/), onto
-[Effect controls](/panels/effect-controls/) or onto a clip in the Cut timeline. An effect
-is also dragged onto the [node graph](/use/nodes/).
+Drag an effect or a saved preset onto a layer in the Timeline or the [Viewer](/panels/viewer/), onto
+[Effect controls](/panels/effect-controls/), onto the [node graph](/use/nodes/) or onto a
+clip in the NLE timeline.
 
 A double-click, or **Add to selected** on the right-click menu, applies it to the clip
-selected in the Cut timeline, or else to every selected layer as one undo step.
+selected in the NLE timeline, or else to every selected layer as one undo step.
 
 ## Save and load a preset
 
-The two marks beside the search box are **Load preset…**, which applies a preset file
-from anywhere on disk to the primary selected layer, and **Save preset…**, which saves
-that layer as one. Both are greyed with no layer selected. The right-click menus of
-**Saved presets** and of the empty panel hold the same two. See
-[Effect presets](/use/presets/).
+In **Presets**, use **+** to save an effect stack, selected properties, a text style or a
+transition. The available choices depend on your selection. You can also right-click the
+heading in Effect controls to save the current clip or layer stack, text style or transition. Use the import menu to load
+a preset onto the selection or install a pack. See [Presets](/use/presets/).
 
 ## An effect's menu
 
@@ -71,23 +64,23 @@ Right-click an effect:
 ## Groups
 
 Saved presets are grouped by the folders they sit in inside the preset library. Right-click
-**Saved presets** or a group for **New group** and **Show in folder**, and a group for
+**My presets** or a group for **New group** and **Show in folder**, and a group for
 **Rename…** and **Delete** too. **New group** on a group makes one inside it, and the empty
 panel's menu has it as well. Deleting a group deletes the presets and groups in it, and asks
-first when there are any presets. Drag a preset onto a group, or onto **Saved presets**, to
-move it there, or right-click it and choose **Move to**. A preset's own menu
+first when there are any presets. Use **Ctrl-click** to select several presets or
+**Shift-click** for a range. Drag them onto a group or **My presets**, or right-click
+one of them for **Move to**, **Export preset pack…** or **Delete**. A preset's own menu
 also has **Add to selected**, **Favourite**, **Rename…**, **Show in folder** and **Delete**,
 which asks first. The presets that come with Lumit can't be renamed, moved or deleted.
-
-<Shot file="effects-presets-groups.webp" caption="Saved presets in groups, with a group's right-click menu." />
 
 A preset that carries transform keys or text animators wears a key mark.
 
 A look saved in [Grading](/use/grading/#looks-and-luts) is a preset in the **Looks** group.
+Keep it in **Looks** or a subgroup to keep it available in Grading.
 
 ## Graphics template tiles
 
-A click selects a tile. With one selected:
+Choose **Thumbnail view** in Presets. A click selects a template tile. With one selected:
 
 | Key | What it does |
 | --- | --- |
@@ -108,8 +101,6 @@ groups in it start folded.
 The star beside an effect or a preset makes it a favourite. A row that is not a favourite
 shows its star while the pointer is over it. The star by the search box lists the
 favourites alone, and is greyed until there are some. Favourites are kept between launches.
-
-<Shot file="effects-presets-favourites.webp" caption="An effect and a preset starred, and listed under Favourites." />
 
 ## After Effects presets
 

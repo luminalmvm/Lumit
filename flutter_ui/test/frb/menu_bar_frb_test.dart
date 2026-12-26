@@ -211,6 +211,7 @@ void main() {
       await makeComp(tester);
       final comp = p.uiState.selectedComp!;
       p.uiState.setSelection([comp.addSolidLayer()]);
+      p.uiState.model.refresh();
       var claimed = true;
       p.uiState.duplicateClaim = () => claimed;
       duplicateSelectionFrb(p.state, p.uiState);
@@ -231,13 +232,10 @@ void main() {
         layer.addEffect(name: 'blur');
       }
       layers.first.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
-      removeAllEffects(p.state, layers);
+      removeAllEffects(p.state, p.uiState, [for (final l in layers) (layer:l,clip:null)]);
       expect(layers.map((l) => l.getEffects().length), [1, 0]);
       p.uiState.setSelection([layers.first]);
-      p.uiState.selectedEffectsLayer = layers.first;
-      p.uiState.selectedEffects.value = [
-        layers.first.getEffects().single.getInfo().id
-      ];
+      p.uiState.setEffectSelection(layers.first, [layers.first.getEffects().single.getInfo().id]);
       cutSelectionFrb(p.state, p.uiState);
       expect(layers.first.getEffects(), hasLength(1));
     });
@@ -712,7 +710,8 @@ void main() {
         'Text',
         'Camera',
         'Adjustment',
-        'Sequence',
+        'Insert video track',
+        'Insert audio track',
       ]) {
         final before = comp.getLayers().length;
         await choose(tester, 'Layer', item, under: 'New');

@@ -15,12 +15,33 @@
 //! are testable on their own. The ring itself lives with the worker's
 //! `Playback` state; its entries are `lumit_render::headless::PreparedFrame`s.
 
-use std::collections::VecDeque;
-
 /// How many recent render costs the p95 is taken over. Small on purpose: the
 /// lookahead should follow the comp the playhead is in NOW, not the average of
 /// the whole session.
 const COST_WINDOW: usize = 32;
+pub(crate) const MAX_LOOKAHEAD: usize = 16;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Rate(u32);
+
+impl Rate {
+    pub(crate) fn new(speed: u32, divisor: u32) -> Self {
+        let scale = u64::from(divisor.max(1));
+        Self(((100 * u64::from(speed) + scale / 2) / scale).clamp(100, 3200) as u32)
+    }
+
+    pub(crate) fn percent(self) -> u32 {
+        self.0
+    }
+
+    pub(crate) fn frames(self, ticks: u64) -> u64 {
+        ticks.saturating_mul(u64::from(self.0)) / 100
+    }
+
+    pub(crate) fn ticks(self, frames: u64) -> u64 {
+        frames.saturating_mul(100).div_ceil(u64::from(self.0))
+    }
+}
 
 /// How many frames past the one being rendered have their source decodes
 /// posted to the decode-ahead thread. Enough to keep that thread busy through
@@ -47,14 +68,14 @@ pub(crate) fn cut_window(
     frame: u64,
     posted: Option<u64>,
     fps: f64,
-    speed: u64,
+    rate: Rate,
     last: u64,
 ) -> Option<(u64, u64)> {
-    let second = (fps.round().max(1.0) as u64).saturating_mul(speed);
+    let second = rate.frames(fps.round().max(1.0) as u64);
     let through = frame.saturating_add(second).min(last);
     // Nearer than this the ordinary read-ahead has already posted the frames
     // themselves.
-    let near = frame.saturating_add(PREFETCH_AHEAD * speed);
+    let near = frame.saturating_add(rate.frames(PREFETCH_AHEAD));
     let after = posted
         .filter(|p| *p <= through)
         .map_or(near, |p| p.max(near));
@@ -68,7 +89,10 @@ pub(crate) fn cut_window(
 /// slow frames cost, not by the typical one.
 #[derive(Default)]
 pub(crate) struct CostWindow {
-    samples: VecDeque<f64>,
+    samples: [f64; COST_WINDOW],
+    next: usize,
+    len: usize,
+    recent: Option<f64>,
 }
 
 impl CostWindow {
@@ -76,23 +100,19 @@ impl CostWindow {
         if !cost_secs.is_finite() || cost_secs < 0.0 {
             return;
         }
-        if self.samples.len() == COST_WINDOW {
-            self.samples.pop_front();
-        }
-        self.samples.push_back(cost_secs);
+        self.samples[self.next] = cost_secs;
+        self.next = (self.next + 1) % COST_WINDOW;
+        self.len = (self.len + 1).min(COST_WINDOW);
+        let mut sorted = self.samples;
+        let rank = (self.len * 95).div_ceil(100) - 1;
+        let (_, cost, _) = sorted[..self.len].select_nth_unstable_by(rank, f64::total_cmp);
+        self.recent = Some(*cost);
     }
 
     /// The 95th-percentile cost over the window, or `None` before any sample —
     /// a fresh run has nothing to size its lookahead by yet.
     pub(crate) fn p95(&self) -> Option<f64> {
-        if self.samples.is_empty() {
-            return None;
-        }
-        let mut sorted: Vec<f64> = self.samples.iter().copied().collect();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        // Nearest-rank p95: the value 95% of samples sit at or below.
-        let rank = ((sorted.len() as f64) * 0.95).ceil() as usize;
-        Some(sorted[rank.saturating_sub(1).min(sorted.len() - 1)])
+        self.recent
     }
 }
 
@@ -108,7 +128,7 @@ pub(crate) fn lookahead_frames(p95_cost: Option<f64>, fps: f64) -> usize {
         Some(cost) if fps > 0.0 => (2.0 * cost * fps).ceil() as usize,
         _ => 0,
     };
-    frames.clamp(8, 16)
+    frames.clamp(8, MAX_LOOKAHEAD)
 }
 
 /// When the next every-frame present falls due, given when the one just shown

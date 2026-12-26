@@ -46,7 +46,7 @@ lumit-track = { path = "../lumit-track" }
 lumit-roto = { path = "../lumit-roto" }
 # The compositor speaks wgpu directly. The version is pinned to the one
 # lumit-gpu links, or the handles would not unify.
-wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
+wgpu.workspace = true
 # Frame names must mean the same thing next week as today, because the disk
 # tier keeps them between sessions — so the Viewer's look is folded into a
 # name with the same hash lumit-eval builds the name with, not with a hasher
@@ -58,6 +58,10 @@ bincode = "1"
 # The `roto/` tier's mattes, compressed the way the frame cache compresses its
 # pixels and with the same crate (docs/10 §3).
 lz4_flex = "0.11"
+tempfile = "3"
+bytemuck = "1"
+half = "2"
+rayon = "1"
 # The planes tier's Save to folder sequences, with the version the vector
 # renderer already brings in.
 png = "0.18"
@@ -67,29 +71,28 @@ serde_json = "1"
 uuid = { version = "1", features = ["v7"] }
 # Instant and SystemTime that also work in the browser. On the desktop it is std's own.
 web-time = "1"
+
+[target.'cfg(windows)'.dependencies]
 rayon = "1"
 
 [features]
-vulkan-video = ["shared-texture", "lumit-gpu/vulkan-video", "lumit-media/vulkan-video"]
+desktop-vulkan = ["lumit-gpu/desktop-vulkan", "lumit-media/desktop-vulkan", "dep:ash"]
 # The shared test renderer over lumit-gpu's shared device and engines
 # (headless.rs, `test_support`). Test-only: enabled by this crate's own
 # dev-dependency on itself, never by a shipped build.
 test-fixtures = ["lumit-gpu/test-fixtures"]
-# The Windows zero-copy Viewer path. Off by default; forwarded from
-# whichever frontend builds it (the bridge's shipped `.dll`).
-shared-texture = ["lumit-gpu/shared-texture"]
 # The Linux DMA-BUF sibling.
 shared-texture-linux = ["lumit-gpu/shared-texture-linux"]
 # The macOS IOSurface sibling.
 shared-texture-macos = ["lumit-gpu/shared-texture-macos"]
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+ash = { version = "0.38", default-features = false, optional = true }
+
 [dev-dependencies]
 lumit-render = { path = ".", features = ["test-fixtures"] }
 lumit-media = { path = "../lumit-media", features = ["test-fixtures"] }
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
-tempfile = "3"
-half = "2"
-bytemuck = "1"
 
 [lints]
 workspace = true

@@ -129,13 +129,13 @@ void main() {
       near(boxOf(tester, child).corners.first, childWas.corners.first + by);
       for (final (x, seen) in [(1050.0, shape.internallayerId), (550.0, null)]) {
         expect(
-            layerAtCompPoint(p.uiState, p.comp, 60, Offset(x, 300))
+            layerAtCompPoint(p.uiState, p.comp, p.comp.getModel().layers, p.comp.getSettings(), 60, Offset(x, 300))
                 ?.layer
                 .internallayerId,
             seen);
       }
 
-      setPannedBehind(now, Offset.zero, comp: p.comp, frame: 60);
+      setPannedBehind(p.uiState, now, Offset.zero, comp: p.comp, frame: 60);
       p.uiState.model.refresh();
       await tester.pump();
       near(boxOf(tester, shape).corners.first, now.corners.first);
@@ -285,7 +285,7 @@ void main() {
       await mount(tester, p);
       final was = boxOf(tester, layer);
 
-      setPannedBehind(was, const Offset(10, 10), comp: p.comp, frame: 0);
+      setPannedBehind(p.uiState, was, const Offset(10, 10), comp: p.comp, frame: 0);
       p.uiState.model.refresh();
       await tester.pump();
       final now = boxOf(tester, layer);

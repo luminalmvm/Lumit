@@ -173,6 +173,25 @@ impl Scan {
         scratch: &mut Scratch,
         paint: &impl Fn(&mut [u8], usize, usize, &[u8]),
     ) {
+        let stride = self.w as usize * N;
+        self.spans(
+            from,
+            from + (dst.len() / stride) as u32,
+            scratch,
+            |row, left, span| {
+                let at = (row - from as usize) * stride + left * N;
+                paint(&mut dst[at..at + span.len() * N], row, left, span);
+            },
+        );
+    }
+
+    pub(crate) fn spans(
+        &self,
+        from: u32,
+        to: u32,
+        scratch: &mut Scratch,
+        mut paint: impl FnMut(usize, usize, &[u8]),
+    ) {
         let Self {
             edges,
             rows,
@@ -182,7 +201,6 @@ impl Scan {
         } = self;
         let (w, sub) = (*w, *sub);
         let weight = 1.0 / sub as f64;
-        let stride = w as usize * N;
         let Scratch {
             active,
             xs,
@@ -193,8 +211,7 @@ impl Scan {
         active.clear();
         let mut next = 0;
         let start = rows.start.max(from);
-        let skipped = (start - from) as usize;
-        for (row, pixels) in (start..rows.end).zip(dst.chunks_exact_mut(stride).skip(skipped)) {
+        for row in start..rows.end.min(to) {
             if active.is_empty() && next == edges.len() {
                 break;
             }
@@ -249,7 +266,7 @@ impl Scan {
                 let span = &mut bytes[left..right];
                 settle(span, &mut row_cov[left..right], &mut run[left..right]);
                 run[right] = 0.0;
-                paint(&mut pixels[left * N..right * N], row as usize, left, span);
+                paint(row as usize, left, span);
             }
         }
     }

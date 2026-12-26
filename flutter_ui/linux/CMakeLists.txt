@@ -2,6 +2,13 @@
 cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES CXX)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/prepare-crates.py"
+  RESULT_VARIABLE lumit_crates_result)
+if(NOT lumit_crates_result EQUAL 0)
+  message(FATAL_ERROR "Unable to prepare Lumit's patched Cargo dependencies")
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "lumit_flutter")
@@ -100,8 +107,7 @@ install(TARGETS lumit_extension_views LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
-install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../native/vulkan/install_shell.cmake")
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})
   install(FILES "${bundled_library}"
@@ -143,26 +149,27 @@ else()
   set(LUMIT_CARGO_DIR "release")
   set(LUMIT_CARGO_RELEASE "--release")
 endif()
-set(LUMIT_PROGRAMS_DIR "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}")
-if(DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
-get_filename_component(LUMIT_PROGRAMS_DIR "$ENV{LUMIT_PREBUILT_BRIDGE}" DIRECTORY)
-else()
-add_custom_target(lumit_brokers ALL
-  COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
-  WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
-  VERBATIM
-  COMMENT "Building the plugin brokers")
-add_dependencies(${BINARY_NAME} lumit_brokers)
+set(LUMIT_CARGO_TARGET_DIR "${LUMIT_WORKSPACE_DIR}/target")
+if(DEFINED ENV{CARGO_TARGET_DIR})
+  get_filename_component(LUMIT_CARGO_TARGET_DIR "$ENV{CARGO_TARGET_DIR}" ABSOLUTE
+    BASE_DIR "${LUMIT_WORKSPACE_DIR}")
 endif()
-install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/lumit-ofx-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
-install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/lumit-aplug-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
-install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/lumit-media-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
+set(LUMIT_PROGRAMS_DIR "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}")
+if(DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
+  get_filename_component(LUMIT_PROGRAMS_DIR "$ENV{LUMIT_PREBUILT_BRIDGE}" DIRECTORY)
+else()
+  add_custom_target(lumit_brokers ALL
+    COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
+    WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
+    VERBATIM
+    COMMENT "Building the plugin brokers")
+  add_dependencies(${BINARY_NAME} lumit_brokers)
+endif()
+foreach(broker lumit-ofx-broker lumit-aplug-broker lumit-media-broker)
+  install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/${broker}"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    COMPONENT Runtime)
+endforeach()
 # The command line goes with them. It runs from liblumit_bridge.so in lib/,
 # which finds FFmpeg there through its own rpath.
 install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/lumit-cli"

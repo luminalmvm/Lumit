@@ -75,7 +75,7 @@ pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), S
     } else {
         a.effect
     };
-    fire_effect_action(layer, a.effect, a.param.clone(), Some(a.frame))
+    fire_effect_action(layer.clone(), a.effect, a.param.clone(), Some(a.frame))
         .map_err(|e| ScriptError::Failed(format!("{} could not run {}: {e:?}.", name, a.param)))?;
     if !matches!(a.param.as_str(), "analyse" | "bake" | "propagate" | "learn") {
         return Ok(());
@@ -87,7 +87,7 @@ pub(crate) fn press(project: Uuid, a: Action, stop: &AtomicBool) -> Result<(), S
             return Err(ScriptError::Stopped);
         }
         let step = if a.param == "learn" {
-            let status = crate::api::denoise::noise_status(layer, a.effect);
+            let status = crate::api::denoise::noise_status(layer.clone(), a.effect);
             if !status.busy {
                 return if status.failure == 0 {
                     Ok(())

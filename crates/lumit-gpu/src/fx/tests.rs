@@ -147,7 +147,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (48u32, 16u32);
+    let (w, h) = (277u32, 33u32);
 
     // A left-to-right ramp of matte over an opaque picture with an HDR spike, so
     // the parity corpus covers every matte level at once.
@@ -160,14 +160,14 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             img[i + 1] = 0.3;
             img[i + 2] = 0.4;
             img[i + 3] = 1.0;
-            let k = x as f32 / (w - 1) as f32;
+            let k = x.saturating_sub(135) as f32 / (w - 136) as f32;
             matte[i] = k;
             matte[i + 1] = k;
             matte[i + 2] = k;
             matte[i + 3] = 1.0;
         }
     }
-    let spike = ((8 * w + 24) * 4) as usize;
+    let spike = ((16 * w + 205) * 4) as usize;
     img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
 
     // Invert is the seam's business now: the matte is prepared once
@@ -197,7 +197,9 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
                 edge: 1,
                 mix,
             };
+            ctx.begin_frame();
             let out = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.flush();
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
             let worst = worst_diff(&cpu, &gpu);
             assert!(
@@ -206,6 +208,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             );
 
             let out2 = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.end_frame();
             assert_eq!(
                 gpu,
                 readback_linear_f32(&ctx, &out2, w, h).unwrap(),
@@ -2792,7 +2795,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     let tp = upload_linear_f32(&ctx, &processed, w, h);
     let tc = upload_linear_f32(&ctx, &cov, w, h);
     for opacity in [1.0f32, 0.35] {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity, [0.0; 4]);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let want: Vec<f32> = below
             .iter()
@@ -2807,27 +2810,26 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         eprintln!("adjust blend opacity={opacity}: worst {worst} ulp");
         assert!(worst <= 1, "opacity {opacity}: worst {worst} fp16 ULP");
 
-        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
+        let out2 = fx.adjust_blend(&ctx, &tb, &tp, Some(&tc), w, h, opacity, [0.0; 4]);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU adjust blend must be bit-stable");
     }
     let clear = vec![0.0f32; (w * h * 4) as usize];
     let t0 = upload_linear_f32(&ctx, &clear, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0, [0.0; 4]);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, Some(&t0), w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         below,
         "zero coverage must be a bit-exact passthrough"
     );
-    let full: Vec<f32> = clear
-        .iter()
-        .enumerate()
-        .map(|(i, _)| if i % 4 == 3 { 1.0 } else { 0.0 })
-        .collect();
-    let t1 = upload_linear_f32(&ctx, &full, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0, [0.0; 4]);
+    let t1 = upload_linear_f32(&ctx, &vec![1.0; clear.len()], w, h);
+    let read = |mask, opacity| {
+        let out = fx.adjust_blend(&ctx, &tb, &tp, mask, w, h, opacity, [0.0; 4]);
+        readback_linear_f32(&ctx, &out, w, h).unwrap()
+    };
+    assert_eq!(read(None, 0.35), read(Some(&t1), 0.35));
     assert_eq!(
-        readback_linear_f32(&ctx, &out, w, h).unwrap(),
+        read(None, 1.0),
         processed,
         "full coverage at opacity 1 must be the processed image bit-exactly"
     );
@@ -10828,24 +10830,23 @@ fn wgsl_mesh_warp_matches_the_cpu_oracle() {
     ] {
         let mut cpu = img.clone();
         mesh_warp(&mut cpu, w, h, &m);
-        let out = fx.mesh_warp(
-            &ctx,
-            &tex,
-            w,
-            h,
-            None,
-            &MeshWarpOp {
-                rows: m.rows,
-                columns: m.columns,
-                pts: m.pts.clone(),
-                hs: m.hs.clone(),
-                vs: m.vs.clone(),
-                steps: m.steps,
-                mix: m.mix,
-                frame: m.frame,
-            },
-        );
-        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let op = MeshWarpOp {
+            rows: m.rows,
+            columns: m.columns,
+            pts: m.pts,
+            hs: m.hs,
+            vs: m.vs,
+            steps: m.steps,
+            mix: m.mix,
+            frame: m.frame,
+        };
+        let draw = || {
+            let out = fx.mesh_warp(&ctx, &tex, w, h, None, &op);
+            readback_linear_f32(&ctx, &out, w, h).unwrap()
+        };
+        let gpu = draw();
+        assert_eq!(gpu, draw(), "{name} first field");
+        assert_eq!(gpu, draw(), "{name} reused field");
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mesh_warp {name}: worst {worst}");
         assert!(worst < 2e-2, "{name}: worst diff {worst}");
@@ -16219,167 +16220,7 @@ fn a_readback_inside_a_batch_waits_for_what_is_still_batched() {
     );
 }
 
-/// The governor's ledger must equal reality (docs/13 §3).
-///
-/// A ledger that reads low is worse than none at all: it grants the frame that
-/// breaks the machine, confidently. So every work texture is charged when it is
-/// made, a texture handed back out of the pool is *not* charged again — it is
-/// the same memory, which is the pool's whole purpose — and the frame's charge
-/// is given back at the one moment every work texture's life ends.
-#[test]
-fn every_work_texture_is_charged_to_the_ledger_and_given_back_with_the_frame() {
-    use lumit_budget::Tier;
-
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    // The shared fixture is reset between tests, but the ledger is not a
-    // per-test thing, so measure the change rather than the absolute.
-    let before = ctx.ledger().used(Tier::Vram);
-    let one = crate::texture_bytes(ctx.working(), 64, 36);
-    assert!(one > 0, "a 64x36 texture is not nothing");
-
-    ctx.begin_frame();
-    let a = work_texture(&ctx, 64, 36, "ledger-a");
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        before + one,
-        "a new work texture must be charged"
-    );
-
-    let b = work_texture(&ctx, 64, 36, "ledger-b");
-    assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 2);
-
-    ctx.recycle(a);
-    let held = ctx.ledger().used(Tier::Vram);
-    let again = work_texture(&ctx, 64, 36, "ledger-again");
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        held,
-        "a texture out of the pool is memory already counted"
-    );
-
-    drop((b, again));
-    ctx.end_frame();
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        before,
-        "the frame's charge ends with the frame"
-    );
-}
-
-/// `try_begin_frame` is where "no" is said.
-///
-/// A texture cannot be refused half way through a pass — the pass would draw
-/// nothing rather than something smaller — so the decision is made once, before
-/// any of it starts, at the one boundary that can still answer. A refusal is the
-/// degradation ladder's cue, not a crash.
-#[test]
-fn a_frame_that_will_not_fit_is_refused_before_it_starts() {
-    use lumit_budget::{BudgetError, Tier};
-
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let was = ctx.ledger().budget(Tier::Vram);
-    ctx.ledger().set_budget(Tier::Vram, 4096);
-
-    ctx.try_begin_frame(1024).expect("a small frame fits");
-    assert!(ctx.ledger().used(Tier::Vram) >= 1024);
-    ctx.end_frame();
-
-    let held = ctx.ledger().used(Tier::Vram);
-    let refused = ctx.try_begin_frame(1 << 30);
-    assert!(
-        matches!(refused, Err(BudgetError::Denied { .. })),
-        "{refused:?}"
-    );
-    assert_eq!(
-        ctx.ledger().used(Tier::Vram),
-        held,
-        "a refused frame must not leave a charge behind"
-    );
-
-    ctx.ledger().set_budget(Tier::Vram, was);
-}
-
-/// The frame's work-texture pool: a pass gets the texture an earlier pass in
-/// the same frame was done with, as long as the shape matches, and the pool
-/// ends with the frame.
-///
-/// This is the whole of the memory claim. Without it a stack of effects holds
-/// one frame-sized texture per effect for the length of the frame, which on an
-/// 8K layer is a quarter of a gigabyte apiece.
-#[test]
-fn a_frame_hands_a_finished_work_texture_to_the_pass_after_it() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let made_before = ctx.work_textures_made();
-    ctx.begin_frame();
-
-    let a = work_texture(&ctx, 64, 36, "pool-a");
-    let b = work_texture(&ctx, 64, 36, "pool-b");
-    assert_ne!(a, b, "two textures in hand at once are two textures");
-
-    ctx.recycle(a.clone());
-    assert_eq!(
-        work_texture(&ctx, 64, 36, "pool-again"),
-        a,
-        "the pass after it writes into the one just given back"
-    );
-
-    ctx.recycle(a.clone());
-    let wider = work_texture(&ctx, 128, 36, "pool-wider");
-    assert_ne!(wider, a, "a wider pass cannot be given a narrower texture");
-    assert_eq!(
-        work_texture(&ctx, 64, 36, "pool-back"),
-        a,
-        "and the one it would not take is still there for the pass that fits"
-    );
-
-    let other = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("pool-eight-bit"),
-        size: wgpu::Extent3d {
-            width: 64,
-            height: 36,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: crate::WORK_USAGE,
-        view_formats: &[],
-    });
-    ctx.recycle(other.clone());
-    assert_ne!(
-        work_texture(&ctx, 64, 36, "pool-after"),
-        other,
-        "a pass working in one depth is never given another's texture"
-    );
-
-    assert_eq!(
-        ctx.work_textures_made() - made_before,
-        4,
-        "four shapes were asked for, so four textures were made"
-    );
-
-    ctx.end_frame();
-
-    // Outside a batch nothing orders the passes, so nothing is kept: the pool
-    // is only safe inside the one command buffer that puts its writes in order.
-    let solo = work_texture(&ctx, 64, 36, "pool-solo");
-    ctx.recycle(solo.clone());
-    assert_ne!(
-        work_texture(&ctx, 64, 36, "pool-solo-again"),
-        solo,
-        "a texture given back outside a frame is not handed out again"
-    );
-}
+mod scratch;
 
 /// Mood lighting's kernel against its CPU oracle (docs/08 §3.98, §1.6).
 ///
@@ -16967,4 +16808,55 @@ fn wgsl_shatter_burst_matches_the_cpu_oracle() {
             readback_linear_f32(&ctx, &fx.shatter_burst(&ctx, &tex, w, h, &op), w, h).unwrap();
         assert_eq!(gpu, again, "case {n}: GPU shatter burst must be bit-stable");
     }
+}
+
+/// The governor's ledger must equal reality (docs/13 §3).
+///
+/// A ledger that reads low is worse than none at all: it grants the frame that
+/// breaks the machine, confidently. So every work texture is charged when it is
+/// made, a texture handed back out of the pool is *not* charged again — it is
+/// the same memory, which is the pool's whole purpose — and the frame's charge
+/// is given back at the one moment every work texture's life ends.
+#[test]
+fn every_work_texture_is_charged_to_the_ledger_and_given_back_with_the_frame() {
+    use lumit_budget::Tier;
+
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    ctx.scratch.clear();
+    // The shared fixture is reset between tests, but the ledger is not a
+    // per-test thing, so measure the change rather than the absolute.
+    let before = ctx.ledger().used(Tier::Vram);
+    let one = crate::texture_bytes(ctx.working(), 64, 36);
+    assert!(one > 0, "a 64x36 texture is not nothing");
+
+    ctx.begin_frame();
+    let a = work_texture(&ctx, 64, 36, "ledger-a");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before + one,
+        "a new work texture must be charged"
+    );
+
+    let b = work_texture(&ctx, 64, 36, "ledger-b");
+    assert_eq!(ctx.ledger().used(Tier::Vram), before + one * 2);
+
+    ctx.recycle(a);
+    let held = ctx.ledger().used(Tier::Vram);
+    let again = work_texture(&ctx, 64, 36, "ledger-again");
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        held,
+        "a texture out of the pool is memory already counted"
+    );
+
+    drop((b, again));
+    ctx.end_frame();
+    assert_eq!(
+        ctx.ledger().used(Tier::Vram),
+        before,
+        "the frame's charge ends with the frame"
+    );
 }

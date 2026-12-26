@@ -202,6 +202,32 @@ class _Hold {
 /// a `wake`, the poll also parks itself once the bars have been silent a
 /// second with no hold left to fall, and that wakes it again.
 class AudioMeterFeed {
+  static final _shared = Expando<AudioMeterFeed>();
+  int _readers = 0;
+  int _followers = 0;
+
+  static (AudioMeterFeed, VoidCallback) attach(
+    Object owner, {
+    required Listenable wake,
+    required ValueListenable<bool> playing,
+    bool follow = false,
+  }) {
+    final feed = _shared[owner] ??= AudioMeterFeed();
+    if (follow) feed._followers++;
+    if (feed._readers++ == 0) {
+      feed.start(wake: wake, playing: playing, follow: follow);
+    }
+    feed._follow = feed._followers > 0;
+    return (feed, () {
+      if (follow) feed._followers--;
+      feed._follow = feed._followers > 0;
+      if (--feed._readers == 0) {
+        _shared[owner] = null;
+        feed.dispose();
+      }
+    });
+  }
+
   final ValueNotifier<AudioMeterFrame> frame =
       ValueNotifier(AudioMeterFrame.silence);
 

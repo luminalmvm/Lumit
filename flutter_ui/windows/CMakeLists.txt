@@ -2,6 +2,13 @@
 cmake_minimum_required(VERSION 3.14)
 project(lumit_flutter LANGUAGES CXX)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/prepare-crates.py"
+  RESULT_VARIABLE lumit_crates_result)
+if(NOT lumit_crates_result EQUAL 0)
+  message(FATAL_ERROR "Unable to prepare Lumit's patched Cargo dependencies")
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "lumit")
@@ -31,12 +38,6 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
-
-# Visual Studio 18's standard library refuses <experimental/coroutine>, which
-# the webview_windows plugin still includes, and this is the switch its own
-# error names. A stopgap: the header is due to be removed outright, and the
-# plugin has to move to <coroutine>, or be replaced, before it is.
-add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
 # Compilation settings that should be applied to most targets.
 #
@@ -100,8 +101,7 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "runner/resources/app_icon.ico" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
-install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../native/vulkan/install_shell.cmake")
 
 if(PLUGIN_BUNDLED_LIBRARIES)
   install(FILES "${PLUGIN_BUNDLED_LIBRARIES}"

@@ -13,6 +13,11 @@
 //! *slot* in the shared-memory ring ([`crate::ipc::shm`]); the bytes are already
 //! there. A control message is tens of bytes, a frame is tens of megabytes, and
 //! keeping them apart is the whole reason the frame plane exists.
+//!
+//! **The version is checked before anything is believed.** The broker's first
+//! word is [`BrokerMessage::Hello`], and a number that is not
+//! [`PROTOCOL_VERSION`] ends the conversation with a sentence the user can read
+//! rather than a struct deserialised out of somebody else's layout.
 
 use std::collections::BTreeMap;
 
@@ -26,7 +31,16 @@ use crate::suites::message::Reply;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
-pub const PROTOCOL_VERSION: u32 = 11;
+///
+/// 5 added the handshake: the broker's first word is now `Ready` rather than
+/// `Hello`, and neither side says anything of substance until each has proved
+/// to the other that it holds the session secret ([`lumit_peer`]).
+///
+/// 6 added `Settle`, and a press answers with the plugin's controls as well as
+/// its values. 7 added the generator and transition contexts. 8 added the
+/// ring's cancel word, `Cancelled`, and which graphics card path each plugin
+/// renders through. 9 hashes a slot eight bytes at a time. 10 asks questions.
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Which instance a message is about. The host mints these; the broker only
 /// ever quotes one back.
@@ -114,6 +128,7 @@ pub enum HostMessage {
     },
     Render {
         instance: InstanceId,
+        params: Option<ParamSnapshot>,
         time: f64,
         bounds: RectI,
         order: RowOrder,
@@ -136,11 +151,27 @@ pub enum HostMessage {
         instance: InstanceId,
     },
     Shutdown,
+    FramesNeeded {
+        instance: InstanceId,
+        time: f64,
+    },
+    RenderShared {
+        instance: InstanceId,
+        time: f64,
+        params: ParamSnapshot,
+        width: u32,
+        height: u32,
+        handle: u64,
+        allocation: u64,
+        stride: u64,
+        uuid: [u8; 16],
+        offsets: Vec<i32>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub enum BrokerMessage {
-    /// The first word: a nonce, and nothing else.
+    /// The actual first word: a nonce, and nothing else.
     ///
     /// Nothing is proved here and nothing is revealed — whoever connected to
     /// the endpoint gets to say this much. The host answers it with a
@@ -223,5 +254,11 @@ pub enum BrokerMessage {
     Failed {
         action: String,
         message: String,
+    },
+    FramesNeeded {
+        offsets: Option<Vec<i32>>,
+    },
+    SharedResult {
+        plane: Option<u32>,
     },
 }

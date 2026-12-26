@@ -7,11 +7,13 @@
 
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show markersOf;
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -419,9 +421,11 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
-      comp.addSolidLayer();
-      final layer = comp.getLayers().single;
-      p.uiState.selectedLayer.value = layer;
+      final source = p.state.project!.newComposition(name: 'Shot');
+      final layer = comp.addPrecompLayer(comp: source);
+      p.uiState.setSelection([layer]);
+      p.uiState.model.refresh();
+      await tester.pump();
 
       Future<void> press() async {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -673,6 +677,215 @@ void main() {
 
     /// `M` still reveals Masks in the Timeline, which is why the plain marker
     /// key is `Shift+M`.
+    testWidgets('Cut selects clips on the left and adjusts time on the right before saving a marker',
+        (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      comp.addSequenceLayer();
+      final work = BridgeSpan(
+        inPoint: comp.timeOfFrame(frame: 10),
+        outPoint: comp.timeOfFrame(frame: 60),
+        startOffset: comp.timeOfFrame(frame: 0),
+      );
+      comp.setWorkArea(span: work);
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tl-work-area')), findsNothing);
+
+      final lane = tester.getRect(find.byKey(const ValueKey('ctl-lane-pointer')));
+      final from = lane.topLeft + const Offset(45, 28);
+      await tester.dragFrom(from, const Offset(95, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      final right = await tester.startGesture(from,
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await right.moveBy(const Offset(95, 0));
+      await right.up();
+      await tester.pumpAndSettle();
+      final range = p.uiState.activeCutTimeSelection;
+      expect(range, isNotNull);
+      expect(p.uiState.playheadFrame.value, range!.start);
+
+      final leftGrip = find.byKey(const ValueKey('ctl-region-start'));
+      final rightGrip = find.byKey(const ValueKey('ctl-region-end'));
+      await tester.drag(leftGrip, const Offset(21, 0));
+      await tester.pumpAndSettle();
+      final resized = p.uiState.activeCutTimeSelection!;
+      expect(resized.start, greaterThan(range.start));
+      expect(resized.end, range.end);
+      await tester.drag(rightGrip, const Offset(26, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection!.start, resized.start);
+      expect(p.uiState.activeCutTimeSelection!.end, greaterThan(range.end));
+      final cancel = await tester.startGesture(tester.getCenter(leftGrip));
+      final before = p.uiState.activeCutTimeSelection;
+      await cancel.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await cancel.up();
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, before);
+      p.uiState.cutTimeSelection.value = range;
+      await tester.pumpAndSettle();
+
+      Future<void> mark() async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await mark();
+      final region = markersOf(comp).single;
+      expect(comp.frameAtTime(time: region.time), range.start);
+      expect(region.durationFrames, range.end - range.start);
+      expect(comp.getWorkArea(), work);
+
+      final frame = p.uiState.playheadFrame.value;
+      await tester.tapAt(from + const Offset(140, 0));
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      expect(p.uiState.playheadFrame.value, frame);
+      final ticks = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      await tester.tapAt(ticks.topLeft + Offset(185, ticks.height / 4));
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, greaterThan(range.end));
+      await mark();
+      final point = markersOf(comp).last;
+      expect(comp.frameAtTime(time: point.time), p.uiState.playheadFrame.value);
+      expect(point.durationFrames, isNull);
+
+      await tester.tap(find.byKey(ValueKey('tl-marker-${region.id}')),
+          buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-region-select')));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, range);
+      expect(p.uiState.playheadFrame.value, range.start);
+
+      final rulerFinder = find.byKey(const ValueKey('tl-ruler'));
+      final ruler = tester.getRect(rulerFinder);
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(
+          axis.xOf(range.start) * ruler.width / axis.width, ruler.height / 4);
+      final scrub = await tester.startGesture(
+          edge - const Offset(32, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await scrub.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await scrub.moveTo(edge + const Offset(4, 0));
+      await tester.pump();
+      final latch = find.byKey(const ValueKey('tl-latched-marker'));
+      expect(latch, findsOneWidget);
+      expect(p.uiState.playheadFrame.value, range.start);
+      await scrub.moveTo(edge + const Offset(18, 0));
+      await tester.pump();
+      expect(latch, findsNothing);
+      await scrub.up();
+    });
+
+    testWidgets('a time selection takes priority over a picked clip without losing the clipboard',
+        (tester) async {
+      final p = await mount(tester);
+      final ui = p.uiState;
+      final comp = ui.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 0);
+      ui.model.refresh();
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      ui.activePane.value = Panel.cutTimeline.pane();
+      await tester.pumpAndSettle();
+      final clip = target.getClips().single;
+      ui.selectTimelineClip(target, clip.id);
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 10, end: 30);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().single.id, clip.id);
+      target.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final frame in [20, 60, 65, 70, 120])
+            BridgeKeyframe(
+              time: comp.timeOfFrame(frame: frame),
+              value: frame / 2,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      List<int> frames() => [
+        for (final key in (target.getTransform().opacity as BridgeScalar_Keyframed).field0)
+          comp.frameAtTime(time: key.time)
+      ];
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 60, end: 70);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().last.endFrame, clip.endFrame - 10);
+      expect(frames(), [20, 59, 60, 110]);
+      final joined = (target.getTransform().opacity as BridgeScalar_Keyframed).field0;
+      expect(joined[1].value, closeTo(29.5, 1e-9));
+      expect(joined[1].interpOut, const BridgeSideInterp.hold());
+      expect(joined[2].value, 35);
+      p.state.project!.undo();
+      expect(frames(), [20, 60, 65, 70, 120]);
+      p.state.project!.redo();
+      expect(frames(), [20, 59, 60, 110]);
+      expect(ui.activeCutTimeSelection, isNull);
+      final paste = comp.cutRipplePaste(atFrame: 0, target: target);
+      expect(paste.endFrame, 20);
+      expect(frames(), [40, 79, 80, 130]);
+      ui.model.refresh();
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 80, end: 110);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(ui.activeCutTimeSelection, isNull);
+      expect(target.getClips().map((c) => (c.startFrame, c.endFrame)),
+          unorderedEquals([(0, 20), (20, 80), (80, clip.endFrame - 20)]));
+      expect(comp.cutRipplePaste(atFrame: 0, target: target).endFrame, 30);
+    });
+
+    testWidgets('scrubbing to a clip highlights just its track edge', (tester) async {
+      final p = await mount(tester);
+      final comp = p.uiState.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 400);
+      comp.addSequenceLayer();
+      p.uiState.model.refresh();
+      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      await tester.pumpAndSettle();
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final edge = ruler.topLeft + Offset(axis.xOf(400) * ruler.width / axis.width, ruler.height / 4);
+      final drag = await tester.startGesture(edge - const Offset(34, 0), kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 60));
+      await drag.moveTo(edge - const Offset(8, 0));
+      await tester.pump();
+      await drag.moveTo(edge + const Offset(3, 0));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 400);
+      final cue = find.byKey(const ValueKey('ctl-latched-edge'));
+      final lit = tester.getRect(cue);
+      final row = tester.getRect(find.byKey(ValueKey('ctl-row-${target.internallayerId}')));
+      expect(lit.top, greaterThanOrEqualTo(row.top));
+      expect(lit.bottom, lessThanOrEqualTo(row.bottom));
+      expect(lit.width, lessThan(7));
+      await drag.up();
+      await tester.pump();
+      expect(cue, findsNothing);
+    });
+
     testWidgets('Shift+M drops a marker at the playhead', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;

@@ -6,5 +6,5 @@ pub fn evaluate(expression: &str, context: &ExpressionContext) -> Result<BezierP
         return Err("expressions nest more than a hundred deep".into());
     }
     let program = program_for(expression).map_err(|why| why.to_string())?;
-    script::run_path(&program, context)
+    script::run_path(&program.code, context)
 }

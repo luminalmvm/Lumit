@@ -11,7 +11,7 @@ fn pixels(bytes: usize) -> CompLayerPixels {
         elsewhere: Vec::new(),
         width: 4,
         height: 4,
-        rgba: Arc::new(vec![0u8; bytes]),
+        source: DecodedSource::Host(vec![0u8; bytes].into()),
         format: lumit_media::decode::PixelFormat::Srgb8,
         natural_w: 4,
         natural_h: 4,
@@ -124,6 +124,7 @@ fn an_export_refuses_the_frame_a_model_would_not_paint() {
     };
     let job = || CompJob {
         layer,
+        needs_host: true,
         at: 0.0,
         item,
         source: lumit_media::sequence::MediaSource::file("Z:/definitely/not/here/gone.mp4"),
@@ -199,7 +200,7 @@ fn a_changed_file_is_not_decoded_from_its_old_index() {
     };
     let cache = dir.path().join("media-index");
     let mut index = lumit_media::index::build_frame_index(&file).unwrap();
-    index.entries.truncate(10);
+    index.entries = index.entries.iter().take(10).cloned().collect();
     index.save_to(&cache).unwrap();
 
     let Some(replacement) = lumit_media::index::tests_support::vfr_fixture(dir.path()) else {

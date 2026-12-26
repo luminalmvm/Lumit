@@ -578,14 +578,14 @@ class _SyncRingState extends State<SyncRing>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // An endless turn is Full's alone, as the other busy loops are.
-    final moving = ThemeScope.of(context).motion.carries;
-    if (moving && _turn == null) {
-      _turn = AnimationController(
-          vsync: this, duration: const Duration(milliseconds: 900))
-        ..repeat();
-    } else if (!moving) {
-      _turn?.dispose();
-      _turn = null;
+    if (loops(context)) {
+      final turn = _turn ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 900),
+      );
+      if (!turn.isAnimating) turn.repeat();
+    } else {
+      _turn?.stop();
     }
   }
 
@@ -598,7 +598,7 @@ class _SyncRingState extends State<SyncRing>
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final turn = _turn;
+    final turn = _turn?.isAnimating == true ? _turn : null;
     final ring = CustomPaint(
       painter:
           _RingPainter(t.hairlineStrong, turn == null ? null : t.textPrimary),

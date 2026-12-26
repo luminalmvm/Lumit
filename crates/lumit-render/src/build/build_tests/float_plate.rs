@@ -111,7 +111,7 @@ fn float_layer_comp(
         elsewhere: Vec::new(),
         width: 4,
         height: 4,
-        rgba: rgba.into(),
+        source: crate::decode::source::DecodedSource::Host(rgba.into()),
         format: lumit_media::decode::PixelFormat::LinearF32,
         natural_w: 4,
         natural_h: 4,

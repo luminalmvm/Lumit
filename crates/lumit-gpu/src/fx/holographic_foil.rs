@@ -8,10 +8,12 @@
 //! their own, one after another, so changing Material or turning on wear
 //! later seldom waits.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 use super::hologram::{Copies, Halver};
 use super::lens_blur::{bind_layout, Slot};
@@ -113,7 +115,7 @@ impl Sums {
             bind_group_layouts: &[&layout],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some(label),
             layout: Some(&pl),
             module,
@@ -171,18 +173,21 @@ impl HolographicFoilFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_holo_core.wgsl"),
-                    include_str!("../fx_holo_relief.wgsl"),
-                    include_str!("../fx_holo_shatter.wgsl"),
-                    include_str!("../fx_holo_glitter.wgsl"),
-                    include_str!("../fx_holo_sparkle.wgsl"),
-                    include_str!("../fx_holographic_foil.wgsl"),
-                    include_str!("../fx_holo_tables.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_holo_core.wgsl"),
+                        include_str!("../fx_holo_relief.wgsl"),
+                        include_str!("../fx_holo_shatter.wgsl"),
+                        include_str!("../fx_holo_glitter.wgsl"),
+                        include_str!("../fx_holo_sparkle.wgsl"),
+                        include_str!("../fx_holographic_foil.wgsl"),
+                        include_str!("../fx_holo_tables.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         let mut slots = vec![
             (0, Slot::Tex),
@@ -217,13 +222,6 @@ impl HolographicFoilFx {
         }
     }
 
-    pub(super) fn build(&self) {
-        use rayon::prelude::*;
-        (0..self.pipelines.len()).into_par_iter().for_each(|at| {
-            self.pipeline(at);
-        });
-    }
-
     /// Pipeline `at` (kernel times two, plus one for the full one), built on
     /// first use with MATERIAL, FULL and SHARES fixed, so FXC compiles only
     /// that code. A pipeline another thread is building is
@@ -241,7 +239,7 @@ impl HolographicFoilFx {
                 ("SHARES".to_owned(), f64::from(u8::from(shares))),
             ]);
             self.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-holographic-foil"),
                     layout: Some(&self.pl),
                     module: &self.module,
@@ -294,8 +292,8 @@ fn pipeline_for(op: &HolographicFoilOp<'_>, flags: u32) -> usize {
 /// the engine lets them go it stops after the build in hand.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
-    let fx = Arc::downgrade(fx);
-    let lean = (0..KERNELS).map(|k| 2 * k);
+    let fx: std::sync::Weak<HolographicFoilFx> = Arc::downgrade(fx);
+    let lean = (0..KERNELS / 2).map(|m| 2 * m);
     let order: Vec<usize> = std::iter::once(first ^ 1)
         .chain(lean.clone())
         .chain(lean.map(|at| at + 1))
@@ -318,6 +316,20 @@ fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
 fn build_the_rest(_fx: &Arc<HolographicFoilFx>, _first: usize) {}
 
 impl FxEngine {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn prepare_foil(&self, ctx: &GpuContext, checkpoint: &impl Fn() -> bool) -> bool {
+        let fx = self
+            .holographic_foil
+            .get_or_init(|| Arc::new(HolographicFoilFx::new(&ctx.device, ctx.working())));
+        for variant in 0..fx.pipelines.len() {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(variant);
+        }
+        true
+    }
+
     /// Holographic foil over a linear working texture (premultiplied),
     /// returning a new one of the same size.
     pub fn holographic_foil(

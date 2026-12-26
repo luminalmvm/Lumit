@@ -1,6 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub const MOST_LIGHTS: usize = 4;
 const SIDE: u32 = 32;

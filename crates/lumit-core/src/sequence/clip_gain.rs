@@ -35,27 +35,28 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Property
 #[must_use]
 pub fn shifted(gain: &Property, by: Rational) -> Property {
     let mut out = gain.clone();
-    if let Animation::Keyframed(keys) = &mut out.animation {
-        for key in keys.iter_mut() {
+    let _ = out.animation.map_clock(&mut |keys| {
+        for key in keys {
             if let Ok(moved) = key.time.checked_add(by) {
                 key.time = moved;
             }
         }
-    }
+        Some(())
+    });
     out
 }
 
 #[must_use]
 pub fn raised(gain: &Property, db: f64) -> Property {
     let mut out = gain.clone();
-    match &mut out.animation {
+    match out.animation.base_mut() {
         Animation::Static(v) => *v += db,
         Animation::Keyframed(keys) => {
             for key in keys.iter_mut() {
                 key.value += db;
             }
         }
-        Animation::Expression(_) => {}
+        Animation::Layered(_) | Animation::Expression(_) => {}
     }
     out
 }
@@ -115,20 +116,5 @@ impl Clip {
                 .fold(f64::NEG_INFINITY, f64::max),
             _ => self.gain_db.value_at(0.0),
         }
-    }
-}
-
-impl Clip {
-    pub(super) fn keys_moved(mut self, by: Rational) -> Clip {
-        self.gain_db = shifted(&self.gain_db, by);
-        crate::preset::shift_keys(&mut self.effects, by);
-        if let Some(inputs) = &mut self.inputs {
-            crate::preset::shift_keys(std::slice::from_mut(inputs), by);
-        }
-        let stored = self.grade_versions.iter_mut();
-        for version in stored.flat_map(|s| s.versions.iter_mut()) {
-            crate::preset::shift_keys(&mut version.effects, by);
-        }
-        self
     }
 }

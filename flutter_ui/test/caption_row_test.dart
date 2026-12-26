@@ -9,14 +9,14 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 void main() {
   CaptionRow row(String shown, List<String> words, {String? label}) =>
       CaptionRow.of(
-          BridgeCue(
+          BridgeCue(protected: false, canGroupNext: false,
             index: 0,
             start: const BridgeRational(num: 0, den: 1),
             end: const BridgeRational(num: 1, den: 1),
             text: shown,
             words: [
               for (final word in words)
-                BridgeCueWord(text: word, emphasis: false),
+                BridgeCueWord(needsReview: false, text: word, emphasis: false),
             ],
             breaks: Uint32List(0),
             label: label,

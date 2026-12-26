@@ -411,11 +411,12 @@ class ProjectCells {
   /// The item's length as a clock face, or null where there is none to state:
   /// a folder, a still, a solid, and footage that has not probed yet.
   final String? duration;
+  final double seconds;
 
   final String? date;
   final String? path;
   const ProjectCells(
-      {this.items, this.size, this.fps, this.duration, this.date, this.path});
+      {this.items, this.size, this.fps, this.duration, this.seconds = 0, this.date, this.path});
 }
 
 /// A file's modified time as the Date column writes it, `2026-10-29 22:27`,

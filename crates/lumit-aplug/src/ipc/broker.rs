@@ -25,12 +25,12 @@
 //! quirks table only puts a floor under it. Control actions — describe, create,
 //! save — keep the two seconds, because those happen when nothing is playing.
 //!
-//! **Three consecutive failures disable the plugin for the session.** A missed
-//! deadline and a dead process are the same kind of event: a strike. One or two
-//! strikes cost that block and buy a restart; the third stops trying, and every
-//! block from then on comes back failed so the caller ships the sound dry. A
-//! successful action puts the count back to nought — *consecutive* is the word
-//! docs/12 §2.3 uses and it is the word this obeys.
+//! A late block is sent dry while the broker finishes the in-flight request.
+//! The next request drains that reply before reusing the shared slots. A crash
+//! or a block still pending at the control deadline puts the broker through
+//! the restart path. Three consecutive failures disable the module for the
+//! session and subsequent blocks pass through dry. A successful response
+//! clears the failure count.
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
 //! keeping: the host owns every parameter value and the last state blob, so a
@@ -51,7 +51,7 @@ use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{Listener, SendHalf};
 use thiserror::Error;
 
-use crate::describe::{PluginDescriptor, Refusal};
+use crate::describe::{PluginDescriptor, Refusal, ScanReport};
 use crate::ipc::handles::{Handle, KIND_INSTANCE};
 use crate::ipc::pipe::{self, PipeError};
 use crate::ipc::proto::{Bring, BrokerMessage, HostMessage, InstanceId, Slot, PROTOCOL_VERSION};
@@ -139,25 +139,63 @@ pub fn set_enabled(identifier: &str, enabled: bool) {
     }
 }
 
-static BROKERS: std::sync::OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<Broker>>>>> =
-    std::sync::OnceLock::new();
+type BrokerKey = (PathBuf, Option<(u64, u64)>);
+type ModuleBrokers = BTreeMap<BrokerKey, Arc<crate::exclusive::Exclusive<Broker>>>;
+static LIVE: Mutex<ModuleBrokers> = Mutex::new(BTreeMap::new());
+static RENDER: Mutex<ModuleBrokers> = Mutex::new(BTreeMap::new());
 
-pub fn module_broker(module: &std::path::Path) -> Result<Arc<Mutex<Broker>>, BrokerError> {
-    let key = module.to_path_buf();
-    let table = BROKERS.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut held = table.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(existing) = held.get(&key) {
-        return Ok(Arc::clone(existing));
+pub fn module_broker(
+    module: &std::path::Path,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    cached_broker(module, &LIVE)
+}
+
+pub(crate) fn render_broker(
+    module: &std::path::Path,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    cached_broker(module, &RENDER)
+}
+
+pub(crate) fn retain_modules(
+    keep: &std::collections::BTreeSet<BrokerKey>,
+) -> Vec<Arc<crate::exclusive::Exclusive<Broker>>> {
+    let mut retire = Vec::new();
+    for table in [&LIVE, &RENDER] {
+        let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
+        for (key, broker) in std::mem::take(&mut *table) {
+            if keep.contains(&key) {
+                table.insert(key, broker);
+            } else {
+                retire.push(broker);
+            }
+        }
     }
-    let mut config = BrokerConfig::new(&key);
+    retire
+}
+
+fn cached_broker(
+    module: &std::path::Path,
+    table: &Mutex<ModuleBrokers>,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    let key = (module.to_path_buf(), crate::discover::stamp_of(module));
+    if let Some(existing) = table
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+    {
+        return Ok(existing);
+    }
+    let mut config = BrokerConfig::new(module);
     config.disabled = session_disabled();
-    let mut broker = Broker::spawn(config)?;
-    // Describe before anything asks for an instance: the broker's own
-    // descriptor cache is what a restart replays from.
-    broker.describe()?;
-    let broker = Arc::new(Mutex::new(broker));
-    held.insert(key, Arc::clone(&broker));
-    Ok(broker)
+    let broker = Arc::new(crate::exclusive::Exclusive::new(Broker::spawn(config)?));
+    let active = table
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(key)
+        .or_insert_with(|| Arc::clone(&broker))
+        .clone();
+    Ok(active)
 }
 
 #[must_use]
@@ -248,19 +286,17 @@ impl BrokerConfig {
     }
 }
 
-#[derive(Clone)]
-struct InstanceRecord {
-    bring: Bring,
-    restart: bool,
-}
-
 pub struct Created {
     pub instance: InstanceId,
     pub latency: u32,
     pub warning: Option<String>,
 }
 
+mod editors;
+
 struct Link {
+    editors: editors::Replies,
+    next_request: u64,
     child: Child,
     job: lumit_tether::Job,
     sender: SendHalf,
@@ -277,14 +313,15 @@ pub struct Broker {
     config: BrokerConfig,
     ring: Ring,
     link: Option<Link>,
-    descriptors: Vec<PluginDescriptor>,
-    rejected: Vec<Refusal>,
-    instances: BTreeMap<InstanceId, InstanceRecord>,
+    report: ScanReport,
+    instances: BTreeMap<InstanceId, Bring>,
+    restart_requested: std::collections::BTreeSet<InstanceId>,
     next_index: u32,
     next_slot: Slot,
     strikes: u32,
     disabled: bool,
     restarts: usize,
+    late_audio: Option<Instant>,
 }
 
 impl Broker {
@@ -298,14 +335,15 @@ impl Broker {
             config,
             ring,
             link: None,
-            descriptors: Vec::new(),
-            rejected: Vec::new(),
+            report: ScanReport::default(),
             instances: BTreeMap::new(),
+            restart_requested: Default::default(),
             next_index: 0,
             next_slot: 0,
             strikes: 0,
             disabled: false,
             restarts: 0,
+            late_audio: None,
         };
         broker.start(&identifier)?;
         Ok(broker)
@@ -361,8 +399,13 @@ impl Broker {
             }
         }
 
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || read_loop(listener, &tx));
+        let (tx, rx) = mpsc::sync_channel(1);
+        let editors = editors::Replies::default();
+        let replies = editors.clone();
+        std::thread::spawn(move || {
+            read_loop(listener, &tx, &replies);
+            replies.disconnected();
+        });
 
         let patience = self.config.patience;
         let sender = match lumit_tether::start::first_word(&mut child, &rx, patience) {
@@ -379,6 +422,8 @@ impl Broker {
             job,
             sender,
             incoming: rx,
+            editors,
+            next_request: 0,
         });
 
         // Whoever connected says a nonce first. That much anybody can do; it
@@ -472,16 +517,19 @@ impl Broker {
         let disabled = self.disabled_now().into_iter().collect();
         let deadline = describe_deadline(&self.config.quirks);
         match self.action(&HostMessage::Describe { disabled }, deadline) {
-            Ok(BrokerMessage::Described { plugins, rejected }) => {
-                self.descriptors = plugins;
-                self.rejected = rejected;
-                Ok(&self.descriptors)
+            Ok(BrokerMessage::Described(report)) => {
+                self.report = report;
+                Ok(&self.report.described)
             }
             Ok(_) => Err(BrokerError::Unexpected(
                 "something other than a description",
             )),
             Err(fault) => Err(self.fault_error(&fault)),
         }
+    }
+
+    pub(crate) fn into_report(mut self) -> ScanReport {
+        std::mem::take(&mut self.report)
     }
 
     pub(crate) fn describe_within(
@@ -491,9 +539,8 @@ impl Broker {
         let disabled = self.disabled_now().into_iter().collect();
         Some(
             match self.exchange(&HostMessage::Describe { disabled }, patience) {
-                Ok(BrokerMessage::Described { plugins, rejected }) => {
-                    self.descriptors = plugins;
-                    self.rejected = rejected;
+                Ok(BrokerMessage::Described(report)) => {
+                    self.report = report;
                     Ok(())
                 }
                 Ok(BrokerMessage::Failed { action, message }) => {
@@ -513,23 +560,23 @@ impl Broker {
 
     #[must_use]
     pub fn descriptors(&self) -> &[PluginDescriptor] {
-        &self.descriptors
+        &self.report.described
     }
 
     #[must_use]
     pub fn rejected(&self) -> &[Refusal] {
-        &self.rejected
+        &self.report.rejected
     }
 
     pub fn create_instance(&mut self, bring: Bring) -> Result<Created, BrokerError> {
+        if self.is_switched_off(&bring.plugin_id) {
+            return Err(BrokerError::Disabled);
+        }
         let handle =
             Handle::encode(KIND_INSTANCE, self.next_index).ok_or(BrokerError::NoMoreHandles)?;
         self.next_index = self.next_index.saturating_add(1);
         let instance = handle.bits();
-        let record = InstanceRecord {
-            bring: bring.clone(),
-            restart: false,
-        };
+        let record = bring.clone();
         let message = HostMessage::CreateInstance { instance, bring };
         let load = describe_deadline(&self.config.quirks);
         match self.action(&message, load) {
@@ -566,6 +613,20 @@ impl Broker {
         at: Transport,
         margin: Duration,
     ) -> Result<(), String> {
+        self.process_routed(instance, input, None, output, events, at, margin)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn process_routed(
+        &mut self,
+        instance: InstanceId,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        at: Transport,
+        margin: Duration,
+    ) -> Result<(), String> {
         if self.disabled {
             return Err("the plugin is disabled for this session".to_owned());
         }
@@ -573,29 +634,49 @@ impl Broker {
             return Err("no such plugin instance".to_owned());
         }
 
+        let deadline = self.config.quirks.block_deadline(margin);
+        let started = Instant::now();
+        self.finish_late_audio(deadline)
+            .map_err(|fault| fault.sentence())?;
         let in_slot = self.take_slot();
         let out_slot = self.take_slot();
         if let Err(error) = self.ring.write_block(in_slot, input) {
             return Err(error.to_string());
         }
+        let sidechain = if let Some(samples) = sidechain {
+            let slot = self.take_slot();
+            self.ring
+                .write_block(slot, samples)
+                .map_err(|error| error.to_string())?;
+            Some(slot)
+        } else {
+            None
+        };
 
         let message = HostMessage::Process {
             instance,
             input: in_slot,
+            sidechain,
             output: out_slot,
             events: events.to_vec(),
             at,
         };
-        let deadline = self.config.quirks.block_deadline(margin);
-        match self.action(&message, deadline) {
+        let reply = self.exchange(&message, deadline.saturating_sub(started.elapsed()));
+        if matches!(reply, Err(Fault::Timeout)) {
+            self.late_audio = Some(started);
+            return Err(Fault::Timeout.sentence());
+        }
+        match self.complete(reply) {
             Ok(BrokerMessage::Processed { slot, restart }) => {
-                if let Some(record) = self.instances.get_mut(&instance) {
-                    record.restart = restart;
+                if restart {
+                    self.restart_requested.insert(instance);
+                } else {
+                    self.restart_requested.remove(&instance);
                 }
-                match self.ring.read_block(slot, output) {
-                    Ok(_) => Ok(()),
-                    Err(error) => Err(error.to_string()),
-                }
+                self.ring
+                    .read_block(slot, output)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
             }
             Ok(_) => Err("the broker answered out of turn".to_owned()),
             Err(fault) => Err(fault.sentence()),
@@ -604,7 +685,7 @@ impl Broker {
 
     #[must_use]
     pub fn wants_restart(&self, instance: InstanceId) -> bool {
-        self.instances.get(&instance).is_some_and(|r| r.restart)
+        self.restart_requested.contains(&instance)
     }
 
     pub fn save(&mut self, instance: InstanceId) -> Result<Vec<u8>, BrokerError> {
@@ -615,7 +696,7 @@ impl Broker {
                 // plugin's memory of itself as of the last save rather than as
                 // of the day the project was opened.
                 if let Some(record) = self.instances.get_mut(&instance) {
-                    record.bring.state = Some(bytes.clone());
+                    record.state = Some(bytes.clone());
                 }
                 Ok(bytes)
             }
@@ -625,6 +706,7 @@ impl Broker {
     }
 
     pub fn destroy(&mut self, instance: InstanceId) {
+        self.restart_requested.remove(&instance);
         if self.instances.remove(&instance).is_none() {
             return;
         }
@@ -673,7 +755,27 @@ impl Broker {
                 "the plugin is disabled for this session".to_owned(),
             ));
         }
-        match self.exchange(message, deadline) {
+        let started = Instant::now();
+        self.finish_late_audio(deadline)?;
+        let reply = self.exchange(message, deadline.saturating_sub(started.elapsed()));
+        self.complete(reply)
+    }
+
+    fn finish_late_audio(&mut self, wait: Duration) -> Result<(), Fault> {
+        let Some(started) = self.late_audio else {
+            return Ok(());
+        };
+        let watchdog = self.config.quirks.control_timeout;
+        let result = self.wait_for(wait.min(watchdog.saturating_sub(started.elapsed())));
+        if matches!(result, Err(Fault::Timeout)) && started.elapsed() < watchdog {
+            return Err(Fault::Timeout);
+        }
+        self.late_audio = None;
+        self.complete(result).map(|_| ())
+    }
+
+    fn complete(&mut self, result: Result<BrokerMessage, Fault>) -> Result<BrokerMessage, Fault> {
+        match result {
             Ok(BrokerMessage::Failed { action, message }) => {
                 // A plugin that answers "no" is not a plugin that has gone
                 // wrong: the block is lost, the process is fine, and the next
@@ -758,24 +860,25 @@ impl Broker {
         self.next_slot = 0;
         self.start(&identifier)?;
 
-        let load = describe_deadline(&self.config.quirks);
-        let disabled = self.disabled_now().into_iter().collect();
-        let Ok(BrokerMessage::Described { plugins, rejected }) =
-            self.exchange(&HostMessage::Describe { disabled }, load)
-        else {
-            self.kill();
-            return Err(BrokerError::Unexpected("no description on restart"));
-        };
-        self.descriptors = plugins;
-        self.rejected = rejected;
-        let records: Vec<(InstanceId, InstanceRecord)> = self
+        let disabled = self.disabled_now();
+        self.report
+            .described
+            .retain(|plugin| !disabled.contains(&plugin.id));
+        let records: Vec<(InstanceId, Bring)> = self
             .instances
             .iter()
+            .filter(|(_, record)| !disabled.contains(&record.plugin_id))
             .map(|(id, record)| (*id, record.clone()))
             .collect();
+        let control = describe_deadline(&self.config.quirks);
         for (instance, record) in records {
-            let bring = record.bring;
-            let made = self.exchange(&HostMessage::CreateInstance { instance, bring }, load);
+            let made = self.exchange(
+                &HostMessage::CreateInstance {
+                    instance,
+                    bring: record,
+                },
+                control,
+            );
             if made.is_err() {
                 self.kill();
                 return Err(BrokerError::Unexpected("no instance on restart"));
@@ -789,6 +892,7 @@ impl Broker {
     }
 
     fn end(&mut self, grace: Duration) {
+        self.late_audio = None;
         if let Some(mut link) = self.link.take() {
             if !grace.is_zero() {
                 let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
@@ -836,9 +940,7 @@ fn next_identifier() -> Result<String, BrokerError> {
 /// The reading thread: accept the one connection, hand the writing half back,
 /// then read until the pipe closes.
 ///
-/// It holds no lock and takes none, which is what lets the host wait on a
-/// deadline rather than on the plugin (docs/14 §1).
-fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
+fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>, replies: &editors::Replies) {
     let Ok(stream) = pipe::accept(&listener) else {
         let _ = tx.send(Incoming::Gone);
         return;
@@ -849,6 +951,8 @@ fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
     }
     loop {
         match pipe::recv::<_, BrokerMessage>(&mut receiver) {
+            Ok(BrokerMessage::EditorReady { instance }) => replies.ready(instance),
+            Ok(BrokerMessage::Editor { request, result }) => replies.complete(request, result),
             Ok(message) => {
                 if tx.send(Incoming::Message(Box::new(message))).is_err() {
                     return;

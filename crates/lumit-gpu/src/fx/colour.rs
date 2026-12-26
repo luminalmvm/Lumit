@@ -676,7 +676,7 @@ impl FxEngine {
         h: u32,
         op: &CurvesOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-curves-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-curves-out");
         let mut t = [[0.0f32; 4]; 5 * CURVE_VEC4S];
         for (c, table) in op.t.iter().enumerate() {
             for (i, v) in table.iter().enumerate() {
@@ -766,7 +766,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &HueSaturationOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-hue-saturation-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-hue-saturation-out");
         self.dispatch_matted(
             ctx,
             &self.hue_saturation,

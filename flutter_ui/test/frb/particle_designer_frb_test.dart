@@ -21,7 +21,7 @@ void main() {
     final project = p.state.project!;
     final comp = project.newComposition(name: 'Scene');
     final footage = project.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
     layer.addEffect(name: 'particulate');
     final head = layer.getEffects().single.id();
@@ -135,7 +135,7 @@ void main() {
     final project = p.state.project!;
     final comp = project.newComposition(name: 'Scene');
     final footage = project.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
     layer.addEffect(name: 'particulate');
     final head = layer.getEffects().single.id();

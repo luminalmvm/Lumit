@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -10,7 +9,7 @@ import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
 import '../l10n/strings.dart';
 import '../shell/create_captions_dialog_frb.dart'
-    show importCaptionsFrb, speakerLabelsName;
+    show CaptionPunctuationRemoval, captionPunctuation, importCaptionsFrb, speakerLabelsName;
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/settings_account.dart' show askBefore;
@@ -53,7 +52,9 @@ Future<void> showCaptionStylePopover(
   required CompositionReference comp,
   required LayerReference layer,
   required VoidCallback onEdited,
-}) {
+}) async {
+  await loadCaptionStyles(ui.workspace);
+  if (!context.mounted) return;
   final height = comp.getSettings().height;
   String? worn() {
     try {
@@ -74,7 +75,16 @@ Future<void> showCaptionStylePopover(
     builder: (close) => StatefulBuilder(
       builder: (context, setState) {
         final t = ThemeScope.of(context).theme;
-        void pick(CaptionLookChoice choice) {
+        Future<void> pick(CaptionLookChoice choice) async {
+          if (choice.single && layer.captions()?.limits.words != 1) {
+            final agree = await askLumitChoice<bool>(
+              context: context,
+              title: choice.title,
+              question: l10n.speechGroupWord,
+              answers: [(l10n.apply, true)],
+            );
+            if (agree != true || !context.mounted) return;
+          }
           try {
             applyCaptionLook(app.project, comp, layer, choice);
             onEdited();
@@ -107,7 +117,13 @@ Future<void> showCaptionStylePopover(
               !await mayTake(chosen.trim())) {
             return;
           }
-          saveCaptionStyle(ui.workspace, chosen.trim(), layer);
+          try {
+            await saveCaptionStyle(ui.workspace, chosen.trim(), layer);
+          } catch (_) {
+            app.postNotice(l10n.captionsEditFailed, error: true);
+            return;
+          }
+          if (!context.mounted) return;
           setState(() => wearing = worn());
         }
 
@@ -234,7 +250,7 @@ Future<void> showCaptionLimitsPopover(
                 min: min,
                 max: max,
                 decimals: decimals,
-                speed: decimals > 0 ? 0.1 : 1,
+                speed: decimals == 2 ? 0.01 : decimals > 0 ? 0.1 : 1,
                 suffix: suffix == null ? null : ' $suffix',
                 zeroLabel: zero,
                 onChanged: onChanged,
@@ -244,7 +260,7 @@ Future<void> showCaptionLimitsPopover(
       const words = [0, 1, 2, 3, 4, 5, 6, 8, 10];
       final seconds = l10n.unitSymbolSeconds;
       return FloatSurface(
-        width: 260,
+        width: 460,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Column(
@@ -281,15 +297,30 @@ Future<void> showCaptionLimitsPopover(
                     suffix: l10n.unitSymbolFramesShort),
               ),
               row(
+                l10n.captionsFillGapsUpTo,
+                number('caption-limits-fill-gaps', held.fillGapsUpToMs / 1000, 0, 20,
+                    (v) => keep(held.copyWith(fillGapsUpToMs: (v * 1000).round())),
+                    decimals: 2, suffix: seconds, zero: l10n.captionsOff),
+              ),
+              row(
+                l10n.captionsSplitPunctuation,
+                captionPunctuation(held.splitPunctuation,
+                    (v) => keep(held.copyWith(splitPunctuation: v))),
+              ),
+              row(
+                l10n.captionsRemovePunctuation,
+                CaptionPunctuationRemoval(held.removePunctuation,
+                    (v) => keep(held.copyWith(removePunctuation: v))),
+              ),
+              row(
                 l10n.captionsShortest,
                 number(
                     'caption-limits-shortest',
                     held.minDurationMs / 1000,
-                    0.1,
+                    0.01,
                     10,
-                    (v) =>
-                        keep(held.copyWith(minDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.shortest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(
@@ -297,11 +328,10 @@ Future<void> showCaptionLimitsPopover(
                 number(
                     'caption-limits-longest',
                     held.maxDurationMs / 1000,
-                    1,
+                    0.01,
                     20,
-                    (v) =>
-                        keep(held.copyWith(maxDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.longest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(
@@ -415,14 +445,26 @@ List<MenuEntry> captionExportRows(
   }
 
   return [
-    MenuEntry(l10n.captionsFormatSrt,
-        () => unawaited(write(BridgeCaptionFormat.srt, 'srt'))),
-    MenuEntry(l10n.captionsFormatVtt,
-        () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt'))),
-    MenuEntry(l10n.captionsFormatTtml,
-        () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml'))),
-    MenuEntry(l10n.captionsFormatText,
-        () => unawaited(write(BridgeCaptionFormat.txt, 'txt'))),
+    MenuEntry(
+      l10n.captionsFormatSrt,
+      () => unawaited(write(BridgeCaptionFormat.srt, 'srt')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatVtt,
+      () => unawaited(write(BridgeCaptionFormat.vtt, 'vtt')),
+      tip: l10n.captionExportWord,
+    ),
+    MenuEntry(
+      l10n.captionsFormatTtml,
+      () => unawaited(write(BridgeCaptionFormat.ttml, 'ttml')),
+      tip: l10n.captionExportCue,
+    ),
+    MenuEntry(
+      l10n.captionsFormatText,
+      () => unawaited(write(BridgeCaptionFormat.txt, 'txt')),
+      tip: l10n.captionExportPlain,
+    ),
   ];
 }
 
@@ -435,6 +477,20 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
     } catch (_) {
       app.postNotice(l10n.captionsEditFailed, error: true);
     }
+  }
+
+  Future<void> regroup() async {
+    final manual = captions.cues.where((c) => c.protected).length;
+    if (manual > 0) {
+      final agree = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.captionsMakeAgain,
+        question: l10n.speechKeepEdits(manual),
+        answers: [(l10n.apply, true)],
+      );
+      if (agree != true || !context.mounted) return;
+    }
+    edit(() => layer.setCaptionLimits(limits: captions.limits, rebuild: true));
   }
 
   var languages = const <BridgeLanguage>[];
@@ -465,10 +521,6 @@ List<MenuEntry> captionMoreRows(BuildContext context, LumitState app,
         ),
     ]),
     MenuEntry.divider(),
-    MenuEntry(
-      l10n.captionsMakeAgain,
-      () => edit(
-          () => layer.setCaptionLimits(limits: captions.limits, rebuild: true)),
-    ),
+    MenuEntry(l10n.captionsMakeAgain, regroup),
   ];
 }

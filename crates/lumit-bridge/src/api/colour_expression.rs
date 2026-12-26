@@ -75,7 +75,7 @@ pub fn sample_colour_with_context(
                     },
                 )
             }
-            (scalar, _) => sample_scalar_with_context(scalar, time, layer, None, None),
+            (scalar, _) => sample_scalar_with_context(scalar, time, layer.clone(), None, None),
         })
         .collect();
     if let Some(context) = &context {

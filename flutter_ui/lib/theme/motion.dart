@@ -12,14 +12,14 @@
 //
 // **What the three levels keep.** Full plays everything. Minimal keeps the
 // motion that says something, where a row went or that a menu opened, as a
-// 50ms fade or slide, and drops the motion that is only manner: nothing rises,
+// 50ms reveal or slide, and drops the motion that is only manner: nothing rises,
 // grows, overshoots or trails. What is on a menu is there with the menu.
 // None plays nothing, and a widget given a still spec does not mount a
 // controller at all.
 //
 // **What no level drops.** The light a pressable thing takes under the
 // pointer. It is what says the thing can be pressed, so it is a state and not
-// a manner: Minimal fades it in 50ms and None shows it at once. Only the
+// a manner: Minimal reveals it in 50ms and None shows it at once. Only the
 // swell that goes with it at Full is motion.
 //
 // **What the two shapes change.** Studio is quick and quiet. Lantern's cards are soft, so things grow from where they
@@ -329,7 +329,7 @@ class Motion {
       );
 
   /// Minimal is the same under every shape: what is left is too short to
-  /// carry a manner. A 50ms fade or slide where the motion says something,
+  /// carry a manner. A 50ms reveal or slide where the motion says something,
   /// and nothing where it only decorates.
   static Motion _minimal(ThemeShape shape) {
     const snap = MotionSpec(_ms50, Curves.easeOut);

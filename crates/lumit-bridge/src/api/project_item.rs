@@ -14,6 +14,42 @@ use crate::api::{
     BridgeError,
 };
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeUsedRange {
+    pub item: Uuid,
+    pub start: f64,
+    pub end: f64,
+}
+
+impl ProjectReference {
+    #[frb(ignore)]
+    pub(crate) fn item_snapshot(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+        let state = self.state()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(state.store.snapshot())
+    }
+
+    #[frb(sync)]
+    pub fn used_item_ids(&self) -> Result<Vec<Uuid>, BridgeError> {
+        Ok(self.item_snapshot()?.used_items().into_iter().collect())
+    }
+
+    /// The stretches of each item that compositions show, in seconds of the
+    /// item's own time.
+    pub fn used_ranges(&self) -> Result<Vec<BridgeUsedRange>, BridgeError> {
+        Ok(self
+            .item_snapshot()?
+            .used_ranges()
+            .into_iter()
+            .flat_map(|(item, ranges)| {
+                ranges
+                    .into_iter()
+                    .map(move |(start, end)| BridgeUsedRange { item, start, end })
+            })
+            .collect())
+    }
+}
+
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemReference {
@@ -126,7 +162,7 @@ impl ItemReference {
             let doc = p.store.snapshot();
             let mut copier = Copier {
                 doc: &doc,
-                names: doc.items.iter().map(|i| i.name().to_owned()).collect(),
+                names: doc.project_items().map(|i| i.name().to_owned()).collect(),
                 seen: Vec::new(),
                 made: Vec::new(),
                 after: Vec::new(),
@@ -198,7 +234,8 @@ impl ItemReference {
             .filter_map(|op| match op {
                 Op::RemoveLayer { comp, layer }
                 | Op::SetSequenceClips { comp, layer, .. }
-                | Op::SetLayerGraphInputs { comp, layer, .. } => {
+                | Op::SetLayerGraphInputs { comp, layer, .. }
+                | Op::SpliceSequence { comp, layer, .. } => {
                     Some(crate::api::layer::LayerReference::new(project, comp, layer))
                 }
                 _ => None,
@@ -384,7 +421,11 @@ impl Copier<'_> {
             return None;
         }
         self.seen.push(id);
-        let mut item = self.doc.item(id)?.clone();
+        let mut item = self
+            .doc
+            .item(id)
+            .filter(|i| !i.is_private_artwork())?
+            .clone();
         let copy = Uuid::now_v7();
         match &mut item {
             ProjectItem::Footage(f) => f.id = copy,

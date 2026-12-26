@@ -3,6 +3,8 @@
 use super::selector::{near_weight, SelectorMode, SelectorShape};
 use super::*;
 
+mod captions;
+
 #[test]
 fn a_selector_is_read_from_its_fields_alone() {
     let read = |selectors| {
@@ -163,85 +165,6 @@ fn ease_high_and_low_bend_the_ramp() {
     assert!(s.weights_at(4, 0.0).iter().all(|w| (*w - 1.0).abs() < 1e-6));
 }
 
-#[test]
-fn spoken_selectors_follow_the_words_as_they_are_said() {
-    let spoken = [
-        SpokenWord {
-            chars: 0..2,
-            start: 1.0,
-            end: 2.0,
-            emphasis: false,
-        },
-        SpokenWord {
-            chars: 3..5,
-            start: 2.0,
-            end: 3.0,
-            emphasis: true,
-        },
-    ];
-    let pushes = |mode: SelectorMode,
-                  basis: SelectorBasis,
-                  shape: SelectorShape,
-                  ease: f64,
-                  lt: f64|
-     -> Vec<f32> {
-        let mut a = TextAnimator::new("Said");
-        a.selector.mode = mode;
-        a.selector.basis = basis;
-        a.selector.shape = shape;
-        a.selector.ease = ease;
-        a.position_y = Property::fixed(-10.0);
-        glyph_xforms(&[a], "ab cd", lt, &spoken)
-            .iter()
-            .map(|x| -x.position[1] / 10.0)
-            .collect()
-    };
-    let close = |got: Vec<f32>, want: [f32; 5]| {
-        let same =
-            got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-4);
-        assert!(same, "{got:?}, not {want:?}");
-    };
-    let words = SelectorBasis::Words;
-    let step = SelectorShape::Square;
-    close(
-        pushes(SelectorMode::Current, words, step, 0.0, 1.5),
-        [1.0, 1.0, 1.0, 0.0, 0.0],
-    );
-    close(pushes(SelectorMode::Said, words, step, 0.0, 2.5), [1.0; 5]);
-    close(
-        pushes(SelectorMode::Unsaid, words, step, 0.0, 1.5),
-        [0.0, 0.0, 0.0, 1.0, 1.0],
-    );
-    close(
-        pushes(SelectorMode::Emphasis, words, step, 0.0, 0.0),
-        [0.0, 0.0, 0.0, 1.0, 1.0],
-    );
-    let letters = SelectorBasis::Characters;
-    close(
-        pushes(SelectorMode::Said, letters, step, 0.0, 1.4),
-        [1.0, 0.0, 1.0, 0.0, 0.0],
-    );
-    let eased = pushes(
-        SelectorMode::Current,
-        words,
-        SelectorShape::Smooth,
-        0.5,
-        2.25,
-    );
-    for w in eased {
-        assert!((w - 0.5).abs() < 1e-4, "{w}");
-    }
-    assert!(pushes(SelectorMode::Said, words, SelectorShape::Bounce, 1.0, 1.5)[0] > 1.0);
-    assert!(pushes(SelectorMode::Said, words, SelectorShape::Ramp, 1.0, 1.5)[0] > 0.4);
-
-    let mut a = TextAnimator::new("Said");
-    a.selector.mode = SelectorMode::Said;
-    a.position_y = Property::fixed(-10.0);
-    for x in glyph_xforms(&[a], "ab cd", 2.5, &[]) {
-        assert_eq!(x.position[1], 0.0, "no words reach no letter");
-    }
-}
-
 fn proximity(radius: f64, shape: SelectorShape, target: uuid::Uuid) -> TextAnimator {
     TextAnimator {
         selector: RangeSelector {
@@ -260,6 +183,7 @@ fn proximity(radius: f64, shape: SelectorShape, target: uuid::Uuid) -> TextAnima
 fn a_proximity_selector_reaches_the_letters_near_its_target() {
     let target = uuid::Uuid::from_u128(7);
     let near = Near {
+        caption: None,
         middles: vec![
             Some([0.0, 0.0]),
             Some([50.0, 0.0]),
@@ -267,6 +191,7 @@ fn a_proximity_selector_reaches_the_letters_near_its_target() {
             None,
         ],
         targets: vec![(target, [0.0, 0.0])],
+        ..Near::default()
     };
     let ramp = glyph_xforms_near(
         &[proximity(100.0, SelectorShape::Ramp, target)],

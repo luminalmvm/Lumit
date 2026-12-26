@@ -1,6 +1,7 @@
 use super::{Op, OpError};
 use crate::anim::Animation;
 use crate::comp_graph::GraphNode;
+use crate::edits::comp_settings::through_lock;
 use crate::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, TransformProp,
 };
@@ -33,6 +34,10 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
     let shift = |t: CompTime| t.sub_dur(back).map_err(|_| OpError::InvalidSpan);
 
     let mut ops = vec![
+        Op::SetAutomaticDuration {
+            comp,
+            fixed: Some(c.duration),
+        },
         Op::SetWorkArea {
             comp,
             work_area: None,
@@ -185,10 +190,10 @@ fn comp_clock_moved_back(
 /// # In plain terms
 ///
 /// You swept a rectangle on the picture; this makes the composition that
-/// rectangle. The frame becomes the rectangle's size, and every unparented
-/// layer moves back by the rectangle's top-left corner. So do the anchor, masks,
-/// effect points and children of each adjustment layer and each layer that nests
-/// the comp, and its groups' and graph's effect points, so the picture stays where it was.
+/// rectangle. The frame becomes the rectangle's size, and every layer that is
+/// not parented to another moves back by the rectangle's top-left corner, so
+/// the picture inside the rectangle stays exactly where it was. Parented layers
+/// need no move of their own — they travel with the parent they hang from.
 ///
 /// **A position driven by an expression is left alone**, because there is no
 /// number to move: the expression decides where the layer goes on every frame,
@@ -214,10 +219,13 @@ pub(super) fn crop_comp_to_region(
         duration: c.duration,
         background: c.background,
     }];
-    let corner = (x, y);
-    for l in c.layers.iter().filter(|l| c.parent_of(l).is_none()) {
-        ops.extend(through_lock(comp, l, moved_back(comp, l, POSITION, corner)));
+    crate::edits::comp_settings::FrameChange {
+        canvas: (width, height),
+        offset: (-x, -y),
+        gain: 1.0,
     }
+    .apply(c, &mut ops);
+    let corner = (x, y);
     ops.extend(pictures_moved_back(c, corner, Layer::is_adjustment));
     for group in &c.groups {
         if let Some(effects) = effect_points_moved_back(&group.effects, corner) {
@@ -248,8 +256,7 @@ pub(super) fn crop_comp_to_region(
     }
     for parent in doc.comps() {
         ops.extend(pictures_moved_back(parent, corner, |l| {
-            !l.is_adjustment()
-                && matches!(l.kind, LayerKind::Precomp { comp: nested } if nested == comp)
+            !l.is_adjustment() && matches!(l.kind,LayerKind::Precomp {comp:id} if id==comp)
         }));
     }
     Ok(Op::Batch { ops })
@@ -338,7 +345,7 @@ fn moved_back<const N: usize>(
         .collect()
 }
 
-fn effect_points_moved_back(
+pub(crate) fn effect_points_moved_back(
     effects: &[EffectInstance],
     corner: (f64, f64),
 ) -> Option<Vec<EffectInstance>> {
@@ -376,24 +383,6 @@ fn effect_points_moved_back(
 /// The lock comes off and goes back on **inside the same batch**, so it is one
 /// undo step and the journal holds no unlocked moment anyone can stop at — and
 /// the batch's own reversal puts the switch back the same way.
-pub(crate) fn through_lock(comp: Uuid, layer: &Layer, ops: Vec<Op>) -> Vec<Op> {
-    if !layer.switches.locked || ops.is_empty() {
-        return ops;
-    }
-    let switch = |locked| Op::SetLayerLocked {
-        comp,
-        layer: layer.id,
-        locked,
-    };
-    let mut out = Vec::with_capacity(ops.len() + 2);
-    out.push(switch(false));
-    out.extend(ops);
-    out.push(switch(true));
-    out
-}
-
-/// `animation` with every value moved by `delta`, or `None` when there is
-/// nothing to move — an expression, or a shift of nought.
 fn shifted(animation: &Animation, delta: f64) -> Option<Animation> {
     if delta == 0.0 {
         return None;

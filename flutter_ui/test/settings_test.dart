@@ -44,15 +44,20 @@ void main() {
   /// whose preference stopped surviving a restart.
   test('every interface setting survives the file', () {
     final all = InterfaceSettings(
+      chromeLabels: ChromeLabels.words,
+      transitionSeconds: .5,
+      modelDevice: 'cpu',
+      speechModel: 'nano',
+      cutSilence: (threshold: -36, minimum: .3, before: .1, after: .2),
+      commandBox: false,
+      iconSet: IconSet.engraved,
       language: 'de',
       uiScale: 1.25,
       showTooltips: false,
       transformInEffectControls: true,
       retimeOpensToSpeed: true,
       retimeInSeconds: true,
-      videoAsSequenceLayer: true,
       streamsArrival: StreamsArrival.split,
-      cutSoundWithPicture: true,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
       wheelZoomAtPlayhead: true,
@@ -60,6 +65,7 @@ void main() {
       multiwaveWaveforms: false,
       reduceTransparency: true,
       waveformsFromBottom: true,
+      combineWaveformChannels: true,
       waveformScale: WaveformScale.logarithmic,
       showToneMap: true,
       boxSelect: BoxSelect.crossing,
@@ -72,6 +78,7 @@ void main() {
       wheelLoopsTabs: true,
       timeInFrames: true,
       cutAutoRipple: true,
+      cutVegasDrags: true,
       cutAutoCrossfade: true,
       cutSpeedLines: true,
       cutDefaultTransition: 'iris_wipe',
@@ -82,8 +89,8 @@ void main() {
       retimeRampInSeconds: true,
       retimeRampEase: 'smooth',
       cutFreezeKeepsSound: true,
-      cutVegasDrags: true,
       cutHeadWidth: 240,
+      cutVideoFraction: .7,
       quantiseSound: false,
       projectThumbnails: true,
       timelineMinimap: true,
@@ -124,9 +131,7 @@ void main() {
     expect(back.transformInEffectControls, isTrue);
     expect(back.retimeOpensToSpeed, isTrue);
     expect(back.retimeInSeconds, isTrue);
-    expect(back.videoAsSequenceLayer, isTrue);
     expect(back.streamsArrival, StreamsArrival.split);
-    expect(back.cutSoundWithPicture, isTrue);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
     expect(back.wheelZoomAtPlayhead, isTrue);
@@ -134,6 +139,7 @@ void main() {
     expect(back.multiwaveWaveforms, isFalse);
     expect(back.reduceTransparency, isTrue);
     expect(back.waveformsFromBottom, isTrue);
+    expect(back.combineWaveformChannels, isTrue);
     expect(back.waveformScale, WaveformScale.logarithmic);
     expect(back.showToneMap, isTrue);
     expect(back.boxSelect, BoxSelect.crossing);
@@ -146,6 +152,7 @@ void main() {
     expect(back.wheelLoopsTabs, isTrue);
     expect(back.timeInFrames, isTrue);
     expect(back.cutAutoRipple, isTrue);
+    expect(back.cutVegasDrags, isTrue);
     expect(back.cutAutoCrossfade, isTrue);
     expect(back.cutSpeedLines, isTrue);
     expect(back.cutDefaultTransition, 'iris_wipe');
@@ -156,8 +163,8 @@ void main() {
     expect(back.retimeRampInSeconds, isTrue);
     expect(back.retimeRampEase, 'smooth');
     expect(back.cutFreezeKeepsSound, isTrue);
-    expect(back.cutVegasDrags, isTrue);
     expect(back.cutHeadWidth, 240);
+    expect(back.cutVideoFraction, .7);
     expect(back.quantiseSound, isFalse);
     expect(back.projectThumbnails, isTrue);
     expect(back.timelineMinimap, isTrue);
@@ -190,9 +197,16 @@ void main() {
     expect(back.transcriptShortenToMs, 400);
     expect(back.transcriptLift, isTrue);
     expect(back.newKeyframes, NewKeyframes.hold);
+    expect(back.chromeLabels, ChromeLabels.words);
+    expect(back.transitionSeconds, .5);
+    expect(back.modelDevice, 'cpu');
+    expect(back.speechModel, 'nano');
+    expect(back.cutSilence, all.cutSilence);
+    expect(back.commandBox, isFalse);
+    expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 75);
+    expect(all.toJson().keys.length, 79);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -301,7 +315,7 @@ void main() {
 
     final first = Workspace()..load();
     expect(first.firstRunDone, isFalse);
-    first.setEditingStyle(speedGraph: true, sequenceLayers: true);
+    first.setEditingStyle(speedGraph: true);
 
     final second = Workspace()..load();
     expect(second.firstRunDone, isTrue);

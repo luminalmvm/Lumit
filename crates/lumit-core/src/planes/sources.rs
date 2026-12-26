@@ -110,7 +110,7 @@ fn clips(layer: &Layer) -> &[Clip] {
 fn footage(clip: &Clip) -> Option<Uuid> {
     match clip.source {
         ClipSource::Footage(item) => Some(item),
-        ClipSource::Comp(_) | ClipSource::Solid(_) => None,
+        ClipSource::Comp(_) | ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
 }
 

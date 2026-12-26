@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::geometry::{transform_path, Affine};
 use super::modifier::{ModifierKind, Repeater, ShapeEntry, ShapeGroup};
 use super::ShapeItem;
-use crate::anim::{Animation, Property};
+use crate::anim::Animation;
 
 #[must_use]
 pub fn expanded(entries: &[ShapeEntry], id: Uuid, t: f64) -> Option<Vec<ShapeEntry>> {
@@ -326,12 +326,12 @@ fn baked_item(item: &ShapeItem, (m, fade): &(Affine, f64), n: usize) -> ShapeIte
         key.path = transform_path(&key.path, m);
     }
     let scale = m.scale();
-    scaled(&mut out.stroke_width, scale);
+    out.stroke_width.animation.scale_values(scale);
     for dash in &mut out.dashes {
-        scaled(dash, scale);
+        dash.animation.scale_values(scale);
     }
-    scaled(&mut out.dash_offset, scale);
-    scaled(&mut out.opacity, *fade);
+    out.dash_offset.animation.scale_values(scale);
+    out.opacity.animation.scale_values(*fade);
     // The ramp's two points go with the copy, where both stand still; a
     // keyed point has no one place to move.
     let mut points = vec![
@@ -352,12 +352,4 @@ fn baked_item(item: &ShapeItem, (m, fade): &(Affine, f64), n: usize) -> ShapeIte
         }
     }
     out
-}
-
-/// `p` multiplied by `k`, every key of it. An expression is left to say its
-/// own number.
-fn scaled(p: &mut Property, k: f64) {
-    if let Some(by) = crate::anim::remapped(&p.animation, k, 0.0) {
-        p.animation = by;
-    }
 }

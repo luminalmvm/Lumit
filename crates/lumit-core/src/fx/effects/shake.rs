@@ -24,7 +24,6 @@
 //! been touched renders the bits it always did.
 
 use crate::anim::Animation;
-use crate::fx::builtins::scale_property;
 use crate::fx::{
     cpu, maths::shake_affine, maths::transform_op, maths::ShakeSample, maths::NO_SKEW,
     maths::SHAKE_MB_SAMPLES, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -755,7 +754,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
     let rows = |e: &mut EffectInstance, ids: &[&str], k: f64| {
         for p in &mut e.params {
             if let (true, EffectValue::Float(prop)) = (ids.contains(&p.id.as_str()), &mut p.value) {
-                scale_property(prop, k);
+                prop.animation.scale_values(k);
             }
         }
     };
@@ -795,7 +794,7 @@ pub fn migrate(e: &mut EffectInstance, wired: &dyn Fn(&str) -> bool) {
         Some(EffectValue::Float(p)) if !wired(id) => match &p.animation {
             Animation::Static(v) => v * k <= max,
             Animation::Keyframed(keys) => keys.iter().all(|key| key.value * k <= max),
-            Animation::Expression(_) => false,
+            Animation::Expression(_) | Animation::Layered(_) => false,
         },
         _ => false,
     };

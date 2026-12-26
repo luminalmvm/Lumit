@@ -1,5 +1,14 @@
 use super::*;
-use crate::OwnShaders;
+use crate::{own_shader::OwnShaders as _, pipeline_cache::DevicePipelines as _};
+
+/// `ViewParams` in `colour.wgsl`, laid out for the card.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct ViewParamsRaw {
+    gain: f32,
+    tone_map: u32,
+    origin: [u32; 2],
+}
 
 impl DisplayParams {
     /// What every export, every read-back oracle and the linearise pass use.
@@ -24,13 +33,66 @@ impl DisplayParams {
         self.gain == 1.0 && !self.tone_map
     }
 
-    pub(super) fn raw(&self) -> ViewParamsRaw {
+    fn raw(&self) -> ViewParamsRaw {
         ViewParamsRaw {
             gain: self.gain,
             tone_map: u32::from(self.tone_map),
-            _pad: [0.0; 2],
+            origin: [0; 2],
         }
     }
+}
+
+impl Default for DisplayParams {
+    fn default() -> Self {
+        Self::NEUTRAL
+    }
+}
+
+/// Single-target passes that draw a textured quad without blending or depth.
+pub(super) fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    target: wgpu::TextureFormat,
+    label: &'static str,
+    vertex: &'static str,
+    entry: &'static str,
+) -> DeferredRenderPipeline {
+    let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+    std::sync::LazyLock::new(Box::new(move || {
+        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some(vertex),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some(entry),
+                targets: &[Some(target.into())],
+                compilation_options: Default::default(),
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        })
+    }))
+}
+
+fn view_uniform(ctx: &GpuContext, label: &str, view: DisplayParams) -> wgpu::Buffer {
+    wgpu::util::DeviceExt::create_buffer_init(
+        &ctx.device,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: bytemuck::bytes_of(&view.raw()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        },
+    )
 }
 
 impl ColourEngine {
@@ -141,50 +203,34 @@ impl ColourEngine {
                     bind_group_layouts: &[&layout, &ocio_layout],
                     push_constant_ranges: &[],
                 });
-        let make_with = |pl: &wgpu::PipelineLayout,
-                         target: wgpu::TextureFormat,
-                         label: &'static str,
-                         entry: &'static str| {
-            let (device, pl, shader, cache) = (
-                ctx.device.clone(),
-                pl.clone(),
-                shader.clone(),
-                ctx.pipeline_cache().cloned(),
-            );
-            compiling::Compiling::start(move || {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs_fullscreen"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some(entry),
-                        targets: &[Some(target.into())],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: cache.as_ref(),
-                })
-            })
+        let make = |target, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                &pipeline_layout,
+                &shader,
+                target,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
-        let make = |target: wgpu::TextureFormat, label: &'static str, entry: &'static str| {
-            make_with(&pipeline_layout, target, label, entry)
+        let make_ocio = |target, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                &ocio_pipeline_layout,
+                &shader,
+                target,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
-        let make_ocio = |target: wgpu::TextureFormat, label: &'static str, entry: &'static str| {
-            make_with(&ocio_pipeline_layout, target, label, entry)
-        };
-        // All eight are started here, so they compile side by side.
-        let linearise = make(WORKING_FORMAT, "linearise", "fs_copy");
-        let linearise_ocio = make_ocio(WORKING_FORMAT, "linearise-ocio", "fs_ocio_in");
-        let linearise_decode = make(WORKING_FORMAT, "linearise-decode", "fs_decode");
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let snapshot = [
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Bgra8Unorm,
+        ]
+        .map(|format| make(format, "display-byte-snapshot", "fs_snapshot"));
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
             wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -215,24 +261,18 @@ impl ColourEngine {
             ..Default::default()
         });
         Self {
-            // Built on demand per working format; the sixteen-bit pair is the
-            // one nearly every project asks for, so it is made here rather
-            // than on the first frame.
-            linearise: std::sync::Mutex::new(std::collections::HashMap::from([(
-                WORKING_FORMAT,
-                std::sync::Arc::new(LinearisePair {
-                    plain: linearise.wait(),
-                    ocio: linearise_ocio.wait(),
-                    decode: linearise_decode.wait(),
-                }),
-            )])),
+            yuv_packer: Default::default(),
+            spans: upload::spans::pipeline(&ctx.device),
+            linearise: Default::default(),
             premultiplied: Default::default(),
-            display: display.wait(),
-            display_bgra: display_bgra.wait(),
-            display16: display16.wait(),
-            display_ocio: display_ocio.wait(),
-            display_bgra_ocio: display_bgra_ocio.wait(),
-            display16_ocio: display16_ocio.wait(),
+            display,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            snapshot,
+            display_bgra,
+            display16,
+            display_ocio,
+            display_bgra_ocio,
+            display16_ocio,
             shader,
             pipeline_layout,
             ocio_pipeline_layout,
@@ -242,66 +282,55 @@ impl ColourEngine {
             linear_sampler,
             neutral_buf: view_uniform(ctx, "colour-view-neutral", DisplayParams::NEUTRAL),
             view_buf: view_uniform(ctx, "colour-view", DisplayParams::NEUTRAL),
-            packer: std::sync::OnceLock::new(),
-            yuv_packer: std::sync::OnceLock::new(),
         }
     }
 
+    /// The linearise pipeline for one working format, building and keeping the
+    /// pair on first use.
+    ///
+    /// `with` is handed the pipeline rather than a clone of it, because a
+    /// `RenderPipeline` is not `Clone` and the map owns it — so the borrow ends
+    /// with the closure and the lock is never held across the pass.
+    ///
+    /// A poisoned lock cannot happen (nothing here panics while holding it) but
+    /// must not panic if it somehow did, so the fallback builds an uncached
+    /// pair: a slower frame, never a dead engine (docs/14 — no panics in engine
+    /// crates), which is the composite's rule for the same map.
     pub(super) fn linearise_pipelines(
         &self,
         ctx: &GpuContext,
         format: wgpu::TextureFormat,
     ) -> std::sync::Arc<LinearisePair> {
-        let build = || std::sync::Arc::new(self.build_linearise(ctx, format));
-        match self.linearise.lock() {
-            Ok(mut map) => std::sync::Arc::clone(map.entry(format).or_insert_with(build)),
-            Err(_) => build(),
+        if let Some(pair) = self
+            .linearise
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&format).cloned())
+        {
+            return pair;
         }
+        let pair = std::sync::Arc::new(self.build_linearise(ctx, format));
+        if let Ok(mut map) = self.linearise.lock() {
+            return map.entry(format).or_insert(pair).clone();
+        }
+        pair
     }
 
-    pub(super) fn linearise_with(
-        &self,
-        ctx: &GpuContext,
-        format: wgpu::TextureFormat,
-        layout: &wgpu::PipelineLayout,
-        label: &str,
-        entry: &str,
-    ) -> wgpu::RenderPipeline {
-        ctx.device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &self.shader,
-                    entry_point: Some("vs_fullscreen"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &self.shader,
-                    entry_point: Some(entry),
-                    targets: &[Some(format.into())],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
-            })
-    }
-
-    pub(super) fn build_linearise(
-        &self,
-        ctx: &GpuContext,
-        format: wgpu::TextureFormat,
-    ) -> LinearisePair {
-        let make = |layout: &wgpu::PipelineLayout, label: &str, entry: &str| {
-            self.linearise_with(ctx, format, layout, label, entry)
+    fn build_linearise(&self, ctx: &GpuContext, format: wgpu::TextureFormat) -> LinearisePair {
+        let make = |layout, label, entry| {
+            fullscreen_pipeline(
+                &ctx.device,
+                layout,
+                &self.shader,
+                format,
+                label,
+                "vs_fullscreen",
+                entry,
+            )
         };
         LinearisePair {
-            plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
             decode: make(&self.pipeline_layout, "linearise-decode", "fs_decode"),
+            plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
             ocio: make(&self.ocio_pipeline_layout, "linearise-ocio", "fs_ocio_in"),
         }
     }
@@ -330,6 +359,8 @@ impl ColourEngine {
             label,
             view,
             ocio,
+            ocio.map(|_| unencoded(src.format())),
+            [0; 2],
         )
     }
 
@@ -337,7 +368,7 @@ impl ColourEngine {
     /// the source resamples through the linear sampler, which is how a preview
     /// is reduced on the graphics card rather than after it.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn pass_sized(
+    fn pass_sized(
         &self,
         ctx: &GpuContext,
         pipeline: &wgpu::RenderPipeline,
@@ -348,6 +379,8 @@ impl ColourEngine {
         label: &str,
         view: DisplayParams,
         ocio: Option<&OcioArtefact>,
+        source_view: Option<wgpu::TextureFormat>,
+        origin: [u32; 2],
     ) -> wgpu::Texture {
         let scaled = size.is_some();
         let size = match size {
@@ -364,44 +397,30 @@ impl ColourEngine {
         // through one too — otherwise the hardware would decode footage code
         // values as sRGB before the input transform ever saw them.
         let plain = ocio.map(|_| unencoded(format)).filter(|f| *f != format);
-        let dst = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
+        let dst = ctx.colour_target(
+            label,
             size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | extra_usage,
-            view_formats: plain.as_slice(),
-        });
-        self.draw_onto(ctx, pipeline, src, &dst, plain, scaled, label, view, ocio);
-        dst
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_onto(
-        &self,
-        ctx: &GpuContext,
-        pipeline: &wgpu::RenderPipeline,
-        src: &wgpu::Texture,
-        dst: &wgpu::Texture,
-        plain: Option<wgpu::TextureFormat>,
-        scaled: bool,
-        label: &str,
-        view: DisplayParams,
-        ocio: Option<&OcioArtefact>,
-    ) {
+            wgpu::TextureUsages::RENDER_ATTACHMENT | extra_usage,
+            plain,
+        );
         // Queue writes are ordered against submissions, so writing here lands
         // before this pass's own submit — and before any other pass batched
         // into it, every one of which carries this same non-neutral view.
-        let view_buf = if view.is_neutral() {
-            &self.neutral_buf
+        let patch;
+        let params = if origin != [0; 2] {
+            let raw = ViewParamsRaw {
+                origin,
+                ..view.raw()
+            };
+            patch = ctx.uniform_bytes("display-region", bytemuck::bytes_of(&raw));
+            patch.binding()
+        } else if view.is_neutral() {
+            self.neutral_buf.as_entire_binding()
         } else {
             ctx.queue
                 .write_buffer(&self.view_buf, 0, bytemuck::bytes_of(&view.raw()));
-            &self.view_buf
+            self.view_buf.as_entire_binding()
         };
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -409,14 +428,12 @@ impl ColourEngine {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &src.create_view(&wgpu::TextureViewDescriptor {
-                            format: ocio
-                                .map(|_| unencoded(src.format()))
-                                .filter(|f| *f != src.format()),
+                    resource: wgpu::BindingResource::TextureView(&src.create_view(
+                        &wgpu::TextureViewDescriptor {
+                            format: source_view.filter(|f| *f != src.format()),
                             ..Default::default()
-                        }),
-                    ),
+                        },
+                    )),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -428,7 +445,7 @@ impl ColourEngine {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: view_buf.as_entire_binding(),
+                    resource: params,
                 },
             ],
         });
@@ -457,6 +474,8 @@ impl ColourEngine {
             }
             rpass.draw(0..3, 0..1);
         }
+        drop(encoder);
+        dst
     }
 
     pub fn linearise(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
@@ -490,11 +509,11 @@ impl ColourEngine {
         ocio: Option<&OcioArtefact>,
         format: wgpu::TextureFormat,
     ) -> wgpu::Texture {
-        let pipelines = self.linearise_pipelines(ctx, format);
+        let pair = self.linearise_pipelines(ctx, format);
         let pipeline = if ocio.is_some() {
-            &pipelines.ocio
+            &pair.ocio
         } else {
-            &pipelines.plain
+            &pair.plain
         };
         self.pass(
             ctx,
@@ -555,12 +574,50 @@ impl ColourEngine {
         )
     }
 
+    /// Sample the original display codes before a transfer changes image layout.
+    /// The native viewer can keep sampling the original on another queue.
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn snapshot_display(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
+        self.snapshot_region(ctx, src, (0, 0, src.width(), src.height()))
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn snapshot_region(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        (x, y, width, height): (u32, u32, u32, u32),
+    ) -> wgpu::Texture {
+        let format = unencoded(src.format());
+        let bgra = format == wgpu::TextureFormat::Bgra8Unorm;
+        self.pass_sized(
+            ctx,
+            &self.snapshot[usize::from(bgra)],
+            src,
+            Some((width, height)),
+            format,
+            wgpu::TextureUsages::COPY_SRC,
+            "display-byte-snapshot",
+            DisplayParams::NEUTRAL,
+            None,
+            Some(format),
+            [x, y],
+        )
+    }
+
     /// Linear working texture → sRGB-encoded BGRA display texture.
     ///
-    /// For the zero-copy Viewer only (see the field's comment): pixels bound for
-    /// a DXGI share handle must be BGRA or ANGLE cannot open the surface, and
-    /// it declines silently. Encoded by the same hardware sRGB write as
-    /// [`Self::display`], so the values are bit-identical, reordered.
+    /// The Vulkan viewer samples this channel order directly. The hardware
+    /// sRGB write uses the same encoding as [`Self::display`].
+    pub fn display_bgra(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        view: DisplayParams,
+    ) -> wgpu::Texture {
+        self.display_bgra_through(ctx, src, view, None)
+    }
+
     pub fn display_bgra_through(
         &self,
         ctx: &GpuContext,
@@ -612,6 +669,8 @@ impl ColourEngine {
             "display-scaled",
             view,
             None,
+            None,
+            [0; 2],
         )
     }
 
@@ -661,6 +720,8 @@ impl ColourEngine {
             "display16",
             view,
             ocio,
+            ocio.map(|_| unencoded(src.format())),
+            [0; 2],
         )
     }
 }

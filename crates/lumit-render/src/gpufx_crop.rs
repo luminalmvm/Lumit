@@ -26,6 +26,8 @@ impl GpuEffect for Crop {
         let op = lumit_gpu::fx::utility::CropOp {
             edges: c.edges,
             band: c.band,
+            radius: c.radius,
+            corners: c.corners,
             mix: c.mix,
         };
         fx.crop(ctx, tex, w, h, &op)

@@ -37,6 +37,10 @@ The four numbers under the strip are the two handles' places in the box, to type
 across and how far up for the handle leaving the first keyframe, then the same for the
 handle arriving at the second.
 
+Double-click a number or its label to reset just that value. Hover to see the
+default. A single click still lets you type a value. Right-click the graph and
+choose **Reset** to restore the whole shape.
+
 Under the numbers:
 
 | Button | Does |
@@ -75,29 +79,35 @@ cubic-bezier** and **Save…**.
 
 ## Bounce and elastic
 
-**Bounce and elastic**, in the row of buttons under the box, swaps the drawn curve for the
-nine [bounce, elastic and back shapes](/use/keyframes/#bounce-and-elastic). Pressing it
-again brings the drawn curve back as it was.
+Choose **Bézier**, **Bounce**, **Elastic** or **Back** above the graph. Each keeps
+its last shape while the panel stays open. Choose a tile below the graph for the
+start, end or both ends of a move. A tile applies the shape to the selected spans.
 
-While it is on:
+For **Bounce**, **Elastic** and **Back**, look for the handles along the edges of
+the graph. The mark beside each setting matches its handle in colour and direction.
+Hover over a handle to highlight its setting and see a guide across the graph.
 
-- The box draws the shape and has no handles.
-- In place of the four numbers are **Rebound** and **Bounces** for Bounce, **Amplitude** and
-  **Period** for Elastic, and **Overshoot** for Back, with **Period** greyed.
-- The tiles are the nine shapes. A click loads one and applies it to the selection.
-- **Apply** puts the shape on every selected span, on the side going out of its first
-  keyframe.
-- **Reverse** swaps in for out.
-- **Reset** puts the box back to **Bounce out**.
-- **Save…**, **Copy as cubic-bezier**, **Paste**, **Apply in only** and **Apply out only**
-  are greyed.
+The curve uses the same scale above, between and below the keyframes. **Back**
+leaves room for the full **Overshoot** range. On **Elastic**, **Amplitude** sets
+the scale so you can adjust **Period** and **Damping** without moving the grid.
+The strip below the graph shows the full swing past either keyframe.
 
-<Shot file="easing-bounce.webp" caption="The Easing panel with Bounce and elastic on, holding Bounce out." />
+- **Bounce**. Drag the bottom handle to change the number of bounces. Drag the
+  left handle up to keep more energy after each impact.
+- **Elastic**. Drag the bottom handle right to shorten **Period** and fit more
+  swings between the keyframes. A period of 0.25 gives four cycles on an outgoing
+  curve. Drag the left handle up to increase **Damping** so the motion settles
+  sooner. **Amplitude** changes the size of the swing. The move still lands on
+  the end keyframe.
+- **Back**. Drag the left handle to change **Overshoot**.
 
-**Read from keyframes** on a span that holds one of the nine shapes turns the button on and
-loads the shape with its numbers.
-
-The popup has no **Bounce and elastic** button.
+Hold **Shift** to snap the handles to steps. **Escape** cancels a drag.
+**Reverse** swaps in and out. **Reset** restores the current shape's defaults.
+**Read from keyframes** loads the shape and its values. **Apply** writes the
+whole shape to the outgoing side of each selected span. Right-click to apply a direction, copy, paste or save a shape.
+A saved shape appears under its family. Copy and paste keep the direction and
+settings of **Bounce**, **Elastic** and **Back**. **Bézier** uses CSS and can
+also apply just one side of the keyframe.
 
 ## Apply
 
@@ -140,8 +150,8 @@ eases, to type or drag:
 The first or last keyframe of a curve shows only the side it has.
 
 A keyframe whose side going out is a bounce, elastic or back shape shows **Out** in place
-of its speed and influence out, with **Rebound** and **Bounces** for Bounce, **Amplitude**
-and **Period** for Elastic, and **Overshoot** for Back. The keyframe that ends such a
+of its speed and influence out, with **Rebound** and **Bounces** for Bounce, **Amplitude**,
+**Period** and **Damping** for Elastic, and **Overshoot** for Back. The keyframe that ends such a
 stretch shows no speed or influence in.
 
 ## As a popup

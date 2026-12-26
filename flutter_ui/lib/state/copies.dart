@@ -6,7 +6,9 @@ import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/strings.dart';
 import 'dock.dart';
+import 'timecode.dart';
 
 /// What a layer is called where its name is shown. A copy whose name is still
 /// the template's goes by what its first text control says, so twenty copies
@@ -18,7 +20,28 @@ String shownLayerName(BridgeLayerInfo info) {
 }
 
 String shownClipName(BridgeClip clip) =>
-    clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
+    clip.sourceIsAdjustment ? l10n.adjustmentClip : clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
+
+int? shownClipLabel(BridgeClip clip) => clip.label ?? clip.artworkLabel ?? clip.angle?.label;
+
+bool clipNeedsCoverage(BridgeClip clip) => clip.sourceIsAdjustment &&
+    clip.source.toString() == '00000000-0000-0000-0000-000000000000';
+
+bool clipHasAuthoredLayer(BridgeClip clip) =>
+    (clip.sourceIsComp || clip.sourceIsAdjustment && !clipNeedsCoverage(clip)) &&
+    clip.artworkLabel != null;
+
+String shownClipStripName(BridgeClip clip) {
+  final name = shownClipName(clip);
+  if (clip.sourceIsComp || clip.solid != null || clip.sourceIsAdjustment ||
+      clip.angle != null || clip.copy?.title != null || clip.sourceIn.num <= 0 ||
+      clip.sourceIn.den <= 0) {
+    return name;
+  }
+  final seconds = clip.sourceIn.num / clip.sourceIn.den;
+  final clock = timecodeOfSecondsMs(seconds);
+  return '${seconds < 3600 ? clock.substring(3) : clock} · $name';
+}
 
 /// The ids of a copy's rows that show nothing in a Timeline lane: words, a
 /// font, a picture and how it is fitted.

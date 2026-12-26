@@ -13,14 +13,21 @@ impl LayerReference {
     /// any drivers feeding them come along with their wires.
     #[frb(sync)]
     pub fn duplicate_effects(&self, effects: Vec<Uuid>) -> Result<Vec<Uuid>, BridgeError> {
-        let layer = self.item()?;
+        let layer = self.graph_subject()?;
         let effects =
             lumit_core::fx::effects::particulate::systems::with_members(&layer.effects, &effects);
         let taken: Vec<_> = (layer.effects.iter())
             .filter(|e| effects.contains(&e.id))
             .cloned()
             .collect();
-        if taken.is_empty() {
+        if taken.is_empty()
+            || effects
+                .iter()
+                .any(|id| !taken.iter().any(|fx| fx.id == *id))
+            || taken
+                .iter()
+                .any(lumit_core::sequence::effect_stack::is_intrinsic)
+        {
             return Err(BridgeError::InvalidEffect);
         }
         let ids: Vec<Uuid> = taken.iter().map(|e| e.id).collect();
@@ -71,28 +78,54 @@ impl LayerReference {
                 stack.append(&mut held);
             }
         }
-        let Some(mut graph) = graph else {
-            self.with_effects(move |effects| {
-                *effects = stack;
-                Ok(())
-            })?;
-            return Ok(made);
-        };
-        graph.prune_rows(&stack);
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::fx::effects::particulate::rows::set_effects(
-                    self.comp_id,
-                    &layer,
-                    stack,
-                ),
-                lumit_core::ops::Op::SetLayerGraph {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    graph: Box::new(graph),
-                },
-            ],
-        })?;
+        if self.graph_clip.is_some() {
+            let mut graph = graph.unwrap_or(layer.graph);
+            graph.prune_rows(&stack);
+            return self.commit_graph(graph, Some(stack)).map(|()| made);
+        }
+        let mut routes = layer.audio_routes.clone();
+        for (old, copy) in ids.iter().zip(&made) {
+            if let Some(source) = layer.audio_routes.sidechain_for(*old) {
+                routes.set_sidechain(*copy, Some(source));
+            }
+        }
+        let mut graph = graph;
+        if let Some(graph) = &mut graph {
+            graph.prune_rows(&stack);
+        }
+        let mut ops = vec![lumit_core::fx::effects::particulate::rows::set_effects(
+            self.comp_id,
+            &layer,
+            stack,
+        )];
+        if let Some(graph) = graph {
+            ops.push(lumit_core::ops::Op::SetLayerGraph {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                graph: Box::new(graph),
+            });
+        }
+        if layer.audio_routes != routes {
+            ops.push(lumit_core::ops::Op::SetLayerRoutes {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                routes,
+            });
+        }
+        self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(made)
+    }
+
+    #[frb(sync)]
+    pub fn duplicate_clip_effects(
+        &self,
+        clip: Uuid,
+        effects: Vec<Uuid>,
+    ) -> Result<Vec<Uuid>, BridgeError> {
+        Self {
+            graph_clip: Some(clip),
+            ..self.clone()
+        }
+        .duplicate_effects(effects)
     }
 }

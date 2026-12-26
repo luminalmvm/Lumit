@@ -59,9 +59,6 @@ fn read(buf: &[u8], i: usize, c: usize) -> f32 {
     Floats::get(buf, i, c)
 }
 
-/// A still field at half phase is a plain average of the two frames, and on
-/// float frames that average keeps its range: 2.0 and 6.0 give 4.0, not the
-/// 1.0 an eight-bit synthesis would have clamped both ends to first.
 #[test]
 fn float_synthesis_keeps_values_above_white() {
     let (w, h) = (4, 4);

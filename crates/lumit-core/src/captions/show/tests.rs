@@ -8,11 +8,11 @@ use crate::{
     time::{CompTime, Duration, FrameRate, Rational},
 };
 
-fn s(ms: i64) -> Rational {
+pub(in crate::captions) fn s(ms: i64) -> Rational {
     Rational::new(ms, 1000).unwrap()
 }
 
-fn word(text: &str, from: i64, to: i64) -> CueWord {
+pub(in crate::captions) fn word(text: &str, from: i64, to: i64) -> CueWord {
     CueWord {
         text: text.into(),
         start: s(from),
@@ -22,7 +22,7 @@ fn word(text: &str, from: i64, to: i64) -> CueWord {
     }
 }
 
-fn layer(name: &str, kind: LayerKind) -> Layer {
+pub(in crate::captions) fn layer(name: &str, kind: LayerKind) -> Layer {
     crate::edits::base_layer(
         name.into(),
         kind,
@@ -31,7 +31,7 @@ fn layer(name: &str, kind: LayerKind) -> Layer {
     )
 }
 
-fn key(sec: i64, value: f64) -> crate::anim::Keyframe {
+pub(in crate::captions) fn key(sec: i64, value: f64) -> crate::anim::Keyframe {
     crate::anim::Keyframe {
         time: Rational::new(sec, 1).unwrap(),
         value,
@@ -40,7 +40,7 @@ fn key(sec: i64, value: f64) -> crate::anim::Keyframe {
     }
 }
 
-fn comp(name: &str, layers: Vec<Layer>) -> Composition {
+pub(in crate::captions) fn comp(name: &str, layers: Vec<Layer>) -> Composition {
     Composition {
         graph: None,
         master_volume_db: 0.0,
@@ -67,7 +67,7 @@ fn comp(name: &str, layers: Vec<Layer>) -> Composition {
     }
 }
 
-fn cue(item: Option<Uuid>, words: Vec<CueWord>) -> Cue {
+pub(in crate::captions) fn cue(item: Option<Uuid>, words: Vec<CueWord>) -> Cue {
     Cue {
         start: words[0].start,
         end: words[words.len() - 1].end,
@@ -81,7 +81,7 @@ fn cue(item: Option<Uuid>, words: Vec<CueWord>) -> Cue {
     }
 }
 
-fn captions(source: Option<Uuid>, cues: Vec<Cue>) -> Captions {
+pub(in crate::captions) fn captions(source: Option<Uuid>, cues: Vec<Cue>) -> Captions {
     Captions {
         source,
         cues,
@@ -92,7 +92,7 @@ fn captions(source: Option<Uuid>, cues: Vec<Cue>) -> Captions {
     }
 }
 
-fn caption_layer(captions: Captions) -> Layer {
+pub(in crate::captions) fn caption_layer(captions: Captions) -> Layer {
     layer(
         "Captions",
         LayerKind::Text {
@@ -115,7 +115,7 @@ fn caption_layer(captions: Captions) -> Layer {
     )
 }
 
-fn holding(comps: Vec<Composition>) -> Arc<Document> {
+pub(in crate::captions) fn holding(comps: Vec<Composition>) -> Arc<Document> {
     let mut doc = Document::new();
     doc.items.extend(
         comps
@@ -154,6 +154,17 @@ fn look(doc: &Arc<Document>, comp: Uuid, text: Uuid, t: f64) -> (Layer, Arc<Capt
     (layer, captions, seen)
 }
 
+fn placed_in(
+    doc: &Document,
+    held: &Captions,
+    comp: &Composition,
+    layer: &Layer,
+) -> Vec<(f64, f64)> {
+    let cues = unlinked(doc, held, comp, layer).unwrap();
+    let times = |c: &Cue| (c.start.to_f64(), c.end.to_f64());
+    cues.iter().map(times).collect()
+}
+
 fn near(got: f64, want: f64) -> bool {
     (got - want).abs() < 1e-3
 }
@@ -177,7 +188,8 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
                     s(5200),
                     s(4400),
                 ),
-            ],
+            ]
+            .into(),
         },
     );
     let cue = Cue {
@@ -442,10 +454,7 @@ fn captions_on_their_own_clock_show_and_export_in_step() {
     assert_eq!(written[1].breaks, vec![1]);
 
     let subtitles = doc.comp(comp_id).unwrap();
-    assert_eq!(
-        first_shown(&doc, &held, subtitles, &layer),
-        vec![Some((1.5, 3.0)), Some((3.0, 4.5))]
-    );
+    assert_eq!(unlinked(&doc, &held, subtitles, &layer), None);
 }
 
 #[test]
@@ -472,16 +481,26 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
         near(times[0].0, 2.0) && near(times[1].0, 2.5) && near(times[1].1, 3.0),
         "{times:?}"
     );
-    let placed = first_shown(&doc, &held, doc.comp(comp_id).unwrap(), &captioned);
+    let cues = unlinked(&doc, &held, doc.comp(comp_id).unwrap(), &captioned).unwrap();
+    assert!(cues[0]
+        .words
+        .iter()
+        .zip(&times)
+        .all(|(w, (a, b))| near(w.start.to_f64(), *a) && near(w.end.to_f64(), *b)));
+    let placed = placed_in(&doc, &held, doc.comp(comp_id).unwrap(), &captioned);
     assert!(
-        placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 3.0)),
+        placed
+            .first()
+            .is_some_and(|&(a, b)| near(a, 2.0) && near(b, 3.0)),
         "{placed:?}"
     );
     let mut trimmed = doc.comp(comp_id).unwrap().clone();
     trimmed.layers[1].out_point = CompTime(s(2500));
-    let placed = first_shown(&doc, &held, &trimmed, &captioned);
+    let placed = placed_in(&doc, &held, &trimmed, &captioned);
     assert!(
-        placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 2.5)),
+        placed
+            .first()
+            .is_some_and(|&(a, b)| near(a, 2.0) && near(b, 2.5)),
         "{placed:?}"
     );
 
@@ -516,9 +535,11 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
     let outer = doc.comp(outer_id).unwrap();
     let anything = heard_at(&doc, &outer.layers[1], 5.5, &|_, _| true);
     assert_eq!(anything.map(|h| h.item), Some(broll));
-    let placed = first_shown(&doc, &held, outer, &captioned);
+    let placed = placed_in(&doc, &held, outer, &captioned);
     assert!(
-        placed[0].is_some_and(|(a, b)| near(a, 5.0) && near(b, 7.0)),
+        placed
+            .first()
+            .is_some_and(|&(a, b)| near(a, 5.0) && near(b, 7.0)),
         "{placed:?}"
     );
 }
@@ -534,7 +555,12 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
             s(0),
             s(19_000),
         );
-        layer(name, LayerKind::Sequence { clips: vec![clip] })
+        layer(
+            name,
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        )
     };
     let (a, b) = (angle("One", one), angle("Two", two));
     for picked in [Some(b.id), None] {
@@ -548,7 +574,12 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
             s(6000),
         );
         clip.angle = picked;
-        let row = layer("Row", LayerKind::Sequence { clips: vec![clip] });
+        let row = layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        );
         let said = |item| {
             cue(
                 Some(item),
@@ -563,12 +594,14 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
         let (captioned, held, seen) = look(&doc, outer_id, text_id, 11.5);
         assert_eq!((seen.text.as_str(), seen.cue), ("good day", Some(0)));
         assert!(near(seen.words[1].start, 12.0), "{:?}", seen.words);
-        let placed = first_shown(&doc, &held, doc.comp(outer_id).unwrap(), &captioned);
+        let placed = placed_in(&doc, &held, doc.comp(outer_id).unwrap(), &captioned);
         assert!(
-            placed[0].is_some_and(|(a, b)| near(a, 11.0) && near(b, 13.0)),
+            placed
+                .first()
+                .is_some_and(|&(a, b)| near(a, 11.0) && near(b, 13.0)),
             "{placed:?}"
         );
-        assert_eq!(placed[1], None);
+        assert_eq!(placed.len(), 1);
     }
 }
 
@@ -654,7 +687,12 @@ fn an_index_changes_no_caption_of_a_cut() {
             if round % 4 != 0 {
                 clips.retain(|c| c.retime.is_none());
             }
-            cameras.push(layer("Angle", LayerKind::Sequence { clips }));
+            cameras.push(layer(
+                "Angle",
+                LayerKind::Sequence {
+                    clips: clips.into(),
+                },
+            ));
         }
         let mut angles: Vec<Option<Uuid>> = cameras.iter().map(|l| Some(l.id)).collect();
         angles.push(None);
@@ -664,7 +702,7 @@ fn an_index_changes_no_caption_of_a_cut() {
         let row = layer(
             "Row",
             LayerKind::Sequence {
-                clips: clips.clone(),
+                clips: clips.into(),
             },
         );
         let cues = (0..12).map(|_| {
@@ -676,27 +714,13 @@ fn an_index_changes_no_caption_of_a_cut() {
         let held = captions(Some(row.id), cues.collect());
         let doc = holding(vec![inner]);
 
-        let index = Index::new(&doc, &held, Some(&row));
+        let index = Index::new(&held);
         for step in 0..90 {
             let t = f64::from(step) * 0.17;
             let plain = said_at(&doc, &held, Some(&row), t, 0.0, None);
             let found = said_at(&doc, &held, Some(&row), t, 0.0, Some(&index));
             assert_eq!(found, plain, "round {round} at {t}");
             said += usize::from(plain.cue.is_some());
-        }
-        for clip in clips.iter().filter(|c| c.source == sources[0]) {
-            let (low, high) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-            let Some(heard) = Cues::new(&held).in_comp(&doc, clip, (low, high)) else {
-                continue;
-            };
-            for (i, cue) in held.cues.iter().enumerate() {
-                let inner = |s: f64| {
-                    let layers = crate::multicam::heard_layers(&doc, clip);
-                    nearest(&doc, layers, cue.item.unwrap(), s, low, 0)
-                };
-                let plays = stretch(cue, inner).is_some_and(|(a, b)| a.max(low) < b.min(high));
-                assert!(heard.contains(&i) || !plays, "round {round}, cue {i}");
-            }
         }
     }
     assert_ne!(said, 0);

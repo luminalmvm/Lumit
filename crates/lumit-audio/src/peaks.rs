@@ -102,7 +102,7 @@ const SAMPLE_KEEP_SECONDS: f64 = 600.0;
 /// the values inside the window are the ones the filter would have produced had
 /// it been running from the beginning. 85 ms at 48 kHz — inaudible as a cost,
 /// far more than the filters need.
-const SAMPLE_PREROLL: usize = 4096;
+pub const SAMPLE_PREROLL: usize = 4096;
 
 /// The most blocks the finest tier may hold, so one pyramid's memory is
 /// bounded however long the file is (docs/14 §5: budgeted allocations). At the
@@ -294,16 +294,16 @@ impl Slope {
     }
 }
 
-struct Split {
+pub struct WaveformBands {
     low: Slope,
     mid_high: Slope,
     mid_low: Slope,
     high: Slope,
 }
 
-impl Split {
-    fn new(sample_rate: f32) -> Split {
-        Split {
+impl WaveformBands {
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
             low: Slope::low(sample_rate, LOW_CROSSOVER_HZ),
             mid_high: Slope::high(sample_rate, LOW_CROSSOVER_HZ),
             mid_low: Slope::low(sample_rate, HIGH_CROSSOVER_HZ),
@@ -312,7 +312,7 @@ impl Split {
     }
 
     /// One mono sample in, the four band values out, in [`Band::index`] order.
-    fn run(&mut self, x: f32) -> [f32; BAND_COUNT] {
+    pub fn run(&mut self, x: f32) -> [f32; BAND_COUNT] {
         [
             x,
             self.low.run(x),
@@ -384,7 +384,7 @@ pub struct PyramidBuilder {
     running: [Running; BAND_COUNT],
     filled: usize,
     frames: usize,
-    split: Split,
+    split: WaveformBands,
     samples: Vec<i16>,
     keep: usize,
 }
@@ -399,7 +399,7 @@ impl PyramidBuilder {
             running: [Running::EMPTY; BAND_COUNT],
             filled: 0,
             frames: 0,
-            split: Split::new(sample_rate as f32),
+            split: WaveformBands::new(sample_rate as f32),
             samples: Vec::new(),
             keep: (SAMPLE_KEEP_SECONDS * f64::from(sample_rate)) as usize,
         }
@@ -937,7 +937,7 @@ impl PeakPyramid {
         } else {
             first.saturating_sub(SAMPLE_PREROLL)
         };
-        let mut split = Split::new(self.sample_rate as f32);
+        let mut split = WaveformBands::new(self.sample_rate as f32);
         let samples = self.samples();
         for i in pre..last {
             let x = samples.get(i).copied().map_or(0.0, from_i16);

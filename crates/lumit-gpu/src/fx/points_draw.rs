@@ -182,7 +182,7 @@ impl FxEngine {
             ctx,
             &out,
             &[ready],
-            &self.particles.draw,
+            &self.particulate.draw,
             wgpu::LoadOp::Load,
         );
         out
@@ -228,7 +228,13 @@ impl FxEngine {
             if ready.is_empty() {
                 return out;
             }
-            self.points_lay(ctx, &out, &ready, &self.particles.draw, wgpu::LoadOp::Load);
+            self.points_lay(
+                ctx,
+                &out,
+                &ready,
+                &self.particulate.draw,
+                wgpu::LoadOp::Load,
+            );
             return out;
         }
         // Any other mode: the stamps meet each other on a clear layer of
@@ -238,13 +244,13 @@ impl FxEngine {
         let mut layer: Option<wgpu::Texture> = None;
         if blend == particulate::BLEND_ADD {
             let clear = work_texture(ctx, w, h, "fx-points-layer");
-            ctx.fills(&clear, w, h, &[]);
+
             let ready: Vec<_> = runs.map(ready).collect();
             self.points_lay(
                 ctx,
                 &clear,
                 &ready,
-                &self.particles.blend.draw_add,
+                &self.particulate.blend.draw_add,
                 wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             );
             layer = Some(clear);
@@ -257,10 +263,10 @@ impl FxEngine {
         let Some(layer) = layer else {
             return out;
         };
-        let pipes = &self.particles.blend;
+        let pipes = &self.particulate.blend;
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         let finish_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -358,7 +364,7 @@ impl FxEngine {
             ctx,
             &target,
             &[ready],
-            &self.particles.draw,
+            &self.particulate.draw,
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
 
@@ -536,7 +542,7 @@ impl FxEngine {
         let field_view = field.unwrap_or(src).create_view(&Default::default());
         let draw = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-draw-bind"),
-            layout: &self.particles.draw_layout,
+            layout: &self.particulate.draw_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -558,7 +564,7 @@ impl FxEngine {
         });
         let empty = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         Ready { empty, draw, count }
@@ -626,7 +632,7 @@ fn pack<const N: usize>(
 
 fn points_copy(ctx: &GpuContext, src: &wgpu::Texture, w: u32, h: u32) -> wgpu::Texture {
     let out = work_texture(ctx, w, h, "fx-points-out");
-    ctx.fills(&out, w, h, &[src]);
+
     let mut enc = ctx.encoder("fx-points-copy");
     enc.copy_texture_to_texture(
         src.as_image_copy(),

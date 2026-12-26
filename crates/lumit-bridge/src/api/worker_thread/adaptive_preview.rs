@@ -50,7 +50,7 @@ pub(super) fn ready_quality(
         return (preferred, tier);
     }
     state.prefetcher.request(missing);
-    for coarser in (tier + 1)..=lumit_eval::schedule::COARSEST_TIER {
+    for coarser in (tier + 1)..=crate::realtime::playback_limit() {
         let quality = playback_quality(scale, BridgePlaybackMode::Adaptive, coarser);
         if cached(state, quality) || missing_media(state, document, comp, frame, quality).is_empty()
         {

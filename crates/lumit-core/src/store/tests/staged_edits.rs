@@ -43,7 +43,18 @@ fn a_staged_edit_never_reaches_the_document_its_history_or_anyone_listening() {
     let steps = store.journal_ops().len();
 
     tick(&store, &[volume(comp, layer, -6.0)]);
-    tick(&store, &[volume(comp, layer, -9.0)]);
+    for levels in [&[-7.0][..], &[-8.0, -9.0]] {
+        store.stage_arm();
+        let mut edit = store.begin_edit();
+        for level in levels {
+            edit = edit
+                .stage(volume(comp, layer, *level))
+                .expect("valid volume");
+        }
+        assert!(store.commit_edit(edit).is_some());
+        store.stage_disarm();
+        assert_eq!(store.revision(), revision);
+    }
 
     assert_eq!(
         volume_of(&staged(&store), comp, layer),

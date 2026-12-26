@@ -39,7 +39,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       p.uiState
         ..setSelectedComp(comp)
@@ -152,7 +152,7 @@ void main() {
           tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
           kind: PointerDeviceKind.mouse);
       await hand.moveBy(const Offset(3, 0));
-      await hand.moveBy(const Offset(151, 0));
+      await hand.moveBy(const Offset(161, 0));
       await hand.up();
       await tester.pump();
       final landed = written!.single.time;

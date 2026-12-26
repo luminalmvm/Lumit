@@ -761,6 +761,8 @@ class _LayerDragSlideState extends State<LayerDragSlide>
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final lift = _lift.value.clamp(0.0, 1.0);
+    final fold = ThemeScope.of(context).motion.makeWay;
+    final content = LayerLift(lifted: lift > 0, child: widget.child);
     // The card a lifted block is cut to: its slot, a little smaller on every
     // side that is an edge of the card, so it reads as picked up off the
     // table rather than slid along it.
@@ -786,7 +788,12 @@ class _LayerDragSlideState extends State<LayerDragSlide>
         child: ClipRRect(
           clipper: card,
           clipBehavior: lift <= 0 ? Clip.none : Clip.antiAlias,
-          child: LayerLift(lifted: lift > 0, child: widget.child),
+          child: fold.isStill ? content : AnimatedSize(
+            alignment: Alignment.topLeft,
+            duration: fold.duration,
+            curve: fold.curve,
+            child: content,
+          ),
         ),
       ),
     );

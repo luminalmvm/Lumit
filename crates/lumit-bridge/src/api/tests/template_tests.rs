@@ -156,3 +156,25 @@ fn the_picture_into_a_grade_leaves_out_what_comes_after_it() {
     .expect("grouped");
     assert_eq!(picture().expect("drawn"), before);
 }
+
+#[test]
+fn a_stopped_save_to_the_library_leaves_no_file() {
+    use crate::api::template::media_library::LibrarySave;
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = add_comp(&project, "Title");
+    let layer = comp.add_solid_layer(None).expect("solid");
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("Title.lumt");
+    let save = LibrarySave::new();
+    save.cancel();
+    let run = |save: &LibrarySave| {
+        let path = path.to_string_lossy().into_owned();
+        let layers = vec![layer.id()];
+        save.save(&comp, path, "Title".into(), Vec::new(), layers, false, None)
+            .expect("answered")
+    };
+    assert!(run(&save).is_none());
+    assert_eq!(std::fs::read_dir(dir.path()).expect("folder").count(), 0);
+    assert!(run(&LibrarySave::new()).is_some());
+    assert!(path.exists());
+}

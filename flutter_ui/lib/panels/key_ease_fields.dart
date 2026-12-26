@@ -9,7 +9,8 @@ import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
-import 'dynamic_ease.dart' show backStrength;
+import 'dynamic_ease.dart' show backStrength, defaultDynamicSide, DynamicControls;
+import 'easing_painters.dart' show handleColour;
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 
@@ -198,6 +199,7 @@ class _KeyEaseFieldsState extends State<KeyEaseFields> {
           min: -1e6,
           max: 1e6,
           decimals: 2,
+          resetTo: 0,
           suffix: unit,
           labelWidth: _labelWidth,
           live: (v) => setState(() => _showSpeed(isOut, v)),
@@ -213,6 +215,7 @@ class _KeyEaseFieldsState extends State<KeyEaseFields> {
           min: 0.1,
           max: 1000,
           decimals: 1,
+          resetTo: 100 / 3,
           suffix: l10n.unitSymbolPercent,
           labelWidth: _labelWidth,
           live: (v) => setState(() => _showInfluence(isOut, v)),
@@ -249,18 +252,32 @@ class _KeyEaseFieldsState extends State<KeyEaseFields> {
   }
 }
 
+extension DynamicLabels on BridgeDynamicSide {
+  String get swingLabel => switch (kind) {
+    BridgeDynamicKind.bounce => l10n.easingRebound,
+    BridgeDynamicKind.elastic => l10n.easingAmplitude,
+    BridgeDynamicKind.back => l10n.easingOvershoot,
+  };
+
+  String handleLabel(int handle) => handle == 1
+      ? (kind == BridgeDynamicKind.bounce ? l10n.easingBounces : l10n.easingPeriod)
+      : (kind == BridgeDynamicKind.elastic ? l10n.easingDamping : swingLabel);
+}
+
 class DynamicSideWells extends StatefulWidget {
   final BridgeDynamicSide side;
   final String keyPrefix;
   final ValueChanged<BridgeDynamicSide> onChanged;
-  final bool hideIdle;
+  final bool showHandles;
+  final int? activeHandle;
 
   const DynamicSideWells({
     super.key,
     required this.side,
     required this.keyPrefix,
     required this.onChanged,
-    this.hideIdle = false,
+    this.showHandles = false,
+    this.activeHandle,
   });
 
   @override
@@ -276,68 +293,72 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
     if (old.side != widget.side) _shown = widget.side;
   }
 
-  BridgeDynamicSide _with({double? amplitude, double? period}) =>
-      BridgeDynamicSide(
-          kind: _shown.kind,
-          direction: _shown.direction,
-          amplitude: amplitude ?? _shown.amplitude,
-          period: period ?? _shown.period);
-
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final elastic = _shown.kind == BridgeDynamicKind.elastic;
     final bounce = _shown.kind == BridgeDynamicKind.bounce;
-    Widget well(String label, String name, double value, num min, num max,
-            bool on, BridgeDynamicSide Function(double v) next,
-            {double scale = 1, int decimals = 2}) =>
-        !on && widget.hideIdle
-            ? const SizedBox.shrink()
-            : Inert(
-                inert: !on,
-                child: Opacity(
-                  opacity: on ? 1 : 0.5,
-                  child: keyFieldRow(
-                    t,
-                    label,
-                    '${widget.keyPrefix}-$name',
-                    (value * scale).clamp(min, max).toDouble(),
-                    min: min,
-                    max: max,
-                    decimals: decimals,
-                    labelWidth: _labelWidth,
-                    live: (v) => setState(() => _shown = next(v / scale)),
-                    set: (v) {
-                      setState(() => _shown = next(v / scale));
-                      widget.onChanged(_shown);
-                    },
-                  ),
-                ),
-              );
-    final (label, scale, min, max) = switch (_shown.kind) {
-      BridgeDynamicKind.bounce => (l10n.easingRebound, 0.5, 0.05, 0.95),
-      BridgeDynamicKind.elastic => (l10n.easingAmplitude, 1.0, 1.0, 10.0),
-      BridgeDynamicKind.back => (
-          l10n.easingOvershoot,
-          backStrength,
-          0.0,
-          10 * backStrength
-        ),
+    final defaults = defaultDynamicSide(_shown.kind, _shown.direction);
+    final columns = widget.showHandles && (elastic || bounce);
+    Widget mark(int handle) => Container(
+      width: handle == 1 ? 10 : 3,
+      height: handle == 1 ? 3 : 10,
+      decoration: BoxDecoration(
+        color: handleColour(t, handle),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
+      ),
+    );
+    Widget well(String label, String name, double value, double initial, num min, num max,
+            BridgeDynamicSide Function(double v) next,
+            {int? handle, double scale = 1, int decimals = 2}) =>
+        keyFieldRow(
+          t, label, '${widget.keyPrefix}-$name',
+          (value * scale).clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          decimals: decimals,
+          labelWidth: _labelWidth,
+          stacked: columns,
+          leading: widget.showHandles && handle != null ? mark(handle) : null,
+          labelColour: handle != null && widget.activeHandle == handle ? handleColour(t, handle) : null,
+          resetTo: initial * scale,
+          live: (v) => setState(() => _shown = next(v / scale)),
+          set: (v) {
+            setState(() => _shown = next(v / scale));
+            widget.onChanged(_shown);
+          },
+        );
+    final (scale, min, max) = switch (_shown.kind) {
+      BridgeDynamicKind.bounce => (0.5, 0.05, 0.95),
+      BridgeDynamicKind.elastic => (1.0, 1.0, 10.0),
+      BridgeDynamicKind.back => (backStrength, 0.0, 10 * backStrength),
     };
+    final cells = [
+        well(_shown.swingLabel, 'amplitude', _shown.amplitude, defaults.amplitude,
+            min, max, (v) => _shown.withValues(amplitude: v),
+            scale: scale, handle: elastic ? null : 2),
+        if (bounce)
+          well(_shown.handleLabel(1), 'period', _shown.period, defaults.period, 1, 12,
+              (v) => _shown.withValues(period: v), scale: 10, decimals: 0, handle: 1)
+        else if (elastic) ...[
+          well(_shown.handleLabel(1), 'period', _shown.period, defaults.period, 0.02, 2,
+              (v) => _shown.withValues(period: v), handle: 1),
+          well(_shown.handleLabel(2), 'damping', _shown.damping, defaults.damping, 0.1, 30,
+              (v) => _shown.withValues(damping: v), handle: 2),
+        ],
+    ];
+    if (columns) {
+      return Row(children: [
+        for (final cell in cells) ...[
+          if (cell != cells.first) const SizedBox(width: 6),
+          Expanded(child: cell),
+        ],
+      ]);
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        well(label, 'amplitude', _shown.amplitude, min, max, true,
-            (v) => _with(amplitude: v),
-            scale: scale),
-        if (bounce)
-          well(l10n.easingBounces, 'period', _shown.period, 1, 12, true,
-              (v) => _with(period: v), scale: 10, decimals: 0)
-        else
-          well(l10n.easingPeriod, 'period', _shown.period, 0.02, 2, elastic,
-              (v) => _with(period: v)),
-      ],
+      children: cells,
     );
   }
 }

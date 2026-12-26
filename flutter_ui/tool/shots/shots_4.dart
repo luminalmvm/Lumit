@@ -61,12 +61,10 @@ Future<void> main() async {
 
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Music.wav'),
-    asSequence: false,
   );
   for (final file in ['Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   final title = comp.addTextLayer();

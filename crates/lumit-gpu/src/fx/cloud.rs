@@ -1,8 +1,10 @@
 use super::environment::{self, EnvironmentLight};
 use super::volumetric::lens::HazeLens;
 use super::FxEngine;
+use crate::own_shader::OwnShaders as _;
 use crate::pace::Pace;
-use crate::{GpuContext, OwnShaders};
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use bytemuck::Zeroable;
 use numbers::{bake_key, deck, finite, gpu_cloud};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -360,7 +362,7 @@ impl CloudFx {
             push_constant_ranges: &[],
         });
         let made = |name: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("cloud-bake"),
                 layout: Some(&pl),
                 module: &module,
@@ -467,7 +469,7 @@ impl Noise {
             push_constant_ranges: &[],
         });
         let make_in = |e: &str, pl: &wgpu::PipelineLayout| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(e),
                 layout: Some(pl),
                 module: &module,

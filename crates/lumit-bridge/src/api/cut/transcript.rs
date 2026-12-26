@@ -16,6 +16,7 @@ use lumit_core::sequence::spoken::{self, fillers::Filler, Look, Token, TokenKind
 use lumit_core::time::FrameRate;
 
 use super::*;
+use crate::api::transcript::BridgeCorrection;
 use crate::transcript_export::{self, Said};
 
 mod edits;
@@ -74,6 +75,7 @@ pub struct BridgeSpoken {
     /// measures, and a break gives its own stretch.
     pub heard_start_frame: i64,
     pub heard_end_frame: i64,
+    pub silence_ms: u32,
     /// Indices into the transcript's `items`, `rows`, `clips` and
     /// `speakers`, `u32::MAX` for none.
     pub item: u32,
@@ -231,6 +233,10 @@ pub struct BridgeRemovedRun {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeWordsEdit {
+    pub boundary: Option<BridgeRational>,
+    pub expected: Option<Vec<String>>,
+    pub start: Option<BridgeRational>,
+    pub end: Option<BridgeRational>,
     pub item: FootageReference,
     pub at: u32,
     pub remove: u32,
@@ -369,6 +375,16 @@ fn transcript_of(
             end_frame: frame(token.end),
             heard_start_frame,
             heard_end_frame,
+            silence_ms: if token.kind == TokenKind::Pause {
+                end.checked_sub(start)
+                    .map(|gap| {
+                        let ms = (gap.num().max(0) as u128 * 1000).div_ceil(gap.den() as u128);
+                        u32::try_from(ms).unwrap_or(u32::MAX)
+                    })
+                    .unwrap_or_default()
+            } else {
+                0
+            },
             item: u32::MAX,
             index: u32::MAX,
             row: token.row.map_or(u32::MAX, |r| slot(&mut rows, r)),
@@ -392,6 +408,10 @@ fn transcript_of(
             spoken.item = slot(&mut items, at.item);
             spoken.index = u32::try_from(at.index).unwrap_or(u32::MAX);
             spoken.confidence = word.confidence;
+            if word.extra.contains_key("review") {
+                spoken.tight = true;
+                spoken.filler = BridgeFiller::None;
+            }
             if let Some(id) = word.speaker {
                 let name = transcript.speaker_name(id).unwrap_or_default().to_owned();
                 spoken.speaker = slot(
@@ -463,9 +483,17 @@ impl CompositionReference {
             comp.frame_rate,
         );
         for item in spoken::sources(&doc, comp) {
-            let footage = matches!(doc.item(item), Some(ProjectItem::Footage(_)));
-            if !footage || doc.transcripts.contains_key(&item) {
+            if !matches!(doc.item(item), Some(ProjectItem::Footage(_))) {
                 continue;
+            }
+            if let Some(t) = doc.transcripts.get(&item) {
+                if !out.items.iter().any(|f| f.id() == item) {
+                    out.items
+                        .push(FootageReference::new(self.project_id(), item));
+                }
+                if !t.extra.contains_key("resume_sample") {
+                    continue;
+                }
             }
             let item = FootageReference::new(self.project_id(), item);
             #[cfg(feature = "media")]
@@ -535,7 +563,6 @@ impl CompositionReference {
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
-            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })
@@ -549,14 +576,13 @@ impl CompositionReference {
         &self,
         spans: Vec<BridgeFrameSpan>,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |mut edit| {
+        cut(self, |edit| {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
             // A Footage layer's words are copied as the clip it would become.
             // Nothing is committed, so it stays a Footage layer.
-            edit.convert_met(&spans, &[])?;
-            let held = edit.held_spans(&spans)?;
+            let held = edit.held_spans(&spans, |row| !row.locked)?;
             let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-            *copied = Some((edit.of.project_id(), held));
+            *copied = Some((edit.of.project_id(), held, None));
             Ok(())
         })
     }
@@ -568,10 +594,9 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn cut_transcript_paste(&self, at_frame: i64) -> Result<BridgeCutPaste, BridgeError> {
         let mut end_frame = at_frame;
-        let result = cut(self, |mut edit| {
+        let result = cut(self, |edit| {
             let held = edit.copied()?;
             let at = edit.time(at_frame.max(0))?;
-            edit.convert_met(&[], &[at])?;
             edit.insert_held(held, at, &mut end_frame)
         })?;
         Ok(BridgeCutPaste {
@@ -661,7 +686,6 @@ impl CompositionReference {
             if spans.is_empty() {
                 return Err(BridgeCutResult::Nothing.into());
             }
-            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })
@@ -680,7 +704,6 @@ impl CompositionReference {
         at_frame: i64,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
     ) -> Result<BridgeCutPaste, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
@@ -694,7 +717,6 @@ impl CompositionReference {
                 at,
                 insert,
                 linked,
-                with_picture,
                 arrival,
             )?;
             end_frame = edit.frame_up(end)?;
@@ -786,7 +808,12 @@ impl FootageReference {
         let mut out = transcript_of(&doc, self.project, None, &tokens, rate);
         if doc.transcripts.contains_key(&self.id) {
             out.items = vec![self.clone()];
-        } else {
+        }
+        if doc
+            .transcripts
+            .get(&self.id)
+            .is_none_or(|t| t.extra.contains_key("resume_sample"))
+        {
             out.untranscribed = vec![self.clone()];
         }
         Ok(out)
@@ -843,15 +870,21 @@ impl FootageReference {
 }
 
 impl ProjectReference {
-    /// Correct words, across any number of items, as one undo step. Each
-    /// edit puts `texts` where `remove` words from `at` were: the same number
-    /// keep their times, speaker and paragraph, any other number is spread
-    /// over the stretch of those that changed, and no texts takes them out of the
-    /// transcript. The media is never touched. Several edits to one item are
-    /// read against the transcript as it stands, so they must not overlap.
-    #[frb(sync)]
-    pub fn correct_words(&self, edits: Vec<BridgeWordsEdit>) -> Result<(), BridgeError> {
-        words::correct(self, edits)
+    pub fn correct_words(
+        &self,
+        edits: Vec<BridgeWordsEdit>,
+    ) -> Result<BridgeCorrection, BridgeError> {
+        if edits
+            .iter()
+            .all(|edit| edit.boundary.is_some() || edit.start.is_some() || edit.end.is_some())
+        {
+            words::correct(self, edits, None)?;
+            return Ok(BridgeCorrection::Applied);
+        }
+        let project = self.clone();
+        crate::speech::correction::run(self.id, edits.len(), move |aligner| {
+            words::correct(&project, edits, Some(aligner))
+        })
     }
 
     /// Say who said each run of words, or nobody with `None`, as one undo
@@ -901,4 +934,59 @@ impl ProjectReference {
 /// `.fdx` as its dialogue, a paragraph to a line. Not sync: it reads a file.
 pub fn read_script_file(path: String) -> Result<String, BridgeError> {
     script::read(&path)
+}
+
+impl CompositionReference {
+    pub fn preview_transcript_cut(
+        &self,
+        spans: Vec<BridgeFrameSpan>,
+    ) -> Result<BridgeCutResult, BridgeError> {
+        cut(self, |mut edit| {
+            let spans = times_of(edit.comp.frame_rate, &spans)?;
+            let Some(&(at, _)) = spans.first() else {
+                return Err(BridgeCutResult::Nothing.into());
+            };
+            edit.take_spans(&spans, true)?;
+            let (pending, _) = edit.prepare()?;
+            #[cfg(feature = "media")]
+            crate::audio::preview::join(self.id, pending.snapshot(), at.to_f64());
+            #[cfg(not(feature = "media"))]
+            let _ = (pending, at);
+            Ok(())
+        })
+    }
+}
+
+impl FootageReference {
+    pub fn audition_words(
+        &self,
+        stream: u32,
+        start: BridgeRational,
+        end: BridgeRational,
+    ) -> Result<(), BridgeError> {
+        let (a, b) = (crate::speech::time_of(start)?, crate::speech::time_of(end)?);
+        if a < Rational::ZERO || b <= a {
+            return Err(BridgeError::InvalidTime);
+        }
+        #[cfg(feature = "media")]
+        {
+            let project = self.project()?;
+            let path = {
+                let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+                let doc = state.store.snapshot();
+                let Some(ProjectItem::Footage(f)) = doc.item(self.id()) else {
+                    return Err(BridgeError::InvalidItem);
+                };
+                Self::resolve_path(&state, f).ok_or(BridgeError::MediaPathUnresolved)?
+            };
+            crate::audio::preview::passage(
+                lumit_media::audio::SoundSource::streams_of(path, &[stream]),
+                a.to_f64(),
+                b.to_f64(),
+            );
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = stream;
+        Ok(())
+    }
 }

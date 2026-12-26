@@ -1,6 +1,7 @@
 // The Project panel's context menus: a row's, the blank ground's and the column
 // headings'.
 
+import '../shell/set_comps_frb.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -18,34 +19,42 @@ import 'package:uuid/uuid.dart' show UuidValue;
 import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
-import '../shell/set_comps_frb.dart';
+import '../shell/template_save_dialog.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
-import '../shell/export_dialog_frb.dart' show showExportDialogFrb;
+import '../state/export_session.dart';
 import '../shell/interpret_footage_frb.dart';
 import '../shell/create_captions_dialog_frb.dart'
     show rememberedTranscribeOptions;
 import '../shell/speech_install_dialog_frb.dart' show transcribeWithPrompt;
-import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
 import '../shell/multicam_dialog_frb.dart' show showMulticamDialogFrb;
 import '../shell/status_line_frb.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep, startLayersAt;
+import 'place_items.dart';
 import 'project_columns_frb.dart';
 
 enum _ProjectMenuAction {
+  saveLibrary,
+  copyLibrary,
+  revealLibrary,
+  poster,
+  clearPart,
+  favourite,
   open,
   export,
   addToComp,
   revealInComp,
   newCompFromSelection,
+  timelineFromComp,
+  saveGenerator,
   newMulticam,
   multicam,
   openInSource,
-  toggleFolder,
+  openFolder,
+  openTab,
   newFolder,
   copy,
   paste,
@@ -226,52 +235,21 @@ void addItemsToOpenComp(BuildContext context, List<ItemReference> items) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final comp = ui.selectedComp;
   if (comp == null) return;
-  asOneUndoStep(
-      Provider.of<LumitState>(context, listen: false).project,
-      () => showDroppedModelSettingsFrb(
-          context,
-          placeProjectItems(ui, comp, items,
-              row: 0, frame: ui.playheadFrame.value, endToEnd: true)));
+  final placed = placeItems(context.read<LumitState>(), ui, comp,
+      items.where((item) => item is! ItemReference_Folder).toList(),
+      row: 0, endToEnd: true);
+  if (placed.isEmpty) return;
+  showDroppedModelSettingsFrb(context, placed);
   ui.model.refresh();
-}
-
-List<LayerReference> placeProjectItems(
-    LumitUiState ui, CompositionReference comp, List<ItemReference> items,
-    {required int row, required int frame, required bool endToEnd}) {
-  final footage = [
-    for (final item in items)
-      if (item case ItemReference_Footage(:final field0)) field0,
-  ];
-  final placed = <LayerReference>[
-    if (footage.isNotEmpty)
-      ...comp.addFootageLayers(
-          footage: footage,
-          asSequence: ui.workspace.interface.videoAsSequenceLayer,
-          row: row,
-          arrival: ui.streamsArrival,
-          endToEnd: endToEnd,
-          lightNames: modelLightNames(),
-          startFrame: frame),
-  ];
-  for (final item in items.reversed) {
-    try {
-      final layer = switch (item) {
-        ItemReference_Composition(:final field0) =>
-          comp.addPrecompLayer(comp: field0, row: row),
-        ItemReference_Solid(:final field0) =>
-          comp.addSolidItemLayer(solid: field0, row: row),
-        _ => null,
-      };
-      if (layer == null) continue;
-      placed.add(layer);
-      startLayersAt(comp, [layer], frame);
-    } catch (_) {}
-  }
-  return placed;
 }
 
 /// The project context menu.
 Future<void> showProjectMenuFrb({
+  void Function(bool)? onSaveLibrary,
+  VoidCallback? onRevealLibrary,
+  VoidCallback? onPoster,
+  VoidCallback? onFavourite,
+  bool starred=false,
   required BuildContext context,
   required ItemReference item,
   required bool missing,
@@ -327,8 +305,9 @@ Future<void> showProjectMenuFrb({
 
   VoidCallback? onPaste,
 
-  bool folderOpen = true,
-  VoidCallback? onToggleFolder,
+  VoidCallback? onOpenFolder,
+  VoidCallback? onOpenTab,
+  VoidCallback? onClearPart,
 
   VoidCallback? onNewFolder,
 
@@ -412,16 +391,10 @@ Future<void> showProjectMenuFrb({
   });
   final transcribing =
       Provider.of<LumitState>(context, listen: false).transcription.running;
-  final isMulticam = switch (item) {
-    ItemReference_Composition(:final field0) => () {
-        try {
-          return field0.isMulticam();
-        } catch (_) {
-          return false;
-        }
-      }(),
-    _ => false,
-  };
+  final kind = item is ItemReference_Composition
+      ? context.read<LumitState>().compositionKinds[item.field0.internalid.toString()]
+      : null;
+  final isMulticam = kind?.multicam ?? false;
   final usedIn = several || item is ItemReference_Folder
       ? const <(CompositionReference, String)>[]
       : compsUsing(item);
@@ -460,9 +433,12 @@ Future<void> showProjectMenuFrb({
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (item is ItemReference_Folder) ...[
-              row(_ProjectMenuAction.toggleFolder,
-                  folderOpen ? l10n.collapse : l10n.expand,
+              row(_ProjectMenuAction.openFolder,
+                  l10n.assetsOpen,
                   key: 'toggle-folder'),
+              if (onOpenTab != null)
+                row(_ProjectMenuAction.openTab, l10n.assetsOpenTab,
+                    key: 'open-tab'),
               row(_ProjectMenuAction.newFolder, l10n.newFolder,
                   key: 'new-folder'),
               row(_ProjectMenuAction.makeProxy, l10n.makeProxies,
@@ -475,6 +451,10 @@ Future<void> showProjectMenuFrb({
             if (isComp) ...[
               row(_ProjectMenuAction.open, l10n.projectOpen,
                   key: 'open', enabled: !several),
+              row(_ProjectMenuAction.timelineFromComp, l10n.cutTimelineFromSource,
+                  key: 'timeline-from-comp', enabled: !several),
+              row(_ProjectMenuAction.saveGenerator, l10n.presetAsGenerator,
+                  key: 'save-generator', enabled: !several),
               row(_ProjectMenuAction.compSettings,
                   l10n.compositionSettingsEllipsis,
                   key: 'comp-settings',
@@ -524,7 +504,7 @@ Future<void> showProjectMenuFrb({
               if (openComp != null && hasAudio)
                 row(_ProjectMenuAction.addAudioOnly, l10n.addAudioOnly,
                     key: 'add-audio-only'),
-              if (ui.hasSourceView && !missing)
+              if (ui.canOpenInSource && !missing)
                 row(_ProjectMenuAction.openInSource, l10n.projectOpenInSource,
                     key: 'open-in-source', enabled: !several),
               if (hasAudio && !missing)
@@ -673,6 +653,14 @@ Future<void> showProjectMenuFrb({
                 key: 'copy', chord: 'edit.copy'),
             row(_ProjectMenuAction.paste, l10n.menuPaste,
                 key: 'paste', chord: 'edit.paste', enabled: onPaste != null),
+            if(onSaveLibrary!=null)row(_ProjectMenuAction.saveLibrary,l10n.assetsAdd,key:'save-library'),
+            if(onSaveLibrary!=null&&item is ItemReference_Footage)row(_ProjectMenuAction.copyLibrary,l10n.assetsCopy,key:'copy-library'),
+            if(onRevealLibrary!=null)row(_ProjectMenuAction.revealLibrary,l10n.assetsReveal,key:'reveal-library'),
+            if(onFavourite!=null)row(_ProjectMenuAction.favourite,starred?l10n.assetsUnstar:l10n.assetsStar,key:'favourite'),
+            if(onPoster!=null)row(_ProjectMenuAction.poster,l10n.assetsPoster,key:'poster'),
+            if (onClearPart != null)
+              row(_ProjectMenuAction.clearPart, l10n.assetsClearRange,
+                  key: 'clear-part'),
             row(_ProjectMenuAction.duplicate, l10n.menuDuplicate,
                 key: 'duplicate', chord: 'item.duplicate'),
             const MenuDivider(),
@@ -770,17 +758,36 @@ Future<void> showProjectMenuFrb({
   switch (action) {
     case _ProjectMenuAction.open:
       if (item case ItemReference_Composition(:final field0)) {
-        ui.setSelectedComp(field0);
+        ui.openProjectComposition(field0);
       }
     case _ProjectMenuAction.export:
       if (item case ItemReference_Composition(:final field0)) {
-        await showExportDialogFrb(context: context, comp: field0);
+        await openExportPage(context: context, comp: field0);
       }
     case _ProjectMenuAction.addToComp:
       addItemsToOpenComp(context, acts);
       onLocalEdit(const []);
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
+    case _ProjectMenuAction.saveGenerator:
+      if (item case ItemReference_Composition(:final field0)) {
+        await saveGraphicsTemplate(context, field0);
+      }
+    case _ProjectMenuAction.timelineFromComp:
+      if (item case ItemReference_Composition(:final field0)) {
+        final app = context.read<LumitState>();
+        try {
+          final timeline = field0.cutTimelineFromSource(
+              name: l10n.cutTimelineName(field0.getSettings().name));
+          final frame = ui.selectedComp == field0 ? ui.playheadFrame.value : 0;
+          app.notifyDocumentChanged();
+          ui.setSelectedComp(timeline, atFrame: frame);
+          ui.revealPanel(Panel.cutTimeline);
+          onLocalEdit();
+        } catch (_) {
+          app.postNotice(l10n.cutTimelineFailed, error: true);
+        }
+      }
     case _ProjectMenuAction.newCompFromSelection:
       onNewComposition?.call([
         for (final target in acts)
@@ -803,8 +810,12 @@ Future<void> showProjectMenuFrb({
       if (item case ItemReference_Footage(:final field0)) {
         ui.openFootageView(field0);
       }
-    case _ProjectMenuAction.toggleFolder:
-      onToggleFolder?.call();
+    case _ProjectMenuAction.openFolder:
+      onOpenFolder?.call();
+    case _ProjectMenuAction.openTab:
+      onOpenTab?.call();
+    case _ProjectMenuAction.clearPart:
+      onClearPart?.call();
     case _ProjectMenuAction.newFolder:
       onNewFolder?.call();
     case _ProjectMenuAction.copy:
@@ -817,6 +828,11 @@ Future<void> showProjectMenuFrb({
           onLocalEdit(ids);
         }
       }
+    case _ProjectMenuAction.saveLibrary:onSaveLibrary?.call(false);
+    case _ProjectMenuAction.copyLibrary:onSaveLibrary?.call(true);
+    case _ProjectMenuAction.revealLibrary:onRevealLibrary?.call();
+    case _ProjectMenuAction.poster:onPoster?.call();
+    case _ProjectMenuAction.favourite:onFavourite?.call();
     case _ProjectMenuAction.setComps:
       final applied = await showSetCompsFrb(context: context, comps: [
         for (final target in acts)
@@ -864,7 +880,12 @@ Future<void> showProjectMenuFrb({
       });
       onLocalEdit();
     case _ProjectMenuAction.reveal:
-      if (item case ItemReference_Footage(:final field0)) field0.reveal();
+      if (item case ItemReference_Footage(:final field0)) {
+        final app = Provider.of<LumitState>(context, listen: false);
+        if (!await field0.reveal()) {
+          app.postNotice(l10n.footageRevealFailed, error: true);
+        }
+      }
     case _ProjectMenuAction.editInBlender:
       if (item case ItemReference_Footage(:final field0)) {
         unawaited(field0.editInBlender());
@@ -889,13 +910,13 @@ Future<void> showProjectMenuFrb({
       }, name: 'Delete transcript');
       onLocalEdit(ids);
     case _ProjectMenuAction.addAudioOnly:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
-          (target) {
-        if (target case ItemReference_Footage(:final field0)) {
-          openComp?.addAudioLayer(footage: field0, arrival: ui.streamsArrival);
-        }
-      });
-      onLocalEdit(const []);
+      if (openComp == null) return;
+      final added = placeItems(context.read<LumitState>(), ui, openComp,
+          acts.whereType<ItemReference_Footage>().toList(), audioOnly: true);
+      if (added.isNotEmpty) {
+        ui.model.refresh();
+        onLocalEdit();
+      }
     case _ProjectMenuAction.setProxy:
       if (item case ItemReference_Footage(:final field0)) {
         final path = proxyPicker != null
@@ -1005,6 +1026,7 @@ void showProjectGroundMenu({
   required VoidCallback? onNewFolder,
   required VoidCallback? onImport,
   required VoidCallback? onImportFolder,
+  VoidCallback? onSaveArrangement,
   required VoidCallback? onPaste,
   required VoidCallback? onSelectAll,
   required ProjectColumn? sort,
@@ -1014,6 +1036,8 @@ void showProjectGroundMenu({
   required VoidCallback? onFindMissing,
   required bool useProxies,
   required VoidCallback? onToggleProxies,
+  required bool info,
+  required VoidCallback onToggleInfo,
   required bool thumbnails,
   required VoidCallback onToggleThumbnails,
 }) {
@@ -1046,6 +1070,7 @@ void showProjectGroundMenu({
             const MenuDivider(),
             row('import', l10n.menuImport, onImport, chord: 'file.import'),
             row('import-folder', l10n.menuImportFolder, onImportFolder),
+            if(onSaveArrangement!=null)row('save-arrangement',l10n.assetsSave,onSaveArrangement),
             const MenuDivider(),
             row('paste', l10n.menuPaste, onPaste, chord: 'edit.paste'),
             row('select-all', l10n.menuSelectAll, onSelectAll,
@@ -1071,6 +1096,7 @@ void showProjectGroundMenu({
             const MenuDivider(),
             row('use-proxies', l10n.projectUseProxies, onToggleProxies,
                 ticked: useProxies),
+            row('info', l10n.assetsInfo, onToggleInfo, ticked: info),
             row('thumbnails', l10n.settingsThumbnailsOnFootageRows,
                 onToggleThumbnails,
                 ticked: thumbnails),

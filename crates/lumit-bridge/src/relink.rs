@@ -224,9 +224,9 @@ fn found(
             Some(sequence) => {
                 let mut item = item.clone();
                 item.sequence = sequence.clone();
-                FootageReference::source_at(file.clone(), &item)
+                FootageReference::source_file(file.clone(), &item)
             }
-            None => FootageReference::source_at(file.clone(), item),
+            None => FootageReference::source_file(file.clone(), item),
         };
         #[cfg(feature = "media")]
         {

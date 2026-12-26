@@ -1,7 +1,7 @@
-// The window fading from one look to the next when a style is picked, its
+// The window sweeping from one look to the next when a style is picked, its
 // fonts arrive or the window turns see-through, rather than every part
 // jumping at once. The look as it was is held as a picture over the new one
-// and faded out, at the motion level's `swap`. Hover previews of a scheme
+// and drawn back, at the motion level's `swap`. Hover previews of a scheme
 // never come here: they change too often to wait on.
 
 import 'dart:ui' as ui;
@@ -10,30 +10,30 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../state/workspace.dart';
-import '../widgets/controls/base.dart' show ThemeScope;
+import '../widgets/controls.dart' show EdgeReveal, ThemeScope;
 import '../widgets/screen_dropper.dart' show windowPictureKey;
 
-class LookFade extends StatefulWidget {
+class LookChange extends StatefulWidget {
   final Workspace workspace;
   final Widget child;
-  const LookFade({super.key, required this.workspace, required this.child});
+  const LookChange({super.key, required this.workspace, required this.child});
 
   @override
-  State<LookFade> createState() => _LookFadeState();
+  State<LookChange> createState() => _LookChangeState();
 }
 
-class _LookFadeState extends State<LookFade>
+class _LookChangeState extends State<LookChange>
     with SingleTickerProviderStateMixin {
   /// The window's picture, which the colour picker's eyedropper reads too.
   final _boundary = windowPictureKey;
-  late final _fade = AnimationController(vsync: this, value: 0);
+  late final _sweep = AnimationController(vsync: this, value: 0);
   ui.Image? _was;
 
   @override
   void initState() {
     super.initState();
     widget.workspace.beforeLookChange = _hold;
-    _fade.addStatusListener((status) {
+    _sweep.addStatusListener((status) {
       if (status == AnimationStatus.dismissed) _drop();
     });
   }
@@ -48,7 +48,7 @@ class _LookFadeState extends State<LookFade>
         pixelRatio: MediaQuery.devicePixelRatioOf(context));
     _was?.dispose();
     setState(() => _was = was);
-    _fade
+    _sweep
       ..value = 1
       ..animateTo(0, duration: spec.duration, curve: spec.curve);
   }
@@ -66,7 +66,7 @@ class _LookFadeState extends State<LookFade>
     if (widget.workspace.beforeLookChange == _hold) {
       widget.workspace.beforeLookChange = null;
     }
-    _fade.dispose();
+    _sweep.dispose();
     _was?.dispose();
     super.dispose();
   }
@@ -76,18 +76,12 @@ class _LookFadeState extends State<LookFade>
         fit: StackFit.expand,
         children: [
           RepaintBoundary(key: _boundary, child: widget.child),
-          // Softened a little as it goes, so two different layouts read as
-          // one changing rather than two laid over each other.
           if (_was case final was?)
             IgnorePointer(
               child: AnimatedBuilder(
-                animation: _fade,
-                builder: (context, picture) => ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(
-                      sigmaX: (1 - _fade.value) * 3,
-                      sigmaY: (1 - _fade.value) * 3),
-                  child: Opacity(opacity: _fade.value, child: picture),
-                ),
+                animation: _sweep,
+                builder: (context, picture) => EdgeReveal(
+                  progress: _sweep.value, edge: Alignment.centerRight, child: picture!),
                 child: RawImage(image: was, fit: BoxFit.fill),
               ),
             ),

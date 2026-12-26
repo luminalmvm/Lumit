@@ -1,10 +1,8 @@
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
@@ -13,27 +11,8 @@ import '../state/comp_model.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'package:uuid/uuid.dart';
 import 'timeline_extras_frb.dart' show iconForKind;
-
-/// What [self] can be lowered behind: the other layers of [layers] that make
-/// a sound, and the buses. Each probe opens a file, so this is asked as a menu
-/// opens, never in a build.
-Future<List<BridgeLayerEntry>> duckSources(
-    List<BridgeLayerEntry> layers, UuidValue self) async {
-  final out = <BridgeLayerEntry>[];
-  for (final entry in layers) {
-    if (entry.layer.internallayerId == self) continue;
-    try {
-      if (entry.info.kind == BridgeLayerKind.bus ||
-          await entry.layer.hasAudio()) {
-        out.add(entry);
-      }
-    } catch (_) {
-    }
-  }
-  return out;
-}
 
 /// Write [duck] on [layer], or take it off. A duck that would bring the sound
 /// back round to itself is refused, and said so.
@@ -67,109 +46,73 @@ Widget duckSourceLabel(LumitTheme t, BridgeLayerEntry source,
       ),
     ]);
 
-class LowerBehindFlyout extends StatefulWidget {
+class LowerBehindFlyout extends StatelessWidget {
   final BridgeLayerEntry entry;
-  final List<BridgeLayerEntry> targets;
   final VoidCallback dismiss;
-  final VoidCallback onChanged;
+  final ValueChanged<UuidValue?> onPick;
 
   const LowerBehindFlyout({
     super.key,
     required this.entry,
-    required this.targets,
     required this.dismiss,
-    required this.onChanged,
+    required this.onPick,
   });
-
-  @override
-  State<LowerBehindFlyout> createState() => _LowerBehindFlyoutState();
-}
-
-BridgeDuck _duckFrom(BridgeDuck? was, UuidValue behind) => was == null
-    ? duckBehind(behind: behind)
-    : BridgeDuck(
-        behind: behind,
-        depthDb: was.depthDb,
-        thresholdDb: was.thresholdDb,
-        attackMs: was.attackMs,
-        holdMs: was.holdMs,
-        releaseMs: was.releaseMs,
-      );
-
-class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
-  List<BridgeLayerEntry>? _sources;
-
-  @override
-  void initState() {
-    super.initState();
-    final layers =
-        Provider.of<LumitUiState>(context, listen: false).model.heldLayers;
-    duckSources(layers, widget.entry.layer.internallayerId).then((sources) {
-      if (mounted) setState(() => _sources = sources);
-    });
-  }
-
-  void _pick(BridgeLayerEntry? source) {
-    widget.dismiss();
-    final app = Provider.of<LumitState>(context, listen: false);
-    final id = source?.layer.internallayerId;
-    var refused = false;
-    asOneUndoStep(app.project, () {
-      for (final t in widget.targets) {
-        if (t.layer.internallayerId == id) continue;
-        try {
-          final was = t.info.duck;
-          if (was?.behind == id) continue;
-          t.layer.setDuck(duck: id == null ? null : _duckFrom(was, id));
-        } catch (_) {
-          if (!t.info.switches.locked) refused = true;
-        }
-      }
-    });
-    if (refused) app.postNotice(l10n.audioRouteRefused);
-    widget.onChanged();
-  }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final sources = _sources;
-    final current = widget.entry.info.duck?.behind;
-    return FloatSurface(
-      width: 200,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 380),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (sources != null && sources.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(l10n.audioDuckNoSources, style: t.small),
+    final model = context.read<LumitUiState>().model;
+    return ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final sources = [
+            for (final layer in model.heldLayers)
+              if (layer.layer != entry.layer && model.media.hasAudio(layer))
+                layer,
+          ];
+          final current = entry.info.duck?.behind;
+          return FloatSurface(
+            width: 200,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 380),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (sources.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(l10n.audioDuckNoSources, style: t.small),
+                      ),
+                    for (final source in sources)
+                      MenuRow(
+                        key: ValueKey<String>(
+                            'audio-menu-duck-${source.layer.internallayerId}'),
+                        onPressed: () {
+                        dismiss();
+                        onPick(source.layer.internallayerId);
+                      },
+                        child: duckSourceLabel(t, source,
+                            ticked: current == source.layer.internallayerId),
+                      ),
+                    if (current != null) ...[
+                      const MenuDivider(),
+                      MenuRow(
+                        key: const ValueKey('audio-menu-duck-remove'),
+                        onPressed: () {
+                          dismiss();
+                          onPick(null);
+                        },
+                        child: MenuLabel(l10n.duckRemove),
+                      ),
+                    ],
+                  ],
                 ),
-              for (final source in sources ?? const <BridgeLayerEntry>[])
-                MenuRow(
-                  key: ValueKey<String>(
-                      'audio-menu-duck-${source.layer.internallayerId}'),
-                  onPressed: () => _pick(source),
-                  child: duckSourceLabel(t, source,
-                      ticked: current == source.layer.internallayerId),
-                ),
-              if (current != null) ...[
-                const MenuDivider(),
-                MenuRow(
-                  key: const ValueKey('audio-menu-duck-remove'),
-                  onPressed: () => _pick(null),
-                  child: MenuLabel(l10n.duckRemove),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+              ),
+            ),
+          );
+        });
   }
 }
 
@@ -260,8 +203,8 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
         releaseMs: row == 'release' ? v : d.releaseMs,
       );
 
-  Widget _row(LumitTheme t, BridgeDuck d, String row, String label,
-      double value,
+  Widget _row(
+      LumitTheme t, BridgeDuck d, String row, String label, double value,
       {required double min,
       required double max,
       required String suffix,
@@ -327,7 +270,7 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
                         onPressed: () {
                           final id = source.layer.internallayerId;
                           if (d?.behind == id) return;
-                          _write(_duckFrom(d, id));
+                          _write(duckFrom(d, id));
                         },
                         child: duckSourceLabel(t, source,
                             ticked: d?.behind == source.layer.internallayerId),
@@ -374,3 +317,14 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
     );
   }
 }
+
+BridgeDuck duckFrom(BridgeDuck? was, UuidValue behind) => was == null
+    ? duckBehind(behind: behind)
+    : BridgeDuck(
+        behind: behind,
+        depthDb: was.depthDb,
+        thresholdDb: was.thresholdDb,
+        attackMs: was.attackMs,
+        holdMs: was.holdMs,
+        releaseMs: was.releaseMs,
+      );

@@ -63,6 +63,7 @@ class DialogFrame extends StatelessWidget {
   /// has the size, and a frame that fixed its own would win against the
   /// corner grip (the shape settings_window_frb.dart already uses).
   final double? width;
+  final bool docked;
   final List<Widget> children;
 
   /// Whether the frame casts its drop shadow. Off for a window whose colour
@@ -76,6 +77,7 @@ class DialogFrame extends StatelessWidget {
       {super.key,
       this.width,
       required this.children,
+      this.docked = false,
       this.shadow = true,
       this.wave});
 
@@ -83,6 +85,12 @@ class DialogFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    if (docked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: children.first), ...children.skip(1)],
+      );
+    }
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -833,13 +841,14 @@ Future<T?> askLumitChoice<T>({
   String question = '',
   required List<(String, T)> answers,
   bool stacked = false,
+  double width = 360,
 }) =>
     showLumitModal<T>(
       context: context,
       builder: (close) => Builder(builder: (context) {
         final t = ThemeScope.of(context).theme;
         return DialogFrame(
-          width: 360,
+          width: width,
           children: [
             dialogTitleBar(t,
                 title: title, onClose: () => close(null), keyPrefix: 'choice'),

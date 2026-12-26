@@ -1,143 +1,14 @@
 use super::*;
+use lumit_core::captions::visibility::Visibility;
 
-fn split_like(typed: &str, old: &[CueWord], out: &mut Vec<String>) {
-    let mut loose = String::new();
-    let mut rest = typed;
-    while let Some(first) = rest.chars().next() {
-        let kept = old
-            .iter()
-            .map(|w| w.text.trim_end())
-            .filter(|t| !t.is_empty() && !lumit_core::captions::cues::spaced(t, t))
-            .filter(|t| rest.starts_with(t))
-            .max_by_key(|t| t.len());
-        if let Some(kept) = kept {
-            out.extend(lumit_core::captions::words_of(&std::mem::take(&mut loose)));
-            out.push(kept.to_owned());
-            rest = &rest[kept.len()..];
-        } else {
-            loose.push(first);
-            rest = &rest[first.len_utf8()..];
-        }
-    }
-    out.extend(lumit_core::captions::words_of(&loose));
+pub(crate) fn protected(cue: &Cue) -> bool {
+    cue.extra.contains_key("authored")
+        || cue.extra.contains_key("untimed")
+        || cue.extra.contains_key("override")
+        || cue.offset.is_some()
 }
 
-/// Words for new text in a cue, keeping the times of the words that stayed the
-/// same and spreading the new ones over the gaps they fill.
-fn retimed(old: &Cue, text: &str) -> Cue {
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let mut words: Vec<String> = Vec::new();
-    let mut breaks = Vec::new();
-    for line in &lines {
-        let first = words.len();
-        if first > 0 {
-            breaks.push(first);
-        }
-        for typed in line.split_whitespace() {
-            let from = words.len();
-            split_like(typed, &old.words, &mut words);
-            if from > first {
-                lumit_core::captions::space_before(&mut words, from);
-            }
-        }
-    }
-    let alike = |i: usize, j: usize| old.words[i].text.trim_end() == words[j].trim_end();
-    let (n, m) = (old.words.len(), words.len());
-    let mut table = vec![vec![0u32; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            table[i][j] = if alike(i, j) {
-                table[i + 1][j + 1] + 1
-            } else {
-                table[i + 1][j].max(table[i][j + 1])
-            };
-        }
-    }
-    let mut same: Vec<Option<usize>> = vec![None; m];
-    let (mut i, mut j) = (0, 0);
-    while i < n && j < m {
-        if alike(i, j) {
-            same[j] = Some(i);
-            i += 1;
-            j += 1;
-        } else if table[i + 1][j] >= table[i][j + 1] {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    let mut out: Vec<CueWord> = Vec::with_capacity(m);
-    let (mut k, mut past) = (0, 0);
-    while k < m {
-        if let Some(i) = same[k] {
-            let mut word = old.words[i].clone();
-            word.text = words[k].clone();
-            out.push(word);
-            k += 1;
-            past = i + 1;
-            continue;
-        }
-        let run_end = (k..m).find(|&r| same[r].is_some()).unwrap_or(m);
-        let next = same.get(run_end).copied().flatten();
-        let gone = &old.words[past..next.unwrap_or(n)];
-        if gone.len() == run_end - k {
-            out.extend(
-                gone.iter()
-                    .zip(&words[k..run_end])
-                    .map(|(w, text)| CueWord {
-                        text: text.clone(),
-                        ..w.clone()
-                    }),
-            );
-            k = run_end;
-            continue;
-        }
-        let after = next.map(|i| &old.words[i]);
-        let beside = if breaks.contains(&k) {
-            after.or(out.last())
-        } else {
-            out.last().or(after)
-        }
-        .and_then(|w| w.speaker);
-        let from = out.last().map_or(old.start, |w| w.end);
-        let to = after.map_or(old.end, |w| w.start).max(from);
-        let weights: Vec<i64> = words[k..run_end]
-            .iter()
-            .map(|w| i64::try_from(w.chars().count()).unwrap_or(1) + 1)
-            .collect();
-        let total: i64 = weights.iter().sum::<i64>().max(1);
-        let span = to.checked_sub(from).unwrap_or(Rational::ZERO);
-        let at = |w: i64| {
-            Rational::new(w, total)
-                .and_then(|share| span.checked_mul(share))
-                .and_then(|offset| from.checked_add(offset))
-                .unwrap_or(from)
-        };
-        let mut used = 0;
-        for (r, weight) in weights.iter().enumerate() {
-            let said = gone.get(r * gone.len() / weights.len());
-            out.push(CueWord {
-                text: words[k + r].clone(),
-                start: at(used),
-                end: at(used + weight),
-                speaker: said.map_or(beside, |w| w.speaker),
-                emphasis: false,
-            });
-            used += weight;
-        }
-        k = run_end;
-    }
-    Cue {
-        words: out,
-        breaks,
-        ..old.clone()
-    }
-}
-
+use lumit_core::captions::wording::retimed;
 pub(crate) fn set_text(
     layer: &LayerReference,
     index: u32,
@@ -148,85 +19,16 @@ pub(crate) fn set_text(
     if text.trim().is_empty() {
         return commit_cues(layer, index as usize, 1, Vec::new());
     }
-    let mut next = retimed(&old, &text);
-    if next.breaks.is_empty() {
-        next = next.rebroken(&held.captions.limits);
-    }
+    let next = retimed(&old, &text);
     commit_cues(layer, index as usize, 1, vec![next])
 }
 
-pub(crate) fn set_span(
-    layer: &LayerReference,
-    index: u32,
-    start: crate::api::effect::BridgeRational,
-    end: crate::api::effect::BridgeRational,
-) -> Result<(), BridgeError> {
-    let held = held(layer)?;
-    let mut next = cue(&held, index)?;
-    let (start, end) = (time_of(start)?.to_f64(), time_of(end)?.to_f64());
-    if end <= start {
-        return Err(BridgeError::InvalidTime);
-    }
-    let shown = show::first_shown(&held.doc, &held.captions, &held.comp, &held.layer);
-    let (was_start, was_end) = shown
-        .get(index as usize)
-        .copied()
-        .flatten()
-        .ok_or(BridgeError::InvalidTime)?;
-    let clock = |t: f64| clock_at(&held, next.item, t).ok_or(BridgeError::InvalidTime);
-    // Only the start is turned into the cue's clock: an end on an edit point
-    // belongs to the next clip. The length follows at the speed there.
-    let ((from, _), (at, speed)) = (clock(was_start)?, clock(start)?);
-    let shift = at.checked_sub(from).unwrap_or(Rational::ZERO);
-    // Moved, rather than trimmed, when it keeps its length to a millisecond.
-    let same = |a: f64, b: f64| (a - b).abs() < 0.0015;
-    let moved = same(start - was_start, end - was_end);
-    let along = |t: Rational| t.checked_add(shift).unwrap_or(t);
-    let (mut start_at, mut end_at) = (next.start, next.end);
-    if moved {
-        (start_at, end_at) = (along(start_at), along(end_at));
-    } else {
-        // Played backwards, the moment shown first is the cue's end.
-        let (first, last) = if speed < 0.0 {
-            (&mut end_at, &mut start_at)
-        } else {
-            (&mut start_at, &mut end_at)
-        };
-        if !same(start, was_start) {
-            *first = at;
-        }
-        if !same(end, was_end) {
-            *last = time_on_grid(at.to_f64() + (end - start) * speed)
-                .map_err(|_| BridgeError::InvalidTime)?;
-        }
-    }
-    let (start, end) = (start_at, end_at);
-    if end <= start {
-        return Err(BridgeError::InvalidTime);
-    }
-    // Never into a neighbour of the same footage.
-    let (low, high) = neighbours(&held.captions, index as usize, next.item);
-    next.start = start.max(low);
-    next.end = end.min(high).max(next.start);
-    for word in &mut next.words {
-        if moved {
-            word.start = along(word.start);
-            word.end = along(word.end);
-        }
-        word.start = word.start.clamp(next.start, next.end);
-        word.end = word.end.clamp(word.start, next.end);
-    }
-    commit_cues(layer, index as usize, 1, vec![next])
-}
-
-/// How far a cue of `item` may reach before it meets the cues either side of
-/// it on the same clock.
-fn neighbours(captions: &Captions, index: usize, item: Option<Uuid>) -> (Rational, Rational) {
+pub(super) fn neighbours(captions: &Captions, index: usize) -> (Rational, Rational) {
     let me = captions.cues.get(index);
     let mut low = Rational::ZERO;
     let mut high = Rational::new(i64::MAX / 2, 1).unwrap_or(Rational::ONE);
     for (i, other) in captions.cues.iter().enumerate() {
-        if i == index || other.item != item {
+        if i == index {
             continue;
         }
         if let Some(me) = me {
@@ -240,62 +42,6 @@ fn neighbours(captions: &Captions, index: usize, item: Option<Uuid>) -> (Rationa
     (low, high)
 }
 
-pub(crate) fn split(layer: &LayerReference, index: u32, at_word: u32) -> Result<(), BridgeError> {
-    let held = held(layer)?;
-    let old = cue(&held, index)?;
-    let k = at_word as usize;
-    if k == 0 || k >= old.words.len() {
-        return Err(BridgeError::NothingToSplit);
-    }
-    let limits = &held.captions.limits;
-    let first = Cue {
-        end: old.words[k].start.max(old.start),
-        words: old.words[..k].to_vec(),
-        breaks: Vec::new(),
-        ..old.clone()
-    }
-    .rebroken(limits);
-    let second = Cue {
-        start: old.words[k].start,
-        words: old.words[k..].to_vec(),
-        breaks: Vec::new(),
-        label: None,
-        ..old.clone()
-    }
-    .rebroken(limits);
-    commit_cues(layer, index as usize, 1, vec![first, second])
-}
-
-pub(crate) fn split_at(
-    layer: &LayerReference,
-    at: crate::api::effect::BridgeRational,
-) -> Result<(), BridgeError> {
-    let held = held(layer)?;
-    let t = time_of(at)?.to_f64();
-    let context = lumit_core::expression::ExpressionContext {
-        document: Arc::clone(&held.doc),
-        comp: Some(layer.comp_id),
-        layer: Some(layer.layer_id),
-        comp_time: t,
-        current_depth: 0,
-        inputs: None,
-    };
-    let shown = show::at(&held.captions, &context);
-    let index = shown.cue.ok_or(BridgeError::NothingToSplit)?;
-    let lt = t - held.layer.start_offset.0.to_f64();
-    let after = shown
-        .words
-        .iter()
-        .position(|w| w.start >= lt)
-        .ok_or(BridgeError::NothingToSplit)?;
-    let k = *shown.places.get(after).ok_or(BridgeError::NothingToSplit)?;
-    split(
-        layer,
-        u32::try_from(index).unwrap_or(u32::MAX),
-        u32::try_from(k).unwrap_or(0),
-    )
-}
-
 pub(crate) fn merge(layer: &LayerReference, first: u32, count: u32) -> Result<(), BridgeError> {
     let held = held(layer)?;
     let (from, to) = (first as usize, first as usize + count as usize);
@@ -304,19 +50,53 @@ pub(crate) fn merge(layer: &LayerReference, first: u32, count: u32) -> Result<()
         .cues
         .get(from..to)
         .ok_or(BridgeError::InvalidItem)?;
-    if run.len() < 2 || run.iter().any(|c| c.item != run[0].item) {
+    if run.len() < 2
+        || run
+            .windows(2)
+            .any(|p| !super::grouping::compatible(&p[0], &p[1]))
+    {
         return Err(BridgeError::NothingToSplit);
     }
-    let mut words: Vec<CueWord> = run.iter().flat_map(|c| c.words.iter().cloned()).collect();
-    words.sort_by_key(|w| w.start);
-    let merged = Cue {
+    let mut parts: Vec<_> = run
+        .iter()
+        .flat_map(|cue| {
+            cue.words
+                .iter()
+                .enumerate()
+                .map(move |(i, word)| (word, cue.breaks.binary_search(&i).is_ok()))
+        })
+        .collect();
+    parts.sort_by_key(|(word, _)| word.start);
+    let dashes = run.iter().any(|cue| cue.dashes)
+        || (held.captions.limits.speaker_labels == SpeakerLabels::Dashes
+            && parts.windows(2).any(|p| p[0].0.speaker != p[1].0.speaker));
+    let breaks = parts
+        .windows(2)
+        .enumerate()
+        .filter_map(|(i, p)| {
+            (p[1].1 || dashes && p[0].0.speaker != p[1].0.speaker).then_some(i + 1)
+        })
+        .collect();
+    let mut merged = Cue {
         start: run.iter().map(|c| c.start).min().unwrap_or(run[0].start),
         end: run.iter().map(|c| c.end).max().unwrap_or(run[0].end),
-        words,
-        breaks: Vec::new(),
+        words: parts.into_iter().map(|(word, _)| word.clone()).collect(),
+        breaks,
+        dashes,
         ..run[0].clone()
+    };
+    let last = run.last().ok_or(BridgeError::NothingToSplit)?;
+    Visibility {
+        start: Visibility::read(&run[0]).start,
+        end: Visibility::read(last).end,
     }
-    .rebroken(&held.captions.limits);
+    .store(&mut merged);
+    merged.extra.remove("original_span");
+    for key in ["untimed", "override"] {
+        if run.iter().any(|c| c.extra.contains_key(key)) {
+            merged.extra.insert(key.into(), true.into());
+        }
+    }
     commit_cues(layer, from, run.len(), vec![merged])
 }
 
@@ -326,17 +106,9 @@ pub(crate) fn add(
     text: String,
 ) -> Result<u32, BridgeError> {
     let held = held(layer)?;
-    let t = time_of(at)?.to_f64();
-    let source = source_of(&held.comp, &held.captions);
-    let item = source
-        .and_then(|s| show::heard_at(&held.doc, s, t, &|_, _| true))
-        .map(|heard| heard.item);
-    if source.is_some() && item.is_none() {
-        return Err(BridgeError::NoClipThere);
-    }
-    let (start, _) = clock_at(&held, item, t).ok_or(BridgeError::InvalidTime)?;
+    let start = local_time(&held, time_of(at)?)?.max(Rational::ZERO);
     let typed = Rational::new(TYPED_SECONDS, 1).unwrap_or(Rational::ONE);
-    let high = neighbours_of_new(&held.captions, item, start);
+    let (_, high) = neighbours_of_new(&held.captions, start);
     let end = start.checked_add(typed).unwrap_or(start).min(high);
     if end <= start {
         return Err(BridgeError::InvalidTime);
@@ -348,39 +120,36 @@ pub(crate) fn add(
         breaks: Vec::new(),
         label: None,
         dashes: false,
-        item,
+        item: None,
         offset: None,
         extra: serde_json::Map::new(),
     };
-    let mut fresh = retimed(&blank, if text.trim().is_empty() { "..." } else { &text });
-    fresh = fresh.rebroken(&held.captions.limits);
+    let fresh = retimed(&blank, if text.trim().is_empty() { "..." } else { &text });
     // After every cue that starts before it, so the list keeps time order.
     let index = held
         .captions
         .cues
         .iter()
-        .position(|c| c.item == item && c.start > start)
-        .or_else(|| Some(held.captions.cues.iter().rposition(|c| c.item == item)? + 1))
+        .position(|c| c.start > start)
         .unwrap_or(held.captions.cues.len());
     commit_cues(layer, index, 0, vec![fresh])?;
     Ok(u32::try_from(index).unwrap_or(u32::MAX))
 }
 
-fn neighbours_of_new(captions: &Captions, item: Option<Uuid>, start: Rational) -> Rational {
+fn neighbours_of_new(captions: &Captions, start: Rational) -> (Rational, Rational) {
+    let mut low = Rational::ZERO;
     let mut high = Rational::new(i64::MAX / 2, 1).unwrap_or(Rational::ONE);
-    for other in captions
-        .cues
-        .iter()
-        .filter(|c| c.item == item && c.end > start)
-    {
-        if other.start >= start {
+    for other in &captions.cues {
+        if other.end <= start {
+            low = low.max(other.end);
+        } else if other.start >= start {
             high = high.min(other.start);
         } else {
             // Inside another cue: no room at all.
             high = start;
         }
     }
-    high
+    (low, high)
 }
 
 /// The cues at `indices` below `len` as runs of neighbours, each its first
@@ -402,24 +171,11 @@ fn runs(mut indices: Vec<u32>, len: usize) -> Vec<(usize, usize)> {
 
 pub(crate) fn remove(layer: &LayerReference, cues: Vec<u32>) -> Result<(), BridgeError> {
     let held = held(layer)?;
-    // One splice a run, so the journal carries the cues that went and
-    // nothing more.
-    let ops: Vec<Op> = runs(cues, held.captions.cues.len())
-        .into_iter()
-        .map(|(at, remove)| Op::EditCaptions {
-            comp: layer.comp_id,
-            layer: layer.layer_id,
-            edit: Box::new(CaptionsEdit::Cues {
-                at,
-                remove,
-                cues: Vec::new(),
-            }),
-        })
-        .collect();
-    if ops.is_empty() {
-        return Ok(());
+    let mut next = (*held.captions).clone();
+    for (at, count) in runs(cues, next.cues.len()) {
+        next.cues.drain(at..at + count);
     }
-    layer.commit(Op::Batch { ops })
+    commit_all(layer, next)
 }
 
 pub(crate) fn set_breaks(
@@ -462,15 +218,16 @@ pub(crate) fn raise(
     raised: bool,
 ) -> Result<(), BridgeError> {
     let held = held(layer)?;
-    let LayerKind::Text { document } = &held.layer.kind else {
-        return Err(BridgeError::NotCaptions);
-    };
+    let document = titles::template(&held.doc, &held.layer)
+        .or_else(|| titles::kept_layer(&held.layer).cloned())
+        .ok_or(BridgeError::NotCaptions)?;
     // The caption box's bottom sits at the layer's position; its top is a box
     // height above. The same margin it keeps from the bottom, kept from the top.
     // The move is in the layer's own pixels, so a scaled layer is allowed for.
     let transform = &held.layer.transform;
     let scale = (transform.scale_y.value_at(0.0) / 100.0).abs().max(0.01);
-    let bottom = transform.position_y.value_at(0.0);
+    let bottom =
+        titles::baseline(&held.layer).unwrap_or_else(|| transform.position_y.value_at(0.0));
     let box_height = f64::from(document.paragraph.box_height).max(document.size * 1.2) * scale;
     let margin = (f64::from(held.comp.height) - bottom).max(0.0);
     let up = (margin + box_height - bottom) / scale;
@@ -542,29 +299,42 @@ fn rebuilt(captions: &Captions) -> Vec<Cue> {
             .find(|s| s.id == id)
             .map(|s| s.name.clone())
     };
-    let mut items: Vec<Option<Uuid>> = Vec::new();
-    for cue in &captions.cues {
-        if !items.contains(&cue.item) {
-            items.push(cue.item);
-        }
-    }
     let mut out = Vec::new();
-    for item in items {
-        let mut words: Vec<(CueWord, Option<[f64; 2]>)> = captions
-            .cues
-            .iter()
-            .filter(|c| c.item == item)
-            .flat_map(|c| c.words.iter().map(|w| (w.clone(), c.offset)))
-            .collect();
-        words.sort_by_key(|(w, _)| w.start);
-        let (words, offsets): (Vec<CueWord>, Vec<_>) = words.into_iter().unzip();
-        let mut from = 0;
-        for mut cue in cues::build(&words, &captions.limits, &names) {
-            let run = &offsets[from..from + cue.words.len()];
-            from += cue.words.len();
-            cue.offset = run[0].filter(|_| run.iter().all(|o| *o == run[0]));
-            cue.item = item;
-            out.push(cue);
+    {
+        let mut ordered = captions.cues.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|c| c.start);
+        let mut begin = 0;
+        while begin < ordered.len() {
+            let first = ordered[begin];
+            if protected(first) {
+                out.push(first.clone());
+                begin += 1;
+                continue;
+            }
+            let mut end = begin + 1;
+            while end < ordered.len() && !protected(ordered[end]) {
+                end += 1;
+            }
+            let words = ordered[begin..end]
+                .iter()
+                .flat_map(|c| c.words.iter().cloned())
+                .collect::<Vec<_>>();
+            let low = begin.checked_sub(1).map(|p| ordered[p].end);
+            let high = ordered.get(end).map(|c| c.start);
+            for mut cue in cues::build(&words, &captions.limits, &names) {
+                cue.extra = first.extra.clone();
+                if let Some(t) = low {
+                    cue.start = cue.start.max(t)
+                }
+                if let Some(t) = high {
+                    cue.end = cue.end.min(t)
+                }
+                if cue.end <= cue.start {
+                    return captions.cues.clone();
+                }
+                out.push(cue)
+            }
+            begin = end;
         }
     }
     out
@@ -615,6 +385,23 @@ pub(crate) fn replace(
     Ok(count)
 }
 
+pub(super) fn strip_marks(text: &str, label: Option<&str>, dashes: bool) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if let (Some(label), Some(first)) = (label.filter(|l| !l.is_empty()), lines.first_mut()) {
+        if let Some(rest) = first.strip_prefix(label) {
+            *first = rest.trim_start().to_owned();
+        }
+    }
+    if dashes {
+        for line in &mut lines {
+            if let Some(rest) = line.strip_prefix("- ") {
+                *line = rest.to_owned();
+            }
+        }
+    }
+    lines.join("\n")
+}
+
 fn replaced(
     text: &str,
     find: &str,
@@ -656,42 +443,25 @@ fn replaced(
     (out, count)
 }
 
-pub(crate) fn renamed(doc: &Document, speaker: Uuid, name: &str) -> Vec<Op> {
-    let mut ops = Vec::new();
-    for item in &doc.items {
-        let lumit_core::model::ProjectItem::Composition(comp) = item else {
-            continue;
-        };
-        for layer in &comp.layers {
-            let LayerKind::Text { document } = &layer.kind else {
-                continue;
-            };
-            let Some(captions) = document.captions.as_ref() else {
-                continue;
-            };
-            let Some(old) = captions.speakers.iter().find(|s| s.id == speaker) else {
-                continue;
-            };
-            let (old_label, new_label) = (format!("{}:", old.name), format!("{name}:"));
-            let mut next = (**captions).clone();
-            for s in &mut next.speakers {
-                if s.id == speaker {
-                    s.name = name.to_owned();
-                }
-            }
-            for cue in &mut next.cues {
-                if cue.label.as_deref() == Some(old_label.as_str())
-                    && cue.words.first().and_then(|w| w.speaker) == Some(speaker)
-                {
-                    cue.label = Some(new_label.clone());
-                }
-            }
-            ops.push(Op::EditCaptions {
-                comp: comp.id,
-                layer: layer.id,
-                edit: Box::new(CaptionsEdit::Set(Some(Arc::new(next)))),
-            });
+pub(crate) fn changes(
+    layer: &LayerReference,
+    changes: Vec<crate::api::captions::BridgeCueChange>,
+) -> Result<(), BridgeError> {
+    let held = held(layer)?;
+    let mut next = (*held.captions).clone();
+    for change in changes {
+        let cue = next
+            .cues
+            .get_mut(change.index as usize)
+            .ok_or(BridgeError::InvalidItem)?;
+        if cue.lines().join("\n") != change.original {
+            return Err(BridgeError::InvalidItem);
         }
+        *cue = retimed(
+            cue,
+            &strip_marks(&change.replacement, cue.label.as_deref(), cue.dashes),
+        );
     }
-    ops
+    next.cues.retain(|c| !c.words.is_empty());
+    commit_all(layer, next)
 }

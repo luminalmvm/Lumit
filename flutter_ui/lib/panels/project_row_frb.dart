@@ -10,6 +10,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -29,10 +30,11 @@ import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_out.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/middle_ellipsis.dart';
 import '../widgets/twirl_sweep.dart';
 import '../shell/settings_window_frb.dart' show showSettingsWindowFrb;
 import 'project_columns_frb.dart';
-import 'timeline_extras_frb.dart' show showLabelPicker;
+import 'timeline_extras_frb.dart' show DoubleTap, showLabelPicker;
 
 const double _personDotSize = personDiscSize;
 
@@ -86,51 +88,23 @@ SelectMode _selectModeFromKeyboard() {
 }
 
 
-/// A badge waiting on something: its word breathes slowly while [on], as the
-/// file can take a while and nothing else on the row moves. Still with motion
-/// turned down.
-class _Breathing extends StatefulWidget {
+class _ConversionBadge extends StatelessWidget {
   final bool on;
   final Widget child;
 
-  const _Breathing({required this.on, required this.child});
+  const _ConversionBadge({required this.on, required this.child});
 
   @override
-  State<_Breathing> createState() => _BreathingState();
-}
-
-class _BreathingState extends State<_Breathing>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _beat = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
-  late final Animation<double> _opacity = _beat
-      .drive(CurveTween(curve: Curves.easeInOut))
-      .drive(Tween<double>(begin: 1, end: 0.5));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final moves =
-        widget.on && ThemeScope.of(context).motion.level == AnimationLevel.all;
-    if (moves && !_beat.isAnimating) {
-      _beat.repeat(reverse: true);
-    } else if (!moves && _beat.isAnimating) {
-      _beat.value = 0;
-    }
+  Widget build(BuildContext context) {
+    if (!on || !loops(context)) return child;
+    final accent = ThemeScope.of(context).theme.accent;
+    return Stack(children: [
+      child,
+      Positioned(left: 0, right: 0, bottom: 0, height: 1,
+        child: Shimmer(base: accent.withValues(alpha: 0), highlight: accent,
+          child: ColoredBox(color: accent))),
+    ]);
   }
-
-  @override
-  void dispose() {
-    _beat.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(
-        child: FadeTransition(opacity: _opacity, child: widget.child),
-      );
 }
 
 /// How wide [text] is on one line. Kept once measured, since rows ask on
@@ -167,21 +141,6 @@ Future<bool> relinkFootage(LumitState app, FootageReference footage,
   return true;
 }
 
-List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
-      FootageDragData(:final items) ||
-      CompDragData(:final items) ||
-      SolidDragData(:final items)
-          when items.isNotEmpty =>
-        items,
-      FootageDragData(:final footage) => [
-          for (final f in footage) ItemReference.footage(f),
-        ],
-      CompDragData(:final comp) => [ItemReference.composition(comp)],
-      SolidDragData(:final solid) => [ItemReference.solid(solid)],
-      ProjectItemsDragData(:final items) => items,
-      _ => null,
-    };
-
 class ProjectRowFrb extends StatefulWidget {
   final ItemReference item;
 
@@ -191,6 +150,7 @@ class ProjectRowFrb extends StatefulWidget {
   final String name;
   final int depth;
   final bool missing;
+  final bool favourite;
 
   final bool undecodable;
 
@@ -231,6 +191,7 @@ class ProjectRowFrb extends StatefulWidget {
   final bool multicam;
 
   final bool model;
+  final bool still;
 
   /// Whether any composition places this item. A file or solid nothing uses
   /// reads a step quieter than one that is, so the unused stand out as such.
@@ -314,6 +275,8 @@ class ProjectRowFrb extends StatefulWidget {
   /// Bring in the library's newer version of this composition's graphics
   /// template. Null when the library has none, and the row wears no Update
   /// badge.
+  final Widget Function(Widget name, bool selected)? preview;
+  final VoidCallback? openFolder;
   final VoidCallback? onUpdate;
 
   const ProjectRowFrb({
@@ -322,6 +285,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.name,
     required this.depth,
     required this.missing,
+    this.favourite = false,
     this.undecodable = false,
     this.missingPictures = const [],
     this.blender,
@@ -333,6 +297,7 @@ class ProjectRowFrb extends StatefulWidget {
     this.nodeGraph = false,
     this.multicam = false,
     this.model = false,
+    this.still = false,
     required this.inUse,
     required this.proxy,
     this.standIn = false,
@@ -359,6 +324,8 @@ class ProjectRowFrb extends StatefulWidget {
     this.onDropItems,
     this.onFileOut,
     required this.onRelink,
+    this.preview,
+    this.openFolder,
     this.onUpdate,
   });
 
@@ -367,6 +334,7 @@ class ProjectRowFrb extends StatefulWidget {
 }
 
 class _ProjectRowFrbState extends State<ProjectRowFrb> {
+  Timer? _enterTimer;
   TextEditingController? _rename;
   final FocusNode _renameFocus = FocusNode();
 
@@ -374,6 +342,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
 
   @override
   void dispose() {
+    _enterTimer?.cancel();
     _rename?.dispose();
     _renameFocus.dispose();
     super.dispose();
@@ -415,6 +384,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
 
   /// Whether this row was already selected when the pointer went down — what
   /// decides, at mouse-up, between renaming and collapsing the selection.
+  final _taps = DoubleTap();
   bool _wasSelectedAtDown = false;
 
   Offset _downAt = Offset.zero;
@@ -458,14 +428,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     if (!widget.loneSelection) widget.onSelect(SelectMode.replace);
   }
 
-  /// **Opening a row**, and what opening means is the item's own answer: a
-  /// composition fronts in the Timeline (a multicam comp shows its angles in
-  /// the Viewer's source side when one is on screen), footage raises New composition
-  /// sized and timed to it (or loads into the Viewer's source side when one
-  /// is on screen), a folder opens and shuts.
-  ///
-  /// On the double-tap, which fires on the second click's *up* rather than
-  /// waiting a further window.
   void _open() {
     if (widget.renaming) return;
     if (item case ItemReference_Composition(:final field0)) {
@@ -475,10 +437,10 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         multicam = field0.isMulticam();
       } catch (_) {
       }
-      if (multicam && ui.hasSourceView) {
+      if (multicam && ui.canOpenInSource) {
         ui.showAngles(field0);
       } else {
-        ui.setSelectedComp(field0);
+        ui.openProjectComposition(field0);
       }
       return;
     }
@@ -488,7 +450,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // reads the selection (the longest item wins when there are several).
     if (item case ItemReference_Footage(:final field0)) {
       final ui = Provider.of<LumitUiState>(context, listen: false);
-      if (ui.hasSourceView) {
+      if (ui.canOpenInSource) {
         ui.openFootageView(field0);
         return;
       }
@@ -496,27 +458,35 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       widget.onNewComposition(selected.isEmpty ? [field0] : selected);
       return;
     }
-    if (item is ItemReference_Folder) widget.onToggleFolder();
+    if (item is ItemReference_Folder) (widget.openFolder??widget.onToggleFolder)();
   }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final row = HoverFill(
+    final row = Semantics(
+      container: true,
+      button: true,
       selected: widget.selected,
-      inset: true,
-      child: Listener(
+      onTap: () => widget.onSelect(SelectMode.replace),
+      value: [
+        if (widget.preview == null && widget.missing) l10n.projectItemMissing,
+        if (widget.favourite && (widget.preview == null || item is ItemReference_Folder))
+          l10n.assetsFavourites,
+      ].join(', '),
+      child: _fill(Listener(
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,
         onPointerUp: _handlePointerUp,
         onPointerCancel: (_) => dragOut.start(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          // **This is where opening a row happens**. It also claims
-          // double-clicks on the row in the gesture arena, so the panel's
-          // empty-area double-tap (import) never fires for a double-click on an
-          // item.
-          onDoubleTap: _open,
+          onTapUp: (d) {
+            if (_selectModeFromKeyboard() == SelectMode.replace &&
+                _taps.tap(at: d.globalPosition, slop: kDoubleTapSlop)) {
+              _open();
+            }
+          },
           onSecondaryTapDown: (d) {
             // A right-click on a row already in the selection keeps it: the menu
             // is about what is picked, and collapsing four rows to one because the
@@ -524,7 +494,8 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             if (!widget.selected) widget.onSelect(SelectMode.replace);
             widget.onMenu(d.globalPosition);
           },
-          child: Container(
+          child: widget.preview?.call(_nameAndBadges(t), widget.selected) ??
+              Container(
             height: projectRowHeight,
             foregroundDecoration: widget.holders.isEmpty
                 ? null
@@ -567,6 +538,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           ),
         ),
       ),
+      ),
     );
 
     // Footage drags onto the Timeline (or onto New composition) as
@@ -591,9 +563,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onDragEnd: () => _letGo(items),
         data: FootageDragData(
           dragged,
-          dragged.length > 1
-              ? l10n.projectItemCount(dragged.length)
-              : widget.name,
+          label,
           items: items,
         ),
         feedback: _DragFeedbackFrb(name: label),
@@ -605,7 +575,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         onDragStarted: dragOut.start,
         onDragUpdate: widget.onFileOut == null ? null : _pull,
         onDragEnd: () => _letGo(items),
-        data: SolidDragData(field0, widget.name, items: items),
+        data: SolidDragData(field0, label, items: items),
         feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.solid),
         child: row,
       );
@@ -613,10 +583,13 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     if (item case ItemReference_Composition(:final field0)) {
       return LiftDraggable<CompDragData>(
         onDragStarted: dragOut.start,
-        onDragUpdate: widget.onFileOut == null ? null : _pull,
-        onDragEnd: () => _letGo(items),
-        data: CompDragData(field0, widget.name, items: items),
-        feedback: _DragFeedbackFrb(name: label, icon: LumitIcon.comp),
+          onDragUpdate: widget.onFileOut == null ? null : _pull,
+          onDragEnd: () => _letGo(items),
+          data: widget.nodeGraph
+            ? NodeGraphDragData(field0, widget.name)
+            : CompDragData(field0, label, items: items),
+        feedback: _DragFeedbackFrb(name: widget.name,
+            icon: widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp),
         child: row,
       );
     }
@@ -635,7 +608,17 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     droppedProjectItems(d.data)
                         ?.every((i) => !_holds(i, field0.internalid)) ??
                     false,
+                onMove: (d) {
+                  if (_enterTimer == null && widget.openFolder != null && droppedProjectItems(d.data)?.every((e)=>!_holds(e,field0.internalid))==true) {
+                    _enterTimer ??= Timer(const Duration(milliseconds:600), () {
+                      if(mounted) widget.openFolder?.call();
+                    });
+                  }
+                },
+                onLeave: (_) { _enterTimer?.cancel(); _enterTimer=null; },
                 onAcceptWithDetails: (d) {
+                  _enterTimer?.cancel();
+                  _enterTimer=null;
                   if (!dragOut.value) drop(droppedProjectItems(d.data)!);
                 },
                 builder: (context, over, _) => Container(
@@ -652,6 +635,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     }
     return row;
   }
+
+  /// A picture wears its own ring, so only a line of the list is filled.
+  Widget _fill(Widget child) => widget.preview != null
+      ? child
+      : HoverFill(selected: widget.selected, inset: true, child: child);
 
   void _pull(DragUpdateDetails details) {
     final box = context.findRenderObject();
@@ -952,7 +940,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       onTap: key.startsWith('stopped-')
                           ? widget.onConvertAgain
                           : widget.onStopBlender,
-                      child: _Breathing(
+                      child: _ConversionBadge(
                         on: key.startsWith('converting-'),
                         child: HouseBadge(
                           label: label,
@@ -1056,10 +1044,15 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             : _unused
                 ? t.textMuted
                 : t.textSecondary;
+    if (widget.preview != null) {
+      return Directionality(textDirection: nameDirection(widget.name) ?? Directionality.of(context),
+          child: MiddleEllipsis(widget.name, style: t.body.copyWith(color: colour)));
+    }
     return Text(widget.name,
         style: t.body.copyWith(color: colour),
         textDirection: nameDirection(widget.name),
         textAlign: TextAlign.left,
+        maxLines: 1,
         overflow: TextOverflow.ellipsis);
   }
 
@@ -1075,7 +1068,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
               ? LumitIcon.cube3d
               : widget.audio
                   ? LumitIcon.audioFile
-                  : LumitIcon.footage,
+                  : widget.still
+                      ? LumitIcon.cachedFrames
+                      : LumitIcon.footage,
           t.labelColour(fallback),
         ),
       ItemReference_Folder() => (
@@ -1086,7 +1081,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       // it is a comp, and what differs is what is inside it.
       ItemReference_Composition() => (
           widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
-          widget.selected ? t.textPrimary : t.textMuted,
+          t.textMuted,
         ),
       ItemReference_Solid() => (LumitIcon.solid, t.labelColour(fallback)),
     };

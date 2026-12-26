@@ -1,7 +1,10 @@
+import 'animation_lane_controls.dart';
+import 'fx_section.dart' show FxRowHoverRegion;
 
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -16,9 +19,11 @@ import '../state/drag_payloads.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'project_graph_drop.dart';
 import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
+import 'clip_property_edit.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -83,15 +88,16 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                 : constraints.maxWidth;
             if (track <= 0) return const SizedBox.expand();
             final extent =
-                (viewport / (viewport + range) * track)
-                    .clamp(track < 20.0 ? track : 20.0, track);
+                (viewport / (viewport + range) * track).clamp(math.min(20.0, track), track).toDouble();
             final travel = track - extent;
-            final offset = travel <= 0 ? 0.0 : position.pixels / range * travel;
+            final reverse = axisDirectionIsReversed(position.axisDirection);
+            final pixels = reverse ? range - position.pixels : position.pixels;
+            final offset = travel <= 0 ? 0.0 : pixels / range * travel;
 
             void dragBy(double delta) {
               if (travel <= 0) return;
               controller.jumpTo(
-                  (position.pixels + delta / travel * range).clamp(0.0, range));
+                  (position.pixels + (reverse ? -delta : delta) / travel * range).clamp(0.0, range));
             }
 
             void hold(bool held) => _glow.mark(motion, held: held);
@@ -717,10 +723,12 @@ class LayerSelection {
 
   final Map<String, List<int>> otherProperties;
 
-  static LayerSelection of(TimelineSelection all, String layerId) {
+  static LayerSelection of(TimelineSelection all, String layerId,
+      {bool Function(String)? ownsPath}) {
+    bool owns(String path) => ownsPath?.call(path) ?? isUnderPath(layerId, path);
     final mine = [
       for (final path in all.properties)
-        if (isUnderPath(layerId, path)) path,
+        if (owns(path)) path,
     ];
     return LayerSelection(
       selected: all.layers.contains(layerId),
@@ -735,7 +743,7 @@ class LayerSelection {
       others: all.others[layerId] ?? const [],
       otherProperties: {
         for (final held in all.others.entries)
-          if (isUnderPath(layerId, held.key)) held.key: held.value,
+          if (owns(held.key)) held.key: held.value,
       },
     );
   }
@@ -771,22 +779,28 @@ class LayerSelection {
 /// the half that has the most widgets in it.
 class LayerBlock extends StatefulWidget {
   const LayerBlock({
+    this.graphLayer,
     super.key,
     required this.selection,
     required this.layerId,
     required this.builder,
     this.onlyLit = false,
     this.onEffectDropped,
+    this.audioOnly = false,
+    this.ownsPath,
   });
 
   final ValueListenable<TimelineSelection> selection;
   final String layerId;
+  final bool Function(String)? ownsPath;
   final Widget Function(BuildContext context, LayerSelection mine) builder;
 
   /// An effect dragged from Effects & presets and let go on this layer, by
   /// the name `addEffect` takes. Both halves of the table take the drop, so
   /// the row and its bar are the same target.
+  final LayerReference? graphLayer;
   final ValueChanged<EffectDragData>? onEffectDropped;
+  final bool audioOnly;
 
   /// Watch the lit state alone, not the whole slice — what the lane half
   /// wants: a bar draws a layer's span and whether the layer is chosen, and a
@@ -802,7 +816,7 @@ class _LayerBlockState extends State<LayerBlock> {
   late LayerSelection _mine = _read();
 
   LayerSelection _read() =>
-      LayerSelection.of(widget.selection.value, widget.layerId);
+      LayerSelection.of(widget.selection.value, widget.layerId, ownsPath: widget.ownsPath);
 
   @override
   void initState() {
@@ -848,7 +862,9 @@ class _LayerBlockState extends State<LayerBlock> {
     final block = RepaintBoundary(child: widget.builder(context, _mine));
     final dropped = widget.onEffectDropped;
     if (dropped == null) return block;
+    final layer = widget.graphLayer;
     return DragTarget<EffectDragData>(
+      onWillAcceptWithDetails: (d) => !widget.audioOnly || d.data.supportsAudio,
       onAcceptWithDetails: (details) => dropped(details.data),
       // Always there, lit or not: a box that came and went with the drag
       // would rebuild the row under the pointer from nothing.
@@ -856,12 +872,135 @@ class _LayerBlockState extends State<LayerBlock> {
         lit: candidate.isNotEmpty,
         weight: 1,
         wash: 0.06,
-        child: block,
+        child: layer == null ? block : ProjectGraphDrop(
+          target: (layer: layer, clip: null), child: block),
       ),
     );
   }
 }
 
+Widget timelinePropertyRow({
+  required LayerRow owner,
+  Map<UuidValue, LayerReference>? clipLayers,
+  required LayerFoldRow row,
+  required CompositionReference comp,
+  required ValueChanged<PointerDownEvent> onPointerDown,
+  required ValueColumn valueColumn,
+  required ValueColumn timingsColumn,
+  required double baseIndent,
+  double? eyeX,
+  required List<int> others,
+  required List<String> selected,
+  required Map<String, List<Color>> colours,
+  required ValueChanged<String> onSelectProperty,
+  required ValueChanged<String> onEditProperty,
+  required Set<int> Function(String) keysPickedOn,
+  required int playheadFrame,
+  required ValueChanged<int> onSeek,
+  required ValueChanged<String> onToggle,
+  required void Function(List<String>, bool)? onFoldPaths,
+  required VoidCallback onChanged,
+}) {
+  Widget controls(LayerFoldRow row, int playheadFrame, {bool outside = false}) {
+    final artwork = owner.artwork[row];
+    final path = owner.pathOf(row);
+    final layer = clipLayers?[owner.presentation[row]?.clip?.id] ??
+        owner.entry.layer;
+    final local = artwork?.placement.layerPath(path) ?? path;
+    String programme(String key) =>
+        artwork?.placement.propertyPath(key) ?? key;
+    Widget decorate(Widget widget) {
+      if (outside || owner.entry.info.switches.locked ||
+          artwork?.info.switches.locked == true || animationAxes(row).isEmpty ||
+          owner.shared.containsKey(row)) {
+        return widget;
+      }
+      return withLaneButton(FxRowHoverRegion(child: widget), path, comp, onChanged,
+          expanded: owner.laneGroups[row],
+          axes: animationAxes(row),
+          setExpanded: (open) => onFoldPaths == null
+              ? onToggle('$path/lane')
+              : onFoldPaths(['$path/lane'], open));
+    }
+    return Listener(
+      onPointerDown: (event) {
+        onPointerDown(event);
+        if (event.buttons == kPrimaryMouseButton && artwork != null &&
+            !artwork.ui.timelineClipIds.value.contains(artwork.target.clip.toString())) {
+          artwork.ui.selectTimelineClip(
+              artwork.target.layer, artwork.target.clip);
+        }
+      },
+      child: decorate(FoldRow(
+        key: ValueKey<String>('tl-keys-prop-$path'),
+        comp: artwork?.source ?? onClock(comp, layer),
+        layer: artwork?.layer ?? row.toolOwner(layer),
+        artwork: artwork,
+        row: row,
+        presentation: owner.presentation[row],
+        layerLabel: owner.entry.info.label,
+        sound: owner.entry.info.kind == BridgeLayerKind.audio,
+        valueColumn: valueColumn,
+        timingsColumn: timingsColumn,
+        baseIndent: baseIndent,
+        eyeX: eyeX,
+        path: local,
+        others: others,
+        selectedProperties: artwork?.placement.toLayerPaths(selected) ??
+            selected,
+        graphColours: artwork == null
+            ? colours
+            : {
+                for (final entry in colours.entries)
+                  if (isUnderPath(
+                      artwork.placement.propertyRoot, entry.key))
+                    artwork.placement.layerPath(entry.key):
+                        entry.value,
+              },
+        onSelectProperty: (key) => onSelectProperty(programme(key)),
+        onEditProperty: (key) => onEditProperty(programme(key)),
+        keysPickedOn: (key) => keysPickedOn(programme(key)),
+        playheadFrame: playheadFrame,
+        onSeek: artwork?.seek ?? onSeek,
+        onToggle: (key) => onToggle(programme(key)),
+        onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
+            onFoldPaths(keys.map(programme).toList(), open),
+        onChanged: onChanged,
+        locked: outside || owner.entry.info.switches.locked ||
+            artwork?.info.switches.locked == true,
+      )),
+    );
+  }
+
+  if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);
+  return Builder(builder: (context) {
+    final ui = context.read<LumitUiState>();
+    final parts = owner.shared[row]!;
+    final batch = <ClipProperty>[
+      for (final part in parts)
+        if (owner.presentation[part]?.clip case final clip?)
+          (layer: clipLayers?[clip.id] ?? owner.entry.layer, clip: clip, row: part, artwork: owner.artwork[part]),
+    ];
+    final keyed = parts.any((part) => owner.keysOf(part).isNotEmpty);
+    LayerFoldRow? last;
+    Widget? current;
+    return ValueListenableBuilder<int>(
+      valueListenable: ui.playheadFrame,
+      builder: (_, frame, __) {
+        final active = owner.atFrame(row, frame);
+        if (current == null || last != active) {
+          last = active;
+          final child = controls(active ?? row, frame, outside: active == null && keyed);
+          current = batch.length != parts.length || (owner.artwork.containsKey(row) && row is! FoldTransformRow)
+              ? child
+              : ClipPropertyEdit(members: batch, active: owner.presentation[active ?? row]!.clip!,
+                  playhead: ui.playheadFrame, child: child);
+        }
+        return current!;
+      },
+    );
+  });
+}
 Widget _dropLayer(CompositionReference comp, LayerRow row, bool grouped, Widget child) =>
     grouped ? TimelineEntryDrop(comp: comp, id: row.entry.layer.internallayerId, child: child) : child;
 
@@ -894,6 +1033,7 @@ class Outline extends StatelessWidget {
   final void Function(BridgeLayerEntry entry)? onOpenSequence;
   final ValueChanged<String> onToggle;
   final void Function(List<String> paths, bool open)? onFoldPaths;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final ValueChanged<LayerReference> onSelect;
   final ValueChanged<String> onHighlight;
@@ -937,6 +1077,7 @@ class Outline extends StatelessWidget {
     this.onOpenSequence,
     required this.onToggle,
     this.onFoldPaths,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onSelect,
     required this.onHighlight,
@@ -968,6 +1109,8 @@ class Outline extends StatelessWidget {
         stack[i].layer.internallayerId.toString(): i + 1,
     };
     return LazyBlocks(
+      owner: comp,
+      rowAt: (i) => rows[i].id,
       // Named for the same reason the lane half's band is: a zoom is
       // the lanes' business, so a budget test needs to be able to read this
       // half's paint count and find it unmoved.
@@ -977,131 +1120,75 @@ class Outline extends StatelessWidget {
       viewport: viewport,
       raised: layerDrag.raised,
       memo: memo,
-      builder: (context, i) => LayerDragSlide(
-        drag: layerDrag,
-        heights: blockHeights,
-        index: i,
-        // The left end of the one card a layer in hand is drawn as, or the
-        // whole of it where the card stops at this half's edge.
-        side: liftWhole ? LiftSide.whole : LiftSide.leading,
-        // **The selection is listened to here, one layer at a time.** A
-        // click that lights a row must not redraw the layers it did not
-        // touch, and this is the seam that decides that.
-        child: LayerBlock(
-          selection: selection,
-          layerId: rows[i].id,
-          onEffectDropped: !rows[i].bodyDrawn ? null : (data) =>
-              data.landOn(rows[i].entry.layer,
-                  atFrame: Provider.of<LumitUiState>(context, listen: false)
-                      .playheadFrame
-                      .value).then((_) => onChanged()),
-          builder: (context, mine) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (rows[i].groupHeader != null)
-                TimelineEntryDrop(
-                  comp: comp, id: rows[i].groupHeader!.group.id, group: true,
-                  child: NoRowMarquee(child: GroupOutlineRow(
-                  key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
-                  header: rows[i].groupHeader!,
-                  groupOrder: groupOrder,
-                  widths: widths,
-                  actions: groupActions,
-                  renameRequest: renameRequest,
-                  raised: layerDrag.raised,
-                  index: i,
-                ))),
-              // The header's own effect lanes, under the header and
-              // above the carrier's body — the same FoldRow the layer fold
-              // draws, with the carrier's layer as the write road (the engine
-              // routes a group instance by its shared lookup).
-              for (final row in rows[i].drawnGroupRows)
-                Listener(
-                  onPointerDown: (_) => onHighlight(rows[i].id),
-                  child: NoRowMarquee(child: FoldRow(
-                    key: ValueKey<String>(
-                        'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                    comp: comp,
-                    layer: rows[i].entry.layer,
-                    row: row,
-                    valueColumn: valueColumn,
-                    timingsColumn: timingsColumn,
-                    baseIndent: baseIndent +
-                        (rows[i].depth.clamp(0, 5) + 1) * groupIndent -
-                        8,
-                    eyeX: eyeX,
-                    path: foldRowPath(rows[i].id, row),
-                    others: mine.otherProperties[
-                            foldRowPath(rows[i].id, row)] ??
-                        const [],
-                    selectedProperties: mine.properties,
-                    graphColours: mine.colours,
-                    onSelectProperty: onSelectProperty,
-                    onEditProperty: onEditProperty,
-                    keysPickedOn: keysPickedOn,
-                    onSeek: onSeek,
-                    onToggle: onToggle,
-                    onFoldPaths: onFoldPaths,
-                    onChanged: onChanged,
-                    locked: false,
-                  )),
-                ),
-              // A shut fold draws the header and nothing else: the carrier's
-              // own row is one of the rows the fold hid.
-              if (rows[i].bodyDrawn)
-                _dropLayer(comp, rows[i], grouped, OutlineRow(
-                  key: ValueKey<String>('tl-row-${rows[i].id}'),
-                  comp: comp,
-                  entry: rows[i].entry,
-                  onOpenSequence: rows[i].entry.info.kind ==
-                              BridgeLayerKind.sequence ||
-                          rows[i].captions
-                      ? () => onOpenSequence?.call(rows[i].entry)
-                      : null,
-                  layers: layers,
-                  stack: stack,
-                  number: numbers[rows[i].id] ?? i + 1,
-                  groupOrder: groupOrder,
-                  widths: widths,
-                  matteToggles: matteToggles,
-                  index: i,
-                  groupDrag: grouped,
-                  depth: rows[i].depth,
-                  selected: mine.selected,
-                  highlighted: mine.highlighted,
-                  others: mine.others,
-                  open: rows[i].open,
-                  hasAudio: rows[i].hasAudio,
-                  hasPicture: rows[i].hasPicture,
-                  onToggleOpen: () => onToggle(rows[i].id),
-                  onSelect: () => onSelect(rows[i].entry.layer),
-                  onChanged: onChanged,
-                  layerDrag: layerDrag,
-                  renameRequest: renameRequest,
-                  blockHeights: blockHeights,
-                )),
-              // The room the lanes draw an open sequence view in. The
-              // outline has nothing to put here — the clips and their envelope are
-              // the lane's to draw — but it must leave exactly the same gap, or
-              // every row below this one sits at a different height on the two
-              // sides of the Timeline and the halves stop lining up. Both sides
-              // ask the same [LayerRow], so the gap and the view cannot be
-              // opened by one half and not the other.
-              if (rows[i].bodyDrawn && rows[i].sequenceExtra != null)
-                SizedBox(
-                  key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
-                  height: rows[i].sequenceExtra,
-                ),
-              if (rows[i].bodyDrawn)
-                for (final row in rows[i].drawnRows)
-                  // A raw pointer listener, not a gesture: touching a sub-item
-                  // highlights its layer, and it must never fight the row's own
-                  // taps and drags for the gesture arena.
+      builder: (context, i) {
+        final idle = <LayerFoldRow, Widget>{};
+        Widget property(LayerFoldRow row, LayerSelection mine) {
+          final path = rows[i].pathOf(row);
+          Widget controls() => timelinePropertyRow(
+            owner: rows[i], row: row, comp: comp,
+            onPointerDown: (_) => onHighlight(rows[i].id),
+            valueColumn: valueColumn, timingsColumn: timingsColumn,
+            baseIndent: baseIndent, eyeX: eyeX,
+            others: mine.otherProperties[path] ?? const [],
+            selected: mine.properties, colours: mine.colours,
+            onSelectProperty: onSelectProperty, onEditProperty: onEditProperty,
+            keysPickedOn: keysPickedOn, playheadFrame: playheadFrame,
+            onSeek: onSeek, onToggle: onToggle, onFoldPaths: onFoldPaths,
+            onChanged: onChanged,
+          );
+          if (rows[i].shared.containsKey(row) ||
+              mine.otherProperties.containsKey(path) ||
+              mine.properties.any((p) => p == path || isUnderPath(path, p))) {
+            return controls();
+          }
+          return idle.putIfAbsent(row, controls);
+        }
+
+        return LayerDragSlide(
+          drag: layerDrag,
+          heights: blockHeights,
+          index: i,
+          // The left end of the one card a layer in hand is drawn as, or the
+          // whole of it where the card stops at this half's edge.
+          side: liftWhole ? LiftSide.whole : LiftSide.leading,
+          // **The selection is listened to here, one layer at a time.** A
+          // click that lights a row must not redraw the layers it did not
+          // touch, and this is the seam that decides that.
+          child: LayerBlock(
+            selection: selection,
+            layerId: rows[i].id,
+            ownsPath: rows[i].ownsPath,
+            graphLayer: rows[i].layerEntry?.layer,
+            audioOnly: rows[i].layerEntry?.info.kind == BridgeLayerKind.audio ||
+                rows[i].layerEntry?.info.kind == BridgeLayerKind.bus,
+            onEffectDropped: !rows[i].bodyDrawn ? null : (data) =>
+                data.landOn(rows[i].entry.layer,
+                    atFrame: Provider.of<LumitUiState>(context, listen: false)
+                        .playheadFrame
+                        .value).then((_) => onChanged()),
+            builder: (context, mine) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (rows[i].groupHeader != null)
+                  TimelineEntryDrop(
+                    comp: comp, id: rows[i].groupHeader!.group.id, group: true,
+                    child: NoRowMarquee(child: GroupOutlineRow(
+                    raised: layerDrag.raised, index: i,
+                    key: ValueKey<String>('tl-group-${rows[i].groupHeader!.id}'),
+                    header: rows[i].groupHeader!,
+                    groupOrder: groupOrder,
+                    widths: widths,
+                    actions: groupActions,
+                    renameRequest: renameRequest,
+                  ))),
+                // The header's own effect lanes, under the header and
+                // above the carrier's body — the same FoldRow the layer fold
+                // draws, with the carrier's layer as the write road (the engine
+                // routes a group instance by its shared lookup).
+                for (final row in rows[i].drawnGroupRows)
                   Listener(
                     onPointerDown: (_) => onHighlight(rows[i].id),
                     child: NoRowMarquee(child: FoldRow(
-                      // Named after the property it draws, so a test — and a
-                      // reveal — can find one row among a stack of them.
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
                       comp: onClock(comp, rows[i].entry.layer),
@@ -1109,7 +1196,9 @@ class Outline extends StatelessWidget {
                       row: row,
                       valueColumn: valueColumn,
                       timingsColumn: timingsColumn,
-                      baseIndent: baseIndent,
+                      baseIndent: baseIndent +
+                          (rows[i].depth.clamp(0, 5) + 1) * groupIndent -
+                          8,
                       eyeX: eyeX,
                       path: foldRowPath(rows[i].id, row),
                       others: mine.otherProperties[
@@ -1120,17 +1209,69 @@ class Outline extends StatelessWidget {
                       onSelectProperty: onSelectProperty,
                       onEditProperty: onEditProperty,
                       keysPickedOn: keysPickedOn,
+                      playheadFrame: playheadFrame,
                       onSeek: onSeek,
                       onToggle: onToggle,
                       onFoldPaths: onFoldPaths,
                       onChanged: onChanged,
-                      locked: rows[i].entry.info.switches.locked,
+                      locked: false,
                     )),
                   ),
-            ],
+                // A shut fold draws the header and nothing else: the carrier's
+                // own row is one of the rows the fold hid.
+                if (rows[i].bodyDrawn)
+                  _dropLayer(comp, rows[i], grouped, OutlineRow(
+                    key: ValueKey<String>('tl-row-${rows[i].id}'),
+                    comp: comp,
+                    entry: rows[i].entry,
+                    onOpenSequence: hasTimelineClips(rows[i].entry) ||
+                            rows[i].captions
+                        ? () => onOpenSequence?.call(rows[i].entry)
+                        : null,
+                    clipsOpen: rows[i].sequenceExtra != null,
+                    layers: layers,
+                    stack: stack,
+                    number: numbers[rows[i].id] ?? i + 1,
+                    groupOrder: groupOrder,
+                    widths: widths,
+                    matteToggles: matteToggles,
+                    index: i,
+                    count: rows.length,
+                    groupDrag: grouped,
+                    depth: rows[i].depth,
+                    selected: mine.selected,
+                    highlighted: mine.highlighted,
+                    others: mine.others,
+                    open: rows[i].layerPropertiesOpen,
+                    hasAudio: rows[i].hasAudio,
+                    hasPicture: rows[i].hasPicture,
+                    onToggleOpen: () => onToggle(rows[i].id),
+                    onSelect: () => onSelect(rows[i].entry.layer),
+                    onChanged: onChanged,
+                    layerDrag: layerDrag,
+                    renameRequest: renameRequest,
+                    blockHeights: blockHeights,
+                  )),
+                // The room the lanes draw an open sequence view in. The
+                // outline has nothing to put here — the clips and their envelope are
+                // the lane's to draw — but it must leave exactly the same gap, or
+                // every row below this one sits at a different height on the two
+                // sides of the Timeline and the halves stop lining up. Both sides
+                // ask the same [LayerRow], so the gap and the view cannot be
+                // opened by one half and not the other.
+                if (rows[i].bodyDrawn && (rows[i].sequenceExtra ?? 0) > 0)
+                  SizedBox(
+                    key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
+                    height: rows[i].sequenceExtra,
+                  ),
+                if (rows[i].bodyDrawn)
+                  for (final row in rows[i].drawnRows)
+                    property(row, mine),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

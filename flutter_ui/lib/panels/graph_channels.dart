@@ -1,18 +1,26 @@
+import '../widgets/controls.dart' show fixedText;
+import 'audio_master_track.dart' show masterLaneId;
+import 'animation_lanes.dart';
 
+import '../state/text_documents.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../widgets/controls.dart' show fixedText;
-import 'audio_master_track.dart' show masterLaneId;
+import '../state/copies.dart' show shownClipName;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
+import '../state/property_changes.dart';
+import '../state/ui_state.dart' show LumitUiState;
+import 'clip_curve_clock.dart';
+import 'artwork_edit_target.dart';
+import '../state/effect_target.dart' show StackGraphReference;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
@@ -47,6 +55,7 @@ class RowValueDrag {
   final String? paramId;
 
   final bool retime;
+  final String? clip;
 
   final int frame;
   final double value;
@@ -60,6 +69,7 @@ class RowValueDrag {
     this.effectId,
     this.paramId,
     this.retime = false,
+    this.clip,
     required this.frame,
     required this.value,
     this.keys,
@@ -67,12 +77,16 @@ class RowValueDrag {
 
   bool matches(GraphChannel channel) {
     if (channel.entry.layer.internallayerId.toString() != layer) return false;
-    if (prop != null) return channel.prop?.name == prop;
+    if (prop != null) return channel.clip == null && channel.prop?.name == prop;
+    if (channel.clip case final placement? when channel.prop != null) {
+      return (placement.transformEffect ?? placement.id).toString() == effectId &&
+          placement.parameterOf(channel.prop!) == paramId;
+    }
     if (effectId != null) {
       return channel.effect?.id.toString() == effectId &&
           channel.param?.id == paramId;
     }
-    return retime && channel.retime;
+    return retime && channel.retime && clip == channel.clip?.id.toString();
   }
 }
 
@@ -97,14 +111,17 @@ class GraphChannel {
   /// Its stroke: an index into the theme's `curve` palette, assigned in
   /// selection order so the outline can tint the row's text to match.
   final int colourIndex;
+  final BridgeScalar stored;
+  final BridgeScalar? unfilled;
   final BridgeScalar scalar;
-
-  final BridgeScalar? stored;
-
-  List<BridgeKeyframe> get storedKeys =>
-      keysOfScalar(stored ?? scalar) ?? const [];
-
+  List<BridgeKeyframe> get storedKeys => keysOfScalar(unfilled ?? scalar) ?? const [];
+  final GraphChannel? laneOwner;
+  final String? laneId;
+  final bool laneWeight;
+  final List<GraphChannel> laneOwners;
   final BridgeLayerEntry entry;
+  final BridgeClip? clip;
+  final ({ArtworkEditTarget target, GraphChannel source})? artwork;
 
   final BridgeTransformProp? prop;
 
@@ -136,50 +153,17 @@ class GraphChannel {
   /// True for the layer's Retime channel, which is neither a transform
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
+  final PropertyScope? scope;
   final (CompositionReference, UuidValue)? groupRetime;
   final (CompositionReference, UuidValue)? group;
 
-  /// True for the layer's Volume channel, in dB, written back through
-  /// `setVolumeDb` the way the Retime goes through its own setter.
-  final bool volume;
+  bool get volume => property is FoldVolumeRow || property is FoldSendRow;
+  final LayerFoldRow? property;
 
-  final bool flowRate;
-
-  final BridgeTextSource? text;
-
-  CompositionReference get on => switch ((group, groupRetime)) {
-        ((final comp, _), _) => flatComp(comp),
-        (_, (final comp, final id)) => onGroupClock(comp, id),
-        _ when path == masterLaneId => compOfLayer(entry.layer),
-        _ => onClock(compOfLayer(entry.layer), entry.layer),
-      };
-
-  int heldFrameOf(BridgeKeyframe key, double fps) => switch (on) {
-        final ClockedComp on => on.frameAtTime(time: key.time),
-        _ => keyHeldFrame(key, fps),
-      };
-
-  double secondsAt(double frame, double fps) => switch (on) {
-        final ClockedComp on => rationalSeconds(on.timeOfSubframe(frame)),
-        _ => frame / (fps <= 0 ? 1 : fps),
-      };
-
-  bool keyedAt(double frame, double fps) {
-    final at = (frame + 1e-6).floor();
-    final clock = clockIn(on);
-    return keys.any((k) => clock == null
-        ? keyHeldFrame(k, fps) == at
-        : clock.showings(rationalSeconds(k.time) * fps).any(
-            (s) => s.from.floorNear <= at && at <= s.to.floorNear));
-  }
-
-  List<KeyPlace> placesOf(BridgeKeyframe key, double fps) => switch (clockIn(on)) {
-        final clock? =>
-          keyPlacesOf(0, clock, rationalSeconds(key.time) * fps),
-        null => [KeyPlace.at(0, keyFrame(key, fps))],
-      };
-
-  bool get isWords => text != null && !text!.counts;
+  bool get isWords => switch (property) {
+    FoldTextRow(:final source) => !source.counts,
+    _ => false,
+  };
 
   final BridgeMask? mask;
   final MaskValue? maskValue;
@@ -229,20 +213,63 @@ class GraphChannel {
   /// number of a point. Null for a channel that is neither a transform
   /// property nor an effect parameter.
   BridgeExpressionRow? get expressionRow => switch ((prop, effect, param)) {
+        (final prop?, _, _) when clip != null => BridgeExpressionRow.effect(
+            effect: clip!.transformEffect ?? clip!.id,
+            param: clip!.parameterOf(prop)!),
         (final prop?, _, _) => BridgeExpressionRow.transform(prop),
         (null, final effect?, final param?) =>
           BridgeExpressionRow.effect(effect: effect.id, param: param.id),
         _ => null,
       };
 
-  const GraphChannel({
+  CompositionReference get on => switch ((group, groupRetime)) {
+        ((final comp, _), _) => flatComp(comp),
+        (_, (final comp, final id)) => onGroupClock(comp, id),
+        _ when path == masterLaneId => compOfLayer(entry.layer),
+        _ when artwork != null => onClock(
+            artwork!.target.host, artwork!.target.owner.layer),
+        _ => onClock(compOfLayer(entry.layer), entry.layer),
+      };
+
+  int heldFrameOf(BridgeKeyframe key, double fps) => switch (on) {
+        final ClockedComp on => on.frameAtTime(time: key.time),
+        _ => keyHeldFrame(key, fps),
+      };
+
+  double secondsAt(double frame, double fps) => switch (on) {
+        final ClockedComp on => rationalSeconds(on.timeOfSubframe(frame)),
+        _ => frame / (fps <= 0 ? 1 : fps),
+      };
+
+  bool keyedAt(double frame, double fps) {
+    final at = (frame + 1e-6).floor();
+    final clock = clockIn(on);
+    return keys.any((k) => clock == null
+        ? keyHeldFrame(k, fps) == at
+        : clock.showings(rationalSeconds(k.time) * fps).any(
+            (s) => s.from.floorNear <= at && at <= s.to.floorNear));
+  }
+
+  List<KeyPlace> placesOf(BridgeKeyframe key, double fps) => switch (clockIn(on)) {
+        final clock? =>
+          keyPlacesOf(0, clock, rationalSeconds(key.time) * fps),
+        null => [KeyPlace.at(0, keyFrame(key, fps))],
+      };
+
+  GraphChannel({
     required this.path,
     required this.id,
     required this.label,
     required this.colourIndex,
-    required this.scalar,
-    this.stored,
+    required BridgeScalar scalar,
+    BridgeScalar? raw,
+    this.laneOwner,
+    this.laneId,
+    this.laneWeight=false,
+    this.laneOwners=const [],
     required this.entry,
+    this.clip,
+    this.artwork,
     this.prop,
     this.linkedPartner,
     this.linkedDepth,
@@ -252,11 +279,10 @@ class GraphChannel {
     this.param,
     this.linkedParam,
     this.retime = false,
+    this.scope,
+    this.property,
     this.groupRetime,
     this.group,
-    this.volume = false,
-    this.flowRate = false,
-    this.text,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,
@@ -269,13 +295,56 @@ class GraphChannel {
     this.shapeValue,
     this.shapeStop = 0,
     this.component = -1,
-  });
+  }) : stored=raw ?? scalar, unfilled=raw?.baseCurve, scalar=scalar.baseCurve;
+
+  factory GraphChannel.forArtwork(
+      ArtworkEditTarget target, GraphChannel source, int index) {
+    final path = target.propertyPath(source.path);
+    final row = source.rowKeys;
+    return GraphChannel(
+      path: path,
+      id: path + source.id.substring(source.path.length),
+      label: source.label,
+      colourIndex: index,
+      scalar: target.onProgrammeClock(source.stored),
+      entry: source.entry,
+      artwork: (target: target, source: source),
+      prop: source.prop,
+      linkedPartner: source.linkedPartner,
+      linkedDepth: source.linkedDepth,
+      rowKeys: row == null
+          ? null
+          : keysOfScalar(target.onProgrammeClock(BridgeScalar.keyframed(row))),
+      effect: source.effect,
+      param: source.param,
+      linkedParam: source.linkedParam,
+      retime: source.retime,
+      scope: source.scope,
+      property: source.property,
+      mask: source.mask,
+      maskValue: source.maskValue,
+      maskVertex: source.maskVertex,
+      animator: source.animator,
+      animatorValue: source.animatorValue,
+      animatorSelector: source.animatorSelector,
+      staggerCopies: source.staggerCopies,
+      shape: source.shape,
+      shapeModifier: source.shapeModifier,
+      shapeValue: source.shapeValue,
+      shapeStop: source.shapeStop,
+      component: source.component,
+    );
+  }
 
   /// The hard bounds the engine will clamp a written value to, where this
-  /// channel has any (docs/08 §1.2) — either side open on its own. A transform,
-  /// a mask value and the Retime are unbounded here: their limits are not a
-  /// parameter's range.
-  (double?, double?) get hardBounds => switch (param?.kind) {
+  /// channel has any (docs/08 §1.2) — either side open on its own.
+  ///
+  /// Read so the curve drawn *during* a drag can agree with where the key will
+  /// actually come to rest: the commit and the preview pixels have always
+  /// clamped, and a line that overshot on the way was the drawing disagreeing
+  /// with both. A transform, a mask value and the Retime are unbounded here,
+  /// which is the honest answer — their limits are not a parameter's range.
+  (double?, double?) get hardBounds => laneWeight ? (0.0,100.0) : switch (param?.kind) {
         BridgeParamKind_Float(:final hardMin, :final hardMax) => (
             hardMin,
             hardMax
@@ -295,23 +364,76 @@ class GraphChannel {
     return value;
   }
 
+  bool get followsRetime => artwork?.target.clip.retimed == true;
+
+  bool get needsSamples =>
+      scalar is BridgeScalar_Expression ||
+      (!isStatic && artwork?.target.clip.retime is BridgeScalar_Expression);
+
+  double Function(double) curve(List<BridgeKeyframe> shown, GraphLens lens) {
+    if (isStatic) return (_) => lens == GraphLens.value ? staticValue : 0;
+    final clock = artwork?.target.clock;
+    final display = clock?.display;
+    if (clock != null && display != null && followsRetime) {
+      final before = artwork!.source.keys;
+      final original = listEquals(shown, keys)
+          ? before
+          : clock.restoredKeys(shown, before, preview: display);
+      return (t) {
+        final along = (t - clock.first).clamp(0.0, clock.duration);
+        final source = display.time(along);
+        if (lens == GraphLens.value) {
+          return clampToBounds(evaluateKeys(original, source));
+        }
+        if (along == 0 || along == clock.duration) return 0.0;
+        final (rate, change) = display.derivatives(along);
+        final speed = evaluateKeysSpeed(original, source);
+        if (lens == GraphLens.speed) return speed * rate;
+        return evaluateKeysAcceleration(original, source) * rate * rate +
+            speed * change;
+      };
+    }
+    return switch (lens) {
+      GraphLens.value => (t) => clampToBounds(evaluateKeys(shown, t)),
+      GraphLens.speed => (t) => evaluateKeysSpeed(shown, t),
+      GraphLens.acceleration => (t) => evaluateKeysAcceleration(shown, t),
+    };
+  }
+
   /// The curve's value at `t` seconds as the pane should **draw** it: the
   /// engine's own evaluation, held inside the hard range.
   ///
   /// A cubic span between two in-range keys bulges past both of them, and
   /// docs/08 §1.2 is plain that a hard range MUST NOT be exceeded.
   double drawnValueAt(List<BridgeKeyframe> keys, double t) =>
-      clampToBounds(evaluateKeys(keys, t));
+      curve(keys, GraphLens.value)(t);
 
-  /// Its keys: the curve's, or those kept under its expression, which every
-  /// key command edits as it does a curve's ([keptUnderExpression]).
   List<BridgeKeyframe> get keys => keysOfScalar(scalar) ?? const [];
   bool get isStatic => scalar is BridgeScalar_Static;
   double get staticValue => switch (scalar) {
         BridgeScalar_Static(:final field0) => field0,
         BridgeScalar_Keyframed() => 0,
-        BridgeScalar_Expression() => 0,
+        BridgeScalar_Expression() || BridgeScalar_Layered() => 0,
       };
+}
+
+List<GraphChannel> currentGraphChannels(
+  LumitUiState ui,
+  List<String> paths, {
+  bool laneAxes = false,
+  bool stillPaths = false,
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
+}) {
+  return graphChannels(
+    layers: ui.model.layers,
+    comp: ui.selectedComp,
+    groups: ui.model.heldGroups,
+    scope: ui.propertyScope,
+    stillPaths: stillPaths,
+    selected: paths,
+    laneAxes: laneAxes,
+    artworkOf: artworkOf ?? (id) => ui.artworkTargets.heldClip(ui.selectedComp,ui.model,id),
+  );
 }
 
 /// The channels the selected property paths resolve to, in selection order —
@@ -321,19 +443,94 @@ class GraphChannel {
 /// red/green pair); a float effect parameter yields one, and so does the
 /// Volume row, off the same `volumeDb` the rubber band draws.
 List<GraphChannel> graphChannels({
+  bool laneAxes = false,
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
   CompositionReference? comp,
-  List<BridgeLayerGroup> groups = const [],
+  List<BridgeLayerGroup> groups=const [],
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
+  PropertyScope? scope,
+}) {
+  if(!selected.any((path)=>path.contains('/lane/'))) {
+    return _graphChannels(laneAxes:laneAxes,comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
+  }
+  final out=<GraphChannel>[];
+  for(final path in selected) {
+    final split=path.lastIndexOf('/lane/');
+    final base=split<0?path:path.substring(0,split);
+    final parents=_graphChannels(laneAxes:split>=0,comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
+    if(split<0){out.addAll(parents);continue;}
+    final parts=path.substring(split+6).split('/');
+    if(parts.length!=2)continue;
+    final id=parts.first;
+    final weight=parts.last=='weight';
+    parents.removeWhere((c)=>c.stored.lane(id)==null);
+    final rows=rowKeysOf([
+      for(final p in parents)
+        if(p.stored.lane(id) case final l?) weight ? l.weight : l.value
+    ]);
+    for(final parent in parents) {
+      final child=laneChannel(parent,id,weight,out.length,rows,parents);
+      if(child==null)continue;
+      out.add(child);
+      if(weight) break;
+    }
+  }
+  return out;
+}
+
+GraphChannel? laneChannel(GraphChannel parent,String id,bool weight,int index,List<BridgeKeyframe>? rowKeys,List<GraphChannel> owners) {
+  final lane=parent.stored.lane(id);
+  if(lane==null)return null;
+  final art=parent.artwork;
+  final source=art==null ? null : laneChannel(art.source,id,weight,index,null,[for(final p in owners)if(p.artwork case final a?)a.source]);
+  final path=lanePath(parent.path,lane,weight);
+  return GraphChannel(
+    path:path,id:'$path@${parent.id}',label:'${parent.label} · ${lane.title}${weight ? " · ${l10n.animationWeight}" : ""}',
+    colourIndex:index,scalar:weight ? lane.weight : lane.value,
+    entry:parent.entry,scope:parent.scope,clip:parent.clip,
+    artwork:art==null || source==null ? null : (target:art.target,source:source),
+    laneOwner:parent,laneId:id,laneWeight:weight,rowKeys:rowKeys,laneOwners:owners);
+}
+
+List<GraphChannel> _graphChannels({
+  bool laneAxes = false,
+  required List<BridgeLayerEntry> layers,
+  required List<String> selected,
+  bool stillPaths = false,
+  CompositionReference? comp,
+  List<BridgeLayerGroup> groups=const [],
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
+  PropertyScope? scope,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
+    if (artworkClipIdOf(path) case final id?) {
+      final target = artworkOf?.call(id);
+      if (target == null ||
+          target.owner.info.switches.locked || target.info.switches.locked) {
+        continue;
+      }
+      final native = graphChannels(laneAxes:laneAxes,stillPaths:stillPaths,scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
+      for (final channel in native) {
+        out.add(GraphChannel.forArtwork(target, channel, out.length));
+      }
+      continue;
+    }
     final cut = path.indexOf('/');
     if (cut <= 0) continue;
     final layerId = path.substring(0, cut);
+    final clipId = layerId.startsWith('c:') ? layerId.substring(2) : null;
+    BridgeClip? placement;
     BridgeLayerEntry? entry;
     for (final e in layers) {
+      if (clipId != null) {
+        placement = (e.cutInfo?.clips ?? e.info.clips).where((clip) => clip.id.toString() == clipId).firstOrNull;
+        if (placement == null) continue;
+        entry = e;
+        break;
+      }
       if (e.layer.internallayerId.toString() == layerId) {
         entry = e;
         break;
@@ -351,106 +548,129 @@ List<GraphChannel> graphChannels({
           .firstOrNull;
     }
     if (entry == null) continue;
-    final name = group?.name ?? entry.info.name;
+    final tools = placement?.placementTransform;
+    if (placement != null && (path.startsWith('${masksPath(layerId)}/') ||
+        path.startsWith('${paintPath(layerId)}/') || path.startsWith('${puppetPath(layerId)}/'))) {
+      if (tools == null) continue;
+      entry = BridgeLayerEntry(layer: entry.layer.forGraph(placement.id), info: entry.info, cutInfo: entry.cutInfo);
+    }
+
+    String busName(String id) =>
+        layers.where((e) => e.layer.internallayerId.toString() == id)
+            .firstOrNull?.info.name ?? l10n.audioSends;
+    final info = entry.info;
+    final properties = [
+      if (placement != null && path.startsWith('${audioPath(layerId)}/'))
+        (FoldVolumeRow(scalar: placement.gain, clip: placement.id, depth: 3), l10n.audioGain)
+      else if (path.startsWith('${audioPath(layerId)}/')) ...[
+        (FoldVolumeRow(scalar: info.volumeDb, depth: 2), l10n.volume),
+        (FoldPanRow(info.pan, depth: 2), l10n.audioPan),
+      ],
+      if (path.startsWith('${sendsPath(layerId)}/'))
+        for (final send in info.sends)
+          (FoldSendRow(send, bus: busName(send.bus.toString()), depth: 3),
+            busName(send.bus.toString())),
+      if (path.startsWith('${flowPath(layerId)}/') &&
+          info.flow != null)
+        (FoldFlowRow(FlowRowKind.inputRate, rate: info.flowInputRate,
+            params: info.flow!, depth: 2), l10n.flowInputRate),
+      if (path.startsWith('${textSourcePath(layerId)}/') && info.textSource != null && !info.captionRow)
+        (FoldTextRow(info.textSource!, depth: 2),
+          info.textSource!.counts ? l10n.sourceTextValue : l10n.sourceText),
+      if (path.startsWith('${paintPath(layerId)}/'))
+        for (final stroke in tools?.paint ?? entry.info.paint)
+          for (final value in StrokeValue.values)
+            (FoldStrokeValueRow(stroke, value, depth: 3), strokeValueLabel(value)),
+      if (path.startsWith('${puppetPath(layerId)}/'))
+        for (final pin in (tools == null ? entry.info.puppet : tools.puppet)?.pins ?? const <BridgePuppetPin>[])
+          for (final value in puppetValuesFor(pin.kind))
+            (FoldPuppetValueRow(pin, value, depth: 3), puppetValueLabel(value)),
+    ];
+    if (properties.where((item) => foldRowPath(layerId, item.$1) == path).firstOrNull
+        case (final row, final label)?) {
+      out.add(GraphChannel(
+        scope: scope,
+        path: path,
+        id: path,
+        label: '${entry.info.name} · $label',
+        colourIndex: out.length,
+        scalar: foldRowScalar(row)!,
+        entry: entry,
+        property: row,
+      ));
+      continue;
+    }
 
     // Retime: one channel, source time in seconds. An ordinary curve
     // here — the lens, the handles and the interp buttons all treat it as one.
     if (path == retimePath(layerId)) {
-      if (entry.info.retime case final scalar?) {
+      final scalar = placement == null ? entry.info.retime : clipCurveClock(placement.displayedRetime, entry, placement);
+      if (scalar != null) {
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
-          label: '${entry.info.name} · ${l10n.retime}',
+          label: '${placement?.sourceName ?? entry.info.name} · ${l10n.retime}',
           colourIndex: out.length,
           scalar: scalar,
           entry: entry,
           retime: true,
+          clip: placement,
         ));
       }
       continue;
     }
 
-    // Volume: one channel in dB. The lane's diamonds, the rubber band and
-    // this curve are three views of `volumeDb`, so a key deleted or eased
-    // here is gone from all of them.
-    if (path == '${audioPath(layerId)}/volume') {
-      out.add(GraphChannel(
-        path: path,
-        id: path,
-        label: '${entry.info.name} · ${l10n.volume}',
-        colourIndex: out.length,
-        scalar: entry.info.volumeDb,
-        entry: entry,
-        volume: true,
-      ));
-      continue;
-    }
-
-    if (path == '${flowPath(layerId)}/${FlowRowKind.inputRate.name}') {
-      out.add(GraphChannel(
-        path: path,
-        id: path,
-        label: '${entry.info.name} · ${FlowRowKind.inputRate.label}',
-        colourIndex: out.length,
-        scalar: entry.info.flowInputRate,
-        entry: entry,
-        flowRate: true,
-      ));
-      continue;
-    }
-
-    if (path == '${textSourcePath(layerId)}/words') {
-      if (entry.info.textSource case final source?) {
-        out.add(GraphChannel(
-          path: path,
-          id: path,
-          label: '${entry.info.name} · '
-              '${source.counts ? l10n.sourceTextValue : l10n.sourceText}',
-          colourIndex: out.length,
-          scalar: source.scalar,
-          entry: entry,
-          text: source,
-        ));
-      }
-      continue;
-    }
-
-    if (path.startsWith('${transformPath(layerId)}/')) {
+    final content = placement?.placementTransform;
+    final transformPrefix = placement == null
+        ? transformPath(layerId)
+        : effectPath(layerId, (placement.transformEffect ?? placement.id).toString());
+    if ((placement == null || content != null) && path.startsWith('$transformPrefix/')) {
+      final transform = content?.transform ?? entry.info.transform;
+      final owner = placement == null
+          ? entry.info.name
+          : l10n.effectsClipOwner(shownClipName(placement));
       final lead = path.substring(path.lastIndexOf('/') + 1);
-      for (final group in transformGroups(
-        threeD: entry.info.switches.threeD,
-        modes: entry.info.axisModes,
-        kind: entry.info.kind,
-        twoNode: entry.info.camera?.twoNode ?? false,
-        light: entry.info.light,
-        material: entry.info.material,
-      )) {
-        if (group.axes.first.prop.name != lead) continue;
+      final groups = placement == null
+          ? transformGroups(
+              threeD: entry.info.switches.threeD,
+              modes: entry.info.axisModes,
+              kind: entry.info.kind,
+              twoNode: entry.info.camera?.twoNode ?? false,
+              light: entry.info.light,
+              material: entry.info.material,
+            )
+          : transformGroups(threeD: false, modes: content!.modes, kind: placement.pictureKind);
+      for (final group in groups) {
+        final first = group.axes.first.prop;
+        if ((placement == null ? first.name : placement.parameterOf(first)) != lead) continue;
         // A linked pair is one curve, as it is one box on the row. The lead
         // is drawn and edited; the partner follows every write at the ratio
         // the pair holds ([withLinkedPartners]).
         final rowKeys = rowKeysOf([
           for (final axis in group.axes)
-            asKeyed(read(entry.info.transform, axis.prop))
+            asKeyed(read(transform, axis.prop).baseCurve)
         ]);
-        final linked = group.isLinked &&
+        final linked = !laneAxes && group.isLinked &&
             (rowKeys.isEmpty ||
-                read(entry.info.transform, group.axes.first.prop)
+                read(transform, group.axes.first.prop).baseCurve
                     is! BridgeScalar_Static);
         final axes = linked ? group.axes.sublist(0, 1) : group.axes;
         for (final axis in axes) {
-          final own = read(entry.info.transform, axis.prop);
-          final shown = filledScalar(own, rowKeys);
+          final own = read(transform, axis.prop);
+          final shown = filledScalar(own.baseCurve, rowKeys);
           out.add(GraphChannel(
+            scope: scope,
             path: path,
-            id: '$path@${axis.prop.name}',
+            id: placement?.transformPath(axis.prop) ?? '$path@${axis.prop.name}',
             label: axes.length == 1
-                ? '${entry.info.name} · ${group.label}'
-                : '${entry.info.name} · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
+                ? '$owner · ${group.label}'
+                : '$owner · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
             colourIndex: out.length,
             scalar: shown,
-            stored: identical(shown, own) ? null : own,
+            raw: identical(shown, own) ? null : own,
             entry: entry,
+            clip: placement,
             prop: axis.prop,
             linkedPartner: linked ? group.axes[1].prop : null,
             linkedDepth:
@@ -520,8 +740,16 @@ List<GraphChannel> graphChannels({
                   ? entry.info.drivers
               : styles
                   ? entry.info.styles
-                  : entry.info.effects) {
+                  : placement?.effects ?? entry.info.effects) {
         if (fx.id.toString() != effectId) continue;
+        final owner = group != null
+            ? group.name
+            : placement != null
+            ? l10n.effectsClipOwner(shownClipName(placement))
+            : entry.cutInfo != null || entry.info.clips.isNotEmpty
+                ? l10n.effectsLayerOwner(entry.info.name)
+                : entry.info.name;
+        final effectName = fx.customName ?? effectLabelOf(fx.name);
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
         final rows = instanceParameters(fx);
@@ -545,7 +773,7 @@ List<GraphChannel> graphChannels({
                 : '$head/$effectId/$leadId';
         if (out.any((c) => c.id == channelId)) continue;
         for (final param in rows) {
-          if (param.id != leadId) continue;
+          if (param.id != leadId && !(laneAxes && param.id == linkedParam?.id)) continue;
           // The kind is the control, not the storage: a Slider, an Int and an
           // Angle all cross the bridge as one Float scalar, and any of them
           // keyed is a curve (docs/08 §1.2). So the test is on the value, not
@@ -567,20 +795,25 @@ List<GraphChannel> graphChannels({
             }
           }
           if (parts != null) {
+            final displayed = placement == null ? parts : [
+              for (final part in parts) clipCurveClock(part, entry, placement),
+            ];
+            final rowKeys = rowKeysOf(displayed.map((s)=>asKeyed(s.baseCurve)));
             final names = parts.length == 4
                 ? const ['R', 'G', 'B', 'A']
                 : const ['X', 'Y'];
-            final rowKeys = rowKeysOf(parts.map(asKeyed));
             for (var i = 0; i < parts.length; i++) {
-              final shown = filledScalar(parts[i], rowKeys);
+              final shown = filledScalar(displayed[i].baseCurve, rowKeys);
               out.add(GraphChannel(
+                scope: scope,
                 path: path,
                 id: '$channelId#$i',
-                label: '$name · ${effectLabelOf(fx.name)} · '
+                label: '$owner · $effectName · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
                 scalar: shown,
-                stored: identical(shown, parts[i]) ? null : parts[i],
+                raw: identical(shown, displayed[i]) ? null : displayed[i],
+                clip: placement,
                 entry: entry,
                 group: group == null ? null : (comp!, group.id),
                 rowKeys: rowKeys,
@@ -593,18 +826,20 @@ List<GraphChannel> graphChannels({
           }
           if (scalar == null) continue;
           out.add(GraphChannel(
+            scope: scope,
             path: path,
-            id: channelId,
-            label: '$name · '
-                '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectLabelOf(fx.name)} · '
+            id: laneAxes && param.id != leadId ? '$channelId@${param.id}' : channelId,
+            label: '$owner · '
+                '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectName} · '
                 '${param.label}',
             colourIndex: out.length,
-            scalar: scalar,
+            scalar: placement == null ? scalar : clipCurveClock(scalar, entry, placement),
+            clip: placement,
             entry: entry,
             group: group == null ? null : (comp!, group.id),
             effect: fx,
             param: param,
-            linkedParam: linkedParam,
+            linkedParam: laneAxes ? null : linkedParam,
             halfKeys: leadId == paramId
                 ? null
                 : [
@@ -637,10 +872,10 @@ List<GraphChannel> graphChannels({
       final value = TextAnimatorValue.values
           .where((v) => v.name == valueName)
           .firstOrNull;
-      if (value == null) continue;
       final animator = entry.info.textAnimators[index];
       if (selector >= selectorCount(animator)) continue;
       final s = selectorAt(animator, selector);
+      if (value == null) continue;
       var copies = const <double>[];
       if (value == TextAnimatorValue.staggerAmount &&
           s.kind == BridgeSelectorKind.stagger) {
@@ -655,6 +890,7 @@ List<GraphChannel> graphChannels({
         }
       }
       out.add(GraphChannel(
+        scope: scope,
         path: path,
         id: path,
         label: '${entry.info.name} · ${animator.name} · '
@@ -686,6 +922,7 @@ List<GraphChannel> graphChannels({
       for (final modifier in entry.info.shapeContents.modifiers) {
         if (modifier.id.toString() != owner) continue;
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${modifier.name} · '
@@ -707,6 +944,7 @@ List<GraphChannel> graphChannels({
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(
+              scope: scope,
               path: path,
               id: '$path#$channel',
               label: '${entry.info.name} · ${item.name} · '
@@ -723,6 +961,7 @@ List<GraphChannel> graphChannels({
           break;
         }
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${item.name} · '
@@ -752,7 +991,7 @@ List<GraphChannel> graphChannels({
       final valueName = tail < 0 ? rawValue : rawValue.substring(0, tail);
       final vertex =
           tail < 0 ? -1 : int.tryParse(rawValue.substring(tail + 1)) ?? -1;
-      for (final mask in entry.info.masks) {
+      for (final mask in tools?.masks ?? entry.info.masks) {
         if (mask.id.toString() != maskId) continue;
         final value =
             MaskValue.values.where((v) => v.name == valueName).firstOrNull;
@@ -763,6 +1002,7 @@ List<GraphChannel> graphChannels({
           break;
         }
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${mask.name} · '

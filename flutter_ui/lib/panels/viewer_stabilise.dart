@@ -241,13 +241,10 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
     });
   }
 
-  void _marquee(Rect box, bool adding) {
-    setState(() {
-      if (!adding) _picked.clear();
-      for (final p in _drawn) {
-        if (box.contains(_at(p))) _picked.add(p.track);
-      }
-    });
+  Iterable<int> _pointsIn(Rect box) sync* {
+    for (final p in _drawn) {
+      if (box.contains(_at(p))) yield p.track;
+    }
   }
 
   /// Drop the picked points, and the engine drops those moving with them, as
@@ -316,7 +313,13 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
               onSecondaryTapUp: _menu,
               child: MarqueeSelect(
                 key: const ValueKey('viewer-stabilise-marquee'),
-                onSelect: _marquee,
+                selected: () => _picked,
+                hits: _pointsIn,
+                onSelect: (ids) => setState(
+                  () => _picked
+                    ..clear()
+                    ..addAll(ids),
+                ),
                 onClear: () => setState(_picked.clear),
                 onTapAt: _tapAt,
               ),
@@ -324,23 +327,28 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
           ),
         Positioned.fill(
           child: IgnorePointer(
-            child: CustomPaint(
-              key: const ValueKey('viewer-stabilise-points'),
-              painter: StabilisePointPainter(
-                points: [
-                  for (final p in _points)
-                    (
-                      at: _at(p),
-                      kept: p.kept,
-                      picked: _picked.contains(p.track),
-                    ),
-                ],
-                picture: widget.fitted,
-                radius: radius,
-                accent: widget.accent,
-                muted: widget.muted,
-                edge: t.surface0,
-                mark: t.textPrimary,
+            child: SelectionPaint<int>(
+              selected: {..._picked},
+              builder: (motion) => CustomPaint(
+                key: const ValueKey('viewer-stabilise-points'),
+                painter: StabilisePointPainter(
+                  motion: motion,
+                  points: [
+                    for (final p in _points)
+                      (
+                        id: p.track,
+                        at: _at(p),
+                        kept: p.kept,
+                        picked: _picked.contains(p.track),
+                      ),
+                  ],
+                  picture: widget.fitted,
+                  radius: radius,
+                  accent: widget.accent,
+                  muted: widget.muted,
+                  edge: t.surface0,
+                  mark: t.textPrimary,
+                ),
               ),
             ),
           ),
@@ -351,7 +359,7 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
 }
 
 class StabilisePointPainter extends CustomPainter {
-  final List<({Offset at, bool kept, bool picked})> points;
+  final List<({int id, Offset at, bool kept, bool picked})> points;
 
   final Rect picture;
   final double radius;
@@ -361,7 +369,10 @@ class StabilisePointPainter extends CustomPainter {
   final Color edge;
   final Color mark;
 
-  const StabilisePointPainter({
+  final SelectionMotion<int> motion;
+
+  StabilisePointPainter({
+    required this.motion,
     required this.points,
     required this.picture,
     required this.radius,
@@ -369,7 +380,7 @@ class StabilisePointPainter extends CustomPainter {
     required this.muted,
     required this.edge,
     required this.mark,
-  });
+  }) : super(repaint: motion);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -387,10 +398,13 @@ class StabilisePointPainter extends CustomPainter {
       ..color = edge
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
-    final grown = radius + 1.5;
+    final outline = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
     final outer = radius + 4.5;
     for (final p in points) {
-      final r = p.picked ? grown : radius;
+      final amount = motion.amount(p.id, p.picked);
+      final r = radius + 1.5 * amount;
       if (p.kept) {
         canvas.drawCircle(p.at, r + 1, under);
         canvas.drawCircle(p.at, r, fill..color = accent);
@@ -398,9 +412,17 @@ class StabilisePointPainter extends CustomPainter {
         canvas.drawCircle(p.at, r, halo);
         canvas.drawCircle(p.at, r, ring..color = muted);
       }
-      if (p.picked) {
-        canvas.drawCircle(p.at, outer, halo);
-        canvas.drawCircle(p.at, outer, ring..color = mark);
+      if (amount > 0) {
+        canvas.drawCircle(
+          p.at,
+          outer,
+          outline..color = edge.withValues(alpha: edge.a * amount),
+        );
+        canvas.drawCircle(
+          p.at,
+          outer,
+          ring..color = mark.withValues(alpha: mark.a * amount),
+        );
       }
     }
     canvas.restore();

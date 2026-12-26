@@ -82,6 +82,9 @@ Future<List<BridgeKeymapGroup>> keymapLoadPreset(
         {required BridgeKeymapPreset preset}) =>
     BridgeLib.instance.api.crateApiKeymapKeymapLoadPreset(preset: preset);
 
+Future<List<BridgeKeymapGroup>> keymapLoadEarlier() =>
+    BridgeLib.instance.api.crateApiKeymapKeymapLoadEarlier();
+
 /// Every wheel action with its modifier, in the order Settings lists them.
 List<BridgeWheelBinding> keymapWheel() =>
     BridgeLib.instance.api.crateApiKeymapKeymapWheel();

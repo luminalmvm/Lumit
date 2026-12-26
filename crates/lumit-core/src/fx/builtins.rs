@@ -136,6 +136,14 @@ pub fn audio_plugin_id(match_name: &str) -> Option<&str> {
         .or_else(|| match_name.strip_prefix(VST3_MATCH_PREFIX))
 }
 
+#[must_use]
+pub fn is_audio_effect(match_name: &str) -> bool {
+    audio_plugin_id(match_name).is_some()
+        || super::catalogue::BUILTIN_DEFS
+            .get(match_name)
+            .is_some_and(|def| def.schema().category == super::schema::FxCategory::Audio)
+}
+
 /// Which namespace an entry in the catalogue belongs to, from its match name.
 ///
 /// Nothing on [`EffectSchema`] says where an effect came from — a declaration
@@ -255,113 +263,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
     // on and it already looks right" failure §1.2 names. The keystone below is
     // §3.48's declared default expressed as fractions of the actual raster.
     for p in &mut inst.params {
-        let v = match (match_name, p.id.as_str()) {
-            ("corner_pin", "upper_left_x") => w * 0.05,
-            ("corner_pin", "upper_left_y" | "upper_right_y") => h * 0.05,
-            ("corner_pin", "upper_right_x") => w * 0.95,
-            ("corner_pin", "lower_left_x") => 0.0,
-            ("corner_pin", "lower_left_y" | "lower_right_y") => h * 0.95,
-            ("corner_pin", "lower_right_x") => w,
-            // A fresh quad is a thing to drag onto a surface, and one starting
-            // at the frame's own edges is harder to grab than one starting
-            // inside it.
-            ("planar_track", "upper_left_x" | "lower_left_x") => w * 0.34,
-            ("planar_track", "upper_right_x" | "lower_right_x") => w * 0.66,
-            ("planar_track", "upper_left_y" | "upper_right_y") => h * 0.34,
-            ("planar_track", "lower_left_y" | "lower_right_y") => h * 0.66,
-            // The two search points start apart so a fresh two-point track has
-            // a line between them to measure a turn along.
-            ("planar_track", "point1_x") => w * 0.44,
-            ("planar_track", "point1_y") => h * 0.44,
-            ("planar_track", "point2_x") => w * 0.56,
-            ("planar_track", "point2_y") => h * 0.56,
-            // Wave 2's Transitions batch (docs/08 §3.71) joins them: an Iris
-            // wipe's centre is px@comp for the same reason; its two radii
-            // are lengths, not positions, so they need no centring.
-            ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_x") => w * 0.5,
-            ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_y") => h * 0.5,
-            (
-                "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
-                "centre_x",
-            ) => w * 0.5,
-            (
-                "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
-                "centre_y",
-            ) => h * 0.5,
-            // The Point control is the same default once more: a fresh
-            // crosshair belongs in the middle of the frame, which is the only
-            // guess that is never absurd, and a schema constant cannot know the
-            // raster.
-            ("point_control", "point_x") => w * 0.5,
-            ("point_control", "point_y") => h * 0.5,
-            // Points sample's query point is the same default for the
-            // same reason: "how far is the nearest particle from here" wants a
-            // "here" somebody can see, and the schema cannot know the raster.
-            ("points_sample", "position_x") => w * 0.5,
-            ("points_sample", "position_y") => h * 0.5,
-            ("particulate", "emitter_position_x" | "field_x") => w * 0.5,
-            ("particulate", "emitter_position_y" | "field_y" | "target_y") => h * 0.5,
-            ("particulate", "target_x") => w * 0.8125,
-            // Radial blur's centre is px@comp as well, so it joins the
-            // list for the reason every other member is on it: a stored 960,
-            // 540 is the middle of a 1080p comp and the top-left quarter of a
-            // 4K one, and a fresh radial blur must spin about the middle of
-            // whatever frame it landed on.
-            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_x")
-            | ("jolt", "origin_x")
-            | ("light_rays", "source_x") => w * 0.5,
-            ("radial_blur" | "sprite_flare" | "shatter_burst", "centre_y")
-            | ("jolt", "origin_y")
-            | ("light_rays", "source_y") => h * 0.5,
-            // Denoise's sample starts in the middle until Learn moves it.
-            ("denoise", "sample_x") => w * 0.5,
-            ("denoise", "sample_y") => h * 0.5,
-            ("tv_signal", "sort_centre_x") => w * 0.5,
-            ("tv_signal", "sort_centre_y") => h * 0.5,
-            // Card wipe's Transition width is a distance across the frame,
-            // and its declared half-a-frame default is only *half a frame* on
-            // the comp it landed on. The default Flip order runs left to
-            // right, so the width is the axis it is measured along.
-            ("card_wipe", "transition_width") => w * 0.5,
-            // Tile's centre is the same default for a stronger reason:
-            // its whole-frame default tile is only the *identity* if it is cut
-            // from the middle of the frame, so a schema constant of 960, 540 on
-            // a 4K comp would make a fresh Tile shift the picture — the one
-            // thing §1.2 says dropping an effect on must never do.
-            ("tile", "tile_centre_x") => w * 0.5,
-            ("tile", "tile_centre_y") => h * 0.5,
-            // The tile's own size and the output window's join it too, for
-            // that same reason: they are sizes, so they are px@comp,
-            // and the identity is *one whole frame* — which is 1920 × 1080 on
-            // exactly one comp. The actual raster is what makes a fresh Tile
-            // the identity on all the others.
-            ("tile", "tile_width" | "output_width") => w,
-            ("tile", "tile_height" | "output_height") => h,
-            // A Correction's windows start in the middle at 40% of the frame.
-            ("correction", id) if id.starts_with("win") => match id.rsplit('_').next() {
-                Some("x") => w * 0.5,
-                Some("y") => h * 0.5,
-                Some("w") => w * 0.4,
-                Some("h") => h * 0.4,
-                _ => continue,
-            },
-            // A Bezier warp's twelve points are the frame's own corners with
-            // the handles at the thirds: the patch that is exactly the identity.
-            ("bezier_warp", "upper_left_x" | "lower_left_x") => 0.0,
-            ("bezier_warp", "upper_left_y" | "upper_right_y") => 0.0,
-            ("bezier_warp", "upper_right_x" | "lower_right_x") => w,
-            ("bezier_warp", "lower_left_y" | "lower_right_y") => h,
-            ("bezier_warp", "top_left_tangent_x" | "bottom_left_tangent_x") => w / 3.0,
-            ("bezier_warp", "top_right_tangent_x" | "bottom_right_tangent_x") => w * 2.0 / 3.0,
-            ("bezier_warp", "top_left_tangent_y" | "top_right_tangent_y") => 0.0,
-            ("bezier_warp", "bottom_left_tangent_y" | "bottom_right_tangent_y") => h,
-            ("bezier_warp", "left_top_tangent_x" | "left_bottom_tangent_x") => 0.0,
-            ("bezier_warp", "right_top_tangent_x" | "right_bottom_tangent_x") => w,
-            ("bezier_warp", "left_top_tangent_y" | "right_top_tangent_y") => h / 3.0,
-            ("bezier_warp", "left_bottom_tangent_y" | "right_bottom_tangent_y") => h * 2.0 / 3.0,
-            _ => continue,
-        };
-        p.value = EffectValue::Float(Property::fixed(v));
+        if let Some(value) = super::spatial::default_value(match_name, &p.id, w, h) {
+            p.value = EffectValue::Float(Property::fixed(value));
+        }
     }
     let points = FRAME_POINTS
         .iter()
@@ -560,18 +464,6 @@ fn keep_saved_edges(e: &mut EffectInstance) {
     }
 }
 
-/// Scale every value a property holds by `k`, curve shape included.
-///
-/// A span's four control points are `(v, v + speed·influence·Δt)` at each end
-/// (see [`crate::anim::CubicSpan::from_ae`]), so a value axis multiplied by `k`
-/// is exactly the same curve scaled — provided the speeds go with it. Times and
-/// influences are untouched: they live on the other axis.
-pub(crate) fn scale_property(p: &mut Property, k: f64) {
-    if let Some(scaled) = crate::anim::remapped(&p.animation, k, 0.0) {
-        p.animation = scaled;
-    }
-}
-
 /// Convert a saved instance's share-of-the-frame values into px@comp,
 /// the compatibility read for the move to pixel units.
 ///
@@ -596,7 +488,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     _ => continue,
                 };
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -622,7 +514,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, run / 100.0);
+                    prop.animation.scale_values(run / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -639,7 +531,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -656,7 +548,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     _ => continue,
                 };
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -671,7 +563,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, diag / 100.0);
+                    prop.animation.scale_values(diag / 100.0);
                 }
             }
             e.effect.version = 12;
@@ -918,37 +810,37 @@ pub fn param_visible(inst: &EffectInstance, id: &str) -> bool {
 const SCALE_PAIR: &str = "scale";
 
 pub fn instantiate(match_name: &str) -> Option<EffectInstance> {
-    let s = schema(match_name)?;
+    use super::registry::installed::Definition;
+    let definition = Definition::get(match_name)?;
+    let linked_pairs = match &definition {
+        Definition::Fixed(def) => {
+            let schema = def.schema();
+            schema
+                .pairs()
+                .filter(|pair| pair.stem == SCALE_PAIR)
+                .filter(|_| !schema.params.iter().any(|row| row.id == SCALE_PAIR))
+                .map(|pair| pair.stem.to_owned())
+                .collect()
+        }
+        Definition::Plugin(_) => Vec::new(),
+    };
+    let params = definition
+        .params()
+        .filter_map(|row| Some(EffectParam::new(row.id, default_param_value(&row.kind)?)))
+        .collect();
     Some(EffectInstance {
         id: uuid::Uuid::now_v7(),
         effect: EffectKey {
-            namespace: namespace_of(s.match_name),
-            match_name: s.match_name.to_owned(),
-            version: s.version,
+            namespace: namespace_of(match_name),
+            match_name: match_name.to_owned(),
+            version: definition.version(),
             extra: serde_json::Map::new(),
         },
         enabled: true,
-        params: s
-            .params
-            .iter()
-            // A button declares no value, so a fresh instance carries no row
-            // for it.
-            .filter_map(|p| Some(EffectParam::new(p.id, default_param_value(&p.kind)?)))
-            .collect(),
+        params,
         sample_temporally: true,
         custom_name: None,
-        // A fresh point's two halves move on their own: it is a place. A
-        // fresh **scale** starts chained, as the layer's own Scale does,
-        // because a size dragged one axis at a time squashes the picture and
-        // that is the rarer thing to want.
-        // Unless a plain `scale` sits beside them: then the pair is there to
-        // stretch one axis, and the uniform size has a row of its own.
-        linked_pairs: s
-            .pairs()
-            .filter(|pair| pair.stem == SCALE_PAIR)
-            .filter(|_| !s.params.iter().any(|p| p.id == SCALE_PAIR))
-            .map(|pair| pair.stem.to_owned())
-            .collect(),
+        linked_pairs,
         plugin_state: None,
         // A fresh Roto brush has no strokes and no base frame, which is what
         // makes Propagate refuse with `NoBaseFrame` rather than guess.

@@ -14,7 +14,7 @@
 struct Params {
     // Layer opacity, already 0..1.
     opacity: f32,
-    _pad0: f32,
+    masked: u32,
     _pad1: f32,
     _pad2: f32,
     background: vec4<f32>,
@@ -30,8 +30,11 @@ fn adjust_blend(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p = vec2<i32>(i32(gid.x), i32(gid.y));
     let b = textureLoad(below, p, 0);
     let f = textureLoad(processed, p, 0);
-    let at = min(p, vec2<i32>(textureDimensions(coverage)) - vec2<i32>(1));
-    let c = clamp(textureLoad(coverage, at, 0).a * params.opacity, 0.0, 1.0);
+    var alpha = 1.0;
+    if (params.masked != 0u) {
+        alpha = textureLoad(coverage, p, 0).a;
+    }
+    let c = clamp(alpha * params.opacity, 0.0, 1.0);
     let out = mix(b, f, c);
     textureStore(dst, p, out + params.background * clamp(1.0 - out.a, 0.0, 1.0));
 }

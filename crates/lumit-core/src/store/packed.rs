@@ -285,6 +285,46 @@ pub(super) struct Packed {
 }
 
 impl Packed {
+    fn clip_lists(&self) -> impl DoubleEndedIterator<Item = (Uuid, &HeldList<Clip>)> {
+        self.lists
+            .iter()
+            .filter_map(|((id, _), items)| Some((*id, items.downcast_ref::<HeldList<Clip>>()?)))
+    }
+
+    pub(super) fn clip_changes<'a>(
+        &'a self,
+        inverse: &'a Self,
+    ) -> impl Iterator<Item = (Uuid, Uuid, super::timeline::Change)> + 'a {
+        self.clip_lists()
+            .zip(inverse.clip_lists().rev())
+            .map(|((id, new), (prior, old))| {
+                let start = new
+                    .iter()
+                    .zip(old)
+                    .take_while(|(a, b)| Arc::ptr_eq(a, b))
+                    .count();
+                let tail = new[start..]
+                    .iter()
+                    .rev()
+                    .zip(old[start..].iter().rev())
+                    .take_while(|(a, b)| Arc::ptr_eq(a, b))
+                    .count();
+                (
+                    id,
+                    prior,
+                    super::timeline::Change {
+                        start,
+                        removed: old.len() - start - tail,
+                        inserted: new.len() - start - tail,
+                    },
+                )
+            })
+    }
+
+    pub(super) fn bare(&self) -> &Op {
+        &self.op
+    }
+
     pub(super) fn new<'a>(mut op: Op, known: impl IntoIterator<Item = &'a Self>) -> Self {
         let (lists, _) = pack(&mut op, known);
         Self { op, lists }

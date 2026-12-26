@@ -12,8 +12,8 @@ import 'package:uuid/uuid.dart';
 import 'project_item.dart';
 import 'solid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add`, `can_take_source`, `has_sound`, `picture_and_sound_if_read`, `size_of`, `source_of`, `takes`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Choices`
+// These functions are ignored because they are not marked as `pub`: `add`, `new`, `picture_and_sound_if_read`, `replacement`, `size_of`, `source_of`, `source`, `takes`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Choices`, `Targets`
 
 class BridgeSourceChoice {
   final ItemReference item;

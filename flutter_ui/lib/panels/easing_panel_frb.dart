@@ -124,7 +124,6 @@ class _SelectedKey extends StatelessWidget {
             DynamicSideWells(
               side: side,
               keyPrefix: 'easing-key',
-              hideIdle: true,
               onChanged: (next) => claim.write(KeyEase(outDynamic: next)),
             ),
           ],

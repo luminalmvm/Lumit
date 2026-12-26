@@ -330,7 +330,7 @@ fn card() -> Arc<ModelScene> {
     Arc::clone(SCENE.get_or_init(|| Arc::new(lumit_scene::card())))
 }
 
-fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
+pub(crate) fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<ModelScene>>> {
     match item == CARD {
         true => Some(Some(card())),
         false => kept(&key_of(doc, item)?),

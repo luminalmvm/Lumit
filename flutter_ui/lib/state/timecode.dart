@@ -1,7 +1,14 @@
+int _nominalRate(int num, int den) =>
+    (num / (den <= 0 ? 1 : den)).round().clamp(1, 1000);
+
+int _dropFrames(int num, int den, int nominal) =>
+    nominal % 30 == 0 && num * 1001 == nominal * 1000 * den
+        ? nominal ~/ 15
+        : 0;
 
 /// `HH:MM:SS:FF` for `frame` at an exact rate.
 ///
-/// The frame count per second is the rate *rounded up* — 29.97 fps counts 30
+/// The frame count per second is the nearest whole rate — 29.97 fps counts 30
 /// frames in a second of timecode, which is what every editor shows and what
 /// makes 00:00:29:29 the last frame of a 30-second 29.97 comp rather than an
 /// impossible one. The frames field widens with the rate: 600 fps counts to
@@ -12,10 +19,9 @@
 /// It is how a camera numbers footage whose own start timecode says so.
 String timecodeOfRate(int frame, int fpsNum, int fpsDen,
     {bool dropFrame = false}) {
-  final den = fpsDen == 0 ? 1 : fpsDen;
-  final perSecond = (fpsNum / den).ceil().clamp(1, 1000);
+  final perSecond = _nominalRate(fpsNum, fpsDen);
   var total = frame < 0 ? 0 : frame;
-  final drop = dropFrame ? perSecond ~/ 15 : 0;
+  final drop = dropFrame ? _dropFrames(fpsNum, fpsDen, perSecond) : 0;
   if (drop > 0) {
     final tenMinutes = perSecond * 600 - drop * 9;
     final minute = perSecond * 60 - drop;
@@ -39,8 +45,7 @@ String timecodeOfRate(int frame, int fpsNum, int fpsDen,
 /// to 99 fps, three to 999, four beyond. The readouts size their slots from
 /// this, so a number never moves what is beside it as it counts.
 int timecodeFrameDigits(int fpsNum, int fpsDen) {
-  final den = fpsDen == 0 ? 1 : fpsDen;
-  final perSecond = (fpsNum / den).ceil().clamp(1, 1000);
+  final perSecond = _nominalRate(fpsNum, fpsDen);
   return (perSecond - 1).toString().length.clamp(2, 4);
 }
 
@@ -81,7 +86,8 @@ String timecodeOfSecondsMs(double seconds) {
 /// them: `SS`, `MM:SS`, `HH:MM:SS` — a frames field only exists when all four
 /// are given.
 int? framesOfTimecode(String text, int fpsNum, int fpsDen) {
-  final parts = text.trim().split(':');
+  final input = text.trim();
+  final parts = input.replaceFirst(';', ':').split(':');
   if (parts.isEmpty || parts.length > 4 || parts.any((p) => p.isEmpty)) {
     return null;
   }
@@ -91,8 +97,22 @@ int? framesOfTimecode(String text, int fpsNum, int fpsDen) {
     if (v == null || v < 0) return null;
     values.add(v);
   }
-  final den = fpsDen == 0 ? 1 : fpsDen;
-  final perSecond = (fpsNum / den).ceil().clamp(1, 1000);
+  final perSecond = _nominalRate(fpsNum, fpsDen);
+  if (input.contains(';')) {
+    final drop = _dropFrames(fpsNum, fpsDen, perSecond);
+    if (drop == 0 || parts.length != 4 ||
+        input.indexOf(';') < input.lastIndexOf(':')) {
+      return null;
+    }
+    final [hours, minutes, seconds, frames] = values;
+    if (minutes >= 60 || seconds >= 60 || frames >= perSecond ||
+        (minutes % 10 != 0 && seconds == 0 && frames < drop)) {
+      return null;
+    }
+    final totalMinutes = hours * 60 + minutes;
+    return (totalMinutes * 60 + seconds) * perSecond + frames -
+        drop * (totalMinutes - totalMinutes ~/ 10);
+  }
   final frames = values.length == 4 ? values.removeLast() : 0;
   var seconds = 0;
   for (final v in values) {

@@ -285,6 +285,7 @@ extension _Side on _ParticleDesignerState {
                   else
                     curveIdentity,
               ],
+              resetTip: l10n.tipResetCurve,
               plotSize: 120,
               onLive: (c, points) =>
                   _set(id, curves[c].id, curveValue(points), live: true),

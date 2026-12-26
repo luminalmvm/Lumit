@@ -7,6 +7,7 @@ import '../../theme/motion.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import 'base.dart';
+import 'selection.dart';
 import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
@@ -19,6 +20,68 @@ const Map<ShortcutActivator, Intent> _activateShortcuts = {
   SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
       ActivateIntent(),
 };
+
+class ControlTap extends StatefulWidget {
+  final VoidCallback onTap;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureTapUpCallback? onTertiaryTapUp;
+  final double? radius;
+  final Widget child;
+
+  const ControlTap({
+    super.key,
+    required this.onTap,
+    this.onSecondaryTapUp,
+    this.onTertiaryTapUp,
+    this.radius,
+    required this.child,
+  });
+
+  @override
+  State<ControlTap> createState() => _ControlTapState();
+}
+
+class _ControlTapState extends State<ControlTap> {
+  final _focus = ControlFocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return FocusableActionDetector(
+      focusNode: _focus,
+      shortcuts: _activateShortcuts,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+          widget.onTap();
+          return null;
+        }),
+      },
+      child: ListenableBuilder(
+        listenable: _focus,
+        builder: (context, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _focus.hasPrimaryFocus
+              ? m.focusRing(radius: widget.radius ?? m.rSm, inset: true)
+              : const BoxDecoration(),
+          child: child,
+        ),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onSecondaryTapUp: widget.onSecondaryTapUp,
+          onTertiaryTapUp: widget.onTertiaryTapUp,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
 
 /// The house button, in the faces the materials give it:
 ///
@@ -650,23 +713,21 @@ class _HouseCardState extends State<HouseCard> {
             scale: gives && _down ? 0.98 : 1,
             duration: scope.motion.hoverIn.duration,
             curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              height: widget.height,
-              padding: widget.padding,
-              alignment: widget.alignment,
-              decoration: m.raisedBox(
-                context,
-                {
+            child: SelectionFrame(
+              selected: widget.chosen,
+              radius: m.rMd,
+              child: AnimatedContainer(
+                duration: step.duration,
+                curve: step.curve,
+                height: widget.height,
+                padding: widget.padding,
+                alignment: widget.alignment,
+                decoration: m.raisedBox(context, {
                   if (_hover) WidgetState.hovered,
                   if (_down) WidgetState.pressed,
-                },
-                radius: m.rMd,
+                }, radius: m.rMd),
+                child: widget.child,
               ),
-              foregroundDecoration:
-                  m.pickRing(selected: widget.chosen, radius: m.rMd),
-              child: widget.child,
             ),
           ),
         ),

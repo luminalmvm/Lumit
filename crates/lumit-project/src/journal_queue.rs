@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::OnceLock;
 
@@ -30,32 +30,35 @@ fn writer() -> Option<&'static SyncSender<Job>> {
 
 fn run(rx: &Receiver<Job>) {
     while let Ok(first) = rx.recv() {
-        let mut path: Option<PathBuf> = None;
+        let mut pending: Option<JournalFile> = None;
         let mut lines = Vec::new();
         for job in std::iter::once(first).chain(rx.try_iter().take(DEPTH)) {
             match job {
                 Job::Append(file, op) => {
-                    if path.as_ref().is_some_and(|p| *p != file.path) {
-                        write(path.take(), &mut lines);
+                    if pending.as_ref().is_some_and(|j| {
+                        j.path != file.path || !std::sync::Arc::ptr_eq(&j.restore, &file.restore)
+                    }) {
+                        write(pending.take(), &mut lines);
                     }
                     if let Ok(line) = line(*op) {
                         lines.extend_from_slice(line.as_bytes());
-                        path = Some(file.path);
+                        lines.push(b'\n');
+                        pending = Some(file);
                     }
                 }
                 Job::Flush(done) => {
-                    write(path.take(), &mut lines);
+                    write(pending.take(), &mut lines);
                     let _ = done.send(());
                 }
             }
         }
-        write(path, &mut lines);
+        write(pending, &mut lines);
     }
 }
 
-fn write(path: Option<PathBuf>, lines: &mut Vec<u8>) {
-    if let Some(path) = path {
-        let _ = JournalFile::at_path(path).write_lines(lines);
+fn write(pending: Option<JournalFile>, lines: &mut Vec<u8>) {
+    if let Some(file) = pending {
+        let _ = file.write_lines(lines);
     }
     lines.clear();
 }

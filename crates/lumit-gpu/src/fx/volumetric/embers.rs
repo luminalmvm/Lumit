@@ -1,6 +1,8 @@
 use super::{v4, view_entry, HazeOp, VolumeOp};
 use crate::fx::smoke::EMBERS;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -97,7 +99,7 @@ impl EmberFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipe = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fx-haze-embers"),
             layout: Some(&ctx.effect_layout("fx-haze-embers", &[&layout])),
             vertex: wgpu::VertexState {
@@ -126,7 +128,7 @@ impl EmberFx {
             depth_stencil: None,
             multisample: Default::default(),
             multiview: None,
-            cache: ctx.pipeline_cache(),
+            cache: None,
         });
         Self {
             layout,

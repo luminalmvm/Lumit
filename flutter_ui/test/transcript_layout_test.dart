@@ -15,7 +15,7 @@ TranscriptModel _page(List<String> paragraphs) {
             : word.startsWith('-')
                 ? TranscriptKind.removed
                 : TranscriptKind.word,
-        text: word,
+        text: word, silenceMs: word == '...' ? 400 : 0,
         startFrame: at,
         endFrame: at + 10,
         heardStartFrame: at,

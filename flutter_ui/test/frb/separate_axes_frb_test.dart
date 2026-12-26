@@ -4,7 +4,7 @@
 // What is pinned here is the wiring, because the storage needed none — the axes
 // were always separate scalar properties. So: the fold-out grows a row per axis
 // and shrinks back; the graph editor aims one curve at a separated axis rather
-// than the pair's two; Scale starts linked and draws one box; and the whole
+// than the pair's two; Scale starts linked; and the whole
 // thing survives the trip through the engine as the read model reports it.
 
 import 'package:flutter/gestures.dart' show kSecondaryButton;
@@ -77,7 +77,7 @@ void main() {
       expect(transformRowLabels(p), isNot(contains('Position x')));
     });
 
-    /// A linked Scale is one curve as it is one box: the graph draws the lead
+    /// A linked Scale is one curve: the graph draws the lead
     /// axis, and an edit to it reaches the other at the ratio the pair holds.
     /// Two curves eased one at a time was the reported bug: easing x left y
     /// linear, and the picture stretched on the way.
@@ -109,7 +109,7 @@ void main() {
       final channels =
           graphChannels(layers: [entryOf(p)], selected: [scalePath]);
       expect(channels.length, 1,
-          reason: 'one box on the row, one curve on the graph');
+          reason: 'linked axes share one curve on the graph');
       expect(channels.single.prop, BridgeTransformProp.scaleX);
       expect(channels.single.linkedPartner, BridgeTransformProp.scaleY);
       expect(channels.single.label, endsWith('Scale'),
@@ -479,7 +479,7 @@ void main() {
       ).whereType<FoldEffectParamRow>().firstWhere(
           (r) => r.param.id == 'scale_x');
       expect(
-          moveLaneKeys(
+          moveLaneKeys(writeClips: (_) => fail("unexpected clip write"),
               entry: entryOf(p),
               row: row,
               times: {1: const BridgeRational(num: 3, den: 1)}),
@@ -665,6 +665,7 @@ void main() {
             kind: entry.info.kind,
             material: entry.info.material,
             axisModes: entry.info.axisModes,
+            playheadFrame: 0,
             onSeek: (_) {},
             onChanged: () {},
           ),
@@ -707,6 +708,9 @@ void main() {
           ];
 
       await mountRows(tester, p);
+      expect(find.byWidgetPredicate((w) =>
+          w is DragValueField && w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.endsWith('-scaleY')), findsOneWidget);
       await chooseOn(tester, 'Scale', 'Add expression');
       expect(held(), ['100.0', '50.0'],
           reason: 'each axis starts from its own number');

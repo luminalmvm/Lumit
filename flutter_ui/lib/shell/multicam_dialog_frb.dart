@@ -16,7 +16,6 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/timeline_extras_frb.dart' show Segment, SegmentOption;
-import '../state/dock.dart' show WorkspacePreset;
 import '../state/multicam.dart' show MulticamLanded;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -72,7 +71,7 @@ Future<void> showMulticamDialogFrb({
   final comp =
       CompositionReference(internalproject: project.internalid, internalid: made);
   ui.projectPickRequest.value = ItemReference.composition(comp);
-  if (ui.workspace.activePreset == WorkspacePreset.cut) ui.showAngles(comp);
+  ui.showAngles(comp);
 }
 
 class _MulticamBody extends StatefulWidget {

@@ -346,7 +346,7 @@ pub(super) fn feed_layer_clocked(
                         ClipSource::Footage(item) => {
                             stamper.stamp(item, clip.held_source_time(at), native)
                         }
-                        ClipSource::Comp(_) => None,
+                        ClipSource::Comp(_) | ClipSource::Adjustment => None,
                         ClipSource::Solid(def) => {
                             feed_solid(h, doc, def);
                             return;

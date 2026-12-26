@@ -265,7 +265,12 @@ pub fn show(
         secs(5),
     );
     clip.inputs = clip_values;
-    let cut = layer("Cut", LayerKind::Sequence { clips: vec![clip] });
+    let cut = layer(
+        "Cut",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+    );
     let other = layer("Other", LayerKind::Null);
     let show = comp("Show", 1920, 1080, 10, vec![copy, cut, other]);
     let id = show.id;

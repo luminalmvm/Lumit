@@ -191,6 +191,24 @@ impl GroupOrder {
         })
     }
 
+    pub fn copies_above(
+        comp: &Composition,
+        copies: &[(Uuid, Uuid)],
+    ) -> Result<Option<crate::ops::Op>, OpError> {
+        if comp.groups.is_empty() {
+            return Ok(None);
+        }
+        let mut order = Self::read(comp)?;
+        for &(original, id) in copies {
+            let at = order.position(original).ok_or(OpError::UnknownLayer)?;
+            order.insert(at, &[id])?;
+        }
+        Ok(Some(crate::ops::Op::SetGroupOrder {
+            comp: comp.id,
+            order: Box::new(order),
+        }))
+    }
+
     pub fn replace(
         comp: &Composition,
         original: Uuid,
@@ -253,12 +271,9 @@ impl GroupOrder {
             )
             .map(|s| by_id.get(&s.id).copied().ok_or(OpError::InvalidGroup))
             .collect::<Result<_, _>>()?;
-        let mut value =
-            serde_json::to_value((originals, &groups)).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
-        let (mut layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
-            serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::fresh_clip_ties(&mut layers, &mut Default::default());
+        let mut layers = originals.to_vec();
+        let mut copies: Vec<_> = groups.iter().copied().cloned().collect();
+        crate::edits::identity::renew_group(&mut layers, &mut copies);
         follow(originals, &mut layers);
         let mut there = comp.layers.clone();
         for layer in &mut layers {

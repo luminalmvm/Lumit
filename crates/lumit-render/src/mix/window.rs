@@ -2,19 +2,17 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use lumit_audio::mix::{GainEnvelope, PlacedAudio};
-use lumit_media::audio::AudioBuffer;
+use lumit_audio::stream::Source;
 
-use super::bake::gain_bake;
-use super::jobs::{retimed_reach, AudioJob, BusRetime};
-use super::mixdown::read_retimed;
+use super::bake::{gain_bake, gain_stride};
+use super::jobs::{retimed_reach, AudioJob, BusRetime, Carrier};
+use super::mixdown::{place, read_retimed};
 
-type SoundOf<'a> = dyn Fn(&AudioJob) -> Option<Arc<AudioBuffer>> + 'a;
+type SoundOf<'a> = dyn Fn(&AudioJob) -> Arc<Source> + 'a;
 
 pub(crate) struct Piece {
     start_frame: i64,
-    buffer: Arc<AudioBuffer>,
-    head: usize,
-    len: usize,
+    samples: Vec<f32>,
     gain: [f32; 2],
     envelope: Option<GainEnvelope>,
 }
@@ -23,7 +21,7 @@ impl Piece {
     pub(crate) fn placed(&self, from: i64) -> PlacedAudio<'_> {
         PlacedAudio {
             start_frame: self.start_frame - from,
-            samples: &self.buffer.samples[self.head * 2..(self.head + self.len) * 2],
+            samples: &self.samples,
             gain: self.gain,
             envelope: self.envelope.clone(),
         }
@@ -38,6 +36,24 @@ pub(crate) fn pieces(
     sound: &SoundOf<'_>,
 ) -> Vec<Piece> {
     pieces_at(jobs, 0, first, last, rate, sound)
+}
+
+fn window_gain(
+    own: Option<&AudioJob>,
+    carriers: &[Carrier],
+    origin: i64,
+    first: i64,
+    len: usize,
+    rate: u32,
+) -> ([f32; 2], Option<GainEnvelope>) {
+    let phase = first
+        .saturating_sub(origin)
+        .rem_euclid(i64::from(gain_stride(rate)));
+    let (gain, mut envelope) = gain_bake(own, carriers, first - phase, len + phase as usize, rate);
+    if let Some(env) = &mut envelope {
+        env.phase = phase as u32;
+    }
+    (gain, envelope)
 }
 
 fn bus_of(job: &AudioJob, depth: usize) -> Option<(usize, &Arc<BusRetime>)> {
@@ -97,6 +113,7 @@ fn pieces_at(
         let Some((start_frame, samples)) = read_retimed(
             &bus.retime,
             span,
+            bus.span,
             zero,
             rate,
             || total,
@@ -107,23 +124,22 @@ fn pieces_at(
         };
         let len = samples.len() / 2;
         let carriers = job.carriers.get(depth..=at).unwrap_or_default();
-        let (gain, envelope) = gain_bake(None, carriers, start_frame, len, rate);
+        let (gain, envelope) = window_gain(
+            None,
+            carriers,
+            (bus.span.0 * r).round() as i64,
+            start_frame,
+            len,
+            rate,
+        );
         out.push(Piece {
             start_frame,
-            buffer: Arc::new(AudioBuffer { rate, samples }),
-            head: 0,
-            len,
+            samples,
             gain,
             envelope,
         });
     }
     out
-}
-
-fn plays_in(job: &AudioJob, first: i64, last: i64, rate: u32) -> bool {
-    let r = f64::from(rate);
-    let clear = job.out_s * r + 1.0 < first as f64 || job.in_s * r - 1.0 > last as f64;
-    !clear
 }
 
 fn own(
@@ -134,51 +150,56 @@ fn own(
     rate: u32,
     sound: &SoundOf<'_>,
 ) -> Option<Piece> {
-    if !plays_in(job, first, last, rate) {
+    let r = f64::from(rate);
+    let start = (job.in_s * r).round() as i64;
+    if last <= start || first >= (job.out_s * r).ceil() as i64 {
         return None;
     }
-    let file = sound(job)?;
-    let (start_frame, len, buffer, head) = match &job.retime {
+    let file = sound(job);
+    let (origin, start_frame, samples) = match &job.retime {
         None => {
-            let (start, src_start, len) = lumit_audio::mix::place_on_timeline(
-                job.in_s,
-                job.out_s,
-                job.offset_s,
-                file.frames(),
-                rate,
-            )?;
+            let (start, src_start, len) = place(&file, job, rate, false)?;
             let from = start.max(first);
-            let to = (start + len as i64).min(last);
+            let to = start.saturating_add(len as i64).min(last);
             if to <= from {
                 return None;
             }
-            let head = src_start + (from - start) as usize;
-            (from, (to - from) as usize, file, head)
+            let head = src_start.checked_add((from - start) as usize)?;
+            let samples = file.read(head, (to - from) as usize, true);
+            if samples.is_empty() {
+                return None;
+            }
+            (start, from, samples)
         }
         Some(retimed) => {
-            let r = f64::from(rate);
-            let from = first.max((job.in_s * r).round() as i64);
-            let to = last.min((job.out_s * r).round() as i64);
-            let (start_frame, samples) = read_retimed(
+            let (at, samples) = read_retimed(
                 retimed,
-                (from as f64 / r, to as f64 / r),
+                (
+                    first.max(start) as f64 / r,
+                    (last as f64 / r).min(job.out_s),
+                ),
+                (job.in_s, job.out_s),
                 0.0,
                 rate,
-                || file.frames(),
-                |at, n| file.samples[at * 2..(at + n) * 2].to_vec(),
+                || file.frames().unwrap_or(usize::MAX / 4),
+                |at, n| file.read(at, n, true),
                 &AtomicBool::new(false),
             )?;
-            let len = samples.len() / 2;
-            (start_frame, len, Arc::new(AudioBuffer { rate, samples }), 0)
+            (start, at, samples)
         }
     };
     let carriers = job.carriers.get(depth..).unwrap_or_default();
-    let (gain, envelope) = gain_bake(Some(job), carriers, start_frame, len, rate);
+    let (gain, envelope) = window_gain(
+        Some(job),
+        carriers,
+        origin,
+        start_frame,
+        samples.len() / 2,
+        rate,
+    );
     Some(Piece {
         start_frame,
-        buffer,
-        head,
-        len,
+        samples,
         gain,
         envelope,
     })

@@ -3,13 +3,43 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-use lumit_core::model::{EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{EffectInstance, EffectParam, EffectValue, Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
-use crate::api::{composition::CompositionReference, BridgeError};
+use crate::api::{composition::CompositionReference, effect::BridgeEffectInstance, BridgeError};
+
+impl BridgeEffectInstance {
+    pub fn transition_settings(&self) -> Result<String, BridgeError> {
+        if transition::kind(&self.effect.effect.match_name).is_none()
+            && transition::edge::plugin(&self.effect.effect.match_name).is_none()
+        {
+            return Err(BridgeError::InvalidPreset);
+        }
+        serde_json::to_string(&self.effect.params).map_err(|_| BridgeError::InvalidPreset)
+    }
+}
+
+pub(crate) fn from_settings(
+    mut fresh: EffectInstance,
+    settings: Option<&str>,
+) -> Result<EffectInstance, BridgeError> {
+    if let Some(settings) = settings {
+        let params: Vec<EffectParam> =
+            serde_json::from_str(settings).map_err(|_| BridgeError::InvalidPreset)?;
+        if params.len() != fresh.params.len()
+            || params.iter().zip(&fresh.params).any(|(a, b)| {
+                a.id != b.id || std::mem::discriminant(&a.value) != std::mem::discriminant(&b.value)
+            })
+        {
+            return Err(BridgeError::InvalidPreset);
+        }
+        fresh.params = params;
+    }
+    Ok(fresh)
+}
 
 impl CompositionReference {
     /// Put a transition between two layers that overlap in time, as one undo
@@ -27,6 +57,7 @@ impl CompositionReference {
         second: Uuid,
         kind: String,
         look: Option<u32>,
+        settings: Option<String>,
     ) -> Result<bool, BridgeError> {
         let comp = self.composition()?;
         let place = |id: Uuid| {
@@ -77,6 +108,7 @@ impl CompositionReference {
         // One set of rows for both layers, so a seeded order is the same on each.
         let fresh = transition::fresh(&kind, look.map(|l| l as usize), w, h)
             .ok_or(BridgeError::UnknownEffectName)?;
+        let fresh = from_settings(fresh, settings.as_deref())?;
         let sweep = transition::kind(&kind)
             .ok_or(BridgeError::UnknownEffectName)?
             .sweep;

@@ -22,6 +22,8 @@ use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::swresample::SwrContext;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod damaged;
@@ -32,7 +34,7 @@ pub(crate) mod resample;
 mod sound;
 #[cfg(not(target_arch = "wasm32"))]
 use ffmpeg::{
-    byte_to_f32, convert_samples, is_lossless, lands_exactly, plane_slice, resampler, Layout,
+    byte_to_f32, continuous_from, convert_samples, is_lossless, plane_slice, resampler, Layout,
 };
 
 /// Interleaved stereo f32 PCM at `rate` Hz — the hand-off format for cpal.
@@ -219,11 +221,14 @@ pub struct AudioReader {
     hint: Option<u64>,
     picture_starts: Option<f64>,
     lands: bool,
+    continuous_from: i64,
+    prefix_samples: u64,
     /// Uncompressed or lossless sound, where a landing decodes the very
     /// samples a decode from the top does.
     lossless: bool,
     /// The timestamp of the first frame a decode from the top hands out,
     /// which is sample nought.
+    first: Option<i64>,
     origin: Option<i64>,
     /// Output frames the resampler has made, counted from the top of the file.
     produced: u64,
@@ -250,8 +255,9 @@ pub struct AudioReader {
 #[cfg(target_arch = "wasm32")]
 pub struct AudioReader(pub(crate) crate::web::sound::Sound);
 
-/// A landing being checked: every frame after a jump has to sit exactly where
-/// its timestamp says, each one touching the last, or the jump is not trusted.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_PREFIX_SECONDS: u64 = 30;
+
 #[cfg(not(target_arch = "wasm32"))]
 struct Landing {
     /// The input sample the fresh resampler is fed from.
@@ -273,7 +279,7 @@ impl AudioReader {
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
         let ordinal = stream;
         let mut input = crate::probe::open_input(&crate::sequence::MediaSource::file(path))?;
-        let (stream_index, par, clock, time_base, lands, lossless, hint) = {
+        let (stream_index, par, time_base, continuous, lossless, hint) = {
             let stream = input
                 .streams()
                 .iter()
@@ -281,18 +287,14 @@ impl AudioReader {
                 .nth(ordinal as usize)
                 .ok_or(MediaError::NoStreams)?;
             let par = stream.codecpar().clone();
-            let time_base = (
-                i64::from(stream.time_base.num),
-                i64::from(stream.time_base.den),
-            );
-            let hint = (stream.duration > 0 && time_base.1 > 0).then(|| {
-                (i128::from(stream.duration) * i128::from(time_base.0) * i128::from(target_rate)
-                    / i128::from(time_base.1)) as u64
+            let time_base = stream.time_base;
+            let hint = (stream.duration > 0 && time_base.den > 0).then(|| {
+                (i128::from(stream.duration) * i128::from(time_base.num) * i128::from(target_rate)
+                    / i128::from(time_base.den)) as u64
             });
-            let lands = lands_exactly(&input, stream, &par);
+            let continuous = continuous_from(&input, stream, &par);
             let lossless = is_lossless(&par);
-            let clock = stream.time_base;
-            (stream.index, par, clock, time_base, lands, lossless, hint)
+            (stream.index, par, time_base, continuous, lossless, hint)
         };
         let picture_starts = sound::picture_starts(&input);
         // Nothing but the sound is wanted, so the demuxer is told to pass over
@@ -311,7 +313,7 @@ impl AudioReader {
             .ok_or_else(|| MediaError::Ffmpeg("no audio decoder".into()))?;
         let mut decoder = AVCodecContext::new(&codec);
         decoder.apply_codecpar(&par)?;
-        decoder.set_pkt_timebase(clock);
+        decoder.set_pkt_timebase(time_base);
         decoder.open(None)?;
         let fed = Layout::of_decoder(&decoder);
         let swr = resampler(&fed, target_rate)?;
@@ -327,11 +329,14 @@ impl AudioReader {
             stream: ordinal,
             stream_index,
             in_rate,
-            time_base,
+            time_base: (i64::from(time_base.num), i64::from(time_base.den)),
             hint,
             picture_starts,
-            lands: lands && in_rate > 0 && time_base.0 > 0 && time_base.1 > 0,
+            continuous_from: continuous.unwrap_or(i64::MIN),
+            prefix_samples: 0,
+            lands: continuous.is_some() && in_rate > 0 && time_base.num > 0 && time_base.den > 0,
             lossless,
+            first: None,
             origin: None,
             produced: 0,
             wanted_from: 0,
@@ -402,6 +407,19 @@ impl AudioReader {
         frames: usize,
         exact: bool,
     ) -> Result<(Vec<f32>, bool), MediaError> {
+        self.read_until(start, frames, exact, &AtomicBool::new(false))
+    }
+
+    pub fn read_until(
+        &mut self,
+        start: u64,
+        frames: usize,
+        exact: bool,
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, bool), MediaError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(MediaError::Interrupted);
+        }
         if self.total.is_some_and(|total| start >= total) {
             return Ok((Vec::new(), true));
         }
@@ -411,7 +429,7 @@ impl AudioReader {
             self.next = start;
         }
         if start != self.next || self.inexact || self.overshot || (exact && !self.is_exact()) {
-            self.seek(start, exact)?;
+            self.seek(start, exact, cancel)?;
         }
         let want = frames.saturating_mul(2);
         loop {
@@ -422,6 +440,9 @@ impl AudioReader {
             }
             if self.ready.len() >= want || self.ended {
                 break;
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return Err(MediaError::Interrupted);
             }
             self.step()?;
         }
@@ -436,6 +457,10 @@ impl AudioReader {
     }
 
     pub fn length(&mut self) -> Result<u64, MediaError> {
+        self.length_until(&AtomicBool::new(false))
+    }
+
+    fn length_until(&mut self, cancel: &AtomicBool) -> Result<u64, MediaError> {
         if let Some(total) = self.total {
             return Ok(total);
         }
@@ -446,13 +471,16 @@ impl AudioReader {
         if self.lands && near > LANDING_SECONDS {
             // A landing counts the same frames to the end whatever it decodes
             // into them, so the length may always be found from one.
-            self.seek(near * rate, false)?;
+            self.seek(near * rate, false, cancel)?;
         }
         loop {
             if self.inexact || self.overshot {
                 self.restart(!self.inexact)?;
             }
             while !self.inexact && !self.overshot && self.step()? {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(MediaError::Interrupted);
+                }
                 self.ready.clear();
             }
             if !self.inexact && !self.overshot {
@@ -467,33 +495,43 @@ impl AudioReader {
 
     /// Stand so that the next decode hands out frame `to` first. With `exact`
     /// a lossy file is not landed in, only walked through from the top.
-    fn seek(&mut self, to: u64, exact: bool) -> Result<(), MediaError> {
+    fn seek(&mut self, to: u64, exact: bool, cancel: &AtomicBool) -> Result<(), MediaError> {
         self.ready.clear();
-        self.stand(to, exact)?;
+        self.stand(to, exact, cancel)?;
         self.ready.clear();
         self.next = to;
         self.wanted_from = to;
         Ok(())
     }
 
-    fn stand(&mut self, to: u64, exact: bool) -> Result<(), MediaError> {
+    fn stand(&mut self, to: u64, exact: bool, cancel: &AtomicBool) -> Result<(), MediaError> {
         let rate = u64::from(self.rate);
         if self.inexact || self.overshot {
             self.restart(!self.inexact)?;
         }
-        let may_land = self.lands && (self.lossless || !exact);
+        let earliest = if self.continuous_from == i64::MIN {
+            0
+        } else {
+            MAX_PREFIX_SECONDS
+        };
+        let may_land =
+            self.lands && (self.lossless || !exact) && to / rate > earliest + LANDING_SECONDS;
         let ahead = |r: &Self| to >= r.produced && (r.is_exact() || !exact);
         if ahead(self) && (self.ended || to - self.produced <= WALK_SECONDS * rate || !may_land) {
             return Ok(());
         }
-        if may_land && to / rate > LANDING_SECONDS {
+        if may_land {
             // A landing is measured from the first frame of the file, so a
             // reader that has not decoded one yet decodes one now.
-            while self.lands && self.origin.is_none() && self.step()? {}
+            while self.lands && self.origin.is_none() && self.step()? {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(MediaError::Interrupted);
+                }
+            }
             // Never past the end: a jump there meets no frame to check itself
             // against, and the answer is the whole file decoded to find out.
             if self.total.is_none() && self.hint.is_none_or(|h| to + 3 * rate >= h) {
-                self.length()?;
+                self.length_until(cancel)?;
             }
             if self.total.is_some_and(|total| to >= total) {
                 return Ok(());
@@ -601,9 +639,26 @@ impl AudioReader {
     /// landing does not check out against this frame.
     fn placed(&mut self, frame: &AVFrame) -> Option<usize> {
         if self.landing.is_none() {
-            if self.origin.is_none() {
-                self.origin = Some(frame.pts);
-                self.lands &= frame.pts != ffi::AV_NOPTS_VALUE;
+            self.first.get_or_insert(frame.pts);
+            if self.lands && self.origin.is_none() {
+                let (num, den) = self.time_base;
+                let scale = i128::from(num) * i128::from(self.in_rate);
+                let ticks = i128::from(self.prefix_samples) * i128::from(den);
+                if frame.pts == ffi::AV_NOPTS_VALUE
+                    || i64::from(frame.sample_rate) != self.in_rate as i64
+                    || self.prefix_samples > MAX_PREFIX_SECONDS * self.in_rate
+                {
+                    self.lands = false;
+                } else if frame.pts >= self.continuous_from {
+                    // Anchor the continuous timestamps to samples actually
+                    // decoded through the discontinuity, including priming.
+                    self.origin = (ticks % scale == 0)
+                        .then(|| i64::try_from(i128::from(frame.pts) - ticks / scale).ok())
+                        .flatten();
+                    self.lands = self.origin.is_some();
+                } else {
+                    self.prefix_samples += u64::try_from(frame.nb_samples).ok()?;
+                }
             }
             return Some(0);
         }
@@ -688,256 +743,4 @@ pub struct SoundReader {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-    use crate::index::tests_support::ffmpeg_bin;
-    use std::process::Command;
-
-    /// 2 s of a 440 Hz sine at exactly 0.5 amplitude, stereo, AAC in mp4.
-    fn audio_fixture(dir: &Path) -> Option<std::path::PathBuf> {
-        let bin = ffmpeg_bin()?;
-        let out = dir.join("tone.m4a");
-        let status = Command::new(bin)
-            .args([
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "aevalsrc=0.5*sin(440*2*PI*t)|0.5*sin(440*2*PI*t):s=44100:d=2",
-                "-c:a",
-                "aac",
-            ])
-            .arg(&out)
-            .status()
-            .ok()?;
-        status.success().then_some(out)
-    }
-
-    #[test]
-    fn decodes_and_resamples_a_sine_correctly() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = audio_fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let buf = decode_all(&file, 48_000).unwrap();
-        assert_eq!(buf.rate, 48_000);
-        // ~2 s, resampled 44.1 → 48 kHz (AAC padding tolerance).
-        assert!(
-            (buf.duration_seconds() - 2.0).abs() < 0.15,
-            "duration {}",
-            buf.duration_seconds()
-        );
-        // RMS of a 0.5-amplitude sine is 0.5/√2 ≈ 0.354 (AAC is lossy: ±10%).
-        let mid = &buf.samples[buf.samples.len() / 4..buf.samples.len() / 2];
-        let rms = (mid
-            .iter()
-            .map(|s| f64::from(*s) * f64::from(*s))
-            .sum::<f64>()
-            / mid.len() as f64)
-            .sqrt();
-        assert!((rms - 0.3535).abs() < 0.035, "rms {rms}");
-        let l = buf.samples[1000];
-        let r = buf.samples[1001];
-        assert!((l - r).abs() < 1e-3, "L {l} vs R {r}");
-    }
-
-    /// A 5.1 recording with every channel at half scale folds down to stereo
-    /// without passing full scale. It used to peak at 1.2, which the master
-    /// clipped.
-    #[test]
-    fn a_surround_source_folds_down_inside_full_scale() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(bin) = ffmpeg_bin() else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let file = dir.path().join("surround.wav");
-        let tone = "0.5*sin(440*2*PI*t)";
-        let made = Command::new(bin)
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg(format!(
-                "aevalsrc={}:c=5.1:s=48000:d=1",
-                [tone; 6].join("|")
-            ))
-            .arg(&file)
-            .status()
-            .is_ok_and(|status| status.success());
-        if !made {
-            eprintln!("skipping: this ffmpeg cannot write the fixture");
-            return;
-        }
-        let buf = decode_all(&file, 48_000).unwrap();
-        let peak = buf.samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
-        assert!(peak < 0.6, "peak {peak}");
-        assert!(peak > 0.3, "the fold-down still carries the sound: {peak}");
-    }
-
-    #[test]
-    fn decode_all_on_video_only_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = crate::index::tests_support::fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        assert!(matches!(
-            decode_all(&file, 48_000),
-            Err(MediaError::NoStreams)
-        ));
-    }
-
-    #[test]
-    fn decode_all_on_truncated_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = audio_fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let truncated = crate::index::tests_support::truncated_copy(&file, dir.path(), 200);
-        let _ = decode_all(&truncated, 48_000);
-    }
-
-    #[test]
-    fn a_files_audio_streams_are_read_apart_and_together() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = crate::index::tests_support::two_audio_streams(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available for fixture generation");
-            return;
-        };
-        const RATE: u32 = 48_000;
-        let first = decode_all(&file, RATE).unwrap();
-        let second = decode_sound(&SoundSource::streams_of(&file, &[1]), RATE).unwrap();
-        let both = decode_sound(&SoundSource::streams_of(&file, &[1, 0]), RATE).unwrap();
-        assert_eq!(first.frames(), 3 * RATE as usize);
-        assert_eq!(second.frames(), 4 * RATE as usize);
-        assert_eq!(both.frames(), second.frames(), "as long as the longest");
-
-        let pitch = |samples: &[f32]| {
-            let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
-            let rises = left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
-            rises.count() as f64 / (left.len() as f64 / f64::from(RATE))
-        };
-        assert!((pitch(&first.samples) - 220.0).abs() < 2.0);
-        assert!((pitch(&second.samples) - 1760.0).abs() < 2.0);
-        for (i, sum) in both.samples.iter().enumerate() {
-            let apart = first.samples.get(i).copied().unwrap_or(0.0) + second.samples[i];
-            assert!((sum - apart).abs() < 1e-6, "sample {i}");
-        }
-
-        let mut reader = SoundReader::open(&SoundSource::streams_of(&file, &[0, 1]), RATE).unwrap();
-        let from = 2 * RATE as usize + 321;
-        let (got, exact) = reader.read(from as u64, RATE as usize * 2, true).unwrap();
-        assert!(exact && got == both.samples[from * 2..]);
-        assert_eq!(reader.length().unwrap(), both.frames() as u64);
-
-        let missing = SoundSource::streams_of(&file, &[0, 7]);
-        assert!(decode_sound(&missing, RATE).unwrap().samples == first.samples);
-        assert!(matches!(
-            decode_sound(&SoundSource::streams_of(&file, &[7]), RATE),
-            Err(MediaError::NoStreams)
-        ));
-    }
-
-    /// Twelve seconds of a sweep, different on each side so a slipped sample
-    /// or a swapped channel cannot hide in a steady tone. `args` picks the
-    /// codec and `name` the container.
-    fn sweep(dir: &Path, name: &str, rate: u32, args: &[&str]) -> Option<PathBuf> {
-        let bin = ffmpeg_bin()?;
-        let out = dir.join(name);
-        let source =
-            format!("aevalsrc=0.4*sin(2*PI*(200+30*t)*t)|0.3*sin(2*PI*(900-20*t)*t):s={rate}:d=12");
-        let status = Command::new(bin)
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i", &source])
-            .args(args)
-            .arg(&out)
-            .status()
-            .ok()?;
-        status.success().then_some(out)
-    }
-
-    /// **A stretch decoded on its own is the stretch the whole-file decode
-    /// holds**, whatever order the stretches are asked for in. This is what
-    /// lets the mixer keep blocks of a file and the export stay the export it
-    /// was.
-    ///
-    /// Four files, for the roads through the reader. Uncompressed sound and
-    /// AAC written without noise substitution land and are the same samples,
-    /// through a resampler started in phase in the second case. AAC as ffmpeg
-    /// writes it by default lands in the same place with the decoder's own
-    /// noise differing, and is the same samples when asked for exactly. A
-    /// container that is never landed in is decoded from the top.
-    #[test]
-    fn a_stretch_decoded_alone_matches_the_whole_file_across_a_seam() {
-        let dir = tempfile::tempdir().unwrap();
-        let cases = [
-            (
-                "plain.m4a",
-                44_100,
-                &["-c:a", "aac", "-aac_pns", "0"][..],
-                true,
-                true,
-            ),
-            ("sweep.wav", 48_000, &["-c:a", "pcm_s16le"][..], true, true),
-            ("noisy.m4a", 44_100, &["-c:a", "aac"][..], true, false),
-            ("sweep.mka", 44_100, &["-c:a", "aac"][..], false, true),
-        ];
-        const RATE: u32 = 48_000;
-        const BLOCK: usize = 2 * RATE as usize;
-        for (name, rate, args, lands, same) in cases {
-            let Some(file) = sweep(dir.path(), name, rate, args) else {
-                eprintln!("skipping: no ffmpeg CLI available");
-                return;
-            };
-            let whole = decode_all(&file, RATE).unwrap();
-            let blocks = whole.frames().div_ceil(BLOCK);
-            assert!(blocks >= 6, "{name}: {} frames", whole.frames());
-            let held = |block: usize| {
-                let from = (block * BLOCK * 2).min(whole.samples.len());
-                let to = ((block + 1) * BLOCK * 2).min(whole.samples.len());
-                &whole.samples[from..to]
-            };
-
-            // Out of order on purpose: a jump forward, a jump back, two in a
-            // row (the seam between them is the one a playing clip crosses),
-            // the last block, and one past the end.
-            let order = [4, 1, 2, 3, blocks - 1, 0, 5, blocks + 2, 2];
-            let mut reader = AudioReader::open(&file, RATE).unwrap();
-            assert_eq!(reader.lands(), lands, "{name}");
-            for block in order {
-                let (got, exact) = reader.read((block * BLOCK) as u64, BLOCK, false).unwrap();
-                let want = held(block);
-                assert_eq!(got.len(), want.len(), "{name}: block {block}");
-                if same || exact {
-                    assert!(got == want, "{name}: block {block} is not the whole file's");
-                } else {
-                    // The same sound in the same place, the decoder's own
-                    // noise apart. A sample out of place would be out by the
-                    // sweep itself, tenths of full scale.
-                    let worst = got
-                        .iter()
-                        .zip(want)
-                        .map(|(a, b)| (a - b).abs())
-                        .fold(0.0f32, f32::max);
-                    assert!(worst < 0.02, "{name}: block {block} is out by {worst}");
-                }
-            }
-            assert_eq!(reader.lands(), lands, "{name}: every landing checked out");
-
-            for block in order {
-                let (got, exact) = reader.read((block * BLOCK) as u64, BLOCK, true).unwrap();
-                assert!(
-                    exact && got == held(block),
-                    "{name}: block {block}, exactly"
-                );
-            }
-
-            let mut fresh = AudioReader::open(&file, RATE).unwrap();
-            assert_eq!(fresh.length().unwrap(), whole.frames() as u64, "{name}");
-            let odd = 5 * RATE as usize + 12_345;
-            let (got, _) = fresh.read(odd as u64, 1000, true).unwrap();
-            assert!(got == whole.samples[odd * 2..(odd + 1000) * 2], "{name}");
-        }
-    }
-}
+mod tests;

@@ -7,6 +7,7 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        parent: Option<Uuid>,
         ai_import: BridgeAiImport,
         carry_on: &mut dyn FnMut(u64, u64) -> bool,
     ) -> Result<BridgeImported, BridgeError> {
@@ -54,7 +55,7 @@ impl ProjectReference {
             });
         }
 
-        let left_out = self.place(|gathered| {
+        let left_out = self.place(parent, |gathered| {
             for (at, (path, item)) in paths.iter().zip(footage).enumerate() {
                 let bin = bins.get(at).filter(|b| !b.is_empty()).map(String::as_str);
                 #[cfg(feature = "media")]
@@ -79,6 +80,7 @@ impl ProjectReference {
     #[frb(ignore)]
     pub(super) fn place(
         &self,
+        parent: Option<Uuid>,
         gather: impl FnOnce(&mut Gathered) -> Result<(), BridgeError>,
     ) -> Result<u32, BridgeError> {
         let state = self.state()?;
@@ -87,6 +89,7 @@ impl ProjectReference {
             state.store.snapshot()
         };
         let mut gathered = Gathered::new(lumit_core::model::Document::clone(&doc));
+        gathered.in_folder(parent)?;
         let done = gather(&mut gathered);
         let edits = gathered.finish()?;
         let group = edits.len() > 1;

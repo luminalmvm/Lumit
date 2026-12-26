@@ -1,6 +1,21 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AudioChannelLayout {
+    Mono,
+    #[default]
+    Stereo,
+}
+
+impl AudioChannelLayout {
+    #[must_use]
+    pub fn is_stereo(&self) -> bool {
+        *self == Self::Stereo
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AutomationMode {

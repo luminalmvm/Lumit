@@ -33,6 +33,7 @@ class HouseSlider extends StatefulWidget {
   final VoidCallback? onChangeStart;
 
   final VoidCallback? onChangeEnd;
+  final VoidCallback? onChangeCancel;
 
   final VoidCallback? onCancel;
 
@@ -51,6 +52,7 @@ class HouseSlider extends StatefulWidget {
     this.onChangeLive,
     this.onChangeStart,
     this.onChangeEnd,
+    this.onChangeCancel,
     this.onCancel,
   });
 
@@ -149,7 +151,8 @@ class _HouseSliderState extends State<HouseSlider>
           onHorizontalDragCancel: () {
             _glow.mark(motion, held: false);
             if (_escape.revert()) return;
-            widget.onChangeEnd?.call();
+            if (_pending != null) setState(() => _pending = null);
+            (widget.onChangeCancel ?? widget.onChangeEnd)?.call();
           },
           child: SizedBox(
             width: width,

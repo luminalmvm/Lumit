@@ -30,7 +30,7 @@ fn fx_input_key(
     tex_h: u32,
 ) -> Option<u128> {
     use lumit_core::model::LayerKind;
-    if layer.puppet.is_some() || super::outlines_only() {
+    if super::puppet_warp::active(layer, lt) || super::outlines_only() {
         return None;
     }
     let mut h = blake3::Hasher::new();
@@ -160,6 +160,11 @@ pub(super) fn draw_key(
             Some((*key, lumit_media::decode::PixelFormat::Srgb8)),
             src.width(),
             src.height(),
+        ),
+        DrawSource::Resident { texture, .. } => (
+            pixels.get(&layer.id).map(|p| (p.source_key, p.format)),
+            texture.width(),
+            texture.height(),
         ),
         DrawSource::Pixels { tex_w, tex_h, .. } => (
             pixels.get(&layer.id).map(|p| match sampled {

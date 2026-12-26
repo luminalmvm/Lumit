@@ -726,7 +726,7 @@ pub fn cut_between(layers: &[Layer], a: f64, b: f64) -> bool {
 #[must_use]
 pub fn denoise_cut(
     wants: &[(i32, FlowWant)],
-    clips: &[crate::sequence::Clip],
+    clips: &crate::sequence::list::Clips,
     a: f64,
     b: f64,
 ) -> bool {

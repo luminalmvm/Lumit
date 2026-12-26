@@ -1,6 +1,5 @@
 use super::HeadlessRenderer;
 use lumit_gpu::test_support::{lease, Lease};
-use lumit_gpu::SharedGpu;
 use std::ops::{Deref, DerefMut};
 
 pub struct TestRenderer {
@@ -15,14 +14,7 @@ impl HeadlessRenderer {
         let shared = lease
             .take()
             .ok_or_else(|| "the shared GPU is out on loan".to_string())?;
-        let SharedGpu {
-            ctx,
-            colour,
-            compositor,
-            fx,
-            scope,
-        } = shared;
-        let renderer = HeadlessRenderer::from_engines(ctx, colour, compositor, fx, scope);
+        let renderer = HeadlessRenderer::from_engines(shared.into());
         Ok(TestRenderer {
             renderer: Some(renderer),
             lease,
@@ -58,7 +50,7 @@ impl Drop for TestRenderer {
             .take()
             .and_then(HeadlessRenderer::into_engines)
         {
-            self.lease.restore(shared);
+            self.lease.restore(shared.gpu);
         }
     }
 }

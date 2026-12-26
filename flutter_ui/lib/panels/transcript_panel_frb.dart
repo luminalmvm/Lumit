@@ -6,10 +6,15 @@
 // lands. This file holds the interaction: which words are picked, where the
 // caret is, what is scrolled into view, and which review is open.
 
+import 'word_timing_frb.dart';
+import '../shell/dialog_frame.dart' show askLumitChoice;
+
 import 'dart:async';
+import '../shell/create_captions_dialog_frb.dart' show captionsFromDialogue;
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show setEquals, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show listEquals, setEquals, visibleForTesting;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart'
     show
@@ -37,8 +42,9 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/profile_chip.dart' show askProfileName;
-import '../shell/splash.dart' show showBusyWhile;
-import '../shell/speech_install_dialog_frb.dart' show transcribeWithPrompt;
+import '../shell/splash.dart' show ProgressCard, showBusyWhile;
+import '../shell/speech_install_dialog_frb.dart'
+    show transcribeWithPrompt, transcriptionStep, transcriptionTimeLeft;
 import '../state/app_state.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
@@ -47,8 +53,10 @@ import '../state/timecode.dart';
 import '../state/viewer_views.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/measured_list.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
+import '../widgets/name_direction.dart';
 import 'placeholder.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_toolbar_frb.dart' show timelineChromeControl;
@@ -65,46 +73,46 @@ const double _pagePad = 10;
 const double _pageWidth = 680;
 const double _headingHeight = 22;
 
-TranscriptModel _modelOf(BridgeCutTranscript b, {required bool showPauses}) {
+TranscriptModel _modelOf(BridgeCutTranscript b) {
   int? index(int v) => v == _none ? null : v;
   return TranscriptModel(
     tokens: [
       for (final s in b.tokens)
-        if (showPauses || s.kind != BridgeSpokenKind.pause)
-          TranscriptToken(
-            kind: switch (s.kind) {
-              BridgeSpokenKind.word => TranscriptKind.word,
-              BridgeSpokenKind.pause => TranscriptKind.pause,
-              BridgeSpokenKind.break_ => TranscriptKind.gap,
-              BridgeSpokenKind.removed => TranscriptKind.removed,
-            },
-            text: s.text,
-            startFrame: s.startFrame,
-            endFrame: s.endFrame,
-            heardStartFrame: s.heardStartFrame,
-            heardEndFrame: s.heardEndFrame,
-            item: index(s.item),
-            itemId: s.item < b.items.length
-                ? b.items[s.item].internalid.toString()
-                : null,
-            index: index(s.index),
-            clip: s.clip != _none && s.clip < b.clips.length
-                ? b.clips[s.clip]
-                : null,
-            speaker: index(s.speaker),
-            confidence: s.confidence,
-            paragraph: s.paragraph,
-            filler: switch (s.filler) {
-              BridgeFiller.none => TranscriptFiller.none,
-              BridgeFiller.hesitation => TranscriptFiller.hesitation,
-              BridgeFiller.phrase => TranscriptFiller.phrase,
-              BridgeFiller.repeat => TranscriptFiller.repeat,
-              BridgeFiller.retake => TranscriptFiller.retake,
-            },
-            tight: s.tight,
-            editBefore: s.editBefore,
-            spaceBefore: s.spaceBefore,
-          ),
+        TranscriptToken(
+          kind: switch (s.kind) {
+            BridgeSpokenKind.word => TranscriptKind.word,
+            BridgeSpokenKind.pause => TranscriptKind.pause,
+            BridgeSpokenKind.break_ => TranscriptKind.gap,
+            BridgeSpokenKind.removed => TranscriptKind.removed,
+          },
+          text: s.text,
+          startFrame: s.startFrame,
+          endFrame: s.endFrame,
+          heardStartFrame: s.heardStartFrame,
+          heardEndFrame: s.heardEndFrame,
+          silenceMs: s.silenceMs,
+          item: index(s.item),
+          itemId: s.item < b.items.length
+              ? b.items[s.item].internalid.toString()
+              : null,
+          index: index(s.index),
+          clip: s.clip != _none && s.clip < b.clips.length
+              ? b.clips[s.clip]
+              : null,
+          speaker: index(s.speaker),
+          confidence: s.confidence,
+          paragraph: s.paragraph,
+          filler: switch (s.filler) {
+            BridgeFiller.none => TranscriptFiller.none,
+            BridgeFiller.hesitation => TranscriptFiller.hesitation,
+            BridgeFiller.phrase => TranscriptFiller.phrase,
+            BridgeFiller.repeat => TranscriptFiller.repeat,
+            BridgeFiller.retake => TranscriptFiller.retake,
+          },
+          tight: s.tight,
+          editBefore: s.editBefore,
+          spaceBefore: s.spaceBefore,
+        ),
     ],
     speakers: [
       for (final s in b.speakers) TranscriptSpeaker(id: s.id, name: s.name),
@@ -135,6 +143,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   ViewMode? _lastViewMode;
 
   BridgeCutTranscript? _bridge;
+  TranscriptModel _unfiltered = TranscriptModel.empty;
   TranscriptModel _model = TranscriptModel.empty;
   bool _reading = false;
   bool _failed = false;
@@ -173,7 +182,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   int? _caretFrame;
 
-  int? _current;
+  final _cursor = TranscriptCursor();
+  int? get _current => _cursor.current;
 
   /// Whether the playhead is moving because the page asked, which the page
   /// does not follow.
@@ -183,21 +193,33 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   int? _lastHit;
   Set<String> _sentClips = const {};
+  bool _ownsRegion = false;
 
   Offset? _pressAt;
   bool _dragging = false;
   int? _drop;
   final DragEscape _drag = DragEscape();
 
+  Timer? _collapseTap;
+  Offset _tapPosition = Offset.zero;
   int _taps = 0;
   int? _tapToken;
   Duration _tapAt = Duration.zero;
 
   Timer? _blink;
-  bool _caretOn = true;
+  bool get _caretOn => _cursor.caretOn;
+  set _caretOn(bool on) {
+    if (_cursor.caretOn == on) return;
+    _cursor.caretOn = on;
+    final caret = _selection.caret;
+    final layout = _layout;
+    if (caret != null && layout != null && layout.blockOfToken.isNotEmpty) {
+      layout
+          .paragraphOf(caret.clamp(0, layout.blockOfToken.length - 1))
+          ?.refreshCursor();
+    }
+  }
 
-  /// Bumped for everything that repaints the words without laying them out
-  /// again: the playhead, the selection, the caret's blink.
   final ValueNotifier<int> _repaint = ValueNotifier(0);
   void _touch() => _repaint.value++;
 
@@ -210,11 +232,17 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Timer? _edgeScroll;
   double _edgeSpeed = 0;
   PointerMoveEvent? _lastMove;
-  final ScrollController _scroll = ScrollController();
+  final _scroll = ReadingScrollController();
   bool _followPaused = false;
 
   TextEditingController? _correct;
-  ({FootageReference item, int at, int remove, String was})? _correctRun;
+  ({
+    FootageReference item,
+    int at,
+    int remove,
+    String was,
+    List<String> expected,
+  })? _correctRun;
   final FocusNode _correctFocus = FocusNode();
 
   VoidCallback? _escapeRelease;
@@ -233,16 +261,20 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.playing.addListener(_onPlaying);
     _ui.sourcePlaying.addListener(_onPlaying);
     _ui.cutClips.addListener(_touch);
+    _ui.cutTimeSelection.addListener(_onRegionChanged);
     _ui.activePane.addListener(_onActivePanel);
     _ui.selectAllRequest.addListener(_onSelectAll);
     _ui.panelSearchRequest.addListener(_onSearchRequest);
+    _hearing = _job.value?.item;
     _job.addListener(_onJob);
     _find.addListener(_onFind);
     if (widget.initialReview case final mode?) _find.show(mode);
     _find.query.addListener(_onQuery);
     _scroll.addListener(_onScroll);
     _correctFocus.addListener(() {
-      if (!_correctFocus.hasFocus && _correct != null) _endCorrect(commit: true);
+      if (!_correctFocus.hasFocus && _correct != null) {
+        _endCorrect(commit: true);
+      }
     });
     HardwareKeyboard.instance.addHandler(_onKey);
     _onViews();
@@ -255,6 +287,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
+    _collapseTap?.cancel();
     _drag.dispose();
     _edgeScroll?.cancel();
     _blink?.cancel();
@@ -267,17 +300,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.playing.removeListener(_onPlaying);
     _ui.sourcePlaying.removeListener(_onPlaying);
     _ui.cutClips.removeListener(_touch);
+    _ui.cutTimeSelection.removeListener(_onRegionChanged);
     _ui.activePane.removeListener(_onActivePanel);
     _ui.selectAllRequest.removeListener(_onSelectAll);
     _ui.panelSearchRequest.removeListener(_onSearchRequest);
     _job.removeListener(_onJob);
     _releaseKeys();
-    // After the frame: the Cut timeline must not be told to repaint while
-    // the tree is being taken down.
-    final ui = _ui;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ui.transcriptSpan.value = null;
-    });
     _find.dispose();
     _scroll.dispose();
     _correct?.dispose();
@@ -289,7 +317,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   CompositionReference? get _comp => _ui.selectedComp;
-  ViewerSurface? get _sourceView => _ui.sourceView;
+  ViewerSurface? get _sourceView {
+    final view = _ui.sourceView;
+    return view?.library == null ? view : null;
+  }
   FootageReference? get _footage {
     final view = _sourceView;
     return view == null ? null : _ui.footageOf(view);
@@ -330,8 +361,17 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _read();
   }
 
+  bool _reviewingPauses = false;
+  int? _shownThreshold;
+  int? get _pauseThreshold => _reviewingPauses
+      ? _s.transcriptLongerThanMs
+      : _s.transcriptShowPauses
+          ? 0
+          : null;
+
   BridgeSpokenLook get _look => BridgeSpokenLook(
-      pauseMs: _s.transcriptPauseMs, showRemoved: _s.transcriptShowRemoved);
+      pauseMs: _reviewingPauses ? 0 : _s.transcriptPauseMs,
+      showRemoved: _s.transcriptShowRemoved);
 
   /// Read the page again when its subject, the document or the look moved.
   /// The last page stays up until the new one arrives.
@@ -345,16 +385,24 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     } catch (_) {
       revision = 0;
     }
-    final subject = '$_source/${_source ? footage?.internalid : comp?.internalid}';
+    final subject =
+        '$_source/${_source ? footage?.internalid : comp?.internalid}';
     if (subject != _subject) {
       _subject = subject;
+      _ownsRegion = false;
+      _sentClips = const {};
+      _find.scope = null;
+      _find.kept.clear();
       _failed = false;
       _selection = TranscriptSelection.none;
       _caretFrame = null;
     }
-    final stamp = '$subject/$revision/$_jobsDone/${_s.transcriptPauseMs}/'
-        '${_s.transcriptShowRemoved}/${_s.transcriptShowPauses}';
-    if (stamp == _readStamp) return;
+    final stamp = '$subject/$revision/$_jobsDone/${_look.pauseMs}/'
+        '${_s.transcriptShowRemoved}';
+    if (stamp == _readStamp) {
+      if (!_reading && _shownThreshold != _pauseThreshold) _showPage();
+      return;
+    }
     _readStamp = stamp;
     final seq = ++_readSeq;
     if ((_source && footage == null) || (!_source && comp == null)) {
@@ -375,22 +423,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _adopt(BridgeCutTranscript? b) {
-    // An edit's own caret lets the selection go; anything else keeps its
-    // stretches to find again, with the words each starts and ends on. The
-    // caret's frame is taken from this page, before the next replaces it.
-    final picked = _caretFrame == null
-        ? [
-            for (final r in _selection.ranges)
-              if (r.$2 > r.$1)
-                (
-                  start: _model.tokens[r.$1].startFrame,
-                  end: _model.tokens[r.$2 - 1].endFrame,
-                  words: _wordEnds(r),
-                ),
-          ]
-        : const <({int start, int end, (Object, Object)? words})>[];
-    final frame = _caretFrame ??
-        (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
     _bridge = b;
     final missing = b?.untranscribed ?? const <FootageReference>[];
     _untranscribedIds = {for (final f in missing) f.internalid.toString()};
@@ -404,27 +436,67 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           }
         }(),
     ];
-    _model = b == null
-        ? TranscriptModel.empty
-        : _modelOf(b, showPauses: _s.transcriptShowPauses);
-    _layoutBefore = _layout ?? _layoutBefore;
-    _layout = null;
+    _unfiltered = b == null ? TranscriptModel.empty : _modelOf(b);
+    _showPage();
+  }
+
+  void _showPage() {
+    // An edit's own caret lets the selection go; anything else keeps its
+    // stretches to find again, with the words each starts and ends on. The
+    // caret's frame is taken from this page, before the next replaces it.
+    List<({int start, int end, (Object, Object)? words})> remember(
+            TranscriptSelection selection) =>
+        [
+          for (final r in selection.ranges)
+            if (r.$2 > r.$1)
+              (
+                start: _model.tokens[r.$1].startFrame,
+                end: _model.tokens[r.$2 - 1].endFrame,
+                words: _wordEnds(r),
+              ),
+        ];
+    final picked =
+        remember(_caretFrame == null ? _selection : TranscriptSelection.none);
+    final scope = _find.scope;
+    final limit = scope == null ? null : remember(scope);
+    final frame = _caretFrame ??
+        (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
+    _shownThreshold = _pauseThreshold;
+    _model = _unfiltered.withPauses(_shownThreshold);
+    if (_layout != null) {
+      _layoutBefore?.dispose();
+      _layoutBefore = _layout;
+      _layout = null;
+    }
+    if (_model.tokens.isEmpty) {
+      _layoutBefore?.dispose();
+      _layoutBefore = null;
+    }
     // The words moved under the selection: each range finds its frames
     // again and keeps only while it starts and ends on the same words, or
     // holds no words either side, and the caret finds its frame, or the
     // place an edit left.
     _caretFrame = null;
-    var next = TranscriptSelection(caret: _tokenAtFrame(frame));
-    for (final s in picked) {
-      final from = _tokenAtFrame(s.start), to = _tokenAtFrame(s.end);
-      if (from != null &&
-          to != null &&
-          to > from &&
-          _wordEnds((from, to)) == s.words) {
-        next = next.adding((from, to));
+    TranscriptSelection restore(
+        List<({int start, int end, (Object, Object)? words})> ranges,
+        {int? caret}) {
+      var next = TranscriptSelection(caret: caret);
+      for (final s in ranges) {
+        final from = _tokenAtFrame(s.start), to = _tokenAtFrame(s.end);
+        if (from != null &&
+            to != null &&
+            to > from &&
+            _wordEnds((from, to)) == s.words) {
+          next = next.adding((from, to));
+        }
       }
+      return next;
     }
-    _selection = next;
+
+    _collapseTap?.cancel();
+    _tapToken = null;
+    _selection = restore(picked, caret: _tokenAtFrame(frame));
+    if (limit != null) _find.scope = restore(limit);
     _anchor = null;
     _selecting = false;
     _pressAt = null;
@@ -470,7 +542,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   void _onSettings() {
     if (!mounted) return;
-    _find.refresh(_model, _s);
+    if (_shownThreshold == _pauseThreshold) _find.refresh(_model, _s);
     setState(() {});
     _read();
   }
@@ -478,24 +550,16 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   int get _playhead =>
       _source ? (_sourceView?.sourceFrame ?? 0) : _ui.playheadFrame.value;
 
-  void _onPlayhead() {
-    final at = _playhead;
-    final tokens = _model.tokens;
-    int? found;
-    var lo = 0, hi = tokens.length - 1;
-    while (lo <= hi) {
-      final mid = (lo + hi) >> 1;
-      if (tokens[mid].startFrame <= at) {
-        found = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    if (found != null && tokens[found].endFrame <= at) found = null;
-    if (found == _current) return;
-    _current = found;
-    _touch();
+  void _onPlayhead([int? preferred]) {
+    final active = _model.wordsAtFrame(_playhead);
+    final found = preferred != null && active.contains(preferred)
+        ? preferred
+        : active.firstOrNull;
+    if (found == _current && listEquals(_cursor.active, active)) return;
+    _cursor.current = found;
+    final previous = _cursor.active;
+    _cursor.active = active;
+    _layout?.refreshWords(previous, active);
     if (found != null && !_ownSeek && _s.transcriptFollow && !_followPaused) {
       _follow(found);
     }
@@ -514,33 +578,18 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (paragraph == null) return;
     final rects = paragraph.rectsOf(token);
     if (rects.isEmpty) return;
-    final y = layout.topOf(layout.blockOfToken[token]) + rects.first.top;
-    final view = _scroll.position.viewportDimension;
-    final shown = y - _scroll.offset;
-    // Only once it strays from the band around the third, so playback does
-    // not scroll on every word.
-    if (shown > view * 0.2 && shown < view * 0.5) return;
-    final to = (y - view / 3).clamp(0.0, _scroll.position.maxScrollExtent);
-    final motion = ThemeScope.of(context).motion;
-    _following++;
-    if (motion.isStill || !_playing) {
-      _scroll.jumpTo(to);
-      _following--;
-    } else {
-      _scroll
-          .animateTo(to,
-              duration: const Duration(milliseconds: 180), curve: Curves.easeOut)
-          .whenComplete(() => _following--);
-    }
+    final base = _pagePad + layout.rows.targetTop(layout.blockOfToken[token]);
+    _scroll.reveal(base + rects.first.top, base + rects.last.bottom,
+        motion: _playing ? ThemeScope.of(context).motion.makeWay : null);
   }
 
   void _onScroll() {
     // Any other scroll while playing stops following until play next
     // starts, the page seeks, or the switch is pressed.
-    if (_following == 0 && _playing) _followPaused = true;
+    if (_following == 0 && !_scroll.following && _playing) _followPaused = true;
   }
 
-  void _seekTo(int frame) {
+  void _seekTo(int frame, {int? word}) {
     _followPaused = false;
     _ownSeek = true;
     try {
@@ -553,12 +602,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       } else {
         _ui.scrubTo(math.max(0, frame));
       }
+      _onPlayhead(word);
     } finally {
       _ownSeek = false;
     }
   }
 
   void _select(TranscriptSelection next, {bool seek = false}) {
+    _collapseTap?.cancel();
     _selection = next;
     _goalX = null;
     _touch();
@@ -569,7 +620,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final tokens = _model.tokens;
       if (c < tokens.length) {
         final t = tokens[c];
-        _seekTo(t.isWord ? t.heardStartFrame : t.startFrame);
+        _seekTo(t.isWord ? t.heardStartFrame : t.startFrame, word: c);
       } else if (tokens.isNotEmpty) {
         _seekTo(tokens.last.endFrame);
       }
@@ -581,20 +632,31 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _select(next, seek: seek);
   }
 
+  void _onRegionChanged() {
+    if (!_ownsRegion) return;
+    _ownsRegion = false;
+    _collapseTap?.cancel();
+    _selection = TranscriptSelection.none;
+    _anchor = null;
+    _sentClips = const {};
+    _touch();
+  }
+
   /// The selection's stretch and its clips, for the Cut timeline. Without
   /// [pick] the clips are noted but not asked to be picked.
   void _publishSelection({bool pick = true}) {
-    if (_source) {
-      _ui.transcriptSpan.value = null;
-      return;
-    }
+    if (_source) return;
+    final comp = _comp;
     final spans = _model.spansOf(_selection.ranges);
-    _ui.transcriptSpan.value = spans.isEmpty
-        ? null
-        : (
-            start: spans.map((s) => s.start).reduce(math.min),
-            end: spans.map((s) => s.end).reduce(math.max),
-          );
+    if (comp != null && (_ownsRegion || (pick && spans.isNotEmpty))) {
+      final span = spans.singleOrNull;
+      final region = span != null && span.end > span.start
+          ? (comp: comp.internalid, start: span.start, end: span.end)
+          : null;
+      _ownsRegion = false;
+      _ui.cutTimeSelection.value = region;
+      _ownsRegion = region != null;
+    }
     final clips = <String>{
       for (final (a, b) in _selection.ranges)
         for (var i = a; i < b; i++)
@@ -606,28 +668,34 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _sentClips = clips;
   }
 
-  List<BridgeFrameSpan> _spans({bool? takeBefore}) {
+  List<(int, int)> _ranges({bool before = false}) {
     var ranges = _selection.ranges;
     if (ranges.isEmpty) {
       final c = _selection.caret;
       if (c == null) return const [];
       final tokens = _model.tokens;
       bool on(int i) => i >= 0 && i < tokens.length;
-      var i = takeBefore == true ? c - 1 : c;
-      while (takeBefore != null && on(i) && tokens[i].frames == 0) {
-        i += takeBefore ? -1 : 1;
+      var i = before ? c - 1 : c;
+      while (on(i) && tokens[i].frames == 0) {
+        i += before ? -1 : 1;
       }
       if (!on(i)) return const [];
       ranges = [(i, i + 1)];
     }
+    return ranges;
+  }
+
+  List<BridgeFrameSpan> _spans({bool before = false}) {
     return [
-      for (final s in _model.spansOf(ranges))
+      for (final s in _model.spansOf(_ranges(before: before)))
         BridgeFrameSpan(startFrame: s.start, endFrame: s.end),
     ];
   }
 
   bool _escapeClaim() {
-    if (!mounted || _ui.activePanel != Panel.transcript) return false;
+    if (!mounted || _locked || _ui.activePanel != Panel.transcript) {
+      return false;
+    }
     if (_correct != null) {
       _endCorrect(commit: false);
       return true;
@@ -644,14 +712,18 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _onSelectAll() {
-    if (!mounted || !_ui.selectAllRequestIsFor(Panel.transcript)) return;
+    if (!mounted || _locked || !_ui.selectAllRequestIsFor(Panel.transcript)) {
+      return;
+    }
     if (_model.tokens.isEmpty) return;
     _anchor = 0;
     _select(TranscriptSelection.of(0, _model.tokens.length));
   }
 
   void _onSearchRequest() {
-    if (!mounted || !_ui.searchRequestIsFor(Panel.transcript)) return;
+    if (!mounted || _locked || !_ui.searchRequestIsFor(Panel.transcript)) {
+      return;
+    }
     _find.show(TranscriptFindMode.search);
     _find.refresh(_model, _s);
     WidgetsBinding.instance
@@ -666,16 +738,23 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   void _onFind() {
     if (!mounted) return;
     setState(() {});
+    final review = _find.mode == TranscriptFindMode.pauses;
+    if (review != _reviewingPauses) {
+      _reviewingPauses = review;
+      _read();
+    }
     final range = _find.currentRange;
     if (range == null || !_find.isOpen) {
       _shownResult = null;
       return;
     }
-    final key = _model.tokens[range.$1].identity;
+    final first = _model.tokens[range.$1];
+    final key = (first.identity, first.startFrame);
     if (key == _shownResult) return;
     _shownResult = key;
     _anchor = null;
-    _select(TranscriptSelection.of(range.$1, range.$2), seek: true);
+    _select(TranscriptSelection.of(range.$1, range.$2, caret: range.$1),
+        seek: true);
     // After the next layout, as an edit has just let the last one go.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_find.currentRange case final r? when mounted) _revealToken(r.$1);
@@ -706,12 +785,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         ? null
         : layout.blockOfToken[token.clamp(0, layout.blockOfToken.length - 1)];
     if (block == null) return;
-    final top = layout.topOf(block);
+    final top = layout.rows.targetTop(block);
     final bottom = top + layout.heightOf(block);
     final view = _scroll.position.viewportDimension;
     if (top >= _scroll.offset && bottom <= _scroll.offset + view) return;
     if (sought) _following++;
-    _scroll.jumpTo((top - view / 3).clamp(0.0, _scroll.position.maxScrollExtent));
+    _scroll
+        .jumpTo((top - view / 3).clamp(0.0, _scroll.position.maxScrollExtent));
     if (sought) _following--;
   }
 
@@ -721,10 +801,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     } else {
       _blink?.cancel();
       _blink = null;
-      if (!_caretOn) {
-        _caretOn = true;
-        _touch();
-      }
+      _caretOn = true;
     }
   }
 
@@ -737,7 +814,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
     _blink = Timer.periodic(const Duration(milliseconds: 500), (_) {
       _caretOn = !_caretOn;
-      _touch();
     });
   }
 
@@ -780,6 +856,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
+    if (_locked) return true;
     _remove(ripple: true);
     return true;
   }
@@ -788,12 +865,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   // they never fall through to the layers underneath.
   bool _copyClaim() {
     if (!_keysAreOurs) return _pass(_heldCopy);
+    if (_locked) return true;
     if (!_selection.isEmpty) _source ? _copyText() : _copy();
     return true;
   }
 
   bool _cutClaim() {
     if (!_keysAreOurs) return _pass(_heldCut);
+    if (_locked) return true;
     if (!_source && !_selection.isEmpty && _copy()) {
       _remove(ripple: true, name: 'Delete words');
     }
@@ -802,13 +881,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _pasteClaim() {
     if (!_keysAreOurs) return _pass(_heldPaste);
+    if (_locked) return true;
     if (!_source) _paste();
     return true;
   }
 
   /// The panel's keys, in transcript_keys.dart. Held here so the handler
   /// removed is the one added.
-  bool _onKey(KeyEvent event) => _key(event);
+  bool _onKey(KeyEvent event) => !_locked && _key(event);
 
   void _openFind(TranscriptFindMode mode) {
     if (_find.mode == mode) {
@@ -834,7 +914,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// while a page is being read, as its frames would be the last page's.
   bool _edit(String name, BridgeCutResult Function() call) {
     final project = _app.project;
-    if (project == null || _reading) return false;
+    if (project == null || _reading || _locked) return false;
     BridgeCutResult result;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
@@ -853,7 +933,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool _write(String name, void Function() call) {
     final project = _app.project;
-    if (project == null || _reading) return false;
+    if (project == null || _reading || _locked) return false;
     project.beginUndoGroup();
     project.nameUndoGroup(name: name);
     try {
@@ -874,15 +954,58 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
 
   bool get _ripple => !_s.transcriptLift;
 
-  void _remove({required bool ripple, bool before = false, String? name}) {
+  Future<bool> _confirmSpeechCut() async {
+    final snapshot = _bridge;
+    final comp = _comp;
+    final ok = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.delete,
+        question: l10n.speechDeleteOverlap,
+        answers: [(l10n.delete, true)]);
+    return ok == true &&
+        mounted &&
+        snapshot == _bridge &&
+        comp == _comp &&
+        !_locked;
+  }
+
+  bool _touchesOther(List<(int, int)> ranges, List<BridgeFrameSpan> spans) =>
+      _model.cutsOtherSpeech(ranges,
+          [for (final s in spans) (start: s.startFrame, end: s.endFrame)]);
+
+  void _removeWords() {
+    final b = _bridge;
+    if (b == null) return;
+    final edits = <(int, int), BridgeWordsEdit>{};
+    for (final (start, end) in _selection.ranges) {
+      for (var i = start; i < end; i++) {
+        final t = _model.tokens[i];
+        if (!t.isWord || t.item == null || t.index == null) continue;
+        edits[(t.item!, t.index!)] = BridgeWordsEdit(
+            item: b.items[t.item!],
+            at: t.index!,
+            remove: 1,
+            expected: [t.text],
+            texts: const []);
+      }
+    }
+    unawaited(_correctSource(edits.values.toList()));
+  }
+
+  Future<void> _remove(
+      {required bool ripple, bool before = false, String? name}) async {
     if (_source) return;
     final comp = _comp;
     // A word said wholly under another has no frames of its own to take.
     final spans = [
-      for (final s in _spans(takeBefore: before))
+      for (final s in _spans(before: before))
         if (s.endFrame > s.startFrame) s,
     ];
     if (comp == null || spans.isEmpty) return;
+    if (_touchesOther(_ranges(before: before), spans) &&
+        !await _confirmSpeechCut()) {
+      return;
+    }
     _caretFrame = spans.map((s) => s.startFrame).reduce(math.min);
     final done = _edit(name ?? (ripple ? 'Delete words' : 'Lift words'),
         () => comp.cutTranscriptRemove(spans: spans, ripple: ripple));
@@ -933,14 +1056,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (to == null) return;
     int? end;
     final done = _edit(copy ? 'Paste words' : 'Move words', () {
-      final moved = comp.cutTranscriptMove(spans: spans, toFrame: to, copy: copy);
+      final moved =
+          comp.cutTranscriptMove(spans: spans, toFrame: to, copy: copy);
       end = moved.endFrame;
       return moved.result;
     });
     if (done && end != null) {
       _caretFrame = end;
-      _seekTo(end! -
-          spans.fold(0, (n, s) => n + s.endFrame - s.startFrame));
+      _seekTo(end! - spans.fold(0, (n, s) => n + s.endFrame - s.startFrame));
     }
   }
 
@@ -1007,7 +1130,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       final t = _model.tokens[i];
       if (!t.isWord) continue;
       if (t.item == null || t.index == null) return null;
-      if (item != null && (t.item != item || t.index != to! + 1)) return null;
+      if (item != null &&
+          (t.item != item ||
+              t.index != to! + 1 ||
+              t.speaker != _model.tokens[a].speaker)) {
+        return null;
+      }
       item = t.item;
       from ??= t.index;
       to = t.index;
@@ -1017,23 +1145,29 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _startCorrect() {
+    _collapseTap?.cancel();
     final run = _oneRun;
     final b = _bridge;
-    if (run == null || b == null) return;
+    if (run == null || b == null || _hears([b.items[run.item]])) return;
     final was = _model.textOf(run.first, run.last);
     _correctRun = (
       item: b.items[run.item],
       at: run.from,
       remove: run.to - run.from + 1,
       was: was,
+      expected: [
+        for (final t in _model.tokens.sublist(run.first, run.last))
+          if (t.isWord) t.text,
+      ],
     );
     _correct?.dispose();
     _correct = TextEditingController(text: was);
     _correct!.selection =
         TextSelection(baseOffset: 0, extentOffset: _correct!.text.length);
     setState(() {});
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _correctFocus.requestFocus());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _correct != null) _correctFocus.requestFocus();
+    });
   }
 
   void _endCorrect({required bool commit}) {
@@ -1041,22 +1175,50 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final run = _correctRun;
     if (field == null) return;
     final text = field.text.trim();
+    _tapToken = null;
     _correct = null;
     _correctRun = null;
     // The field is still up until the next frame.
     WidgetsBinding.instance.addPostFrameCallback((_) => field.dispose());
     if (mounted) setState(() {});
     if (!commit || run == null || text == run.was) return;
-    _write(
-        'Correct words',
-        () => _app.project!.correctWords(edits: [
-              BridgeWordsEdit(
-                item: run.item,
-                at: run.at,
-                remove: run.remove,
-                texts: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
-              ),
-            ]));
+    _correctSource([
+      BridgeWordsEdit(
+        item: run.item,
+        at: run.at,
+        remove: run.remove,
+        expected: run.expected,
+        texts: text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
+      ),
+    ]);
+  }
+
+  Future<void> _correctSource(List<BridgeWordsEdit> edits) async {
+    final project = _app.project;
+    if (project == null || edits.isEmpty) return;
+    if (_hears([for (final edit in edits) edit.item])) {
+      _app.postNotice(l10n.transcribeListening(_app.transcription.file));
+      return;
+    }
+    try {
+      final result = await project.correctWords(edits: edits);
+      if (!mounted ||
+          _app.project != project ||
+          result == BridgeCorrection.cancelled) {
+        return;
+      }
+      _afterWrite();
+      if (result == BridgeCorrection.estimated) {
+        _app.postNotice(l10n.speechEstimatedTiming);
+      } else if (result == BridgeCorrection.unavailable) {
+        _app.postNotice(l10n.speechAlignmentUnavailable);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _app.postNotice(
+          _hearing == null ? l10n.speechWordsChanged : l10n.captionsHearingBusy,
+          error: true);
+    }
   }
 
   List<BridgeWordRun> _wordRuns() {
@@ -1098,7 +1260,9 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// selected word's item, and given the selected words, as one step.
   Future<void> _newSpeaker() async {
     final name = await askProfileName(context,
-        title: l10n.transcriptSpeakerName, confirm: l10n.apply, hint: l10n.name);
+        title: l10n.transcriptSpeakerName,
+        confirm: l10n.apply,
+        hint: l10n.name);
     if (name == null || name.trim().isEmpty || !mounted) return;
     final runs = _wordRuns();
     if (runs.isEmpty) return;
@@ -1109,36 +1273,161 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _renameSpeaker(TranscriptSpeaker speaker, String name) => _write(
-      'Rename speaker',
-      () => _app.project!.renameSpeaker(speaker: speaker.id, name: name));
+        'Rename speaker',
+        () => _app.project!.renameSpeaker(speaker: speaker.id, name: name),
+      );
+
+  Future<void> _timing({bool play = false}) async {
+    final run = _oneRun;
+    final b = _bridge;
+    if (run == null || b == null) return;
+    final item = b.items[run.item];
+    final transcript = item.transcript();
+    if (transcript == null || run.to >= transcript.words.length) return;
+    final words = transcript.words;
+    final w = words[run.from];
+    if (play) {
+      try {
+        await item.auditionWords(
+          stream: transcript.stream,
+          start: w.start,
+          end: words[run.to].end,
+        );
+      } catch (_) {
+        if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+      }
+      return;
+    }
+    final edges = await wordTiming(
+      context,
+      w.text,
+      w.start,
+      w.end,
+      source: item,
+      stream: transcript.stream,
+      before: words
+          .take(run.from)
+          .where((other) => other.speaker == w.speaker)
+          .lastOrNull
+          ?.end,
+      after: words
+          .skip(run.to + 1)
+          .where((other) => other.speaker == w.speaker)
+          .firstOrNull
+          ?.start,
+    );
+    if (edges == null || !mounted) return;
+    await _correctSource([
+      BridgeWordsEdit(
+        item: item,
+        at: run.from,
+        remove: 1,
+        expected: [w.text],
+        texts: [w.text],
+        start: edges.$1,
+        end: edges.$2,
+      ),
+    ]);
+  }
+
+  Future<void> _previewCut() async {
+    final comp = _comp, spans = _spans();
+    if (comp == null || spans.isEmpty) return;
+    if (_selection.ranges.any(
+      (r) => _model.tokens[r.$1].tight || _model.tokens[r.$2 - 1].tight,
+    )) {
+      _app.postNotice(l10n.speechNoCleanCut);
+    }
+    try {
+      final result = await comp.previewTranscriptCut(spans: spans);
+      if (mounted) _ui.reportCut(result);
+    } catch (_) {
+      if (mounted) _app.postNotice(l10n.transcriptFailed, error: true);
+    }
+  }
+
+  Future<void> _retry() async {
+    final run = _oneRun;
+    final b = _bridge;
+    if (run == null || b == null) return;
+    final item = b.items[run.item];
+    final transcript = item.transcript();
+    if (transcript == null || run.to >= transcript.words.length) return;
+    final result = await transcribeWithPrompt(
+      context,
+      [item],
+      BridgeTranscribeOptions(
+        language: transcript.language,
+        stream: transcript.stream,
+        speakers: transcript.speakers.length <= 1 ? 1 : 0,
+        translate: false,
+        start: transcript.words[run.from].start,
+        end: transcript.words[run.to].end,
+        speakerName: l10n.captionsSpeakerName('{n}'),
+      ),
+    );
+    _finishTranscription(result, again: true);
+  }
 
   Future<void> _transcribe({bool again = false}) async {
     final b = _bridge;
     if (b == null) return;
-    final items = again ? [...b.items, ...b.untranscribed] : b.untranscribed;
+    final items =
+        again ? {...b.items, ...b.untranscribed}.toList() : b.untranscribed;
     if (items.isEmpty) return;
     setState(() => _failed = false);
+    final repeat = again && items.length == 1 && b.items.isNotEmpty;
     final outcome = await transcribeWithPrompt(
-        context,
-        items,
-        BridgeTranscribeOptions(
-          language: _language,
-          speakers: _speakerCount,
-          translate: false,
-          speakerName: l10n.captionsSpeakerName('{n}'),
-        ));
-    // Nothing landed and something went wrong: the failure line. A job
-    // turned down at the install prompt is not a failure.
-    if (mounted && outcome != null && outcome.done == 0 && outcome.failed > 0) {
+      context,
+      items,
+      BridgeTranscribeOptions(
+        restart: again,
+        language: repeat ? b.language : '',
+        speakers: repeat && b.speakers.length == 1 ? 1 : 0,
+        translate: false,
+        speakerName: l10n.captionsSpeakerName('{n}'),
+      ),
+    );
+    _finishTranscription(outcome, again: again);
+  }
+
+  void _finishTranscription(BridgeTranscribeOutcome? outcome,
+      {required bool again}) {
+    if (!mounted || outcome == null || outcome.cancelled) return;
+    if (outcome.failed > 0) {
       setState(() => _failed = true);
+      if (!_nothingRead || outcome.done > 0) {
+        _app.postNotice(l10n.transcriptFailed, error: true);
+      }
+    } else if (again && outcome.done > 0) {
+      _app.postNotice(l10n.transcriptComplete, done: true);
     }
   }
 
   ValueNotifier<BridgeTranscribeEvent?> get _job => _app.transcription.progress;
 
+  String? _hearing;
+
+  bool _hears(Iterable<FootageReference> items) =>
+      items.any((item) => item.internalid.toString() == _hearing);
+
+  bool get _locked {
+    final b = _bridge;
+    if (_hearing == null || b == null) return false;
+    return b.items.isEmpty
+        ? _hears(b.untranscribed)
+        : b.items.every((item) => _hears([item]));
+  }
+
   void _onJob() {
     final event = _job.value;
-    if (event == null) {
+    if (_hearing != event?.item) {
+      setState(() => _hearing = event?.item);
+    }
+    final b = _bridge;
+    if (event == null ||
+        event.stage == BridgeTranscribeStage.passage &&
+            (b == null || _hears([...b.items, ...b.untranscribed]))) {
       _jobsDone++;
       _read();
     } else if (event.stage == BridgeTranscribeStage.failed && !_failed) {
@@ -1146,33 +1435,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
   }
 
-  ({double fraction, String stage})? _jobView(BridgeTranscribeEvent? event) {
-    if (event == null) return null;
-    final stage = switch (event.stage) {
-      BridgeTranscribeStage.loading => l10n.transcriptStageLoading,
-      BridgeTranscribeStage.listening => l10n.transcriptStageListening,
-      BridgeTranscribeStage.speakers => l10n.transcriptStageSpeakers,
-      BridgeTranscribeStage.done || BridgeTranscribeStage.cancelled => l10n.done,
-      BridgeTranscribeStage.failed => l10n.transcriptFailed,
-    };
-    return (fraction: event.fraction, stage: stage);
-  }
-
-  /// The languages the speech model can hear, by code and name. Empty is
-  /// Detect alone.
-  late final List<(String, String)> _languages = [
-    for (final l in transcriptionLanguages()) (l.code, l.name),
-  ];
-
-  /// The language and speaker count the Transcribe button asks for. Empty
-  /// and zero leave both to the job.
-  String _language = '';
-  int _speakerCount = 0;
-
   List<BridgeSourceSpan> _sourceSpans() => [
         for (final s in _model.spansOf(_selection.ranges))
           BridgeSourceSpan(
-            start: BridgeRational(num: s.start * _model.fpsDen, den: _model.fpsNum),
+            start: BridgeRational(
+                num: s.start * _model.fpsDen, den: _model.fpsNum),
             end: BridgeRational(num: s.end * _model.fpsDen, den: _model.fpsNum),
           ),
       ];
@@ -1185,7 +1452,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     int? end;
     final done = _ui.placeLikeSource(
       name: name,
-      (target, linked, withPicture, arrival) {
+      (target, linked, arrival) {
         final placed = comp.cutPlaceWords(
           target: fronted ? target : null,
           footage: footage,
@@ -1193,7 +1460,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           atFrame: at,
           insert: insert,
           linked: linked,
-          withPicture: withPicture,
           arrival: arrival,
         );
         end = placed.endFrame;
@@ -1265,6 +1531,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   TranscriptFindActions get _findActions => TranscriptFindActions(
+        scope: _selection.isEmpty && _find.scope == null
+            ? null
+            : () {
+                _find.scope = _find.scope == null ? _selection : null;
+                _find.refresh(_model, _s);
+              },
         previous: () => _stepFind(-1),
         next: () => _stepFind(1),
         close: _find.close,
@@ -1277,7 +1549,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             all = all.adding(r);
           }
           _anchor = null;
-          _select(TranscriptSelection(ranges: all.ranges, caret: all.bounds?.$2));
+          _select(
+              TranscriptSelection(ranges: all.ranges, caret: all.bounds?.$2));
         },
         keep: () {
           final r = _find.currentRange;
@@ -1311,11 +1584,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _ui.workspace.settingsChanged();
   }
 
-  List<(int, int)> get _actedOn => _find.currentRange == null
-      ? const []
-      : [_find.currentRange!];
+  List<(int, int)> get _actedOn =>
+      _find.currentRange == null ? const [] : [_find.currentRange!];
 
-  void _deleteResults({required bool current}) {
+  Future<void> _deleteResults({required bool current}) async {
     final comp = _comp;
     if (comp == null || _source) return;
     // Removed words, and words said wholly under another, have no frames to
@@ -1333,13 +1605,15 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       for (final s in _model.spansOf(ranges))
         BridgeFrameSpan(startFrame: s.start, endFrame: s.end),
     ];
+    if (_touchesOther(ranges, spans) && !await _confirmSpeechCut()) return;
     final name = switch (_find.mode) {
       TranscriptFindMode.fillers => 'Delete filler words',
+      TranscriptFindMode.pauses => _ripple ? 'Delete pauses' : 'Lift pauses',
       _ => _ripple ? 'Delete words' : 'Lift words',
     };
     _caretFrame = spans.first.startFrame;
-    if (!_edit(name,
-        () => comp.cutTranscriptRemove(spans: spans, ripple: _ripple))) {
+    if (!_edit(
+        name, () => comp.cutTranscriptRemove(spans: spans, ripple: _ripple))) {
       _caretFrame = null;
     }
   }
@@ -1364,44 +1638,91 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             ));
   }
 
-  void _replace({required bool current}) {
+  Future<void> _replace({required bool current}) async {
     final b = _bridge;
-    if (b == null) return;
-    final texts = _find.replace.text
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty)
-        .toList();
-    // Only whole words are retyped, each once however often it is used.
-    final whole = _model.find(_find.query.text, whole: true).toSet();
-    final ranges = (current ? _actedOn : _find.results).where(whole.contains);
-    final edits = <BridgeWordsEdit>[];
-    final seen = <(int, int)>{};
-    // Matches can overlap and edits must not: one that starts inside the
-    // last one taken is passed over.
-    var taken = 0;
-    for (final (a, c) in ranges) {
-      if (a < taken) continue;
-      int? item, from, to;
-      for (var i = a; i < c; i++) {
-        final t = _model.tokens[i];
-        if (!t.isWord || t.item == null || t.index == null) continue;
-        if (item != null && (t.item != item || t.index != to! + 1)) {
-          item = null;
-          break;
-        }
-        item = t.item;
-        from ??= t.index;
-        to = t.index;
+    if (b == null || (current && _find.current < 0)) return;
+    final hits = current ? [_find.hits[_find.current]] : _find.hits;
+    final source =
+        <(int, int, int), ({List<String> original, Set<(int, int)> offsets})>{};
+    var skipped = 0, uses = 0;
+    for (final hit in hits) {
+      final words = _model.tokens
+          .sublist(hit.first, hit.until)
+          .where((w) => w.isWord)
+          .toList();
+      final first = words.first;
+      final item = first.item, at = first.index;
+      if (item == null ||
+          at == null ||
+          words.indexed.any(
+            (e) =>
+                e.$2.item != item ||
+                e.$2.index != at + e.$1 ||
+                e.$2.clip != first.clip ||
+                (e.$1 > 0 && e.$2.editBefore),
+          )) {
+        skipped++;
+        continue;
       }
-      if (item == null || !seen.add((item, from!))) continue;
-      edits.add(BridgeWordsEdit(
-          item: b.items[item], at: from, remove: to! - from + 1, texts: texts));
-      taken = c;
+      final key = (item, at, words.length);
+      if (!source.containsKey(key) &&
+          source.keys.any(
+            (k) => k.$1 == item && k.$2 < at + words.length && at < k.$2 + k.$3,
+          )) {
+        skipped++;
+        continue;
+      }
+      final record = source.putIfAbsent(
+        key,
+        () => (
+          original: [for (final w in words) w.text],
+          offsets: <(int, int)>{},
+        ),
+      );
+      final end =
+          record.original.join(' ').length - words.last.text.length + hit.end;
+      record.offsets.add((hit.start, end));
+      uses++;
     }
-    if (edits.isEmpty) return;
+    final edits = <BridgeWordsEdit>[];
+    for (final entry in source.entries) {
+      final (item, at, n) = entry.key;
+      final original = entry.value.original;
+      var text = original.join(' ');
+      final offsets = entry.value.offsets.toList()
+        ..sort((a, b) => b.$1.compareTo(a.$1));
+      for (final (start, end) in offsets) {
+        text = text.replaceRange(start, end, _find.replace.text);
+      }
+      edits.add(
+        BridgeWordsEdit(
+          item: b.items[item],
+          at: at,
+          remove: n,
+          expected: original,
+          texts: text
+              .trim()
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty)
+              .toList(),
+        ),
+      );
+    }
+    if (edits.isEmpty) {
+      _app.postNotice(l10n.speechNoCleanMatch);
+      return;
+    }
+    if (!current) {
+      final ok = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.transcriptReplaceAll,
+        question: l10n.speechBatch(edits.length, uses, skipped),
+        answers: [(l10n.transcriptReplace, true)],
+      );
+      if (ok != true || !mounted || b != _bridge) return;
+    }
     if (current) _find.passCurrent(_model);
-    _write('Correct words', () => _app.project!.correctWords(edits: edits));
+    await _correctSource(edits);
   }
 
   void _wordMenu(Offset global, int? token) {
@@ -1410,6 +1731,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
     final some = !_selection.isEmpty;
     final run = _oneRun;
+    final heard = _hears([for (final run in _wordRuns()) run.item]);
     showMenuAt<void>(
       context: context,
       position: global,
@@ -1443,33 +1765,57 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 action: 'transcript.lift'),
             const MenuDivider(),
           ],
-          row('transcript-menu-correct', l10n.transcriptCorrect,
-              run != null ? _startCorrect : null,
-              action: 'transcript.correct'),
-          if (!some)
+          if (some && !heard)
+            row('transcript-remove-words', l10n.speechRemoveWords,
+                _removeWords),
+          if (run != null)
+            row(
+              'transcript-menu-hear',
+              l10n.speechPlaySelection,
+              () => _timing(play: true),
+            ),
+          if (!_source && some)
+            row('transcript-menu-join', l10n.speechJoin, _previewCut),
+          if (run != null && run.from == run.to && !heard)
+            row(
+              'transcript-menu-time',
+              _model.tokens[run.first].confidence < 0.5
+                  ? l10n.speechNeedsTiming
+                  : l10n.speechWordTiming,
+              _timing,
+            ),
+          if (run != null && !_app.transcription.running)
+            row('transcript-menu-retry', l10n.speechRetry, _retry),
+          row(
+            'transcript-menu-correct',
+            l10n.transcriptCorrect,
+            run != null && !heard ? _startCorrect : null,
+            action: 'transcript.correct',
+          ),
+          if (!some || heard)
             row('transcript-menu-speaker', l10n.transcriptSpeaker, null)
           else
             SubmenuRow(
-            key: const ValueKey('transcript-menu-speaker'),
-            closeParent: () => close(null),
-            submenu: (dismiss) => FloatSurface(
-              width: 190,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, s) in _model.speakers.indexed)
-                    commandRow(s.name, () => _setSpeaker(s.id), dismiss,
-                        id: 'transcript-menu-speaker-$i',
-                        ticked: _selectedSpeaker == i),
-                  if (_model.speakers.isNotEmpty) const MenuDivider(),
-                  commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
-                      id: 'transcript-menu-speaker-new'),
-                ],
+              key: const ValueKey('transcript-menu-speaker'),
+              closeParent: () => close(null),
+              submenu: (dismiss) => FloatSurface(
+                width: 190,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, s) in _model.speakers.indexed)
+                      commandRow(s.name, () => _setSpeaker(s.id), dismiss,
+                          id: 'transcript-menu-speaker-$i',
+                          ticked: _selectedSpeaker == i),
+                    if (_model.speakers.isNotEmpty) const MenuDivider(),
+                    commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
+                        id: 'transcript-menu-speaker-new'),
+                  ],
+                ),
               ),
+              child: MenuLabel(l10n.transcriptSpeaker),
             ),
-            child: MenuLabel(l10n.transcriptSpeaker),
-          ),
           if (!_source)
             row('transcript-menu-mark', l10n.transcriptMarkWorkArea,
                 some ? _mark : null,
@@ -1512,13 +1858,18 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     return who;
   }
 
-  void _selectParagraph() {
+  void _selectParagraph([int? token]) {
     final layout = _layout;
-    final caret = _selection.caret ?? _selection.bounds?.$1;
+    final caret = token ?? _selection.caret ?? _selection.bounds?.$1;
     if (layout == null || caret == null || _model.tokens.isEmpty) return;
     final p = layout.paragraphOf(caret.clamp(0, _model.tokens.length - 1));
     if (p == null) return;
-    _selectAt(TranscriptSelection.of(p.from, p.to), p.from);
+    _selectAt(TranscriptSelection.of(p.from, p.to, caret: p.to), p.from);
+    if (token != null) {
+      final first = _model.tokens[p.from];
+      _seekTo(first.isWord ? first.heardStartFrame : first.startFrame,
+          word: p.from);
+    }
   }
 
   Future<void> _copyText() => _textToClipboard(_spans());
@@ -1548,31 +1899,32 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _toggle((s) => s.transcriptTextSize = size.clamp(10, 22).roundToDouble());
 
   void _moreMenu(Offset global, {bool folded = false}) {
-    num? pauseLive;
     showMenuAt<void>(
       context: context,
       position: global,
       width: 240,
       rows: (close) {
-        Widget row(String key, String label, VoidCallback go,
+        Widget row(String key, String label, VoidCallback? go,
                 {bool? ticked, String? action}) =>
             MenuRow(
               key: ValueKey<String>(key),
+              enabled: go != null,
               onPressed: () {
                 close(null);
-                go();
+                go?.call();
               },
-              child: MenuLabel(label, ticked: ticked, action: action),
+              child: MenuLabel(label,
+                  ticked: ticked, action: action, enabled: go != null),
             );
         return [
           if (folded) ...[
-            row('transcript-more-fillers',
+            row(
+                'transcript-more-fillers',
                 '${l10n.transcriptFillers} $_fillerCount',
                 () => _openFind(TranscriptFindMode.fillers),
                 ticked: _find.mode == TranscriptFindMode.fillers,
                 action: 'transcript.fillers'),
-            row('transcript-more-pauses',
-                '${l10n.transcriptPauses} $_pauseCount',
+            row('transcript-more-pauses', _pauseLabel,
                 () => _openFind(TranscriptFindMode.pauses),
                 ticked: _find.mode == TranscriptFindMode.pauses,
                 action: 'transcript.pauses'),
@@ -1580,11 +1932,17 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 ticked: _s.transcriptFollow),
             const MenuDivider(),
           ],
-          row('transcript-more-removed', l10n.transcriptShowRemoved,
-              () => _toggle((s) => s.transcriptShowRemoved = !s.transcriptShowRemoved),
+          row(
+              'transcript-more-removed',
+              l10n.transcriptShowRemoved,
+              () => _toggle(
+                  (s) => s.transcriptShowRemoved = !s.transcriptShowRemoved),
               ticked: _s.transcriptShowRemoved),
-          row('transcript-more-show-pauses', l10n.transcriptShowPauses,
-              () => _toggle((s) => s.transcriptShowPauses = !s.transcriptShowPauses),
+          row(
+              'transcript-more-show-pauses',
+              l10n.transcriptShowPauses,
+              () => _toggle(
+                  (s) => s.transcriptShowPauses = !s.transcriptShowPauses),
               ticked: _s.transcriptShowPauses),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 2, 10, 2),
@@ -1592,24 +1950,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
               Expanded(
                   child: Text(l10n.transcriptPauseLength,
                       style: ThemeScope.of(context).theme.bodyPrimary)),
-              SizedBox(
-                width: 64,
-                child: StatefulBuilder(
-                  builder: (context, set) => DragValueField(
-                    key: const ValueKey('transcript-more-pause-length'),
-                    value: pauseLive ?? _s.transcriptPauseMs / 1000,
-                    min: 0.1,
-                    max: 3,
-                    speed: 0.01,
-                    decimals: 1,
-                    suffix: ' s',
-                    stageLive: false,
-                    onChangeLive: (v) => set(() => pauseLive = v),
-                    onChanged: (v) {
-                      pauseLive = null;
-                      _toggle((s) => s.transcriptPauseMs = (v * 1000).round());
-                    },
-                  ),
+              StatefulBuilder(
+                builder: (context, update) => transcriptSeconds(
+                  'transcript-more-pause-length',
+                  _s.transcriptPauseMs,
+                  (ms) =>
+                      update(() => _toggle((s) => s.transcriptPauseMs = ms)),
+                  stageLive: false,
                 ),
               ),
             ]),
@@ -1624,10 +1971,16 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (key, label, size) in [
-                    ('smaller', l10n.transcriptTextSmaller,
-                        _s.transcriptTextSize - 1),
-                    ('larger', l10n.transcriptTextLarger,
-                        _s.transcriptTextSize + 1),
+                    (
+                      'smaller',
+                      l10n.transcriptTextSmaller,
+                      _s.transcriptTextSize - 1
+                    ),
+                    (
+                      'larger',
+                      l10n.transcriptTextLarger,
+                      _s.transcriptTextSize + 1
+                    ),
                     ('reset', l10n.reset, 13.0),
                   ])
                     commandRow(label, () => _setTextSize(size), dismiss,
@@ -1638,18 +1991,23 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             child: MenuLabel(l10n.transcriptTextSize),
           ),
           const MenuDivider(),
-          row('transcript-more-speakers', l10n.transcriptSpeakersMenu,
+          row(
+              'transcript-more-speakers',
+              l10n.transcriptSpeakersMenu,
               () => showTranscriptSpeakers(context,
                   speakers: _model.speakers,
                   rename: _renameSpeaker,
                   find: _findSpeaker)),
           row('transcript-more-transcribe', l10n.transcriptTranscribeMissing,
-              _transcribe),
+              _hearing == null ? _transcribe : null),
           row('transcript-more-again', l10n.transcriptTranscribeAgain,
-              () => _transcribe(again: true)),
+              _hearing == null ? () => _transcribe(again: true) : null),
           const MenuDivider(),
           row('transcript-more-assemble', l10n.transcriptAssembleMenu,
               _assemble),
+          if (_ui.selectedComp != null)
+            row('transcript-more-captions', l10n.captionsCreate,
+                () => captionsFromDialogue(context)),
           row('transcript-more-export', l10n.transcriptExportMenu, _export),
           row('transcript-more-copy-all', l10n.transcriptCopyAllText,
               _copyAllText),
@@ -1706,12 +2064,15 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     );
     try {
       if (_source) {
-        await footage!.sourceTranscriptExport(path: path, look: _look, how: how);
+        await footage!
+            .sourceTranscriptExport(path: path, look: _look, how: how);
       } else {
         await comp!.cutTranscriptExport(path: path, look: _look, how: how);
       }
     } catch (e) {
-      if (mounted) _app.postNotice(l10n.exportFailed(e.toString()), error: true);
+      if (mounted) {
+        _app.postNotice(l10n.exportFailed(e.toString()), error: true);
+      }
     }
   }
 
@@ -1728,8 +2089,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         try {
           final stem = path.split(RegExp(r'[\\/]')).last;
           final dot = stem.lastIndexOf('.');
-          return (dot > 0 ? stem.substring(0, dot) : stem,
-              await readScriptFile(path: path));
+          return (
+            dot > 0 ? stem.substring(0, dot) : stem,
+            await readScriptFile(path: path)
+          );
         } catch (_) {
           return null;
         }
@@ -1767,9 +2130,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (made.missing.isNotEmpty) await showLinesNotFound(context, made.missing);
   }
 
-  Offset _pageOffset(Offset local) =>
-      Offset(local.dx - _pagePad,
-          local.dy + (_scroll.hasClients ? _scroll.offset : 0) - _pagePad);
+  Offset _pageOffset(Offset local) => Offset(local.dx - _pagePad,
+      local.dy + (_scroll.hasClients ? _scroll.offset : 0) - _pagePad);
 
   ({int token, bool after})? _hitAt(Offset local) {
     final layout = _layout;
@@ -1782,12 +2144,26 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (block is! TranscriptParagraph) {
       return (token: block.from, after: false);
     }
-    return block.hit(Offset(at.dx, at.dy - layout.topOf(b)));
+    return block.hit(Offset(at.dx, at.dy - layout.rows.top(b)));
   }
 
   void _onPointerDown(PointerDownEvent e) {
+    _collapseTap?.cancel();
     final layout = _layout;
     if (layout != null && _pageOffset(e.localPosition).dx > layout.width) {
+      return;
+    }
+    final repeated = e.buttons == kPrimaryMouseButton &&
+        e.timeStamp - _tapAt < kDoubleTapTimeout &&
+        (e.position - _tapPosition).distance <= kDoubleTapTouchSlop;
+    if (_correct != null &&
+        repeated &&
+        _taps == 2 &&
+        _correct!.text == _correctRun?.was &&
+        _tapToken != null) {
+      final token = _tapToken!;
+      _endCorrect(commit: false);
+      _selectParagraph(token);
       return;
     }
     if (_correct != null) {
@@ -1806,6 +2182,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     }
     final hit = _hitAt(e.localPosition);
     if (e.buttons == kSecondaryMouseButton) {
+      _tapToken = null;
       _wordMenu(e.position, hit?.token);
       return;
     }
@@ -1813,6 +2190,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final keys = HardwareKeyboard.instance;
     final shift = keys.isShiftPressed;
     final ctrl = keys.isControlPressed || keys.isMetaPressed;
+    if (shift || ctrl || hit == null) _tapToken = null;
     if (hit == null) {
       if (!shift && !ctrl) {
         _selectAt(TranscriptSelection(caret: _selection.caret), null);
@@ -1831,27 +2209,31 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       _before = TranscriptSelection.none;
       return;
     }
-    final now = e.timeStamp;
-    _taps = token == _tapToken && now - _tapAt < const Duration(milliseconds: 400)
-        ? _taps + 1
-        : 1;
-    _tapToken = token;
-    _tapAt = now;
+    _taps = repeated && token == _tapToken ? _taps + 1 : 1;
+    _tapToken = ctrl ? null : token;
+    _tapAt = e.timeStamp;
+    _tapPosition = e.position;
     if (!_source && !ctrl && _taps == 1 && _selection.contains(token)) {
       _pressAt = e.position;
+      return;
+    }
+    if (_taps >= 3) {
+      _selectParagraph(token);
+      _tapToken = null;
+      return;
+    }
+    if (_taps == 2 && _model.tokens[token].isWord) {
+      if (!_selection.contains(token) || _oneRun == null) {
+        _selectAt(TranscriptSelection.of(token, token + 1, caret: token), token,
+            seek: true);
+      }
+      _startCorrect();
       return;
     }
     _anchor = token;
     _before = ctrl ? _selection : TranscriptSelection.none;
     _selecting = true;
-    if (_taps >= 3) {
-      final p = _layout?.paragraphOf(token);
-      if (p != null) {
-        _select(_before.adding((p.from, p.to), caret: p.to));
-        final first = _model.tokens[p.from];
-        _seekTo(first.isWord ? first.heardStartFrame : first.startFrame);
-      }
-    } else if (_taps == 2 || ctrl) {
+    if (_taps == 2 || ctrl) {
       _select(_before.adding((token, token + 1), caret: token), seek: true);
     } else {
       _select(TranscriptSelection(caret: token), seek: true);
@@ -1864,6 +2246,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (_pressAt case final pressed?) {
       if (!_dragging) {
         if ((e.position - pressed).distance < 4) return;
+        _tapToken = null;
         _dragging = true;
         _drag.begin(() {
           _drop = null;
@@ -1904,6 +2287,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     final at = _pageOffset(e.localPosition);
     final hit = _hitAt(e.localPosition)?.token ?? layout.nearest(at.dx, at.dy);
     if (hit == _lastHit) return;
+    _tapToken = null;
     _lastHit = hit;
     final a = _anchor!;
     final range = hit >= a ? (a, hit + 1) : (hit, a + 1);
@@ -1950,8 +2334,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       } else if (!_dragging) {
         final hit = _hitAt(e.localPosition);
         if (hit != null) {
-          _selectAt(TranscriptSelection(caret: hit.token), hit.token,
-              seek: true);
+          _collapseTap = Timer(kDoubleTapTimeout, () {
+            if (!_locked) {
+              _selectAt(TranscriptSelection(caret: hit.token), hit.token,
+                  seek: true);
+            }
+          });
         }
       }
       _pressAt = null;
@@ -2022,41 +2410,46 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final hasSubject = _source ? _footage != null : _comp != null;
-    return Container(
+    return ColoredBox(
       color: t.surface0,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _strip(t),
-          if (_find.isOpen)
-            Entrance(
-              key: ValueKey<String>('transcript-find-${_find.mode!.name}'),
-              spec: ThemeScope.of(context).motion.reveal,
-              rise: -ThemeScope.of(context).motion.revealRise,
-              alignment: Alignment.topCenter,
-              child: TranscriptFindBar(
-                find: _find,
-                model: _model,
-                settings: _s,
-                actions: _findActions,
+      child: Stack(fit: StackFit.expand, children: [
+        ExcludeFocus(
+          excluding: _locked,
+          child: ExcludeSemantics(
+            excluding: _locked,
+            child: AbsorbPointer(
+              absorbing: _locked,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _strip(t),
+                  if (_find.isOpen)
+                    Entrance(
+                      key: ValueKey<String>(
+                          'transcript-find-${_find.mode!.name}'),
+                      spec: ThemeScope.of(context).motion.reveal,
+                      rise: -ThemeScope.of(context).motion.revealRise,
+                      alignment: Alignment.topCenter,
+                      child: TranscriptFindBar(
+                        find: _find,
+                        model: _model,
+                        settings: _s,
+                        actions: _findActions,
+                      ),
+                    ),
+                  if (_hearing != null && !_locked) _progressRow(t),
+                  if (_untranscribedNames.isNotEmpty &&
+                      !_nothingRead &&
+                      !setEquals(_hiddenUntranscribed, _untranscribedIds))
+                    _untranscribedRow(t),
+                  Expanded(child: hasSubject ? _body(t) : _placeholder(t)),
+                ],
               ),
             ),
-          ValueListenableBuilder<BridgeTranscribeEvent?>(
-            valueListenable: _job,
-            builder: (context, event, _) {
-              final view = _jobView(event);
-              return view == null
-                  ? const SizedBox.shrink()
-                  : _progressRow(t, view);
-            },
           ),
-          if (_untranscribedNames.isNotEmpty &&
-              !_nothingRead &&
-              !setEquals(_hiddenUntranscribed, _untranscribedIds))
-            _untranscribedRow(t),
-          Expanded(child: hasSubject ? _body(t) : _placeholder(t)),
-        ],
-      ),
+        ),
+        _progressOverlay(t),
+      ]),
     );
   }
 
@@ -2104,74 +2497,149 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     return _page(t);
   }
 
-  Widget _transcribeRow(LumitTheme t) => Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          HouseButton(
-            key: const ValueKey('transcript-transcribe'),
-            small: true,
-            onPressed: _transcribe,
-            child: Text(l10n.transcriptTranscribe),
-          ),
-          BareDropdown<String>(
-            key: const ValueKey('transcript-language'),
-            value: _language,
-            options: ['', for (final (code, _) in _languages) code],
-            label: (code) => code.isEmpty
-                ? l10n.transcriptDetectLanguage
-                : _languages
-                    .firstWhere((l) => l.$1 == code, orElse: () => (code, code))
-                    .$2,
-            dense: true,
-            onChanged: (code) => setState(() => _language = code),
-          ),
-          BareDropdown<int>(
-            key: const ValueKey('transcript-speaker-count'),
-            value: _speakerCount,
-            options: const [0, 1, 2, 3, 4],
-            label: (n) => switch (n) {
-              1 => l10n.transcriptSpeakersOne,
-              2 => l10n.transcriptSpeakersTwo,
-              3 => l10n.transcriptSpeakersThree,
-              4 => l10n.transcriptSpeakersFour,
-              _ => l10n.transcriptDetectSpeakers,
-            },
-            dense: true,
-            onChanged: (n) => setState(() => _speakerCount = n),
-          ),
-        ],
+  Widget _transcribeRow(LumitTheme t) => HouseButton(
+        key: const ValueKey('transcript-transcribe'),
+        small: true,
+        onPressed: _hearing == null ? _transcribe : null,
+        child: Text(l10n.transcriptTranscribe),
       );
 
-  Widget _progressRow(LumitTheme t, ({double fraction, String stage}) view) {
-    return Container(
+  Widget _progressOverlay(LumitTheme t) {
+    final job = _app.transcription;
+    final motion = ThemeScope.of(context).motion;
+    final spec = motion.swap;
+    return IgnorePointer(
+      ignoring: !_locked,
+      child: ListenableBuilder(
+        listenable: job,
+        builder: (context, _) {
+          final event = _job.value;
+          return AnimatedSwitcher(
+            duration: spec.duration,
+            reverseDuration: spec.exit.duration,
+            switchInCurve: spec.curve,
+            switchOutCurve: FlippedCurve(spec.exit.curve),
+            transitionBuilder: _progressTransition,
+            child:
+                event == null || !_locked ? null : _progressCard(t, event),
+          );
+        },
+      ),
+    );
+  }
+
+  static Widget _progressTransition(Widget child, Animation<double> animation) {
+    return Builder(builder: (context) {
+      final scope = ThemeScope.of(context);
+      final rise = scope.motion.revealRise;
+      return FadeTransition(
+        opacity: animation,
+        child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(color: scope.theme.surface0.withValues(alpha: 0.56)),
+          Center(
+            child: SingleChildScrollView(
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.all(8),
+              child: AnimatedBuilder(
+                animation: animation,
+                child: child,
+                builder: (_, card) => Transform.translate(
+                  offset: Offset(0, rise * (1 - animation.value)),
+                  child: card,
+                ),
+              ),
+            ),
+          ),
+        ]),
+      );
+    });
+  }
+
+  Widget _progressCard(LumitTheme t, BridgeTranscribeEvent event) {
+    final job = _app.transcription;
+    final model = job.model;
+    final stage =
+        transcriptionStep(event, '', model, job.cancelling, showModel: false);
+    final file = job.file;
+    final muted = t.small.copyWith(color: t.textMuted);
+    return ProgressCard(
       key: const ValueKey('transcript-progress'),
-      height: t.density.secondaryRow,
-      padding: const EdgeInsets.symmetric(horizontal: _pagePad),
-      decoration:
-          BoxDecoration(border: Border(bottom: BorderSide(color: t.hairline))),
-      child: Row(children: [
-        Expanded(child: HouseProgressBar(fraction: view.fraction, height: 2)),
-        const SizedBox(width: 8),
-        Text(
-          '${view.stage} ${(view.fraction * 100).round()}%',
-          style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+      label: stage,
+      fraction:
+          event.stage == BridgeTranscribeStage.correcting && event.fraction == 0
+              ? null
+              : event.fraction,
+      detail: Text(model?.name ?? '',
+          style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+      footer: Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LumitTooltip(
+                message: file,
+                child: Text(file,
+                    textDirection: nameDirection(file),
+                    style: t.small,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+              ),
+              Text(transcriptionTimeLeft(event) ?? '',
+                  style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 6),
         HouseButton(
           key: const ValueKey('transcript-cancel'),
           small: true,
-          frameless: true,
-          onPressed: _cancelTranscription,
+          onPressed: job.cancelling ? null : job.cancel,
           child: Text(l10n.cancel),
         ),
       ]),
     );
   }
 
-  void _cancelTranscription() => _app.transcription.cancel();
+  Widget _progressRow(LumitTheme t) => ListenableBuilder(
+        listenable: _app.transcription,
+        builder: (context, _) {
+          final job = _app.transcription;
+          final event = _job.value;
+          if (event == null) return const SizedBox.shrink();
+          final step = transcriptionStep(
+              event, job.file, job.model, job.cancelling,
+              showModel: false);
+          return Container(
+            key: const ValueKey('transcript-progress'),
+            height: t.density.secondaryRow,
+            padding: const EdgeInsets.symmetric(horizontal: _pagePad),
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: t.hairline))),
+            child: Row(children: [
+              Expanded(
+                  child: HouseProgressBar(fraction: event.fraction, height: 2)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '$step ${(event.fraction * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                ),
+              ),
+              const SizedBox(width: 4),
+              HouseButton(
+                key: const ValueKey('transcript-cancel'),
+                small: true,
+                frameless: true,
+                onPressed: job.cancelling ? null : job.cancel,
+                child: Text(l10n.cancel),
+              ),
+            ]),
+          );
+        },
+      );
 
   Widget _untranscribedRow(LumitTheme t) => Container(
         key: const ValueKey('transcript-untranscribed'),
@@ -2183,7 +2651,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           Expanded(
             child: Text(
                 _untranscribedNames.length == 1
-                    ? l10n.transcriptNotTranscribedNamed(_untranscribedNames.single)
+                    ? l10n.transcriptNotTranscribedNamed(
+                        _untranscribedNames.single)
                     : l10n.transcriptNotTranscribedCount(
                         _untranscribedNames.length),
                 style: t.body,
@@ -2193,7 +2662,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             key: const ValueKey('transcript-untranscribed-go'),
             small: true,
             frameless: true,
-            onPressed: _transcribe,
+            onPressed: _hearing == null ? _transcribe : null,
             child: Text(l10n.transcriptTranscribe),
           ),
           const SizedBox(width: 2),
@@ -2219,7 +2688,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         final layout = _layoutFor(t, width);
         final colours = TranscriptPaint(
           accent: t.accent,
-          selectionFill: t.m.fill,
+          selectionFill: Color.lerp(t.selectionFill, t.m.ink, 0.22)!,
           marker: t.marker,
           surface3: t.surface3,
           hairlineStrong: t.hairlineStrong,
@@ -2230,6 +2699,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           onPointerMove: _onPointerMove,
           onPointerUp: _onPointerUp,
           onPointerCancel: (_) {
+            _tapToken = null;
             _stopEdgeScroll();
             _selecting = false;
             _pressAt = null;
@@ -2246,25 +2716,19 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
               builder: (context, _) {
                 final marks = TranscriptMarks(
                   selection: _selection,
-                  current: _current,
+                  cursor: _cursor,
                   found: _find.isOpen ? _find.foundTokens : const {},
-                  foundCurrent: _find.isOpen ? _find.foundCurrentToken : null,
+                  foundCurrent: _find.isOpen ? _find.current : null,
                   pickedClips: _source
                       ? const {}
-                      : {
-                          for (final c in _ui.cutClips.value)
-                            c.clip.toString()
-                        },
+                      : {for (final c in _ui.cutClips.value) c.clip.toString()},
                   drop: _dragging ? _drop : null,
-                  caretOn: _caretOn,
                 );
-                return ListView.builder(
+                return MeasuredList(
                   key: const ValueKey('transcript-page'),
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: _pagePad),
-                  itemCount: layout.blocks.length,
-                  itemExtentBuilder: (i, _) =>
-                      i < layout.blocks.length ? layout.heightOf(i) : null,
+                  rows: layout.rows,
                   // Inside the list, so Ctrl and the wheel reach the text size
                   // before the list scrolls.
                   itemBuilder: (context, i) => Listener(
@@ -2293,11 +2757,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       TranscriptMarks marks, TranscriptPaint colours) {
     final block = layout.blocks[i];
     if (block is TranscriptBreakBlock) {
-      final seconds = _model.secondsOf(_model.tokens[block.from].silence);
+      final seconds = _model.silenceSeconds(_model.tokens[block.from]);
       final picked = marks.selection.contains(block.from);
       return Container(
         key: ValueKey<String>('transcript-break-${block.from}'),
-        color: picked ? t.m.fill : null,
+        color: picked ? colours.selectionFill : null,
         child: Row(children: [
           Expanded(child: Container(height: 1, color: t.hairline)),
           Padding(
@@ -2327,6 +2791,20 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
             ),
           ),
         ),
+        if (_model.overlaps.isNotEmpty &&
+            Iterable.generate(p.to - p.from, (i) => p.from + i)
+                .any(_model.overlaps.contains))
+          Positioned(
+              left: -9,
+              top: 2,
+              bottom: 2,
+              width: 3,
+              child: LumitTooltip(
+                  message: l10n.speechOverlap,
+                  child: DecoratedBox(
+                      decoration: BoxDecoration(
+                          color: t.labelColour((p.speaker ?? 0) + 1),
+                          borderRadius: BorderRadius.circular(t.tokens.rSm))))),
         if (p.heading) _heading(t, p),
         for (var k = 0; k < p.placeholderOf.length; k++)
           if (p.placeholderOf[k] >= 0 && p.placeholderOf[k] < boxes.length)
@@ -2336,13 +2814,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   .shift(Offset(0, p.headingHeight)),
               child: LumitTooltip(
                 message: TranscriptLayout.pauseText(
-                    _model.secondsOf(_model.tokens[p.from + k].silence)),
+                    _model.silenceSeconds(_model.tokens[p.from + k])),
                 child: const SizedBox.expand(),
               ),
             ),
         if (_correct case final field?)
-          if (_oneRun case final run? when run.first >= p.from && run.first < p.to)
-            _correctField(t, p, run.first, field),
+          if (_oneRun case final run?
+              when run.first >= p.from && run.first < p.to)
+            _correctField(t, p, layout.width, run.first, field),
       ],
     );
   }
@@ -2382,8 +2861,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           const SizedBox(width: 10),
         ],
         Text(
-          timecodeOfRate(first.heardStartFrame + start.$1, _model.fpsNum,
-              _model.fpsDen,
+          timecodeOfRate(
+              first.heardStartFrame + start.$1, _model.fpsNum, _model.fpsDen,
               dropFrame: start.$2),
           style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
         ),
@@ -2391,15 +2870,16 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     );
   }
 
-  Widget _correctField(LumitTheme t, TranscriptParagraph p, int first,
-      TextEditingController field) {
+  Widget _correctField(LumitTheme t, TranscriptParagraph p, double width,
+      int first, TextEditingController field) {
     final rects = p.rectsOf(first);
     if (rects.isEmpty) return const SizedBox.shrink();
     final r = rects.first;
+    final left = math.max(0.0, math.min(r.left - 4, width - 160));
     return Positioned(
-      left: r.left - 4,
+      left: left,
       top: r.top - 2,
-      width: math.max(160, p.painter.width - r.left + 4),
+      width: width - left,
       child: HouseTextField(
         key: const ValueKey('transcript-correct'),
         controller: field,
@@ -2422,7 +2902,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       )
       .length;
 
-  int get _pauseCount => _model.pauses(_s.transcriptLongerThanMs).length;
+  String get _pauseLabel {
+    final threshold = _s.transcriptLongerThanMs;
+    if (threshold < _look.pauseMs) {
+      return l10n.transcriptPauses;
+    }
+    return '${l10n.transcriptPauses} ${_unfiltered.pauses(threshold).length}';
+  }
 
   void _toggleFollow() {
     _followPaused = false;
@@ -2430,16 +2916,23 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (_s.transcriptFollow && _current != null) _follow(_current!);
   }
 
-  /// The strip: the subject as two marks, the search well taking the room,
-  /// the two reviews with their counts, Follow, and the menu mark. Below
-  /// 360 the reviews and Follow move into the menu, so the strip never
-  /// grows a second mark.
   Widget _strip(LumitTheme t) => LayoutBuilder(builder: (context, box) {
         final cell =
             t.density.timelineChromeControl ?? t.density.timelineChromeRow;
-        final wide = box.maxWidth >= 360;
-        Widget mark(String key, String glyphName, String tip,
-                VoidCallback? press,
+        final fillers = '${l10n.transcriptFillers} $_fillerCount';
+        final pauses = _pauseLabel;
+        final reviewWidth = TextPainter.computeWidth(
+          text: TextSpan(
+              text: t.kickerCase('$fillers$pauses'), style: t.kickerOn),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        const chromeWidth = 4 * 26 + 2 * 12 + 46;
+        const searchWidth = 96;
+        final spare = box.maxWidth - chromeWidth - reviewWidth - searchWidth;
+        final wide = spare >= 0;
+        Widget mark(
+                String key, String glyphName, String tip, VoidCallback? press,
                 {bool on = false, String? action}) =>
             timelineChromeControl(
               t,
@@ -2515,34 +3008,41 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
               ),
             ),
             if (wide) ...[
-              ListenableBuilder(
-                listenable: _repaint,
-                builder: (context, _) {
-                  final ranges = _selection.ranges;
-                  if (ranges.length < 2) return const SizedBox.shrink();
-                  final length = _model
-                      .spansOf(ranges)
-                      .fold(0, (n, s) => n + s.end - s.start);
-                  return Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      l10n.transcriptRangesSummary(ranges.length,
-                          timecodeOfRate(length, _model.fpsNum, _model.fpsDen)),
-                      key: const ValueKey('transcript-ranges'),
-                      style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
-                    ),
-                  );
-                },
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: spare),
+                child: ListenableBuilder(
+                  listenable: _repaint,
+                  builder: (context, _) {
+                    final ranges = _selection.ranges;
+                    if (ranges.length < 2) return const SizedBox.shrink();
+                    final length = _model
+                        .spansOf(ranges)
+                        .fold(0, (n, s) => n + s.end - s.start);
+                    return Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        l10n.transcriptRangesSummary(
+                            ranges.length,
+                            timecodeOfRate(
+                                length, _model.fpsNum, _model.fpsDen)),
+                        key: const ValueKey('transcript-ranges'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style:
+                            t.mono.copyWith(fontSize: 10, color: t.textMuted),
+                      ),
+                    );
+                  },
+                ),
               ),
               const SizedBox(width: 8),
-              text('transcript-fillers',
-                  '${l10n.transcriptFillers} $_fillerCount',
+              text('transcript-fillers', fillers,
                   () => _openFind(TranscriptFindMode.fillers),
                   on: _find.mode == TranscriptFindMode.fillers,
                   action: 'transcript.fillers',
                   tip: l10n.transcriptFillers),
               const SizedBox(width: 2),
-              text('transcript-pauses', '${l10n.transcriptPauses} $_pauseCount',
+              text('transcript-pauses', pauses,
                   () => _openFind(TranscriptFindMode.pauses),
                   on: _find.mode == TranscriptFindMode.pauses,
                   action: 'transcript.pauses',

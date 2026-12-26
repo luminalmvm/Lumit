@@ -35,6 +35,7 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
     pool.preload(item, &read, 1, None, plate(w, h, shift));
     let job = CompJob {
         layer,
+        needs_host: true,
         at: 0.0,
         item,
         source: read.clone(),

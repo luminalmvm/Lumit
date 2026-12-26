@@ -15,12 +15,12 @@ fn the_clip_running_into_another_is_the_first_one_on_the_row() {
             let (start, length) = (roll(60), roll(20));
             row.push(Clip::new(source, Rational::ZERO, length, start, length));
         }
-        let order = ByStart::new(&row);
+        let into_each = incoming_overlaps(&row);
         for clip in &row {
             let into =
                 |o: &&Clip| o.id != clip.id && follows(o, clip) && clip.place_start < o.place_end();
             let first = row.iter().find(into).map(|o| o.id);
-            assert_eq!(order.running_into(clip).map(|o| o.id), first);
+            assert_eq!(into_each.get(&clip.id).copied(), first);
             met += usize::from(first.is_some());
         }
     }

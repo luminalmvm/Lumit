@@ -8,7 +8,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `png_of`, `register_fonts`, `save_to_library`, `update_ops`
+// These functions are ignored because they are not marked as `pub`: `brought`, `file_name_of`, `files_under`, `folder`, `group_of`, `in_project`, `listed`, `newest`, `now_utc`, `opened`, `path_for`, `pictures`, `register_fonts`, `save_to_library`, `update_ops`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// Every template in the library, by name. A file that will not read is left
@@ -24,7 +24,7 @@ String? templatesFolder() =>
 Future<Uint8List> templatePoster({required String path}) =>
     BridgeLib.instance.api.crateApiTemplateLibraryTemplatePoster(path: path);
 
-/// A template's strip of frames for scrubbing its tile, as JPEG bytes: the
+/// A template's strip of frames for scrubbing its tile, as PNG or JPEG bytes: the
 /// frames side by side, each as wide as the strip is tall times the
 /// template's own shape. Empty when the file has none.
 Future<Uint8List> templatePreview({required String path}) =>
@@ -106,9 +106,14 @@ class BridgeLibraryTemplate {
   final int height;
   final double framesPerSecond;
   final double seconds;
+  final int posterFrame;
+  final int? previewStart;
+  final int? previewEnd;
 
   /// Its controls' names, which a search looks in.
   final List<String> controls;
+  final bool nodeGraph;
+  final bool pictureInput;
 
   /// The fonts it names that are neither on this machine nor in the file.
   final List<String> missingFonts;
@@ -123,7 +128,12 @@ class BridgeLibraryTemplate {
     required this.height,
     required this.framesPerSecond,
     required this.seconds,
+    required this.posterFrame,
+    this.previewStart,
+    this.previewEnd,
     required this.controls,
+    required this.nodeGraph,
+    required this.pictureInput,
     required this.missingFonts,
   });
 
@@ -138,7 +148,12 @@ class BridgeLibraryTemplate {
       height.hashCode ^
       framesPerSecond.hashCode ^
       seconds.hashCode ^
+      posterFrame.hashCode ^
+      previewStart.hashCode ^
+      previewEnd.hashCode ^
       controls.hashCode ^
+      nodeGraph.hashCode ^
+      pictureInput.hashCode ^
       missingFonts.hashCode;
 
   @override
@@ -155,8 +170,34 @@ class BridgeLibraryTemplate {
           height == other.height &&
           framesPerSecond == other.framesPerSecond &&
           seconds == other.seconds &&
+          posterFrame == other.posterFrame &&
+          previewStart == other.previewStart &&
+          previewEnd == other.previewEnd &&
           controls == other.controls &&
+          nodeGraph == other.nodeGraph &&
+          pictureInput == other.pictureInput &&
           missingFonts == other.missingFonts;
+}
+
+class BridgeTemplatePreview {
+  final int? poster;
+  final bool workArea;
+
+  const BridgeTemplatePreview({
+    this.poster,
+    required this.workArea,
+  });
+
+  @override
+  int get hashCode => poster.hashCode ^ workArea.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTemplatePreview &&
+          runtimeType == other.runtimeType &&
+          poster == other.poster &&
+          workArea == other.workArea;
 }
 
 /// A template in the project that the library has a newer version of.

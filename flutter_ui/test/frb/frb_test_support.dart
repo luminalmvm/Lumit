@@ -47,7 +47,9 @@ String get _libraryPath {
       : Platform.isMacOS
           ? 'liblumit_bridge.dylib'
           : 'liblumit_bridge.so';
-  return '../target/debug/$stem';
+  final override = Platform.environment['CARGO_TARGET_DIR'];
+  final target = Directory(override == null || override.isEmpty ? 'target' : override);
+  return Directory('..').uri.resolveUri(target.uri).resolve('debug/$stem').toFilePath();
 }
 
 bool _initialised = false;

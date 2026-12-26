@@ -29,6 +29,9 @@ struct Way {
     before_fader: bool,
 }
 
+/// The comp's buses. A bus passes sound for the whole comp, whatever its in
+/// and out points. A bus with its audible switch off still routes, and
+/// silences what goes into it.
 pub(super) struct Routes {
     ways: HashMap<Uuid, Vec<Way>>,
 }
@@ -62,6 +65,16 @@ impl Routes {
                     .filter(|s| s.muted)
                     .filter_map(|s| bus(s.bus, me))
                     .collect(),
+                sidechains: routes
+                    .sidechains
+                    .iter()
+                    .filter_map(|s| {
+                        layers
+                            .iter()
+                            .position(|l| l.id == s.source)
+                            .filter(|&i| i != me)
+                    })
+                    .collect(),
                 key: None,
                 marked: solo || l.switches.solo_safe || named,
                 solo,
@@ -82,6 +95,7 @@ impl Routes {
                     out: e.out.map(|o| at[o]),
                     sends: e.sends.iter().map(|&w| at[w]).collect(),
                     quiet: e.quiet.iter().map(|&w| at[w]).collect(),
+                    sidechains: e.sidechains.iter().map(|&w| at[w]).collect(),
                     ..e.clone()
                 }
             })
@@ -179,12 +193,12 @@ impl Routes {
 fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, ways: &mut [Way]) {
     let offset_s = bus.start_offset.0.to_f64() + base_s;
     let carrier = Carrier {
+        driven: super::sound::driven_volume_of(doc, comp, bus, offset_s, base_s),
         volume: bus.volume_db.clone(),
         pan: bus.pan.clone(),
         offset_s,
         fade: None,
-        driven: super::audio_jobs::driven_volume_of(doc, comp, bus, offset_s, base_s),
-        chain: super::audio_jobs::audio_chain_of(doc, comp, bus, offset_s, base_s),
+        chain: super::sound::bus_chain_of(doc, comp, bus, offset_s, base_s),
         retime: None,
         scope: ExpressionScope::of(doc, comp.id, bus.id, base_s),
     };
@@ -298,10 +312,8 @@ pub(super) fn strip(
     let stacked = layer.switches.fx && !layer.effects.is_empty();
     let mut made: Option<Option<Arc<AudioChain>>> = None;
     let mut rack = || {
-        made.get_or_insert_with(|| {
-            super::audio_jobs::audio_chain_of(doc, comp, layer, offset_s, base_s)
-        })
-        .clone()
+        made.get_or_insert_with(|| super::sound::audio_chain_of(doc, comp, layer, offset_s, base_s))
+            .clone()
     };
     let row = matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. });
     for job in jobs {
@@ -416,6 +428,7 @@ mod tests {
             None,
         )
         .unwrap();
+        assert!(plan.prepare(frame, frame + 1, true, &AtomicBool::new(false)));
         plan.frame_at(frame).0
     }
 
@@ -478,7 +491,13 @@ mod tests {
             Rational::new(3, 1).unwrap(),
         )];
         let cut = push_comp(&mut doc, "cut", 32, 32);
-        push_layer(&mut doc, cut, LayerKind::Sequence { clips });
+        push_layer(
+            &mut doc,
+            cut,
+            LayerKind::Sequence {
+                clips: clips.into(),
+            },
+        );
         let last = push_comp(&mut doc, "last", 32, 32);
         push_layer(&mut doc, last, LayerKind::Precomp { comp: outer });
 
@@ -518,7 +537,13 @@ mod tests {
             };
             let clips = vec![clip(0, 3, 12.0), clip(1, 6, 0.0)];
             let row = push_comp(&mut doc, "row", 32, 32);
-            push_layer(&mut doc, row, LayerKind::Sequence { clips });
+            push_layer(
+                &mut doc,
+                row,
+                LayerKind::Sequence {
+                    clips: clips.into(),
+                },
+            );
             doc.comp_mut(row).unwrap().layers[0].effects = vec![clipped.clone()];
             let outer = push_comp(&mut doc, "outer", 32, 32);
             push_layer(&mut doc, outer, LayerKind::Precomp { comp: row });
@@ -601,6 +626,30 @@ mod tests {
     }
 
     #[test]
+    fn the_last_layer_of_a_large_mix_still_obeys_its_bus() -> Result<(), &'static str> {
+        let (mut doc, comp, ids) = desk(256, 1);
+        let edit = |doc: &mut Document, audible| {
+            let Some(lumit_core::model::ProjectItem::Composition(c)) = doc.item_mut(comp) else {
+                return Err("missing mix");
+            };
+            let c = std::sync::Arc::make_mut(c);
+            for layer in &mut c.layers[..255] {
+                layer.switches.audible = false;
+            }
+            c.layers[255].audio_routes.output = Some(ids[256]);
+            c.layers[256].switches.audible = audible;
+            c.layers[256].volume_db = Property::fixed(-12.0);
+            Ok(())
+        };
+        edit(&mut doc, false)?;
+        let level = heard(&doc, comp);
+        assert!(near(level, 0.0), "muted bus leaked {level}");
+        edit(&mut doc, true)?;
+        assert!(near(heard(&doc, comp), 0.1 * db(-12.0)));
+        Ok(())
+    }
+
+    #[test]
     fn output_and_sends_reach_the_master_through_the_bus() {
         let (mut doc, comp, ids) = desk(2, 1);
         let Some(c) = doc.comp_mut(comp) else {
@@ -618,6 +667,7 @@ mod tests {
                 pre: true,
                 muted: false,
             }],
+            ..Default::default()
         };
         let want = 0.1 * (db(-6.0) + db(-20.0) + db(-12.0));
         let got = heard(&doc, comp);
@@ -747,7 +797,8 @@ mod tests {
                     at(3),
                     at(1),
                     at(3),
-                )],
+                )]
+                .into(),
             };
             l[0].volume_db = keyed(&[(0, -40.0), (4, 0.0)]);
         });

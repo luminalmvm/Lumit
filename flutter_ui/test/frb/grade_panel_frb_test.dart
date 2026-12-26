@@ -30,7 +30,7 @@ void main() {
       ..setSelectedComp(comp)
       ..selectedLayer.value = seq;
     final clip = p.uiState.model.byId(seq.internallayerId)!.info.clips.single.id;
-    p.uiState.cutClip.value = (layer: seq, clip: clip);
+    p.uiState.selectTimelineClip(seq, clip);
 
     const size = Size(480, 760);
     tester.view.physicalSize = size;

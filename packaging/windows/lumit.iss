@@ -63,7 +63,7 @@ SolidCompression=no
 ; The two exports that ask a laptop for its discrete card make the linker write
 ; lumit.lib and lumit.exp beside the exe. Neither is any use to a user.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
-  Excludes: "lumit.lib,lumit.exp"; Flags: recursesubdirs ignoreversion
+  Excludes: "lumit.lib,lumit.exp,lib\ml\*,data\addons\*"; Flags: recursesubdirs ignoreversion
 ; The C++ runtime again, for lumit-cli, which looks for it in its own folder.
 ; Files with the same source are only packed once.
 Source: "..\..\flutter_ui\build\windows\x64\runner\Release\*140*.dll"; \

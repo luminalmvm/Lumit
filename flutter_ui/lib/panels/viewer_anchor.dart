@@ -1,3 +1,4 @@
+import '../widgets/drag_escape.dart';
 // The Anchor point tool — After Effects calls it Pan Behind
 // (docs/07 §1.7): drag a layer's anchor without the picture moving.
 //
@@ -8,7 +9,19 @@
 // the picture stays where it is and only the pivot slides. That is what "pan
 // behind" means, and it is the difference between this tool and typing new
 // anchor numbers into Effect controls.
+//
+// **The two modifiers, both After Effects'.**
+// * `Shift` constrains the drag to one axis, so a pivot can be moved straight
+//   across a face without drifting up or down.
+// * `Ctrl` (`Cmd`) snaps the anchor to the layer's own key points — the four
+//   corners, the four edge midpoints, and the centre — which is how a pivot
+//   lands *exactly* on a corner rather than nearly on one. The snap is measured
+//   in screen pixels, so it is as precise as the magnification allows and no
+//   more (docs/07 §4.5's rule for every snap in the application).
+//
+// The snapping and the axis lock are pure functions here.
 
+import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -21,13 +34,10 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/staged_edit.dart';
-import '../widgets/drag_escape.dart';
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_tool_cursor.dart';
-import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How close, in screen pixels, a snapped anchor has to be to a key point.
 const double anchorSnapDistance = 12;
@@ -53,7 +63,9 @@ Offset snapAnchor(Offset candidate, LayerBox box) {
   final onScreen = box.map.toScreen(candidate.dx, candidate.dy);
   Offset? best;
   var bestDistance = anchorSnapDistance;
-  for (final point in anchorKeyPoints(box.bounds)) {
+  final rect = box.frameRect;
+  for (final offset in anchorKeyPoints(rect.size)) {
+    final point = rect.topLeft + offset;
     final d = (box.map.toScreen(point.dx, point.dy) - onScreen).distance;
     if (d <= bestDistance) {
       bestDistance = d;
@@ -110,7 +122,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 (Offset, double?) anchorIn(LayerBox box, Offset at) {
   final c = box.cube;
   if (c == null || !box.map.projected) {
-    return (Offset(at.dx * box.bounds.width, at.dy * box.bounds.height), null);
+    return (box.framePoint(at.dx, at.dy), null);
   }
   double along(int axis, double part) {
     var (low, high) = (c[axis], c[axis]);
@@ -130,7 +142,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 /// Asks the engine, so it is for a press and never for a build.
 bool panBehindHitsKeys(LayerBox box, {bool deep = false}) {
   try {
-    final tf = box.layer.getTransform();
+    final tf = box.currentTransform;
     bool keyed(BridgeScalar s) => box.map.projected
         ? s is BridgeScalar_Expression
         : s is! BridgeScalar_Static;
@@ -149,13 +161,13 @@ bool panBehindHitsKeys(LayerBox box, {bool deep = false}) {
 /// The one op a pan-behind writes: the anchor and Position, with Position z
 /// on a 3D layer that is turned in depth. A keyed value takes a key at
 /// [frame].
-BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
+BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame, double? depth}) {
-  final (:position, :z) = panBehindFor(box, anchor, depth: depth);
+  final (:position, :z) = panBehindFor(box, anchor,depth: depth);
   final stored = anchor + box.anchorShift;
-  var tf = box.layer.getTransform();
+  var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
-      scalarWithValueAt(was, v, comp, frame);
+      viewerValue(ui, box.animationOwner, was, v, comp, frame);
   final props = [
     BridgeTransformProp.anchorX,
     BridgeTransformProp.anchorY,
@@ -173,11 +185,25 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     if (depth != null)
       at(tf.depth?.anchorZ ?? const BridgeScalar.static_(0), depth),
   ];
-  box.layer.setTransforms(props: props, values: values);
+  box.writeTransform(box.layer, props: props, values: values);
   for (var i = 0; i < props.length; i++) {
     tf = writeScalar(tf, props[i], values[i]);
   }
   return tf;
+}
+
+BridgeTransform transformPannedBehind(
+    LayerBox box, BridgeTransform tf, Offset anchor) {
+  final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
+  return transformWith(
+    tf,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
+    positionX: position.dx,
+    positionY: position.dy,
+    positionZ: z,
+  );
 }
 
 class ViewerAnchorLayer extends StatefulWidget {
@@ -224,13 +250,13 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   /// relative to where it started rather than to a document it is changing.
   LayerBox? _acting;
 
-  final StagedEdit _tick = StagedEdit();
-  final DragEscape _escape = DragEscape();
+  final _escape=DragEscape();
+  final PreviewThrottle _throttle = PreviewThrottle();
 
   @override
   void dispose() {
     _escape.dispose();
-    _tick.cancel();
+    _throttle.cancel();
     super.dispose();
   }
 
@@ -240,9 +266,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _targetAt(Offset at) {
     final ids = widget.uiState.selectedLayerIds;
     final under = layerAtPoint(widget.boxes, at);
-    if (under != null && (ids.isEmpty || ids.contains(under.id))) return under;
+    if (under != null &&
+        (ids.isEmpty || ids.contains(under.id) || under.placement != null)) {
+      return under;
+    }
     for (final box in widget.boxes) {
-      if (ids.contains(box.id)) return box;
+      if (ids.contains(box.id) || box.isClip) return box;
     }
     return under;
   }
@@ -306,10 +335,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       return;
     }
     if (HardwareKeyboard.instance.isShiftPressed) {
-      widget.uiState.toggleSelected(hit.layer);
+      if (hit.placement == null) widget.uiState.toggleSelected(hit.layer);
       return;
     }
-    widget.uiState.setSelection([hit.layer]);
+    if (hit.placement == null) widget.uiState.setSelection([hit.layer]);
     if (_refusedFor(hit)) return;
     _place(hit, at);
   }
@@ -319,8 +348,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   void _place(LayerBox box, Offset at) {
     final anchor = _wantedAnchor(box, at);
     try {
-      setPannedBehind(box, anchor,
-          comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value);
+      final comp = box.compositionIn(widget.comp);
+      final frame = box.frameIn(widget.uiState.playheadFrame.value);
+      box.edit(widget.uiState, (layer) =>
+          setPannedBehind(widget.uiState, box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       widget.onChanged();
     } catch (_) {
     }
@@ -338,7 +369,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final target = _targetAt(at);
     // Dragging a layer's pivot is working on that layer, so it becomes the
     // selection — the same rule the Selection tool's body drag follows.
-    if (target != null &&
+    if (target != null && !target.isClip &&
         !widget.uiState.selectedLayerIds.contains(target.id)) {
       widget.uiState.setSelection([target.layer]);
     }
@@ -352,9 +383,16 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
 
   /// Where the anchor should sit, in layer space, for the pointer at [at].
   ///
-  /// **The pointer's own position, not a nudge**: the pivot goes where the
+  /// **The pointer's own position, not a nudge**. The tool used to
+  /// measure the drag from the press and add it to the anchor the layer already
+  /// had, so grabbing anywhere and pushing moved the pivot by that much. That
+  /// makes placing a pivot a matter of aim-then-correct: you cannot put it
+  /// somewhere, only push it towards somewhere. Now the pivot goes where the
   /// pointer is — a click puts it there, and a drag keeps it under the pointer
   /// the whole way.
+  ///
+  /// Shift still locks to one screen axis, measured from where the press
+  /// landed; Ctrl (Cmd) still snaps to the layer's own key points.
   Offset _wantedAnchor(LayerBox box, Offset at) =>
       wantedAnchorAt(box, at, lockFrom: _downAt ?? at);
 
@@ -364,10 +402,21 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final at = _pointer;
     if (box == null || at == null) return;
     final anchor = _wantedAnchor(box, at);
-    _tick.tick(
-        Provider.of<LumitState>(context, listen: false).project,
-        () => setPannedBehind(box, anchor,
-            comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value));
+    _throttle.request(() {
+      try {
+        widget.comp.renderFrameWithTransformPreview(
+          occurrence: box.placement?.editTarget.occurrence,
+          clip: box.clipId,
+          frame: widget.uiState.playheadFrame.value,
+          scale: widget.uiState.viewerScale,
+          layer: box.layer,
+          transform:
+              transformPannedBehind(box, box.currentTransform, anchor),
+        );
+      } catch (_) {
+        // A preview is a courtesy; the commit still lands.
+      }
+    });
   }
 
   void _onPanEnd() {
@@ -383,7 +432,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   }
 
   void _drop() {
-    _tick.cancel();
+    _throttle.cancel();
     setState(() {
       _acting = null;
       _downAt = null;
@@ -424,6 +473,12 @@ class _AnchorCursorPainter extends CustomPainter {
 
   /// A **reticle**, centred on the point it acts at.
   ///
+  /// It used to carry a small arrow off its tail, down and to the right, so the
+  /// mark would read as a pointer rather than as an overlay. That was a lie
+  /// about the one thing a pointer must be honest about: the arrow's tip is not
+  /// where the pivot lands — the middle of the ring is — so the mark pointed at
+  /// somewhere the tool was not going to act.
+  ///
   /// The arms stop short of the middle. A reticle's gap is what leaves the
   /// exact point visible instead of covering it with the mark that is supposed
   /// to be aiming at it.
@@ -447,3 +502,7 @@ class _AnchorCursorPainter extends CustomPainter {
       old.outline != outline ||
       old.accent != accent;
 }
+
+@visibleForTesting
+double distanceBetween(Offset a, Offset b) =>
+    math.sqrt(math.pow(a.dx - b.dx, 2) + math.pow(a.dy - b.dy, 2));

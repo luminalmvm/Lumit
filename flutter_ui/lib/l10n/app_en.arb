@@ -644,10 +644,6 @@
   "@columnModes": {
     "description": "Timeline column heading, over the per-layer render modes (flow, effects, motion blur, 3D). Also the label of that column's show/hide toggle in the Timeline's bottom bar."
   },
-  "columnLane": "Lane",
-  "@columnLane": {
-    "description": "Column header in the Audio timeline panel over the chip that picks what each track's lane draws (Wave or Spectral). One word, sentence case; the panel draws it in capitals."
-  },
   "columnTrack": "Track",
   "@columnTrack": {
     "description": "Column header in the Audio timeline panel over the track names. The Audio timeline is the one place a row is called a track. One word, sentence case; the panel draws it in capitals."
@@ -2219,10 +2215,6 @@
   "easingBounces": "Bounces",
   "@easingBounces": {
     "description": "Field for a bounce keyframe shape: how many times it bounces before it settles."
-  },
-  "easingBounceAndElastic": "Bounce and elastic",
-  "@easingBounceAndElastic": {
-    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
   },
   "easeLinear": "Linear",
   "@easeLinear": {
@@ -9339,11 +9331,11 @@
   "@keyNewCloudLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyNewSequenceLayer": "New Sequence layer",
+  "keyNewSequenceLayer": "New video track",
   "@keyNewSequenceLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyNewAudioLayer": "New Audio layer",
+  "keyNewAudioLayer": "New audio track",
   "@keyNewAudioLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
@@ -9469,11 +9461,11 @@
   },
   "keyMarkIn": "Mark in",
   "@keyMarkIn": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: set the start of the span to take from a source, or of a span on the Cut timeline."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: set the start of the span to take from a source, or of a span on the NLE timeline."
   },
   "keyMarkOut": "Mark out",
   "@keyMarkOut": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: set the end of the span to take from a source, or of a span on the Cut timeline."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: set the end of the span to take from a source, or of a span on the NLE timeline."
   },
   "keyInsertAtThePlayhead": "Insert at the playhead",
   "@keyInsertAtThePlayhead": {
@@ -9485,11 +9477,11 @@
   },
   "keyReplaceThePickedClip": "Replace the picked clip",
   "@keyReplaceThePickedClip": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the source, from its In mark, over the clip picked in the Cut timeline, keeping that clip's place and length."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the source, from its In mark, over the clip picked in the NLE timeline, keeping that clip's place and length."
   },
   "keyFitToFillTheWorkArea": "Fit to fill the work area",
   "@keyFitToFillTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the marked span of the source over the Cut timeline's In to Out, sped up or slowed down to fill it."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An editing term: put the marked span of the source over the NLE timeline's In to Out, sped up or slowed down to fill it."
   },
   "keyRippleDelete": "Ripple delete",
   "@keyRippleDelete": {
@@ -9497,95 +9489,95 @@
   },
   "keySelectClips": "Select clips",
   "@keySelectClips": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyCutClipsWithTheRazor": "Cut clips with the razor",
   "@keyCutClipsWithTheRazor": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRippleTrim": "Ripple trim",
   "@keyRippleTrim": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRollAnEditPoint": "Roll an edit point",
   "@keyRollAnEditPoint": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keySlipAClip": "Slip a clip",
   "@keySlipAClip": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keySlideAClip": "Slide a clip",
   "@keySlideAClip": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRippleTrimTheStartToThePlayhead": "Ripple trim the start to the playhead",
   "@keyRippleTrimTheStartToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRippleTrimTheEndToThePlayhead": "Ripple trim the end to the playhead",
   "@keyRippleTrimTheEndToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTrimTheStartToThePlayhead": "Trim the start to the playhead",
   "@keyTrimTheStartToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTrimTheEndToThePlayhead": "Trim the end to the playhead",
   "@keyTrimTheEndToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRollThePreviousEditPointToThePlayhead": "Roll the previous edit point to the playhead",
   "@keyRollThePreviousEditPointToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyRollTheNextEditPointToThePlayhead": "Roll the next edit point to the playhead",
   "@keyRollTheNextEditPointToThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyCutAtThePlayhead": "Cut at the playhead",
   "@keyCutAtThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyCutEveryTrackAtThePlayhead": "Cut every track at the playhead",
   "@keyCutEveryTrackAtThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyInsertATitle": "Insert a title",
   "@keyInsertATitle": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyNudgeClipsOneFrameEarlier": "Nudge clips one frame earlier",
   "@keyNudgeClipsOneFrameEarlier": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyNudgeClipsOneFrameLater": "Nudge clips one frame later",
   "@keyNudgeClipsOneFrameLater": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyNudgeClipsFiveFramesEarlier": "Nudge clips five frames earlier",
   "@keyNudgeClipsFiveFramesEarlier": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyNudgeClipsFiveFramesLater": "Nudge clips five frames later",
   "@keyNudgeClipsFiveFramesLater": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyMoveClipsUpATrack": "Move clips up a track",
   "@keyMoveClipsUpATrack": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyMoveClipsDownATrack": "Move clips down a track",
   "@keyMoveClipsDownATrack": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keySelectTheClipAtThePlayhead": "Select the clip at the playhead",
   "@keySelectTheClipAtThePlayhead": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTurnSnappingOnOrOff": "Turn snapping on or off",
   "@keyTurnSnappingOnOrOff": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTurnLoopingOnOrOff": "Turn looping on or off",
   "@keyTurnLoopingOnOrOff": {
@@ -9593,39 +9585,39 @@
   },
   "keyGroupThePickedClips": "Group the picked clips",
   "@keyGroupThePickedClips": {
-    "description": "Keyboard shortcut action in the Cut timeline: put the picked clips in one group, so they are picked and moved together. Vegas puts this on G."
+    "description": "Keyboard shortcut action in the NLE timeline: put the picked clips in one group, so they are picked and moved together. Vegas puts this on G."
   },
   "keyTakeThePickedClipsOutOfTheirGroup": "Take the picked clips out of their group",
   "@keyTakeThePickedClipsOutOfTheirGroup": {
-    "description": "Keyboard shortcut action in the Cut timeline: the picked clips leave the group they are in. Vegas puts this on U."
+    "description": "Keyboard shortcut action in the NLE timeline: the picked clips leave the group they are in. Vegas puts this on U."
   },
   "keyShowOrHideSpeedLines": "Show or hide speed lines",
   "@keyShowOrHideSpeedLines": {
-    "description": "Keyboard shortcut action: show or hide the speed line drawn across each picture clip in the Cut timeline. Speed, never velocity."
+    "description": "Keyboard shortcut action: show or hide the speed line drawn across each picture clip in the NLE timeline. Speed, never velocity."
   },
   "keyShowOrHideTheVolumeEnvelope": "Show or hide the volume envelope",
   "@keyShowOrHideTheVolumeEnvelope": {
-    "description": "Keyboard shortcut action in the Cut timeline: show or hide the line across a track that sets its volume over time. Vegas puts this on V."
+    "description": "Keyboard shortcut action in the NLE timeline: show or hide the line across a track that sets its volume over time. Vegas puts this on V."
   },
   "keyShowOrHideThePanEnvelope": "Show or hide the pan envelope",
   "@keyShowOrHideThePanEnvelope": {
-    "description": "Keyboard shortcut action in the Cut timeline: show or hide the line across a track that sets its left-right balance over time. Vegas puts this on P."
+    "description": "Keyboard shortcut action in the NLE timeline: show or hide the line across a track that sets its left-right balance over time. Vegas puts this on P."
   },
   "keySwitchThePickedClipsToTheirNextTake": "Switch the picked clips to their next take",
   "@keySwitchThePickedClipsToTheirNextTake": {
-    "description": "Keyboard shortcut action in the Cut timeline: each picked clip plays the next of its takes, the other recordings it holds of the same moment. Vegas puts this on T."
+    "description": "Keyboard shortcut action in the NLE timeline: each picked clip plays the next of its takes, the other recordings it holds of the same moment. Vegas puts this on T."
   },
   "keySwitchThePickedClipsToTheirPreviousTake": "Switch the picked clips to their previous take",
   "@keySwitchThePickedClipsToTheirPreviousTake": {
-    "description": "Keyboard shortcut action in the Cut timeline: each picked clip plays the previous of its takes. Vegas puts this on Shift+T."
+    "description": "Keyboard shortcut action in the NLE timeline: each picked clip plays the previous of its takes. Vegas puts this on Shift+T."
   },
   "keyPasteAClipSAttributesOntoThePickedClips": "Paste a clip's attributes onto the picked clips",
   "@keyPasteAClipSAttributesOntoThePickedClips": {
-    "description": "Keyboard shortcut action in the Cut timeline: the copied clip's settings, such as its effects, are given to the picked clips. Vegas puts this on Ctrl+Shift+V."
+    "description": "Keyboard shortcut action in the NLE timeline: the copied clip's settings, such as its effects, are given to the picked clips. Vegas puts this on Ctrl+Shift+V."
   },
   "keyMinimiseEveryTrackOrRestoreThem": "Minimise every track, or restore them",
   "@keyMinimiseEveryTrackOrRestoreThem": {
-    "description": "Keyboard shortcut action in the Cut timeline: every track goes to its smallest height, or back to the height it had."
+    "description": "Keyboard shortcut action in the NLE timeline: every track goes to its smallest height, or back to the height it had."
   },
   "keyAddARegionOverTheWorkArea": "Add a region over the work area",
   "@keyAddARegionOverTheWorkArea": {
@@ -9633,44 +9625,32 @@
   },
   "keyTurnLinkedSelectionOnOrOff": "Turn linked selection on or off",
   "@keyTurnLinkedSelectionOnOrOff": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTurnAutoRippleOnOrOff": "Turn auto ripple on or off",
   "@keyTurnAutoRippleOnOrOff": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTurnAutomaticCrossfadesOnOrOff": "Turn automatic crossfades on or off",
   "@keyTurnAutomaticCrossfadesOnOrOff": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyTurnQuantiseToFramesOnOrOff": "Turn quantise to frames on or off",
   "@keyTurnQuantiseToFramesOnOrOff": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
-  },
-  "keyLiftTheWorkArea": "Lift the work area",
-  "@keyLiftTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. An editing term: delete the clips inside the work area and leave the gap."
-  },
-  "keyExtractTheWorkArea": "Extract the work area",
-  "@keyExtractTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. An editing term: delete the clips inside the work area and close the gap."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut."
   },
   "keyMatchFrame": "Match frame",
   "@keyMatchFrame": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. An editing term: open the source file at the frame under the playhead."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut. An editing term: open the source file at the frame under the playhead."
   },
   "keyAddTheDefaultTransition": "Add the default transition",
   "@keyAddTheDefaultTransition": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. A transition is a dissolve or a crossfade between two clips."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut. A transition is a dissolve or a crossfade between two clips."
   },  "keyDuplicateThePickedClips": "Duplicate the picked clips",
   "@keyDuplicateThePickedClips": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut: a copy of each picked clip right after it."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. An NLE timeline shortcut: a copy of each picked clip right after it."
   },
 
-  "keyCutTimeline": "Cut timeline",
-  "@keyCutTimeline": {
-    "description": "Settings → Keymap: a heading saying where these shortcuts are live. The Cut timeline is the panel for editing clips end to end."
-  },
   "keyCaptionsPanel": "Captions panel",
   "@keyCaptionsPanel": {
     "description": "Settings → Keymap: a heading saying where these shortcuts are live. The Captions panel lists a caption layer's captions to edit."
@@ -10181,9 +10161,9 @@
   "@keymapDragBreakHandles": {
     "description": "Dragging row: the modifier that, held as a handle drag begins in the Graph editor, lets one handle of a keyframe move without the other, or joins two that were apart."
   },
-  "keymapDragCut": "Clip drags in Cut",
+  "keymapDragCut": "Clip drags in NLE",
   "@keymapDragCut": {
-    "description": "Dragging row in Settings → Shortcuts: which editor's mouse habits the Cut timeline follows. Lumit: Alt drags a copy and Shift stretches an edge. Vegas: Ctrl drags a copy or stretches an edge, Alt slips and Ctrl+Alt slides."
+    "description": "Dragging row in Settings → Shortcuts: which editor's mouse habits the NLE timeline follows. Lumit: Alt drags a copy and Shift stretches an edge. Vegas: Ctrl drags a copy or stretches an edge, Alt slips and Ctrl+Alt slides."
   },
   "keymapExported": "Keymap exported.",
   "@keymapExported": {
@@ -10576,14 +10556,6 @@
   "@menuComposition": {
     "description": "Menu item."
   },
-  "menuConvertToFootageLayer": "Convert to footage layer",
-  "@menuConvertToFootageLayer": {
-    "description": "Menu item: turn a Sequence layer back into a plain Footage layer."
-  },
-  "menuConvertToSequenceLayer": "Convert to sequence layer",
-  "@menuConvertToSequenceLayer": {
-    "description": "Menu item: turn a Footage layer into a Sequence layer, whose clips can be cut and retimed."
-  },
   "menuCopy": "Copy",
   "@menuCopy": {
     "description": "Menu item."
@@ -10622,7 +10594,7 @@
   },
   "menuAudioStreams": "Audio streams",
   "@menuAudioStreams": {
-    "description": "Submenu on the right-click menu of a layer in the Timeline and of a clip in the Cut and Audio timelines, offered when the file has more than one audio stream (a recording with the game on one and the microphone on another). It lists the streams, ticked where the layer plays them."
+    "description": "Submenu on the right-click menu of a layer in the Timeline and of a clip in the NLE and Audio timelines, offered when the file has more than one audio stream (a recording with the game on one and the microphone on another). It lists the streams, ticked where the layer plays them."
   },
   "audioStreamNumbered": "Stream {number}",
   "@audioStreamNumbered": {
@@ -11132,10 +11104,6 @@
   "@menuSeparateDimensions": {
     "description": "Menu item."
   },
-  "menuSequence": "Sequence",
-  "@menuSequence": {
-    "description": "Menu item."
-  },
   "menuSetKeyframe": "Set keyframe",
   "@menuSetKeyframe": {
     "description": "Menu item."
@@ -11632,10 +11600,6 @@
   "@panelEasing": {
     "description": "The name of the panel holding the easing editor, where a curve is shaped and applied to selected keyframes. A panel name, so a noun."
   },
-  "panelEffectsAndPresets": "Effects & presets",
-  "@panelEffectsAndPresets": {
-    "description": "The name of the panel listing every effect and saved preset."
-  },
   "panelGrade": "Grade",
   "@panelGrade": {
     "description": "The name of the panel that grades the selected layer: colour wheels, primaries, curves and a look."
@@ -11840,31 +11804,31 @@
   },
   "cutAngleMenu": "Angle",
   "@cutAngleMenu": {
-    "description": "Cut timeline, right-click menu on a multicam clip: submenu listing the angles, the one the clip shows ticked."
+    "description": "NLE timeline, right-click menu on a multicam clip: submenu listing the angles, the one the clip shows ticked."
   },
   "cutSoundAngleMenu": "Sound angle",
   "@cutSoundAngleMenu": {
-    "description": "Cut timeline, right-click menu on a multicam clip: submenu listing the angles, the one its sound plays ticked."
+    "description": "NLE timeline, right-click menu on a multicam clip: submenu listing the angles, the one its sound plays ticked."
   },
   "cutFlatten": "Flatten",
   "@cutFlatten": {
-    "description": "Cut timeline, right-click menu on a multicam clip: puts the footage its angle plays in its place, as ordinary clips."
+    "description": "NLE timeline, right-click menu on a multicam clip: puts the footage its angle plays in its place, as ordinary clips."
   },
   "cutJoin": "Join",
   "@cutJoin": {
-    "description": "Cut timeline clip menu: join the clip with the clip either side that carries straight on from it, taking the cut away."
+    "description": "NLE timeline clip menu: join the clip with the clip either side that carries straight on from it, taking the cut away."
   },
   "cutAddSoundMenu": "Add sound",
   "@cutAddSoundMenu": {
-    "description": "Cut timeline clip menu on a multicam clip, a submenu of angles: hear that angle's sound under the clip as well. A ticked angle is heard already; choosing it again takes it away."
+    "description": "NLE timeline clip menu on a multicam clip, a submenu of angles: hear that angle's sound under the clip as well. A ticked angle is heard already; choosing it again takes it away."
   },
   "cutShowAngles": "Show angles",
   "@cutShowAngles": {
-    "description": "Cut timeline, right-click menu on a multicam clip: shows every angle of its multicam comp in the Viewer's source side."
+    "description": "NLE timeline, right-click menu on a multicam clip: shows every angle of its multicam comp in the Viewer's source side."
   },
   "multicamSyncToAngle": "Sync to angle",
   "@multicamSyncToAngle": {
-    "description": "Cut timeline, track menu on an angle of a multicam comp: submenu of the other angles; lines this angle's files up again by their sound against the one picked."
+    "description": "NLE timeline, track menu on an angle of a multicam comp: submenu of the other angles; lines this angle's files up again by their sound against the one picked."
   },
   "sourceAddMarker": "Add marker",
   "@sourceAddMarker": {
@@ -11968,7 +11932,7 @@
   },
   "sourceReplace": "Replace",
   "@sourceReplace": {
-    "description": "Button and Source view menu row that puts the source, from its In mark, over the clip picked in the Cut timeline. That clip's place and length are kept."
+    "description": "Button and Source view menu row that puts the source, from its In mark, over the clip picked in the NLE timeline. That clip's place and length are kept."
   },
   "sourceReplaceTip": "Replace the picked clip",
   "@sourceReplaceTip": {
@@ -11976,43 +11940,43 @@
   },
   "sourceFitToFill": "Fit to fill",
   "@sourceFitToFill": {
-    "description": "Button and Source view menu row that puts the marked stretch of the source over the Cut timeline's In to Out, sped up or slowed down to fill it exactly."
+    "description": "Button and Source view menu row that puts the marked stretch of the source over the NLE timeline's In to Out, sped up or slowed down to fill it exactly."
   },
   "sourceFitToFillTip": "Fit to fill the work area",
   "@sourceFitToFillTip": {
-    "description": "Tooltip for the source side's Fit to fill button. The work area is the span between the Cut timeline's In and Out."
+    "description": "Tooltip for the source side's Fit to fill button. The work area is the span between the NLE timeline's In and Out."
   },
   "cutRefusedOverlap": "That would overlap another clip.",
   "@cutRefusedOverlap": {
-    "description": "Status-line notice when an edit in the Cut timeline is refused because a clip it would carry along would land on a clip that does not move."
+    "description": "Status-line notice when an edit in the NLE timeline is refused because a clip it would carry along would land on a clip that does not move."
   },
   "cutRefusedBeforeStart": "Clips can't start before the composition.",
   "@cutRefusedBeforeStart": {
-    "description": "Status-line notice when an edit in the Cut timeline is refused because it would move a clip before the start of the composition."
+    "description": "Status-line notice when an edit in the NLE timeline is refused because it would move a clip before the start of the composition."
   },
   "cutRefusedLocked": "A track this edit needs is locked.",
   "@cutRefusedLocked": {
-    "description": "Status-line notice when an edit in the Cut timeline is refused because it needs to change a locked track."
+    "description": "Status-line notice when an edit in the NLE timeline is refused because it needs to change a locked track."
   },
   "cutRefusedLimit": "No more footage in that direction.",
   "@cutRefusedLimit": {
-    "description": "Status-line notice when a trim, roll, slip or slide in the Cut timeline is refused because a clip or its neighbour would be left with no length, or would run off the start of its source."
+    "description": "Status-line notice when a trim, roll, slip or slide in the NLE timeline is refused because a clip or its neighbour would be left with no length, or would run off the start of its source."
   },
   "cutRefusedUncuttable": "Clips with a Retime expression can't be cut.",
   "@cutRefusedUncuttable": {
-    "description": "Status-line notice when a cut in the Cut timeline is refused because the clip's Retime is an expression."
+    "description": "Status-line notice when a cut in the NLE timeline is refused because the clip's Retime is an expression."
   },
   "cutRefusedNothing": "Nothing there to edit.",
   "@cutRefusedNothing": {
-    "description": "Status-line notice when an edit in the Cut timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
+    "description": "Status-line notice when an edit in the NLE timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
   },
   "cutRefusedWrongLayer": "Picture goes on picture tracks, sound on sound tracks.",
   "@cutRefusedWrongLayer": {
-    "description": "Status-line notice when a clip in the Cut timeline is refused because it was put on the wrong kind of track."
+    "description": "Status-line notice when a clip in the NLE timeline is refused because it was put on the wrong kind of track."
   },
   "cutRefusedBusTrack": "Clips don't go on a bus track.",
   "@cutRefusedBusTrack": {
-    "description": "Status-line notice when a clip dropped or pasted on a bus track in the Cut timeline or the Audio timeline is refused. A bus track carries other tracks' sound and holds no clips of its own."
+    "description": "Status-line notice when a clip dropped or pasted on a bus track in the NLE timeline or the Audio timeline is refused. A bus track carries other tracks' sound and holds no clips of its own."
   },
   "pasteSequenceShape": "Paste sequence shape",
   "@pasteSequenceShape": {
@@ -12288,10 +12252,6 @@
   "tipProjectUndecodable": "Can't decode",
   "@tipProjectUndecodable": {
     "description": "Tooltip on the unreadable badge of a Project panel footage item: the file is on disk but Lumit can't decode it."
-  },
-  "projectPreviewPlay": "Play this file",
-  "@projectPreviewPlay": {
-    "description": "Tooltip on the button that stands in the Project panel preview card where a picture would be, for a sound file. Pressing it plays the file from the start."
   },
   "projectPreviewStop": "Stop",
   "@projectPreviewStop": {
@@ -12656,10 +12616,6 @@
   "@searchProject": {
     "description": "Placeholder in the Project panel's search box."
   },
-  "searchTracks": "Search tracks",
-  "@searchTracks": {
-    "description": "Placeholder in the Audio timeline panel's search box, which narrows the list to the tracks whose names carry what is typed. The Audio timeline is the one place a row is called a track."
-  },
   "selectACompositionFirst": "No composition selected",
   "@selectACompositionFirst": {
     "description": "Empty-state line in a panel that needs a composition before it can show anything."
@@ -12774,7 +12730,11 @@
   },
   "settingsAdaptiveResolutionLimit": "Adaptive resolution limit",
   "@settingsAdaptiveResolutionLimit": {
-    "description": "Settings window: how coarse a drag preview may go when its frames come slowly. Auto, or 1/2 to 1/16."
+    "description": "Viewer and Performance settings. Limits automatic resolution changes during playback, scrubbing and edits."
+  },
+  "settingsDisableAdaptiveResolution": "Disable",
+  "@settingsDisableAdaptiveResolution": {
+    "description": "Keep the resolution chosen in the Viewer during playback, scrubbing and edits."
   },
   "settingsWireframeWhileDragging": "Wireframe while dragging",
   "@settingsWireframeWhileDragging": {
@@ -13020,7 +12980,7 @@
   },
   "settingsScrollWheelZoomsAboutPlayhead": "Scroll wheel zooms about the playhead",
   "@settingsScrollWheelZoomsAboutPlayhead": {
-    "description": "Settings window: the name of one setting. On, zooming the Timeline, Cut timeline or Audio timeline with the scroll wheel keeps the playhead still instead of the point under the pointer."
+    "description": "Settings window: the name of one setting. On, zooming the Timeline, NLE timeline or Audio timeline with the scroll wheel keeps the playhead still instead of the point under the pointer."
   },
   "settingsQualityTier": "Quality tier",
   "@settingsQualityTier": {
@@ -13094,10 +13054,6 @@
   "@settingsShapeEasesInAPopup": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsVideoArrivesAsASequence": "Video arrives as a Sequence layer",
-  "@settingsVideoArrivesAsASequence": {
-    "description": "Settings window: the name of one setting."
-  },
   "settingsSeveralAudioStreamsArriveAs": "Several audio streams arrive as",
   "@settingsSeveralAudioStreamsArriveAs": {
     "description": "Settings window, Timeline, Editing: the name of the row choosing what a file with more than one audio stream becomes when it is added to a composition. The three choices follow it in a dropdown."
@@ -13116,35 +13072,23 @@
   },
   "cutDetachAudio": "Detach audio",
   "@cutDetachAudio": {
-    "description": "Cut timeline, right-click menu of a picture clip that plays its own sound: put the sound on a clip of its own on a sound track below, linked to the picture, and make the picture clip silent."
+    "description": "NLE timeline, right-click menu of a picture clip that plays its own sound: put the sound on a clip of its own on a sound track below, linked to the picture, and make the picture clip silent."
   },
   "cutAttachAudio": "Attach audio",
   "@cutAttachAudio": {
-    "description": "Cut timeline, right-click menu of a picture clip whose sound was detached: the way back from Detach audio. The linked sound clip goes back into the picture clip, if it still covers the same stretch."
+    "description": "NLE timeline, right-click menu of a picture clip whose sound was detached: the way back from Detach audio. The linked sound clip goes back into the picture clip, if it still covers the same stretch."
   },
   "cutNoSoundToDetach": "That clip has no sound to detach.",
   "@cutNoSoundToDetach": {
-    "description": "One line in the status bar, after Detach audio in the Cut timeline found no picture clip with sound of its own among those picked. Calm, not an error."
+    "description": "One line in the status bar, after Detach audio in the NLE timeline found no picture clip with sound of its own among those picked. Calm, not an error."
   },
-  "cutNoSoundToAttach": "No sound clip still lines up with that clip.",
-  "@cutNoSoundToAttach": {
-    "description": "One line in the status bar, after Attach audio in the Cut timeline found no linked sound clip covering the same stretch as the picked picture clip, because it was trimmed or moved. Calm, not an error."
-  },
-  "settingsCutTracksInAnyOrder": "Cut tracks in any order",
+  "settingsCutTracksInAnyOrder": "NLE tracks in any order",
   "@settingsCutTracksInAnyOrder": {
-    "description": "Settings window, Timeline, Editing: a switch. On, the Cut timeline shows its tracks in the composition's layer order, sound tracks among picture tracks, with no dividing line between them. Off, picture tracks stand above the line and sound tracks below it."
-  },
-  "settingsVideoSoundInCut": "Video sound in Cut",
-  "@settingsVideoSoundInCut": {
-    "description": "Settings window, Timeline, Editing: the name of the row choosing where a video's sound goes when the video is placed in the Cut timeline. The two choices follow it in a dropdown."
+    "description": "Settings window, Timeline, Editing: a switch. On, the NLE timeline shows its tracks in the composition's layer order, sound tracks among picture tracks, with no dividing line between them. Off, picture tracks stand above the line and sound tracks below it."
   },
   "cutSoundOnItsOwnTrack": "On its own track",
   "@cutSoundOnItsOwnTrack": {
-    "description": "A choice for the setting Video sound in Cut: the sound goes on a linked clip on a sound track below the picture. What a fresh install has."
-  },
-  "cutSoundWithPicture": "With the picture",
-  "@cutSoundWithPicture": {
-    "description": "A choice for the setting Video sound in Cut: the sound stays on the picture clip, on the same track, and is cut with it."
+    "description": "A choice for the setting Video sound in NLE: the sound goes on a linked clip on a sound track below the picture. What a fresh install has."
   },
   "settingsViewerBars": "Viewer bars",
   "@settingsViewerBars": {
@@ -14001,14 +13945,6 @@
   "@tipResetParameter": {
     "description": "Tooltip on the arrow at the end of a property row that puts the parameter back to its default."
   },
-  "tipSoundMixFold": "Hide layers",
-  "@tipSoundMixFold": {
-    "description": "Tooltip on the Sound mix row's twirl while the audio layers are shown in the stack: pressing it hides them behind the row again. Short."
-  },
-  "tipSoundMixUnfold": "Show layers",
-  "@tipSoundMixUnfold": {
-    "description": "Tooltip on the Sound mix row's twirl while the audio layers are folded behind it: pressing it shows them in the stack. Short."
-  },
   "tipHoldKeyframes": "Hold keyframes",
   "@tipHoldKeyframes": {
     "description": "Tooltip on the graph editor's Hold button. One or two words."
@@ -14303,10 +14239,6 @@
   "tipValueGraph": "Value graph",
   "@tipValueGraph": {
     "description": "Tooltip: show value against time. One or two words."
-  },
-  "tipCacheFrames": "Cache frames",
-  "@tipCacheFrames": {
-    "description": "Tooltip on the Viewer deck's mark that keeps finished frames for replay: lit while frames are kept on the graphics card, in memory and on disk; off, every frame is drawn again."
   },
   "tipViewerCacheReady": "Cache ready",
   "@tipViewerCacheReady": {
@@ -16045,17 +15977,9 @@
   "@workAreaClear": {
     "description": "Menu item: go back to previewing the whole composition."
   },
-  "cutLiftWorkArea": "Lift work area",
-  "@cutLiftWorkArea": {
-    "description": "Cut timeline, ruler menu: take out what is inside the work area, leaving an empty gap where it was."
-  },
-  "cutExtractWorkArea": "Extract work area",
-  "@cutExtractWorkArea": {
-    "description": "Cut timeline, ruler menu: take out what is inside the work area and close the gap, so what follows moves earlier."
-  },
   "cutSplitAllTracks": "Split all tracks",
   "@cutSplitAllTracks": {
-    "description": "Cut timeline, ruler menu: cut every clip under the playhead in two, on every track."
+    "description": "NLE timeline, ruler menu: cut every clip under the playhead in two, on every track."
   },
   "workAreaEnd": "Work area ends here",
   "@workAreaEnd": {
@@ -16085,85 +16009,77 @@
   "@workspaceRetiming": {
     "description": "The name of a panel arrangement, tuned for shaping how things move: the Easing panel down the right and a tall Timeline. 'Retiming' is the gerund of the Lumit term Retime — keep it a noun for the kind of work."
   },
-  "workspaceCut": "Cut",
+  "workspaceCut": "NLE",
   "@workspaceCut": {
-    "description": "The name of a panel arrangement, tuned for cutting long footage into clips: the Cut timeline across the bottom. A verb used as a noun, as an editor says 'the cut'."
-  },
-  "panelCutTimeline": "Cut timeline",
-  "@panelCutTimeline": {
-    "description": "Panel title: the timeline of the Cut arrangement, one row per Sequence layer with the clips laid along it."
+    "description": "The name of a panel arrangement, tuned for cutting long footage into clips: the NLE timeline across the bottom. A verb used as a noun, as an editor says 'the cut'."
   },
   "cutToolSelect": "Select",
   "@cutToolSelect": {
-    "description": "A tool on the Cut timeline's strip: the pointer that picks, moves and trims clips."
+    "description": "A tool on the NLE timeline's strip: the pointer that picks, moves and trims clips."
   },
   "cutToolRazor": "Razor",
   "@cutToolRazor": {
-    "description": "A tool on the Cut timeline's strip: a click cuts a clip where the pointer is."
+    "description": "A tool on the NLE timeline's strip: a click cuts a clip where the pointer is."
   },
   "cutToolRipple": "Ripple",
   "@cutToolRipple": {
-    "description": "A tool on the Cut timeline's strip: trimming a clip's edge moves everything after it to close or open the room."
+    "description": "A tool on the NLE timeline's strip: trimming a clip's edge moves everything after it to close or open the room."
   },
   "cutToolRoll": "Roll",
   "@cutToolRoll": {
-    "description": "A tool on the Cut timeline's strip: dragging an edit point trims one clip as the other extends."
+    "description": "A tool on the NLE timeline's strip: dragging an edit point trims one clip as the other extends."
   },
   "cutToolSlip": "Slip",
   "@cutToolSlip": {
-    "description": "A tool on the Cut timeline's strip: dragging a clip changes which frames of its source it shows, without moving it."
+    "description": "A tool on the NLE timeline's strip: dragging a clip changes which frames of its source it shows, without moving it."
   },
   "cutToolSlide": "Slide",
   "@cutToolSlide": {
-    "description": "A tool on the Cut timeline's strip: dragging a clip moves it between its neighbours, which trim to stay against it."
+    "description": "A tool on the NLE timeline's strip: dragging a clip moves it between its neighbours, which trim to stay against it."
   },
   "cutSnap": "Snap",
   "@cutSnap": {
-    "description": "A toggle on the Cut timeline's strip: whether a dragged clip lands on the edit points, markers and playhead near it."
+    "description": "A toggle on the NLE timeline's strip: whether a dragged clip lands on the edit points, markers and playhead near it."
   },
   "cutLinked": "Linked",
   "@cutLinked": {
-    "description": "A toggle on the Cut timeline's strip: whether a picture clip and the clip carrying its sound are selected and edited together."
+    "description": "A toggle on the NLE timeline's strip: whether a picture clip and the clip carrying its sound are selected and edited together."
   },
   "cutAutoRipple": "Auto ripple",
   "@cutAutoRipple": {
-    "description": "A toggle on the Cut timeline's strip: while on, deleting, trimming or moving a clip moves everything after it by as much. Two words."
+    "description": "A toggle on the NLE timeline's strip: while on, deleting, trimming or moving a clip moves everything after it by as much. Two words."
   },
   "cutAutoCrossfade": "Auto crossfade",
   "@cutAutoCrossfade": {
-    "description": "A toggle on the Cut timeline's strip: while on, a clip dragged across the end of another keeps the overlap, which plays as a dissolve or a crossfade. Two words."
+    "description": "A toggle on the NLE timeline's strip: while on, a clip dragged across the end of another keeps the overlap, which plays as a dissolve or a crossfade. Two words."
   },
   "cutQuantise": "Quantise",
   "@cutQuantise": {
-    "description": "A toggle on the Cut timeline's strip: while on, sound clips move in whole frames. Off, a sound clip can sit between two frames. One word."
+    "description": "A toggle on the NLE timeline's strip: while on, sound clips move in whole frames. Off, a sound clip can sit between two frames. One word."
   },
   "cutSpeedLines": "Speed",
   "@cutSpeedLines": {
-    "description": "A toggle on the Cut timeline's strip: while on, each picture clip shows its playback speed as a line across it that can be dragged, like Vegas's velocity envelope. One word. Speed, never velocity."
+    "description": "A toggle on the NLE timeline's strip: while on, each picture clip shows its playback speed as a line across it that can be dragged, like Vegas's velocity envelope. One word. Speed, never velocity."
   },
   "cutGroup": "Group",
   "@cutGroup": {
-    "description": "Cut timeline, clip right-click menu: put the picked clips in one group, so picking or moving one takes the rest. One word."
+    "description": "NLE timeline, clip right-click menu: put the picked clips in one group, so picking or moving one takes the rest. One word."
   },
   "cutUngroup": "Ungroup",
   "@cutUngroup": {
-    "description": "Cut timeline, clip right-click menu: take the picked clips out of their group. One word."
-  },
-  "cutSpeedMenu": "Speed",
-  "@cutSpeedMenu": {
-    "description": "Cut timeline, clip right-click menu: the submenu holding the clip's speed commands. One word."
+    "description": "NLE timeline, clip right-click menu: take the picked clips out of their group. One word."
   },
   "cutCopySpeed": "Copy speed",
   "@cutCopySpeed": {
-    "description": "Cut timeline, clip menu, Speed submenu: remember this clip's speed line, its points and curves, to paste onto other clips."
+    "description": "NLE timeline, clip menu, Speed submenu: remember this clip's speed line, its points and curves, to paste onto other clips."
   },
   "cutPasteSpeed": "Paste speed",
   "@cutPasteSpeed": {
-    "description": "Cut timeline, clip menu, Speed submenu: give every picked picture clip the speed line copied last, stretched to each clip's length."
+    "description": "NLE timeline, clip menu, Speed submenu: give every picked picture clip the speed line copied last, stretched to each clip's length."
   },
   "cutSwitchOn": "{name} on",
   "@cutSwitchOn": {
-    "description": "Status line, after a Cut timeline switch is turned on from the keyboard. {name} is the switch's own label, such as Auto ripple.",
+    "description": "Status line, after an NLE timeline switch is turned on from the keyboard. {name} is the switch's own label, such as Auto ripple.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -16172,7 +16088,7 @@
   },
   "cutSwitchOff": "{name} off",
   "@cutSwitchOff": {
-    "description": "Status line, after a Cut timeline switch is turned off from the keyboard. {name} is the switch's own label, such as Auto ripple.",
+    "description": "Status line, after an NLE timeline switch is turned off from the keyboard. {name} is the switch's own label, such as Auto ripple.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -16185,19 +16101,19 @@
   },
   "clipBlendFromLayer": "From layer",
   "@clipBlendFromLayer": {
-    "description": "The first choice in a clip's Blend mode list, in the Effect controls panel with one clip of a Sequence layer picked and on the clip's menu in the Cut timeline. The clip uses its layer's blend mode and has none of its own."
+    "description": "The first choice in a clip's Blend mode list, in the Effect controls panel with one clip of a Sequence layer picked and on the clip's menu in the NLE timeline. The clip uses its layer's blend mode and has none of its own."
   },
   "clipColour": "Clip colour",
   "@clipColour": {
-    "description": "Submenu on a clip's right-click menu in the Cut timeline and the Audio timeline. It gives the picked clips a colour of their own, in place of their track's."
+    "description": "Submenu on a clip's right-click menu in the NLE timeline and the Audio timeline. It gives the picked clips a colour of their own, in place of their track's."
   },
-  "clipColourFromTrack": "Track colour",
+  "clipColourFromTrack": "Default colour",
   "@clipColourFromTrack": {
     "description": "The first row of the Clip colour submenu. The clip takes its track's colour again and has none of its own."
   },
   "cutBypassEffects": "Bypass effects",
   "@cutBypassEffects": {
-    "description": "Cut timeline, right-click on a clip that has effects of its own: a ticked row that turns them all off without removing them."
+    "description": "NLE timeline, right-click on a clip that has effects of its own: a ticked row that turns them all off without removing them."
   },
   "insertBus": "Insert bus",
   "@insertBus": {
@@ -16209,7 +16125,7 @@
   },
   "audioSoloSafe": "Solo safe",
   "@audioSoloSafe": {
-    "description": "Right-click menu on a sound layer (Mixer strip, Audio and Cut timeline track heads, Audio panel): a ticked row. A solo safe layer keeps sounding while another layer is soloed."
+    "description": "Right-click menu on a sound layer (Mixer strip, Audio and NLE timeline track heads, Audio panel): a ticked row. A solo safe layer keeps sounding while another layer is soloed."
   },
   "audioAutomation": "Automation",
   "@audioAutomation": {
@@ -16312,148 +16228,93 @@
       }
     }
   },
-  "insertAudioLayer": "Insert audio layer",
-  "@insertAudioLayer": {
-    "description": "Cut and Audio timelines, right-click on the empty ground below the rows: adds an empty layer for sound clips."
-  },
-  "insertVideoLayer": "Insert Sequence layer",
-  "@insertVideoLayer": {
-    "description": "Cut timeline, right-click on the empty ground below the rows: adds an empty Sequence layer for picture clips."
-  },
   "insertTitle": "Insert title",
   "@insertTitle": {
-    "description": "Cut timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
+    "description": "NLE timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
   },
   "insertFootage": "Insert footage…",
   "@insertFootage": {
-    "description": "Layer ▸ New, the Timeline's New layer menu, and the Cut timeline's right-click menus: picks video, image or sound files, imports them and puts them in the composition at the playhead, or at the frame under the pointer on the Cut timeline's lanes."
+    "description": "Layer ▸ New, the Timeline's New layer menu, and the NLE timeline's right-click menus: picks video, image or sound files, imports them and puts them in the composition at the playhead, or at the frame under the pointer on the NLE timeline's lanes."
   },
   "insertSolid": "Insert solid",
   "@insertSolid": {
-    "description": "Cut timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
-  },
-  "insertAdjustmentLayer": "Insert adjustment layer",
-  "@insertAdjustmentLayer": {
-    "description": "Cut timeline, right-click on the empty ground below the rows: adds an Adjustment layer."
+    "description": "NLE timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
   },
   "cutCloseGap": "Close gap",
   "@cutCloseGap": {
-    "description": "Cut timeline, right-click on empty room between clips: everything after the gap moves earlier to close it."
+    "description": "NLE timeline, right-click on empty room between clips: everything after the gap moves earlier to close it."
   },
   "cutRippleDelete": "Ripple delete",
   "@cutRippleDelete": {
-    "description": "Cut timeline, clip menu: remove the clip and close the room it leaves, so everything after it moves earlier."
+    "description": "NLE timeline, clip menu: remove the clip and close the room it leaves, so everything after it moves earlier."
   },
   "cutNoTracks": "Drop footage here.",
   "@cutNoTracks": {
-    "description": "Shown across the Cut timeline's empty rows when the composition has no layers. 'Tracks' is this panel's own word for its rows."
+    "description": "Shown across the NLE timeline's empty rows when the composition has no layers. 'Tracks' is this panel's own word for its rows."
   },
   "cutMixVolume": "Vol",
   "@cutMixVolume": {
-    "description": "Cut timeline, a sound track's header: short label inside the slider that sets how loud the track is. Keep it to three or four letters."
+    "description": "NLE timeline, a sound track's header: short label inside the slider that sets how loud the track is. Keep it to three or four letters."
   },
   "cutMixLevel": "Level",
   "@cutMixLevel": {
-    "description": "Cut timeline, a picture track's header: short label inside the slider that sets how see-through the track is (its opacity). Keep it short."
+    "description": "NLE timeline, a picture track's header: short label inside the slider that sets how see-through the track is (its opacity). Keep it short."
   },
   "cutResetLevel": "Reset level",
   "@cutResetLevel": {
-    "description": "Cut timeline, menu on a picture track's Level slider and on its header: put the track's opacity back to 100%."
-  },
-  "cutPanCropTitle": "Pan/Crop",
-  "@cutPanCropTitle": {
-    "description": "Cut timeline: title of the window that sets which part of a clip's picture fills the frame, as Vegas's Pan/Crop window."
-  },
-  "cutPanCropX": "X",
-  "@cutPanCropX": {
-    "description": "Cut timeline, Pan/Crop window: label beside the across position of the box's centre, in pixels."
-  },
-  "cutPanCropY": "Y",
-  "@cutPanCropY": {
-    "description": "Cut timeline, Pan/Crop window: label beside the up-and-down position of the box's centre, in pixels."
-  },
-  "cutPanCropWidth": "Width",
-  "@cutPanCropWidth": {
-    "description": "Cut timeline, Pan/Crop window: label beside the width of the box, the part of the picture that fills the frame, in pixels."
-  },
-  "cutPanCropHeight": "Height",
-  "@cutPanCropHeight": {
-    "description": "Cut timeline, Pan/Crop window: label beside the height of the box, in pixels."
-  },
-  "cutPanCropRotation": "Rotation",
-  "@cutPanCropRotation": {
-    "description": "Cut timeline, Pan/Crop window: label beside how far the box is turned, in degrees."
-  },
-  "cutPanCropCentre": "Centre",
-  "@cutPanCropCentre": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box back in the middle of the picture, keeping its size and rotation."
-  },
-  "cutPanCropResetRotation": "Reset rotation",
-  "@cutPanCropResetRotation": {
-    "description": "Pan/Crop window, right-click menu on the picture: put the box's rotation back to none."
-  },  "cutPanCropLockAspect": "Lock aspect",
-  "@cutPanCropLockAspect": {
-    "description": "Cut timeline, Pan/Crop window: checkbox that keeps the box's width and height in proportion while it is resized."
-  },
-  "cutPanCropFill": "Fill frame",
-  "@cutPanCropFill": {
-    "description": "Cut timeline, Pan/Crop window: button that puts the box back over the whole picture, unturned, so the clip fills the frame as it was."
+    "description": "NLE timeline, menu on a picture track's Level slider and on its header: put the track's opacity back to 100%."
   },
   "cutOpenInSource": "Open in Source",
   "@cutOpenInSource": {
-    "description": "Cut timeline, clip menu: load this clip's footage into the Viewer's source side."
-  },
-  "cutPanCropMenu": "Pan/Crop…",
-  "@cutPanCropMenu": {
-    "description": "Cut timeline, clip menu: open the Pan/Crop window on this clip."
+    "description": "NLE timeline, clip menu: load this clip's footage into the Viewer's source side."
   },
   "cutTrimMenu": "Trim to playhead",
   "@cutTrimMenu": {
-    "description": "Cut timeline, clip menu: heading of the rows that bring an edge of the clip to the playhead."
+    "description": "NLE timeline, clip menu: heading of the rows that bring an edge of the clip to the playhead."
   },
   "cutTrimStart": "Trim start",
   "@cutTrimStart": {
-    "description": "Cut timeline, clip menu, Trim to playhead: the clip's start moves to the playhead and nothing else moves."
+    "description": "NLE timeline, clip menu, Trim to playhead: the clip's start moves to the playhead and nothing else moves."
   },
   "cutTrimEnd": "Trim end",
   "@cutTrimEnd": {
-    "description": "Cut timeline, clip menu, Trim to playhead: the clip's end moves to the playhead and nothing else moves."
+    "description": "NLE timeline, clip menu, Trim to playhead: the clip's end moves to the playhead and nothing else moves."
   },
   "cutRippleTrimStart": "Ripple trim start",
   "@cutRippleTrimStart": {
-    "description": "Cut timeline, clip menu, Trim to playhead: the clip's start moves to the playhead and what follows closes up behind it."
+    "description": "NLE timeline, clip menu, Trim to playhead: the clip's start moves to the playhead and what follows closes up behind it."
   },
   "cutRippleTrimEnd": "Ripple trim end",
   "@cutRippleTrimEnd": {
-    "description": "Cut timeline, clip menu, Trim to playhead: the clip's end moves to the playhead and what follows closes up behind it."
+    "description": "NLE timeline, clip menu, Trim to playhead: the clip's end moves to the playhead and what follows closes up behind it."
   },
   "cutTransitionMenu": "Transition",
   "@cutTransitionMenu": {
-    "description": "Cut timeline, clip menu: heading of the dissolve and fade rows."
+    "description": "NLE timeline, clip menu: heading of the dissolve and fade rows."
   },
   "cutSoundMenu": "Sound",
   "@cutSoundMenu": {
-    "description": "Cut timeline, clip menu: heading of the rows about a picture clip's sound (normalise, detach, audio streams)."
+    "description": "NLE timeline, clip menu: heading of the rows about a picture clip's sound (normalise, detach, audio streams)."
   },
   "cutUseEffects": "Use effects",
   "@cutUseEffects": {
-    "description": "Cut timeline, clip menu: turn a clip's bypassed effects back on. The other side of Bypass effects."
+    "description": "NLE timeline, clip menu: turn a clip's bypassed effects back on. The other side of Bypass effects."
   },
   "cutSelectTrack": "Select layer",
   "@cutSelectTrack": {
-    "description": "Cut and Audio timelines, layer head and clip menus: pick every clip on this layer."
+    "description": "NLE and Audio timelines, layer head and clip menus: pick every clip on this layer."
   },
   "cutResetHeight": "Reset height",
   "@cutResetHeight": {
-    "description": "Cut timeline, Audio timeline and sequence view, menu on a track or a divider that has been dragged: back to the usual height."
+    "description": "NLE timeline, Audio timeline and sequence view, menu on a track or a divider that has been dragged: back to the usual height."
   },
   "cutResetWidth": "Reset width",
   "@cutResetWidth": {
-    "description": "Cut timeline, menu on the right edge of the track heads: back to the usual width."
+    "description": "NLE timeline, menu on the right edge of the track heads: back to the usual width."
   },
   "cutFadeLengthMenu": "Length…",
   "@cutFadeLengthMenu": {
-    "description": "Cut timeline, menu on a fade or a dissolve: type how long it runs."
+    "description": "NLE timeline, menu on a fade or a dissolve: type how long it runs."
   },
   "cutFadeLengthTitle": "Length in frames",
   "@cutFadeLengthTitle": {
@@ -16461,23 +16322,23 @@
   },
   "cutMenuSplit": "Split",
   "@cutMenuSplit": {
-    "description": "Cut timeline, right-click menu on a clip: cut the picked clips in two at the playhead, as Vegas's Split."
+    "description": "NLE timeline, right-click menu on a clip: cut the picked clips in two at the playhead, as Vegas's Split."
   },
   "cutVolumeEnvelope": "Volume envelope",
   "@cutVolumeEnvelope": {
-    "description": "Cut and Audio timelines, right-click menu on a sound track's header: show or hide the line across the track that sets its loudness over time. Ticked while shown."
+    "description": "NLE and Audio timelines, right-click menu on a sound track's header: show or hide the line across the track that sets its loudness over time. Ticked while shown."
   },
   "cutPanEnvelope": "Pan envelope",
   "@cutPanEnvelope": {
-    "description": "Cut and Audio timelines, right-click menu on a sound track's header: show or hide the line across the track that sets its left-right balance over time. Ticked while shown."
+    "description": "NLE and Audio timelines, right-click menu on a sound track's header: show or hide the line across the track that sets its left-right balance over time. Ticked while shown."
   },
   "envelopePointSet": "Set value…",
   "@envelopePointSet": {
-    "description": "Cut timeline — envelope point menu: type the value for this point in a small field."
+    "description": "NLE timeline — envelope point menu: type the value for this point in a small field."
   },
   "envelopeThin": "Thin points",
   "@envelopeThin": {
-    "description": "Cut timeline — envelope menu: take away the points the curve does not need."
+    "description": "NLE timeline — envelope menu: take away the points the curve does not need."
   },
   "envelopePointReset": "Reset",
   "@envelopePointReset": {
@@ -16503,33 +16364,29 @@
   "@envelopePastePan": {
     "description": "Pan envelope, right-click the line: give this track the pan line copied last."
   },
-  "cutSpeedLineHere": "Speed line",
-  "@cutSpeedLineHere": {
-    "description": "Cut timeline, a picture clip's Speed submenu: show or hide the line across this one clip that draws and edits its speed, as Vegas's velocity envelope on one event. Ticked while shown."
-  },
   "cutTakeMenu": "Take",
   "@cutTakeMenu": {
-    "description": "Cut timeline, right-click menu on a clip that holds several takes: submenu listing them, the one showing ticked, as Vegas's Take submenu. A take is another piece of media the same clip can show in its place."
+    "description": "NLE timeline, right-click menu on a clip that holds several takes: submenu listing them, the one showing ticked, as Vegas's Take submenu. A take is another piece of media the same clip can show in its place."
   },
   "cutDeleteTake": "Delete take",
   "@cutDeleteTake": {
-    "description": "Cut timeline, a clip's Take submenu: remove the take showing from the clip, which then shows the next one."
+    "description": "NLE timeline, a clip's Take submenu: remove the take showing from the clip, which then shows the next one."
   },
   "cutPasteAttributes": "Paste attributes",
   "@cutPasteAttributes": {
-    "description": "Cut timeline, right-click menu on a clip: give the picked clips the copied clip's effects, gain, opacity, blend mode, fades and speed, as Vegas's Paste Event Attributes."
+    "description": "NLE timeline, right-click menu on a clip: give the picked clips the copied clip's effects, gain, opacity, blend mode, fades and speed, as Vegas's Paste Event Attributes."
   },
   "cutMinimiseTracks": "Minimise all tracks",
   "@cutMinimiseTracks": {
-    "description": "Cut and Audio timelines, right-click menu on a track's header: make every track as short as it goes, or, when they all already are, put them back to the usual height."
+    "description": "NLE and Audio timelines, right-click menu on a track's header: make every track as short as it goes, or, when they all already are, put them back to the usual height."
   },
   "cutSelectToEnd": "Select to end",
   "@cutSelectToEnd": {
-    "description": "Cut timeline, right-click menu on a clip: select this clip and every clip after it, on the tracks in play, as Vegas's Select events to end."
+    "description": "NLE timeline, right-click menu on a clip: select this clip and every clip after it, on the tracks in play, as Vegas's Select events to end."
   },
   "cutDragDelta": "{delta} f",
   "@cutDragDelta": {
-    "description": "Cut timeline: the small readout pill beside the pointer while a clip is moved, trimmed, rolled, slipped or slid, saying how far it has gone in frames. The number arrives with its sign, '+12' or '-3'. Very small mono type; 'f' is the Timeline's own abbreviation for frames.",
+    "description": "NLE timeline: the small readout pill beside the pointer while a clip is moved, trimmed, rolled, slipped or slid, saying how far it has gone in frames. The number arrives with its sign, '+12' or '-3'. Very small mono type; 'f' is the Timeline's own abbreviation for frames.",
     "placeholders": {
       "delta": {
         "type": "String"
@@ -16538,7 +16395,7 @@
   },
   "cutFadeLength": "{frames} f",
   "@cutFadeLength": {
-    "description": "Cut timeline: the small readout pill beside the pointer while a fade handle at a clip's corner is dragged, saying how long the fade now is in frames. Very small mono type; 'f' is the Timeline's own abbreviation for frames.",
+    "description": "NLE timeline: the small readout pill beside the pointer while a fade handle at a clip's corner is dragged, saying how long the fade now is in frames. Very small mono type; 'f' is the Timeline's own abbreviation for frames.",
     "placeholders": {
       "frames": {
         "type": "String"
@@ -16547,59 +16404,59 @@
   },
   "cutDissolve": "Dissolve",
   "@cutDissolve": {
-    "description": "Cut timeline, Transition list: the overlap fades one clip into the other. The rest of the list is the other transitions, in groups."
+    "description": "NLE timeline, Transition list: the overlap fades one clip into the other. The rest of the list is the other transitions, in groups."
   },
   "cutTransitionWipes": "Wipes",
   "@cutTransitionWipes": {
-    "description": "Cut timeline, Transition menu: the flyout of transitions that wipe one clip off to show the other."
+    "description": "NLE timeline, Transition menu: the flyout of transitions that wipe one clip off to show the other."
   },
   "cutTransitionMoves": "Moves",
   "@cutTransitionMoves": {
-    "description": "Cut timeline, Transition menu: the flyout of transitions that move the pictures."
+    "description": "NLE timeline, Transition menu: the flyout of transitions that move the pictures."
   },
   "cutTransitionHits": "Hits",
   "@cutTransitionHits": {
-    "description": "Cut timeline, Transition menu: the flyout of transitions that flash, blur or distort both clips, strongest in the middle of the cut."
+    "description": "NLE timeline, Transition menu: the flyout of transitions that flash, blur or distort both clips, strongest in the middle of the cut."
   },
   "fxFlip": "Flip",
   "@fxFlip": {
-    "description": "Cut timeline, Transition menu: a Card wipe look that turns the whole picture over as one card."
+    "description": "NLE timeline, Transition menu: a Card wipe look that turns the whole picture over as one card."
   },
   "fxShutters": "Shutters",
   "@fxShutters": {
-    "description": "Cut timeline, Transition menu: a Card wipe look that turns the picture over as a row of tall slats."
+    "description": "NLE timeline, Transition menu: a Card wipe look that turns the picture over as a row of tall slats."
   },
   "fxDipToBlack": "Dip to black",
   "@fxDipToBlack": {
-    "description": "Cut timeline, Transition menu: a Flash look that goes to black in the middle of the cut."
+    "description": "NLE timeline, Transition menu: a Flash look that goes to black in the middle of the cut."
   },
   "fxBlurDissolve": "Blur dissolve",
   "@fxBlurDissolve": {
-    "description": "Cut timeline, Transition menu: the two clips blur as they dissolve, sharpest at both ends."
+    "description": "NLE timeline, Transition menu: the two clips blur as they dissolve, sharpest at both ends."
   },
   "fxSmear": "Smear",
   "@fxSmear": {
-    "description": "Cut timeline, Transition menu: a sideways streak that swells over the cut. Also the Move effect's control for how much of the move is streaked."
+    "description": "NLE timeline, Transition menu: a sideways streak that swells over the cut. Also the Move effect's control for how much of the move is streaked."
   },
   "fxZoomBlur": "Zoom blur",
   "@fxZoomBlur": {
-    "description": "Cut timeline, Transition menu: a Radial blur look that streaks out from the middle over the cut."
+    "description": "NLE timeline, Transition menu: a Radial blur look that streaks out from the middle over the cut."
   },
   "fxSpinBlur": "Spin blur",
   "@fxSpinBlur": {
-    "description": "Cut timeline, Transition menu: a Radial blur look that blurs round the middle over the cut."
+    "description": "NLE timeline, Transition menu: a Radial blur look that blurs round the middle over the cut."
   },
   "fxGlitch": "Glitch",
   "@fxGlitch": {
-    "description": "Cut timeline, Transition menu: a Block glitch look that tears the picture into blocks over the cut."
+    "description": "NLE timeline, Transition menu: a Block glitch look that tears the picture into blocks over the cut."
   },
   "fxGlitchSlices": "Glitch slices",
   "@fxGlitchSlices": {
-    "description": "Cut timeline, Transition menu: a Block glitch look that tears the picture into repeating strips over the cut."
+    "description": "NLE timeline, Transition menu: a Block glitch look that tears the picture into repeating strips over the cut."
   },
   "fxPixelate": "Pixelate",
   "@fxPixelate": {
-    "description": "Cut timeline, Transition menu: the picture breaks into big blocks and back over the cut."
+    "description": "NLE timeline, Transition menu: the picture breaks into big blocks and back over the cut."
   },
   "fxMove": "Move",
   "@fxMove": {
@@ -16699,7 +16556,7 @@
   },
   "fxFilmBurn": "Film burn",
   "@fxFilmBurn": {
-    "description": "Cut timeline, Transition menu, and a Light leak preset: a hot, fast light leak that burns the picture towards yellow in the middle of the cut."
+    "description": "NLE timeline, Transition menu, and a Light leak preset: a hot, fast light leak that burns the picture towards yellow in the middle of the cut."
   },
   "fxNeonTube": "Neon tube",
   "@fxNeonTube": {
@@ -16723,7 +16580,7 @@
   },
   "fxSliceGlitch": "Slice glitch",
   "@fxSliceGlitch": {
-    "description": "Cut timeline, Transition menu, and a Slices preset: many thin strips that leave in a random order, smeared as they go."
+    "description": "NLE timeline, Transition menu, and a Slices preset: many thin strips that leave in a random order, smeared as they go."
   },
   "fxAlternate": "Alternate",
   "@fxAlternate": {
@@ -16739,27 +16596,27 @@
   },
   "fxBlocks": "Blocks",
   "@fxBlocks": {
-    "description": "Cut timeline, Transition menu: a Luma fade look where the picture goes away in square blocks, one at a time in a random order."
+    "description": "NLE timeline, Transition menu: a Luma fade look where the picture goes away in square blocks, one at a time in a random order."
   },
   "fxNoiseDissolve": "Noise dissolve",
   "@fxNoiseDissolve": {
-    "description": "Cut timeline, Transition menu: a Luma fade look where the picture goes away in soft, cloudy patches."
+    "description": "NLE timeline, Transition menu: a Luma fade look where the picture goes away in soft, cloudy patches."
   },
   "fxSoftIris": "Soft iris",
   "@fxSoftIris": {
-    "description": "Cut timeline, Transition menu: a Luma fade look where a soft-edged circle opens from the centre to show the incoming picture."
+    "description": "NLE timeline, Transition menu: a Luma fade look where a soft-edged circle opens from the centre to show the incoming picture."
   },
   "cutRemoveTransition": "Remove transition",
   "@cutRemoveTransition": {
-    "description": "Cut timeline, Transition list: take the transition off the edit point nearer the pointer, so the two clips meet at a plain cut again."
+    "description": "NLE timeline, Transition list: take the transition off the edit point nearer the pointer, so the two clips meet at a plain cut again."
   },
   "cutFreezeFrame": "Freeze frame…",
   "@cutFreezeFrame": {
-    "description": "Cut and Audio timelines, clip menu: asks how long, then holds the frame at the playhead as a clip of its own and moves what follows later."
+    "description": "NLE and Audio timelines, clip menu: asks how long, then holds the frame at the playhead as a clip of its own and moves what follows later."
   },
   "cutNewCompositionFromSelection": "New composition from selection",
   "@cutNewCompositionFromSelection": {
-    "description": "Cut and Audio timelines, clip menu with several clips picked: moves them into a new composition and leaves one clip playing it."
+    "description": "NLE and Audio timelines, clip menu with several clips picked: moves them into a new composition and leaves one clip playing it."
   },
   "cutSelectionCompName": "{comp} selection",
   "@cutSelectionCompName": {
@@ -16782,35 +16639,35 @@
   },
   "cutAddDissolve": "Add dissolve",
   "@cutAddDissolve": {
-    "description": "Cut timeline, clip menu: put a one-second dissolve on the edit point nearer the pointer, so the two clips overlap and the later one fades in over the earlier."
+    "description": "NLE timeline, clip menu: put a one-second dissolve on the edit point nearer the pointer, so the two clips overlap and the later one fades in over the earlier."
   },
   "cutRemoveDissolve": "Remove dissolve",
   "@cutRemoveDissolve": {
-    "description": "Cut timeline, clip menu: take the dissolve off the edit point nearer the pointer, so the two clips meet at a plain cut again."
+    "description": "NLE timeline, clip menu: take the dissolve off the edit point nearer the pointer, so the two clips meet at a plain cut again."
   },
   "cutFadeIn": "Fade in",
   "@cutFadeIn": {
-    "description": "Cut timeline, clip menu: fade the clip in from transparent, or from silence, over its first second."
+    "description": "NLE timeline, clip menu: fade the clip in from transparent, or from silence, over its first second."
   },
   "cutFadeOut": "Fade out",
   "@cutFadeOut": {
-    "description": "Cut timeline, clip menu: fade the clip out to transparent, or to silence, over its last second."
+    "description": "NLE timeline, clip menu: fade the clip out to transparent, or to silence, over its last second."
   },
   "cutRemoveFadeIn": "Remove fade in",
   "@cutRemoveFadeIn": {
-    "description": "Cut timeline, clip menu: clear the fade at the clip's start."
+    "description": "NLE timeline, clip menu: clear the fade at the clip's start."
   },
   "cutRemoveFadeOut": "Remove fade out",
   "@cutRemoveFadeOut": {
-    "description": "Cut timeline, clip menu: clear the fade at the clip's end."
+    "description": "NLE timeline, clip menu: clear the fade at the clip's end."
   },
   "cutNewCompositionFromClip": "New composition from clip",
   "@cutNewCompositionFromClip": {
-    "description": "Cut timeline and Audio timeline, clip menu: make a composition holding the clip's footage, point the clip at it, and bring that composition to the front."
+    "description": "NLE timeline and Audio timeline, clip menu: make a composition holding the clip's footage, point the clip at it, and bring that composition to the front."
   },
   "cutOpenComposition": "Open composition",
   "@cutOpenComposition": {
-    "description": "Cut timeline and Audio timeline, clip menu of a clip that already plays a composition: bring that composition to the front."
+    "description": "NLE timeline and Audio timeline, clip menu of a clip that already plays a composition: bring that composition to the front."
   },
   "blendColourBurn": "Colour burn",
   "@blendColourBurn": {
@@ -19620,6 +19477,10 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportSettings": "Export settings",
+  "@panelExportSettings": {
+    "description": "Panel name: the settings a composition is exported with."
+  },
   "exportQueueNotWaiting": "No longer waiting",
   "@exportQueueNotWaiting": {
     "description": "Export dialog, opened from a queue item: shown in the footer when the item started or was removed before its changes were saved."
@@ -20339,23 +20200,6 @@
   "@timelineSoundMix": {
     "description": "The name of the row pinned at the foot of the Timeline that stands for the composition's whole mix: every audio layer through its fader, the master fader and the limiter. Once a composition has been mixed its audio layers fold away behind this row. Also the name given to the nested composition that Convert to precomp makes, and the name of the undo step that marks a composition mixed. Sentence case, two words."
   },
-  "timelineSoundMixFolded": "{count, plural, =1{1 layer} other{{count} layers}}",
-  "@timelineSoundMixFolded": {
-    "description": "Small caption on the Sound mix row saying how many audio layers are folded away behind it. {count} is that number.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "soundMixOpenWorkspace": "Open Audio workspace",
-  "@soundMixOpenWorkspace": {
-    "description": "First entry in the right-click menu on the Timeline's Sound mix row: it switches to the Audio workspace, where the mix is made. A double click on the row does the same. Sentence case."
-  },
-  "soundMixConvertToPrecomp": "Convert to precomp",
-  "@soundMixConvertToPrecomp": {
-    "description": "Second entry in the right-click menu on the Timeline's Sound mix row: it packs the composition's audio layers into one nested composition and leaves a precomp layer in their place, which takes the row away for good. Sentence case."
-  },
   "mixerMaster": "Master",
   "@mixerMaster": {
     "description": "The Mixer panel's right-hand strip: the fader over the summed mix, ahead of the limiter. A mixing-desk term."
@@ -20511,10 +20355,6 @@
   "audioAddEffect": "Add audio effect",
   "@audioAddEffect": {
     "description": "Right-click menu on a sound layer or clip: opens the list of audio effects to add to it."
-  },
-  "audioTracksResetHeights": "Reset all heights",
-  "@audioTracksResetHeights": {
-    "description": "Right-click menu on the Audio timeline's column header: puts every track back to its usual height."
   },
   "mixerLimiter": "Limiter",
   "@mixerLimiter": {
@@ -21484,7 +21324,7 @@
   },
   "settingsQuantiseSound": "Sound moves in whole frames",
   "@settingsQuantiseSound": {
-    "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
+    "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the NLE or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
   "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
   "@settingsWheelLoopsTabs": {
@@ -21492,7 +21332,7 @@
   },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
-    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
+    "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the NLE timeline and the Audio timeline. On by default."
   },
   "settingsThumbnailsOnFootageRows": "Thumbnails on footage rows",
   "@settingsThumbnailsOnFootageRows": {
@@ -22996,7 +22836,7 @@
   "@captionStyleSample": {
     "description": "Three short words drawn in each caption style's tile, to show the look. The second word is drawn as the one being said. Keep it to three short words."
   },
-  "speechInstallTitle": "Speech model",
+  "speechInstallTitle": "Speech models",
   "@speechInstallTitle": {
     "description": "Title of the dialog that installs what Lumit needs to hear speech."
   },
@@ -23004,13 +22844,48 @@
   "@speechInstallChecking": {
     "description": "The speech model dialog while the list of addons is fetched."
   },
+  "speechInstallLanguages": "{count, plural, =1{1 language} other{{count} languages}}",
+  "@speechInstallLanguages": {
+    "description": "Speech models dialog: how many languages a model hears, beside its name.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechInstallLanguagesOf": "Languages of {name}",
+  "@speechInstallLanguagesOf": {
+    "description": "Speech models dialog: what a screen reader says for the arrow that lists the languages a model hears.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechInstallInstalled": "Installed",
+  "@speechInstallInstalled": {
+    "description": "Speech models dialog: stands in place of the download size of a model that is already installed."
+  },
+  "speechInstallNotHeard": "Nothing ticked hears {language}",
+  "@speechInstallNotHeard": {
+    "description": "Speech models dialog, at the foot: none of the ticked models knows the language of the recording.",
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
+  "speechInstallNoDetect": "Nothing ticked detects the language",
+  "@speechInstallNoDetect": {
+    "description": "Speech models dialog, at the foot: the language was left to be detected and none of the ticked models can."
+  },
+  "speechInstallNoEnglish": "Nothing ticked translates into English",
+  "@speechInstallNoEnglish": {
+    "description": "Speech models dialog, at the foot: a translation into English was asked for and none of the ticked models can write one."
+  },
   "speechInstallNoneOffered": "No speech model is offered for this computer.",
   "@speechInstallNoneOffered": {
     "description": "The speech model dialog when the list of addons has none to install."
-  },
-  "transcribeLoading": "Loading the speech model",
-  "@transcribeLoading": {
-    "description": "Status line and Captions panel while a transcription opens the speech model."
   },
   "transcribeListening": "Transcribing {file}",
   "@transcribeListening": {
@@ -23815,14 +23690,6 @@
       }
     }
   },
-  "clipFadeIn": "Fade in",
-  "@clipFadeIn": {
-    "description": "Audio timeline, clip menu: the submenu of shapes for the fade at the clip's start."
-  },
-  "clipFadeOut": "Fade out",
-  "@clipFadeOut": {
-    "description": "Audio timeline, clip menu: the submenu of shapes for the fade at the clip's end."
-  },
   "clipFadeLinear": "Linear",
   "@clipFadeLinear": {
     "description": "Audio timeline, fade shape: the level rises in a straight line."
@@ -24585,10 +24452,6 @@
   "@nodeNoRows": {
     "description": "The Node panel's empty state when the picked box carries no values at all, which is the Output box of a node graph. One line under the panel's name."
   },
-  "projectTypeNodeGraph": "Node graph",
-  "@projectTypeNodeGraph": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a composition whose picture is made by boxes and wires rather than a layer stack. Lower case on purpose, like the other type words."
-  },
   "newNodeGraph": "New node graph",
   "@newNodeGraph": {
     "description": "Menu item, command palette row and Project panel context menu row: create a node graph composition. It opens the same settings dialogue New composition does."
@@ -24674,7 +24537,7 @@
   "@settingsAddonsCheck": {
     "description": "Settings window, Addons: the button that fetches the list of addons. Nothing is fetched until it is pressed."
   },
-  "settingsAddonsNoneInstalled": "No addons are installed.",
+  "settingsAddonsNoneInstalled": "No model packs are installed.",
   "@settingsAddonsNoneInstalled": {
     "description": "Settings window, Addons: stands in for the installed list when it is empty. Lumit works fully without any of them."
   },
@@ -24763,6 +24626,10 @@
   "settingsAddonsFailedChecksum": "The download is not the file that was published.",
   "@settingsAddonsFailedChecksum": {
     "description": "Settings window, Addons: shown when a fetched file's digest is not the published one. Nothing is installed."
+  },
+  "settingsAddonsFailedRoom": "There is not enough room on the disk.",
+  "@settingsAddonsFailedRoom": {
+    "description": "Settings window, Addons, and the speech models dialog: shown when the disk cannot hold the download. Nothing is fetched."
   },
   "settingsAddonsFailedBusy": "Another addon is installing.",
   "@settingsAddonsFailedBusy": {
@@ -25231,10 +25098,6 @@
       }
     }
   },
-  "viewerGpuMismatch": "The preview can't be shown, because Lumit is rendering on the NVIDIA graphics card and drawing its window with the other one. Switch to NVIDIA Performance mode, or start Lumit with PRIME render offload.",
-  "@viewerGpuMismatch": {
-    "description": "Shown in the middle of the Viewer, in place of the picture, on a Linux laptop with two graphics cards when the picture and the window have ended up on different cards and cannot be shared. 'NVIDIA Performance mode' and 'PRIME render offload' are the names the NVIDIA driver and Linux desktops use for the two fixes, so keep them recognisable."
-  },
   "viewerPictureCut": "Cut to the largest picture",
   "@viewerPictureCut": {
     "description": "Viewer, bottom right in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows. Clicking it opens that setting."
@@ -25642,7 +25505,7 @@
   },
   "firstRunWorkspaceCut": "Cut footage on tracks",
   "@firstRunWorkspaceCut": {
-    "description": "First-run screen: under the Cut workspace's card, what it is for. Tracks are the rows of the Cut timeline. Short."
+    "description": "First-run screen: under the NLE workspace's card, what it is for. Tracks are the rows of the NLE timeline. Short."
   },
   "firstRunWorkspaceNodes": "Wire effects as nodes",
   "@firstRunWorkspaceNodes": {
@@ -26074,7 +25937,7 @@
   "@keyShowOrHideEffectControls": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyShowOrHideEffectsPresets": "Show or hide Effects & presets",
+  "keyShowOrHideEffectsPresets": "Show or hide Effects",
   "@keyShowOrHideEffectsPresets": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
@@ -33681,29 +33544,21 @@
   "@templateEditFailed": {
     "description": "Status line when the engine turns down an edit made in the Graphics template panel."
   },
-  "graphicsTemplates": "Graphics templates",
-  "@graphicsTemplates": {
-    "description": "Heading of the group of saved graphics templates in the Effects & presets panel, shown as tiles. Also the top of the library in the Move to submenu and in the Save graphics template dialogue's Group list."
-  },
   "templatesFolder": "Graphics templates",
   "@templatesFolder": {
     "description": "Name of the Project panel folder that graphics templates placed from the library are filed in."
   },
   "templatePlace": "Place",
   "@templatePlace": {
-    "description": "Menu row on a graphics template's tile in Effects & presets: places it at the playhead in the Timeline or the Cut timeline, whichever was used last."
+    "description": "Menu row on a graphics template's tile in Effects & presets: places it at the playhead in the Timeline or the NLE timeline, whichever was used last."
   },
   "templateUseForTitle": "Use for Insert title",
   "@templateUseForTitle": {
-    "description": "Tick on a graphics template's tile menu in Effects & presets: Insert title in the Cut timeline places this template."
+    "description": "Tick on a graphics template's tile menu in Effects & presets: Insert title in the NLE timeline places this template."
   },
   "templateOpen": "Open",
   "@templateOpen": {
     "description": "Menu row on a graphics template's tile in Effects & presets: brings the template into the project and opens its composition for editing."
-  },
-  "templateLibraryNewGroup": "New group…",
-  "@templateLibraryNewGroup": {
-    "description": "Row at the end of the Move to submenu on a graphics template's tile: moves it into a new group, whose name is then typed."
   },
   "templateDeleteQuestion": "Delete the graphics template {name}?",
   "@templateDeleteQuestion": {
@@ -33758,7 +33613,7 @@
   "@templatePlaceFailed": {
     "description": "Status line, when placing or opening a graphics template from the library fails."
   },
-  "templateSaveTitle": "Save graphics template",
+  "templateSaveTitle": "Save generator preset",
   "@templateSaveTitle": {
     "description": "Title of the dialogue that saves a composition to the library of graphics templates."
   },
@@ -34284,25 +34139,9 @@
   "@transcriptDetectLanguage": {
     "description": "Transcript panel empty state: the language dropdown's first option, leaving it to the transcription to hear which language is spoken. The dropdown has no label beside it, so the option names what it is about."
   },
-  "transcriptDetectSpeakers": "Detect speakers",
-  "@transcriptDetectSpeakers": {
-    "description": "Transcript panel empty state: the speakers dropdown's first option, leaving it to the transcription to hear how many people speak. The dropdown has no label beside it, so the option names what it is about."
-  },
   "transcriptSpeakersOne": "One speaker",
   "@transcriptSpeakersOne": {
     "description": "Transcript panel empty state, speakers dropdown: one speaker."
-  },
-  "transcriptSpeakersTwo": "Two speakers",
-  "@transcriptSpeakersTwo": {
-    "description": "Transcript panel empty state, speakers dropdown: two speakers."
-  },
-  "transcriptSpeakersThree": "Three speakers",
-  "@transcriptSpeakersThree": {
-    "description": "Transcript panel empty state, speakers dropdown: three speakers."
-  },
-  "transcriptSpeakersFour": "Four speakers",
-  "@transcriptSpeakersFour": {
-    "description": "Transcript panel empty state, speakers dropdown: four speakers."
   },
   "transcriptFailed": "Transcription failed",
   "@transcriptFailed": {
@@ -35987,7 +35826,7 @@
   },
   "keyCopyTheShotSGrade": "Copy the shot's grade",
   "@keyCopyTheShotSGrade": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Puts the current shot's colour effects on the effect clipboard. The shot is the clip picked in the Cut timeline, else the selected layer."
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Puts the current shot's colour effects on the effect clipboard. The shot is the clip picked in the NLE timeline, else the selected layer."
   },
   "keyPasteTheGradeOntoThePickedShots": "Paste the grade onto the picked shots",
   "@keyPasteTheGradeOntoThePickedShots": {
@@ -39759,6 +39598,1985 @@
   "@fxDistanceMm": {
     "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
   },
+  "clipPictureSizing": "Sizing",
+  "@clipPictureSizing": {
+    "description": "How a clip fits the canvas before applying Transform."
+  },
+  "clipSizeFit": "Fit",
+  "@clipSizeFit": {
+    "description": "Show the entire picture and preserve its proportions."
+  },
+  "clipSizeFill": "Fill",
+  "@clipSizeFill": {
+    "description": "Cover the canvas and preserve picture proportions."
+  },
+  "clipSizeOriginal": "Original size",
+  "@clipSizeOriginal": {
+    "description": "Keep source pixels at native size."
+  },
+  "clipSizeStretch": "Stretch",
+  "@clipSizeStretch": {
+    "description": "Scale the axes independently to cover the canvas."
+  },
+  "viewerPreviewCache": "Preview cache",
+  "@viewerPreviewCache": {
+    "description": "Tooltip for the shared Viewer control for preview frame caching."
+  },
+  "viewerPreviewCacheOn": "Cache on",
+  "@viewerPreviewCacheOn": {
+    "description": "Viewer menu option to keep and reuse rendered preview frames."
+  },
+  "viewerPreviewCacheOff": "Cache off",
+  "@viewerPreviewCacheOff": {
+    "description": "Viewer menu option to render preview frames on demand."
+  },
+  "sequenceViewOpen": "Show clips in this layer",
+  "@sequenceViewOpen": {
+    "description": "Tooltip for the Sequence layer control that expands its inline clips in the Compositing timeline."
+  },
+  "sequenceClips": "Clips",
+  "@sequenceClips": {
+    "description": "Label for the Sequence layer control that opens or closes its inline clip row."
+  },
+  "sequenceSpeedEnvelope": "Speed envelope",
+  "@sequenceSpeedEnvelope": {
+    "description": "Context menu toggle for the speed envelope below a Sequence layer's clips."
+  },
+  "easingBezierFamily": "Bézier",
+  "@easingBezierFamily": {
+    "description": "Curve family with two direction handles"
+  },
+  "easingBounceFamily": "Bounce",
+  "@easingBounceFamily": {
+    "description": "Curve family with repeated rebounds"
+  },
+  "easingElasticFamily": "Elastic",
+  "@easingElasticFamily": {
+    "description": "Curve family with damped oscillations"
+  },
+  "easingBackFamily": "Back",
+  "@easingBackFamily": {
+    "description": "Curve family that overshoots its target"
+  },
+  "easingResetValue": "{parameter} · Double-click to reset to {value}",
+  "@easingResetValue": {
+    "description": "Tooltip on a single easing value with its default in the displayed units",
+    "placeholders": {
+      "parameter": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "easingDamping": "Damping",
+  "@easingDamping": {
+    "description": "How rapidly elastic oscillations fade"
+  },
+  "fxPersistence": "Persistence",
+  "@fxPersistence": {
+    "description": "Effect controls — a control on Particulate: how much of the picture it keeps is left after one second, as a percentage."
+  },
+  "fxInTheScene": "In the scene",
+  "@fxInTheScene": {
+    "description": "Effect controls — a switch on Particulate: the particles live in the composition's 3D space, so 3D layers pass in front of and behind them."
+  },
+  "keyLiftSelection": "Lift selection",
+  "@keyLiftSelection": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. NLE timeline shortcut to remove the selected time or clips and leave a gap even with auto ripple on."
+  },
+  "keyNleTimeline": "NLE timeline",
+  "@keyNleTimeline": {
+    "description": "Settings → Keymap: a heading saying where these shortcuts are live. The NLE timeline is the panel for editing clips end to end."
+  },
+  "keyShuttleFineBackwards": "Fine shuttle backwards",
+  "@keyShuttleFineBackwards": {
+    "description": "Shortcut to step towards reverse playback by the configured shuttle step."
+  },
+  "keyShuttleFineForwards": "Fine shuttle forwards",
+  "@keyShuttleFineForwards": {
+    "description": "Shortcut to step towards forward playback by the configured shuttle step."
+  },
+  "otioImport": "OpenTimelineIO timeline…",
+  "@otioImport": {
+    "description": "File import menu command for an OpenTimelineIO timeline."
+  },
+  "otioExport": "OpenTimelineIO timeline…",
+  "@otioExport": {
+    "description": "File export menu command for an OpenTimelineIO timeline."
+  },
+  "otioFileType": "OpenTimelineIO timeline",
+  "@otioFileType": {
+    "description": "File picker type for .otio files."
+  },
+  "otioImporting": "Importing timeline",
+  "@otioImporting": {
+    "description": "Progress title while an OpenTimelineIO timeline is imported."
+  },
+  "otioExporting": "Exporting timeline",
+  "@otioExporting": {
+    "description": "Progress title while an OpenTimelineIO timeline is exported."
+  },
+  "otioImportFailed": "Couldn’t open this OpenTimelineIO timeline",
+  "@otioImportFailed": {
+    "description": "Notice when an OpenTimelineIO timeline could not be imported."
+  },
+  "otioExportFailed": "Couldn’t export the OpenTimelineIO timeline",
+  "@otioExportFailed": {
+    "description": "Notice when an OpenTimelineIO timeline could not be written."
+  },
+  "otioExported": "OpenTimelineIO timeline exported",
+  "@otioExported": {
+    "description": "Notice after a successful OpenTimelineIO export."
+  },
+  "otioReport": "Timeline interchange report",
+  "@otioReport": {
+    "description": "Title of the report on changes made during interchange."
+  },
+  "otioMissingMedia": "Media unavailable for {name}",
+  "@otioMissingMedia": {
+    "description": "Interchange report entry for missing footage.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioUnsupportedFeature": "Some details could not transfer for {name}",
+  "@otioUnsupportedFeature": {
+    "description": "Interchange report entry for unsupported timeline properties or generated media.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioAdjustedTransition": "A transition changed on {name}",
+  "@otioAdjustedTransition": {
+    "description": "Interchange report entry for a skipped or simplified transition.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioChecking": "Checking timeline",
+  "@otioChecking": {
+    "description": "Progress while preparing a snapshot for OpenTimelineIO export."
+  },
+  "otioExportReport": "Changes in the exported timeline",
+  "@otioExportReport": {
+    "description": "Heading for the confirmation before writing an OpenTimelineIO file."
+  },
+  "otioPicture": "{name}: picture adjustments omitted",
+  "@otioPicture": {
+    "description": "Visual changes tied to a layer or clip do not transfer.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioMix": "{name}: audio processing omitted",
+  "@otioMix": {
+    "description": "Mixing, automation or audio effects do not transfer.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioRetime": "{name}: original speed, edit duration kept",
+  "@otioRetime": {
+    "description": "Retime is replaced by a source range of the same duration.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioPlaceholder": "{name}: offline placeholder",
+  "@otioPlaceholder": {
+    "description": "Generated or nested content becomes a missing media reference.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioOmitted": "{name}: omitted",
+  "@otioOmitted": {
+    "description": "A bus or item without a usable range cannot transfer.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "otioDefaultSize": "Timeline dimensions were unavailable. Lumit used 1920 × 1080.",
+  "@otioDefaultSize": {
+    "description": "Interchange report entry naming the default dimensions for an unlabelled timeline."
+  },
+  "cutNewVideoDestination": "New video track",
+  "@cutNewVideoDestination": {
+    "description": "Drop preview when releasing makes a video track above the picture."
+  },
+  "cutNewAudioDestination": "New audio track",
+  "@cutNewAudioDestination": {
+    "description": "Drop preview when releasing makes an audio track below the sound."
+  },
+  "compAutomaticDuration": "Automatic",
+  "@compAutomaticDuration": {
+    "description": "Follow the end of the last timed content in composition settings."
+  },
+  "exportSpanEdit": "Entire edit",
+  "@exportSpanEdit": {
+    "description": "Export from zero to the last occupied frame."
+  },
+  "exportSpanRegion": "Selected region",
+  "@exportSpanRegion": {
+    "description": "Export the selected time range."
+  },
+  "compScaleContents": "Scale contents to fit",
+  "@compScaleContents": {
+    "description": "Composition settings checkbox to scale the picture uniformly when changing the frame size."
+  },
+  "compStartInCut": "Start in NLE with video and audio tracks",
+  "@compStartInCut": {
+    "description": "Choice in New composition to create a Video track and an Audio track and open the composition in NLE."
+  },
+  "timelineReturnTo": "Return to {name}",
+  "@timelineReturnTo": {
+    "description": "Timeline breadcrumb for the edit containing the opened placement.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "effectsSelectedClips": "{count, plural, one{1 clip selected} other{{count} clips selected}}",
+  "@effectsSelectedClips": {
+    "description": "The Effect controls heading when several independent clips are selected together.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "enableAdjustmentCoverage": "Enable masks and Transform",
+  "@enableAdjustmentCoverage": {
+    "description": "Button on a previously saved adjustment clip that enables its own mask and Transform controls."
+  },
+  "clipEffectsHeading": "Clip effects",
+  "@clipEffectsHeading": {
+    "description": "Timeline group for effects added to a single clip."
+  },
+  "effectsClipOwner": "Clip · {name}",
+  "@effectsClipOwner": {
+    "description": "Identifies the clip that owns these properties or a curve in the timeline.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "effectsLayerOwner": "Layer · {name}",
+  "@effectsLayerOwner": {
+    "description": "Identifies the layer that owns an effect curve in the timeline.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "effectsLayerStack": "Layer effects",
+  "@effectsLayerStack": {
+    "description": "The expanded timeline heading for effects applied across a layer of clips."
+  },
+  "presetGenerators": "Generators",
+  "@presetGenerators": {
+    "description": "Presets that create content from a saved composition."
+  },
+  "presetSaveComposition": "Save composition…",
+  "@presetSaveComposition": {
+    "description": "Save the active composition as a generator preset."
+  },
+  "presetAsGenerator": "Save as preset…",
+  "@presetAsGenerator": {
+    "description": "Project menu action for one composition or node graph."
+  },
+  "presetApplyGraph": "Apply as effect",
+  "@presetApplyGraph": {
+    "description": "Use a saved generator with a picture input on the selection."
+  },
+  "presetAllTypes": "All types",
+  "@presetAllTypes": {
+    "description": "Show every kind of preset in the browser."
+  },
+  "presetBrowserEmpty": "No matching presets",
+  "@presetBrowserEmpty": {
+    "description": "Presets panel. No matching presets."
+  },
+  "presetBrowserSearch": "Search presets",
+  "@presetBrowserSearch": {
+    "description": "Presets panel. Search presets."
+  },
+  "presetBrowserTiles": "Thumbnail view",
+  "@presetBrowserTiles": {
+    "description": "Presets panel. Thumbnail view."
+  },
+  "presetBrowserList": "List view",
+  "@presetBrowserList": {
+    "description": "Presets panel. List view."
+  },
+  "presetBrowserMine": "My presets",
+  "@presetBrowserMine": {
+    "description": "Presets panel. My presets."
+  },
+  "presetBrowserTransitions": "Transitions",
+  "@presetBrowserTransitions": {
+    "description": "Presets panel. Transitions."
+  },
+  "presetSaveExpression": "Save expression…",
+  "@presetSaveExpression": {
+    "description": "Save the selected property's expression and its language in Presets"
+  },
+  "presetBrowserSelection": "Save selected properties…",
+  "@presetBrowserSelection": {
+    "description": "Presets panel. Save selected properties."
+  },
+  "presetBrowserTarget": "Select a compatible target",
+  "@presetBrowserTarget": {
+    "description": "Presets panel. Select a compatible target."
+  },
+  "presetBrowserFailed": "Couldn’t apply this preset",
+  "@presetBrowserFailed": {
+    "description": "Presets panel. Couldn’t apply this preset."
+  },
+  "presetBrowserPack": "Export preset pack…",
+  "@presetBrowserPack": {
+    "description": "Presets panel. Export preset pack."
+  },
+  "presetBrowserText": "Save text style…",
+  "@presetBrowserText": {
+    "description": "Presets panel. Save text style."
+  },
+  "presetBrowserTransition": "Save transition…",
+  "@presetBrowserTransition": {
+    "description": "Presets panel. Save transition."
+  },
+  "presetBrowserWriteFailed": "Couldn’t save this preset",
+  "@presetBrowserWriteFailed": {
+    "description": "Presets panel. Couldn’t save this preset."
+  },
+  "presetBrowserImport": "Import preset pack…",
+  "@presetBrowserImport": {
+    "description": "Presets panel. Import preset pack."
+  },
+  "presetBrowserNoPack": "No presets were imported",
+  "@presetBrowserNoPack": {
+    "description": "Presets panel. No presets were imported."
+  },
+  "presetBrowserMotion": "Animate previews",
+  "@presetBrowserMotion": {
+    "description": "Presets panel. Animate previews."
+  },
+  "presetBrowserAdd": "Add preset",
+  "@presetBrowserAdd": {
+    "description": "Presets panel. Add preset."
+  },
+  "tabEffectControls": "Controls",
+  "@tabEffectControls": {
+    "description": "The compact dock tab name for Effect controls."
+  },
+  "tabEffectsAndPresets": "Effects",
+  "@tabEffectsAndPresets": {
+    "description": "The compact dock tab name for Effects and presets."
+  },
+  "panelCompositingTimeline": "Compositing timeline",
+  "@panelCompositingTimeline": {
+    "description": "The panel holding the composition's layer stack, properties and curves against time."
+  },
+  "tipSourceTime": "Source time",
+  "@tipSourceTime": {
+    "description": "Tooltip for the Source viewer's editable timecode. It jumps to a frame in the source footage."
+  },
+  "sourceFitToFillSelectionTip": "Fit to fill the time selection",
+  "@sourceFitToFillSelectionTip": {
+    "description": "Source viewer tooltip for fitting the marked source to the time selection in the NLE timeline by changing its speed."
+  },
+  "cutLockedTrack": "{name} is locked.",
+  "@cutLockedTrack": {
+    "description": "Shown when an edit includes a locked track, including linked sound.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cutRefusedStreams": "The new source is missing a picture or sound stream this edit needs.",
+  "@cutRefusedStreams": {
+    "description": "Shown when replacement media cannot supply every selected component of a linked edit."
+  },
+  "cutRefusedNestingLoop": "A composition can’t contain itself.",
+  "@cutRefusedNestingLoop": {
+    "description": "A timeline edit would put a composition inside itself, directly or through another composition."
+  },
+  "cutRefusedStale": "The selection has changed. Select it again.",
+  "layerEditRefused": "The selection could not be changed.",
+  "@layerEditRefused": {
+    "description": "Notice when an operation cannot be applied to all selected layers."
+  },
+  "@cutRefusedStale": {
+    "description": "A timeline edit was refused because the document or selection changed."
+  },
+  "settingsWaveformsAndStrips": "Timeline media cache",
+  "@settingsWaveformsAndStrips": {
+    "description": "Settings heading for disk space used by saved waveforms, colour strips and transcript audio."
+  },
+  "clearWaveformsAndStripsQuestion": "Clear cached pictures, waveforms, colour strips and transcript audio for all projects? Your transcripts and recordings will be kept.",
+  "@clearWaveformsAndStripsQuestion": {
+    "description": "Confirmation before clearing the shared timeline media cache."
+  },
+  "timelineCacheUnavailable": "Size unavailable",
+  "@timelineCacheUnavailable": {
+    "description": "The cached timeline media could not be measured."
+  },
+  "timelineCacheClearFailed": "Some files could not be cleared",
+  "@timelineCacheClearFailed": {
+    "description": "Shown when a timeline media cache file could not be removed."
+  },
+  "cutLinkClips": "Link clips",
+  "@cutLinkClips": {
+    "description": "Timeline clip menu: link a selected picture clip to the selected sound clips at their current positions."
+  },
+  "cutUnlinkClips": "Unlink clips",
+  "@cutUnlinkClips": {
+    "description": "Timeline clip menu: remove the link between picture and sound without moving either."
+  },
+  "textAnimatorBasisCaption": "Whole caption",
+  "@textAnimatorBasisCaption": {
+    "description": "Based on option for a caption entrance or exit that moves every line together around a single centre."
+  },
+  "textAnimatorFollowsCaptionIn": "Whole caption in",
+  "@textAnimatorFollowsCaptionIn": {
+    "description": "Applies the animator to the entire caption at its start and settles to the regular style over the chosen number of frames."
+  },
+  "textAnimatorFollowsCaptionOut": "Whole caption out",
+  "@textAnimatorFollowsCaptionOut": {
+    "description": "Applies the animator to the entire caption over the last frames before it disappears."
+  },
+  "unitSymbolMinutes": "m",
+  "@unitSymbolMinutes": {
+    "description": "Compact minutes suffix on a timeline ruler."
+  },
+  "unitSymbolHours": "h",
+  "@unitSymbolHours": {
+    "description": "Compact hours suffix on a timeline ruler."
+  },
+  "setWorkAreaToRegion": "Set work area to region",
+  "@setWorkAreaToRegion": {
+    "description": "Region marker menu command that sets the composition's work area to the saved region."
+  },
+  "zoomToRegion": "Zoom to region",
+  "@zoomToRegion": {
+    "description": "NLE timeline region marker menu command that fits the saved region into the visible time range."
+  },
+  "selectClipsInRegion": "Select clips in region",
+  "@selectClipsInRegion": {
+    "description": "NLE timeline region marker menu command that selects every clip overlapping the saved region."
+  },
+  "cutSelectRegion": "Select region range",
+  "@cutSelectRegion": {
+    "description": "NLE timeline region marker menu command that makes the saved region the active time selection."
+  },
+  "cutRippleSilence": "Ripple cut silence",
+  "@cutRippleSilence": {
+    "description": "NLE clip menu command and dialogue title for removing quiet passages."
+  },
+  "cutSilenceDuration": "Minimum silence",
+  "@cutSilenceDuration": {
+    "description": "Shortest quiet stretch to remove."
+  },
+  "cutSilenceBefore": "Keep before sound",
+  "@cutSilenceBefore": {
+    "description": "Time preserved before sound starts again."
+  },
+  "cutSilenceAfter": "Keep after sound",
+  "@cutSilenceAfter": {
+    "description": "Time preserved after sound ends."
+  },
+  "cutSilenceNone": "No silence found",
+  "@cutSilenceNone": {
+    "description": "No quiet passages match the current settings."
+  },
+  "cutSilenceReadError": "Could not read the selected audio.",
+  "@cutSilenceReadError": {
+    "description": "The source audio could not be analysed."
+  },
+  "cutSilenceSummary": "{count, plural, =1{1 cut} other{{count} cuts}} · {duration} s",
+  "@cutSilenceSummary": {
+    "description": "Number of cuts and total seconds to remove.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "cutSilenceApply": "Ripple cut",
+  "@cutSilenceApply": {
+    "description": "Apply the previewed cuts and close the gaps."
+  },
+  "cutRippleRegion": "Ripple cut region",
+  "@cutRippleRegion": {
+    "description": "NLE timeline ruler and region marker menu command that removes the selected span and closes the gap. Also shown in the keymap."
+  },
+  "cutRipplePaste": "Ripple paste",
+  "@cutRipplePaste": {
+    "description": "NLE timeline menu command that pastes copied clips and shifts later clips to make room. Also shown in the keymap."
+  },
+  "cutTrackHeightWheel": "Track height (Shift + wheel)",
+  "@cutTrackHeightWheel": {
+    "description": "NLE timeline track height slider tooltip. Shift plus the mouse wheel also adjusts the height."
+  },
+  "cutHoldPlayheadCursor": "Hold to scrub the playhead with the cursor",
+  "@cutHoldPlayheadCursor": {
+    "description": "NLE timeline keymap action. The playhead follows the pointer while the shortcut is held down."
+  },
+  "cutLoopRegion": "Loop region",
+  "@cutLoopRegion": {
+    "description": "Region marker menu command that starts playback and repeats it within the saved region."
+  },
+  "cutExportRegion": "Export region",
+  "@cutExportRegion": {
+    "description": "Region marker menu command that opens the export dialog with the saved region as the time range."
+  },
+  "cutLiftSelection": "Lift time selection",
+  "@cutLiftSelection": {
+    "description": "NLE timeline, ruler menu: take out what is inside the time selection, leaving an empty gap where it was."
+  },
+  "cutExtractSelection": "Extract time selection",
+  "@cutExtractSelection": {
+    "description": "NLE timeline, ruler menu: take out what is inside the time selection and close the gap, so what follows moves earlier."
+  },
+  "panelNleTimeline": "NLE timeline",
+  "@panelNleTimeline": {
+    "description": "Panel title for the track-based editor. NLE stands for non-linear editing."
+  },
+  "cutZoomOnPlayhead": "Zoom around playhead",
+  "@cutZoomOnPlayhead": {
+    "description": "NLE and Audio timeline switch that anchors wheel zoom to the playhead instead of the pointer."
+  },
+  "cutMicRecord": "Record microphone",
+  "@cutMicRecord": {
+    "description": "Start recording from the system microphone into a Cut audio track."
+  },
+  "cutMicStop": "Stop recording",
+  "@cutMicStop": {
+    "description": "Stop recording the microphone and place the take."
+  },
+  "cutMicStarting": "Opening microphone",
+  "@cutMicStarting": {
+    "description": "Status while the system opens the microphone."
+  },
+  "cutMicSaving": "Saving recording",
+  "@cutMicSaving": {
+    "description": "Status while the captured audio file is written."
+  },
+  "cutMicTakeName": "Recording",
+  "@cutMicTakeName": {
+    "description": "Name prefix before the number of a recorded audio item."
+  },
+  "cutMicNoDevice": "No microphone is available",
+  "@cutMicNoDevice": {
+    "description": "Notice when the system has no default microphone."
+  },
+  "cutMicBusy": "A microphone recording is already in progress",
+  "@cutMicBusy": {
+    "description": "Notice when someone tries to start a second microphone recording."
+  },
+  "cutMicDeviceError": "Couldn't open the microphone",
+  "@cutMicDeviceError": {
+    "description": "Notice when the system refuses to record."
+  },
+  "cutMicFileError": "Couldn't write the recording",
+  "@cutMicFileError": {
+    "description": "Notice if the recording file couldn't be written."
+  },
+  "cutMicEmpty": "No audio was recorded",
+  "@cutMicEmpty": {
+    "description": "Notice when recording ended before the microphone supplied samples."
+  },
+  "cutMicTarget": "Choose an unlocked audio track",
+  "@cutMicTarget": {
+    "description": "Notice when the requested recording destination is unavailable."
+  },
+  "cutMicUnavailable": "Microphone recording is unavailable on this device",
+  "@cutMicUnavailable": {
+    "description": "Notice when this build doesn't support microphone recording."
+  },
+  "cutMicInterrupted": "Recording was interrupted. The audio captured so far was kept.",
+  "@cutMicInterrupted": {
+    "description": "Notice when an input error cuts the recording short but the take is preserved."
+  },
+  "cutMicDifferentLayer": "The recording was placed on another audio track to keep existing clips",
+  "@cutMicDifferentLayer": {
+    "description": "Notice when there isn't room on the requested audio track."
+  },
+  "cutMicSavedFile": "Recording saved to {path}",
+  "@cutMicSavedFile": {
+    "description": "Shows the saved file when the editor couldn't place the recording on the timeline.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "cutInsertAudioTrack": "Insert audio track",
+  "@cutInsertAudioTrack": {
+    "description": "NLE timeline menu command for creating an empty audio track."
+  },
+  "cutInsertVideoTrack": "Insert video track",
+  "@cutInsertVideoTrack": {
+    "description": "NLE timeline menu command for creating an empty video track."
+  },
+  "couldNotInsertSolidClip": "Could not insert the solid clip",
+  "@couldNotInsertSolidClip": {
+    "description": "Status message when a solid clip cannot be inserted into the timeline."
+  },
+  "cutReturnToTimeline": "Return to edit",
+  "@cutReturnToTimeline": {
+    "description": "Leave the selected clip's graph and return to the timeline."
+  },
+  "cutGraphName": "{name} effects",
+  "@cutGraphName": {
+    "description": "Initial name for a clip's node graph.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "cutAddNodeGraph": "Add node graph to clip",
+  "@cutAddNodeGraph": {
+    "description": "Open a new graph in the selected clip's effect stack."
+  },
+  "cutFoldKeepLink": "This selection has a layer or sound link across the composition boundary.",
+  "@cutFoldKeepLink": {
+    "description": "A selection cannot be nested while a link would be lost."
+  },
+  "cutFoldKeepRouting": "Moving these clips would change their bus routing or ducking.",
+  "@cutFoldKeepRouting": {
+    "description": "A selection cannot be nested without changing its sound routing."
+  },
+  "cutFoldKeepOrder": "Making a composition here would change the picture.",
+  "@cutFoldKeepOrder": {
+    "description": "A selection cannot be nested without changing the order or blending of layers."
+  },
+  "cutFoldKeepGroup": "This move would change a layer group.",
+  "@cutFoldKeepGroup": {
+    "description": "A move would split a group or change where its effects apply."
+  },
+  "cutFocusLayers": "Focus selected layers",
+  "@cutFocusLayers": {
+    "description": "Show just the selected layers in the NLE and Audio timelines."
+  },
+  "cutShowAllLayers": "Show all layers",
+  "@cutShowAllLayers": {
+    "description": "Leave layer focus in the editorial timelines."
+  },
+  "cutMoveIntoShot": "Move other selected clips into this composition",
+  "@cutMoveIntoShot": {
+    "description": "Clip menu command on the destination occurrence."
+  },
+  "cutMoveIntoComposition": "Move into composition",
+  "@cutMoveIntoComposition": {
+    "description": "Layer menu listing compositions at the playhead which can receive the selection."
+  },
+  "cutMoveToParent": "Move selection to parent",
+  "@cutMoveToParent": {
+    "description": "Move a selection out through the occurrence it was opened from."
+  },
+  "cutKeepSharedShot": "This composition has other uses. Choose Make independent on this clip first.",
+  "@cutKeepSharedShot": {
+    "description": "A transfer would also change another use of this composition."
+  },
+  "cutKeepOccurrenceTiming": "The selection must fit inside the shot and the shot must play forwards at a constant speed.",
+  "@cutKeepOccurrenceTiming": {
+    "description": "The selected timing cannot cross the composition boundary without changing."
+  },
+  "cutKeepPlacementEffects": "The composition or its placement changes the picture or sound. Move clips through a plain placement.",
+  "@cutKeepPlacementEffects": {
+    "description": "A boundary with a transform, effect or other processing changes the result of moving a clip."
+  },
+  "cutMakeIndependent": "Make independent",
+  "@cutMakeIndependent": {
+    "description": "Give the selected placement its own editable source composition."
+  },
+  "cutInsertRectangle": "Insert rectangle",
+  "@cutInsertRectangle": {
+    "description": "Place an editable rectangle at the Cut playhead or across the selection."
+  },
+  "cutTimelineFromSource": "Nest in new composition",
+  "@cutTimelineFromSource": {
+    "description": "Create a composition containing the selected composition as a linked source."
+  },
+  "cutTimelineFailed": "Could not create the timeline",
+  "@cutTimelineFailed": {
+    "description": "The selected composition could not be placed in a new timeline."
+  },
+  "cutTimelineName": "{name} timeline",
+  "@cutTimelineName": {
+    "description": "Initial name of a timeline made from a composition.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "adjustmentClip": "Adjustment clip",
+  "@adjustmentClip": {
+    "description": "Name on a clip that processes the picture beneath its layer."
+  },
+  "insertAdjustmentClip": "Insert adjustment clip",
+  "@insertAdjustmentClip": {
+    "description": "Menu command that inserts a timed adjustment clip into the timeline."
+  },
+  "couldNotInsertAdjustmentClip": "Could not insert the adjustment clip",
+  "@couldNotInsertAdjustmentClip": {
+    "description": "Status message when an adjustment clip cannot be inserted."
+  },
+  "adjustmentPictureBelow": "Picture below",
+  "@adjustmentPictureBelow": {
+    "description": "Picture input of an adjustment clip's node graph, fed by the layers below it."
+  },
+  "transitionDuration": "Transition duration",
+  "@transitionDuration": {
+    "description": "Default length of newly placed transitions in seconds."
+  },
+  "transitionOfx": "OpenFX",
+  "@transitionOfx": {
+    "description": "Group of installed two input OpenFX transitions."
+  },
+  "cutIncludeInRipple": "Include in ripple",
+  "@cutIncludeInRipple": {
+    "description": "Layer menu switch. Ripple edits on other layers move this layer's clips when enabled."
+  },
+  "cutEditClipContents": "Edit clip contents",
+  "@cutEditClipContents": {
+    "description": "Viewer action that opens the selected clip's contents for the active drawing or compositing tool."
+  },
+  "cutCouldNotEditClipContents": "Could not open the clip contents",
+  "@cutCouldNotEditClipContents": {
+    "description": "Status when the viewer could not open a selected clip for the active tool."
+  },
+  "settingsShuttleSpeeds": "Shuttle speeds",
+  "@settingsShuttleSpeeds": {
+    "description": "Selectable playback speeds after normal speed for the standard shuttle keys."
+  },
+  "settingsShuttleStep": "Shuttle step",
+  "@settingsShuttleStep": {
+    "description": "Amount added to or subtracted from the current playback speed by the fine shuttle keys."
+  },
+  "settingsShuttleAudio": "Shuttle audio",
+  "@settingsShuttleAudio": {
+    "description": "Sound to hear when playing with J or L."
+  },
+  "shuttleSpectral": "Spectral (music)",
+  "@shuttleSpectral": {
+    "description": "Keep musical pitch during shuttle playback using spectral processing."
+  },
+  "shuttleSpeech": "Speech",
+  "@shuttleSpeech": {
+    "description": "Keep speech at its normal pitch during shuttle playback."
+  },
+  "shuttleVariSpeed": "VariSpeed (tape)",
+  "@shuttleVariSpeed": {
+    "description": "Change pitch with shuttle speed, like tape."
+  },
+  "settingsWaveformChannels": "Channels",
+  "@settingsWaveformChannels": {
+    "description": "How to display stereo channels in a waveform."
+  },
+  "waveformSeparate": "Separate",
+  "@waveformSeparate": {
+    "description": "Draw left and right channels in separate rows when space allows."
+  },
+  "waveformCombined": "Combined",
+  "@waveformCombined": {
+    "description": "Draw one waveform showing peaks from both channels."
+  },
+  "viewerMenuSelectionStart": "To time selection start",
+  "@viewerMenuSelectionStart": {
+    "description": "Viewer transport right-click menu command that moves the playhead to the start of the active time selection."
+  },
+  "viewerMenuSelectionEnd": "To time selection end",
+  "@viewerMenuSelectionEnd": {
+    "description": "Viewer transport right-click menu command that moves the playhead to the end of the active time selection."
+  },
+  "timelinePlaybackRate": "{speed}×",
+  "@timelinePlaybackRate": {
+    "description": "Current timeline playback multiplier. A minus sign indicates backwards playback.",
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerPlaybackRate": "{actual} / {target} fps",
+  "@viewerPlaybackRate": {
+    "description": "Recent displayed frames per second compared with the playback target.",
+    "placeholders": {
+      "actual": {
+        "type": "int"
+      },
+      "target": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerPlaybackFps": "{fps} fps",
+  "@viewerPlaybackFps": {
+    "description": "Tooltip with the recent frame rate during playback.",
+    "placeholders": {
+      "fps": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 1
+        }
+      }
+    }
+  },
+  "viewerPlaybackFpsAndGap": "{fps} fps · {gap} ms peak",
+  "@viewerPlaybackFpsAndGap": {
+    "description": "Viewer playback tooltip showing the measured rate and the longest gap between recent frames in milliseconds.",
+    "placeholders": {
+      "fps": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 1
+        }
+      },
+      "gap": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 1
+        }
+      }
+    }
+  },
+  "graphClipOut": "Clip out",
+  "@graphClipOut": {
+    "description": "Output of the selected clip before the layer effects."
+  },
+  "graphMakeIndependent": "Make independent",
+  "@graphMakeIndependent": {
+    "description": "Copy the shared graph in Project and link only this instance to the copy."
+  },
+  "graphExpandInline": "Expand inline",
+  "@graphExpandInline": {
+    "description": "Turn this graph instance into a local editable group on the current canvas."
+  },
+  "graphInlineRefused": "This graph needs its own canvas. Open it to edit its nodes.",
+  "@graphInlineRefused": {
+    "description": "Expanding this box would lose part of its wiring or compositing settings."
+  },
+  "graphCopyToProject": "Save as node graph",
+  "@graphCopyToProject": {
+    "description": "Copy selected effects and drivers into an independent graph composition in Project."
+  },
+  "graphCopyRefused": "These boxes cannot be copied to a node graph together.",
+  "@graphCopyRefused": {
+    "description": "The selected boxes have no picture effect or use unsupported sockets."
+  },
+  "exportRefreshEdit": "Update from current edit",
+  "@exportRefreshEdit": {
+    "description": "Replace the saved edit of a waiting export with the open composition, keeping settings and path."
+  },
+  "exportResume": "Resume",
+  "@exportResume": {
+    "description": "Export progress and queue. Resume."
+  },
+  "exportResumeEdits": "Resume with edits",
+  "@exportResumeEdits": {
+    "description": "Export progress and queue. Resume Edits."
+  },
+  "exportRestart": "Restart from beginning",
+  "@exportRestart": {
+    "description": "Export progress and queue. Restart."
+  },
+  "exportChecking": "Checking edits",
+  "@exportChecking": {
+    "description": "Export progress and queue. Checking."
+  },
+  "exportReusing": "Reusing exported frames",
+  "@exportReusing": {
+    "description": "Export progress and queue. Reusing."
+  },
+  "exportMixing": "Mixing audio",
+  "@exportMixing": {
+    "description": "Export progress and queue. Mixing."
+  },
+  "exportFinalising": "Finalising",
+  "@exportFinalising": {
+    "description": "Export progress and queue. Finalising."
+  },
+  "exportComplete": "Export complete",
+  "@exportComplete": {
+    "description": "Export progress and queue. Complete."
+  },
+  "exportOpenFile": "Open file",
+  "@exportOpenFile": {
+    "description": "Export progress and queue. Open File."
+  },
+  "exportDismiss": "Dismiss",
+  "@exportDismiss": {
+    "description": "Export progress and queue. Dismiss."
+  },
+  "exportPausedBadge": "Export paused",
+  "@exportPausedBadge": {
+    "description": "Export progress and queue. Paused Badge."
+  },
+  "exportElapsedTime": "{value} elapsed",
+  "@exportElapsedTime": {
+    "description": "Export progress and queue. Elapsed Time.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "exportRemainingTime": "About {value} left",
+  "@exportRemainingTime": {
+    "description": "Export progress and queue. Remaining Time.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "exportSpeed": "{value} fps",
+  "@exportSpeed": {
+    "description": "Export progress and queue. Speed.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "exportQueueStartRun": "Start queue",
+  "@exportQueueStartRun": {
+    "description": "Export progress and queue. Queue Start Run."
+  },
+  "exportQueueContinue": "Continue queue",
+  "@exportQueueContinue": {
+    "description": "Export progress and queue. Queue Continue."
+  },
+  "exportQueueFailed": "Failed",
+  "@exportQueueFailed": {
+    "description": "Export progress and queue. Queue Failed."
+  },
+  "exportMoreOptions": "Resume options",
+  "@exportMoreOptions": {
+    "description": "Export progress and queue. More Options."
+  },
+  "exportKept": "Reused through {value}",
+  "@exportKept": {
+    "description": "Export progress and queue. Kept.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "exportPreparing": "Preparing export",
+  "@exportPreparing": {
+    "description": "Export progress and queue. Preparing."
+  },
+  "exportOpenFailed": "Couldn’t open the exported file.",
+  "@exportOpenFailed": {
+    "description": "Export progress and queue. Open Failed."
+  },
+  "exportResumeOriginal": "Resume original export",
+  "@exportResumeOriginal": {
+    "description": "Continue from the paused snapshot without taking new edits."
+  },
+  "exportPauseOriginalOnly": "Pause. This export can only resume the original edit.",
+  "@exportPauseOriginalOnly": {
+    "description": "The running job cannot incorporate changes when resumed."
+  },
+  "exportRefreshRefused": "The queued edit could not be updated.",
+  "@exportRefreshRefused": {
+    "description": "The waiting export has changed or its source is unavailable."
+  },
+  "exportSchedule": "Schedule queue",
+  "@exportSchedule": {
+    "description": "Start the pending exports at a chosen local time while Lumit remains open."
+  },
+  "exportUnschedule": "Cancel schedule",
+  "@exportUnschedule": {
+    "description": "Leave the pending exports in the queue without starting them."
+  },
+  "exportKeepOpen": "Starts only while Lumit is open",
+  "@exportKeepOpen": {
+    "description": "Scheduling reminder in the export queue."
+  },
+  "nodeExposeInput": "Expose as input",
+  "@nodeExposeInput": {
+    "description": "Connect this socket to a new external input of the graph."
+  },
+  "captionsUseTrackStyle": "Use caption track style",
+  "@captionsUseTrackStyle": {
+    "description": "On a Text clip, restore the caption track's shared formatting and animators."
+  },
+  "captionsStyleAll": "Apply style to all captions",
+  "@captionsStyleAll": {
+    "description": "Copy this title's text style and animators to every caption on this layer."
+  },
+  "captionsFillGapsUpTo": "Fill gaps up to",
+  "@captionsFillGapsUpTo": {
+    "description": "Longest gap in seconds that the previous caption can fill by staying on screen."
+  },
+  "captionsRemovePunctuation": "Remove punctuation",
+  "@captionsRemovePunctuation": {
+    "description": "Toggle hiding selected punctuation marks in captions without editing the transcript."
+  },
+  "captionsSplitPunctuation": "Split after",
+  "@captionsSplitPunctuation": {
+    "description": "Label for the punctuation marks that start a new caption after a word."
+  },
+  "histDeletePauses": "Delete pauses",
+  "@histDeletePauses": {
+    "description": "History entry for removing silent frames in Transcript and closing the gaps."
+  },
+  "histLiftPauses": "Lift pauses",
+  "@histLiftPauses": {
+    "description": "History entry for removing silent frames in Transcript and leaving gaps."
+  },
+  "speechCorrecting": "Aligning correction…",
+  "@speechCorrecting": {
+    "description": "Finding word timings for edited text."
+  },
+  "speechEstimatedTiming": "Couldn’t match the new words to the audio. Review the estimated timings.",
+  "@speechEstimatedTiming": {
+    "description": "The wording was saved but the edited words could not be timed reliably."
+  },
+  "speechAlignmentUnavailable": "Word aligner unavailable. Review the estimated timings.",
+  "@speechAlignmentUnavailable": {
+    "description": "The correction was saved without a working word aligner."
+  },
+  "speechModelReady": "Ready",
+  "@speechModelReady": {
+    "description": "A word aligner kept ready for transcript edits."
+  },
+  "speechUnload": "Unload",
+  "@speechUnload": {
+    "description": "Free the memory reserved by an idle speech model."
+  },
+  "speechPreparing": "Processing…",
+  "@speechPreparing": {
+    "description": "A transcription job is preparing the recordings between model stages."
+  },
+  "speechLoadingModel": "Loading model…",
+  "@speechLoadingModel": {
+    "description": "The current speech or word alignment model is being loaded."
+  },
+  "speechWriting": "Transcribing…",
+  "@speechWriting": {
+    "description": "The speech model is writing the words."
+  },
+  "speechDetecting": "Checking for Russian…",
+  "@speechDetecting": {
+    "description": "First pass to identify Russian speech in a multilingual recording."
+  },
+  "speechAligning": "Aligning words…",
+  "@speechAligning": {
+    "description": "Matching transcript words to the recording."
+  },
+  "speechStopping": "Cancelling…",
+  "@speechStopping": {
+    "description": "The running model is stopping at the next safe point."
+  },
+  "speechMemoryTitle": "Speech model",
+  "@speechMemoryTitle": {
+    "description": "Active speech or word timing model in the cache detail."
+  },
+  "speechMemoryIdle": "Unloaded",
+  "@speechMemoryIdle": {
+    "description": "No speech or timing model is held in memory."
+  },
+  "speechReserved": "{tier} · {size} MB reserved",
+  "@speechReserved": {
+    "description": "Estimated memory reserved for the active speech model in the memory budget.",
+    "placeholders": {
+      "tier": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "captionMoveFirstBack": "Move first word to previous caption",
+  "@captionMoveFirstBack": {
+    "description": "Tooltip on the up arrow beside a caption."
+  },
+  "captionMoveLastForward": "Move last word to next caption",
+  "@captionMoveLastForward": {
+    "description": "Tooltip on the down arrow beside a caption."
+  },
+  "footageRevealFailed": "Couldn't show this file in its folder",
+  "@footageRevealFailed": {
+    "description": "Notice when the file manager cannot reveal the selected footage."
+  },
+  "captionSplitHere": "Split caption here",
+  "@captionSplitHere": {
+    "description": "Tooltip for the scissors between two words."
+  },
+  "presetPosterHere": "Use current frame as poster",
+  "@presetPosterHere": {
+    "description": "Presets preview control for use current frame as poster"
+  },
+  "presetLoopArea": "Preview work area only",
+  "@presetLoopArea": {
+    "description": "Presets preview control for preview work area only"
+  },
+  "presetCompare": "Preview on selection",
+  "@presetCompare": {
+    "description": "Presets preview control for preview on selection"
+  },
+  "presetSelectionCount": "{count} selected",
+  "@presetSelectionCount": {
+    "description": "Number of presets selected in the library",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "presetDeleteSelection": "Delete {count} selected presets?",
+  "@presetDeleteSelection": {
+    "description": "Confirm deleting several user presets from the library",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "presetBatchFailed": "{count, plural, =1{One preset could not be changed} other{{count} presets could not be changed}}",
+  "@presetBatchFailed": {
+    "description": "Number of presets that could not be moved or deleted",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "presetThumbnailSize": "Preview size",
+  "@presetThumbnailSize": {
+    "description": "Slider for the width of thumbnails in Presets"
+  },
+  "presetDry": "Original",
+  "@presetDry": {
+    "description": "Presets preview control for original"
+  },
+  "presetWet": "With preset",
+  "@presetWet": {
+    "description": "Presets preview control for with preset"
+  },
+  "presetInspect": "Enlarge preview",
+  "@presetInspect": {
+    "description": "Presets preview control for enlarge preview"
+  },
+  "presetAudition": "Audition on selection",
+  "@presetAudition": {
+    "description": "Presets preview control for audition on selection"
+  },
+  "presetPreviewFailed": "Preview unavailable",
+  "@presetPreviewFailed": {
+    "description": "Presets preview control for preview unavailable"
+  },
+  "settingsAddonsDevice": "Preferred device",
+  "@settingsAddonsDevice": {
+    "description": "Preference for new model sessions."
+  },
+  "settingsAddonsCuda": "NVIDIA acceleration",
+  "@settingsAddonsCuda": {
+    "description": "Optional CUDA libraries for the model runtime."
+  },
+  "settingsAddonsDisk": "{size} on disk",
+  "@settingsAddonsDisk": {
+    "description": "Installed size of a component.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsDownloadDisk": "{download} download, {disk} on disk",
+  "@settingsAddonsDownloadDisk": {
+    "description": "Download and installed sizes before installing CUDA.",
+    "placeholders": {
+      "download": {
+        "type": "String"
+      },
+      "disk": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsDownload": "{size} download",
+  "@settingsAddonsDownload": {
+    "description": "Runtime download size.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAddonsRestart": "The runtime changes after a restart",
+  "@settingsAddonsRestart": {
+    "description": "Why updates and removal are locked while a model is loaded."
+  },
+  "settingsAddonsWithRuntime": "{size} including the runtime",
+  "@settingsAddonsWithRuntime": {
+    "description": "Combined download for a first model.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "textEmojiStyle": "Emoji style",
+  "@textEmojiStyle": {
+    "description": "Font for emoji in a text layer or caption."
+  },
+  "emojiAndroid": "Android",
+  "@emojiAndroid": {
+    "description": "Bundled Noto Color Emoji style."
+  },
+  "emojiApple": "iOS",
+  "@emojiApple": {
+    "description": "Apple Color Emoji when available."
+  },
+  "emojiWindows": "Windows",
+  "@emojiWindows": {
+    "description": "Bundled Microsoft Fluent Emoji style."
+  },
+  "emojiMono": "Monochrome",
+  "@emojiMono": {
+    "description": "Bundled emoji drawn in the text fill colour."
+  },
+  "fxFringe": "Fringe",
+  "@fxFringe": {
+    "description": "Flare window: a control on several elements, how much rainbow colour is pulled across the shape."
+  },
+  "fxTintAmount": "Tint amount",
+  "@fxTintAmount": {
+    "description": "Effect controls: a control on Glass."
+  },
+  "fxCurl": "Curl",
+  "@fxCurl": {
+    "description": "Effect controls: a control on Scratches."
+  },
+  "fxJitter": "Jitter",
+  "@fxJitter": {
+    "description": "Effect controls: a control on Bombing."
+  },
+  "transcriptComplete": "Transcription complete",
+  "@transcriptComplete": {
+    "description": "Confirms a successful repeat transcription, even when the words are unchanged."
+  },
+  "cutMarkSelectedClips": "Mark selected clips",
+  "@cutMarkSelectedClips": {
+    "description": "Sets the time selection to the outside edges of the selected clips."
+  },
+  "cutZoomSelectedClips": "Zoom to selected clips",
+  "@cutZoomSelectedClips": {
+    "description": "Fits the selected clips into the visible NLE timeline."
+  },
+  "settingsPageAudioPlugins": "Audio plugins",
+  "@settingsPageAudioPlugins": {
+    "description": "Settings sidebar item for managing VST3 and CLAP effects."
+  },
+  "audioPluginsScanFolders": "Scan folders",
+  "@audioPluginsScanFolders": {
+    "description": "Settings section containing the folders searched for audio plugins."
+  },
+  "audioPluginsStandardFolders": "Standard folders",
+  "@audioPluginsStandardFolders": {
+    "description": "Label for the standard system folders searched by the audio plugin host."
+  },
+  "audioPluginsAddFolder": "Add a folder",
+  "@audioPluginsAddFolder": {
+    "description": "Setting that opens the folder picker for an additional audio plugin location."
+  },
+  "audioPluginsInstalled": "Installed plugins",
+  "@audioPluginsInstalled": {
+    "description": "Heading above the audio plugin list including any effects that failed the scan."
+  },
+  "audioPluginsRescan": "Rescan",
+  "@audioPluginsRescan": {
+    "description": "Button that looks for installed audio plugins again."
+  },
+  "audioPluginsRetry": "Retry",
+  "@audioPluginsRetry": {
+    "description": "Button that tries to scan the selected audio plugin again."
+  },
+  "audioPluginsEmpty": "No audio plugins found",
+  "@audioPluginsEmpty": {
+    "description": "Shown when scanning has not found any audio plugins to list."
+  },
+  "audioPluginsScanning": "Looking for audio plugins",
+  "@audioPluginsScanning": {
+    "description": "Progress shown while finding audio plugin files before opening any."
+  },
+  "audioPluginsScanItem": "{done} of {total} · {name}",
+  "@audioPluginsScanItem": {
+    "description": "Scan progress and the name of the audio plugin being checked.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "audioPluginsReadFailed": "Couldn't read audio plugin settings",
+  "@audioPluginsReadFailed": {
+    "description": "Notice when the audio plugin settings could not be loaded."
+  },
+  "audioPluginsScanFailed": "Couldn't complete the audio plugin scan",
+  "@audioPluginsScanFailed": {
+    "description": "Notice when the audio plugin scan could not complete."
+  },
+  "audioPluginsFolderFailed": "Couldn't update the audio plugin folders",
+  "@audioPluginsFolderFailed": {
+    "description": "Notice when an audio plugin folder could not be added or removed."
+  },
+  "audioPluginsSwitchFailed": "Couldn't save the audio plugin setting",
+  "@audioPluginsSwitchFailed": {
+    "description": "Notice when a plugin's enabled setting could not be saved."
+  },
+  "audioChannelFormat": "Format",
+  "@audioChannelFormat": {
+    "description": "Submenu to pick the channel layout of a sound layer or bus."
+  },
+  "audioFormatMono": "Mono",
+  "@audioFormatMono": {
+    "description": "Sound layer format with one audio channel before panning."
+  },
+  "audioFormatStereo": "Stereo",
+  "@audioFormatStereo": {
+    "description": "Sound layer format with separate left and right channels."
+  },
+  "audioChannelFormatHistory": "Change audio channel layout",
+  "@audioChannelFormatHistory": {
+    "description": "Undo entry for changing a sound layer between mono and stereo."
+  },
+  "audioSidechain": "Sidechain",
+  "@audioSidechain": {
+    "description": "Effect menu to choose another sound layer or bus for the plugin's extra input."
+  },
+  "listenToSidechain": "Listen",
+  "@listenToSidechain": {
+    "description": "Toggle auditioning the sidechain signal in the audio monitor."
+  },
+  "statusSidechainListening": "Listening to sidechain · {source}",
+  "@statusSidechainListening": {
+    "description": "Status while auditioning only a sidechain input.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "statusSidechainRoute": "{source} → {effect} on {layer}",
+  "@statusSidechainRoute": {
+    "description": "Tooltip showing the source and destination of the sidechain being auditioned.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      },
+      "effect": {
+        "type": "String"
+      },
+      "layer": {
+        "type": "String"
+      }
+    }
+  },
+  "statusReturnToMix": "Return to mix",
+  "@statusReturnToMix": {
+    "description": "Stop auditioning the sidechain and hear the full mix again."
+  },
+  "audioSidechainRefused": "Couldn't connect this sidechain",
+  "@audioSidechainRefused": {
+    "description": "Notice when the plugin sidechain route is unavailable or would feed back."
+  },
+  "audioPluginWindow": "Open plugin editor",
+  "@audioPluginWindow": {
+    "description": "Effect command that opens the audio plugin's native controls in a separate window."
+  },
+  "audioPluginEditor": "Editor",
+  "@audioPluginEditor": {
+    "description": "Button on a hosted audio effect that opens the plugin's own editor."
+  },
+  "audioPluginWindowFailed": "Couldn't open or read the plugin editor",
+  "@audioPluginWindowFailed": {
+    "description": "Notice when the native audio plugin window cannot open or return changes."
+  },
+  "speechPreferences": "Transcription",
+  "@speechPreferences": {
+    "description": "Transcription preferences in Addons"
+  },
+  "speechCohere": "Cohere 2.0",
+  "@speechCohere": {
+    "description": "Transcription and word timing picker, Cohere"
+  },
+  "speechCohereNano": "Cohere 2.0 Nano",
+  "@speechCohereNano": {
+    "description": "Transcription and word timing picker, CohereNano"
+  },
+  "speechGiga": "GigaAM 4",
+  "@speechGiga": {
+    "description": "Transcription and word timing picker, Giga"
+  },
+  "speechOrukeet": "Orukeet",
+  "@speechOrukeet": {
+    "description": "Transcription and word timing picker, Orukeet"
+  },
+  "speechQwenLarge": "Qwen3 ASR 1.7B",
+  "@speechQwenLarge": {
+    "description": "Transcription and word timing picker, QwenLarge"
+  },
+  "speechQwenSmall": "Qwen3 ASR 0.6B",
+  "@speechQwenSmall": {
+    "description": "Transcription and word timing picker, QwenSmall"
+  },
+  "speechUltra": "Qwen3 Ultra",
+  "@speechUltra": {
+    "description": "Transcription and word timing picker, Ultra"
+  },
+  "speechOmni": "Omnilingual 300M",
+  "@speechOmni": {
+    "description": "Transcription and word timing picker, Omni"
+  },
+  "speechNemotron": "Nemotron Ultra V2",
+  "@speechNemotron": {
+    "description": "Transcription and word timing picker, Nemotron"
+  },
+  "speechNative": "Speech model timing",
+  "@speechNative": {
+    "description": "Transcription and word timing picker, Native"
+  },
+  "speechNeedsAligner": "This model needs a separate word aligner.",
+  "@speechNeedsAligner": {
+    "description": "Transcription and word timing picker, NeedsAligner"
+  },
+  "speechPickLanguage": "Choose a language first.",
+  "@speechPickLanguage": {
+    "description": "Transcription and word timing picker, PickLanguage"
+  },
+  "speechUnavailable": "Unavailable for this language.",
+  "@speechUnavailable": {
+    "description": "Transcription and word timing picker, Unavailable"
+  },
+  "speechRecommended": "{name} · Recommended",
+  "@speechRecommended": {
+    "description": "Transcription and word timing picker, Recommended",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechRecognitionModel": "Speech model",
+  "@speechRecognitionModel": {
+    "description": "Local model used for new transcripts"
+  },
+  "speechAutomatic": "Automatic",
+  "@speechAutomatic": {
+    "description": "Choose from installed speech models"
+  },
+  "speechOnlyMatch": "{name} · Only match",
+  "@speechOnlyMatch": {
+    "description": "Only matching speech or timing model for the selected language",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechCompactChoice": "{name} · Compact",
+  "@speechCompactChoice": {
+    "description": "Smaller speech model available for this language",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "speechNano": "Compact",
+  "@speechNano": {
+    "description": "Name of the small speech model"
+  },
+  "speechRetry": "Transcribe selection",
+  "@speechRetry": {
+    "description": "Hear the selected source words again"
+  },
+  "speechNeedsTiming": "Review timing",
+  "@speechNeedsTiming": {
+    "description": "A word needs its timing checked before editing"
+  },
+  "speechWordsChanged": "Words changed. Select the passage again.",
+  "@speechWordsChanged": {
+    "description": "Another edit changed the search results"
+  },
+  "speechBatch": "{changes} source corrections across {uses} uses. Skipped {skipped} ambiguous matches.",
+  "@speechBatch": {
+    "description": "Confirm source transcript replacements and skipped results",
+    "placeholders": {
+      "changes": {
+        "type": "int"
+      },
+      "uses": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "speechBatchCaptions": "Replace {matches} matches in {count} captions?",
+  "@speechBatchCaptions": {
+    "description": "Confirm exact caption replacements",
+    "placeholders": {
+      "matches": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechScope": "In selection",
+  "@speechScope": {
+    "description": "Restrict matches to the selected words or captions"
+  },
+  "speechNoCleanMatch": "No unambiguous matches in this selection.",
+  "@speechNoCleanMatch": {
+    "description": "A text edit would cross an edit point or overlap another correction"
+  },
+  "speechWordTiming": "Word timing",
+  "@speechWordTiming": {
+    "description": "Adjust one word without changing its text"
+  },
+  "speechSourceRange": "Source range",
+  "@speechSourceRange": {
+    "description": "Which part of the recording to transcribe"
+  },
+  "speechFullRecording": "Whole recording",
+  "@speechFullRecording": {
+    "description": "Hear all of the source audio"
+  },
+  "speechHear": "Play word",
+  "@speechHear": {
+    "description": "Audition the sound within the word boundaries"
+  },
+  "speechJoin": "Preview ripple delete",
+  "@speechJoin": {
+    "description": "Hear a proposed join with neighbouring sound before committing"
+  },
+  "speechPlaySelection": "Play selection",
+  "@speechPlaySelection": {
+    "description": "Audition the selected passage of source audio"
+  },
+  "captionStyleReveal": "Reveal words",
+  "@captionStyleReveal": {
+    "description": "Show each spoken word as it starts"
+  },
+  "speechKeepEdits": "Regroup the other captions and keep {count} hand-edited captions?",
+  "@speechKeepEdits": {
+    "description": "Confirm regrouping without replacing manual work",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "speechGroupWord": "Regroup into one word per caption? Hand-edited captions stay together.",
+  "@speechGroupWord": {
+    "description": "Confirm a change in subtitle segmentation"
+  },
+  "captionExportCue": "Keeps caption text and times. Export with the picture for styling and animation.",
+  "@captionExportCue": {
+    "description": "Subtitle export option for a file with caption intervals"
+  },
+  "captionExportWord": "Keeps caption text and word times where available. Export with the picture for styling and animation.",
+  "@captionExportWord": {
+    "description": "Subtitle export option for WebVTT with optional word timing"
+  },
+  "captionExportPlain": "Writes only the words.",
+  "@captionExportPlain": {
+    "description": "Subtitle export option for plain text"
+  },
+  "speechNoCleanCut": "Check the join for overlapping speech.",
+  "@speechNoCleanCut": {
+    "description": "Transcript selection contains speech that is close to a cut"
+  },
+  "animationAddLane": "Add animation lane",
+  "@animationAddLane": {
+    "description": "Animation lane control for add animation lane on an animated property."
+  },
+  "animationAdditive": "Additive",
+  "@animationAdditive": {
+    "description": "Animation lane control for additive on an animated property."
+  },
+  "animationMultiply": "Multiply",
+  "@animationMultiply": {
+    "description": "Animation lane control for multiply on an animated property."
+  },
+  "animationOverride": "Override",
+  "@animationOverride": {
+    "description": "Animation lane control for override on an animated property."
+  },
+  "animationWeight": "Weight",
+  "@animationWeight": {
+    "description": "Animation lane control for weight on an animated property."
+  },
+  "animationEnable": "Enable lane",
+  "@animationEnable": {
+    "description": "Animation lane control for enable lane on an animated property."
+  },
+  "animationDisable": "Disable lane",
+  "@animationDisable": {
+    "description": "Animation lane control for disable lane on an animated property."
+  },
+  "speechSeparateOverlapTip": "Choose up to 8 speakers for the recording. Lumit can separate up to 5 voices speaking at once.",
+  "@speechSeparateOverlapTip": {
+    "description": "Tooltip explaining the difference between the speaker count and the simultaneous voice limit"
+  },
+  "speechSeparateOverlap": "Separate overlapping speech",
+  "@speechSeparateOverlap": {
+    "description": "Transcription option for simultaneous speakers."
+  },
+  "speechSeparating": "Separating overlapping speech",
+  "@speechSeparating": {
+    "description": "Stage while separating simultaneous voices."
+  },
+  "speechOverlap": "Overlapping speech",
+  "@speechOverlap": {
+    "description": "Transcript marks speakers heard together."
+  },
+  "captionsAllSpeakers": "All speakers",
+  "@captionsAllSpeakers": {
+    "description": "Show captions from every speaker together."
+  },
+  "speechDeleteOverlap": "This edit will also cut speech from another speaker.",
+  "@speechDeleteOverlap": {
+    "description": "Warning before cutting overlapping dialogue from the timeline."
+  },
+  "speechRemoveWords": "Remove from transcript",
+  "@speechRemoveWords": {
+    "description": "Remove selected words without cutting the timeline."
+  },
+  "assetsView": "View options",
+  "@assetsView": {
+    "description": "Display and ordering menu for media."
+  },
+  "assetsLibrary": "Library",
+  "@assetsLibrary": {
+    "description": "Project and Library browser. Library."
+  },
+  "assetsList": "List",
+  "@assetsList": {
+    "description": "Project and Library browser: the view that shows items as rows of text."
+  },
+  "assetsPictures": "Pictures",
+  "@assetsPictures": {
+    "description": "Project and Library browser: the view that shows each item as a picture."
+  },
+  "assetsStrips": "Filmstrips",
+  "@assetsStrips": {
+    "description": "Project and Library browser: the view that shows each clip as a strip of its frames."
+  },
+  "assetsSmart": "Smart folders",
+  "@assetsSmart": {
+    "description": "Project and Library browser: heading above Favourites, Unused and Missing, which fill themselves."
+  },
+  "assetsAllMedia": "All media",
+  "@assetsAllMedia": {
+    "description": "Project and Library browser: the top of the folder tree, which shows everything at once."
+  },
+  "assetsAscending": "Ascending",
+  "@assetsAscending": {
+    "description": "Project and Library browser: sort order, smallest or earliest first."
+  },
+  "assetsDescending": "Descending",
+  "@assetsDescending": {
+    "description": "Project and Library browser: sort order, largest or latest first."
+  },
+  "assetsOpenTab": "Open in new tab",
+  "@assetsOpenTab": {
+    "description": "Project and Library browser: open a folder in its own tab at the top of the panel."
+  },
+  "assetsCloseTab": "Close tab",
+  "@assetsCloseTab": {
+    "description": "Project and Library browser: close a folder that was opened in its own tab."
+  },
+  "assetsSearchTip": "Search",
+  "@assetsSearchTip": {
+    "description": "Project and Library browser: the button that opens the search field in a narrow panel."
+  },
+  "assetsClearRange": "Clear In and Out",
+  "@assetsClearRange": {
+    "description": "Project and Library browser: remove the marked part of a clip."
+  },
+  "assetsPreviewSize": "Preview size",
+  "@assetsPreviewSize": {
+    "description": "Adjust how large items appear in Project and Library."
+  },
+  "assetsInfo": "Information",
+  "@assetsInfo": {
+    "description": "Project and Library browser. Information."
+  },
+  "assetsBack": "Back",
+  "@assetsBack": {
+    "description": "Project and Library browser. Back."
+  },
+  "assetsForward": "Forward",
+  "@assetsForward": {
+    "description": "Project and Library browser. Forward."
+  },
+  "assetsFavourites": "Favourites",
+  "@assetsFavourites": {
+    "description": "Project and Library browser. Favourites."
+  },
+  "assetsRecent": "Recently used",
+  "@assetsRecent": {
+    "description": "Project and Library browser. Recently used."
+  },
+  "assetsUnused": "Unused",
+  "@assetsUnused": {
+    "description": "Project and Library browser. Unused."
+  },
+  "assetsMissing": "Missing",
+  "@assetsMissing": {
+    "description": "Project and Library browser. Missing media."
+  },
+  "assetsComps": "Compositions",
+  "@assetsComps": {
+    "description": "Project and Library browser. Compositions."
+  },
+  "assetsGraphs": "Node graphs",
+  "@assetsGraphs": {
+    "description": "Project and Library browser. Node graphs."
+  },
+  "assetsVideo": "Video",
+  "@assetsVideo": {
+    "description": "Project and Library browser. Video."
+  },
+  "assetsStills": "Images",
+  "@assetsStills": {
+    "description": "Project and Library browser. Images."
+  },
+  "assetsAudio": "Audio",
+  "@assetsAudio": {
+    "description": "Project and Library browser. Audio."
+  },
+  "assetsAdd": "Add to Library",
+  "@assetsAdd": {
+    "description": "Project and Library browser. Add to Library."
+  },
+  "assetsCopy": "Copy into Library…",
+  "@assetsCopy": {
+    "description": "Project and Library browser. Copy into Library."
+  },
+  "assetsConnect": "Connect folder…",
+  "@assetsConnect": {
+    "description": "Project and Library browser. Connect folder."
+  },
+  "assetsSave": "Save arrangement…",
+  "@assetsSave": {
+    "description": "Project and Library browser. Save arrangement."
+  },
+  "assetsNew": "New folder",
+  "@assetsNew": {
+    "description": "Project and Library browser. New folder."
+  },
+  "assetsSearch": "Search Library",
+  "@assetsSearch": {
+    "description": "Project and Library browser. Search Library."
+  },
+  "assetsImport": "Add to project",
+  "@assetsImport": {
+    "description": "Project and Library browser. Add to project."
+  },
+  "assetsPlace": "Insert at playhead",
+  "@assetsPlace": {
+    "description": "Project and Library browser. Insert at playhead."
+  },
+  "assetsRename": "Rename…",
+  "@assetsRename": {
+    "description": "Project and Library browser. Rename."
+  },
+  "assetsTags": "Tags…",
+  "@assetsTags": {
+    "description": "Project and Library browser. Tags."
+  },
+  "assetsRemove": "Remove from Library",
+  "@assetsRemove": {
+    "description": "Project and Library browser. Remove from Library."
+  },
+  "assetsRemoveAsk": "Remove the selection from Library? Files on disk will be kept.",
+  "@assetsRemoveAsk": {
+    "description": "Project and Library browser. Remove the selection from Library? Files on disk will be kept.."
+  },
+  "assetsRemoveSavedAsk": "Remove the selection from Library? Saved compositions and arrangements will be deleted. Other files on disk will be kept.",
+  "@assetsRemoveSavedAsk": {
+    "description": "Confirmation before removing Library items when some are compositions, node graphs or arrangements the Library holds the only copy of."
+  },
+  "libraryUnused": "Unused copies",
+  "@libraryUnused": {
+    "description": "Settings, Library: the name of the row showing how much space is taken by files the Library copied that none of its items use any more."
+  },
+  "libraryUnusedAsk": "{count, plural, one {Delete 1 file no Library item uses? A project that uses it will show it as missing.} other {Delete {count} files no Library item uses? A project that uses one will show it as missing.}}",
+  "@libraryUnusedAsk": {
+    "description": "Confirmation before deleting the Library's unused copies.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "assetsProblem": "Could not access this Library item",
+  "@assetsProblem": {
+    "description": "Project and Library browser. Could not access this Library item."
+  },
+  "assetsSaved": "Added to Library",
+  "@assetsSaved": {
+    "description": "Project and Library browser. Added to Library."
+  },
+  "assetsMove": "Move to folder",
+  "@assetsMove": {
+    "description": "Project and Library browser. Move to folder."
+  },
+  "assetsStar": "Add to favourites",
+  "@assetsStar": {
+    "description": "Project and Library browser. Add to favourites."
+  },
+  "assetsUnstar": "Remove from favourites",
+  "@assetsUnstar": {
+    "description": "Project and Library browser. Remove from favourites."
+  },
+  "assetsPreview": "Preview",
+  "@assetsPreview": {
+    "description": "Project and Library browser. Preview."
+  },
+  "assetsPoster": "Set poster frame",
+  "@assetsPoster": {
+    "description": "Project and Library browser. Set poster frame."
+  },
+  "assetsSidebar": "Folders",
+  "@assetsSidebar": {
+    "description": "Project and Library browser. Folders."
+  },
+  "assetsRoot": "All folders",
+  "@assetsRoot": {
+    "description": "Project and Library browser. All folders."
+  },
+  "assetsDisconnect": "Disconnect folder",
+  "@assetsDisconnect": {
+    "description": "Project and Library browser. Disconnect folder."
+  },
+  "assetsArrangement": "Arrangement",
+  "@assetsArrangement": {
+    "description": "Project and Library browser. Arrangement."
+  },
+  "assetsManaged": "Library copy",
+  "@assetsManaged": {
+    "description": "Project and Library browser. Library copy."
+  },
+  "assetsReference": "Referenced file",
+  "@assetsReference": {
+    "description": "Project and Library browser. Referenced file."
+  },
+  "assetsOpen": "Open",
+  "@assetsOpen": {
+    "description": "Project and Library browser. Open."
+  },
+  "assetsCancel": "Cancel",
+  "@assetsCancel": {
+    "description": "Project and Library browser. Cancel."
+  },
+  "assetsReveal": "Reveal in Library",
+  "@assetsReveal": {
+    "description": "Project and Library browser. Reveal in Library."
+  },
+  "assetsUnavailable": "Folder unavailable",
+  "@assetsUnavailable": {
+    "description": "Project and Library browser. Folder unavailable."
+  },
+  "assetsResetPoster": "Reset poster frame",
+  "@assetsResetPoster": {
+    "description": "Project and Library browser. Reset poster frame."
+  },
+  "assetsFiles": "Add files…",
+  "@assetsFiles": {
+    "description": "Project and Library browser. Add files."
+  },
+  "assetsArrangeMissing": "The selection depends on a layer outside it",
+  "@assetsArrangeMissing": {
+    "description": "Notice when a selection can't be saved to the Library because a parent or matte it uses isn't selected."
+  },
+  "assetsExternal": "Connected folder",
+  "@assetsExternal": {
+    "description": "Project and Library browser. Connected folder."
+  },
+  "assetsLocate": "Locate file…",
+  "@assetsLocate": {
+    "description": "Project and Library browser. Locate file."
+  },
+  "assetsChange": "Replace footage…",
+  "@assetsChange": {
+    "description": "Project and Library browser. Replace footage."
+  },
+  "assetsBusy": "Adding to Library",
+  "@assetsBusy": {
+    "description": "Project and Library browser. Adding to Library."
+  },
+  "assetsLocation": "Show Library folder",
+  "@assetsLocation": {
+    "description": "Project and Library browser. Show Library folder."
+  },
+  "assetsType": "Type",
+  "@assetsType": {
+    "description": "Project and Library browser. Type."
+  },
+  "assetsByName": "Name",
+  "@assetsByName": {
+    "description": "Project and Library browser. Name."
+  },
+  "assetsNewest": "Recently added",
+  "@assetsNewest": {
+    "description": "Project and Library browser. Recently added."
+  },
+  "assetsRefresh": "Refresh",
+  "@assetsRefresh": {
+    "description": "Project and Library browser. Refresh."
+  },
   "fxStayBehind": "Stay behind",
   "@fxStayBehind": {
     "description": "Effect controls: a checkbox on Particulate that leaves particles where they were born while their layer moves."
@@ -40274,5 +42092,178 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "keyShowGuides": "Show or hide guides",
+  "@keyShowGuides": {
+    "description": "Shortcut for showing and hiding composition guides."
+  },
+  "pasteLastAttributes": "Paste last attributes",
+  "@pasteLastAttributes": {
+    "description": "Paste attributes dialog or command. Paste last attributes"
+  },
+  "attrModified": "Modified only",
+  "@attrModified": {
+    "description": "Paste attributes dialog or command. Modified only"
+  },
+  "attrAll": "All",
+  "@attrAll": {
+    "description": "Paste attributes dialog or command. All"
+  },
+  "attrNone": "None",
+  "@attrNone": {
+    "description": "Paste attributes dialog or command. None"
+  },
+  "attrInclude": "Include animation",
+  "@attrInclude": {
+    "description": "Paste attributes dialog or command. Include animation"
+  },
+  "attrTiming": "Keyframe timing",
+  "@attrTiming": {
+    "description": "Paste attributes dialog or command. Keyframe timing"
+  },
+  "attrPreserve": "Preserve timing",
+  "@attrPreserve": {
+    "description": "Paste attributes dialog or command. Preserve timing"
+  },
+  "attrFit": "Fit duration",
+  "@attrFit": {
+    "description": "Paste attributes dialog or command. Fit duration"
+  },
+  "attrEnd": "Align to end",
+  "@attrEnd": {
+    "description": "Paste attributes dialog or command. Align to end"
+  },
+  "attrAppend": "Append",
+  "@attrAppend": {
+    "description": "Paste attributes dialog or command. Append"
+  },
+  "attrUpdate": "Update matching",
+  "@attrUpdate": {
+    "description": "Paste attributes dialog or command. Update matching"
+  },
+  "attrReplace": "Replace stack",
+  "@attrReplace": {
+    "description": "Paste attributes dialog or command. Replace stack"
+  },
+  "attrStack": "Effects",
+  "@attrStack": {
+    "description": "Paste attributes dialog or command. Effects"
+  },
+  "attrMask": "Masks",
+  "@attrMask": {
+    "description": "Paste attributes dialog or command. Masks"
+  },
+  "attrVideo": "Video",
+  "@attrVideo": {
+    "description": "Paste attributes dialog or command. Video"
+  },
+  "attrAudio": "Audio",
+  "@attrAudio": {
+    "description": "Paste attributes dialog or command. Audio"
+  },
+  "attrTransform": "Transform",
+  "@attrTransform": {
+    "description": "Paste attributes dialog or command. Transform"
+  },
+  "attrStyle": "Text style",
+  "@attrStyle": {
+    "description": "Paste attributes dialog or command. Text style"
+  },
+  "attrAnimators": "Animators",
+  "@attrAnimators": {
+    "description": "Paste attributes dialog or command. Animators"
+  },
+  "attrParagraph": "Paragraph",
+  "@attrParagraph": {
+    "description": "Paste attributes dialog or command. Paragraph"
+  },
+  "attrText": "Text",
+  "@attrText": {
+    "description": "Paste attributes dialog or command. Text"
+  },
+  "attrAnchor": "Anchor point",
+  "@attrAnchor": {
+    "description": "Paste attributes dialog or command. Anchor point"
+  },
+  "attrPosition": "Position",
+  "@attrPosition": {
+    "description": "Paste attributes dialog or command. Position"
+  },
+  "attrScale": "Scale",
+  "@attrScale": {
+    "description": "Paste attributes dialog or command. Scale"
+  },
+  "attrRotation": "Rotation",
+  "@attrRotation": {
+    "description": "Paste attributes dialog or command. Rotation"
+  },
+  "attrOpacity": "Opacity",
+  "@attrOpacity": {
+    "description": "Paste attributes dialog or command. Opacity"
+  },
+  "attrBlend": "Blend mode",
+  "@attrBlend": {
+    "description": "Paste attributes dialog or command. Blend mode"
+  },
+  "attrGain": "Gain",
+  "@attrGain": {
+    "description": "Paste attributes dialog or command. Gain"
+  },
+  "attrIn": "Fade in",
+  "@attrIn": {
+    "description": "Paste attributes dialog or command. Fade in"
+  },
+  "attrOut": "Fade out",
+  "@attrOut": {
+    "description": "Paste attributes dialog or command. Fade out"
+  },
+  "attrRetime": "Retime",
+  "@attrRetime": {
+    "description": "Paste attributes dialog or command. Retime"
+  },
+  "attrFx": "Effects switch",
+  "@attrFx": {
+    "description": "Paste attributes dialog or command. Effects switch"
+  },
+  "attrMatch": "Destination instance",
+  "@attrMatch": {
+    "description": "Paste attributes dialog or command. Destination instance"
+  },
+  "attrCrop": "Crop",
+  "@attrCrop": {
+    "description": "Paste attributes dialog or command. Crop"
+  },
+  "attrFull": "Entire effect",
+  "@attrFull": {
+    "description": "Paste attributes dialog or command. Entire effect"
+  },
+  "attrEmpty": "No modified attributes",
+  "@attrEmpty": {
+    "description": "Paste attributes dialog or command. No modified attributes"
+  },
+  "attrUnavailable": "No compatible attributes to paste",
+  "@attrUnavailable": {
+    "description": "Paste attributes dialog or command. No compatible attributes to paste"
+  },
+  "attrCount": "{count} of {total}",
+  "@attrCount": {
+    "description": "Paste attributes dialog or command. {count} of {total}",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "attrInstance": "Instance {number}",
+  "@attrInstance": {
+    "description": "Paste attributes dialog or command. Instance {number}",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
   }
 }

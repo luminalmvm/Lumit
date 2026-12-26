@@ -1,20 +1,114 @@
 ---
-title: Effect presets
-description: Save an effect stack as a .lumfx file and apply it anywhere.
+title: Presets
+description: Reuse effects, animation, text, expressions, nodes, transitions, colour, audio and generators.
 sidebar:
   order: 9.5
 ---
 
 import Shot from "../../../components/Shot.astro";
 
-A **preset** is a saved configuration of one or more effects and their parameters, with their
-keyframes. It can also hold a layer's transform keys and a text layer's animators.
+Open **Window ▸ Panels ▸ Presets**. Click a preset to select it in the library.
+Right-click its picture or name for its menu. Arrow keys move the selection.
+Use **F2** to rename one of your presets.
 
-<Shot file="presets.png" caption="Saved presets at the top of the Effects & presets panel." eager/>
+**Ctrl-click** (**Command-click** on macOS) adds or removes individual presets.
+**Shift-click** selects a range in the order shown, including across rows.
+Hold **Ctrl** or **Command** with **Shift** to add another range. This works
+in both thumbnail and list view.
+
+Double-click or press **Enter** to apply a preset to the selection, or
+drag it to its destination. You can also find presets in the command palette.
+
+## Preview a preset
+
+In **Thumbnail view**, hover to play a preview. Move sideways across the tile to
+scrub it. Drag the slider at the bottom of the panel to resize thumbnails.
+Lumit remembers the size. Transparent areas show the Viewer grid.
+Click the expand icon to open a larger preview. Lumit shows the current picture
+while the native-resolution frame loads. Animated previews play as soon as
+frames are ready. Move the pointer across the picture to scrub.
+Turn off **Animate previews** in the panel menu to keep posters still.
+
+Effects and looks use a sample picture. Transitions use two shots, and text
+styles use a timed phrase. A saved node group shows its wiring. Expressions
+show a curve when they produce a changing number on the sample, or their code
+when they need more context.
+
+Turn on **Preview on selection** in the panel menu to try a compatible preset
+in the Viewer at the playhead. Select a layer, clip or property and rest the
+pointer over the preset. Move away to return to the original. Double-click to
+apply. Generators keep their own preview.
+
+For sound, select an audio clip or layer and click the play button beside a
+preset. Compare **Original** and **With preset** from the same playhead position.
+Each plays up to five seconds. Click Stop to end the audition early.
+
+## Generators
+
+Right-click a composition or node graph in Project and choose **Save as preset…**.
+You can also drag it into Presets or use **+ ▸ Save composition…** for the open composition.
+Give it a name and a group. The saved `.lumt` includes the compositions it uses, its footage
+and optionally its fonts. Exposing controls is optional.
+
+Choose **Generators** to find it again. Search also matches exposed controls and graph Inputs.
+
+| Destination | Result |
+| --- | --- |
+| Empty space on the NLE timeline | A clip on a video track |
+| Empty space on the Compositing timeline | A Precomp layer |
+| A node graph canvas | A nested Node graph box for a graph, or a Read box for a layer composition |
+| A picture clip, layer or Effect controls | A graph with a picture Input becomes a Node graph effect |
+
+Double-click to place at the playhead. NLE creates a clip. In a layer composition on Edit,
+Lumit places a layer. With a node graph open or no composition selected, it opens the generator.
+Use **Apply as effect** on a graph's menu to process a single selected picture.
+
+The project keeps its own copy. Placing the same version again reuses that copy.
+Saving a newer version leaves existing projects alone until you choose
+[Update](/use/graphics-templates/#the-library).
+
+## Save Transform
+
+Right-click **Transform** in Effect controls or the timeline and choose **Save preset**.
+The preset includes static values and animated rows. Apply it from Presets or choose
+**Load preset** on another Transform. Anchor and Position adapt to the destination
+dimensions. The first key lands at the playhead.
+
+## Save a selection
+
+Select property rows such as Scale and a blur amount, then choose **+ ▸ Save selected properties…**.
+The first key lands at the playhead. The other keys keep their spacing, easing and animation lanes.
+You can also right-click an animated property to save it. Drag a saved curve onto a property with
+the same number of channels to reuse it there. Use [Easing](/panels/easing/) for individual curves.
+
+| To reuse | Where to start |
+| --- | --- |
+| Effects, colour and audio | Right-click the heading in Effect controls to save the clip or layer stack. Right-click an effect to save it alone. Grading looks appear under Colour. |
+| Text | Right-click the heading in Effect controls or use **+** to save a text style. Save animators from their menu. Apply them to a title or a caption to keep its words. |
+| Expressions | The built-in examples from Expressions are here too. Right-click a property in Effect Controls or the timeline and choose **Save expression…**. You can also select the property and use **+ → Save expression…** in Presets. For new code, enter a name and click **Save** in Expressions. Drag a saved expression onto a property or select properties and double-click. |
+| Nodes | Save a selection as a group in Nodes. Drag it to a matching graph canvas to place a fresh copy. |
+| Transitions | Right-click the transition strip and choose **Save transition…**. Drag it to the start or end of a clip, or to the cut between shots. Double-click to use the edge closest to the playhead on a selected clip. |
+| Graphics templates | Find them in **Generators** alongside saved compositions. |
+
+## Organise and share
+
+Use **+ ▸ New group** to make a folder. Right-click a folder to make a group inside it.
+Drag the selection onto a folder or back to **My presets**. You can also right-click
+any selected item and choose **Move to**, **Export preset pack…** or **Delete**.
+Export writes one pack for the whole selection. **Delete** asks once before
+removing the selected presets. Clear built-in presets from the selection
+to use these actions.
+
+The star marks favourites.
+Choose **Recent** for previous choices. Favourites and Recent use the same preview controls.
+
+Right-click a group and choose **Export preset pack…**. To share the presets matching
+a search, clear the selection and use the same command in the panel menu. On the other machine choose
+**Import preset pack…** and select the `.lumlibrary` file. Install any required plugins there too.
 
 ## The .lumfx file
 
-A preset is saved as a `.lumfx` file. The Windows and macOS installers and the Linux Flatpak
+An effect stack is saved as a `.lumfx` file. The Windows and macOS installers and the Linux Flatpak
 register the extension, so double-clicking one opens Lumit. With Lumit running, a
 double-clicked preset is applied to the selected layer, and with none selected a notice
 reads **No layer selected**.
@@ -26,10 +120,10 @@ begin to work.
 ## Save a preset
 
 1. Select the layer whose effect(s) you want to keep.
-2. In the Effects & presets panel, choose **Save preset…**.
+2. In Presets, choose **+ ▸ Save preset…**.
 3. Name it. On a layer with more than effects to save, tick **Effects**, **Transform keys**
    and **Text animators** too. The ticks are remembered.
-4. **Save** puts it in the preset library, under **Saved presets**. A name already there asks
+4. **Save** puts it in the preset library, under **My presets**. A name already there asks
    before it is replaced.
 
 <Shot file="presets-save.webp" caption="The Save preset dialogue, on a layer with transform keys." />
@@ -48,30 +142,28 @@ drivers. An effect on a layer group's header has no **Save preset…**.
 
 **Save as preset…** and **Save all as preset…** on a text animator's **More** menu save a
 different kind of preset. It is kept in a folder of its own and listed under **My presets**
-in **Add animator**, not in the Effects & presets panel. See [Text](/use/text/#animators).
+in **Add animator** and in the Presets panel under Text. See [Text](/use/text/#animators).
 
 ## Apply a preset
 
-- Double-click a preset under **Saved presets** in the Effects & presets
-  panel, or right-click it and choose **Add to selected**. Its whole stack is applied to
+- Double-click a preset under **My presets** in the Presets panel, or right-click it and choose **Add to selected**. Its whole stack is applied to
   every selected layer, or to the clip selected in the
-  [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip).
-- Or drag it onto a layer in the Timeline or the Viewer, onto Effect controls, or onto a clip in the Cut
+  [NLE timeline](/use/cutting/#effects-and-blend-mode-on-a-clip).
+- Or drag it onto a layer in the Timeline or the [Viewer](/panels/viewer/), onto Effect controls, or onto a clip in the NLE
   timeline.
 - Or choose **Load preset…**, or **Animation ▸ Apply animation preset…**, to apply a
   `.lumfx` file from anywhere on disk to the primary selected layer. **Load preset…** on
   the right-click menu of Effect controls applies it to the layer that panel is showing.
-  All three also open an After Effects `.ffx`. See [Effects & presets](/panels/effects-presets/#after-effects-presets).
+  All three also open an After Effects `.ffx`. See [Presets](/panels/effects-presets/#after-effects-presets).
 - Or press `Ctrl+Space` and pick it from the [Effects console](/use/fx-console/), where
-  saved presets are listed under **Presets**. It goes on the primary selected layer.
+  saved presets are listed under **Presets**. It goes on the compatible selection.
 
 A preset's effects are added to the end of the stack that is already there, as one undo
 step.
 
 The first key lands at the playhead and the rest keep their spacing. Transform keys replace the
 row's own, and text animators join the layer's. A preset's transform keys are skipped on a
-layer with no picture, its animators on anything but a text layer, and both, with its
-drivers, on a clip.
+layer with no picture, its animators on anything but text. A clip receives Transform keys on its own Transform.
 
 A preset that carries transform keys or animators wears a key mark in the panel.
 
@@ -114,12 +206,11 @@ effect. **Save** in the [particle designer](/use/particle-designer/) saves one w
 picture.
 
 :::note
-Files saved outside the default preset library folder don't appear within the Effects and
-presets panel. A file in the folder that is not a preset is not listed.
+Files saved outside the default preset library folder don't appear in the Presets panel. A file in the folder that is not a preset is not listed.
 :::
 
 ## Related
 
 - [Effects](/use/effects/)
-- [Effects & presets](/panels/effects-presets/)
+- [Presets](/panels/effects-presets/)
 - [Layers](/use/layers/)

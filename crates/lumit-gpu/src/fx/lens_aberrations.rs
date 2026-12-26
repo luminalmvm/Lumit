@@ -1,3 +1,5 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -50,12 +52,20 @@ pub(super) type LazyLensAberrations = OnceLock<Built>;
 
 pub(super) fn build(ctx: &GpuContext) -> Built {
     let device = &ctx.device;
-    let module = ctx.effect_shader(
-        "fx-lens-aberrations",
-        include_str!("../fx_lens_aberrations.wgsl"),
-    );
-    let pipeline =
-        ctx.compute_pipeline_uncleared("fx-lens-aberrations", None, &module, "lens_aberrations");
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+        label: Some("fx-lens-aberrations"),
+        source: wgpu::ShaderSource::Wgsl(
+            super::at_depth(ctx.working(), include_str!("../fx_lens_aberrations.wgsl")).into(),
+        ),
+    });
+    let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("fx-lens-aberrations"),
+        layout: None,
+        module: &module,
+        entry_point: Some("lens_aberrations"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("fx-lens-aberrations"),
         mag_filter: wgpu::FilterMode::Linear,

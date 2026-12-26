@@ -17,9 +17,9 @@ speed, ramps between speeds, holds a frame or runs backwards.
 
 | Way | Where | Works on |
 | --- | --- | --- |
-| [**Speed envelope**](#speed-on-a-clip) | Under a Sequence layer's clips | Clips |
-| [**Speed…**](#speed-on-a-clip) | **Speed ▸ Speed…** on a clip's right-click menu | Clips |
-| [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Footage and Precomp layers |
+| [**Speed envelope**](#speed-on-a-clip) | **Retime ▸ Speed envelope** on a clip | Clips |
+| [**Speed…**](#speed-on-a-clip) | **Retime ▸ Speed…** on a clip | Clips |
+| [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Clips, Footage and Precomp layers |
 | [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's right-click menu in the Timeline, or `Shift`+drag either end | Footage and Precomp layers |
 | [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, the Retime panel, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
 | [**Ramp…**](#the-retiming-workspace) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
@@ -35,14 +35,14 @@ Choosing **Retiming** brings up the graph editor on the speed graph, with the se
 Retime on it. A layer with no Retime offers **Enable Retime** on the empty graph. Choosing the
 workspace changes nothing in the project.
 
-The **Retime** panel works on the selected layers, or on the clips picked in the Cut timeline:
+The **Retime** panel works on the selected layers, or on the clips picked in the NLE timeline:
 
 - The toggle turns Retime on or off.
-- The strip draws the layer's speed from end to end. The speed at the playhead stands beside
-  the playhead line. A wide strip adds the moment of the source showing. A click or a drag
-  seeks. A click on the speed types a new one, as a point at the playhead.
-- **Speed** and **Duration** stretch the layer. **25**, **50**, **100**, **200** and **400** set
-  its speed.
+- The strip draws the layer's speed from end to end. The speed at the playhead and the moment
+  of the source showing stand beside the playhead line. A click or a drag seeks. A click on
+  the speed types a new one, as a point at the playhead.
+- **Speed** and the percentage presets change playback speed within the current span.
+  **Duration** stretches the selected clip or layer to the requested length.
 - **Freeze frame** holds the frame at the playhead, for the length in the well beside it.
 - **Ramp…**, or `Ctrl`+`Alt`+`R`, runs from the speed at the playhead to the speed in **To**,
   over **Over**, in frames or seconds, along the curve in **Ease**. **20**, **50**, **100**,
@@ -59,15 +59,19 @@ and **Enable Retime** or **Disable Retime**. On the row, the rows every property
 them. With clips picked, the panel's menu is **Freeze frame**, **Ramp…**, **Reverse** and
 **Reset speed**.
 
-On a clip, **Speed** and the five numbers set its speed and it keeps its place. **Duration**
-stretches its end, as `Shift`+dragging that edge does. A clip has no toggle and no
-**In-between frames**.
+On a clip, **Duration** stretches its end. In the NLE timeline you can also
+hold `Ctrl` and drag that edge.
 
 ## Speed on a clip
 
-Each clip in a [Sequence layer](/use/sequence-layers/) has its own speed. Double-click the
-Sequence layer's row in the Timeline to open it. Under the clips is the **speed envelope**: a
-line per clip, in per cent.
+Each clip in a [Sequence layer](/use/sequence-layers/) has its own Retime. Show the clips
+with **Clips** in the Compositing Timeline, or select a clip in the NLE Timeline. Choose
+**Retime ▸ Enable Retime** from the clip menu to make its source timing keyframable.
+Open the clip's chevron or press `U` to reach its Retime keyframes. The Retime property
+can reveal its curve in **Graph** from its context menu.
+
+Choose **Retime ▸ Speed envelope** on a clip to show a line in per cent. The NLE Timeline
+draws it across the clip. The Compositing Timeline draws it under the sequence strip.
 
 - Drag a line up or down to change the speed. The points at both ends of the stretch move
   together. On a clip that has never been retimed the whole line moves as one.
@@ -114,7 +118,7 @@ Below 0% the clip plays backwards.
 A clip keeps its start and its length. A change of speed changes which source frames fill it.
 Lengthening a retimed clip carries on at the speed its last point has.
 
-A clip's right-click menu is the one it has in the [Cut timeline](/use/cutting/), with two
+A clip's right-click menu is the one it has in the [NLE timeline](/use/cutting/), with two
 more rows:
 
 | Row | What it does |
@@ -122,10 +126,19 @@ more rows:
 | **Copy the layer's cuts** | Copies where every cut falls and how each clip is ramped, without the media. |
 | **Paste the layer's cuts** | Cuts and ramps this Sequence layer to match, keeping its own media. |
 
-The razor cuts through a ramp. In the [Cut timeline](/use/cutting/) the same line is drawn
+The razor cuts through a ramp. In the [NLE timeline](/use/cutting/) the same line is drawn
 across each picture clip.
 
 ## Retime on a layer
+
+A ramp made in Layers can be split and trimmed in NLE. Both pieces retain the source
+timing through the cut, including holds, reverse motion and audio. Drag the speed line
+on either clip to adjust that piece.
+
+When artwork plays faster, its animation keys move closer together in the
+programme. A key on a frame that plays more than once can appear in several
+places. The arrows beside the property use the pass nearest the playhead.
+During a hold, a single change to the source affects the entire hold.
 
 Footage and Precomp layers have a **Retime** of their own. Turn it on with
 **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T`, or **Retime ▸ Enable Retime** on the layer's
@@ -205,8 +218,8 @@ and the line lights. It appears only for footage faster than the composition.
 **Stretch…** plays a layer at a new speed and gives it the length that speed implies.
 Right-click the layer's row in the Timeline and choose **Retime ▸ Stretch…**, or hold
 `Shift` and drag either end of the layer's bar. Dragging the start holds the end where it
-is. In the Audio and Cut workspaces, `Shift`+drag on either edge of a clip stretches the
-clip.
+is. In the Audio and NLE workspaces, hold `Ctrl` and drag either edge
+of a clip to stretch it. The other edge stays in place.
 
 The dialogue takes a **Speed**, from 1% to 10000%, or a **Duration** as a timecode.
 Editing either moves the other. The layer's in point holds and its end moves.
@@ -274,14 +287,13 @@ Effect controls and to the layer's rows in the Timeline:
 Flow works only between 0% and the speed where every source frame is shown once.
 
 In-between frames are set on footage layers, and Flow on footage and Precomp layers. On a
-Precomp, Flow makes the frame between two frames of the comp inside. **Convert to sequence
-layer** gives every clip the footage layer's setting.
+Precomp, Flow makes the frame between two frames of the comp inside.
 
 A machine without the RIFE pack previews with the built-in engine and says so on the row, and
 an export of that layer is **refused**. A Precomp does the same on frames with values above
 white. Turning Flow off returns the layer to Nearest and keeps the group's settings.
 
-**Retime blend** in the export dialogue's overrides exports with these settings, or with every
+**Retime blend** in the Export page's overrides exports with these settings, or with every
 layer and clip on Nearest.
 
 ## Sound
@@ -291,9 +303,10 @@ pitch**, under **Audio** on a layer's right-click menu and on a sound clip's men
 pitch. It is on by default. Off, the pitch rises and falls with the speed, as on tape. Every
 clip on a layer follows the layer's setting. A freeze is silent.
 
-**Audio ▸ Detach audio** on the layer's right-click menu moves its sound to an Audio layer of
-its own.
-**Convert to sequence layer** is refused on a retimed layer.
+With **Linked** on, retiming picture and sound placed together preserves
+their sync, including a sound edit that leads the picture. Select one part with
+`Alt` to retime it separately. A link you made by hand lets you move a voiceover
+with a shot while keeping its speed independent.
 
 ## Overrun
 

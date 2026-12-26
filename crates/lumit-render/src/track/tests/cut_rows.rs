@@ -29,7 +29,9 @@ fn cut_row(media: Uuid, other: Option<Uuid>) -> (Document, Vec<Uuid>) {
     ];
     let ids = row.effects.iter().chain(&clips[1].effects);
     let ids = ids.map(|e| e.id).collect();
-    row.kind = LayerKind::Sequence { clips };
+    row.kind = LayerKind::Sequence {
+        clips: clips.into(),
+    };
     comp.layers = vec![row];
     doc.items
         .retain(|i| !matches!(i, ProjectItem::Composition(_)));

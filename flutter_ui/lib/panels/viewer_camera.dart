@@ -45,7 +45,7 @@ import 'package:lumit_flutter/state/viewer_views.dart' show ViewerSurface;
 import 'package:lumit_flutter/widgets/controls.dart' show ThemeScope;
 import 'package:lumit_flutter/widgets/drag_escape.dart';
 
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'transform_rows_frb.dart' show read, writeTransforms;
 import 'viewer_gizmo.dart' show LayerBox, layerAndDepthAt, layerAtPoint, ridingAlong;
@@ -608,7 +608,7 @@ bool cameraToView(LumitState app, LumitUiState ui) {
   var wrote = false;
   try {
     asOneUndoStep(app.project, () {
-      wrote = writeCameraPose(
+      wrote = writeCameraPose(ui,
         camera.layer,
         camera.info.transform,
         moved,
@@ -824,6 +824,7 @@ BridgeCameraPose easedPose(
 /// through here, with the pose in the comp's own space. False when the
 /// camera has gone.
 bool writeCameraPose(
+  LumitUiState ui,
   LayerReference layer,
   BridgeTransform tf,
   CameraPose pose,
@@ -832,7 +833,6 @@ bool writeCameraPose(
   required int frame,
 }) {
   if (props.any((p) => read(tf, p) is BridgeScalar_Expression)) return false;
-  final clocked = onClock(comp, layer);
   try {
     // A parented camera's own values are in its parent's space, so the
     // engine carries the pose back there and that is what is written.
@@ -862,7 +862,8 @@ bool writeCameraPose(
       props: props.toList(),
       values: [
         for (final prop in props)
-          scalarWithValueAt(read(tf, prop), valueOf(prop), clocked, frame),
+          viewerValue(ui, '${layer.internallayerId}', read(tf, prop), valueOf(prop),
+              onClock(comp, layer), frame),
       ],
     );
     return true;
@@ -2039,7 +2040,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
               scalars: [for (final p in props) read(tf, p)], time: time);
           final values = [
             for (var i = 0; i < 3; i++)
-              scalarWithValueAt(read(tf, props[i]),
+              viewerValue(ui, '${entry.layer.internallayerId}', read(tf, props[i]),
                   now[i] + [move.$1, move.$2, move.$3][i], comp, frame),
           ];
           // Turned to face the way what it lands on faces in the comp, its
@@ -2064,7 +2065,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
                 (mine[0], mine[1], mine[2]));
             props.addAll(turns);
             for (var i = 0; i < 3; i++) {
-              values.add(scalarWithValueAt(read(tf, turns[i]),
+              values.add(viewerValue(ui, '${entry.layer.internallayerId}', read(tf, turns[i]),
                   [match.$1, match.$2, match.$3][i], comp, frame));
             }
           }
@@ -2387,11 +2388,12 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             widget.compSize, w));
       }
       if (c != null) continue;
-      final s = box.bounds;
-      take(box, 0, 0);
-      take(box, s.width, 0);
-      take(box, 0, s.height);
-      take(box, s.width, s.height);
+      final r = box.frameRect;
+      if (r.isEmpty) continue;
+      take(box, r.left, r.top);
+      take(box, r.right, r.top);
+      take(box, r.left, r.bottom);
+      take(box, r.right, r.bottom);
     }
     return out;
   }
@@ -2632,9 +2634,8 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
 
   bool _writeCamera(LayerReference layer, BridgeTransform tf, CameraPose pose,
       Set<BridgeTransformProp> props) {
-    final wrote = writeCameraPose(layer, tf, pose, props,
-        comp: widget.comp,
-        frame: widget.uiState.playheadFrame.value);
+    final wrote = writeCameraPose(widget.uiState, layer, tf, pose, props,
+        comp: widget.comp, frame: widget.uiState.playheadFrame.value);
     if (wrote) widget.onChanged();
     return wrote;
   }

@@ -73,6 +73,18 @@ pub fn bring(
                 continue;
             }
         }
+        if let ProjectItem::Composition(comp) = item {
+            for layer in &comp.layers {
+                if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+                    for clip in clips.iter() {
+                        for id in clip.link.into_iter().chain(clip.group) {
+                            ids.entry(id.to_string())
+                                .or_insert_with(|| Uuid::now_v7().to_string());
+                        }
+                    }
+                }
+            }
+        }
         defined(&value, &mut ids);
         added.push((item, value));
     }
@@ -88,14 +100,7 @@ pub fn bring(
         }
     }
 
-    let mut taken: BTreeSet<String> = doc
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ProjectItem::Composition(comp) => Some(comp.name.clone()),
-            _ => None,
-        })
-        .collect();
+    let mut taken: BTreeSet<String> = doc.project_compositions().map(|c| c.name.clone()).collect();
     let mut ops = Vec::new();
     for (at, (item, mut value)) in added.into_iter().enumerate() {
         renamed(&mut value, &ids);
@@ -107,8 +112,10 @@ pub fn bring(
         }
         if let ProjectItem::Composition(comp) = &mut new {
             let comp = std::sync::Arc::make_mut(comp);
-            comp.name = arriving(&comp.name, source, &taken);
-            taken.insert(comp.name.clone());
+            if !lumit_core::sequence::ownership::is_artwork(comp) {
+                comp.name = arriving(&comp.name, source, &taken);
+                taken.insert(comp.name.clone());
+            }
         }
         let (id, label) = (new.id(), from.item_label(item.id()));
         ops.push(Op::AddItem {

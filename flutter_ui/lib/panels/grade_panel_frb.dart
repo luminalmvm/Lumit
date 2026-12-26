@@ -528,22 +528,24 @@ class _GradePanelFrbState extends State<GradePanelFrb>
               behavior: HitTestBehavior.opaque,
               onTap: onTap,
               child: HoverMark(
-                builder: (context, over) => Container(
-                  constraints: const BoxConstraints(minWidth: 18),
-                  height: 18,
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                  alignment: Alignment.center,
-                  decoration: t.m.raisedBox(
-                      context, {if (over > 0.5) WidgetState.hovered}),
-                  foregroundDecoration:
-                      t.m.pickRing(selected: lit, radius: t.m.rAction),
-                  child: Text(label,
-                      style: t.small.copyWith(
-                          color: off
-                              ? t.textDisabled
-                              : lit
-                                  ? t.textPrimary
-                                  : t.textSecondary)),
+                builder: (context, over) => SelectionFrame(
+                  selected: lit,
+                  radius: t.m.rAction,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 18),
+                    height: 18,
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    alignment: Alignment.center,
+                    decoration: t.m.raisedBox(
+                        context, {if (over > 0.5) WidgetState.hovered}),
+                    child: Text(label,
+                        style: t.small.copyWith(
+                            color: off
+                                ? t.textDisabled
+                                : lit
+                                    ? t.textPrimary
+                                    : t.textSecondary)),
+                  ),
                 ),
               ),
             ),

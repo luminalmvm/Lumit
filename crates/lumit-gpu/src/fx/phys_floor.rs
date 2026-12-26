@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_pipes::PhysCollider;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub const SIDE: u32 = 1024;
 const WORDS: u64 = 14;

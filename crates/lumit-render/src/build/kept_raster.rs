@@ -19,11 +19,13 @@ use lumit_core::shape::modifier::ShapeEntry;
 use lumit_gpu::composite::MbSample;
 use lumit_media::decode::PixelFormat;
 
+use crate::draw::pixels::{Later, Raster, WeakRaster};
+use crate::draw::PicturePixels;
 use crate::extrude::{name_of, Kept, Shelf};
 
 use super::raster_scale::Seen;
 
-pub(super) type LayerRaster = (crate::draw::Bytes, u32, u32, (f32, f32));
+pub(super) type LayerRaster = (PicturePixels, u32, u32, (f32, f32));
 
 pub(super) type Lifted = (
     (LayerRaster, Option<u128>),
@@ -48,23 +50,23 @@ pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
 /// bytes are never changed.
-pub(crate) struct KeptRaster(Arc<Vec<u8>>);
+pub(crate) struct KeptRaster(Raster);
 
 impl ByteSized for Kept<KeptRaster> {
     fn byte_size(&self) -> usize {
-        self.0 .0.len() + 24
+        self.0 .0.size() + 24
     }
 }
 
 type Index<T> = std::sync::Mutex<Option<std::collections::HashMap<u128, T>>>;
 
-static HELD: Index<std::sync::Weak<Vec<u8>>> = std::sync::Mutex::new(None);
+static HELD: Index<WeakRaster> = std::sync::Mutex::new(None);
 
-static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new(None);
+static LATER: Index<std::sync::Weak<Later>> = std::sync::Mutex::new(None);
 
 const HELD_NAMES: usize = 4096;
 
-static LARGE: std::sync::Mutex<Option<Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+static LARGE: std::sync::Mutex<Option<Raster>> = std::sync::Mutex::new(None);
 
 pub(crate) fn let_go_of_large() {
     if let Ok(mut large) = LARGE.lock() {
@@ -90,36 +92,50 @@ fn file<T>(index: &Index<T>, name: u128, entry: T, alive: impl Fn(&T) -> bool) {
     index.insert(name, entry);
 }
 
-pub(super) fn kept(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+pub(super) fn kept(name: u128, make: impl FnOnce() -> Raster) -> Raster {
     let raster = crate::extrude::kept(&RASTERS, RASTER_BYTES, name, || {
         KeptRaster(live(name).unwrap_or_else(|| made(name, make)))
     });
-    Arc::clone(&raster.0)
+    raster.0.clone()
 }
 
-pub(super) fn lent(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+pub(super) fn lent(name: u128, make: impl FnOnce() -> Raster) -> Raster {
     held(name).unwrap_or_else(|| made(name, make))
 }
 
-fn made(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+fn made(name: u128, make: impl FnOnce() -> Raster) -> Raster {
     let made = make();
     remember(name, &made);
-    if made.len() > RASTER_BYTES && made.len() as u64 <= PLANNED_BYTES {
+    if made.size() > RASTER_BYTES && made.size() as u64 <= PLANNED_BYTES {
         if let Ok(mut large) = LARGE.lock() {
-            *large = Some(Arc::clone(&made));
+            *large = Some(made.clone());
         }
     }
     made
 }
 
-pub(super) fn later_held(name: u128) -> Option<crate::draw::Bytes> {
-    find(&LATER, name, crate::draw::Bytes::upgrade)
+pub(super) fn later_held(name: u128) -> Option<PicturePixels> {
+    find(&LATER, name, PicturePixels::upgrade)
 }
 
-pub(super) fn file_later(name: u128, later: crate::draw::Bytes) -> crate::draw::Bytes {
-    let alive = |held: &std::sync::Weak<crate::draw::Later>| held.strong_count() > 0;
+pub(super) fn file_later(name: u128, later: PicturePixels) -> PicturePixels {
+    let alive = |held: &std::sync::Weak<Later>| held.strong_count() > 0;
     file(&LATER, name, later.downgrade(), alive);
     later
+}
+
+pub(super) fn generated(
+    name: u128,
+    make: impl Fn() -> Raster + Send + Sync + 'static,
+) -> PicturePixels {
+    if let Some(alive) = later_held(name) {
+        return alive;
+    }
+    let make = move || held(name).unwrap_or_else(|| kept(name, &make));
+    file_later(
+        name,
+        PicturePixels::generated(name, held(name), Box::new(make)),
+    )
 }
 
 pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerRaster {
@@ -136,29 +152,21 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
-    let name = name_of(&h);
-    let rgba = kept(name, || {
+    let rgba = generated(name_of(&h), move || {
         let colour = lumit_core::pixels::solid_rgba(colour);
-        Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
+        Raster::Bytes(Arc::new(lumit_core::pixels::px_tile(&colour, tw, th)))
     });
-    let again = Arc::clone(&rgba);
-    let make = Box::new(move || Arc::clone(&again));
-    let rgba = crate::draw::Bytes::raster(name, Some(rgba), make);
     (rgba, tw, th, natural)
 }
 
-pub(super) fn coverage(
-    masks: &[Mask],
-    (w, h): (u32, u32),
-    lt: f64,
-) -> (crate::draw::Bytes, u32, u32) {
+pub(crate) fn coverage(masks: &[Mask], (w, h): (u32, u32), lt: f64) -> (PicturePixels, u32, u32) {
     let (nw, nh) = (f64::from(w), f64::from(h));
     let name = lumit_core::mask::coverage_name(masks, w, h, nw, nh, lt);
     let make = || {
         let total = lumit_core::mask::combined_coverage(masks, w, h, nw, nh, lt);
-        Arc::new(crate::export::mask_rgba(&total))
+        Raster::Bytes(Arc::new(crate::export::mask_rgba(&total)))
     };
-    let rgba = if lumit_core::mask::coverage_is_held(name) {
+    let raster = if lumit_core::mask::coverage_is_held(name) {
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"coverage/1/");
         hasher.update(&name.to_le_bytes());
@@ -166,7 +174,7 @@ pub(super) fn coverage(
     } else {
         make()
     };
-    (rgba.into(), w, h)
+    (raster.bytes().into(), w, h)
 }
 
 pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
@@ -220,19 +228,17 @@ fn still_moves(contents: &[ShapeEntry]) -> bool {
         || serde_json::to_value(contents).map_or(true, |v| moves(&v))
 }
 
-fn live(name: u128) -> Option<Arc<Vec<u8>>> {
-    find(&HELD, name, std::sync::Weak::upgrade)
+fn live(name: u128) -> Option<Raster> {
+    find(&HELD, name, WeakRaster::upgrade)
 }
 
-pub(crate) fn remember(name: u128, rgba: &Arc<Vec<u8>>) {
-    file(&HELD, name, Arc::downgrade(rgba), |held| {
-        held.strong_count() > 0
-    });
+pub(crate) fn remember(name: u128, raster: &Raster) {
+    file(&HELD, name, raster.downgrade(), WeakRaster::alive);
 }
 
 pub(crate) struct ShapeArt<'c> {
     contents: Cow<'c, [ShapeEntry]>,
-    ready: Option<Arc<Vec<u8>>>,
+    ready: Option<Raster>,
     bounds: (f64, f64, f64, f64),
     size: (u32, u32),
     natural: (f32, f32),
@@ -245,20 +251,30 @@ pub(crate) struct ShapeArt<'c> {
 }
 
 impl ShapeArt<'_> {
-    fn make(&self) -> Vec<u8> {
-        lumit_core::shape::rasterise_contents_in(
+    fn make(&self) -> Raster {
+        if self.deep {
+            return Raster::Bytes(Arc::new(lumit_core::shape::rasterise_contents_in(
+                &self.contents,
+                self.size.0,
+                self.size.1,
+                self.bounds,
+                self.lt,
+                self.mix,
+                true,
+            )));
+        }
+        lumit_core::shape::surface::rasterise(
             &self.contents,
-            self.size.0,
-            self.size.1,
+            self.size,
             self.bounds,
             self.lt,
             self.mix,
-            self.deep,
         )
+        .into()
     }
 
-    fn kept(&self, name: u128) -> Arc<Vec<u8>> {
-        kept(name, || Arc::new(self.make()))
+    fn kept(&self, name: u128) -> Raster {
+        kept(name, || self.make())
     }
 
     pub(crate) fn owned(self) -> ShapeArt<'static> {
@@ -284,19 +300,16 @@ impl ShapeArt<'_> {
         u64::from(made) * u64::from(self.size.0) * u64::from(self.size.1) * bytes
     }
 
-    pub(crate) fn keep(&self) -> (u128, Arc<Vec<u8>>) {
-        let rgba = match &self.ready {
-            Some(rgba) => Arc::clone(rgba),
-            None => self.kept(self.name),
-        };
-        (self.name, rgba)
+    pub(crate) fn keep(&self) -> (u128, Raster) {
+        let raster = self.ready.clone();
+        (self.name, raster.unwrap_or_else(|| self.kept(self.name)))
     }
 }
 
 impl ShapeArt<'static> {
-    fn later(self, name: u128) -> crate::draw::Bytes {
+    fn later(self, name: u128) -> PicturePixels {
         let ready = self.ready.clone();
-        let later = crate::draw::Bytes::raster(
+        let later = PicturePixels::generated(
             name,
             ready,
             Box::new(move || held(name).unwrap_or_else(|| self.kept(name))),
@@ -305,13 +318,13 @@ impl ShapeArt<'static> {
     }
 }
 
-pub(super) fn held(name: u128) -> Option<Arc<Vec<u8>>> {
-    if let Some(rgba) = live(name) {
-        return Some(rgba);
+pub(super) fn held(name: u128) -> Option<Raster> {
+    if let Some(raster) = live(name) {
+        return Some(raster);
     }
     let mut slot = RASTERS.lock().ok()?;
     let lru = slot.as_mut()?;
-    lru.get(&name).map(|k| Arc::clone(&k.0 .0))
+    lru.get(&name).map(|k| k.0 .0.clone())
 }
 
 pub(crate) fn planned_shape(
@@ -510,10 +523,33 @@ pub(super) fn lifted(mut placed: MbSample, at: Option<(f32, f32)>) -> MbSample {
     placed
 }
 
+pub(super) fn prepare(
+    (mut rgba, w, h, natural): LayerRaster,
+    format: PixelFormat,
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+) -> super::LayerPixels {
+    if super::outlines_only() {
+        if let Some(outline) = super::outline_like(&rgba, w, h) {
+            rgba = Arc::new(outline).into();
+        }
+    }
+    let gated = match format {
+        PixelFormat::Srgb8 | PixelFormat::Srgb16 => {
+            layer.masks.iter().any(|m| m.does_something_at(lt))
+        }
+        PixelFormat::LinearF32 => !layer.masks.is_empty(),
+    };
+    if !layer.paint.is_empty() || gated {
+        rgba = super::art::stamped(layer, lt, origin, rgba, (w, h, natural), format);
+    }
+    (rgba, w, h, natural, format)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
-    use super::super::text_raster::text;
     use super::*;
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     use lumit_core::model::{LayerKind, ProjectItem, TextDocument};
@@ -570,7 +606,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
+        super::super::text_raster::text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
     }
 
     /// "hello" keyed at 0 and "goodbye" at 2, the first key leaving `out`.
@@ -662,7 +698,7 @@ mod tests {
         let ask = |name| {
             kept(name, || {
                 makes.set(makes.get() + 1);
-                Arc::new(vec![0; RASTER_BYTES + 1])
+                Raster::Bytes(Arc::new(vec![0; RASTER_BYTES + 1]))
             });
         };
         let once = (0..20).any(|turn| {

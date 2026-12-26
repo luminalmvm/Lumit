@@ -13,8 +13,9 @@
 
 use crate::{patch_count, FlowField, Gray, PATCH, VR_ROUNDS};
 use lumit_gpu::compiling::kernels;
+use lumit_gpu::own_shader::OwnShaders;
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
-use lumit_gpu::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -294,7 +295,7 @@ impl GpuFlow {
             });
         let luma =
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("dis-luma"),
                     layout: Some(&ctx.device.create_pipeline_layout(
                         &wgpu::PipelineLayoutDescriptor {
@@ -306,7 +307,7 @@ impl GpuFlow {
                     module: &luma_shader,
                     entry_point: Some("to_luma"),
                     compilation_options: Default::default(),
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 });
         let card = crate::card::CardPipelines::new(&ctx);
         GpuFlow {

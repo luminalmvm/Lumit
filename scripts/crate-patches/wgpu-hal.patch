@@ -1,0 +1,1158 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 20b358a..a9195d4 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -345,3 +345,7 @@ default-features = false
+ level = "warn"
+ priority = 0
+ check-cfg = ["cfg(web_sys_unstable_apis)"]
++
++# Changed for Lumit: lints allowed.
++[lints.rust]
++warnings = "allow"
+diff --git a/src/metal/adapter.rs b/src/metal/adapter.rs
+index ecff2b7..1b0d1c4 100644
+--- a/src/metal/adapter.rs
++++ b/src/metal/adapter.rs
+@@ -64,6 +64,7 @@ impl crate::Adapter for super::Adapter {
+                 shared: Arc::clone(&self.shared),
+                 features,
+                 counters: Default::default(),
++                refused: Default::default(),
+             },
+             queue: super::Queue {
+                 raw: Arc::new(Mutex::new(queue)),
+diff --git a/src/metal/device.rs b/src/metal/device.rs
+index b2e514b..e9789f6 100644
+--- a/src/metal/device.rs
++++ b/src/metal/device.rs
+@@ -2,10 +2,13 @@ use parking_lot::Mutex;
+ use std::{
+     ptr::NonNull,
+     sync::{atomic, Arc},
+-    thread, time,
++    time,
+ };
+ 
+-use super::conv;
++use super::{
++    conv,
++    spare::{Room, Shape},
++};
+ use crate::auxil::map_naga_stage;
+ use crate::TlasInstance;
+ 
+@@ -115,6 +118,12 @@ const fn convert_vertex_format_to_naga(format: wgt::VertexFormat) -> naga::back:
+ }
+ 
+ impl super::Device {
++    /// The device without its lock, for what takes long: Metal compiles a
++    /// shader for up to seconds, and every new texture and buffer needs the lock.
++    fn unlocked(&self) -> metal::Device {
++        self.shared.device.lock().clone()
++    }
++
+     fn load_shader(
+         &self,
+         stage: &crate::ProgrammableStage<super::ShaderModule>,
+@@ -199,9 +208,7 @@ impl super::Device {
+         }
+ 
+         let library = self
+-            .shared
+-            .device
+-            .lock()
++            .unlocked()
+             .new_library_with_source(source.as_ref(), &options)
+             .map_err(|err| {
+                 log::warn!("Naga generated shader:\n{}", source);
+@@ -316,6 +323,7 @@ impl super::Device {
+             array_layers,
+             mip_levels,
+             copy_size,
++            shape: None,
+         }
+     }
+ 
+@@ -324,16 +332,26 @@ impl super::Device {
+             shared: Arc::new(super::AdapterShared::new(raw)),
+             features,
+             counters: Default::default(),
++            refused: Default::default(),
+         }
+     }
+ 
+     pub unsafe fn buffer_from_raw(raw: metal::Buffer, size: wgt::BufferAddress) -> super::Buffer {
+-        super::Buffer { raw, size }
++        super::Buffer {
++            raw,
++            size,
++            room: None,
++        }
+     }
+ 
+     pub fn raw_device(&self) -> &Mutex<metal::Device> {
+         &self.shared.device
+     }
++
++    /// What Metal said when it gave up on a piece of this device's work.
++    pub fn refused(&self) -> &std::sync::OnceLock<String> {
++        &self.refused
++    }
+ }
+ 
+ impl crate::Device for super::Device {
+@@ -358,7 +376,12 @@ impl crate::Device for super::Device {
+         //TODO: HazardTrackingModeUntracked
+ 
+         objc::rc::autoreleasepool(|| {
+-            let raw = self.shared.device.lock().new_buffer(desc.size, options);
++            let room = Room::of(desc.size, map_write).filter(|_| !map_read);
++            let spare = room.and_then(|room| self.shared.small.lock().take(room));
++            let raw = spare.unwrap_or_else(|| {
++                let size = room.map_or(desc.size, Room::bytes);
++                self.shared.device.lock().new_buffer(size, options)
++            });
+             if let Some(label) = desc.label {
+                 raw.set_label(label);
+             }
+@@ -366,10 +389,14 @@ impl crate::Device for super::Device {
+             Ok(super::Buffer {
+                 raw,
+                 size: desc.size,
++                room,
+             })
+         })
+     }
+-    unsafe fn destroy_buffer(&self, _buffer: super::Buffer) {
++    unsafe fn destroy_buffer(&self, buffer: super::Buffer) {
++        if let Some(room) = buffer.room {
++            self.shared.small.lock().put(buffer.raw, room);
++        }
+         self.counters.buffers.sub(1);
+     }
+ 
+@@ -432,7 +459,16 @@ impl crate::Device for super::Device {
+             descriptor.set_usage(conv::map_texture_usage(desc.format, desc.usage));
+             descriptor.set_storage_mode(metal::MTLStorageMode::Private);
+ 
+-            let raw = self.shared.device.lock().new_texture(&descriptor);
++            let shape = Shape::of(desc);
++            let spare = self.shared.spare.lock().take(&shape);
++            let raw = spare.unwrap_or_else(|| {
++                let raw = self.shared.device.lock().new_texture(&descriptor);
++                if !raw.as_ptr().is_null() {
++                    return raw;
++                }
++                self.shared.spare.lock().clear();
++                self.shared.device.lock().new_texture(&descriptor)
++            });
+             if raw.as_ptr().is_null() {
+                 return Err(crate::DeviceError::OutOfMemory);
+             }
+@@ -449,16 +485,22 @@ impl crate::Device for super::Device {
+                 mip_levels: desc.mip_level_count,
+                 array_layers: desc.array_layer_count(),
+                 copy_size: desc.copy_extent(),
++                shape: Some(shape),
+             })
+         })
+     }
+ 
+-    unsafe fn destroy_texture(&self, _texture: super::Texture) {
++    unsafe fn destroy_texture(&self, texture: super::Texture) {
+         self.counters.textures.sub(1);
++        if let Some(shape) = texture.shape {
++            self.shared.spare.lock().put(texture.raw, shape);
++        }
+     }
+ 
+-    unsafe fn add_raw_texture(&self, _texture: &super::Texture) {
+-        self.counters.textures.add(1);
++    unsafe fn add_raw_texture(&self, texture: &super::Texture) {
++        if texture.shape.is_none() {
++            self.counters.textures.add(1);
++        }
+     }
+ 
+     unsafe fn create_texture_view(
+@@ -1233,9 +1275,7 @@ impl crate::Device for super::Device {
+             }
+ 
+             let raw = self
+-                .shared
+-                .device
+-                .lock()
++                .unlocked()
+                 .new_render_pipeline_state(&descriptor)
+                 .map_err(|e| {
+                     crate::PipelineError::Linkage(
+@@ -1313,9 +1353,7 @@ impl crate::Device for super::Device {
+             }
+ 
+             let raw = self
+-                .shared
+-                .device
+-                .lock()
++                .unlocked()
+                 .new_compute_pipeline_state(&descriptor)
+                 .map_err(|e| {
+                     crate::PipelineError::Linkage(
+@@ -1428,7 +1466,10 @@ impl crate::Device for super::Device {
+             None
+         };
+         Ok(super::Fence {
+-            completed_value: Arc::new(atomic::AtomicU64::new(0)),
++            completion: Arc::new(super::Completion {
++                refused: Arc::clone(&self.refused),
++                ..Default::default()
++            }),
+             pending_command_buffers: Vec::new(),
+             shared_event,
+         })
+@@ -1439,7 +1480,9 @@ impl crate::Device for super::Device {
+     }
+ 
+     unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
+-        let mut max_value = fence.completed_value.load(atomic::Ordering::Acquire);
++        self.shared.spare.lock().expire();
++        self.shared.small.lock().expire();
++        let mut max_value = fence.completion.value.load(atomic::Ordering::Acquire);
+         for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
+             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
+                 max_value = value;
+@@ -1453,7 +1496,8 @@ impl crate::Device for super::Device {
+         wait_value: crate::FenceValue,
+         timeout_ms: u32,
+     ) -> DeviceResult<bool> {
+-        if wait_value <= fence.completed_value.load(atomic::Ordering::Acquire) {
++        let reached = || wait_value <= fence.completion.value.load(atomic::Ordering::Acquire);
++        if reached() {
+             return Ok(true);
+         }
+ 
+@@ -1469,16 +1513,15 @@ impl crate::Device for super::Device {
+             }
+         };
+ 
+-        let start = time::Instant::now();
+-        loop {
+-            if let metal::MTLCommandBufferStatus::Completed = cmd_buf.status() {
+-                return Ok(true);
+-            }
+-            if start.elapsed().as_millis() >= timeout_ms as u128 {
+-                return Ok(false);
++        let until = time::Instant::now() + time::Duration::from_millis(timeout_ms.into());
++        let mut waiting = fence.completion.lock.lock();
++        while !reached() && cmd_buf.status() != metal::MTLCommandBufferStatus::Completed {
++            let late = fence.completion.done.wait_until(&mut waiting, until);
++            if late.timed_out() {
++                return Ok(reached());
+             }
+-            thread::sleep(time::Duration::from_millis(1));
+         }
++        Ok(true)
+     }
+ 
+     unsafe fn start_capture(&self) -> bool {
+diff --git a/src/metal/mod.rs b/src/metal/mod.rs
+index 7e74ce3..ae56f3a 100644
+--- a/src/metal/mod.rs
++++ b/src/metal/mod.rs
+@@ -23,6 +23,7 @@ mod command;
+ mod conv;
+ mod device;
+ mod layer_observer;
++mod spare;
+ mod surface;
+ mod time;
+ 
+@@ -30,14 +31,15 @@ use std::{
+     collections::HashMap,
+     fmt, iter, ops,
+     ptr::NonNull,
+-    sync::{atomic, Arc},
++    sync::{atomic, Arc, OnceLock},
+     thread,
+ };
+ 
+ use arrayvec::ArrayVec;
+ use bitflags::bitflags;
+ use metal::foreign_types::ForeignTypeRef as _;
+-use parking_lot::{Mutex, RwLock};
++use objc::{msg_send, sel, sel_impl};
++use parking_lot::{Condvar, Mutex, RwLock};
+ 
+ #[derive(Clone, Debug)]
+ pub struct Api;
+@@ -315,6 +317,8 @@ struct AdapterShared {
+     private_caps: PrivateCapabilities,
+     settings: Settings,
+     presentation_timer: time::PresentationTimer,
++    spare: Mutex<spare::Spare>,
++    small: Mutex<spare::Small>,
+ }
+ 
+ unsafe impl Send for AdapterShared {}
+@@ -328,6 +332,8 @@ impl AdapterShared {
+         Self {
+             disabilities: PrivateDisabilities::new(&device),
+             private_caps,
++            spare: Mutex::new(spare::Spare::new(&device)),
++            small: Mutex::default(),
+             device: Mutex::new(device),
+             settings: Settings::default(),
+             presentation_timer: time::PresentationTimer::new(),
+@@ -360,6 +366,7 @@ pub struct Device {
+     shared: Arc<AdapterShared>,
+     features: wgt::Features,
+     counters: Arc<wgt::HalCounters>,
++    refused: Arc<OnceLock<String>>,
+ }
+ 
+ pub struct Surface {
+@@ -408,11 +415,27 @@ impl crate::Queue for Queue {
+         _surface_textures: &[&SurfaceTexture],
+         (signal_fence, signal_value): (&mut Fence, crate::FenceValue),
+     ) -> Result<(), crate::DeviceError> {
++        // Metal ignores work that follows a failure, so nothing more would run.
++        if signal_fence.completion.refused.get().is_some() {
++            return Err(crate::DeviceError::Lost);
++        }
+         objc::rc::autoreleasepool(|| {
+             let extra_command_buffer = {
+-                let completed_value = Arc::clone(&signal_fence.completed_value);
+-                let block = block::ConcreteBlock::new(move |_cmd_buf| {
+-                    completed_value.store(signal_value, atomic::Ordering::Release);
++                let completion = Arc::clone(&signal_fence.completion);
++                let earlier: Vec<metal::CommandBuffer> = (command_buffers.iter().rev().skip(1))
++                    .map(|c| c.raw.to_owned())
++                    .collect();
++                let block = block::ConcreteBlock::new(move |last: &metal::CommandBufferRef| {
++                    let failed = earlier.iter().rev().find_map(|c| refusal(c));
++                    if let Some(why) = failed.or_else(|| refusal(last)) {
++                        let _ = completion.refused.set(why);
++                    }
++                    let waiting = completion.lock.lock();
++                    completion
++                        .value
++                        .fetch_max(signal_value, atomic::Ordering::AcqRel);
++                    drop(waiting);
++                    completion.done.notify_all();
+                 })
+                 .copy();
+ 
+@@ -487,6 +510,7 @@ impl crate::Queue for Queue {
+ pub struct Buffer {
+     raw: metal::Buffer,
+     size: wgt::BufferAddress,
++    room: Option<spare::Room>,
+ }
+ 
+ unsafe impl Send for Buffer {}
+@@ -517,6 +541,8 @@ pub struct Texture {
+     array_layers: u32,
+     mip_levels: u32,
+     copy_size: crate::CopyExtent,
++    /// Set on a texture made here, whose memory another may have after it.
++    shape: Option<spare::Shape>,
+ }
+ 
+ impl Texture {
+@@ -863,9 +889,32 @@ impl crate::DynQuerySet for QuerySet {}
+ unsafe impl Send for QuerySet {}
+ unsafe impl Sync for QuerySet {}
+ 
++#[derive(Debug, Default)]
++struct Completion {
++    value: atomic::AtomicU64,
++    lock: Mutex<()>,
++    done: Condvar,
++    refused: Arc<OnceLock<String>>,
++}
++
++fn refusal(work: &metal::CommandBufferRef) -> Option<String> {
++    if work.status() != metal::MTLCommandBufferStatus::Error {
++        return None;
++    }
++    // SAFETY: both getters return an autoreleased object or nil, and a
++    // message to nil answers nil.
++    let said = unsafe {
++        let error: *mut objc::runtime::Object = msg_send![work, error];
++        let text: *mut objc::runtime::Object = msg_send![error, localizedDescription];
++        let text: *const std::ffi::c_char = msg_send![text, UTF8String];
++        (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned())
++    };
++    Some(said.unwrap_or_else(|| "no reason given".to_owned()))
++}
++
+ #[derive(Debug)]
+ pub struct Fence {
+-    completed_value: Arc<atomic::AtomicU64>,
++    completion: Arc<Completion>,
+     /// The pending fence values have to be ascending.
+     pending_command_buffers: Vec<(crate::FenceValue, metal::CommandBuffer)>,
+     shared_event: Option<metal::SharedEvent>,
+@@ -878,7 +927,7 @@ unsafe impl Sync for Fence {}
+ 
+ impl Fence {
+     fn get_latest(&self) -> crate::FenceValue {
+-        let mut max_value = self.completed_value.load(atomic::Ordering::Acquire);
++        let mut max_value = self.completion.value.load(atomic::Ordering::Acquire);
+         for &(value, ref cmd_buf) in self.pending_command_buffers.iter() {
+             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
+                 max_value = value;
+diff --git a/src/metal/spare.rs b/src/metal/spare.rs
+new file mode 100644
+index 0000000..af61692
+--- /dev/null
++++ b/src/metal/spare.rs
+@@ -0,0 +1,161 @@
++use std::time::{Duration, Instant};
++
++const KEEP: Duration = Duration::from_secs(2);
++
++#[derive(Clone, Debug, PartialEq)]
++pub(super) struct Shape {
++    size: wgt::Extent3d,
++    mips: u32,
++    samples: u32,
++    dimension: wgt::TextureDimension,
++    format: wgt::TextureFormat,
++    usage: crate::TextureUses,
++}
++
++impl Shape {
++    pub(super) fn of(desc: &crate::TextureDescriptor) -> Self {
++        Self {
++            size: desc.size,
++            mips: desc.mip_level_count,
++            samples: desc.sample_count,
++            dimension: desc.dimension,
++            format: desc.format,
++            usage: desc.usage,
++        }
++    }
++}
++
++struct Kept {
++    raw: metal::Texture,
++    shape: Shape,
++    bytes: u64,
++    since: Instant,
++}
++
++/// Textures the card has finished with, for the next of the same shape.
++///
++/// macOS zeroes the memory of every new texture, which at 1080p costs more
++/// than most passes that write to one. wgpu clears a texture before anything
++/// can read what it held.
++pub(super) struct Spare {
++    kept: Vec<Kept>,
++    bytes: u64,
++    most: u64,
++}
++
++impl Spare {
++    pub(super) fn new(device: &metal::Device) -> Self {
++        Self {
++            kept: Vec::new(),
++            bytes: 0,
++            most: device.recommended_max_working_set_size() / 16,
++        }
++    }
++
++    pub(super) fn take(&mut self, shape: &Shape) -> Option<metal::Texture> {
++        let i = self.kept.iter().rposition(|k| k.shape == *shape)?;
++        let kept = self.kept.remove(i);
++        self.bytes -= kept.bytes;
++        Some(kept.raw)
++    }
++
++    pub(super) fn put(&mut self, raw: metal::Texture, shape: Shape) {
++        let bytes = raw.allocated_size();
++        if bytes > self.most {
++            return;
++        }
++        self.bytes += bytes;
++        self.kept.push(Kept {
++            raw,
++            shape,
++            bytes,
++            since: Instant::now(),
++        });
++        let mut over = self.bytes.saturating_sub(self.most);
++        let gone = self
++            .kept
++            .iter()
++            .take_while(|k| {
++                let more = over > 0;
++                over = over.saturating_sub(k.bytes);
++                more
++            })
++            .count();
++        self.let_go(gone);
++    }
++
++    pub(super) fn expire(&mut self) {
++        let old = self.kept.iter().take_while(|k| k.since.elapsed() > KEEP);
++        self.let_go(old.count());
++    }
++
++    pub(super) fn clear(&mut self) {
++        self.let_go(self.kept.len());
++    }
++
++    fn let_go(&mut self, oldest: usize) {
++        self.bytes -= self.kept.drain(..oldest).map(|k| k.bytes).sum::<u64>();
++    }
++}
++
++const SMALLEST: u64 = 256;
++const ROOMS: usize = 9;
++const MOST_IN_A_ROOM: u64 = 4 << 20;
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(super) struct Room {
++    step: usize,
++    shared: bool,
++}
++
++impl Room {
++    pub(super) fn of(size: u64, shared: bool) -> Option<Self> {
++        let size = size.checked_next_power_of_two()?.max(SMALLEST);
++        let step = (size / SMALLEST).trailing_zeros() as usize;
++        (step < ROOMS).then_some(Self { step, shared })
++    }
++
++    pub(super) fn bytes(self) -> u64 {
++        SMALLEST << self.step
++    }
++}
++
++/// Small buffers the card has finished with. Making one is a call into the
++/// kernel, and a frame can want a thousand.
++#[derive(Default)]
++pub(super) struct Small([[Vec<(metal::Buffer, Instant)>; ROOMS]; 2]);
++
++impl Small {
++    pub(super) fn take(&mut self, room: Room) -> Option<metal::Buffer> {
++        self.0[usize::from(room.shared)][room.step].pop().map(|(raw, _)| raw)
++    }
++
++    pub(super) fn put(&mut self, raw: metal::Buffer, room: Room) {
++        let kept = &mut self.0[usize::from(room.shared)][room.step];
++        if (kept.len() as u64) < MOST_IN_A_ROOM / room.bytes() {
++            kept.push((raw, Instant::now()));
++        }
++    }
++
++    pub(super) fn expire(&mut self) {
++        for kept in self.0.as_flattened_mut() {
++            let old = kept.iter().take_while(|k| k.1.elapsed() > KEEP).count();
++            kept.drain(..old);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::Room;
++
++    #[test]
++    fn a_buffer_gets_a_room_it_fits_in() {
++        for size in [1, 4, 255, 256, 257, 4096, 4097, 65535, 65536] {
++            let room = Room::of(size, true).map_or(0, Room::bytes);
++            assert!(room >= size && (room == 256 || room < size * 2), "{size}");
++        }
++        assert_eq!(Room::of(65537, true), None);
++        assert_eq!(Room::of(u64::MAX, true), None);
++    }
++}
+diff --git a/src/metal/surface.rs b/src/metal/surface.rs
+index e1d8201..050aee1 100644
+--- a/src/metal/surface.rs
++++ b/src/metal/surface.rs
+@@ -212,6 +212,7 @@ impl crate::Surface for super::Surface {
+                     height: extent.height,
+                     depth: 1,
+                 },
++                shape: None,
+             },
+             drawable,
+             present_with_transaction: self.present_with_transaction,
+diff --git a/src/vulkan/adapter.rs b/src/vulkan/adapter.rs
+index fd190fc..5c2e3ed 100644
+--- a/src/vulkan/adapter.rs
++++ b/src/vulkan/adapter.rs
+@@ -1950,6 +1950,7 @@ impl super::Adapter {
+             family_index,
+             queue_index,
+             raw_queue,
++            external_queue_lock: Default::default(),
+             drop_guard,
+             instance: Arc::clone(&self.instance),
+             physical_device: self.raw,
+@@ -1963,6 +1964,7 @@ impl super::Adapter {
+             pipeline_cache_validation_key,
+             vendor_id: self.phd_capabilities.properties.vendor_id,
+             timestamp_period: self.phd_capabilities.properties.limits.timestamp_period,
++            buffer_image_granularity: self.phd_capabilities.properties.limits.buffer_image_granularity,
+             private_caps: self.private_caps.clone(),
+             features,
+             workarounds: self.workarounds,
+@@ -1972,6 +1974,9 @@ impl super::Adapter {
+                 self.private_caps.maximum_samplers,
+             )),
+             memory_allocations_counter: Default::default(),
++            memory_objects_created: Default::default(),
++            memory_objects_freed: Default::default(),
++            pipeline_cache: parking_lot::RwLock::new(vk::PipelineCache::null()),
+         });
+ 
+         let relay_semaphores = super::RelaySemaphores::new(&shared)?;
+@@ -2030,6 +2035,8 @@ impl super::Adapter {
+                     starting_free_list_chunk: suballocated_device_memory_block_size.start,
+                     final_free_list_chunk: suballocated_device_memory_block_size.end,
+                     initial_buddy_dedicated_size: suballocated_device_memory_block_size.start,
++                    transient_dedicated_threshold: suballocated_device_memory_block_size.end
++                        .max(perf_cfg.transient_dedicated_threshold),
+                     ..perf_cfg
+                 },
+             };
+diff --git a/src/vulkan/command.rs b/src/vulkan/command.rs
+index 8c6c528..243fd34 100644
+--- a/src/vulkan/command.rs
++++ b/src/vulkan/command.rs
+@@ -62,6 +62,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
+     type A = super::Api;
+ 
+     unsafe fn begin_encoding(&mut self, label: crate::Label) -> Result<(), crate::DeviceError> {
++        if std::mem::take(&mut self.stale) {
++            unsafe {
++                self.device
++                    .raw
++                    .reset_command_pool(self.raw, vk::CommandPoolResetFlags::default())
++            }
++            .map_err(super::map_host_device_oom_err)?;
++        }
+         if self.free.is_empty() {
+             let vk_info = vk::CommandBufferAllocateInfo::default()
+                 .command_pool(self.raw)
+@@ -101,10 +109,16 @@ impl crate::CommandEncoder for super::CommandEncoder {
+             // VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR
+             super::map_host_device_oom_err(err)
+         }
+-        Ok(super::CommandBuffer { raw })
++        Ok(super::CommandBuffer {
++            raw,
++            external_waits: core::mem::take(&mut self.external_waits),
++            external_signals: core::mem::take(&mut self.external_signals),
++        })
+     }
+ 
+     unsafe fn discard_encoding(&mut self) {
++        self.external_waits.clear();
++        self.external_signals.clear();
+         // Safe use requires this is not called in the "closed" state, so the buffer
+         // shouldn't be null. Assert this to make sure we're not pushing null
+         // buffers to the discard pile.
+@@ -122,11 +136,7 @@ impl crate::CommandEncoder for super::CommandEncoder {
+         self.free
+             .extend(cmd_bufs.into_iter().map(|cmd_buf| cmd_buf.raw));
+         self.free.append(&mut self.discarded);
+-        let _ = unsafe {
+-            self.device
+-                .raw
+-                .reset_command_pool(self.raw, vk::CommandPoolResetFlags::default())
+-        };
++        self.stale = true;
+     }
+ 
+     unsafe fn transition_buffers<'a, T>(&mut self, barriers: T)
+@@ -185,7 +195,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
+                 &self.device.private_caps,
+             );
+             let (src_stage, src_access) = conv::map_texture_usage_to_barrier(bar.usage.from);
+-            let src_layout = conv::derive_image_layout(bar.usage.from, bar.texture.format);
++            let producer = bar.texture.external_producer.filter(|_| bar.usage.from == crate::TextureUses::UNINITIALIZED);
++            let src_layout = match producer {
++                Some(ready) => {
++                    self.external_waits.push((ready.semaphore, ready.value));
++                    ready.layout
++                }
++                None => conv::derive_image_layout(bar.usage.from, bar.texture.format),
++            };
+             src_stages |= src_stage;
+             let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
+             let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
+diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
+index fdf1f3e..f2cba16 100644
+--- a/src/vulkan/device.rs
++++ b/src/vulkan/device.rs
+@@ -314,6 +314,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
+         match unsafe { self.raw.allocate_memory(&info, None) } {
+             Ok(memory) => {
+                 self.memory_allocations_counter.add(1);
++                self.memory_objects_created.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                 Ok(memory)
+             }
+             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
+@@ -332,6 +333,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
+ 
+     unsafe fn deallocate_memory(&self, memory: vk::DeviceMemory) {
+         self.memory_allocations_counter.sub(1);
++        self.memory_objects_freed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+ 
+         unsafe { self.raw.free_memory(memory, None) };
+     }
+@@ -678,6 +680,7 @@ impl super::Device {
+ 
+         super::Texture {
+             raw: vk_image,
++            external_producer: None,
+             drop_guard,
+             external_memory: None,
+             block: None,
+@@ -842,6 +845,7 @@ impl super::Device {
+         self.counters.textures.add(1);
+ 
+         Ok(super::Texture {
++            external_producer: None,
+             raw: image.raw,
+             drop_guard: None,
+             external_memory: Some(memory),
+@@ -1004,10 +1008,26 @@ impl super::Device {
+         self.shared.physical_device
+     }
+ 
++    pub fn share_queue_with_embedder(&self) -> &super::ExternalQueueLock {
++        self.shared.external_queue_lock.get_or_init(Default::default)
++    }
++
+     pub fn raw_queue(&self) -> vk::Queue {
+         self.shared.raw_queue
+     }
+ 
++    pub fn set_transient_reserve(&self, bytes: u64) {
++        let mut allocator = self.mem_allocator.lock();
++        if allocator.set_free_list_reserve(bytes) > bytes {
++            unsafe { allocator.cleanup(&*self.shared) };
++        }
++    }
++
++    pub fn memory_object_activity(&self) -> (u64, u64) {
++        use std::sync::atomic::Ordering::Relaxed;
++        (self.shared.memory_objects_created.load(Relaxed), self.shared.memory_objects_freed.load(Relaxed))
++    }
++
+     pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
+         &self.shared.enabled_extensions
+     }
+@@ -1169,17 +1189,63 @@ impl crate::Device for super::Device {
+         desc: &crate::TextureDescriptor,
+     ) -> Result<super::Texture, crate::DeviceError> {
+         let image = self.create_image_without_memory(desc, None)?;
++        let display = desc.format.is_srgb()
++            && desc.usage.contains(crate::TextureUses::COPY_SRC | crate::TextureUses::COPY_DST);
++        let target = desc.usage.contains(crate::TextureUses::COLOR_TARGET)
++            && (display
++                || desc.usage.intersects(
++                    crate::TextureUses::STORAGE_WRITE_ONLY | crate::TextureUses::STORAGE_READ_WRITE,
++                ));
++        let mut usage = gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS;
++        let uploaded = desc.format.is_srgb()
++            && desc.usage.contains(crate::TextureUses::COPY_DST | crate::TextureUses::RESOURCE);
++        let working = desc.format == wgt::TextureFormat::Rgba16Float
++            && desc.usage.contains(crate::TextureUses::COPY_SRC | crate::TextureUses::COLOR_TARGET);
++        let transfer = image.requirements.size >= 32 << 20 && (uploaded || working);
++        let reusable = cfg!(windows)
++            && self.shared.vendor_id == crate::auxil::db::nvidia::VENDOR
++            && image.requirements.size >= 1 << 20;
++        if reusable || ((target || transfer)
++            && desc.dimension == wgt::TextureDimension::D2
++            && desc.mip_level_count == 1
++            && desc.sample_count == 1
++            && desc.size.depth_or_array_layers == 1)
++        {
++            usage |= gpu_alloc::UsageFlags::TRANSIENT;
++        }
+ 
+-        let block = unsafe {
+-            self.mem_allocator.lock().alloc(
+-                &*self.shared,
+-                gpu_alloc::Request {
+-                    size: image.requirements.size,
+-                    align_mask: image.requirements.alignment - 1,
+-                    usage: gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS,
+-                    memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
+-                },
+-            )?
++        let req = gpu_alloc::Request {
++            size: image.requirements.size,
++            align_mask: image.requirements.alignment - 1,
++            usage: gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS,
++            memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
++        };
++        let alloc = |req| unsafe { self.mem_allocator.lock().alloc(&*self.shared, req) };
++        let granularity = self.shared.buffer_image_granularity.max(1);
++        let block = if usage.contains(gpu_alloc::UsageFlags::TRANSIENT) {
++            if let Some(size) = req.size.checked_add(granularity - 1).map(|size| size & !(granularity - 1)) {
++                alloc(gpu_alloc::Request {
++                    size,
++                    align_mask: req.align_mask.max(granularity - 1),
++                    usage,
++                    ..req
++                })
++                .or_else(|err| match err {
++                    gpu_alloc::AllocationError::OutOfDeviceMemory => alloc(req),
++                    other => Err(other),
++                })
++            } else {
++                alloc(req)
++            }
++        } else {
++            alloc(req)
++        };
++        let block = match block {
++            Ok(block) => block,
++            Err(err) => {
++                unsafe { self.shared.raw.destroy_image(image.raw, None) };
++                return Err(err.into());
++            }
+         };
+ 
+         self.counters.texture_memory.add(block.size() as isize);
+@@ -1198,6 +1261,7 @@ impl crate::Device for super::Device {
+         self.counters.textures.add(1);
+ 
+         Ok(super::Texture {
++            external_producer: None,
+             raw: image.raw,
+             drop_guard: None,
+             external_memory: None,
+@@ -1378,12 +1442,15 @@ impl crate::Device for super::Device {
+         self.counters.command_encoders.add(1);
+ 
+         Ok(super::CommandEncoder {
++            external_waits: Vec::new(),
++            external_signals: Vec::new(),
+             raw,
+             device: Arc::clone(&self.shared),
+             active: vk::CommandBuffer::null(),
+             bind_point: vk::PipelineBindPoint::default(),
+             temp: super::Temp::default(),
+             free: Vec::new(),
++            stale: false,
+             discarded: Vec::new(),
+             rpass_debug_marker_active: false,
+             end_of_pass_timer_query: None,
+@@ -2071,10 +2138,8 @@ impl crate::Device for super::Device {
+                 .render_pass(raw_pass)
+         }];
+ 
+-        let pipeline_cache = desc
+-            .cache
+-            .map(|it| it.raw)
+-            .unwrap_or(vk::PipelineCache::null());
++        let shared_cache = self.shared.pipeline_cache.read();
++        let pipeline_cache = desc.cache.map_or(*shared_cache, |it| it.raw);
+ 
+         let mut raw_vec = {
+             profiling::scope!("vkCreateGraphicsPipelines");
+@@ -2133,10 +2198,8 @@ impl crate::Device for super::Device {
+                 .stage(compiled.create_info)
+         }];
+ 
+-        let pipeline_cache = desc
+-            .cache
+-            .map(|it| it.raw)
+-            .unwrap_or(vk::PipelineCache::null());
++        let shared_cache = self.shared.pipeline_cache.read();
++        let pipeline_cache = desc.cache.map_or(*shared_cache, |it| it.raw);
+ 
+         let mut raw_vec = {
+             profiling::scope!("vkCreateComputePipelines");
+@@ -2179,6 +2242,10 @@ impl crate::Device for super::Device {
+         profiling::scope!("vkCreatePipelineCache");
+         let raw = unsafe { self.shared.raw.create_pipeline_cache(&info, None) }
+             .map_err(super::map_host_device_oom_err)?;
++        let mut shared_cache = self.shared.pipeline_cache.write();
++        if *shared_cache == vk::PipelineCache::null() {
++            *shared_cache = raw;
++        }
+ 
+         Ok(super::PipelineCache { raw })
+     }
+@@ -2186,6 +2253,10 @@ impl crate::Device for super::Device {
+         Some(self.shared.pipeline_cache_validation_key)
+     }
+     unsafe fn destroy_pipeline_cache(&self, cache: super::PipelineCache) {
++        let mut shared_cache = self.shared.pipeline_cache.write();
++        if *shared_cache == cache.raw {
++            *shared_cache = vk::PipelineCache::null();
++        }
+         unsafe { self.shared.raw.destroy_pipeline_cache(cache.raw, None) }
+     }
+     unsafe fn create_query_set(
+diff --git a/src/vulkan/instance.rs b/src/vulkan/instance.rs
+index 2c88013..28a0678 100644
+--- a/src/vulkan/instance.rs
++++ b/src/vulkan/instance.rs
+@@ -814,4 +814,10 @@
+                 validation_features = vk::ValidationFeaturesEXT::default()
+                     .enabled_validation_features(&validation_feature_list);
++                #[cfg(windows)]
++                {
++                    validation_features = validation_features.disabled_validation_features(&[
++                        vk::ValidationFeatureDisableEXT::UNIQUE_HANDLES,
++                    ]);
++                }
+                 create_info = create_info.push_next(&mut validation_features);
+             }
+@@ -1092,6 +1098,7 @@ impl crate::Surface for super::Surface {
+         let texture = super::SurfaceTexture {
+             index,
+             texture: super::Texture {
++                external_producer: None,
+                 raw: swapchain.images[index as usize],
+                 drop_guard: None,
+                 block: None,
+diff --git a/src/vulkan/mod.rs b/src/vulkan/mod.rs
+index 1f75bba..2ea9417 100644
+--- a/src/vulkan/mod.rs
++++ b/src/vulkan/mod.rs
+@@ -625,11 +625,29 @@ struct FramebufferKey {
+     sample_count: u32,
+ }
+ 
++/// Serializes a native embedder with HAL submissions when an adapter exposes
++/// only one usable graphics queue. The device owns the lock for its lifetime.
++#[derive(Default)]
++pub struct ExternalQueueLock(Mutex<()>);
++impl ExternalQueueLock {
++    pub fn lock_external(&self) {
++        use parking_lot::lock_api::RawMutex as _;
++        unsafe { self.0.raw().lock() };
++    }
++    /// # Safety
++    /// The caller must own the lock on this thread.
++    pub unsafe fn unlock_external(&self) {
++        use parking_lot::lock_api::RawMutex as _;
++        unsafe { self.0.raw().unlock() };
++    }
++}
++
+ struct DeviceShared {
+     raw: ash::Device,
+     family_index: u32,
+     queue_index: u32,
+     raw_queue: vk::Queue,
++    external_queue_lock: std::sync::OnceLock<ExternalQueueLock>,
+     drop_guard: Option<crate::DropGuard>,
+     instance: Arc<InstanceShared>,
+     physical_device: vk::PhysicalDevice,
+@@ -638,6 +656,7 @@ struct DeviceShared {
+     vendor_id: u32,
+     pipeline_cache_validation_key: [u8; 16],
+     timestamp_period: f32,
++    buffer_image_granularity: u64,
+     private_caps: PrivateCapabilities,
+     workarounds: Workarounds,
+     features: wgt::Features,
+@@ -645,6 +664,9 @@ struct DeviceShared {
+     framebuffers: Mutex<rustc_hash::FxHashMap<FramebufferKey, vk::Framebuffer>>,
+     sampler_cache: Mutex<sampler::SamplerCache>,
+     memory_allocations_counter: InternalCounter,
++    memory_objects_created: std::sync::atomic::AtomicU64,
++    memory_objects_freed: std::sync::atomic::AtomicU64,
++    pipeline_cache: RwLock<vk::PipelineCache>,
+ }
+ 
+ impl Drop for DeviceShared {
+@@ -744,6 +766,13 @@ impl RelaySemaphores {
+         Ok(old)
+     }
+ 
++    fn retreat(&mut self, device: &ash::Device, unsent: Self) {
++        if unsent.wait.is_none() {
++            unsafe { device.destroy_semaphore(self.signal, None) };
++        }
++        *self = unsent;
++    }
++
+     /// Destroys the semaphores.
+     unsafe fn destroy(&self, device: &ash::Device) {
+         unsafe {
+@@ -789,6 +818,7 @@ impl crate::DynAccelerationStructure for AccelerationStructure {}
+ #[derive(Debug)]
+ pub struct Texture {
+     raw: vk::Image,
++    external_producer: Option<ExternalProducer>,
+     drop_guard: Option<crate::DropGuard>,
+     external_memory: Option<vk::DeviceMemory>,
+     block: Option<gpu_alloc::MemoryBlock<vk::DeviceMemory>>,
+@@ -801,7 +831,27 @@ pub struct Texture {
+ 
+ impl crate::DynTexture for Texture {}
+ 
++/// Layout and timeline value published by a producer on the same Vulkan device.
++#[derive(Clone, Copy, Debug)]
++pub struct ExternalProducer {
++    pub layout: vk::ImageLayout,
++    pub semaphore: vk::Semaphore,
++    pub value: u64,
++}
++
+ impl Texture {
++    /// Set the initial image layout and a producer timeline wait for an
++    /// externally initialized image, before handing it to wgpu.
++    ///
++    /// # Safety
++    /// The timeline semaphore must be enabled on this device and kept alive
++    /// with the texture. The producer must signal the stated value after
++    /// transitioning the image to the stated layout and making it accessible
++    /// to the graphics queue family.
++    pub unsafe fn set_external_producer(&mut self, producer: ExternalProducer) {
++        self.external_producer = Some(producer);
++    }
++
+     /// # Safety
+     ///
+     /// - The image handle must not be manually destroyed
+@@ -887,6 +937,8 @@ impl Temp {
+ 
+ pub struct CommandEncoder {
+     raw: vk::CommandPool,
++    external_waits: Vec<(vk::Semaphore, u64)>,
++    external_signals: Vec<(vk::Semaphore, u64)>,
+     device: Arc<DeviceShared>,
+ 
+     /// The current command buffer, if `self` is in the ["recording"]
+@@ -905,9 +957,13 @@ pub struct CommandEncoder {
+ 
+     /// A pool of available command buffers.
+     ///
+-    /// These are all in the Vulkan "initial" state.
++    /// These are all in the Vulkan "initial" state, or will be once `stale` is seen to.
+     free: Vec<vk::CommandBuffer>,
+ 
++    /// The pool is reset when it is next used, not when its commands have run.
++    /// NVIDIA's driver sleeps in a reset that comes straight after.
++    stale: bool,
++
+     /// A pool of discarded command buffers.
+     ///
+     /// These could be in any Vulkan state except "pending".
+@@ -947,6 +1003,16 @@ impl Drop for CommandEncoder {
+ }
+ 
+ impl CommandEncoder {
++    /// Publish this command buffer's writes to a consumer on a separate Vulkan queue.
++    ///
++    /// # Safety
++    /// The caller must exclusively allocate increasing values on a timeline
++    /// semaphore owned by this device, keep it alive through submission
++    /// completion and enable timeline semaphore support on the device.
++    pub unsafe fn signal_external(&mut self, semaphore: vk::Semaphore, value: u64) {
++        self.external_signals.push((semaphore, value));
++    }
++
+     /// # Safety
+     ///
+     /// - The command buffer handle must not be manually destroyed
+@@ -966,6 +1032,8 @@ impl fmt::Debug for CommandEncoder {
+ #[derive(Debug)]
+ pub struct CommandBuffer {
+     raw: vk::CommandBuffer,
++    external_waits: Vec<(vk::Semaphore, u64)>,
++    external_signals: Vec<(vk::Semaphore, u64)>,
+ }
+ 
+ impl crate::DynCommandBuffer for CommandBuffer {}
+@@ -1212,9 +1280,12 @@ impl crate::Queue for Queue {
+             signal_values.push(!0);
+         }
+ 
++        signal_fence.maintain(&self.device.raw)?;
++
+         // In order for submissions to be strictly ordered, we encode a dependency between each submission
+         // using a pair of semaphores. This adds a wait if it is needed, and signals the next semaphore.
+-        let semaphore_state = self.relay_semaphores.lock().advance(&self.device)?;
++        let mut relay = self.relay_semaphores.lock();
++        let semaphore_state = relay.advance(&self.device)?;
+ 
+         if let Some(sem) = semaphore_state.wait {
+             wait_stage_masks.push(vk::PipelineStageFlags::TOP_OF_PIPE);
+@@ -1225,7 +1296,6 @@ impl crate::Queue for Queue {
+         signal_values.push(!0);
+ 
+         // We need to signal our wgpu::Fence if we have one, this adds it to the signal list.
+-        signal_fence.maintain(&self.device.raw)?;
+         match *signal_fence {
+             Fence::TimelineSemaphore(raw) => {
+                 signal_semaphores.push(raw);
+@@ -1254,6 +1324,29 @@ impl crate::Queue for Queue {
+             .map(|cmd| cmd.raw)
+             .collect::<Vec<_>>();
+ 
++        // Binary WSI and relay semaphore values are ignored by Vulkan.
++        // Wait on imported images in the submission that first reads them.
++        let mut wait_values = Vec::new();
++        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_waits) {
++            if wait_values.is_empty() {
++                wait_values.resize(wait_semaphores.len(), 0);
++            }
++            if let Some(i) = wait_semaphores.iter().position(|&s| s == semaphore) {
++                wait_values[i] = value.max(wait_values[i]);
++            } else {
++                wait_semaphores.push(semaphore);
++                wait_stage_masks.push(vk::PipelineStageFlags::ALL_COMMANDS);
++                wait_values.push(value);
++            }
++        }
++        for &(semaphore, value) in command_buffers.iter().flat_map(|cmd| &cmd.external_signals) {
++            if let Some(i) = signal_semaphores.iter().position(|&s| s == semaphore) {
++                signal_values[i] = value.max(signal_values[i]);
++            } else {
++                signal_semaphores.push(semaphore);
++                signal_values.push(value);
++            }
++        }
+         let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);
+ 
+         vk_info = vk_info
+@@ -1266,16 +1359,19 @@ impl crate::Queue for Queue {
+         if self.device.private_caps.timeline_semaphores {
+             vk_timeline_info =
+                 vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&signal_values);
++            if !wait_values.is_empty() {
++                vk_timeline_info = vk_timeline_info.wait_semaphore_values(&wait_values);
++            }
+             vk_info = vk_info.push_next(&mut vk_timeline_info);
+         }
+ 
+         profiling::scope!("vkQueueSubmit");
+-        unsafe {
+-            self.device
+-                .raw
+-                .queue_submit(self.raw, &[vk_info], fence_raw)
+-                .map_err(map_host_device_oom_and_lost_err)?
+-        };
++        let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
++        let submitted = unsafe { self.device.raw.queue_submit(self.raw, &[vk_info], fence_raw) };
++        if let Err(error) = submitted {
++            relay.retreat(&self.device.raw, semaphore_state);
++            return Err(map_host_device_oom_and_lost_err(error));
++        }
+         Ok(())
+     }
+ 
+@@ -1314,6 +1410,7 @@ impl crate::Queue for Queue {
+ 
+         let suboptimal = {
+             profiling::scope!("vkQueuePresentKHR");
++            let _external = self.device.external_queue_lock.get().map(|lock| lock.0.lock());
+             unsafe { self.swapchain_fn.queue_present(self.raw, &vk_info) }.map_err(|error| {
+                 match error {
+                     vk::Result::ERROR_OUT_OF_DATE_KHR => crate::SurfaceError::Outdated,

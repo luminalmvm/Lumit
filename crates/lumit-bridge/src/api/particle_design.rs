@@ -148,9 +148,7 @@ fn physical(e: &EffectInstance) -> bool {
 }
 
 fn scaled(p: &mut Property, by: f64) {
-    if let Some(scaled) = lumit_core::anim::remapped(&p.animation, by, 0.0) {
-        p.animation = scaled;
-    }
+    p.animation.scale_values(by);
 }
 
 fn cap(doc: &mut Arc<Document>, at: (Uuid, Uuid), frame: u64, tile: bool) -> f64 {
@@ -368,7 +366,7 @@ mod tests {
                 p.value = EffectValue::Float(Property::fixed(5.0));
             }
         }
-        comp.still_with_effects(0, 64, layer, staged, true, true, false)
+        comp.still_with_effects(0, 64, layer.clone(), staged, true, true, false)
             .expect("a preview");
         assert_eq!(stack(), before);
     }

@@ -47,6 +47,7 @@ pub mod schema;
 pub mod settle;
 pub mod shader;
 pub mod shape_points;
+pub mod spatial;
 pub mod styles;
 pub mod temporal;
 

@@ -64,7 +64,7 @@ fn captions_from_a_transcript_edit_and_write_out() {
             ],
         })
         .expect("transcribed");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let source = comp.get_layers().expect("layers").remove(0);
     assert_eq!(source.heard_items().expect("heard").len(), 1);
@@ -90,6 +90,16 @@ fn captions_from_a_transcript_edit_and_write_out() {
     assert!((seconds(first.words[1].start) - 0.95).abs() < 1e-9);
 
     layer
+        .set_switch(crate::api::layer::BridgeLayerSwitch::Locked, true)
+        .expect("locked");
+    assert!(matches!(
+        layer.set_cue_text(0, "Changed".into()),
+        Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked))
+    ));
+    assert_eq!(texts(&layer), made);
+    project.undo().expect("unlock");
+
+    layer
         .set_cue_text(0, "Hello there, friend.".into())
         .expect("retyped");
     let retyped = &layer.captions().unwrap().unwrap().cues[0];
@@ -97,6 +107,35 @@ fn captions_from_a_transcript_edit_and_write_out() {
     assert!(
         (seconds(retyped.words[0].start) - 0.5).abs() < 1e-9,
         "a word kept keeps its time"
+    );
+
+    let mut limits = layer.captions().unwrap().unwrap().limits;
+    limits.words = 1;
+    layer.set_caption_limits(limits, true).expect("regrouped");
+    assert_eq!(texts(&layer)[0], "Hello there, friend.");
+    project.undo().expect("restore groups");
+    let change = |at, text: &str, expected: &str| crate::api::cut::transcript::BridgeWordsEdit {
+        boundary: None,
+        item: footage.clone(),
+        at,
+        remove: 1,
+        expected: Some(vec![expected.into()]),
+        texts: vec![text.into()],
+        start: None,
+        end: None,
+    };
+    project
+        .correct_words(vec![change(0, "HELLO", "Hello"), change(2, "HOW", "How")])
+        .expect("corrected");
+    assert_eq!(texts(&layer), ["Hello there, friend.", "How are you?"]);
+    assert!(project
+        .correct_words(vec![change(2, "bad", "How")])
+        .is_err());
+    project.undo().expect("restore transcript");
+    assert_eq!(texts(&layer), ["Hello there, friend.", "How are you?"]);
+    assert_eq!(
+        footage.transcript().unwrap().unwrap().words[0].text,
+        "Hello"
     );
 
     layer.split_cue(1, 1).expect("split");
@@ -171,7 +210,7 @@ fn captioned(language: &str, words: Vec<BridgeWord>) -> LayerReference {
             words,
         })
         .expect("transcribed");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     comp.create_captions(
         comp.get_layers().expect("layers").remove(0),
@@ -231,11 +270,13 @@ fn a_caption_cut_short_by_the_edit_keeps_the_words_out_of_sight() {
         ],
     );
     let read = || layer.captions().unwrap().unwrap();
-    let source = LayerReference::new(
-        layer.project_id,
-        layer.comp_id,
-        read().source.expect("linked"),
-    );
+    let source =
+        crate::api::composition::CompositionReference::new(layer.project_id, layer.comp_id)
+            .get_layers()
+            .expect("layers")
+            .into_iter()
+            .find(|r| r.id() != layer.id() && !r.get_clips().unwrap_or_default().is_empty())
+            .expect("footage");
     let whole = source.get_span().expect("span");
     let at = |num| BridgeRational { num, den: 10 };
     let short = crate::api::layer::BridgeSpan {
@@ -293,7 +334,7 @@ fn captions_follow_a_clip_made_into_a_composition() {
         .expect("a text layer");
     let made = || {
         comp.create_captions(
-            row,
+            row.clone(),
             BridgeCaptionOptions {
                 limits: comp.caption_limits_for("en".into()).expect("limits"),
                 name: "Captions".into(),
@@ -394,23 +435,27 @@ fn a_rebuild_keeps_imported_names_and_raised_captions() {
          00:05.000 --> 00:06.000\n<v Ben>Hello.\n",
     )
     .expect("written");
-    let layer = comp
-        .import_captions(
-            file.to_string_lossy().into_owned(),
-            "Captions".into(),
-            made.get_text().expect("read").expect("a text layer"),
-        )
-        .expect("imported");
+    comp.import_captions(
+        file.to_string_lossy().into_owned(),
+        "Captions".into(),
+        made.get_text().expect("read").expect("a text layer"),
+    )
+    .expect("imported");
     let _ = std::fs::remove_file(&file);
-    let said = ["Ann: Good morning.", "Ben: Hello."];
-    assert_eq!(texts(&layer), said);
+    let rows = comp.caption_layers().expect("layers");
+    let [ann, ben] = ["Ann: Good morning.", "Ben: Hello."].map(|said| {
+        let row = rows.iter().find(|row| texts(row) == [said]);
+        (row.expect("a row for each speaker"), said)
+    });
 
-    layer.set_cue_offset(1, 0.0, -80.0).expect("raised");
-    let limits = layer.captions().unwrap().unwrap().limits;
-    layer.set_caption_limits(limits, true).expect("rebuilt");
-    assert_eq!(texts(&layer), said);
-    let cues = layer.captions().unwrap().unwrap().cues;
-    assert_eq!((cues[0].offset_y, cues[1].offset_y), (0.0, -80.0));
+    ben.0.set_cue_offset(0, 0.0, -80.0).expect("raised");
+    for ((row, said), offset) in [(ann, 0.0), (ben, -80.0)] {
+        let limits = row.captions().unwrap().unwrap().limits;
+        row.set_caption_limits(limits, true).expect("rebuilt");
+        assert_eq!(texts(row), [said]);
+        let cues = row.captions().unwrap().unwrap().cues;
+        assert_eq!(cues[0].offset_y, offset);
+    }
 }
 
 #[test]
@@ -448,10 +493,27 @@ fn a_caption_after_a_files_last_goes_before_the_next_files() {
 
 #[test]
 fn a_caption_moved_by_hand_becomes_shapes_where_it_is() {
+    use lumit_core::{model::LayerKind, sequence::ClipSource};
     let layer = captioned("en", vec![word("Hello.", 0, 500)]);
+    let title = || {
+        let LayerKind::Sequence { clips } = layer.item().expect("read").kind else {
+            panic!("a row of clips");
+        };
+        let ClipSource::Comp(id) = clips[0].source else {
+            panic!("a caption");
+        };
+        let project = layer.project_id;
+        let layers = CompositionReference { project, id }.get_layers();
+        let mut layers = layers.expect("layers").into_iter();
+        layers
+            .find(|l| matches!(l.get_text(), Ok(Some(_))))
+            .expect("the caption's text")
+    };
     let corner = || {
-        let made = layer.create_shapes(2, false).expect("shapes");
+        let made = title().create_shapes(2, false).expect("shapes");
         let place = made.item().expect("the shapes").transform;
+        let project = crate::api::project::ProjectReference::new(layer.project_id);
+        project.undo().expect("undone");
         [
             place.position_x.value_at(0.0) - place.anchor_x.value_at(0.0),
             place.position_y.value_at(0.0) - place.anchor_y.value_at(0.0),
@@ -459,9 +521,10 @@ fn a_caption_moved_by_hand_becomes_shapes_where_it_is() {
     };
     lumit_core::text::install_words_box(lumit_text::words_box);
     let measured = || {
-        let doc = layer.document().expect("read");
-        let comp = doc.comp(layer.comp_id).expect("the comp");
-        let found = comp.layers.iter().find(|l| l.id == layer.layer_id);
+        let title = title();
+        let doc = title.document().expect("read");
+        let comp = doc.comp(title.comp_id).expect("the comp");
+        let found = comp.layers.iter().find(|l| l.id == title.layer_id);
         let context = lumit_core::model::comp_context(&doc, comp, 0.2);
         let found = found.expect("the captions");
         lumit_core::fx::drivers::measure::layer_rect(&doc, comp, found, 0.2, &context)
@@ -478,4 +541,34 @@ fn a_caption_moved_by_hand_becomes_shapes_where_it_is() {
     }
     assert!((moved_x - x - 100.0).abs() < 1e-6, "{x} then {moved_x}");
     assert!((moved_y - y + 40.0).abs() < 1e-6, "{y} then {moved_y}");
+}
+
+#[test]
+fn captions_kept_on_a_text_layer_are_still_listed_and_edited() {
+    use lumit_core::captions::{Captions, CaptionsEdit};
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let layer = comp.add_text_layer(None).expect("text");
+    let cues = lumit_core::captions::srt::read(
+        "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:02,000 --> 00:00:03,000\nAgain\n",
+    )
+    .expect("captions");
+    let captions: Captions =
+        serde_json::from_value(serde_json::json!({ "cues": cues })).expect("captions");
+    layer
+        .commit(Op::EditCaptions {
+            comp: comp.id(),
+            layer: layer.id(),
+            edit: Box::new(CaptionsEdit::Set(Some(std::sync::Arc::new(captions)))),
+        })
+        .expect("captioned");
+    let said = || texts(&layer);
+    assert_eq!(comp.caption_layers().expect("layers").len(), 1);
+    layer.set_cue_text(0, "Goodbye".into()).expect("typed");
+    assert_eq!(said(), ["Goodbye", "Again"]);
+    layer.raise_cues(vec![0], true).expect("raised");
+    layer.remove_cues(vec![1]).expect("removed");
+    assert_eq!(said(), ["Goodbye"]);
+    project.undo().expect("undone");
+    assert_eq!(said(), ["Goodbye", "Again"]);
 }

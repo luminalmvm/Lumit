@@ -1,6 +1,8 @@
 use super::lens_blur::{bind_layout, Slot};
 use super::{at_depth, work_texture, work_texture_as, FxEngine};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
 const INK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -32,15 +34,24 @@ impl TurbiniuPipelines {
         let device = &ctx.device;
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
-            source: wgpu::ShaderSource::Wgsl(at_depth(
-                ctx.working(),
-                concat!(
-                    include_str!("../fx_colour_mix.wgsl"),
-                    include_str!("../fx_turbiniu.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../fx_colour_mix.wgsl"),
+                        include_str!("../fx_turbiniu.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
-        let layout = |bind| ctx.effect_layout("turbiniu", &[bind]);
+        let layout = |bind| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("turbiniu"),
+                bind_group_layouts: &[bind],
+                push_constant_ranges: &[],
+            })
+        };
         let draw_layout = bind_layout(
             device,
             "turbiniu-draw",
@@ -48,7 +59,7 @@ impl TurbiniuPipelines {
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
         let draw = |blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("turbiniu-draw"),
                 layout: Some(&layout(&draw_layout)),
                 vertex: wgpu::VertexState {
@@ -75,7 +86,7 @@ impl TurbiniuPipelines {
                 depth_stencil: None,
                 multisample: Default::default(),
                 multiview: None,
-                cache: ctx.pipeline_cache(),
+                cache: None,
             })
         };
         let normal = draw(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
@@ -103,12 +114,14 @@ impl TurbiniuPipelines {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let resolve = ctx.compute_pipeline(
-            "turbiniu-resolve",
-            Some(&layout(&resolve_layout)),
-            &module,
-            "resolve_ink",
-        );
+        let resolve = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("turbiniu-resolve"),
+            layout: Some(&layout(&resolve_layout)),
+            module: &module,
+            entry_point: Some("resolve_ink"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         Self {
             draw_layout,
             normal,

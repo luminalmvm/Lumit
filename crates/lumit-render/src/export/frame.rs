@@ -12,14 +12,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, srgb_to_linear,
-    AlphaMode, AudioLayout, Channels, ColourTransform, Crop, ExportSpec, Transfer, PACK_RUN,
+    colour::{srgb_to_linear, Transfer},
+    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, AlphaMode,
+    AudioLayout, Channels, ColourTransform, Crop, ExportSpec, PACK_RUN,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
 use crate::mix::live::RackBakes;
 use crate::mix::mixdown::audio_samples_through;
-use crate::mix::render::{aim, render};
+use crate::mix::render::{aim, MixRange};
 
 pub(super) struct Span {
     pub fps: f64,
@@ -62,10 +63,6 @@ impl Span {
     }
 }
 
-/// The comp's audio, mixed exactly as playback mixes it, then cut to the
-/// export range and padded so sound and picture end together. `None` when the
-/// file carries no sound, or the export was stopped. `on_progress` is handed
-/// how far through the mixing runs it is, 0 to 1.
 pub(super) fn sound(
     spec: &ExportSpec,
     doc: &Arc<Document>,
@@ -74,7 +71,7 @@ pub(super) fn sound(
     span: &Span,
     cancel: &AtomicBool,
     on_progress: &mut dyn FnMut(f64),
-) -> Option<Vec<f32>> {
+) -> Result<Option<Sound>, String> {
     // Sound only joins a container that can hold it: a folder of stills has
     // nowhere to put it, and the dialogue says so rather than silently
     // dropping it. An audio-only export is nothing *but* sound, so the
@@ -85,27 +82,22 @@ pub(super) fn sound(
     // a video export of a silent comp carries no audio stream at all rather
     // than a mute one.
     if !carries_sound(spec) || (jobs.is_empty() && spec.format.caps().video) {
-        return None;
+        return Ok(None);
     }
     let rate = spec.audio_rate;
     let (mut plan, _) = desk(spec, doc, comp, jobs, cancel)?;
-    let full = match spec.loudness {
-        Some(target) => {
-            aim(
-                &mut plan,
-                rate,
-                target.lufs,
-                target.true_peak_db,
-                cancel,
-                &mut |f| on_progress(f * 0.5),
-            )?;
-            render(Arc::new(plan), rate, true, &mut |f| {
-                on_progress(0.5 + f * 0.5)
-            })
-        }
-        None => render(Arc::new(plan), rate, true, on_progress),
-    };
-    Some(cut(spec, span, &full))
+    if let Some(target) = spec.loudness {
+        aim(
+            &mut plan,
+            rate,
+            target.lufs,
+            target.true_peak_db,
+            cancel,
+            on_progress,
+        )
+        .ok_or_else(|| crate::mix::graph::GraphError::Cancelled.to_string())?;
+    }
+    Ok(Some(range_sound(spec, span, plan, true)))
 }
 
 pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
@@ -113,15 +105,13 @@ pub(super) fn carries_sound(spec: &ExportSpec) -> bool {
     caps.audio && (spec.include_audio || !caps.video)
 }
 
-/// The comp's desk as an export plays it: built offline, files read through
-/// the pool. `None` when the export was stopped.
 pub(super) fn desk(
     spec: &ExportSpec,
     doc: &Arc<Document>,
     comp: &Composition,
     jobs: &[AudioJob],
     cancel: &AtomicBool,
-) -> Option<(MixPlan, GraphInfo)> {
+) -> Result<(MixPlan, GraphInfo), String> {
     let rate = spec.audio_rate;
     let pool = lumit_audio::stream::pool();
     build_graph(
@@ -130,33 +120,62 @@ pub(super) fn desk(
         jobs.to_vec(),
         &|job| Some(pool.source(&job.sound, rate)),
         rate,
-        comp.duration.0.to_f64(),
+        comp.duration
+            .0
+            .to_f64()
+            .max(frame_span(comp, spec).1 as f64 / comp.frame_rate.fps()),
         &mut RackBakes::default(),
         None,
         true,
         cancel,
         None,
     )
-    .ok()
+    .map_err(|error| error.to_string())
 }
 
-/// A whole mix cut to the export range and padded so sound and picture end
-/// together, folded to the spec's layout.
-pub(super) fn cut(spec: &ExportSpec, span: &Span, full: &[f32]) -> Vec<f32> {
+pub(super) struct Sound {
+    mix: MixRange,
+    layout: AudioLayout,
+    mono: Vec<f32>,
+}
+
+impl Sound {
+    pub(super) fn len(&self) -> usize {
+        self.mix.len()
+    }
+
+    pub(super) fn through(
+        &mut self,
+        through: usize,
+        cancel: &AtomicBool,
+        mut put: impl FnMut(&[f32], usize) -> Result<(), String>,
+    ) -> Result<(), String> {
+        loop {
+            let at = self.mix.sent();
+            let Some(stereo) = self.mix.read(through, cancel).map_err(|e| e.to_string())? else {
+                return Ok(());
+            };
+            let samples = match self.layout {
+                AudioLayout::Stereo => stereo,
+                AudioLayout::Mono => {
+                    self.mono.clear();
+                    self.mono.extend(lumit_audio::mix::mono_samples(stereo));
+                    &self.mono
+                }
+            };
+            put(samples, at)?;
+        }
+    }
+}
+
+pub(super) fn range_sound(spec: &ExportSpec, span: &Span, plan: MixPlan, limit: bool) -> Sound {
     let rate = spec.audio_rate;
-    // The cut starts where the range starts on the comp's own clock, and
-    // covers the output's duration — total frames at the *output* rate —
-    // so sound and picture end together whatever rate was chosen.
-    let start = audio_samples_through(span.first, span.fps, rate).min(full.len() / 2);
-    let expect = audio_samples_through(span.total, span.out_fps, rate);
-    let mut cut = full[start * 2..(start + expect).min(full.len() / 2) * 2].to_vec();
-    cut.resize(expect * 2, 0.0);
-    // The mix is stereo throughout — playback's own mix, so preview and
-    // export cannot disagree — and folds down once, at the very end,
-    // where nothing else reads it.
-    match spec.audio_layout {
-        AudioLayout::Stereo => cut,
-        AudioLayout::Mono => lumit_audio::mix::downmix_to_mono(&cut),
+    let first = audio_samples_through(span.first, span.fps, rate);
+    let frames = audio_samples_through(span.total, span.out_fps, rate);
+    Sound {
+        mix: MixRange::new(Arc::new(plan), rate, limit, first, frames),
+        layout: spec.audio_layout,
+        mono: Vec::new(),
     }
 }
 
@@ -239,6 +258,7 @@ impl Pack {
         self.covered_in_light = !renderer.shows_through_a_config();
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn leaves_alone(&self) -> bool {
         self.size == self.cropped
             && self.cropped == self.comp
@@ -250,12 +270,12 @@ impl Pack {
         self.channels == Channels::RgbAlpha
     }
 
-    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+    fn raster<C: Channel>(&self, px: Vec<C>) -> Vec<C> {
         let mut px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         if self.covered_in_light && self.carries_alpha() {
             cover_codes(&mut px);
         }
-        let px = if self.size == self.cropped {
+        if self.size == self.cropped {
             px
         } else {
             lumit_core::pixels::letterbox_resize(
@@ -266,10 +286,14 @@ impl Pack {
                 self.size.1,
                 self.resample,
             )
-        };
-        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        }
+    }
+
+    pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
+        let px = self.raster(px);
+        let straight = self.carries_alpha() && self.alpha == AlphaMode::Straight;
         if self.colour.is_none() && !straight {
-            return pack_whole(px, self.channels == Channels::Rgb);
+            return pack_whole(px, !self.carries_alpha());
         }
         pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
     }

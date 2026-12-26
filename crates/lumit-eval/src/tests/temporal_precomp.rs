@@ -61,7 +61,7 @@ fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
     let clip = |item, at| Clip::new(ClipSource::Footage(item), r(0), r(2), r(at), r(2));
     let mut cut = text_layer("", 0.0, 10.0, 0.0);
     cut.kind = LayerKind::Sequence {
-        clips: vec![clip(a, 0), clip(a, 2), clip(b, 4)],
+        clips: vec![clip(a, 0), clip(a, 2), clip(b, 4)].into(),
     };
     cut.effects.push(blur());
     let mut comp = comp_with(vec![cut]);

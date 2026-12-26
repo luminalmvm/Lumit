@@ -16,12 +16,12 @@
 //! [`set_controls`] are the two ways in.
 
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
-use crate::fx::shader::hash64;
 use crate::fx::{
     params::Unit, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
     schema::ParamKind, schema::ParamSchema,
@@ -89,7 +89,7 @@ pub struct CustomControls {}
 pub fn controls_of(inst: &EffectInstance) -> Vec<Control> {
     inst.extra
         .get(EXTRA_KEY)
-        .and_then(|list| serde_json::from_value::<Vec<Control>>(list.clone()).ok())
+        .and_then(|list| Vec::<Control>::deserialize(list).ok())
         .map(|mut list| {
             list.truncate(MAX_CONTROLS);
             list
@@ -172,7 +172,9 @@ fn rows_of(inst: &EffectInstance) -> &'static [ParamSchema] {
     let Some(list) = inst.extra.get(EXTRA_KEY) else {
         return &[];
     };
-    let key = hash64(&serde_json::to_vec(list).unwrap_or_default());
+    let mut hasher = DefaultHasher::new();
+    list.hash(&mut hasher);
+    let key = hasher.finish();
     if let Ok(map) = cache().read() {
         if let Some(hit) = map.get(&key) {
             return hit;

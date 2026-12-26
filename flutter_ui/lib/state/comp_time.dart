@@ -83,6 +83,8 @@ final _frames = <CompositionReference, Map<BridgeRational, int>>{};
 /// that would have happened anyway.
 int frameAtTime(CompositionReference comp, BridgeRational time) {
   if (comp is ClockedComp) return comp.frameAtTime(time: time);
+  final marker = _markerFrames[comp]?[time];
+  if (marker != null) return marker;
   final frames = _frames[comp] ??= {};
   if (frames.length >= _maxPerComp) frames.clear();
   return frames[time] ??= comp.frameAtTime(time: time);
@@ -93,6 +95,17 @@ int frameAtTime(CompositionReference comp, BridgeRational time) {
 /// The time ruler draws markers on every rebuild, and `get_markers` walks the
 /// whole list across the boundary each time.
 final _markers = <CompositionReference, List<BridgeMarker>>{};
+final _markerFrames = <CompositionReference, Map<BridgeRational, int>>{};
+
+void rememberRuler(CompositionReference comp,
+    List<(BridgeMarker, int)>? markers, BridgeBeatGrid? grid) {
+  _beatGrids[comp] = grid;
+  if (markers == null) return;
+  _markers[comp] = [for (final pair in markers) pair.$1];
+  _markerFrames[comp] = {
+    for (final (marker, frame) in markers) marker.time: frame
+  };
+}
 
 /// The comp's markers, from memory when they are there.
 ///
@@ -102,15 +115,18 @@ final _markers = <CompositionReference, List<BridgeMarker>>{};
 List<BridgeMarker> markersOf(CompositionReference comp) =>
     _markers[flatComp(comp)] ??= comp.getMarkers();
 
-/// Replace a comp's whole marker list and forget the remembered copy.
-///
 /// The one way markers are written. A caller that reached for `setMarkers`
 /// directly would leave [markersOf] answering the old list until something
 /// else happened to clear it, which is the sort of bug that shows up as a
 /// marker springing back after you drag it.
 void writeMarkers(CompositionReference comp, List<BridgeMarker> markers) {
-  comp.setMarkers(markers: markers);
-  _markers.remove(flatComp(comp));
+  final flat = flatComp(comp);
+  flat.setMarkers(markers: markers);
+  final saved = flat.getMarkers();
+  _markers[flat] = saved;
+  _markerFrames[flat] = {
+    for (final marker in saved) marker.time: frameAtTime(flat, marker.time)
+  };
 }
 
 /// A comp's confirmed beat grid, remembered until the document
@@ -166,7 +182,13 @@ double _secondsOf(BridgeRational time) =>
     time.den == 0 ? 0 : rationalSeconds(time);
 
 bool _engineReads(BridgeScalar scalar, BridgeRational time) =>
-    scalar is BridgeScalar_Expression || dynamicAt(scalar, _secondsOf(time));
+    switch (scalar) {
+      BridgeScalar_Expression() => true,
+      BridgeScalar_Layered(:final field0, :final field1) =>
+        _engineReads(field0, time) || field1.any((l) => l.enabled &&
+            (_engineReads(l.value, time) || _engineReads(l.weight, time))),
+      _ => dynamicAt(scalar, _secondsOf(time)),
+    };
 
 /// What [scalar] reads at [time]: worked out here for a still value or a plain
 /// curve, and otherwise from memory when it is there and from one batched call
@@ -290,14 +312,14 @@ void _markHot(BridgeScalar? scalar, BridgeRational time, {_Turn? turn}) {
 ///
 /// The other two are values, not arithmetic: markers and sampled curves change
 /// with any edit at all, so they go every time.
-void clearCompTimeCache({bool rate = true}) {
+void clearCompTimeCache({bool rate = true, CompositionReference? keepRuler}) {
   if (rate) {
     _times.clear();
     _frames.clear();
   }
-  clearGroupClocks();
-  _markers.clear();
-  _beatGrids.clear();
+  _markers.removeWhere((comp, _) => comp != keepRuler);
+  _markerFrames.removeWhere((comp, _) => comp != keepRuler);
+  _beatGrids.removeWhere((comp, _) => comp != keepRuler);
   _scalarSamples.clear();
   _expressionSamples.clear();
   _orientationSamples.clear();

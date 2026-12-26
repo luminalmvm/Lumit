@@ -9,11 +9,16 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 |---|---|
 | **Project** | The whole document, saved as a `.lum` file. One open at a time |
 | **Asset** | Anything in the Project panel: footage, audio, sequences, stills, comps |
+| **Media Library** | The reusable assets, external folders and saved arrangements in a profile. Called **Library** in the browser |
+| **Arrangement** | An editable selection of clips or layers kept together with their relative timing and sources |
 | **Footage item** | An asset pointing at a media file. Lumit never changes the file |
 | **Interpretation** | How a footage item's file is read: its alpha, frame rate, fields, pixel aspect ratio, loop and colour. Kept on the item. The verb is **interpret** |
 | **3D model** | A footage item pointing at a glTF, GLB, FBX or OBJ file: meshes, materials and pictures. Never just *model*, which a **Model pack** holds |
 | **File layer** | One layer of a layered image file such as a PSD or an Illustrator document, which a footage item can read on its own |
 | **Audio item** | An asset pointing at an audio file |
+| **Audio channel layout** | The channels a layer mixes as. Mono has one channel and Stereo has left and right |
+| **Sidechain** | A separate audio input to an effect, fed from another layer or bus |
+| **Microphone recording** | A take captured from an audio input and placed on an audio Sequence layer |
 | **Audio stream** | One of the sounds a media file carries side by side, such as the game and the microphone of a screen recording. A file arrives with all of them mixed on one layer or clip unless Settings says otherwise. To **split** gives each a row of its own, to **merge** puts them back on one. Not *audio track* |
 | **Transcript** | The words said in a footage item's sound, each with when it starts and ends, how sure the hearing was and who said it, in the item's own time. Made by **transcribing** |
 | **Speaker** | Someone who speaks in a transcript. One job that hears several items gives the same person the same speaker in each |
@@ -25,10 +30,13 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Folder** | A group in the Project panel. Not *bin* |
 | **Comment** | A line of text kept on an asset. Scripts set and read it, as After Effects' item comment |
 | **Composition (comp)** | Resolution, frame rate, duration, background, and a layer stack or a node graph |
+| **Timeline (Project item)** | A composition identified in Project as an edit. New timeline opens NLE with one picture layer and one sound layer. The same item can be opened in every workspace or placed inside another composition |
+| **OpenTimelineIO timeline** | An `.otio` interchange file carrying an edit's tracks, cuts and references to its media |
 | **Node graph** | A comp whose picture is made by nodes and wires instead of layers |
 | **Multicam comp** | A comp whose Sequence layers are the **angles** of one shoot, each holding one camera's or recorder's files at the moments they were filmed. Made from footage by **New multicam comp**, which **syncs** the files by their sound, their timecode, their In marks or their first markers |
 | **Angle** | One Sequence layer of a multicam comp, numbered from the top. A **sound angle** is an audio-only one, such as a recorder |
-| **Graphics template** | A comp with **controls**, saved to the library as a `.lumt` file to place in any project. Never just *template*, which Settings uses for the project a new one starts from |
+| **Generator** | A preset of a complete composition or node graph. It creates content when placed. A node graph with a picture Input can also process a picture as an effect |
+| **Graphics template** | A generator with **controls**, saved to the library as a `.lumt` file to place in any project. Never just *template*, which Settings uses for the project a new one starts from |
 | **Control** | A row inside a comp that every Precomp layer or clip placing it can set for itself. To **add to controls** makes a row one. Each placing is a **copy**, and a copy that has not set a control follows the template |
 | **Data** | Rows from a CSV, TSV or JSON file feeding a graphics template's controls, one version for each row. A copy can **follow** a row |
 | **Intro**, **Outro** | The stretch at a graphics template's start and at its end that keeps its speed when a copy is made longer or shorter |
@@ -68,6 +76,10 @@ composites over it.
 | **Projected from** | A material row naming the Camera layer whose view lays its Base colour layer on a Model layer, in place of the model's uvs. Never *camera mapping* |
 | **3D shape** | A cube, sphere, cylinder, cone, torus, plane or pyramid Lumit makes itself, in the comp's 3D space. Its **Geometry options** are its size and key like any row, and its **Surface** is a material. `LayerKind::Mesh` in code |
 
+- **Source** is the footage item, solid or composition a clip plays. Two placements can share it.
+- **Placement** is one use of a source in its parent composition. Its position, source range and
+  speed belong to that use. NLE presents a composition placement as a clip, including a
+  placement stored as a Precomp layer. The layer remains addressable in compositing.
 - **Clip**: an entry inside a Sequence layer, and only there. Two clips may overlap, never
   three. On a picture layer the overlap is a **dissolve**: the later clip comes in as the
   earlier goes out, through the later clip's fade-in shape, for as long as they overlap. On
@@ -75,8 +87,13 @@ composites over it.
   a Transition kind runs on the outgoing clip, or on both clips, across the overlap. A
   kind's named variants are its **looks**. A fade at an end nothing overlaps
   runs to transparent, or to silence. A cut between clips is an **edit point**.
-- **Linked clips**: a picture clip and its sound clip, on two Sequence layers, that move,
-  trim and cut together while Linked is on.
+- **Placement components** are the picture and sound of a single placement on different
+  Sequence layers. They can have different trims. Making that placement independent
+  changes the source for both. Unlinking separates their ownership.
+- **Linked clips** move, trim and cut together while Linked is on. Linking clips by hand
+  couples their edits and leaves their sources independent.
+- **Adjustment clip**: a timed clip that processes **Picture below**, the composited
+  picture beneath its layer. Its effects and keyframes belong to the clip.
 - **Multicam clip**: a clip that plays one angle of a multicam comp, its picture on a picture
   layer and its sound on an audio-only one. To **cut to** an angle cuts the clip at the
   playhead and switches the piece after it. To **switch** changes a clip's angle without a
@@ -130,6 +147,7 @@ Not interchangeable.
 |---|---|
 | **Render** | The engine making pixels, for anything |
 | **Preview** | Playback inside Lumit. Never writes user files |
+| **Playback FPS** | The rate at which the Viewer draws new preview frames |
 | **Export** | Writing a media file. May **bake**, which never changes the project |
 | **Stem** | One bus exported as a file of its own |
 | **Evaluation graph** | What the layer stack compiles into. Users never see the term |
@@ -203,9 +221,11 @@ Not interchangeable.
 | **Remote export** | An export one of an account's computers does for another. The computer that asks **sends** it, and the file comes back or stays where it was made. Comes with Lumit Pro |
 | **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |
 | **Viewer** | Shows a comp, footage or layer. Holds one, two or four **views** |
-| **Timeline** | A comp's layers against time |
-| **Cut timeline** | The same layers as tracks of clips, for cutting |
-| **Transcript panel** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |
+| **Compositing timeline** | Panel showing a comp's layer stack, properties and animation against time |
+| **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The NLE workspace opens this panel |
+| **Timeline** | A comp's contents against time. Also the name of the settings page for timeline controls |
+| **Audio timeline** | The NLE timeline showing Audio tracks, buses and the Master mix in the Audio workspace |
+| **Transcript panel** | What the NLE timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |
 | **Filler words** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out |
 | **Pause** | A silence between two words while transcribed speech plays on. A stretch with no transcribed speech under it is a **break** |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks on the stretch to place |
@@ -234,7 +254,9 @@ Not interchangeable.
 | **Addon** | An optional download from Settings: the model runtime and model packs. Analysis only, never generation: a model measures a picture or hears speech, and makes no picture of its own |
 | **Model pack** | One addon holding one model |
 | **Extension** | A folder somebody else made, with an `extension.json`, that adds panels or effects. Its panel is shown in the dock. It reaches Lumit only through what its manifest asked to be allowed. Not *plugin*, which is an effect |
-| **Preset** | Saved effects, properties or animation |
+| **Preset** | A reusable configuration of effects, properties, animation, expressions, nodes, text styles or transitions |
+| **Presets panel** | The searchable library of presets, including generators, shared across projects |
+| **Effects panel** | The catalogue of effects and plug-ins |
 | **Script** | A JavaScript file that edits a project through the same commands the command line and MCP use. After Effects `.jsx` scripts run as they are |
 
 ## 9. Words we don't use
@@ -253,7 +275,7 @@ Not interchangeable.
 - **To track** something through a shot is the trade's verb and stays. A track is one
   followed feature, never a timeline row.
 - **To clip** in keying and colour (clip black, clipped highlights) stays.
-- The Audio timeline and Cut timeline panels call their rows tracks, in their own strings
+- The Audio timeline and NLE timeline panels call their rows tracks, in their own strings
   and files only. Everywhere else it's a Sequence layer, with `audio_only` set for sound.
 - The Retime graph labels its lenses Time and Velocity. Speed stays the word for the
   quantity.

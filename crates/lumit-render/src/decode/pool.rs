@@ -179,9 +179,9 @@ impl DecodePool {
     /// Copy `item`'s `frame` at this width out of the cache rather than hand
     /// it over, as a later frame reads it too.
     pub fn keep(&mut self, item: Uuid, frame: usize, target_width: Option<u32>) {
-        if let Some(held) = self
-            .frame_cache
-            .peek_mut(&(item, frame, target_width, None))
+        if let Some(held) =
+            self.frame_cache
+                .peek_mut(&FrameCacheKey::Footage(item, frame, target_width, None))
         {
             held.once = false;
         }
@@ -210,7 +210,7 @@ impl DecodePool {
     #[must_use]
     pub fn holds(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
         self.frame_cache
-            .contains_key(&(item, frame, target_width, None))
+            .contains_key(&FrameCacheKey::Footage(item, frame, target_width, None))
     }
 
     pub(crate) fn holds_still(&self, item: Uuid, target_width: Option<u32>) -> bool {
@@ -320,7 +320,7 @@ impl DecodePool {
         #[cfg(not(target_arch = "wasm32"))]
         self.share_out(false, decoded.rgba.len());
         self.frame_cache.insert(
-            (item, frame, target_width, None),
+            FrameCacheKey::Footage(item, frame, target_width, None),
             CachedFrame {
                 width: decoded.width,
                 height: decoded.height,
@@ -345,17 +345,28 @@ impl DecodePool {
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
+        self.decode_jobs(comp, frame, jobs, media_epoch, progress)
+    }
+
+    pub(crate) fn decode_jobs(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[impl Borrow<CompJob>],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
         self.begin_comp(jobs);
         self.decode_begun(comp, frame, jobs, media_epoch, progress)
     }
 
-    pub fn begin_comp(&mut self, jobs: &[CompJob]) {
+    pub(crate) fn begin_comp(&mut self, jobs: &[impl Borrow<CompJob>]) {
         self.await_coming(jobs);
         #[cfg(not(target_arch = "wasm32"))]
         self.forget_video();
         self.decoders.next_frame();
         for job in jobs {
-            self.settle_job(job);
+            self.settle_job(job.borrow());
         }
         // Before a byte is decoded: a machine already at its ceiling gives up
         // the cold half of both stores first, so this frame's rasters land in
@@ -364,11 +375,11 @@ impl DecodePool {
         self.trim_under_pressure();
     }
 
-    pub fn decode_begun(
+    pub(crate) fn decode_begun(
         &mut self,
         comp: Uuid,
         frame: usize,
-        jobs: &[CompJob],
+        jobs: &[impl Borrow<CompJob>],
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
@@ -525,16 +536,16 @@ fn decode_comp(
     gpu: Option<&lumit_gpu::GpuContext>,
     comp: Uuid,
     frame: usize,
-    jobs: &[CompJob],
+    jobs: &[impl Borrow<CompJob>],
     media_epoch: u64,
     progress: &dyn Fn(usize),
     ready: &super::ahead::Ready,
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
     let mut layers = Vec::with_capacity(jobs.len());
-    let mut slates = HashMap::new();
     let mut moments: HashMap<u128, (Arc<Vec<u8>>, u32, u32)> = HashMap::new();
     for (i, job) in jobs.iter().enumerate() {
+        let job = job.borrow();
         let stood_in = lumit_media::stand_ins();
         let req = Request {
             generation: 0,
@@ -542,40 +553,24 @@ fn decode_comp(
             source: job.source.clone(),
             frame: job.source_frame,
             target_width: job.target_width,
-            slate: None, // the comp path builds its slate below, from natural size
+            slate: job.slate.then_some((job.natural_w, job.natural_h)),
             channels: job.channels.clone(),
         };
         // Missing media renders the slate; nothing else about the layer
         // changes, so transforms, effects and blending all still apply.
-        let px = if job.slate {
-            let (w, h) = (job.natural_w.max(1), job.natural_h.max(1));
-            FramePixels {
-                width: w,
-                height: h,
-                rgba: Arc::clone(
-                    slates
-                        .entry((w, h))
-                        .or_insert_with(|| Arc::new(lumit_media::slate::colour_bars(w, h))),
-                ),
-                format: lumit_media::decode::PixelFormat::Srgb8,
-                frame: job.source_frame,
-                item: job.item,
-            }
-        } else {
-            // The last layer this frame that reads these pixels may take
-            // them, and any before it copies.
-            let last = job.last_read(jobs.get(i + 1..).unwrap_or_default());
-            match ready.get(&(job.item, job.source_frame, job.target_width)) {
-                Some(px) if job.channels.is_none() => FramePixels {
-                    width: px.width,
-                    height: px.height,
-                    rgba: Arc::clone(&px.rgba),
-                    format: px.format,
-                    frame: px.frame,
-                    item: px.item,
-                },
-                _ => decode(decoders, cache, &req, last)?,
-            }
+        // The last layer this frame that reads these pixels may take
+        // them, and any before it copies.
+        let last = !job.slate && job.last_read(jobs.get(i + 1..).unwrap_or_default());
+        let px = match ready.get(&(job.item, job.source_frame, job.target_width)) {
+            Some(px) if !job.slate && job.channels.is_none() => FramePixels {
+                width: px.width,
+                height: px.height,
+                rgba: Arc::clone(&px.rgba),
+                format: px.format,
+                frame: px.frame,
+                item: px.item,
+            },
+            _ => decode(decoders, cache, &req, last)?,
         };
         // Neighbour frames for a temporal effect, and the motion fields the
         // stack's flow readers want, measured from the raw current frame
@@ -659,7 +654,7 @@ fn decode_comp(
                         elsewhere: Vec::new(),
                         width,
                         height,
-                        rgba,
+                        source: DecodedSource::Host(rgba),
                         format,
                         natural_w: job.natural_w,
                         natural_h: job.natural_h,
@@ -710,7 +705,9 @@ fn decode_comp(
                 Cut::Neighbour(offset, clip) => {
                     if let Some(rgba) = other(clip)
                         .filter(|p| (p.width, p.height) == (px.width, px.height))
-                        .and_then(|p| deep_pair::matching(p.rgba, p.format, format))
+                        .and_then(|p| {
+                            deep_pair::matching(p.source.host()?.clone(), p.format, format)
+                        })
                     {
                         temporal.push((*offset, rgba));
                     }
@@ -760,7 +757,7 @@ fn decode_comp(
             elsewhere: Vec::new(),
             width,
             height,
-            rgba,
+            source: DecodedSource::Host(rgba),
             format,
             natural_w: job.natural_w,
             natural_h: job.natural_h,

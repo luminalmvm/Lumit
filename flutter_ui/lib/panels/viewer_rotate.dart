@@ -17,6 +17,7 @@
 // **Why the pointer is painted rather than picked.** No operating system ships
 // a "rotate" cursor, and Flutter can only ask for cursors the platform has.
 
+import '../state/preview_throttle.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -35,14 +36,13 @@ import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../theme/materials.dart' show Materials;
 import '../widgets/controls.dart' show ThemeScope;
+import 'viewer_animation.dart';
 import '../widgets/drag_escape.dart';
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_tool_cursor.dart';
-import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How wide the drawn pointer's arc is, in radians: shallow when the pointer is
 /// out along an edge, tight when it is out towards a corner.
@@ -88,15 +88,16 @@ const double rotateCursorRadius = 9;
 }) {
   const up = (angle: -math.pi / 2, sweep: rotateCursorEdgeSweep);
   if (box == null) return up;
-  final w = box.bounds.width;
-  final h = box.bounds.height;
+  final rect = box.frameRect;
+  final w = rect.width;
+  final h = rect.height;
   if (w <= 0 || h <= 0) return up;
 
   // Where the pointer is over the box, in halves-of-the-box from its middle:
   // (0, 0) dead centre, (1, 1) the bottom-right corner. Normalising by the
   // box's own size is what makes "corner" mean the corner rather than 45° on
   // screen, which on a wide layer is nowhere near one.
-  final p = box.map.layerOf(pointer);
+  final p = box.map.layerOf(pointer) - rect.topLeft;
   final a = (p.dx / w - 0.5) * 2;
   final b = (p.dy / h - 0.5) * 2;
   if (a.abs() < 1e-9 && b.abs() < 1e-9) return up;
@@ -108,10 +109,10 @@ const double rotateCursorRadius = 9;
 
   // Back out to a screen direction through the box's own map, so the settled
   // direction is drawn where that part of the layer actually is.
-  final centre = box.map.toScreen(w / 2, h / 2);
+  final centre = box.map.toScreen(rect.center.dx, rect.center.dy);
   final outward = box.map.toScreen(
-    w / 2 * (1 + math.cos(settled)),
-    h / 2 * (1 + math.sin(settled)),
+    rect.center.dx + w / 2 * math.cos(settled),
+    rect.center.dy + h / 2 * math.sin(settled),
   );
   final radial = outward - centre;
   if (radial.distance < 1e-6) return (angle: up.angle, sweep: sweep);
@@ -186,12 +187,13 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   bool _drivenRing = false;
 
   final StagedEdit _tick = StagedEdit();
+  final _throttle=PreviewThrottle();
   final DragEscape _escape = DragEscape();
 
   @override
   void dispose() {
     _escape.dispose();
-    _tick.cancel();
+    _throttle.cancel(); _tick.cancel();
     // A drag interrupted by the panel going away must not leave the boxes
     // turned to an angle nothing is committing.
     widget.uiState.liveRotations.value = const {};
@@ -335,6 +337,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       widget.uiState.clearSelection();
       return;
     }
+    if (hit.isClip) return;
     if (HardwareKeyboard.instance.isShiftPressed) {
       widget.uiState.toggleSelected(hit.layer);
     } else {
@@ -398,8 +401,25 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     widget.uiState.liveRotations.value = {
       for (final (box, degrees) in turned) box.id: degrees,
     };
-    _tick.tick(Provider.of<LumitState>(context, listen: false).project,
-        () => _write(turned));
+    if (turned.length != 1) return;
+    // One layer previews live, as everywhere else: the engine patches a single
+    // layer's transform into its clone of the document, so a set being turned
+    // shows on release. The boxes turn either way.
+    final (box, degrees) = turned.single;
+    _throttle.request(() {
+      try {
+        widget.comp.renderFrameWithTransformPreview(
+          occurrence: box.placement?.editTarget.occurrence,
+          clip: box.clipId,
+          frame: widget.uiState.playheadFrame.value,
+          scale: widget.uiState.viewerScale,
+          layer: box.layer,
+          transform: transformWith(box.currentTransform, rotation: degrees),
+        );
+      } catch (_) {
+        // A preview is a courtesy; the turn still lands.
+      }
+    });
   }
 
   void _write(List<(LayerBox, double)> turned) {
@@ -410,14 +430,14 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       () {
         for (final (box, degrees) in turned) {
           try {
-            box.layer.setTransform(
-              prop: BridgeTransformProp.rotation,
-              value: scalarWithValueAt(
-                  box.transform?.rotation ?? BridgeScalar.static_(degrees),
-                  degrees,
-                  onClock(widget.comp, box.layer),
-                  widget.uiState.playheadFrame.value),
-            );
+            final value = viewerValue(widget.uiState, box.animationOwner,
+                box.transform?.rotation ?? BridgeScalar.static_(degrees),
+                degrees, box.compositionIn(widget.comp), box.frameIn(widget.uiState.playheadFrame.value));
+            box.edit(widget.uiState,
+                (layer) => box.writeTransform(layer,
+              props: const [BridgeTransformProp.rotation],
+              values: [value],
+            ));
           } catch (_) {
             // A layer deleted mid-drag. The rest still turn.
           }
@@ -452,7 +472,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     // to go — a stale entry here would keep the box turned past the commit.
     widget.uiState.liveRotations.value = const {};
     _write(turned);
-    _tick.cancel();
+    _throttle.cancel(); _tick.cancel();
     setState(() {
       _from = null;
       _startRotations.clear();
@@ -598,7 +618,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final Map<UuidValue, _Turn> turned =
         _from == null || _pointer == _from ? const {} : _turns3d();
     final landed = _write3d(turned);
-    _tick.cancel();
+    _throttle.cancel(); _tick.cancel();
     widget.uiState.liveTransforms.value = const {};
     setState(() {
       _from = null;
@@ -635,8 +655,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             final scalar = scalarOf(tf, prop);
             if (scalar == null) continue;
             props.add(prop);
-            values.add(scalarWithValueAt(scalar, now, onClock(widget.comp, box.layer),
-                widget.uiState.playheadFrame.value));
+            values.add(viewerValue(widget.uiState, box.animationOwner, scalar, now, box.compositionIn(widget.comp), box.frameIn(widget.uiState.playheadFrame.value)));
           }
           if (props.isEmpty) continue;
           try {

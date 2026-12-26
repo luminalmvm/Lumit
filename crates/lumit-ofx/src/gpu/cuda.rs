@@ -256,3 +256,6 @@ impl Drop for Cuda {
         }
     }
 }
+
+#[cfg(windows)]
+pub(crate) mod shared;

@@ -466,6 +466,11 @@ fn gpu_flow_on(ctx: &lumit_gpu::GpuContext) -> Option<gpu::GpuFlow> {
     match gpu::GpuFlow::new(ctx) {
         Ok(g) => Some(g),
         Err(e) => {
+            assert_ne!(
+                std::env::var("LUMIT_REQUIRE_GPU").as_deref(),
+                Ok("1"),
+                "{e}"
+            );
             eprintln!("skipping: flow pipelines failed: {e}");
             None
         }
@@ -593,8 +598,25 @@ fn gpu_texture_entry_matches_the_gray_entry() {
         divisor: 2,
         ..FlowSettings::default()
     };
-    let (small, _) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
+    let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
     assert_eq!((small.w, small.h), (w / 2, h / 2));
+    let (u, v, c) = onto::field_onto(
+        &small,
+        &confidence(&small, &back),
+        &solver::downsample(&a),
+        &a,
+    );
+    let tex = FlowEngine::with_context(&ctx)
+        .field_texture(&ctx, &ta, &tb, &half, -1.0)
+        .expect("resident field");
+    let pixels = lumit_gpu::ColourEngine::new(&ctx)
+        .readback_linear_f32(&ctx, &tex)
+        .expect("resident field readback");
+    for (i, p) in pixels.chunks_exact(4).enumerate() {
+        assert!((p[0] + u[i]).abs() < 0.001, "horizontal motion at {i}");
+        assert!((p[1] + v[i]).abs() < 0.001, "vertical motion at {i}");
+        assert!((p[2] - c[i]).abs() < 0.001, "confidence at {i}");
+    }
 }
 
 fn mean_abs_diff(a: &FlowField, b: &FlowField) -> f32 {

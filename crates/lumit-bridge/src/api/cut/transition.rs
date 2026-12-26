@@ -1,11 +1,10 @@
 //! What an overlap on a picture row is: which Transition effect the incoming
 //! clip names, set on purpose or taken by an overlap a drag has just made.
 
-use std::collections::HashMap;
-
 use super::*;
 use lumit_core::model::EffectInstance;
 use lumit_core::sequence::transition;
+use std::collections::HashMap;
 
 /// A Sequence layer's clips as the document holds them, for comparing with what
 /// an edit is about to write.
@@ -22,58 +21,34 @@ fn stored<'c>(comp: &'c Composition, row: Uuid) -> &'c [Clip] {
 }
 
 #[frb(ignore)]
-struct ByStart<'c> {
-    clips: &'c [Clip],
-    order: Vec<(Rational, Rational, usize)>,
-}
-
-#[frb(ignore)]
-impl<'c> ByStart<'c> {
-    fn new(clips: &'c [Clip]) -> Self {
-        let spans = clips.iter().enumerate();
-        let mut order: Vec<(Rational, Rational, usize)> = spans
-            .map(|(i, c)| (c.place_start, c.place_end(), i))
-            .collect();
-        order.sort_by_key(|(start, _, _)| *start);
-        let mut furthest: Option<Rational> = None;
-        for (_, end, _) in &mut order {
-            *end = furthest.map_or(*end, |far| far.max(*end));
-            furthest = Some(*end);
+fn incoming_overlaps(clips: &[Clip]) -> HashMap<Uuid, Uuid> {
+    let mut order: Vec<usize> = (0..clips.len()).collect();
+    order.sort_by_key(|&i| clips[i].place_start);
+    let mut result = HashMap::new();
+    let mut active: Vec<(usize, Rational)> = Vec::new();
+    let mut remaining = order.as_slice();
+    while let Some(&first) = remaining.first() {
+        let start = clips[first].place_start;
+        let count = remaining.partition_point(|&i| clips[i].place_start == start);
+        let (group, later) = remaining.split_at(count);
+        remaining = later;
+        active.retain(|&(_, end)| end > start);
+        active.extend(group.iter().map(|&i| (i, clips[i].place_end())));
+        for &i in group {
+            let end = clips[i].place_end();
+            let outgoing = active
+                .iter()
+                .filter(|&&(j, other_end)| {
+                    clips[j].id != clips[i].id && start < other_end && other_end <= end
+                })
+                .map(|&(j, _)| j)
+                .min();
+            if let Some(j) = outgoing {
+                result.insert(clips[i].id, clips[j].id);
+            }
         }
-        ByStart { clips, order }
     }
-
-    /// The clip `clip` overlaps across its start on the row: the one running into it.
-    fn running_into(&self, clip: &Clip) -> Option<&'c Clip> {
-        let at = clip.place_start;
-        let past = self.order.partition_point(|(start, _, _)| *start <= at);
-        let over = |i: &usize| {
-            let o = &self.clips[*i];
-            o.id != clip.id && follows(o, clip) && at < o.place_end()
-        };
-        let first = self.order[..past]
-            .iter()
-            .rev()
-            .take_while(|(_, furthest, _)| *furthest > at)
-            .map(|(_, _, i)| *i)
-            .filter(over)
-            .min()?;
-        self.clips.get(first)
-    }
-}
-
-#[frb(ignore)]
-fn across<'c>(clips: &'c [Clip], this: &Clip, end_edge: bool) -> Option<&'c Clip> {
-    let others = clips.iter().filter(|o| o.id != this.id);
-    if end_edge {
-        others
-            .filter(|o| follows(this, o))
-            .min_by_key(|o| o.place_start)
-    } else {
-        others
-            .filter(|o| follows(o, this))
-            .max_by_key(|o| o.place_end())
-    }
+    result
 }
 
 /// An overlap an edit has made or kept: its two clips, outgoing first, their
@@ -116,6 +91,9 @@ impl Edit<'_> {
         let slot = &mut self.rows[r].clips[c];
         *slot = clip;
         let seconds = seconds.max(Rational::ZERO).min(slot.place_duration);
+        if seconds.is_zero() {
+            slot.edges[usize::from(end_edge)] = None;
+        }
         if end_edge {
             slot.fade_out.seconds = seconds;
         } else {
@@ -211,7 +189,7 @@ impl Edit<'_> {
     /// clip across take the other edge, so a picture's sound crossfades where
     /// the picture dissolves even when only one side has a sound clip.
     pub(super) fn transition(
-        mut self,
+        &mut self,
         clip: Uuid,
         end_edge: bool,
         frames: i64,
@@ -263,12 +241,12 @@ impl Edit<'_> {
                 }
             }
             spans.extend(Span::of(outgoing, coming, &next));
-            self.rows[r].clips = next;
+            self.rows[r].clips = next.into();
         }
         for (id, end_edge) in alone {
             self.fade_alone(id, end_edge, length, &spans)?;
         }
-        self.commit()
+        Ok(())
     }
 
     /// A fresh instance of the kind named at `look`, its first with `None`,
@@ -296,12 +274,12 @@ impl Edit<'_> {
     /// An edit point that only meets gets an overlap of `frames` first, and a
     /// sound row takes its crossfade and no kind.
     pub(super) fn set_transition(
-        mut self,
+        &mut self,
         clip: Uuid,
         end_edge: bool,
         frames: i64,
         kind: Option<&str>,
-        look: Option<u32>,
+        (look, settings): (Option<u32>, Option<&str>),
         linked: bool,
     ) -> Cut {
         let frames = frames.max(0);
@@ -310,9 +288,27 @@ impl Edit<'_> {
         for (id, end_edge) in self.edges(clip, end_edge, linked)? {
             let (r, c) = self.find(id)?;
             let this = self.rows[r].clips[c].clone();
-            let Some(other) = across(&self.rows[r].clips, &this, end_edge).cloned() else {
-                if self.rows[r].audio_only && id != clip {
+            let found = across(&self.rows[r].clips, &this, end_edge);
+            let Some(other) = found.cloned() else {
+                if self.rows[r].audio_only {
                     alone.push((id, end_edge));
+                } else {
+                    let fresh = self
+                        .fresh_kind(self.rows[r].id, id, kind, look)?
+                        .map(|effect| crate::api::transitions::from_settings(effect, settings))
+                        .transpose()?;
+                    let length = if end_edge {
+                        this.fade_out.seconds
+                    } else {
+                        this.fade_in.seconds
+                    };
+                    let length = if length.is_zero() {
+                        self.time(frames)?
+                    } else {
+                        length
+                    };
+                    self.fade_alone(id, end_edge, length, &[])?;
+                    self.rows[r].clips[c].edges[usize::from(end_edge)] = fresh.map(Box::new);
                 }
                 continue;
             };
@@ -343,7 +339,8 @@ impl Edit<'_> {
                     frame,
                     room,
                 )
-                .ok_or(BridgeCutResult::Limit)?;
+                .ok_or(BridgeCutResult::Limit)?
+                .into();
             }
             let (going, coming) = if end_edge {
                 (&this, &other)
@@ -354,8 +351,19 @@ impl Edit<'_> {
             if self.rows[r].audio_only {
                 continue;
             }
+            for piece in self.rows[r].clips.iter_mut() {
+                if piece.id == incoming {
+                    piece.edges[0] = None;
+                }
+                if piece.id == outgoing {
+                    piece.edges[1] = None;
+                }
+            }
             let row = self.rows[r].id;
-            let fresh = self.fresh_kind(row, incoming, kind, look)?;
+            let fresh = self
+                .fresh_kind(row, incoming, kind, look)?
+                .map(|effect| crate::api::transitions::from_settings(effect, settings))
+                .transpose()?;
             for clip in self.rows[r].clips.iter_mut().filter(|c| c.id == incoming) {
                 // Asked for what it already is with no look, it keeps the rows
                 // it was given.
@@ -364,7 +372,7 @@ impl Edit<'_> {
                     .as_ref()
                     .map(|t| t.effect.match_name.as_str())
                     == kind;
-                if look.is_some() || !same {
+                if settings.is_some() || look.is_some() || !same {
                     clip.transition = fresh.clone();
                 }
                 clip.fade_in.shape = FadeShape::Linear;
@@ -376,7 +384,7 @@ impl Edit<'_> {
         for (id, end_edge) in alone {
             self.fade_alone(id, end_edge, length, &spans)?;
         }
-        self.commit()
+        Ok(())
     }
 
     /// Clear the kind from any clip no longer overlapped at its start, and give
@@ -389,16 +397,19 @@ impl Edit<'_> {
             if self.rows[r].audio_only || !self.rows[r].clips.iter().any(checked) {
                 continue;
             }
+            let clips = &self.rows[r].clips;
+            if arriving.is_none() && clips.iter().all(|c| c.transition.is_none()) {
+                continue;
+            }
             let row = self.rows[r].id;
-            let was = stored(&self.comp, row);
-            let now = ByStart::new(&self.rows[r].clips);
-            let mut then: Option<(HashMap<Uuid, &Clip>, ByStart)> = None;
+            let now = incoming_overlaps(clips);
+            let before = arriving
+                .as_ref()
+                .filter(|_| !now.is_empty())
+                .map(|_| incoming_overlaps(stored(&self.comp, row)));
             let mut kinds: Vec<(usize, Option<EffectInstance>)> = Vec::new();
-            for (at, clip) in self.rows[r].clips.iter().enumerate() {
-                if !checked(clip) {
-                    continue;
-                }
-                let Some(other) = now.running_into(clip) else {
+            for (at, clip) in clips.iter().enumerate() {
+                let Some(other) = now.get(&clip.id) else {
                     if clip.transition.is_some() {
                         kinds.push((at, None));
                     }
@@ -407,15 +418,7 @@ impl Edit<'_> {
                 let Some(kind) = &arriving else {
                     continue;
                 };
-                let (held, then) = then.get_or_insert_with(|| {
-                    let mut held: HashMap<Uuid, &Clip> = HashMap::with_capacity(was.len());
-                    for c in was {
-                        held.entry(c.id).or_insert(c);
-                    }
-                    (held, ByStart::new(was))
-                });
-                let before = held.get(&clip.id).and_then(|c| then.running_into(c));
-                if before.is_some_and(|b| b.id == other.id) {
+                if before.as_ref().and_then(|pairs| pairs.get(&clip.id)) == Some(other) {
                     continue;
                 }
                 kinds.push((at, self.fresh_kind(row, clip.id, kind.as_deref(), None)?));
@@ -443,9 +446,141 @@ pub(crate) fn set_kind(
     look: Option<u32>,
     linked: bool,
 ) -> Result<BridgeCutResult, BridgeError> {
-    cut(of, |edit| {
-        edit.set_transition(clip, end_edge, frames, kind, look, linked)
+    of.cut_action(BridgeSelectionEdit::TransitionKind {
+        clip,
+        end_edge,
+        frames,
+        kind: kind.map(str::to_owned),
+        look,
+        settings: None,
+        linked,
     })
+}
+
+impl Edit<'_> {
+    pub(super) fn transition_at(
+        &mut self,
+        layers: &[Uuid],
+        frame: i64,
+        frames: i64,
+        kind: Option<&str>,
+        linked: bool,
+    ) -> Cut {
+        let mut actions = Vec::new();
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
+        for layer in layers {
+            let Some(r) = self.row_of(*layer) else {
+                continue;
+            };
+            let row = &self.rows[r];
+            let at = clocks::edge_at(&self.comp, &clocks, *layer, frame);
+            let end = row.clips.iter().find(|c| at(c.place_end()));
+            let start = || row.clips.iter().find(|c| at(c.place_start));
+            let Some(clip) = end.or_else(start) else {
+                continue;
+            };
+            let end_edge = end.is_some();
+            let kind = kind.filter(|_| !row.audio_only);
+            actions.push((row.audio_only, clip.id, end_edge, kind));
+        }
+        if actions.is_empty() {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        actions.sort_by_key(|a| a.0);
+        let mut done = std::collections::HashSet::new();
+        for (_, id, end_edge, kind) in actions {
+            if done.contains(&id) {
+                continue;
+            }
+            done.extend(
+                self.edges(id, end_edge, linked)?
+                    .into_iter()
+                    .map(|(id, _)| id),
+            );
+            if let Some(name) = kind {
+                self.set_transition(id, end_edge, frames, Some(name), (None, None), linked)?;
+            } else {
+                self.transition(id, end_edge, frames, linked)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn fade_ends(&mut self, clips: &[Uuid], end_edge: bool, frames: i64) -> Cut {
+        let length = self.time(frames.max(0))?;
+        let mut changed = false;
+        for id in self.chosen(clips, false)? {
+            let (r, c) = self.find(id)?;
+            let row = &self.rows[r];
+            let this = &row.clips[c];
+            if row.clips.iter().any(|o| {
+                let (left, right) = if end_edge { (this, o) } else { (o, this) };
+                o.id != id && follows(left, right) && right.place_start < left.place_end()
+            }) {
+                continue;
+            }
+            self.fade_alone(id, end_edge, length, &[])?;
+            changed = true;
+        }
+        if !changed {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn curve(
+        &mut self,
+        clip: Uuid,
+        into: bool,
+        linked: bool,
+        outgoing: Option<FadeShape>,
+        incoming: Option<FadeShape>,
+    ) -> Cut {
+        let shape = |clip: &mut Clip, rising: bool| {
+            if rising {
+                if let Some(value) = incoming {
+                    clip.fade_in.shape = value;
+                }
+            } else if let Some(value) = outgoing {
+                clip.fade_out.shape = value;
+            }
+        };
+        for id in self.chosen(&[clip], linked)? {
+            let (r, c) = self.find(id)?;
+            let row = &mut self.rows[r];
+            let this = &row.clips[c];
+            let (edge, length) = if into {
+                (this.place_start, this.fade_in.seconds)
+            } else {
+                (this.place_end(), this.fade_out.seconds)
+            };
+            let partner = row
+                .clips
+                .iter()
+                .position(|o| o.id != id && o.place_start < edge && edge < o.place_end());
+            if id != clip && length.is_zero() && partner.is_none() {
+                continue;
+            }
+            shape(&mut row.clips[c], into);
+            if let Some(other) = partner {
+                shape(&mut row.clips[other], !into);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn across<'c>(clips: &'c [Clip], this: &Clip, end_edge: bool) -> Option<&'c Clip> {
+    let others = clips.iter().filter(|o| o.id != this.id);
+    if end_edge {
+        others
+            .filter(|o| follows(this, o))
+            .min_by_key(|o| o.place_start)
+    } else {
+        others
+            .filter(|o| follows(o, this))
+            .max_by_key(|o| o.place_end())
+    }
 }
 
 #[cfg(test)]

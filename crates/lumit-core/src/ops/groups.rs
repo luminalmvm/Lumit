@@ -128,10 +128,17 @@ pub(super) fn tail_batch(doc: &mut crate::model::Document, ops: &[Op]) -> Option
                 layer: layer.id,
             });
         }
-        comp.layers.extend(ops.iter().filter_map(|op| match op {
-            Op::AddLayer { layer, .. } => Some((**layer).clone()),
+        let layers = ops.iter().filter_map(|op| match op {
+            Op::AddLayer { layer, .. } => Some(layer.as_ref()),
             _ => None,
-        }));
+        });
+        let edges = layers.clone().flat_map(crate::model::dependencies::layer);
+        if doc.would_cycle(id, edges) {
+            return None;
+        }
+        doc.comp_mut(id)?
+            .layers
+            .extend(layers.map(super::systems::settled));
         inverse.reverse();
     } else {
         let start = comp.layers.len().checked_sub(ops.len())?;

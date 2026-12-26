@@ -72,9 +72,12 @@ impl Voice {
             open(&names.erb_dec)?,
             open(&names.df_dec)?,
         );
+        let wants = |session: &Session| -> Vec<String> {
+            session.inputs().into_iter().map(|(name, _)| name).collect()
+        };
         Ok(Voice {
-            erb_wants: erb_dec.inputs(),
-            df_wants: df_dec.inputs(),
+            erb_wants: wants(&erb_dec),
+            df_wants: wants(&df_dec),
             enc,
             erb_dec,
             df_dec,

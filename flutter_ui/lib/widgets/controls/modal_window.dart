@@ -177,7 +177,7 @@ Future<T?> showLumitModal<T>({
                 onTap: id == null ? () => close(null) : null,
                 child: MetaData(
                   metaData: popupPressStops,
-                  child: Entrance.fade(
+                  child: Entrance.scrim(
                     spec: takesOver || still ? MotionSpec.still : motion.scrim,
                     child: ColoredBox(
                       color: dimBackground

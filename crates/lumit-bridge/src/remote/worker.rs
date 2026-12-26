@@ -854,5 +854,6 @@ pub(super) fn read_job_document(folder: &Path, schema: &str) -> Option<Document>
     let value = lumit_project::migrate(value, schema);
     let mut doc: Document = serde_json::from_value(value).ok()?;
     lumit_project::forward_migrate(&mut doc).ok()?;
+    lumit_project::keep_older_looks(&mut doc, schema);
     Some(doc)
 }

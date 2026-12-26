@@ -3,14 +3,6 @@ use std::sync::Arc;
 
 use lumit_gpu::GpuContext;
 
-#[cfg(windows)]
-pub fn open() {
-    if let Some(dir) = lumit_project::cache_dir() {
-        lumit_gpu::device::guard_startup_with(dir.clone());
-        lumit_gpu::pipeline_cache::keep_in(dir.join("shaders"));
-    }
-}
-
 pub(crate) struct Warm(Arc<AtomicBool>);
 
 impl Drop for Warm {
@@ -19,28 +11,26 @@ impl Drop for Warm {
     }
 }
 
-type Ahead = Vec<Box<dyn FnOnce() + Send>>;
-
-pub(crate) fn warm(ctx: &GpuContext, engine: impl FnOnce() -> Ahead) -> Option<Warm> {
+pub(crate) fn warm(ctx: &GpuContext) -> Option<Warm> {
     let stop = Arc::new(AtomicBool::new(false));
-    #[cfg(windows)]
-    let started = ctx.pipeline_cache().is_some() && start(ctx, engine, Arc::clone(&stop));
-    #[cfg(not(windows))]
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    let started = start(ctx, Arc::clone(&stop));
+    #[cfg(not(all(windows, feature = "desktop-vulkan")))]
     let started = {
-        let _ = (ctx, engine);
+        let _ = ctx;
         false
     };
     started.then(|| Warm(stop))
 }
 
-#[cfg(windows)]
-fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>) -> bool {
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
     static RUNNING: AtomicBool = AtomicBool::new(false);
     if DONE.load(Ordering::Relaxed) || RUNNING.swap(true, Ordering::Relaxed) {
         return false;
     }
-    let kernels = kernels(ctx, engine());
+    let kernels = kernels(ctx);
     let ctx = ctx.clone_handle();
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(2)
@@ -50,7 +40,6 @@ fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>
         std::thread::Builder::new()
             .name("lumit-warm".into())
             .spawn(move || {
-                let _opening = lumit_gpu::device::opening();
                 let done = pool.install(move || {
                     let quit = || {
                         stop.load(Ordering::Relaxed)
@@ -58,8 +47,9 @@ fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>
                             || lumit_gpu::device::quitting()
                     };
                     kernels.into_iter().all(|kernel| {
-                        let go = !quit();
+                        let go = lumit_gpu::pipeline_cache::background_ready(&ctx, quit);
                         if go {
+                            let _opening = lumit_gpu::device::opening();
                             kernel(&quit);
                         }
                         go
@@ -76,11 +66,11 @@ fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>
     ok
 }
 
-#[cfg(windows)]
-type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
+pub type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
 
-#[cfg(windows)]
-fn kernels(ctx: &GpuContext, mut engine: Ahead) -> Vec<Kernel> {
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+#[must_use]
+pub fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
     use lumit_gpu::fx::phys_pipes::{PhysPipes, STEP_BEHAVIOURS};
     use lumit_gpu::fx::{
         phys_draw, phys_flake, phys_floor, phys_grid, phys_lit, phys_map, phys_mirror, phys_points,
@@ -106,15 +96,7 @@ fn kernels(ctx: &GpuContext, mut engine: Ahead) -> Vec<Kernel> {
     let mut kernels = vec![one(|ctx| {
         drop(lumit_gpu::fx::denoise::DenoiseKernels::new(ctx))
     })];
-    while !engine.is_empty() {
-        let few: Ahead = engine.drain(..engine.len().min(8)).collect();
-        kernels.push(Box::new(move |_| {
-            use rayon::prelude::*;
-            few.into_par_iter().for_each(|make| make());
-        }));
-    }
     kernels.extend(lumit_flow::FlowEngine::kernels_ahead().map(one));
-    kernels.extend(lumit_gpu::fx::FxEngine::kernels_of_their_own().map(one));
     kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
     kernels.extend([
         parts(0),
@@ -138,6 +120,6 @@ fn kernels(ctx: &GpuContext, mut engine: Ahead) -> Vec<Kernel> {
             .filter(|p| !p.is_power_of_two())
             .map(parts),
     );
-    kernels.extend(lumit_gpu::fx::FxEngine::slowest_kernels().map(one));
+
     kernels
 }

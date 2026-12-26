@@ -39,6 +39,8 @@ use serde_json::{json, Value};
 mod also;
 pub(crate) mod caps;
 mod names;
+#[cfg(target_os = "windows")]
+mod reveal;
 pub(crate) mod taken;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -240,7 +242,6 @@ pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
     library.save_default()
 }
 
-#[cfg(feature = "media")]
 fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportFormat, String> {
     use lumit_media::encode::{ImageFormat, VideoCodec};
     use lumit_render::export::format::{AudioFormat, ExportFormat};
@@ -689,6 +690,9 @@ pub(crate) fn export_cancel() -> String {
 /// comp's name included, which is why it is stored rather than looked up.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueueRow {
+    pub armed: bool,
+    pub activity: Option<crate::api::export::session::BridgeExportActivity>,
+    pub held: bool,
     pub id: u32,
     pub group: Option<u32>,
     pub group_name: String,
@@ -813,19 +817,11 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     };
     let path = path.as_path();
     let folder = path.is_dir() && path.extension().is_none();
-    // Quoted by hand. Explorer splits its switch on commas, and an argument is
-    // only quoted for it when it holds a space, so a comma in a name with no
-    // space in it opened the wrong folder. A Windows path cannot hold a quote.
     #[cfg(target_os = "windows")]
-    let launched = {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(if folder {
-                format!("\"{}\"", path.display())
-            } else {
-                format!("/select,\"{}\"", path.display())
-            })
-            .spawn()
+    let launched = if folder {
+        reveal::open_folder(path)
+    } else {
+        reveal::select(path)
     };
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
@@ -845,16 +841,6 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     launched.is_ok()
 }
 
-fn to_reveal(path: &str) -> Option<std::path::PathBuf> {
-    let file = std::path::PathBuf::from(path);
-    let ending = file
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let first = first_file(path, &ending);
-    [file, first].into_iter().find(|p| p.exists())
-}
-
 /// Every queued item, oldest first — and the pump that starts the next one
 /// when the queue is running and nothing is in flight.
 pub(crate) fn queue_list() -> Vec<QueueRow> {
@@ -862,7 +848,11 @@ pub(crate) fn queue_list() -> Vec<QueueRow> {
 }
 
 pub(crate) fn queue_start() {
-    driving::queue_start();
+    driving::queue_start(None);
+}
+
+pub(crate) fn queue_start_group(group: u32) {
+    driving::queue_start(Some(group));
 }
 
 pub(crate) fn queue_stop_after() {
@@ -965,8 +955,18 @@ fn captions_out(captions: BridgeCaptionsOut) -> CaptionsOut {
 }
 
 mod child;
-mod driving;
+pub(crate) mod driving;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+fn to_reveal(path: &str) -> Option<std::path::PathBuf> {
+    let file = std::path::PathBuf::from(path);
+    let ending = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let first = first_file(path, &ending);
+    [file, first].into_iter().find(|p| p.exists())
+}

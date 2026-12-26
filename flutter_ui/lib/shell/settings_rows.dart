@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../state/addons.dart' show AddonFailure;
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -238,6 +239,19 @@ Widget withSetting(LumitTheme t, Widget control, Widget row) {
     ),
   );
 }
+
+String addonFailureText(AddonFailure why) => switch (why) {
+      AddonFailure.network => l10n.settingsAddonsFailedNetwork,
+      AddonFailure.catalogue => l10n.settingsAddonsFailedCatalogue,
+      AddonFailure.manifest => l10n.settingsAddonsFailedManifest,
+      AddonFailure.unsupported => l10n.settingsAddonsFailedUnsupported,
+      AddonFailure.incomplete => l10n.settingsAddonsFailedIncomplete,
+      AddonFailure.checksum => l10n.settingsAddonsFailedChecksum,
+      AddonFailure.room => l10n.settingsAddonsFailedRoom,
+      AddonFailure.busy => l10n.settingsAddonsFailedBusy,
+      AddonFailure.refused => l10n.settingsAddonsFailedRefused,
+      AddonFailure.removeRefused => l10n.settingsAddonsFailedRemove,
+    };
 
 String byteSize(int bytes) {
   final b = bytes.toDouble();

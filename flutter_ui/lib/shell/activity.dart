@@ -1,3 +1,4 @@
+import '../state/dock.dart' show WorkspacePreset;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -26,7 +27,7 @@ import 'portfolio_window.dart' show showPortfolio;
 import 'question_window.dart';
 import 'share_dialog_frb.dart';
 import 'speech_install_dialog_frb.dart'
-    show footageItemName, transcriptionStep, transcriptionTimeLeft;
+    show transcriptionStep, transcriptionTimeLeft;
 import 'status_line_frb.dart'
     show proxyJobChanged, roomPacedBar, statusLineExportStarted;
 
@@ -114,15 +115,20 @@ class _ActivityHostState extends State<ActivityHost> {
     _export = (widget.poll ?? exportPoll)();
     _exportsLanded();
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
-    _app.transcription.progress.addListener(_heard);
+    _app.transcription.addListener(_heard);
     _sent = _sentUnderWay();
-    statusLineExportStarted.addListener(_tick);
+    statusLineExportStarted.addListener(_starting);
     proxyJobChanged.addListener(_tick);
     _ui.playing.addListener(_tick);
     _ui.multicam.working.addListener(_list);
     _questions = pluginQuestions().listen(_pluginAsks, onError: (_) {});
     _list();
     _syncTimer();
+  }
+
+  void _starting() {
+    if (widget.poll == null) _ui.exportSession.refresh();
+    _tick();
   }
 
   void _tick() {
@@ -171,6 +177,11 @@ class _ActivityHostState extends State<ActivityHost> {
 
   void _exportSaid(BridgeExportState was) {
     const slot = 'job-export';
+    if (widget.poll == null && _ui.workspace.activePreset == WorkspacePreset.export &&
+        (_ui.exportSession.delivery.active != null || _ui.exportSession.delivery.finished.isNotEmpty) &&
+        (_export is BridgeExportState_Running || _export is BridgeExportState_Done)) {
+      return;
+    }
     switch (_export) {
       case BridgeExportState_Running():
         if (was is! BridgeExportState_Running) {
@@ -327,15 +338,7 @@ class _ActivityHostState extends State<ActivityHost> {
     return null;
   }
 
-  (String, String)? _heardFile;
-
-  void _heard() {
-    final event = _app.transcription.progress.value;
-    if (event != null && _heardFile?.$1 != event.item) {
-      _heardFile = (event.item, footageItemName(_app.project, event.item));
-    }
-    _list();
-  }
+  void _heard() => _list();
 
   static List<BridgeRemoteJob> _sentUnderWay() {
     try {
@@ -400,7 +403,8 @@ class _ActivityHostState extends State<ActivityHost> {
       if (heard != null)
         ShellJob(
           'transcribe',
-          transcriptionStep(heard, _heardFile?.$2 ?? ''),
+          transcriptionStep(heard, _app.transcription.file,
+              _app.transcription.model, _app.transcription.cancelling),
           heard.fraction,
           _app.transcription.cancel,
           left: transcriptionTimeLeft(heard),
@@ -488,9 +492,9 @@ class _ActivityHostState extends State<ActivityHost> {
         ..show = null
         ..tell = null;
     }
-    statusLineExportStarted.removeListener(_tick);
+    statusLineExportStarted.removeListener(_starting);
     proxyJobChanged.removeListener(_tick);
-    _app.transcription.progress.removeListener(_heard);
+    _app.transcription.removeListener(_heard);
     _ui.playing.removeListener(_tick);
     _ui.multicam.working.removeListener(_list);
     _timer?.cancel();

@@ -50,8 +50,7 @@ fn deleting_a_folder_takes_its_footage_and_layers_and_one_undo_restores_them() {
     let ItemReference::Footage(footage) = &filed else {
         panic!("seeded as footage")
     };
-    comp.add_footage_layer(footage, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(footage, None, None).expect("placed");
     assert_eq!(folder.uses().expect("counted"), 1);
 
     folder.delete().expect("deleted");
@@ -306,6 +305,36 @@ fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
 /// still reads the footage out of the file, and an unpack writes it back
 /// beside the project and leaves the file without it.
 #[test]
+fn journal_replay_resolves_footage_beside_the_project() {
+    let dir = tempfile::tempdir().expect("project folders");
+    let original = dir.path().join("original");
+    let moved = dir.path().join("moved");
+    std::fs::create_dir(&original).unwrap();
+    std::fs::create_dir(&moved).unwrap();
+    let clip = original.join("clip.mov");
+    std::fs::write(&clip, b"footage resolver fixture").unwrap();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let footage = project
+        .import_footage(clip.to_string_lossy().into_owned())
+        .unwrap();
+    project
+        .save(original.join("scene.lum").to_string_lossy().into_owned())
+        .unwrap();
+    std::fs::copy(original.join("scene.lum"), moved.join("scene.lum")).unwrap();
+    std::fs::rename(clip, moved.join("clip.mov")).unwrap();
+
+    project
+        .restore_journal(moved.join("scene.lum").to_string_lossy().into_owned(), None)
+        .unwrap();
+    let restored = std::fs::canonicalize(footage.file_path().unwrap()).unwrap();
+    assert_eq!(
+        restored,
+        std::fs::canonicalize(moved.join("clip.mov")).unwrap()
+    );
+    project.close().unwrap();
+}
+
+#[test]
 fn a_packed_project_keeps_its_footage_when_the_original_goes() {
     let dir = tempfile::tempdir().expect("temp dir");
     let clip = dir.path().join("clip.mov");
@@ -392,8 +421,7 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
 
     // The fixture's media has an empty absolute path and an unsaved project, so
     // it cannot resolve — the comp's own duration and size are used.
-    comp.add_footage_layer(footage, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(footage, None, None).expect("placed");
 
     let layers = comp.get_layers().expect("layers");
     assert_eq!(layers.len(), 1);
@@ -498,7 +526,7 @@ fn removing_a_menu_option_takes_its_own_look() {
         layer.transform.opacity.value_at(0.0)
     };
     let main = project.new_composition("Main".into(), None).expect("comp");
-    let copy = main.add_precomp_layer(&comp, None).expect("a copy");
+    let copy = main.add_precomp_layer(&comp, None, None).expect("a copy");
     let choose = crate::api::template::BridgeControlValue::Choice;
     let menu = || control().id;
     comp.set_control_value(menu(), choose(0)).expect("calm");
@@ -524,12 +552,12 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     project.new_folder("Empty".into(), None).expect("folder");
     let inner = project.new_composition("Inner".into(), None).expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
-    outer.add_precomp_layer(&inner, None).expect("nested");
+    outer.add_precomp_layer(&inner, None, None).expect("nested");
     let ItemReference::Footage(footage) = &filed else {
         panic!("seeded as footage")
     };
     inner
-        .add_footage_layer(footage, false, None, None)
+        .add_footage_layer(footage, None, None)
         .expect("placed");
     let layer = inner.get_layers().expect("layers").remove(0);
 
@@ -541,7 +569,7 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     };
     let row = |name: &str, depth, current| (name.to_string(), depth, current);
 
-    let offered = list(vec![layer]);
+    let offered = list(vec![layer.clone()]);
     assert!(offered.contains(&row("loose.mp4", 0, false)));
     let folder = offered.iter().position(|r| r.0 == "Clips").expect("folder");
     assert_eq!(offered[folder + 1], row("filed.mp4", 1, true));
@@ -553,9 +581,9 @@ fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take()
     assert!(everything.iter().any(|r| r.0 == "Outer"), "{everything:?}");
 
     loose.delete().expect("deleted");
-    assert!(!list(vec![layer]).iter().any(|r| r.0 == "loose.mp4"));
+    assert!(!list(vec![layer.clone()]).iter().any(|r| r.0 == "loose.mp4"));
     layer.delete().expect("deleted");
-    assert!(list(vec![layer]).is_empty());
+    assert!(list(vec![layer.clone()]).is_empty());
 }
 
 #[cfg(feature = "media")]
@@ -574,7 +602,7 @@ fn a_run_picked_with_its_neighbours_is_one_item() {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let bins = vec!["Shoot".to_owned(); paths.len()];
     project
-        .import_while(paths, bins, Default::default(), &mut |_, _| true)
+        .import_while(paths, bins, None, Default::default(), &mut |_, _| true)
         .expect("the files import");
     let state = project.state().expect("state");
     let doc = state.read().expect("read").store.snapshot();

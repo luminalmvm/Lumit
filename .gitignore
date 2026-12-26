@@ -2,6 +2,7 @@
 autosaves/
 *.kir-cache/
 target/
+__pycache__/
 # The Flatpak build (release.yml) stages the built bundle and its work dirs
 # here; none of it is committed.
 packaging/flatpak/bundle/
@@ -11,9 +12,11 @@ flatpak-repo/
 packaging/windows/dist/
 /work/
 
-
 # The OFX support library writes this beside whatever ran a plugin — a bare
 # log of suite fetches and actions, no use to anybody after the run that made
 # it. Running the host from flutter_ui/ leaves one there.
 ofxTestLog.txt
+
+# Verified registry crates with the local Vulkan and FFmpeg patches applied.
+/.lumit-deps/
 __pycache__/

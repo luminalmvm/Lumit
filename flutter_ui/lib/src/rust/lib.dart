@@ -7,6 +7,9 @@ import 'frb_generated.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// Rust type: RustOpaqueMoi<crate :: api :: layer :: property_edit :: PendingProperties>
+abstract class PendingProperties implements RustOpaqueInterface {}
+
 class F32Array4 extends NonGrowableListView<double> {
   static const arraySize = 4;
 

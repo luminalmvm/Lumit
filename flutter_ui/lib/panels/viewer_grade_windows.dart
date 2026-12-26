@@ -31,7 +31,7 @@ import '../state/grade_target.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart'
     show EffectStackEditor, cachedListParameters, scalarValueAt;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart' show sweptAbout;
 import 'viewer_grade.dart';
@@ -320,7 +320,8 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       return was;
     }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, _clocked, _ui.playheadFrame.value)
+        ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
+            _clocked, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 

@@ -62,7 +62,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod abi;
 #[cfg(not(target_arch = "wasm32"))]
-mod clap_buses;
+pub mod catalogue;
+#[cfg(not(target_arch = "wasm32"))]
+mod clap_routing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod def;
 #[cfg(not(target_arch = "wasm32"))]
@@ -70,11 +72,19 @@ pub mod describe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod exclusive;
+#[cfg(not(target_arch = "wasm32"))]
+mod gestures;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod instance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod module;
+#[cfg(not(target_arch = "wasm32"))]
+mod port_routing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod process;
 #[cfg(not(target_arch = "wasm32"))]
@@ -85,14 +95,25 @@ pub mod schema;
 pub mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
+#[cfg(windows)]
+pub mod win_editor;
+#[cfg(windows)]
+use win_editor as plug_window;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod linux_editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+use linux_editor as plug_window;
+#[cfg(target_os = "macos")]
+pub mod mac_editor;
+#[cfg(target_os = "macos")]
+use mac_editor as plug_window;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn callback<T>(on_failure: T, f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(on_failure)
+}
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3_bundle;
-#[cfg(not(target_arch = "wasm32"))]
-mod vst3_buses;
-#[cfg(not(target_arch = "wasm32"))]
-mod vst3_handle;
-#[cfg(not(target_arch = "wasm32"))]
-mod vst3_link;
 #[cfg(not(target_arch = "wasm32"))]
 mod vst3_units;
 
@@ -179,7 +200,7 @@ pub const HOST_ACTIONS: [&str; 31] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 55] = [
+pub const VST3_HOST_ACTIONS: [&str; 63] = [
     "factory",
     // Describe: create both halves, ask, throw them away.
     "create",
@@ -197,6 +218,10 @@ pub const VST3_HOST_ACTIONS: [&str; 55] = [
     "getBusCount",
     "getBusInfo",
     "setBusArrangements",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
     "getBusCount",
     "activateBus",
     "getBusCount",
@@ -229,6 +254,10 @@ pub const VST3_HOST_ACTIONS: [&str; 55] = [
     "getBusInfo",
     "setBusArrangements",
     "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
     "activateBus",
     "getBusCount",
     "activateBus",
@@ -253,8 +282,6 @@ pub mod discover {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use lumit_core::fx::registry::EffectDef;
-
     use crate::ipc::broker::DisableList;
 
     pub type ScanCache = BTreeMap<PathBuf, serde_json::Value>;
@@ -262,16 +289,6 @@ pub mod discover {
     pub struct DiscoveredPlugin {
         pub match_name: String,
         pub label: String,
-        pub def: NoPlugin,
-    }
-
-    pub enum NoPlugin {}
-
-    impl NoPlugin {
-        #[must_use]
-        pub fn leak(self) -> &'static dyn EffectDef {
-            match self {}
-        }
     }
 
     #[derive(Default)]

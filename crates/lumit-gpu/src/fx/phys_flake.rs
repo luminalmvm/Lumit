@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
@@ -7,7 +8,7 @@ use super::phys_draw::{
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
 };
 use super::phys_floor::FloorState;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub type Texel = [f32; 2];
 
@@ -35,7 +36,7 @@ impl FlakeBatch {
         );
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flake"),
-            source: wgpu::ShaderSource::Wgsl(source),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("phys_flakes"),

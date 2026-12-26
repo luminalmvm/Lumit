@@ -11,7 +11,7 @@ CompositionReference cutMulticamOf(
 
 extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
   List<Widget> _multicamRows(void Function(void) close, LumitUiState ui,
-      CompositionReference comp, BridgeClip clip) {
+      CompositionReference comp, LayerReference layer, BridgeClip clip) {
     final mc = cutMulticamOf(comp, clip);
     BridgeMulticam? info;
     try {
@@ -23,7 +23,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
     // The clip's halves, top row first: the one drawn as picture, and the
     // sound halves under it.
     final halves = [
-      for (final each in {id, ...?cutMates[id]})
+      for (final each in {id, ...cutMatesOf(id)})
         if (cutTrackOf[each] case final at?)
           if (cutTracks[at].clip(each) case final c?)
             if (c.angle != null && c.source == clip.source) (at, c),
@@ -52,7 +52,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
         if (half != top) half.$2.angle!.id,
     };
     void switchTo(UuidValue angle, BridgeAngleSwitch mode) {
-      ui.multicam.switchTo(angle, clips: _selectedIds(), mode: mode);
+      ui.multicam.switchTo(angle, clips: pickedClipIds(), mode: mode);
       _afterWrite();
     }
 
@@ -60,7 +60,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
       var result = BridgeCutResult.nothing;
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        for (final each in _selectedIds()) {
+        for (final each in pickedClipIds()) {
           final done = _cut(
               () => comp.cutHearAngle(clip: each, angle: angle, on_: on));
           if (result != BridgeCutResult.done) result = done;
@@ -115,9 +115,9 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
       _row(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
           () => ui.showAngles(mc)),
       _row(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
-          () => _openAsComposition(ui, comp, clip)),
+          () => _openAsComposition(ui, comp, layer, clip)),
       _row(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
-        ui.multicam.flatten(_selectedIds());
+        ui.multicam.flatten(pickedClipIds());
         _afterWrite();
       }),
     ];

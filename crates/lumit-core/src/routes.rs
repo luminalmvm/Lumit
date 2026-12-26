@@ -7,7 +7,7 @@
 //! Null.
 
 use crate::anim::Property;
-use crate::mixer::Duck;
+use crate::mixer::{AudioChannelLayout, Duck};
 use crate::model::{Composition, Layer, LayerKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -22,12 +22,40 @@ pub struct AudioRoutes {
     pub output: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sends: Vec<AudioSend>,
+    #[serde(default, skip_serializing_if = "AudioChannelLayout::is_stereo")]
+    pub layout: AudioChannelLayout,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidechains: Vec<AudioSidechain>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AudioSidechain {
+    pub effect: Uuid,
+    pub source: Uuid,
 }
 
 impl AudioRoutes {
     #[must_use]
     pub fn is_master(&self) -> bool {
-        self.output.is_none() && self.sends.is_empty()
+        self.output.is_none()
+            && self.sends.is_empty()
+            && self.layout.is_stereo()
+            && self.sidechains.is_empty()
+    }
+
+    pub fn sidechain_for(&self, effect: Uuid) -> Option<Uuid> {
+        self.sidechains
+            .iter()
+            .find(|route| route.effect == effect)
+            .map(|route| route.source)
+    }
+
+    pub fn set_sidechain(&mut self, effect: Uuid, source: Option<Uuid>) {
+        self.sidechains.retain(|route| route.effect != effect);
+        if let Some(source) = source {
+            self.sidechains.push(AudioSidechain { effect, source });
+            self.sidechains.sort_by_key(|route| route.effect);
+        }
     }
 }
 
@@ -57,6 +85,8 @@ impl Layer {
 pub enum RouteError {
     #[error("the output is not a bus of this composition")]
     OutputNotABus,
+    #[error("the audio source is not in this composition")]
+    UnknownKey,
     #[error("a send goes to something that is not a bus of this composition")]
     SendNotABus,
     #[error("a layer cannot be routed to itself")]
@@ -65,6 +95,8 @@ pub enum RouteError {
     TwoSendsToOneBus,
     #[error("the sound would go round in a circle")]
     Cycle,
+    #[error("the selection would change the sound routing")]
+    CompositionBoundary,
 }
 
 /// Whether `layer` in `comp` may take `routes` and lower behind `duck`.
@@ -80,6 +112,18 @@ pub fn check_routes(
     routes: &AudioRoutes,
     duck: Option<&Duck>,
 ) -> Result<(), RouteError> {
+    let now = comp.layers.iter().find(|l| l.id == layer);
+    let named = |id: Uuid| {
+        now.is_some_and(|l| {
+            l.audio_routes.output == Some(id)
+                || l.audio_routes.sends.iter().any(|s| s.bus == id)
+                || l.duck.is_some_and(|d| d.behind == id)
+                || l.audio_routes
+                    .sidechains
+                    .iter()
+                    .any(|route| route.source == id)
+        })
+    };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
     let is_bus = |id: Uuid| found(id).is_none_or(Layer::is_bus);
     if let Some(output) = routes.output {
@@ -104,6 +148,14 @@ pub fn check_routes(
     if let Some(duck) = duck {
         if duck.behind == layer {
             return Err(RouteError::ToItself);
+        }
+    }
+    for route in &routes.sidechains {
+        if route.source == layer {
+            return Err(RouteError::ToItself);
+        }
+        if found(route.source).is_none() && !named(route.source) {
+            return Err(RouteError::UnknownKey);
         }
     }
     let edges = edges(comp, Some((layer, routes, duck)));
@@ -136,6 +188,13 @@ fn edges(
         edges.extend(routes.output.map(|bus| (l.id, bus)));
         edges.extend(routes.sends.iter().map(|s| (l.id, s.bus)));
         edges.extend(duck.map(|d| (d.behind, l.id)));
+        edges.extend(
+            routes
+                .sidechains
+                .iter()
+                .filter(|route| l.effects.iter().any(|effect| effect.id == route.effect))
+                .map(|route| (route.source, l.id)),
+        );
     }
     edges
 }
@@ -208,6 +267,7 @@ mod tests {
         let to = |bus: Uuid| AudioRoutes {
             output: Some(bus),
             sends: Vec::new(),
+            ..Default::default()
         };
 
         assert_eq!(check_routes(&comp, a_id, &to(b_id), None), Ok(()));

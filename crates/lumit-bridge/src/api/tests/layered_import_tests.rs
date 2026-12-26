@@ -708,6 +708,7 @@ fn imported_as(
         .import_while(
             vec![path.to_string_lossy().into_owned()],
             Vec::new(),
+            None,
             how,
             &mut |_, _| true,
         )
@@ -934,6 +935,7 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
             .import_while(
                 paths.clone(),
                 Vec::new(),
+                None,
                 crate::api::project::BridgeAiImport::Layers,
                 &mut |read, _| read < stop_at,
             )
@@ -950,6 +952,7 @@ fn a_cancelled_import_leaves_the_project_as_it_was() {
         .import_while(
             paths,
             vec!["Shoot/Art".into(), String::new()],
+            None,
             crate::api::project::BridgeAiImport::Layers,
             &mut |_, _| true,
         )

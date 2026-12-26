@@ -8,7 +8,7 @@ TranscriptModel _said(List<(String, int?, int)> words,
     TranscriptModel(
       tokens: [
         for (final (i, (text, speaker, index)) in words.indexed)
-          TranscriptToken(
+          TranscriptToken(silenceMs: 0,
             kind: TranscriptKind.word,
             text: text,
             startFrame: starts?[i] ?? i * 10,
@@ -78,7 +78,7 @@ void main() {
       tokens: [
         for (final (i, text) in ['We', 'love', 'rock', '&', 'roll', '—', 'yes']
             .indexed)
-          TranscriptToken(
+          TranscriptToken(silenceMs: 0,
             kind: TranscriptKind.word,
             text: text,
             startFrame: i,

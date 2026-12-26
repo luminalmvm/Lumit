@@ -12,17 +12,19 @@
 //! Opened and run on the rack thread or an export's thread, never the
 //! callback. A block may wait on a plugin in another process.
 
-use lumit_audio::rack::{RackOpener, RackStream};
+use lumit_audio::rack::{RackOpener, RackSidechain, RackStream};
 use lumit_core::fx::audio_chain::{AudioProcessor, Denormals, AUDIO_SPLICE_FRAMES};
 use lumit_core::fx::params::ParamId;
-use lumit_core::fx::registry::EffectDef;
+use lumit_core::fx::registry::installed::Definition;
 use lumit_core::model::EffectInstance;
 use std::any::Any;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use super::analysis::ResultSlot;
 use super::bake::{file_badge, open_links, place, rows_of, wind};
 use super::jobs::AudioChain;
+use super::rack_preview::RackPreview;
 
 const SHORT_MEMORY: [&str; 10] = [
     "audio_gain",
@@ -42,15 +44,20 @@ pub(crate) fn sounds(effects: &[EffectInstance]) -> bool {
 }
 
 fn audio_effect(e: &EffectInstance) -> bool {
-    lumit_core::fx::builtins::audio_plugin_id(&e.effect.match_name).is_some()
-        || lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(&e.effect.match_name)
-            .is_some_and(|def| def.schema().category == lumit_core::fx::schema::FxCategory::Audio)
+    lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name)
 }
 
 pub struct NodeRack {
     chain: Arc<AudioChain>,
     identity: u64,
+    prepared: Option<(Uuid, i64, ResultSlot)>,
+    preview: Option<Arc<RackPreview>>,
+}
+
+pub(super) enum ClipProcessing {
+    Stream,
+    Prepare(Uuid, Arc<dyn AudioProcessor>),
+    Bake,
 }
 
 impl NodeRack {
@@ -63,6 +70,13 @@ impl NodeRack {
         let mut h = blake3::Hasher::new();
         h.update(&stamp.to_le_bytes());
         h.update(&crate::voice::stamp().to_le_bytes());
+        if let Some(routes) = chain.layer_audio_routes() {
+            h.update(&[u8::from(routes.layout.is_stereo())]);
+            for sidechain in &routes.sidechains {
+                h.update(sidechain.effect.as_bytes());
+                h.update(sidechain.source.as_bytes());
+            }
+        }
         for e in chain.effects.iter().filter(|e| audio_effect(e)) {
             h.update(e.id.as_bytes());
             h.update(e.effect.match_name.as_bytes());
@@ -77,7 +91,14 @@ impl NodeRack {
         Self {
             chain,
             identity: u64::from_le_bytes(first),
+            prepared: None,
+            preview: None,
         }
+    }
+
+    pub(super) fn with_preview(mut self, preview: Option<Arc<RackPreview>>) -> Self {
+        self.preview = preview;
+        self
     }
 
     /// Whether one of its built-in effects has to hear its whole input
@@ -94,7 +115,8 @@ impl NodeRack {
             else {
                 return false;
             };
-            let first = rows_of(e, def).map_or_else(Vec::new, |r| r.at(&self.chain, e.id, 0, rate));
+            let first = rows_of(e, &Definition::Fixed(def))
+                .map_or_else(Vec::new, |r| r.at(&self.chain, e.id, 0, rate));
             crate::voice::open_audio(e, def, &first, rate, true).is_some_and(|p| p.bakes_whole())
         })
     }
@@ -103,15 +125,54 @@ impl NodeRack {
     pub fn chain(&self) -> &Arc<AudioChain> {
         &self.chain
     }
-}
 
-impl RackOpener for NodeRack {
-    fn identity(&self) -> u64 {
-        self.identity
+    pub(super) fn clip_processing(
+        &self,
+        rate: u32,
+        offline: bool,
+        can_prepare: bool,
+    ) -> ClipProcessing {
+        let mut processing = ClipProcessing::Stream;
+        let effects = self
+            .chain
+            .effects
+            .iter()
+            .filter(|effect| effect.enabled && audio_effect(effect));
+        for (index, instance) in effects.enumerate() {
+            if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+                continue;
+            }
+            let Some(def) =
+                lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
+            else {
+                continue;
+            };
+            let values = rows_of(instance, &Definition::Fixed(def))
+                .map_or_else(Vec::new, |rows| rows.at(&self.chain, instance.id, 0, rate));
+            let Some(processor) = crate::voice::open_audio(instance, def, &values, rate, offline)
+            else {
+                continue;
+            };
+            if processor.bakes_whole() {
+                if index != 0 || !can_prepare || !processor.can_prepare_analysis() {
+                    return ClipProcessing::Bake;
+                }
+                processing = ClipProcessing::Prepare(instance.id, processor);
+            }
+        }
+        processing
     }
 
-    fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>> {
-        let links: Vec<Link> = open_links(&self.chain, 0, rate, offline)
+    pub(super) fn with_analysis(mut self, id: Uuid, start: i64, result: ResultSlot) -> Self {
+        self.identity ^= u64::MAX;
+        self.prepared = Some((id, start, result));
+        self
+    }
+}
+
+impl NodeRack {
+    fn open_stream(&self, rate: u32, offline: bool, live: bool) -> Option<Box<dyn RackStream>> {
+        let links: Vec<Link> = open_links(&self.chain, 0, rate, offline, live)
             .into_iter()
             .map(|(instance, def, processor)| {
                 let name = instance.effect.match_name.as_str();
@@ -149,9 +210,30 @@ impl RackOpener for NodeRack {
             steady: 0,
             src: Vec::new(),
             dst: Vec::new(),
+            prepared: self
+                .prepared
+                .clone()
+                .map(|(id, start, slot)| (id, start, slot, false)),
+            preview: if live { self.preview.clone() } else { None },
+            overrides: Vec::new(),
+            values: Vec::new(),
         };
         stream.hold_values();
         Some(Box::new(stream))
+    }
+}
+
+impl RackOpener for NodeRack {
+    fn identity(&self) -> u64 {
+        self.identity
+    }
+
+    fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>> {
+        self.open_stream(rate, offline, false)
+    }
+
+    fn open_live(&self, rate: u32) -> Option<Box<dyn RackStream>> {
+        self.open_stream(rate, false, true)
     }
 
     fn update(&self, stream: &mut dyn RackStream) -> bool {
@@ -159,6 +241,9 @@ impl RackOpener for NodeRack {
             return false;
         };
         stream.chain = Arc::clone(&self.chain);
+        if stream.preview.is_some() {
+            stream.preview = self.preview.clone();
+        }
         stream.hold_values();
         true
     }
@@ -166,7 +251,7 @@ impl RackOpener for NodeRack {
 
 struct Link {
     id: Uuid,
-    def: &'static dyn EffectDef,
+    def: Definition,
     processor: Arc<dyn AudioProcessor>,
     quick: bool,
     rewinds: bool,
@@ -189,6 +274,10 @@ struct NodeStream {
     steady: i64,
     src: Vec<f32>,
     dst: Vec<f32>,
+    prepared: Option<(Uuid, i64, ResultSlot, bool)>,
+    preview: Option<Arc<RackPreview>>,
+    overrides: Vec<(ParamId, f64)>,
+    values: Vec<(ParamId, f64)>,
 }
 
 impl NodeStream {
@@ -196,7 +285,7 @@ impl NodeStream {
         for link in &mut self.links {
             let instance = self.chain.effects.iter().find(|e| e.id == link.id);
             link.held = instance.and_then(|instance| {
-                let rows = rows_of(instance, link.def);
+                let rows = rows_of(instance, &link.def);
                 match rows {
                     Some(rows) if rows.moves(&self.chain, link.id) => None,
                     Some(rows) => Some(rows.at(&self.chain, link.id, 0, self.rate)),
@@ -208,6 +297,16 @@ impl NodeStream {
 }
 
 impl RackStream for NodeStream {
+    fn has_live_controls(&self) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|preview| preview.active())
+            || self
+                .links
+                .iter()
+                .any(|link| link.processor.editor_is_open())
+    }
+
     fn latency(&self) -> u32 {
         self.links
             .iter()
@@ -227,6 +326,16 @@ impl RackStream for NodeStream {
     }
 
     fn process(&mut self, input: &[f32], output: &mut [f32], at: i64) -> bool {
+        self.process_routed(input, &[], output, at)
+    }
+
+    fn process_routed(
+        &mut self,
+        input: &[f32],
+        sidechains: &[RackSidechain],
+        output: &mut [f32],
+        at: i64,
+    ) -> bool {
         let _denormals = Denormals::on();
         let n = input.len().min(output.len()) / 2 * 2;
         let NodeStream {
@@ -236,8 +345,27 @@ impl RackStream for NodeStream {
             steady,
             src,
             dst,
+            prepared,
+            preview,
+            overrides,
+            values: scratch,
             offline: _,
         } = self;
+        if let Some((id, start, slot, installed)) = prepared {
+            let Some(result) = slot.get() else {
+                return false;
+            };
+            if let Some(link) = links.iter_mut().find(|link| link.id == *id) {
+                if !*installed {
+                    if let Some(analysis) = result {
+                        link.processor.use_analysis(analysis);
+                    }
+                    link.wet = false;
+                    *installed = true;
+                }
+                link.processor.analysis_position(at.saturating_sub(*start));
+            }
+        }
         src.clear();
         src.extend_from_slice(&input[..n]);
         dst.clear();
@@ -257,13 +385,33 @@ impl RackStream for NodeStream {
                         .effects
                         .iter()
                         .find(|e| e.id == link.id)
-                        .and_then(|e| rows_of(e, link.def))
+                        .and_then(|e| rows_of(e, &link.def))
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
             place(chain, link.processor.as_ref(), at - *steady, *rate);
             wind(chain, link.processor.as_ref(), at, *rate);
-            let wet = link.processor.process(src, dst, &values, *steady);
+            let mut effective = values.as_ref();
+            if let Some(preview) = preview {
+                preview.values(link.id, overrides);
+                if !overrides.is_empty() {
+                    scratch.clear();
+                    scratch.extend_from_slice(effective);
+                    for (id, value) in overrides.iter() {
+                        if let Some((_, current)) = scratch.iter_mut().find(|row| row.0 == *id) {
+                            *current = *value;
+                        }
+                    }
+                    effective = scratch;
+                }
+            }
+            let sidechain = sidechains
+                .iter()
+                .find(|tap| tap.effect == link.id.as_u128())
+                .map(|tap| tap.samples.as_slice());
+            let wet = link
+                .processor
+                .process_with_sidechain(src, sidechain, dst, effective, *steady);
             if wet {
                 if !link.wet {
                     // Out of a dry stretch: ramp the wet sound in over the
@@ -286,9 +434,9 @@ impl RackStream for NodeStream {
                         f[1] = last[1] * (1.0 - x) + f[1] * x;
                     }
                 }
-                link.refused = true;
             }
             link.wet = wet;
+            link.refused = !wet;
             if let [.., l, r] = dst.as_slice() {
                 link.last = [*l, *r];
             }

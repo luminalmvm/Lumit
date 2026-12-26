@@ -103,15 +103,21 @@ impl Transcript {
     #[must_use]
     pub fn word_at(&self, t: SourceTime) -> Option<usize> {
         let after = self.words.partition_point(|w| w.start <= t);
-        let index = after.checked_sub(1)?;
-        (self.words[index].end > t).then_some(index)
+        self.words[..after].iter().rposition(|w| w.end > t)
     }
 
     /// The words any part of which falls between `from` and `to`.
     #[must_use]
     pub fn words_between(&self, from: SourceTime, to: SourceTime) -> Range<usize> {
-        let first = self.words.partition_point(|w| w.end <= from);
         let last = self.words.partition_point(|w| w.start < to);
+        let first = if self.speakers.len() <= 1 {
+            self.words.partition_point(|w| w.end <= from)
+        } else {
+            self.words[..last]
+                .iter()
+                .position(|w| w.end > from)
+                .unwrap_or(last)
+        };
         first..last.max(first)
     }
 
@@ -136,13 +142,22 @@ pub enum TranscriptEdit {
         words: Vec<Word>,
     },
     Speakers(Vec<Speaker>),
+    /// The next part of a transcription still running: `words` as
+    /// [`TranscriptEdit::Words`] puts them, and `rest` for everything but the
+    /// words.
+    Passage {
+        at: usize,
+        remove: usize,
+        words: Vec<Word>,
+        rest: Box<Transcript>,
+    },
 }
 
 impl TranscriptEdit {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
-            TranscriptEdit::Set(Some(_)) => "Transcribe",
+            TranscriptEdit::Set(Some(_)) | TranscriptEdit::Passage { .. } => "Transcribe",
             TranscriptEdit::Set(None) => "Delete transcript",
             TranscriptEdit::Words { .. } => "Edit transcript",
             TranscriptEdit::Speakers(_) => "Edit speakers",
@@ -175,10 +190,28 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
             TranscriptEdit::Set(previous)
         }
         TranscriptEdit::Words { at, remove, words } => {
-            let current = doc.transcripts.get(&item).ok_or(OpError::UnknownItem)?;
-            let next = splice(current, *at, *remove, words.clone())?;
-            let removed = current.words[*at..*at + *remove].to_vec();
-            doc.transcripts.insert(item, Arc::new(next));
+            let current = doc.transcripts.get_mut(&item).ok_or(OpError::UnknownItem)?;
+            let end = at.checked_add(*remove).ok_or(OpError::BadIndex)?;
+            if end > current.words.len() {
+                return Err(OpError::BadIndex);
+            }
+            check_order(
+                current.words[..*at]
+                    .iter()
+                    .chain(words)
+                    .chain(&current.words[end..]),
+            )?;
+            if words
+                .iter()
+                .filter_map(|w| w.speaker)
+                .any(|id| !current.speakers.iter().any(|s| s.id == id))
+            {
+                return Err(OpError::InvalidSpan);
+            }
+            let removed = Arc::make_mut(current)
+                .words
+                .splice(*at..end, words.iter().cloned())
+                .collect::<Vec<_>>();
             TranscriptEdit::Words {
                 at: *at,
                 remove: words.len(),
@@ -200,51 +233,28 @@ pub(crate) fn apply(doc: &mut Document, item: Uuid, edit: &TranscriptEdit) -> Re
             );
             TranscriptEdit::Speakers(previous.speakers.clone())
         }
+        TranscriptEdit::Passage {
+            at,
+            remove,
+            words,
+            rest,
+        } => {
+            let current = doc.transcripts.get_mut(&item).ok_or(OpError::UnknownItem)?;
+            let end = at.checked_add(*remove).ok_or(OpError::BadIndex)?;
+            if end > current.words.len() {
+                return Err(OpError::BadIndex);
+            }
+            let next = Transcript {
+                words: [&current.words[..*at], words, &current.words[end..]].concat(),
+                ..(**rest).clone()
+            };
+            check(&next)?;
+            TranscriptEdit::Set(Some(std::mem::replace(current, Arc::new(next))))
+        }
     };
     Ok(Op::EditTranscript {
         item,
         edit: Box::new(undo),
-    })
-}
-
-/// `transcript` with the `remove` words from `at` swapped for `words`, checked
-/// the way [`Op::EditTranscript`] checks it.
-///
-/// # Errors
-///
-/// [`OpError::BadIndex`] when the words to remove run past the end, and
-/// [`OpError::InvalidSpan`] when the new words break the order or name a
-/// speaker the transcript does not have.
-pub fn splice(
-    transcript: &Transcript,
-    at: usize,
-    remove: usize,
-    words: Vec<Word>,
-) -> Result<Transcript, OpError> {
-    let end = at.checked_add(remove).ok_or(OpError::BadIndex)?;
-    if end > transcript.words.len() {
-        return Err(OpError::BadIndex);
-    }
-    let mut next = Vec::with_capacity(transcript.words.len() - remove + words.len());
-    next.extend_from_slice(&transcript.words[..at]);
-    let added = words.len();
-    next.extend(words);
-    next.extend_from_slice(&transcript.words[end..]);
-    // Only the seam and the new words can be out of order: everything else was
-    // checked when it went in.
-    let from = at.saturating_sub(1);
-    let to = (at + added + 1).min(next.len());
-    check_words(&next[from..to])?;
-    let ids: Vec<Uuid> = transcript.speakers.iter().map(|s| s.id).collect();
-    if next[at..at + added]
-        .iter()
-        .any(|w| w.speaker.is_some_and(|id| !ids.contains(&id)))
-    {
-        return Err(OpError::InvalidSpan);
-    }
-    Ok(Transcript {
-        words: next,
-        ..transcript.clone()
     })
 }
 
@@ -281,16 +291,26 @@ fn check(transcript: &Transcript) -> Result<(), OpError> {
     check_speakers(transcript)
 }
 
-/// Every word starts before it ends, and each ends before the next starts.
 fn check_words(words: &[Word]) -> Result<(), OpError> {
-    let ordered = words.iter().all(|w| {
-        w.start <= w.end && w.confidence.is_finite() && (0.0..=1.0).contains(&w.confidence)
-    }) && words.windows(2).all(|pair| pair[0].end <= pair[1].start);
-    if ordered {
-        Ok(())
-    } else {
-        Err(OpError::InvalidSpan)
+    check_order(words.iter())
+}
+
+fn check_order<'a>(words: impl Iterator<Item = &'a Word>) -> Result<(), OpError> {
+    let mut ends = std::collections::BTreeMap::new();
+    let mut previous = None;
+    for word in words {
+        if word.start > word.end
+            || !(0.0..=1.0).contains(&word.confidence)
+            || previous.is_some_and(|start| start > word.start)
+            || ends
+                .insert(word.speaker, word.end)
+                .is_some_and(|end| end > word.start)
+        {
+            return Err(OpError::InvalidSpan);
+        }
+        previous = Some(word.start);
     }
+    Ok(())
 }
 
 /// Speakers have different ids, and every word names one of them or nobody.
@@ -373,13 +393,31 @@ mod tests {
             },
             TranscriptEdit::Speakers(vec![Speaker {
                 name: "Alex".into(),
-                ..alex
+                ..alex.clone()
             }]),
+            TranscriptEdit::Passage {
+                at: 2,
+                remove: 0,
+                words: vec![word("Bye.", 950, 1000)],
+                rest: Box::new(Transcript {
+                    language: "en".into(),
+                    speakers: vec![Speaker {
+                        name: "Alex".into(),
+                        ..alex
+                    }],
+                    model: "whisper 2".into(),
+                    stream: 0,
+                    words: Vec::new(),
+                    extra: serde_json::Map::new(),
+                }),
+            },
         ] {
             undo.push(apply(&mut doc, id, &edit).unwrap());
         }
         let edited = doc.transcripts[&id].clone();
         assert_eq!(edited.words[1].text, "world.");
+        assert_eq!(edited.words[2].text, "Bye.");
+        assert_eq!(edited.model, "whisper 2");
         assert_eq!(edited.speaker_name(edited.speakers[0].id), Some("Alex"));
         assert_eq!(edited.word_at(at(500)), Some(1));
         assert_eq!(edited.word_at(at(420)), None, "between two words");

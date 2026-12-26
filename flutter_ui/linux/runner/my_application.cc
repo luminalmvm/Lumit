@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <dlfcn.h>
+#include <unistd.h>
+
+#include <cstdlib>
 #include <glib/gstdio.h>
 #include <flutter_linux/flutter_linux.h>
 #ifdef GDK_WINDOWING_X11
@@ -893,6 +896,18 @@ static void window_method_cb(FlMethodChannel* channel,
     gtk_widget_show_all(self->ghost);
     return;
   }
+  if (g_strcmp0(asked, "mainHandle") == 0) {
+    gint64 handle = 0;
+#ifdef GDK_WINDOWING_X11
+    auto* surface = gtk_widget_get_window(GTK_WIDGET(self->window));
+    if (surface != nullptr && GDK_IS_X11_WINDOW(surface)) {
+      handle = static_cast<gint64>(gdk_x11_window_get_xid(surface));
+    }
+#endif
+    g_autoptr(FlValue) owner = fl_value_new_int(handle);
+    fl_method_call_respond_success(call, owner, nullptr);
+    return;
+  }
   GtkWindow* window = named_window(self, args);
   // A floating window that has gone already: nothing to do to it.
   if (window == nullptr) {
@@ -1103,6 +1118,65 @@ static void composited_cb(MyApplication* self) {
   }
 }
 
+// Say something the window can't, and wait for it to be read.
+static void say(GtkMessageType kind, const gchar* text) {
+  GtkWidget* dialog = gtk_message_dialog_new(nullptr, GTK_DIALOG_MODAL, kind,
+                                             GTK_BUTTONS_OK, "%s", text);
+  gtk_window_set_title(GTK_WINDOW(dialog), "Lumit");
+  gtk_dialog_run(GTK_DIALOG(dialog));
+  gtk_widget_destroy(dialog);
+}
+
+// Start Lumit again with |project|, or with none, and end this one. Not an
+// ordinary exit: that waits for a card that no longer answers.
+[[noreturn]] static void reopen(const gchar* project) {
+  g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+  const gchar* line[] = {self, project, nullptr};
+  if (self != nullptr) {
+    g_spawn_async(nullptr, const_cast<gchar**>(line), nullptr,
+                  G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
+  }
+  _exit(EXIT_FAILURE);
+}
+
+static gboolean reopen_anyway_cb(gpointer) { reopen(nullptr); }
+
+static void reopen_cb(GObject* channel, GAsyncResult* result, gpointer) {
+  g_autoptr(FlMethodResponse) answer = fl_method_channel_invoke_method_finish(
+      FL_METHOD_CHANNEL(channel), result, nullptr);
+  FlValue* project = answer == nullptr
+                         ? nullptr
+                         : fl_method_response_get_result(answer, nullptr);
+  reopen(project != nullptr &&
+                 fl_value_get_type(project) == FL_VALUE_TYPE_STRING
+             ? fl_value_get_string(project)
+             : nullptr);
+}
+
+[[noreturn]] static void vulkan_unavailable() {
+  say(GTK_MESSAGE_ERROR,
+      "Lumit could not start Vulkan. Make sure Vulkan is installed.");
+  _exit(EXIT_FAILURE);
+}
+
+// What the Vulkan shell has to say about the card
+// (native/vulkan/gtk_compositor.h).
+static void graphics_cb(GSimpleAction*, GVariant* notice, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (g_variant_get_int32(notice) == 3) {
+    vulkan_unavailable();
+  }
+  if (g_variant_get_int32(notice) != 1) {
+    backdrop_solid_only();
+    composited_cb(self);
+    return;
+  }
+  say(GTK_MESSAGE_WARNING, "The graphics driver was reset. Lumit will reopen.");
+  g_timeout_add(3000, reopen_anyway_cb, nullptr);
+  fl_method_channel_invoke_method(self->window_channel, "reopen", nullptr,
+                                  nullptr, reopen_cb, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -1220,6 +1294,12 @@ static void my_application_activate(GApplication* application) {
                            self);
   gtk_widget_realize(GTK_WIDGET(view));
 
+  // Flutter and the Viewer both draw with Vulkan, and there is nothing to
+  // draw with instead.
+  if (!viewer_texture_bridge_ready(fl_view_get_engine(view))) {
+    vulkan_unavailable();
+  }
+
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
   // desktop_drop asks a drop for the Flatpak's file transfer key first, and
@@ -1231,11 +1311,8 @@ static void my_application_activate(GApplication* application) {
   gtk_drag_dest_set_target_list(GTK_WIDGET(view), drop_targets);
   gtk_target_list_unref(drop_targets);
 
-  // Every window's views draw from the one engine, so the zero-copy Viewer
-  // bridge is registered here once.
   FlEngine* engine = fl_view_get_engine(view);
-  viewer_texture_bridge_register(fl_engine_get_binary_messenger(engine),
-                                 fl_engine_get_texture_registrar(engine));
+  viewer_texture_bridge_register(engine);
   // WebKitGTK is the machine's own and only extension panels use it, so it is
   // loaded and not linked. Without it a panel says it couldn't load and the
   // rest of Lumit runs (#693). RTLD_NOW so a WebKitGTK that is too old fails
@@ -1391,6 +1468,10 @@ static void my_application_init(MyApplication* self) {
   g_autoptr(GSimpleAction) shown = g_simple_action_new("reveal", nullptr);
   g_signal_connect_swapped(shown, "activate", G_CALLBACK(reveal), self);
   g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(shown));
+  g_autoptr(GSimpleAction) graphics =
+      g_simple_action_new("graphics", G_VARIANT_TYPE_INT32);
+  g_signal_connect(graphics, "activate", G_CALLBACK(graphics_cb), self);
+  g_action_map_add_action(G_ACTION_MAP(self), G_ACTION(graphics));
 }
 
 MyApplication* my_application_new() {

@@ -10,7 +10,9 @@
 //! is with the shader, `environment.wgsl`.
 
 use crate::fx::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
@@ -316,7 +318,7 @@ impl EnvironmentFx {
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,
@@ -499,7 +501,7 @@ impl EnvironmentFx {
 }
 
 impl FxEngine {
-    fn environment_fx(&self, ctx: &GpuContext) -> &EnvironmentFx {
+    pub(super) fn environment_fx(&self, ctx: &GpuContext) -> &EnvironmentFx {
         self.environment
             .get_or_init(|| EnvironmentFx::new(&ctx.device))
     }

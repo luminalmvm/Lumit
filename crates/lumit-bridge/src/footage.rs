@@ -249,8 +249,7 @@ fn moves(footage: &FootageItem, path: &Path) -> bool {
         return false;
     }
     let source = lumit_media::sequence::MediaSource::file(path.to_path_buf());
-    let pictured = lumit_media::probe::probe(&source).is_ok_and(|probe| probe.video.is_some());
-    pictured
+    lumit_render::media_index::probe(&source).is_ok_and(|probe| probe.video.is_some())
         && lumit_render::media_index::load_or_build_index(&source)
             .is_ok_and(|index| index.frame_count() > 1)
 }
@@ -597,9 +596,8 @@ impl Carrier {
     /// when nobody heard what it has, so it is to be said again.
     fn settle(&self, tell: &Tell) -> bool {
         let doc = self.store.snapshot();
-        let mut held = Vec::new();
-        let mut lacks = Vec::new();
         let used = LazyCell::new(|| doc.used_items());
+        let (mut held, mut lacks) = (Vec::new(), Vec::new());
         for item in &doc.items {
             let ProjectItem::Footage(item) = item else {
                 continue;

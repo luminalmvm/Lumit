@@ -81,6 +81,9 @@ enum AddonFailure {
 
   checksum,
 
+  /// The disk has no room for the files.
+  room,
+
   busy,
 
   refused,
@@ -105,7 +108,10 @@ class RuntimeStatus {
   /// what the detail line is for.
   final String detail;
 
+  final bool nvidia;
+
   const RuntimeStatus({
+    this.nvidia = false,
     this.state = RuntimeState.missing,
     this.provider = '',
     this.version = '',
@@ -144,9 +150,7 @@ class Addon {
   /// size, so the row can say so instead of the effect failing later.
   final bool broken;
 
-  /// The manifest this was read from, which is what the engine is handed on
-  /// install. Null for an addon the engine listed: it already has the manifest
-  /// on disk, and Dart never needs it again.
+  final List<String> devices;
   final Map<String, dynamic>? manifest;
 
   const Addon({
@@ -163,24 +167,21 @@ class Addon {
     this.task = '',
     this.broken = false,
     this.manifest,
+    this.devices = const [],
   });
 
   /// Read one manifest object (docs/impl/addons.md §4). Null when it is not an
   /// object or has no id, which is as far as Dart judges a manifest: the engine
   /// is what refuses a format it does not know or a task it has no code for,
   /// and it does that with the text in front of it.
-  static Addon? fromManifest(Object? json, {String? platformKey}) {
+  static Addon? fromManifest(Object? json, {String? platform}) {
     if (json is! Map<String, dynamic>) return null;
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;
     final model = json['model'];
-    var size = 0;
-    if (platformKey != null) {
-      for (final download in downloadsFor(json, platformKey) ?? const []) {
-        if (download['size'] case final num bytes) size += bytes.toInt();
-      }
-    }
-    if (size == 0 && json['size'] is num) size = (json['size'] as num).toInt();
+    final files = platform == null ? null : downloadsFor(json, platform);
+    final bytes =
+        files?.fold<int>(0, (n, item) => n + AddonService._size(item)) ?? 0;
     return Addon(
       id: id,
       kind: json['kind'] == 'runtime' ? AddonKind.runtime : AddonKind.model,
@@ -191,7 +192,11 @@ class Addon {
       licenceUrl: _text(json['licence_url']),
       notes: _text(json['notes']),
       nonCommercial: json['non_commercial'] == true,
-      sizeBytes: size,
+      sizeBytes: bytes > 0
+          ? bytes
+          : json['size'] is num
+              ? (json['size'] as num).toInt()
+              : 0,
       task: model is Map ? _text(model['task']) : '',
       manifest: json,
     );
@@ -219,6 +224,9 @@ typedef RuntimeReader = RuntimeStatus Function();
 /// about the folder. Null on a machine with no home directory.
 typedef AddonsFolder = String? Function();
 
+/// Bytes free where addons are kept, or null when the disk will not say.
+typedef AddonSpace = Future<int?> Function();
+
 /// The catalogue, what is installed, and one install at a time.
 ///
 /// One instance while Lumit is running, on [LumitUiState], because the Settings
@@ -230,6 +238,7 @@ class AddonService extends ChangeNotifier {
   final AddonRemover _remove;
   final RuntimeReader _readRuntime;
   final AddonsFolder _folderOf;
+  final AddonSpace? _space;
   final TextFetcher _fetch;
   final AssetDownloader _download;
 
@@ -241,6 +250,7 @@ class AddonService extends ChangeNotifier {
     required AddonRemover remove,
     required RuntimeReader runtime,
     required AddonsFolder folder,
+    AddonSpace? space,
     AddonAcceptor? accepts,
     TextFetcher? fetch,
     AssetDownloader? download,
@@ -251,6 +261,7 @@ class AddonService extends ChangeNotifier {
         _remove = remove,
         _readRuntime = runtime,
         _folderOf = folder,
+        _space = space,
         _fetch = fetch ?? fetchText,
         _download = download ?? downloadAsset,
         platformKey = platformKey ?? defaultPlatformKey();
@@ -295,8 +306,101 @@ class AddonService extends ChangeNotifier {
       _stage == AddonStage.verifying ||
       _stage == AddonStage.installing;
 
-  Addon? get runtimeInstalled => _firstOrNull(
-      _installed.where((a) => a.kind == AddonKind.runtime));
+  Addon? get runtimeInstalled =>
+      _firstOrNull(_installed.where((a) => a.kind == AddonKind.runtime));
+
+  bool get hasRuntime =>
+      runtime.state != RuntimeState.missing && runtimeInstalled?.broken != true;
+
+  bool get runtimeInUse => runtime.state == RuntimeState.loaded;
+
+  bool get runtimeUpdate {
+    final installed = runtimeInstalled;
+    final offered = runtimeOffered;
+    if (installed == null || offered == null || runtimeDownload == 0) {
+      return false;
+    }
+    if (installed.broken) return true;
+    if (installed.version == offered.version) return false;
+    if (_acceleration != null && _cuda(offered, platformKey) == null) {
+      return false;
+    }
+    return true;
+  }
+
+  Map<String, dynamic>? get _acceleration =>
+      _cuda(runtimeInstalled, platformKey);
+
+  bool get changingCuda => _working == 'runtime.cuda';
+
+  bool get cudaInstalled => _acceleration?['enabled'] == true;
+
+  bool get showCuda =>
+      _acceleration != null && (cudaInstalled || runtime.nvidia);
+
+  String get cudaLicence => _acceleration?['licence_url'] as String? ?? '';
+
+  int get cudaBytes => _acceleration?['installed_bytes'] as int? ?? 0;
+
+  int get cudaDownload =>
+      _cudaFiles(_acceleration).fold(0, (n, d) => n + _size(d));
+
+  int runtimeBytes(Addon addon) =>
+      _platform(addon.manifest, platformKey)?['installed_bytes'] as int? ?? 0;
+
+  Map<String, dynamic>? _installManifest(Addon? entry) {
+    final manifest = entry?.manifest;
+    if (entry == null ||
+        manifest == null ||
+        entry.kind != AddonKind.runtime ||
+        !cudaInstalled) {
+      return manifest;
+    }
+    return _withCuda(manifest, true);
+  }
+
+  int get runtimeDownload {
+    final manifest = _installManifest(runtimeOffered);
+    if (manifest == null) return 0;
+    return downloadsFor(manifest, platformKey)
+            ?.fold<int>(0, (n, d) => n + _size(d)) ??
+        0;
+  }
+
+  Map<String, dynamic>? _withCuda(Map<String, dynamic> manifest, bool enabled) {
+    final block = _platform(manifest, platformKey);
+    final cuda = block?['cuda'];
+    if (block == null || cuda is! Map<String, dynamic>) return null;
+    return {
+      ...manifest,
+      'platforms': {
+        ...manifest['platforms'] as Map<String, dynamic>,
+        platformKey: {
+          ...block,
+          'cuda': {...cuda, 'enabled': enabled},
+        },
+      },
+    };
+  }
+
+  Future<void> setCuda(bool enabled) async {
+    final entry = runtimeInstalled;
+    if (busy ||
+        runtimeInUse ||
+        entry == null ||
+        entry.manifest == null ||
+        !showCuda ||
+        (enabled && !runtime.nvidia)) {
+      _refuse(AddonFailure.refused);
+      return;
+    }
+    if (cudaInstalled == enabled) return;
+    final manifest = _withCuda(entry.manifest!, enabled);
+    if (manifest == null) return;
+    await _fetchAndInstall(
+        entry, manifest, enabled ? _cudaFiles(_acceleration) : const [],
+        acceleration: true);
+  }
 
   Addon? get runtimeOffered =>
       _firstOrNull(_entries.where((a) => a.kind == AddonKind.runtime));
@@ -312,7 +416,7 @@ class AddonService extends ChangeNotifier {
   /// None when this machine has no runtime and the catalogue has none for it,
   /// as on an Intel Mac, since a pack could only ever read Needs runtime.
   List<Addon> get available =>
-      runtimeInstalled == null && runtimeOffered == null
+      !hasRuntime && runtimeOffered == null
           ? const []
           : [
               for (final e in _entries)
@@ -363,10 +467,6 @@ class AddonService extends ChangeNotifier {
   }
 
   /// Fetch the catalogue and hold what it offers this machine.
-  ///
-  /// Only on the button, and never fatal: no network, a moved file and a
-  /// catalogue this build cannot read all land in [AddonStage.failed] with a
-  /// reason the page says in one line.
   Future<void> check() async {
     if (busy) return;
     _stage = AddonStage.checking;
@@ -387,7 +487,7 @@ class AddonService extends ChangeNotifier {
     }
     _entries = found;
     _stage = AddonStage.idle;
-    notifyListeners();
+    refresh();
   }
 
   Future<void> install(String id) async {
@@ -396,7 +496,7 @@ class AddonService extends ChangeNotifier {
       return;
     }
     final entry = _firstOrNull(_entries.where((a) => a.id == id));
-    final manifest = entry?.manifest;
+    final manifest = _installManifest(entry);
     if (entry == null || manifest == null) {
       _fail(AddonFailure.refused);
       return;
@@ -405,6 +505,12 @@ class AddonService extends ChangeNotifier {
     if (downloads == null || downloads.isEmpty) {
       _fail(AddonFailure.unsupported);
       return;
+    }
+    if (entry.kind == AddonKind.model &&
+        !hasRuntime &&
+        runtimeOffered != null) {
+      await install(runtimeOffered!.id);
+      if (!hasRuntime || _stage != AddonStage.done) return;
     }
     await _fetchAndInstall(entry, manifest, downloads);
   }
@@ -469,10 +575,18 @@ class AddonService extends ChangeNotifier {
       _fail(AddonFailure.manifest);
       return;
     }
+    final cuda = _cuda(entry, platformKey);
     final local = <String, dynamic>{
       ...manifest,
       'platforms': <String, dynamic>{
-        'any': <String, dynamic>{'downloads': downloads},
+        if (cuda != null && cuda['enabled'] != true)
+          platformKey: {
+            'downloads': downloads,
+            'installed_bytes': downloads.fold<int>(0, (n, d) => n + _size(d)),
+            'cuda': cuda,
+          }
+        else
+          'any': <String, dynamic>{'downloads': downloads},
       },
     };
     await _handOver(local, [for (final f in beside) f.path], discard: const []);
@@ -499,15 +613,26 @@ class AddonService extends ChangeNotifier {
   /// Abandon the download in flight. It stops between chunks and the partial
   /// file goes; the offer stands, because nothing about the addon has changed.
   void cancel() {
-    if (_stage != AddonStage.downloading) return;
+    if (_stage != AddonStage.downloading && _stage != AddonStage.verifying) {
+      return;
+    }
     _cancelRequested = true;
   }
+
+  Future<bool> hasRoom(int bytes) async =>
+      bytes <= (await _space?.call() ?? bytes);
+
+  /// ENOSPC, and Windows' two names for it.
+  static bool _diskFull(Object e) =>
+      e is FileSystemException &&
+      const {28, 39, 112}.contains(e.osError?.errorCode);
 
   Future<void> _fetchAndInstall(
     Addon entry,
     Map<String, dynamic> manifest,
-    List<Map<String, dynamic>> downloads,
-  ) async {
+    List<Map<String, dynamic>> downloads, {
+    bool acceleration = false,
+  }) async {
     final root = _folderOf();
     if (root == null) {
       _fail(AddonFailure.refused);
@@ -516,7 +641,7 @@ class AddonService extends ChangeNotifier {
     final sep = Platform.pathSeparator;
     final folder = Directory('$root$sep.downloads$sep${entry.id}');
 
-    _working = entry.id;
+    _working = acceleration ? 'runtime.cuda' : entry.id;
     _cancelRequested = false;
     _failure = null;
     _fraction = 0;
@@ -525,8 +650,24 @@ class AddonService extends ChangeNotifier {
 
     final files = <File>[];
     try {
-      folder.createSync(recursive: true);
+      await folder.create(recursive: true);
       final whole = downloads.fold<int>(0, (sum, d) => sum + _size(d));
+      var here = 0;
+      for (var i = 0; i < downloads.length; i++) {
+        final started = File('${folder.path}$sep$i');
+        if (downloads[i]['sha256'] is! String) continue;
+        final bytes = await downloadedBytes(started);
+        if (bytes <= _size(downloads[i])) here += bytes;
+      }
+      final room = await hasRoom(whole - here);
+      if (_cancelRequested) {
+        _idle();
+        return;
+      }
+      if (!room) {
+        _fail(AddonFailure.room);
+        return;
+      }
       var behind = 0;
       for (var i = 0; i < downloads.length; i++) {
         final download = downloads[i];
@@ -572,6 +713,11 @@ class AddonService extends ChangeNotifier {
           notifyListeners();
           final problem =
               await verifySha256(file, sha256: digest, size: _size(download));
+          if (_cancelRequested) {
+            _discard(files);
+            _idle();
+            return;
+          }
           if (problem == null) break;
           // What a power cut left may be spoilt, so it is fetched whole once.
           if (carryingOn) {
@@ -589,7 +735,11 @@ class AddonService extends ChangeNotifier {
       }
     } catch (e) {
       if (_cancelRequested || e is FileSystemException) _discard(files);
-      _fail(AddonFailure.network);
+      if (_cancelRequested) {
+        _idle();
+        return;
+      }
+      _fail(_diskFull(e) ? AddonFailure.room : AddonFailure.network);
       return;
     }
 
@@ -695,8 +845,10 @@ List<Addon>? parseCatalogue(
   if (addons is! List) return null;
   final out = <Addon>[];
   for (final raw in addons) {
-    final addon = Addon.fromManifest(raw, platformKey: platformKey);
-    if (addon == null) continue;
+    final addon = Addon.fromManifest(raw, platform: platformKey);
+    if (addon == null || _cuda(addon, platformKey)?['enabled'] == true) {
+      continue;
+    }
     final downloads = downloadsFor(addon.manifest!, platformKey);
     if (downloads == null || downloads.isEmpty) continue;
     if (accepts != null && !accepts(jsonEncode(addon.manifest))) continue;
@@ -716,19 +868,35 @@ List<Addon>? parseCatalogue(
   ];
 }
 
+Map<String, dynamic>? _platform(Map<String, dynamic>? manifest, String key) {
+  final platforms = manifest?['platforms'];
+  if (platforms is! Map) return null;
+  final block = platforms[key] ?? platforms['any'];
+  return block is Map<String, dynamic> ? block : null;
+}
+
+Map<String, dynamic>? _cuda(Addon? addon, String key) {
+  final value = _platform(addon?.manifest, key)?['cuda'];
+  return value is Map<String, dynamic> ? value : null;
+}
+
+List<Map<String, dynamic>> _cudaFiles(Map<String, dynamic>? cuda) {
+  final files = cuda?['downloads'];
+  return files is List ? files.whereType<Map<String, dynamic>>().toList() : [];
+}
+
 /// The downloads a manifest lists for [platformKey], falling back to its `any`
 /// block. Null when it has neither.
 List<Map<String, dynamic>>? downloadsFor(
     Map<String, dynamic> manifest, String platformKey) {
-  final platforms = manifest['platforms'];
-  if (platforms is! Map) return null;
-  final block = platforms[platformKey] ?? platforms['any'];
-  if (block is! Map) return null;
-  final downloads = block['downloads'];
+  final block = _platform(manifest, platformKey);
+  final downloads = block?['downloads'];
   if (downloads is! List) return null;
+  final cuda = block?['cuda'];
   return [
-    for (final d in downloads)
-      if (d is Map<String, dynamic>) d,
+    ...downloads.whereType<Map<String, dynamic>>(),
+    if (cuda is Map<String, dynamic> && cuda['enabled'] == true)
+      ..._cudaFiles(cuda),
   ];
 }
 

@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_layer_frb.dart' show selectedEntries;
+import '../state/copies.dart' show shownClipLabel;
 import '../state/playhead_drag.dart';
 import '../state/source_asks.dart';
 import '../state/timecode.dart';
@@ -23,6 +24,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/time_readout.dart';
+import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
 import 'retime_commands.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
@@ -48,10 +50,11 @@ class RetimePanelFrb extends StatefulWidget {
 }
 
 class _RetimePanelFrbState extends State<RetimePanelFrb> {
+  final _scrub = PlayheadScrub();
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Listenable _changes =
-      Listenable.merge([_ui.model, _ui.selectedLayers, _ui.cutClips]);
+      Listenable.merge([_ui.model, _ui.selectedLayers, _ui.cutClips, _ui.cutClip]);
 
   /// The speed a drag on the well is asking for, shown while it runs and
   /// written once when it ends.
@@ -116,7 +119,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
 
   @override
   void dispose() {
-    playheadDragged(false);
+    _scrub.end();
     _changes.removeListener(_askEngine);
     _typed.dispose();
     super.dispose();
@@ -163,12 +166,12 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     final named = first ?? picked.firstOrNull;
     final name = clip?.clip.sourceName ?? named?.info.name ?? '';
     final tint = clip != null
-        ? clip.clip.label ??
+        ? shownClipLabel(clip.clip) ??
             _ui.model.byId(clip.layer.internallayerId)?.info.label
         : named?.info.label;
     void toSpeed(double percent) => clip != null
         ? setClipsSpeed(context, clips, math.max(1, percent.abs()))
-        : stretchToSpeed(context, targets, math.max(1, percent.abs()));
+        : setLayersSpeed(context, targets, math.max(1, percent.abs()));
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -247,8 +250,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                         style: t.bodyPrimary,
                       ),
                     ),
-                    // A clip always has its line, so there is nothing to turn on.
-                    if (clip == null)
+                    if (on)
                       _dimmed(
                         on,
                         LumitTooltip(
@@ -259,7 +261,9 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                           child: HouseToggle(
                             key: const ValueKey('retime-toggle'),
                             value: retimed,
-                            onChanged: (v) => setRetime(context, targets, v),
+                            onChanged: (v) => clip == null
+                                ? setRetime(context, targets, v)
+                                : toggleClipRetime(context, clips, v),
                           ),
                         ),
                       ),
@@ -279,7 +283,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                             : _stripLeast,
                         onSpeed: clip == null
                             ? (v) => setSpeedAtPlayhead(context, targets, v)
-                            : null),
+                            : (v) => setClipsSpeedAtPlayhead(context, clips, v)),
                           const SizedBox(height: 10),
                           if (wide)
                             Row(children: [
@@ -342,8 +346,10 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
       LumitTheme t, BridgeLayerEntry? entry, BridgeClip? clip, double height,
       {ValueChanged<double>? onSpeed}) {
     final keys = clip != null
-        ? keysOf(clip.retime)
-        : retimeKeysOf(entry!);
+        ? keysOf(clip.displayedRetime)
+        : entry == null
+            ? const <BridgeKeyframe>[]
+            : retimeKeysOf(entry);
     final inFrame = clip?.startFrame.toInt() ?? entry?.info.inFrame ?? 0;
     final outFrame = clip?.endFrame.toInt() ?? entry?.info.outFrame ?? 1;
     final fps = _ui.model.fps;
@@ -356,7 +362,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         entry == null ? _ui.model.fpsExact : _rateOf(entry);
     return LayoutBuilder(
       builder: (context, box) {
-        void seek(double x) {
+        void seek(double x, {bool press = false}) {
           final share = (x / box.maxWidth).clamp(0.0, 1.0);
           final last = outFrame - 1 < inFrame ? inFrame : outFrame - 1;
           final top = _ui.model.durationFrames - 1;
@@ -365,18 +371,15 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
           final at = layer == null
               ? held
               : compFrameOf(layer, held, near: _ui.playheadFrame.value);
-          _ui.scrubTo(at.clamp(0, top < 0 ? 0 : top));
+          _scrub.seek(_ui, at.clamp(0, top < 0 ? 0 : top), press: press);
         }
 
         return GestureDetector(
           supportedDevices: dragDevices,
-          onTapDown: (d) => seek(d.localPosition.dx),
-          onHorizontalDragUpdate: (d) {
-            playheadDragged(true);
-            seek(d.localPosition.dx);
-          },
-          onHorizontalDragEnd: (_) => playheadDragged(false),
-          onHorizontalDragCancel: () => playheadDragged(false),
+          onTapDown: (d) => seek(d.localPosition.dx, press: true),
+          onHorizontalDragUpdate: (d) => seek(d.localPosition.dx),
+          onHorizontalDragEnd: (_) => _scrub.end(),
+          onHorizontalDragCancel: _scrub.end,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(t.tokens.rSm),
             child: SizedBox(

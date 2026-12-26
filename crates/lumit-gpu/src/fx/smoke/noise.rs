@@ -1,4 +1,5 @@
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 const STIR: u32 = 64;
 const FINE: u32 = 96;

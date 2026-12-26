@@ -48,7 +48,8 @@ pub(crate) struct Extras {
 
 pub struct MatteDraw {
     pub(crate) sources: Vec<MatteDraw>,
-    pub rgba: Bytes,
+    pub(crate) rgba: PicturePixels,
+    pub(crate) resident: Option<ResidentInput>,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -141,7 +142,8 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Bytes,
+    pub(crate) rgba: PicturePixels,
+    pub(crate) resident: Option<ResidentInput>,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -210,7 +212,7 @@ pub struct DofInputDraw {
 impl DofInputDraw {
     pub(crate) fn plain_name(&self) -> Option<u128> {
         let plain = self.fx.is_empty() && self.nested.is_none();
-        self.rgba.raster_name().filter(|_| plain)
+        self.rgba.name().filter(|_| plain)
     }
 
     pub(crate) fn past_edges(
@@ -265,17 +267,29 @@ impl DofInputDraw {
     }
 }
 
+pub(crate) struct ResidentInput {
+    pub texture: wgpu::Texture,
+    pub coverage: Option<Vec<u8>>,
+    pub source_key: u128,
+}
+
+impl ResidentInput {
+    pub(crate) fn premultiplied(&self) -> bool {
+        self.coverage.is_some()
+    }
+}
+
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
 #[derive(Clone, PartialEq)]
 pub struct MapPlace {
+    pub part: bool,
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
     /// picture at its own size.
     pub placed: Option<[[f32; 4]; 4]>,
     /// What the map reads where the layer's picture is not.
     pub ground: [f64; 4],
-    pub part: bool,
 }
 
 impl LayerInputDraw {
@@ -325,6 +339,7 @@ pub enum LayerInputDraw {
     EffectKey(uuid::Uuid),
     /// Another layer, rendered alone at this raster.
     Layer(DofInputDraw),
+    Reused(usize),
     /// One op's whole list of layers, for an effect with more than one layer
     /// row: an entry per row in declaration order, unset ones included. Still
     /// one slot for the op, however long the list is.
@@ -364,7 +379,7 @@ pub struct NestedInputDraw {
     pub width: u32,
     pub height: u32,
     pub background: [f64; 4],
-    pub draws: Vec<CompLayerDraw>,
+    pub draws: Arc<Vec<CompLayerDraw>>,
     pub camera: Option<lumit_core::model::CameraPose>,
     /// The nested frame's own content name, as for
     /// [`DrawSource::Nested::key`]; `None` realises it every time.
@@ -380,7 +395,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
-    pub mask_cov: Option<(Bytes, u32, u32)>,
+    pub mask_cov: Option<(PicturePixels, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -402,13 +417,26 @@ pub struct NestedFlow {
     pub params: lumit_core::retime::FlowParams,
 }
 
+use std::sync::Arc;
+
+pub(crate) mod pixels;
+pub type PicturePixels = pixels::PicturePixels;
+
 pub enum DrawSource {
+    Transition(Box<TransitionDraw>),
     Video(wgpu::Texture, u128),
+    Resident {
+        texture: wgpu::Texture,
+        colour_space: Option<String>,
+        coverage: Option<Vec<u8>>,
+        neighbours: Vec<(i32, wgpu::Texture)>,
+        motion: Vec<i32>,
+    },
     Pixels {
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
-        /// why this is a handle (`build`'s `own_shutter_average`).
-        rgba: Bytes,
+        /// why this is a handle.
+        rgba: PicturePixels,
         tex_w: u32,
         tex_h: u32,
         /// How wide `rgba`'s samples are. `Srgb8` is uploaded and then
@@ -479,97 +507,6 @@ pub enum DrawSource {
     /// The comp's Environment light (`crate::environment`), at the head of
     /// its list.
     Environment(Box<crate::environment::EnvironmentDraw>),
-}
-
-type Make = Box<dyn Fn() -> std::sync::Arc<Vec<u8>> + Send + Sync>;
-
-#[derive(Clone)]
-pub struct Bytes(std::sync::Arc<Later>, [u32; 2]);
-
-pub(crate) struct Later {
-    made: std::sync::OnceLock<std::sync::Arc<Vec<u8>>>,
-    raster: Option<u128>,
-    make: Option<Make>,
-}
-
-impl Bytes {
-    pub(crate) fn raster(name: u128, ready: Option<std::sync::Arc<Vec<u8>>>, make: Make) -> Self {
-        let made = ready.map_or_else(std::sync::OnceLock::new, std::sync::OnceLock::from);
-        let (raster, make) = (Some(name), Some(make));
-        Self(std::sync::Arc::new(Later { made, raster, make }), [0; 2])
-    }
-
-    pub(crate) fn with_margin(self, margin: [u32; 2]) -> Self {
-        Self(self.0, margin)
-    }
-
-    pub(crate) fn margin(&self) -> [u32; 2] {
-        self.1
-    }
-
-    pub(crate) fn size(&self, (w, h): (u32, u32)) -> (u32, u32) {
-        (w + self.1[0] * 2, h + self.1[1] * 2)
-    }
-
-    pub(crate) fn made(&self) -> Option<&std::sync::Arc<Vec<u8>>> {
-        self.0.made.get()
-    }
-
-    pub(crate) fn raster_name(&self) -> Option<u128> {
-        self.0.raster
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
-        self
-    }
-
-    pub(crate) fn downgrade(&self) -> std::sync::Weak<Later> {
-        std::sync::Arc::downgrade(&self.0)
-    }
-
-    pub(crate) fn upgrade(held: &std::sync::Weak<Later>) -> Option<Self> {
-        held.upgrade().map(|later| Self(later, [0; 2]))
-    }
-
-    pub(crate) fn transient(&self) -> std::sync::Arc<Vec<u8>> {
-        match (self.0.made.get(), &self.0.make) {
-            (Some(made), _) => std::sync::Arc::clone(made),
-            (None, Some(make)) => make(),
-            (None, None) => std::sync::Arc::default(),
-        }
-    }
-
-    pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {
-        std::sync::Arc::clone(&self)
-    }
-}
-
-impl From<std::sync::Arc<Vec<u8>>> for Bytes {
-    fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
-        let (made, raster, make) = (rgba.into(), None, None);
-        Self(std::sync::Arc::new(Later { made, raster, make }), [0; 2])
-    }
-}
-
-impl Default for Bytes {
-    fn default() -> Self {
-        std::sync::Arc::new(Vec::new()).into()
-    }
-}
-
-impl std::ops::Deref for Bytes {
-    type Target = std::sync::Arc<Vec<u8>>;
-
-    fn deref(&self) -> &Self::Target {
-        let make = || {
-            self.0
-                .make
-                .as_ref()
-                .map_or_else(Default::default, |make| make())
-        };
-        self.0.made.get_or_init(make)
-    }
 }
 
 /// The below-stack re-rendered at a held/sample time for a temporal adjustment
@@ -656,7 +593,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Bytes, u32, u32)>,
+    pub mask_cov: Option<(PicturePixels, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.
@@ -674,7 +611,7 @@ pub struct CompLayerDraw {
     /// keyed by frame offset — same sRGB8 form and decoded size as a Pixels
     /// source. Empty unless the stack is temporal.
     pub neighbours: Vec<(i32, std::sync::Arc<Vec<u8>>, u32, u32)>,
-    pub before: Option<Bytes>,
+    pub before: Option<PicturePixels>,
     /// The layer's dense forward flow fields `(offset, field)`, one
     /// per neighbour offset a flow-consuming effect asked for — Fast
     /// motion blur (docs/08 §3.2) reads `+1`, Datamosh (§3.12) reads `-1`, and a
@@ -945,7 +882,9 @@ impl CompLayerDraw {
     pub(crate) fn premultiplied(&self) -> bool {
         !matches!(
             self.source,
-            DrawSource::Pixels { .. } | DrawSource::Video(..)
+            DrawSource::Pixels { .. }
+                | DrawSource::Video(..)
+                | DrawSource::Resident { coverage: None, .. }
         )
     }
 
@@ -968,4 +907,14 @@ impl CompLayerDraw {
         ) || !self.mb.is_empty()
             || crate::model_layer::glass(self).is_some()
     }
+}
+
+pub struct TransitionDraw {
+    pub effect: lumit_core::model::EffectInstance,
+    pub local: f64,
+    pub frame: f64,
+    pub progress: f64,
+    pub size: (u32, u32),
+    pub from: CompLayerDraw,
+    pub to: CompLayerDraw,
 }

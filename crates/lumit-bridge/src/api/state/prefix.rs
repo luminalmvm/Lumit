@@ -17,7 +17,7 @@ use uuid::Uuid;
 /// frame transport at the Viewer's own quality — this names a *way of looking*,
 /// not a second viewport.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgePrefixPoint {
     /// The layer whose stack is cut, and — through its `comp_id` — the
     /// composition the cut belongs to. A point naming another composition's

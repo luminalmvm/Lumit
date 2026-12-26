@@ -15,8 +15,8 @@
 # scripts/sign-release.ps1 signs it and publishes it.
 #
 # Toolchain steps mirror ci.yml's `windows` job and its Linux action exactly
-# (same FFmpeg 8.1 shared build, same LLVM 18 pin, same Flutter 3.47.1); when
-# one changes, change the other.
+# (same LLVM 18 pin, same Vulkan SDK, FFmpeg and Flutter from
+# scripts/desktop-runtime.json); when one changes, change the other.
 #
 # The macOS artefacts are Developer ID signed, notarised and stapled
 # when the six signing secrets are present; without them make-dmg.sh falls back
@@ -124,39 +124,39 @@ jobs:
           echo "Nightly $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  desktop-media:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  shell-release:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/vulkan-shell.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      mode: release
+
   windows-installer:
     name: Windows installer
-    needs: plan
+    needs: [plan, desktop-media]
     if: needs.plan.outputs.version != ''
     runs-on: windows-2022
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      # Before re-pinning, check hevc_nvenc still opens on a 580-branch NVIDIA
-      # driver (FFmpeg logs "Loaded Nvenc version 13.0"). Builds with the 13.1
-      # NVIDIA headers need driver 610 or later, which GTX 10-series cards
-      # never get.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
-      FFMPEG_SHA256: 0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        shell: pwsh
-        run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          # The archive must match the hash pinned beside its name above.
-          $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
-          if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-          $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
-          "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
-          "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
-          "$root\bin" >> $env:GITHUB_PATH
+      - uses: ./.github/actions/desktop-media
       - name: Install LLVM 18 (libclang for bindgen)
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
         with:
@@ -174,7 +174,7 @@ jobs:
         run: command -v unzip >/dev/null || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
@@ -190,6 +190,7 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: ./.github/actions/vulkan-shell
       - name: Build the installer
         shell: pwsh
         run: |
@@ -216,7 +217,7 @@ jobs:
 
   linux-bundle:
     name: Linux bundle
-    needs: plan
+    needs: [plan, desktop-media, shell-release]
     if: needs.plan.outputs.version != ''
     # Held on 24.04. The Flatpak runs on the GNOME runtime's glibc, not the
     # build machine's, and 26.04 links against a glibc newer than the runtime
@@ -224,13 +225,13 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      # NVENC ships on Linux too, so the note on the Windows pin applies here.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -243,20 +244,7 @@ jobs:
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev \
             clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "FFMPEG_ROOT=$root" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -264,12 +252,16 @@ jobs:
           save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -284,6 +276,7 @@ jobs:
           # covers lib/, so the .so files ride along there.
           cp -a "$FFMPEG_ROOT"/lib/*.so* "$stage/lib/"
           bash packaging/linux/drop-unused-libs.sh "$stage"
+          env -u LD_LIBRARY_PATH python3 scripts/desktop-media.py verify --bundle "$stage"
           # The vendored ACES bakes are read at runtime from data/colour beside
           # the launcher (crates/lumit-colour/src/builtin.rs) rather than
           # compiled into the binary. The Flatpak repacks this stage wholesale,
@@ -347,19 +340,20 @@ jobs:
   # same pinned download the Windows job uses.
   linux-appimage:
     name: Linux AppImage
-    needs: plan
+    needs: [plan, desktop-media, shell-release]
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-22.04
     env:
       RELEASE_VERSION: ${{ needs.plan.outputs.version }}
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       APPIMAGETOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
       APPIMAGE_RUNTIME_SHA256: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
+      - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
         with:
           toolchain: stable
@@ -380,30 +374,22 @@ jobs:
           directory: ${{ runner.temp }}/llvm
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=$RUNNER_TEMP/llvm/lib" >> "$GITHUB_ENV"
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "FFMPEG_ROOT=$root" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -419,6 +405,7 @@ jobs:
           if readelf -d AppDir/lumit_flutter | grep -i webkit; then exit 1; fi
           cp -a "$FFMPEG_ROOT"/lib/*.so* AppDir/lib/
           bash packaging/linux/drop-unused-libs.sh AppDir
+          env -u LD_LIBRARY_PATH python3 scripts/desktop-media.py verify --bundle AppDir
           mkdir -p AppDir/data/colour
           cp crates/lumit-colour/vendored/*.artefact AppDir/data/colour/
           cp packaging/linux/io.github.luminalmvm.Lumit.desktop AppDir/
@@ -482,6 +469,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
+      - run: python3 scripts/prepare-crates.py
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -599,6 +587,7 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: "{windows-installer,linux-bundle,linux-appimage,macos-dmg-*}"
           merge-multiple: true
           path: dist
       # The manifest names every file in dist/ with its size and digest. CI

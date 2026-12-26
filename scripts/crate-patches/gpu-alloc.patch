@@ -1,0 +1,161 @@
+--- a/src/allocator.rs
++++ b/src/allocator.rs
+@@ -39,2 +39,3 @@
+     buddy_allocators: Box<[Option<BuddyAllocator<M>>]>,
++    free_list_reserve: u64,
+     freelist_allocators: Box<[Option<FreeListAllocator<M>>]>,
+@@ -112,2 +113,3 @@
+             buddy_allocators: props.memory_types.as_ref().iter().map(|_| None).collect(),
++            free_list_reserve: 0,
+             freelist_allocators: props.memory_types.as_ref().iter().map(|_| None).collect(),
+@@ -154,3 +156,24 @@
+
++    pub fn set_free_list_reserve(&mut self, bytes: u64) -> u64 {
++        core::mem::replace(&mut self.free_list_reserve, bytes)
++    }
++
+     unsafe fn alloc_internal(
++        &mut self,
++        device: &impl MemoryDevice<M>,
++        request: Request,
++        dedicated: Option<Dedicated>,
++    ) -> Result<MemoryBlock<M>, AllocationError> {
++        match self.try_alloc(device, request, dedicated) {
++            Err(AllocationError::OutOfDeviceMemory | AllocationError::TooManyObjects)
++                if self.free_list_reserve != 0 =>
++            {
++                self.cleanup(device);
++                self.try_alloc(device, request, dedicated)
++            }
++            result => result,
++        }
++    }
++
++    unsafe fn try_alloc(
+         &mut self,
+@@ -531,2 +554,15 @@
+
++                let mut reserve = 0;
++                if self.free_list_reserve != 0
++                    && self.memory_types[memory_type as usize].props.contains(MemoryPropertyFlags::DEVICE_LOCAL)
++                {
++                    reserve = self.free_list_reserve;
++                    for (index, pool) in self.freelist_allocators.iter().enumerate() {
++                        if index != memory_type as usize {
++                            if let Some(pool) = pool {
++                                reserve = reserve.saturating_sub(pool.reserved());
++                            }
++                        }
++                    }
++                }
+                 let allocator = self.freelist_allocators[memory_type as usize]
+@@ -544,2 +580,3 @@
+                     },
++                    reserve,
+                     heap,
+--- a/src/freelist.rs
++++ b/src/freelist.rs
+@@ -24,2 +24,3 @@
+     array: Vec<FreeListRegion<M>>,
++    reserved: u64,
+     counter: u64,
+@@ -31,2 +32,3 @@
+             array: Vec::new(),
++            reserved: 0,
+             counter: 0,
+@@ -54,14 +56,20 @@
+     }
+-
+-    pub fn get_block(&mut self, align_mask: u64, size: u64) -> Option<FreeListBlock<M>> {
+-        let (index, _) = self.array.iter().enumerate().rev().find(|(_, region)| {
+-            match region.end.checked_sub(size) {
+-                Some(start) => {
+-                    let aligned_start = align_down(start, align_mask);
+-                    aligned_start >= region.start
+-                }
+-                None => false,
+-            }
+-        })?;
+-
++
++    pub fn get_block(
++        &mut self,
++        align_mask: u64,
++        size: u64,
++        chunk_size: u64,
++    ) -> Option<FreeListBlock<M>> {
++        let mut fits = self.array.iter().enumerate()
++            .filter(|(_, region)| {
++                region.end.checked_sub(size).is_some_and(|start| {
++                    align_down(start, align_mask) >= region.start
++                })
++            });
++        let (index, _) = if size > chunk_size / 2 {
++            fits.next_back()
++        } else {
++            fits.min_by_key(|(_, region)| region.end - region.start)
++        }?;
+         Some(self.get_block_at(index, align_mask, size))
+@@ -144,3 +146,3 @@
+
+-    pub fn drain(&mut self, keep_last: bool) -> Option<impl Iterator<Item = (M, u64)> + '_> {
++    pub fn drain(&mut self, keep_last: bool, reserve: u64) -> Option<impl Iterator<Item = (M, u64)> + '_> {
+         // Time to deallocate
+@@ -149,2 +151,3 @@
+
++        self.reserved = 0;
+         let mut del = 0;
+@@ -155,4 +158,9 @@
+                 if (i < len - 1 || !keep_last) && is_arc_unique(&mut regions[i].memory) {
+-                    del += 1;
+-                } else if del > 0 {
++                    if regions[i].end > reserve - self.reserved {
++                        del += 1;
++                        continue;
++                    }
++                    self.reserved += regions[i].end;
++                }
++                if del > 0 {
+                     regions.swap(i - del, i);
+@@ -393,3 +408,3 @@
+             // Otherwise there can't be any sufficiently large free blocks
+-            if let Some(block) = self.freelist.get_block(align_mask, size) {
++            if let Some(block) = self.freelist.get_block(align_mask, size, self.chunk_size) {
+                 self.total_allocations += 1;
+@@ -443,7 +458,5 @@
+                 .get_block_from_new_memory(memory, self.chunk_size, ptr, align_mask, size);
+-
+-        if self.chunk_size < self.final_chunk_size {
+-            // Double next chunk size
+-            // Limit to final value.
+-            self.chunk_size = (self.chunk_size * 2).min(self.final_chunk_size);
++
++        if self.chunk_size <= self.final_chunk_size / 2 {
++            self.chunk_size *= 2;
+         }
+@@ -458,2 +466,3 @@
+         block: FreeListBlock<M>,
++        reserve: u64,
+         heap: &mut Heap,
+@@ -463,3 +476,3 @@
+     ) {
+-        debug_assert!(block.size < self.chunk_size);
++        debug_assert!(block.size <= self.chunk_size);
+         debug_assert_ne!(block.size, 0);
+@@ -466,3 +475,3 @@
+
+-        if let Some(memory) = self.freelist.drain(true) {
++        if let Some(memory) = self.freelist.drain(true, reserve) {
+             memory.for_each(|(memory, size)| {
+@@ -490,3 +499,3 @@
+     ) {
+-        if let Some(memory) = self.freelist.drain(false) {
++        if let Some(memory) = self.freelist.drain(false, 0) {
+             memory.for_each(|(memory, size)| {
+@@ -513,2 +522,6 @@
+
++    pub(crate) fn reserved(&self) -> u64 {
++        self.freelist.reserved
++    }
++
+     fn host_visible(&self) -> bool {

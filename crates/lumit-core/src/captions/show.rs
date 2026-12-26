@@ -27,15 +27,16 @@ use crate::{
     expression::ExpressionContext,
     group::{retime::GroupClocks, LayerGroup},
     model::{Composition, Document, Layer, LayerKind, TextDocument},
-    sequence::{Clip, ClipSource},
+    sequence::{list::Clips, Clip, ClipSource},
     text::SpokenWord,
+    time::Rational,
 };
 
 use super::{cues::Cue, Captions};
 
 mod index;
 
-use index::{Cues, Index};
+use index::Index;
 
 /// How far either side of the moment on screen a caption's other words are
 /// always looked for, in seconds. Further at a slower speed, and anywhere in
@@ -72,7 +73,16 @@ pub fn spoken(
 ) -> (Cow<'_, str>, Vec<SpokenWord>, [f64; 2]) {
     match &document.captions {
         Some(captions) => {
-            let shown = at(captions, &context);
+            let mut shown = at(captions, &context);
+            if shown
+                .cue
+                .and_then(|i| captions.cues.get(i))
+                .is_some_and(|c| c.extra.contains_key("untimed"))
+            {
+                shown.words.clear();
+            } else {
+                shown.words.retain(|w| w.start < w.end);
+            }
             (Cow::Owned(shown.text), shown.words, shown.offset)
         }
         None => {
@@ -174,33 +184,89 @@ fn said_at(
     }
 }
 
-fn covering<'c>(
-    captions: &'c Captions,
-    item: Option<Uuid>,
-    s: f64,
-    index: Option<&Index>,
-) -> Option<(usize, &'c Cue)> {
-    let s = s + EDGE;
-    let covers = |c: &Cue| {
-        (captions.source.is_none() || c.item == item) && c.start.to_f64() <= s && s < c.end.to_f64()
-    };
-    let at = match index {
-        Some(index) => index
-            .cues_at(item, s)
-            .filter(|&i| captions.cues.get(i).is_some_and(covers))
-            .min(),
-        None => captions.cues.iter().position(covers),
-    }?;
-    Some((at, captions.cues.get(at)?))
+pub(crate) fn interval(
+    doc: &Document,
+    comp: &Composition,
+    captions: &Captions,
+    t: f64,
+    offset: f64,
+) -> Option<(f64, f64)> {
+    if let Some(layer) = captions
+        .source
+        .and_then(|id| comp.layers.iter().find(|l| l.id == id))
+    {
+        let (_, cue, heard) = active_link(doc, captions, layer, t, None)?;
+        let edge = |s: f64| {
+            place(doc, layer, heard.item, s, t, 0)
+                .map(|(at, _)| at)
+                .or_else(|| {
+                    (heard.speed.abs() > 1e-6).then(|| t + (s - heard.source) / heard.speed)
+                })
+        };
+        let a = edge(cue.start.to_f64())?;
+        let b = edge(cue.end.to_f64())?;
+        return Some((
+            a.min(b).max(layer.in_point.0.to_f64()),
+            a.max(b).min(layer.out_point.0.to_f64()),
+        ));
+    }
+    let local = t - offset;
+    let i = captions.cues.partition_point(|c| c.start.to_f64() <= local);
+    let cue = captions.cues.get(i.checked_sub(1)?)?;
+    (local < cue.end.to_f64()).then(|| (cue.start.to_f64() + offset, cue.end.to_f64() + offset))
 }
 
 /// Captions on the caption layer's own clock, at its time `lt`. A cue kept in
 /// a footage item's time whose layer has gone shows nothing.
-fn own(captions: &Captions, lt: f64, index: Option<&Index>) -> Shown {
-    let Some((at, cue)) = covering(captions, None, lt, index) else {
+fn own(captions: &Captions, lt: f64, ix: Option<&Index>) -> Shown {
+    if super::titles::timed(captions) {
+        return captions.cues.first().map_or_else(Shown::default, |c| {
+            compose(0, &c.displayed(&captions.limits), |a, b| Some((a, b)))
+        });
+    }
+    if let Some(ix) = ix {
+        return ix.cues_at(None, lt).min().map_or_else(Shown::default, |i| {
+            compose(i, &captions.cues[i].displayed(&captions.limits), |a, b| {
+                Some((a, b))
+            })
+        });
+    }
+    let Some((index, cue)) = captions.cues.iter().enumerate().find(|(_, c)| {
+        (captions.source.is_none() || c.item.is_none())
+            && c.start.to_f64() <= lt
+            && lt < c.end.to_f64()
+    }) else {
         return Shown::default();
     };
-    compose(at, cue, |start, end| Some((start, end)))
+    compose(index, &cue.displayed(&captions.limits), |start, end| {
+        Some((start, end))
+    })
+}
+
+fn active_link<'a>(
+    doc: &Document,
+    captions: &'a Captions,
+    layer: &Layer,
+    t: f64,
+    ix: Option<&Index>,
+) -> Option<(usize, &'a Cue, Heard)> {
+    let covering = |item: Uuid, s: f64| {
+        let s = s + EDGE;
+        if let Some(ix) = ix {
+            return ix
+                .cues_at(Some(item), s)
+                .min()
+                .map(|i| (i, &captions.cues[i]));
+        }
+        captions
+            .cues
+            .iter()
+            .enumerate()
+            .find(|(_, c)| c.item == Some(item) && c.start.to_f64() <= s && s < c.end.to_f64())
+    };
+    let heard = heard_in(doc, layer, t, &|item, s| covering(item, s).is_some(), 0)?;
+    let (index, cue) = covering(heard.item, heard.source)?;
+    Some((index, cue, heard))
 }
 
 fn linked(
@@ -209,35 +275,46 @@ fn linked(
     layer: &Layer,
     t: f64,
     offset: f64,
-    index: Option<&Index>,
+    ix: Option<&Index>,
 ) -> Shown {
-    let covering = |item: Uuid, s: f64| covering(captions, Some(item), s, index);
-    let wanted = |item: Uuid, s: f64| covering(item, s).is_some();
-    let here = index.and_then(|i| i.clips_at(crate::time::layer_time(t, layer.start_offset.0)));
-    let Some(heard) = heard_in(doc, layer, t, &wanted, 0, here.as_deref()) else {
-        return Shown::default();
-    };
-    let Some((at, cue)) = covering(heard.item, heard.source) else {
+    let Some((index, cue, heard)) = active_link(doc, captions, layer, t, ix) else {
         return Shown::default();
     };
     let item = heard.item;
-    let only = index.and_then(|i| i.clips_saying(at));
-    let place = |s: f64| place(doc, layer, item, s, t, 0, only.as_deref());
-    // A word is near when it is said within the caption's own length at the
-    // speed here, or inside the stretch the caption shows over. So a slow
-    // Retime, a freeze or a caption timed long keeps every word.
     let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
     let reach = WINDOW.max((end - start) / heard.speed.abs().max(1e-6));
-    let ends = place(start).zip(place(end));
+    let map = |s| place(doc, layer, item, s, t, 0);
+    let ends = map(start).zip(map(end));
     let shows = ends.map(|((a, _), (b, _))| (a.min(b), a.max(b)));
-    compose(at, cue, |start, end| {
-        let (at, speed) = place(start)?;
+    compose(index, &cue.displayed(&captions.limits), |start, end| {
+        let a = map(start);
+        let b = map(end);
+        if heard.speed.abs() > 1e-6
+            && !cue.extra.contains_key("untimed")
+            && map((start + end) * 0.5).is_none()
+        {
+            return None;
+        }
+        let (at, until) = match (a, b) {
+            (Some((a, _)), Some((b, _))) => (a.min(b), a.max(b)),
+            (Some((a, speed)), None) if speed.abs() > 1e-6 => {
+                let b = a + (end - start) / speed;
+                (a.min(b), a.max(b))
+            }
+            (None, Some((b, speed))) if speed.abs() > 1e-6 => {
+                let a = b - (end - start) / speed;
+                (a.min(b), a.max(b))
+            }
+            _ if heard.speed.abs() < 1e-6 && start <= heard.source && heard.source < end => {
+                (t, t + reach)
+            }
+            _ => return None,
+        };
         let inside = shows.is_some_and(|(a, b)| at >= a && at <= b);
         if !inside && (at - t).abs() > reach {
             return None;
         }
-        let length = (end - start) / speed.abs().max(1e-6);
-        Some((at - offset, at + length - offset))
+        Some((at - offset, until - offset))
     })
 }
 
@@ -261,18 +338,7 @@ pub fn heard_at(
     t: f64,
     wanted: &dyn Fn(Uuid, f64) -> bool,
 ) -> Option<Heard> {
-    heard_in(doc, layer, t, wanted, 0, None)
-}
-
-fn picked<'c>(
-    clips: &'c [Clip],
-    only: Option<&'c [usize]>,
-) -> impl DoubleEndedIterator<Item = &'c Clip> {
-    let every: &[Clip] = if only.is_none() { clips } else { &[] };
-    let some = only.unwrap_or_default().iter();
-    every
-        .iter()
-        .chain(some.filter_map(move |&at| clips.get(at)))
+    heard_in(doc, layer, t, wanted, 0)
 }
 
 fn heard_in(
@@ -281,7 +347,6 @@ fn heard_in(
     t: f64,
     wanted: &dyn Fn(Uuid, f64) -> bool,
     depth: u32,
-    only: Option<&[usize]>,
 ) -> Option<Heard> {
     use crate::retime::property_speed_at as speed;
     if depth > DEPTH || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
@@ -298,27 +363,26 @@ fn heard_in(
     match &layer.kind {
         LayerKind::Footage { item } => heard(*item, layer.source_time_at(lt), layer.speed_at(lt)),
         // In a dissolve the later clip is the one coming in.
-        LayerKind::Sequence { clips } => picked(clips, only)
-            .rev()
-            .filter(|c| c.contains(lt))
-            .find_map(|clip| match clip.source {
+        LayerKind::Sequence { clips } => {
+            clips.playing(lt).rev().find_map(|clip| match clip.source {
                 ClipSource::Footage(item) => heard(
                     item,
                     clip.source_time(lt),
                     speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
                 ),
                 ClipSource::Comp(_) => {
+                    let nested = crate::multicam::nested_for(doc, clip)?;
                     let inner = clip.source_time(lt);
-                    let outer = speed(clip.retime.as_ref(), lt - clip.place_start.to_f64());
-                    crate::multicam::heard_layers(doc, clip)
-                        .find_map(|l| heard_in(doc, l, inner, wanted, depth + 1, None))
-                        .map(|h| Heard {
-                            speed: h.speed * outer,
-                            ..h
-                        })
+                    let found = crate::sequence::spoken::heard_layers(&nested)
+                        .find_map(|(_, l)| heard_in(doc, l, inner, wanted, depth + 1));
+                    found.map(|h| Heard {
+                        speed: h.speed * clip.speed_at(lt),
+                        ..h
+                    })
                 }
-                ClipSource::Solid(_) => None,
-            }),
+                ClipSource::Solid(_) | ClipSource::Adjustment => None,
+            })
+        }
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
             let inner = crate::model::nested_source_time(layer, nested, lt);
@@ -327,7 +391,7 @@ fn heard_in(
                 .layers
                 .iter()
                 .filter(|l| l.switches.audible)
-                .find_map(|l| heard_in(doc, l, inner, wanted, depth + 1, None))
+                .find_map(|l| heard_in(doc, l, inner, wanted, depth + 1))
                 .map(|h| Heard {
                     speed: h.speed * outer,
                     ..h
@@ -335,6 +399,39 @@ fn heard_in(
         }
         _ => None,
     }
+}
+
+fn neighbours<'a>(
+    clips: &'a Clips,
+    clip: &'a Clip,
+    forward: bool,
+) -> impl Iterator<Item = &'a Clip> {
+    std::iter::successors(Some(clip), move |&current| {
+        let edge = if forward {
+            current.place_end()
+        } else {
+            current.place_start
+        };
+        let at = if forward {
+            edge.to_f64()
+        } else {
+            edge.to_f64().next_down()
+        };
+        clips.playing(at).find(|other| {
+            let (left, right) = if forward {
+                (current, *other)
+            } else {
+                (*other, current)
+            };
+            left.place_end() == right.place_start
+                && left.place_start < right.place_start
+                && left.source == right.source
+                && left.angle == right.angle
+                && left.audio_streams == right.audio_streams
+                && left.source_out <= right.source_in
+        })
+    })
+    .skip(1)
 }
 
 /// The comp time nearest `t` at which `layer` plays moment `s` of `item`, and
@@ -346,7 +443,6 @@ fn place(
     s: f64,
     t: f64,
     depth: u32,
-    only: Option<&[usize]>,
 ) -> Option<(f64, f64)> {
     if depth > DEPTH {
         return None;
@@ -369,19 +465,22 @@ fn place(
             let at = offset + lt;
             near(at).then_some((at, speed))
         }
-        LayerKind::Sequence { clips } => picked(clips, only)
-            .filter_map(|clip| {
-                let place_start = clip.place_start.to_f64();
-                let length = clip.place_duration.to_f64();
-                let (s, inside) = match clip.source {
-                    ClipSource::Footage(own) if own == item => (s, 1.0),
-                    ClipSource::Comp(_) => {
-                        let local = (t - offset).max(place_start).min(place_start + length);
-                        let layers = crate::multicam::heard_layers(doc, clip);
+        LayerKind::Sequence { clips } => {
+            let locate = |clip: &Clip| {
+                let (s, inner_speed) = match clip.source {
+                    ClipSource::Footage(id) if id == item => (s, 1.),
+                    ClipSource::Comp(_) if depth < DEPTH => {
+                        let nested = crate::multicam::nested_for(doc, clip)?;
+                        let local = (t - offset)
+                            .max(clip.place_start.to_f64())
+                            .min(clip.place_start.to_f64() + clip.place_duration.to_f64());
+                        let layers = crate::sequence::spoken::heard_layers(&nested).map(|(_, l)| l);
                         nearest(doc, layers, item, s, clip.source_time(local), depth)?
                     }
                     _ => return None,
                 };
+                let place_start = clip.place_start.to_f64();
+                let length = clip.place_duration.to_f64();
                 let local = match &clip.retime {
                     None => {
                         let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
@@ -389,16 +488,39 @@ fn place(
                     }
                     Some(map) => inverse(map, 0.0, length, s, t - offset - place_start)?,
                 };
-                let speed = inside * crate::retime::property_speed_at(clip.retime.as_ref(), local);
+                let speed = crate::retime::property_speed_at(clip.retime.as_ref(), local);
                 let at = offset + place_start + local;
-                (near(at) && local <= length).then_some((at, speed))
+                (near(at) && local >= 0. && local <= length).then_some((at, speed * inner_speed))
+            };
+            clips.playing(t - offset).rev().find_map(|clip| {
+                locate(clip).or_else(|| {
+                    let forward = s >= clip.source_time(t - offset);
+                    if matches!(clip.source, ClipSource::Comp(_)) {
+                        return neighbours(clips, clip, !forward)
+                            .chain(neighbours(clips, clip, forward))
+                            .find_map(locate);
+                    }
+                    neighbours(clips, clip, forward)
+                        .take_while(|c| {
+                            if forward {
+                                c.source_in.to_f64() <= s
+                            } else {
+                                c.source_out.to_f64() >= s
+                            }
+                        })
+                        .find_map(locate)
+                })
             })
-            .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())),
+        }
         LayerKind::Precomp { comp } => {
             let nested = doc.comp(*comp)?;
             let inner_t = crate::model::nested_source_time(layer, nested, t - offset);
-            let layers = nested.layers.iter().filter(|l| l.switches.audible);
-            let (inner, speed) = nearest(doc, layers, item, s, inner_t, depth)?;
+            let (inner, speed) = nested
+                .layers
+                .iter()
+                .filter(|l| l.switches.audible)
+                .filter_map(|l| place(doc, l, item, s, inner_t, depth + 1))
+                .min_by(|a, b| (a.0 - inner_t).abs().total_cmp(&(b.0 - inner_t).abs()))?;
             let lt = outer(inner)?;
             let at = offset + lt;
             let outer_speed = layer.speed_at(lt);
@@ -417,22 +539,8 @@ fn nearest<'a>(
     depth: u32,
 ) -> Option<(f64, f64)> {
     layers
-        .filter_map(|l| place(doc, l, item, s, t, depth + 1, None))
+        .filter_map(|l| place(doc, l, item, s, t, depth + 1))
         .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
-}
-
-/// Where a cue's start and end fall by `place`, in order. An end the edit
-/// leaves out is put where the other's speed would carry it.
-fn stretch(cue: &Cue, place: impl Fn(f64) -> Option<(f64, f64)>) -> Option<(f64, f64)> {
-    let (start, end) = (cue.start.to_f64(), cue.end.to_f64());
-    let on = |(at, speed): (f64, f64), by: f64| (speed.abs() > 1e-6).then_some(at + by / speed);
-    let (a, b) = match (place(start), place(end)) {
-        (Some(a), Some(b)) => (a.0, b.0),
-        (Some(a), None) => (a.0, on(a, end - start)?),
-        (None, Some(b)) => (on(b, start - end)?, b.0),
-        (None, None) => return None,
-    };
-    Some((a.min(b), a.max(b)))
 }
 
 /// The input of `map` between `lo` and `hi` nearest `near` at which it gives
@@ -528,6 +636,9 @@ fn compose(index: usize, cue: &Cue, when: impl Fn(f64, f64) -> Option<(f64, f64)
         .iter()
         .enumerate()
         .filter_map(|(i, w)| {
+            if w.text.is_empty() {
+                return None;
+            }
             when(w.start.to_f64(), w.end.to_f64()).map(|(start, end)| (i, start, end))
         })
         .collect();
@@ -615,34 +726,51 @@ pub fn spans(
             l.start_offset.0.to_f64(),
         )
     });
-    let source = made_from(captions, comp);
-    let index = Index::new(&context.document, captions, source);
-    let mut out: Vec<(Shown, f64, f64)> = Vec::new();
-    for (i, &t) in times.iter().enumerate() {
-        if i % 256 == 0 && stop() {
-            return Vec::new();
+    if groups.is_empty()
+        && captions.source.is_none()
+        && times.windows(2).all(|pair| pair[0] <= pair[1])
+    {
+        let own = captions.cues.iter().enumerate();
+        let mut output = Vec::new();
+        for (index, cue) in own {
+            if index % 256 == 0 && stop() {
+                return Vec::new();
+            }
+            let a = times.partition_point(|&t| t < from || t - offset < cue.start.to_f64());
+            let b = times.partition_point(|&t| t < to && t - offset < cue.end.to_f64());
+            if let Some(&start) = times.get(a).filter(|_| a < b) {
+                let shown = compose(index, &cue.displayed(&captions.limits), |start, end| {
+                    Some((start, end))
+                });
+                if let Some(cue) = cue_in_comp_time(
+                    captions,
+                    &shown,
+                    start,
+                    times.get(b).copied().unwrap_or(end),
+                    offset,
+                ) {
+                    output.push(cue);
+                }
+            }
         }
-        let next = times.get(i + 1).copied().unwrap_or(end);
+        output.sort_by_key(|cue| cue.start);
+        return output;
+    }
+    let source = made_from(captions, comp);
+    let index = Index::new(captions);
+    let doc = &context.document;
+    let shown = |t: f64| {
         let own = layer.map_or(t, |l| clocks.comp_time(l.id, t));
-        let shown = if own >= from && own < to {
-            let doc = &context.document;
+        if own >= from && own < to {
             said_at(doc, captions, source, own, offset, Some(&index))
         } else {
             Shown::default()
-        };
-        if shown.text.is_empty() {
-            continue;
         }
-        match out.last_mut() {
-            Some((last, _, until))
-                if *until == t && last.cue == shown.cue && last.text == shown.text =>
-            {
-                *until = next;
-            }
-            _ => out.push((shown, t, next)),
-        }
-    }
-    out.into_iter()
+    };
+    let Some(runs) = runs(times, end, shown, stop) else {
+        return Vec::new();
+    };
+    runs.into_iter()
         .filter_map(|(mut shown, start, end)| {
             for word in shown.words.iter_mut().filter(|_| !groups.is_empty()) {
                 let said = |own: f64| outside(groups, (start, end), own + offset) - offset;
@@ -652,6 +780,41 @@ pub fn spans(
             cue_in_comp_time(captions, &shown, start, end, offset)
         })
         .collect()
+}
+
+fn runs(
+    times: &[f64],
+    end: f64,
+    shown: impl Fn(f64) -> Shown,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<(Shown, f64, f64)>> {
+    let mut out: Vec<(Shown, f64, f64)> = Vec::new();
+    for (i, &t) in times.iter().enumerate() {
+        if i % 256 == 0 && stop() {
+            return None;
+        }
+        let next = times.get(i + 1).copied().unwrap_or(end);
+        let shown = shown(t);
+        if shown.text.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some((last, _, until))
+                if *until == t
+                    && last.cue == shown.cue
+                    && last.text == shown.text
+                    && !last
+                        .words
+                        .first()
+                        .zip(shown.words.first())
+                        .is_some_and(|(a, b)| a.start < b.start && a.end <= b.start + 1e-8) =>
+            {
+                *until = next;
+            }
+            _ => out.push((shown, t, next)),
+        }
+    }
+    Some(out)
 }
 
 fn outside(groups: &[&LayerGroup], (lo, hi): (f64, f64), own: f64) -> f64 {
@@ -679,7 +842,7 @@ fn cue_in_comp_time(
     offset: f64,
 ) -> Option<Cue> {
     let original = captions.cues.get(shown.cue?)?;
-    let on_grid = |t: f64| crate::time::Rational::from_f64_on_grid(t.max(0.0), 1000).ok();
+    let on_grid = |t: f64| Rational::from_f64_on_grid(t.max(0.0), 1000).ok();
     let (start, end) = (on_grid(start)?, on_grid(end)?);
     let mut words = Vec::with_capacity(shown.words.len());
     let mut breaks = Vec::new();
@@ -727,149 +890,86 @@ fn cue_in_comp_time(
         dashes: original.dashes,
         item: None,
         offset: None,
-        extra: serde_json::Map::new(),
+        extra: original.extra.clone(),
     })
 }
 
-/// Where each cue first shows, in comp time, from its start to its end; `None`
-/// for a cue whose stretch is not in the edit at all. For listing and timing
-/// captions in a panel, so it walks the source layer's clips once rather than
-/// looking frame by frame.
 #[must_use]
-pub fn first_shown(
+pub fn unlinked(
     doc: &Document,
     captions: &Captions,
     comp: &Composition,
     layer: &Layer,
-) -> Vec<Option<(f64, f64)>> {
-    let offset = layer.start_offset.0.to_f64();
-    let source = captions
-        .source
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id));
-    let own = |c: &Cue| {
-        (captions.source.is_none() || c.item.is_none())
-            .then(|| (c.start.to_f64() + offset, c.end.to_f64() + offset))
+) -> Option<Vec<Cue>> {
+    detach(doc, captions, comp, layer, false)
+}
+
+pub(super) fn detach(
+    doc: &Document,
+    captions: &Captions,
+    comp: &Composition,
+    layer: &Layer,
+    require_all: bool,
+) -> Option<Vec<Cue>> {
+    let source = made_from(captions, Some(comp))?;
+    let rate = comp.frame_rate;
+    let from = layer.in_point.max(source.in_point);
+    let to = layer.out_point.min(source.out_point);
+    let times: Vec<f64> = (rate.frame_from(from)..rate.frame_from(to))
+        .filter_map(|n| rate.time_of_frame(n).ok())
+        .map(|t| t.0.to_f64())
+        .collect();
+    let index = Index::new(captions);
+    let shown = |t: f64| said_at(doc, captions, Some(source), t, 0.0, Some(&index));
+    let shift = layer.start_offset.0;
+    let local = |t: f64| {
+        let at = Rational::from_f64_on_grid(t, 48_000_000).ok()?;
+        at.checked_sub(shift).ok()
     };
-    let Some(source) = source else {
-        return captions.cues.iter().map(own).collect();
-    };
-    let so = source.start_offset.0.to_f64();
-    let (from, to) = (source.in_point.0.to_f64(), source.out_point.0.to_f64());
-    let mut out: Vec<Option<(f64, f64)>> = vec![None; captions.cues.len()];
-    let mut keep = |index: usize, start: f64, end: f64| {
-        let (start, end) = (start.max(from), end.min(to));
-        if end > start && out[index].is_none_or(|(s, _)| start < s) {
-            out[index] = Some((start, end));
-        }
-    };
-    match &source.kind {
-        LayerKind::Footage { item } => {
-            let (low, high) = source.source_reach();
-            for (index, cue) in captions.cues.iter().enumerate() {
-                let (s0, s1) = (cue.start.to_f64().max(low), cue.end.to_f64().min(high));
-                if cue.item != Some(*item) || s0 >= s1 {
-                    continue;
-                }
-                let map = |s: f64| match &source.retime {
-                    None => Some(so + s),
-                    Some(retime) => {
-                        inverse(retime, from - so, to - so, s, from - so).map(|lt| so + lt)
-                    }
-                };
-                if let (Some(start), Some(end)) = (map(s0), map(s1)) {
-                    keep(index, start.min(end), start.max(end));
-                }
+    let runs = runs(&times, to.0.to_f64(), shown, &|| false)?;
+    if require_all {
+        let mut seen = vec![false; captions.cues.len()];
+        for (shown, _, _) in &runs {
+            let i = shown.cue?;
+            let original = captions.cues.get(i)?;
+            if shown.places.len() == original.words.len() {
+                seen[i] = true;
             }
         }
-        LayerKind::Sequence { clips } => {
-            // Each item's cues in order of source time, so a clip finds the
-            // ones it plays without looking at every cue.
-            let mut by_item: std::collections::BTreeMap<Uuid, Vec<usize>> =
-                std::collections::BTreeMap::new();
-            for (index, cue) in captions.cues.iter().enumerate() {
-                if let Some(item) = cue.item {
-                    by_item.entry(item).or_default().push(index);
-                }
-            }
-            for list in by_item.values_mut() {
-                list.sort_by_key(|&i| captions.cues[i].start);
-            }
-            let mut in_comps: Option<Cues> = None;
-            for clip in clips {
-                let place_start = clip.place_start.to_f64();
-                let length = clip.place_duration.to_f64();
-                let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-                let (low, high) = (a.min(b), a.max(b));
-                let map = |s: f64| match &clip.retime {
-                    None => Some(so + place_start + (s - a)),
-                    Some(retime) => {
-                        inverse(retime, 0.0, length, s, 0.0).map(|local| so + place_start + local)
-                    }
-                };
-                let item = match clip.source {
-                    ClipSource::Footage(item) => item,
-                    ClipSource::Comp(_) => {
-                        let cues = in_comps.get_or_insert_with(|| Cues::new(captions));
-                        let heard = cues.in_comp(doc, clip, (low, high));
-                        for index in heard.unwrap_or_else(|| (0..captions.cues.len()).collect()) {
-                            let cue = &captions.cues[index];
-                            let Some(item) = cue.item else {
-                                continue;
-                            };
-                            let inner = |s: f64| {
-                                let layers = crate::multicam::heard_layers(doc, clip);
-                                nearest(doc, layers, item, s, low, 0)
-                            };
-                            let Some((s0, s1)) = stretch(cue, inner) else {
-                                continue;
-                            };
-                            let (s0, s1) = (s0.max(low), s1.min(high));
-                            if s0 >= s1 {
-                                continue;
-                            }
-                            if let (Some(start), Some(end)) = (map(s0), map(s1)) {
-                                keep(index, start.min(end), start.max(end));
-                            }
-                        }
-                        continue;
-                    }
-                    ClipSource::Solid(_) => continue,
-                };
-                let Some(list) = by_item.get(&item) else {
-                    continue;
-                };
-                let first = list.partition_point(|&i| captions.cues[i].end.to_f64() <= low);
-                for &index in &list[first..] {
-                    let cue = &captions.cues[index];
-                    if cue.start.to_f64() >= high {
-                        break;
-                    }
-                    let (s0, s1) = (cue.start.to_f64().max(low), cue.end.to_f64().min(high));
-                    if let (Some(start), Some(end)) = (map(s0), map(s1)) {
-                        keep(index, start.min(end), start.max(end));
-                    }
-                }
-            }
+        if seen.contains(&false) {
+            return None;
         }
-        LayerKind::Precomp { .. } => {
-            // Inside a nested comp the edit can be anything, so each cue is
-            // placed through the same walk the frames take, nearest the
-            // layer's start.
-            for (index, cue) in captions.cues.iter().enumerate() {
-                let Some(item) = cue.item else {
-                    continue;
-                };
-                let at = |s: f64| place(doc, source, item, s, from, 0, None);
-                if let Some((start, end)) = stretch(cue, at) {
-                    keep(index, start, end);
-                }
-            }
-        }
-        _ => return captions.cues.iter().map(own).collect(),
     }
-    out
+    let cues = runs.into_iter().map(|(shown, start, end)| {
+        let original = captions.cues.get(shown.cue?)?;
+        let places = &shown.places;
+        let words = shown.words.iter().zip(places).map(|(at, &i)| {
+            Some(super::cues::CueWord {
+                start: local(at.start)?,
+                end: local(at.end)?,
+                ..original.words.get(i)?.clone()
+            })
+        });
+        let breaks = original.breaks.iter();
+        let mut breaks: Vec<usize> = breaks
+            .map(|&b| places.partition_point(|&i| i < b))
+            .filter(|&b| b > 0 && b < places.len())
+            .collect();
+        breaks.dedup();
+        let mut cue = Cue {
+            start: local(start)?,
+            end: local(end)?,
+            words: words.collect::<Option<_>>()?,
+            breaks,
+            item: None,
+            ..original.clone()
+        };
+        cue.extra.remove("original_span");
+        Some(cue)
+    });
+    cues.collect()
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests;
+pub(super) mod tests;

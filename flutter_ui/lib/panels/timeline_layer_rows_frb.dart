@@ -1,4 +1,7 @@
+import '../state/layer_bounds.dart' show meshKindOf;
+import 'animation_lane_controls.dart';
 
+import '../state/text_documents.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -11,8 +14,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries;
-import '../state/layer_bounds.dart' show meshKindOf;
+import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries, addEffectsToTargets;
 import '../state/clipboard.dart' show ClipboardKind;
 import '../state/tools.dart' show ToolMode;
 import '../state/comp_time.dart';
@@ -29,11 +31,14 @@ import 'timeline_extras_frb.dart';
 import 'control_rows.dart'
     show ControlMark, effectControlRow, volumeControlRow;
 import 'effect_commands.dart';
+import '../state/effect_target.dart';
+import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
-import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
+import 'timeline_metrics_frb.dart' show dimmedRowOpacity, TimelineProperty;
+import '../state/copies.dart' show shownClipLabel;
 import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'model_fold_rows.dart' show setModelPartShown;
@@ -51,6 +56,7 @@ import '../state/font_axes.dart' show fontAxesReady;
 import 'text_animator_rows_frb.dart'
     show
         animateMenuRows,
+        addTextAnimator,
         animatorAddMenuRows,
         animatorRenaming,
         DoubleClickListener,
@@ -69,11 +75,15 @@ import 'text_animator_rows_frb.dart'
         animatorsMoved,
         showAnimatorMoreMenu;
 import 'timeline_shape_rows_frb.dart';
+import 'clip_artwork_binding.dart';
+import 'clip_property_edit.dart';
+import 'source_rows_frb.dart' show clipSourceControl;
 import 'shape_entries.dart';
 import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
+import 'timeline_disclosure.dart' show timelineLayerTwirl;
 import 'timeline_text_row_frb.dart';
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
@@ -83,7 +93,9 @@ import 'viewer_shapes.dart' show shapePath;
 ///
 /// Dropping footage here asks for the new comp's settings — opened on the
 /// media's own size, rate and length — and each dropped item lands in it as a
-/// layer; dropping a composition simply opens that one.
+/// layer; dropping a composition simply opens that one. Without this the
+/// panel was a dead end: the drag lifted, showed its feedback, and dropped
+/// into nothing.
 class EmptyTimelineDrop extends StatelessWidget {
   final LumitState state;
   const EmptyTimelineDrop({super.key, required this.state});
@@ -98,12 +110,9 @@ class EmptyTimelineDrop extends StatelessWidget {
       onAcceptWithDetails: (details) async {
         switch (details.data) {
           case FootageDragData(:final footage):
-            final comp = await state.newComposition(context,
+            await state.newComposition(context,
                 footage: footage,
                 endToEnd: !HardwareKeyboard.instance.isShiftPressed);
-            if (comp == null || !context.mounted) return;
-            Provider.of<LumitUiState>(context, listen: false)
-                .setSelectedComp(comp);
           case CompDragData(comp: final dropped):
             Provider.of<LumitUiState>(context, listen: false)
                 .setSelectedComp(dropped);
@@ -116,13 +125,78 @@ class EmptyTimelineDrop extends StatelessWidget {
         lit: candidate.isNotEmpty,
         child: PlaceholderPanel(
           icon: LumitIcon.comp,
-          title: l10n.panelTimeline,
+          title: l10n.panelCompositingTimeline,
           hint: l10n.timelineEmpty,
         ),
       ),
     );
   }
 }
+
+void _effectsMenu(BuildContext context, Offset at, LayerReference layer) {
+  final app = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  if (ui.model.byId(layer.internallayerId)?.info.switches.locked != false) return;
+  if (!ui.selectedLayerIds.contains(layer.internallayerId)) ui.setSelection([layer]);
+  final text = ui.clipboard.kind == ClipboardKind.effects ? ui.clipboard.text : null;
+  showMenuEntriesAt(context, at, [
+    MenuEntry.submenu(l10n.addEffect, effectMenuEntries(app, ui, [layer])),
+    MenuEntry(l10n.pasteEffect, text == null ? null : () {
+      try {
+        layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+      } catch (_) {
+        return;
+      }
+      app.notifyDocumentChanged();
+      ui.model.refresh();
+    }, action: 'edit.paste'),
+  ]);
+}
+
+Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) {
+  final path = clip == null ? effectsPath('${layer.internallayerId}') : clipFoldPrefix(clip);
+  return _addEffectGlyph(t.textMuted, (button) {
+    final ui = button.read<LumitUiState>();
+    final app = button.read<LumitState>();
+    showAddEffectMenu(button, (name) {
+      final members = clip == null || !ui.timelineClipIds.value.contains(clip.toString())
+          ? const <UuidValue>[] : [
+              for (final id in ui.timelineClipIds.value)
+                if (ui.model.placement(id) case final p? when p.entry.layer == layer) p.clip.id,
+            ];
+      if (members.length > 1) {
+        addEffectsToTargets(app, ui,
+            [for (final member in members) (layer: layer, clip: member)], name);
+      } else if (ui.addEffect(layer, name, clip: clip)) {
+        app.notifyDocumentChanged();
+        ui.model.refresh();
+      }
+    }, category: (layer: layer, clip: clip).audioOnly(ui) ? 'audio' : null);
+  }, 'tl-add-effect-$path', onMenu: clip == null
+      ? (context, at) => _effectsMenu(context, at, layer)
+      : null);
+}
+
+Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
+    {void Function(BuildContext, Offset)? onMenu}) => LumitTooltip(
+      message: l10n.addEffect,
+      child: HoverMark(
+        builder: (buttonContext, lit) => GestureDetector(
+          key: ValueKey<String>(key),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => add(buttonContext),
+          onSecondaryTapUp: onMenu == null ? null :
+              (tap) => onMenu(buttonContext, tap.globalPosition),
+          child: SizedBox(
+            width: iconSize + 6,
+            child: glyph.LumitIcon(LumitIcons.addEffect,
+                size: iconSize,
+                colour: Color.lerp(ink,
+                    ThemeScope.of(buttonContext).theme.textPrimary, lit)),
+          ),
+        ),
+      ),
+    );
 
 final ValueNotifier<String?> foldEffectRenaming = ValueNotifier(null);
 
@@ -132,9 +206,13 @@ final ValueNotifier<String?> foldEffectRenaming = ValueNotifier(null);
 /// Effect controls panel does, at exactly one lane's height so the two halves of
 /// the table stay in step.
 class FoldRow extends StatelessWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final LayerFoldRow row;
+  final TimelineProperty? presentation;
+  final int? layerLabel;
+  final bool sound;
 
   /// Where the value cells go, so they line up under the render-switch group
   /// whatever order the groups are dragged into (docs/07 §4.3).
@@ -176,6 +254,7 @@ class FoldRow extends StatelessWidget {
   /// The keys picked on a row, by index. A value edit on a row with several
   /// moves them all. Null where a panel has no key picking.
   final Set<int> Function(String path)? keysPickedOn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final ValueChanged<String> onToggle;
   final VoidCallback onChanged;
@@ -204,6 +283,9 @@ class FoldRow extends StatelessWidget {
   final bool locked;
 
   const FoldRow({
+    this.presentation,
+    this.layerLabel,
+    this.sound = false,
     super.key,
     required this.comp,
     required this.layer,
@@ -217,6 +299,7 @@ class FoldRow extends StatelessWidget {
     required this.graphColours,
     required this.onSelectProperty,
     required this.onEditProperty,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onToggle,
     required this.onChanged,
@@ -226,28 +309,41 @@ class FoldRow extends StatelessWidget {
     this.onAddEffect,
     this.onFoldPaths,
     this.keysPickedOn,
+    this.artwork,
   });
 
   @override
   Widget build(BuildContext context) {
     // Just inside the layer's twirl, then one step per level, so a parameter
     // sits under its effect and an effect under Effects.
-    final indent = baseIndent + 8.0 + (row.depth - 1) * 12.0;
+    final depth = presentation?.depth ?? row.depth;
+    final indent = baseIndent + 8.0 + (depth - 1) * 12.0;
 
     // No per-row change listener: the whole panel repaints from the read model
     // when anything commits, so the numbers shown are the document's.
     final t = ThemeScope.of(context).theme;
+    final tint = switch (presentation?.clip) {
+      final clip? => switch (shownClipLabel(clip)) {
+        final own? => t.labelColour(own),
+        null when sound => timelineAudioTint(t, layerLabel ?? 0),
+        null => t.labelColour(layerLabel ?? 0),
+      },
+      null => null,
+    };
     final selected = selectedProperties.contains(path);
     final contains =
         !selected && selectedProperties.any((p) => isUnderPath(path, p));
     final theirs = others.isEmpty ? null : t.personColour(others.first);
     // Selection rides on the property's *name* (docs/07 §4.3) — and on any
-    // press that *acts* on the row: the stopwatch, the ◄ ◆ ► navigator, a value
-    // drag. Pointer-down rather than tap, so the selection — and with it the
-    // graph channel — exists before the first drag tick. A modified press is
-    // left to the label's own Ctrl/Shift semantics, and a group heading keeps
-    // its pick-and-twirl click.
+    // press that *acts* on the row: the stopwatch, the ◄ ◆ ►
+    // navigator, a value drag. Touching a row's controls IS choosing it, and
+    // before this a value drag on an unselected row moved a curve the graph
+    // was not even showing. Pointer-down rather than tap, so the selection —
+    // and with it the graph channel — exists before the first drag tick. A
+    // modified press is left to the label's own Ctrl/Shift semantics, and a
+    // group heading keeps its pick-and-twirl click.
     final picks = row is! FoldGroupRow &&
+        row is! FoldClipSourceRow &&
         row is! FoldWaveformRow &&
         row is! FoldExpressionRow;
     // A locked layer's rows are read-only, not hidden: the numbers
@@ -282,7 +378,7 @@ class FoldRow extends StatelessWidget {
     final body = animator != null
         // An animator's heading takes another's grip dropped on it.
         ? animatorDropTarget(
-            layerId: layer.internallayerId.toString(),
+            layerId: _animatorOwner,
             index: animator,
             onMove: (from) => _writeAnimators(context,
                 (list) => animatorsMoved(list, from, animator)),
@@ -317,18 +413,16 @@ class FoldRow extends StatelessWidget {
     // being in the arena at all is the whole job. The row's own controls sit
     // inside and win their taps ahead of it.
     final rowInset = t.m.timeline.trayInset;
-    final row_ = Listener(
-      // **The whole row takes the press, not just the parts with a widget in
-      // them**. A `Listener` defers to its children by default, and a
-      // property row is mostly empty space — so a click beside the label never
-      // reached this at all, fell through to the outline behind, and *cleared*
-      // the selection instead of making one. Worst on a mask's Path row, which
-      // has no value field and so is almost all empty. A heading keeps
-      // defer-to-child: its own detector owns the click.
-      behavior: picks ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
-      onPointerDown: !picks
+    final child = propertyRowSurface(t,
+      selected: selected,
+      contains: contains,
+      background: theirs?.withValues(alpha: 0.16) ??
+          tint?.withValues(alpha: _clipHeading ? 0.14 : 0.06) ??
+          (_clipHeading ? t.m.wash : null),
+      leftInset: eye == null ? rowInset : 0,
+      onPress: !picks
           ? null
-          : (_) {
+          : () {
               final keys = HardwareKeyboard.instance;
               if (keys.isControlPressed ||
                   keys.isMetaPressed ||
@@ -340,30 +434,19 @@ class FoldRow extends StatelessWidget {
       child: SizedBox(
         height: t.density.laneRow,
         child: Container(
-          // Selected is the full surface; a row that merely *contains* the
-          // selection, the effect heading over a picked parameter, is the
-          // same at half strength, exactly as a layer row marks itself.
-          decoration: BoxDecoration(
-            color: selected
-                ? t.m.fill
-                : contains
-                    ? t.m.wash
-                    : theirs?.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.horizontal(
-                left: Radius.circular(t.m.timeline.rowRadius)),
-          ),
-          margin: EdgeInsets.only(left: eye == null ? rowInset : 0),
           // Someone else's row keeps their bar under this person's own
           // selection too. Painted over the row, so it moves nothing in it.
           foregroundDecoration: theirs == null
               ? null
               : TheirBar([for (final c in others) t.personColour(c)]),
-          // **The trailing inset is the layer rows' own**
-          // (`outlineRowTrailing`). A fold row's value cells and its
-          // render-time reading sit in the columns the layer rows set, and both
-          // are laid out from the right, so a row that kept less space at its
-          // trailing end than a layer row would push every one of them out of
-          // column.
+          // **The trailing inset is the layer rows' own** (`outlineRowTrailing`).
+          // A fold row's value cells and its render-time reading sit in the
+          // columns the layer rows set, and both are laid out from the right,
+          // so a row that kept less space at its trailing end than a layer row
+          // pushed every one of them out of column. It kept a bare 4, which was
+          // the layer rows' padding before the redesign made it 8 and before the
+          // header's inset added the 2 on top; the effect headings' milliseconds
+          // stood 6px right of the layer totals they add up to.
           padding: EdgeInsets.only(
               left: eye == null ? (indent - rowInset).clamp(0.0, double.infinity) : 0,
               right: outlineRowTrailing),
@@ -392,14 +475,11 @@ class FoldRow extends StatelessWidget {
         ),
       ),
     );
-    return picks
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {},
-            child: row_,
-          )
-        : row_;
+    final hint = presentation?.hint;
+    return hint == null ? child : LumitTooltip(message: hint, child: child);
   }
+
+  bool get _clipHeading => row is FoldGroupRow && path.startsWith('c:') && !path.contains('/');
 
   /// The eye of a shape layer's entry, or of an item's fill or outline: off
   /// leaves that part out of the picture and keeps it. Null for every other
@@ -440,7 +520,7 @@ class FoldRow extends StatelessWidget {
       child: GestureDetector(
         key: ValueKey<String>('tl-shape-eye-$path'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => writeShapeEntries(layer, onChanged, flip),
+        onTap: () => writeShapeEntries(layer, onChanged, flip, artwork: artwork),
         child: Center(
           child: glyph.LumitIcon(glyphFor(LumitIcons.visible, on: shown),
               size: iconSize,
@@ -450,19 +530,30 @@ class FoldRow extends StatelessWidget {
     );
   }
 
+  /// Copy the effect this heading names — or, when it is one of
+  /// several picked, all of them. The Timeline's half of the pair, the
+  /// Effect controls panel's heading carrying the other.
   /// The menu a heading opens, or null for a heading with nothing to offer:
   /// an effect's own, Transform's, the Effects rack's and the Masks stack's.
   void Function(BuildContext, Offset)? _headingMenu(String path) {
     final id = layer.internallayerId.toString();
+    if (path.startsWith('c:')) {
+      final owner = path.split('/').first;
+      final clip = owner.substring(2);
+      if (path == effectPath(owner, clip)) {
+        return (context, at) => showTransformMenu(context, at,
+            layer.forGraph(UuidValue.fromString(clip)), onChanged: onChanged);
+      }
+    }
     if (effectIdOfPath(path) ?? styleIdOfPath(path) case final effectId?) {
       return (context, at) => _effectMenu(context, at, effectId);
     }
     if (path == transformPath(id)) {
       return (context, at) =>
-          showTransformMenu(context, at, layer, onChanged: onChanged);
+          showTransformMenu(context, at, layer, artwork: artwork, onChanged: onChanged);
     }
-    if (path == effectsPath(id)) return _effectsMenu;
-    if (path == masksPath(id)) return _masksMenu;
+    if (path == effectsPath(id)) return (context, at) => _effectsMenu(context, at, layer);
+    if (path == masksPath(row.toolClip == null ? id : clipFoldPrefix(row.toolClip!))) return artwork == null ? _masksMenu : null;
     if (_animatorIndexOf(locked ? null : path) case final index?) {
       return (context, at) => _animatorMenu(context, at, index);
     }
@@ -503,39 +594,16 @@ class FoldRow extends StatelessWidget {
     return ui;
   }
 
-  void _effectsMenu(BuildContext context, Offset at) {
-    final app = Provider.of<LumitState>(context, listen: false);
-    final ui = _aboutThisLayer(context);
-    showMenuEntriesAt(context, at, [
-      MenuEntry.submenu(l10n.addEffect, effectMenuEntries(app, ui, [layer])),
-      MenuEntry(
-          l10n.pasteEffect,
-          ui.clipboard.kind == ClipboardKind.effects && !locked
-              ? () => _pasteEffects(app, ui)
-              : null,
-          action: 'edit.paste'),
-    ]);
-  }
-
-  void _pasteEffects(LumitState app, LumitUiState ui) {
-    final text = ui.clipboard.text;
-    if (text == null) return;
-    try {
-      layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
-    } catch (_) {
-      return;
-    }
-    app.notifyDocumentChanged();
-    onChanged();
-  }
-
   /// Masks: a new rectangle the size of the comp, for the pen and the shape
   /// tools to reshape, since the stack has no other way to start one here.
   /// Then Paste and Delete all, as the Effects heading has.
   void _masksMenu(BuildContext context, Offset at) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final masks = ui.model.byId(layer.internallayerId)?.info.masks ?? const [];
+    final clip = layer.graphClip;
+    final picture = clip == null ? null : ui.model.placement(clip.toString())?.clip.placementTransform;
+    if (clip != null && picture == null) return;
+    final masks = picture?.masks ?? ui.model.byId(layer.internallayerId)?.info.masks ?? const [];
     showMenuEntriesAt(context, at, [
       MenuEntry(
           l10n.menuAddMask,
@@ -552,8 +620,8 @@ class FoldRow extends StatelessWidget {
                           tool: ToolMode.shapeRectangle,
                           from: (0, 0),
                           to: (
-                            settings.width.toDouble(),
-                            settings.height.toDouble()
+                            picture?.width ?? settings.width.toDouble(),
+                            picture?.height ?? settings.height.toDouble()
                           ),
                         ),
                         closed: true,
@@ -719,21 +787,41 @@ class FoldRow extends StatelessWidget {
     return int.tryParse(path.substring(stem.length));
   }
 
+  String get _animatorOwner => (artwork?.target.clip ?? layer.internallayerId).toString();
+
+  Widget _animatorButtons(Widget child) {
+    final buttons = SizedBox(
+      width: animatorButtonsWidth,
+      child: artwork == null ? child :
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: child),
+    );
+    return artwork == null ? buttons : Flexible(child: buttons);
+  }
+
+  void _editLayer(void Function(LayerReference) write) {
+    if (artwork case final binding?) {
+      binding.edit(write);
+    } else {
+      write(layer);
+    }
+    onChanged();
+  }
+
   /// The layer's animators changed by [change], written back as one step.
   void _writeAnimators(BuildContext context,
       List<BridgeTextAnimator> Function(List<BridgeTextAnimator>) change) {
     final animators = layer.getText()?.animators;
     if (animators == null) return;
-    writeTextAnimatorList(layer, change(animators),
-        ui: Provider.of<LumitUiState>(context, listen: false));
-    onChanged();
+    final ui = context.read<LumitUiState>();
+    _editLayer((content) => writeTextAnimatorList(
+        content, change(animators), ui: ui));
   }
 
   /// The animator an animator heading names, as the document holds it.
   /// Read from the model the panels already hold, not from the engine: a
   /// heading asks on every build.
   BridgeTextAnimator? _animatorAt(BuildContext context, int index) {
-    final animators = Provider.of<LumitUiState>(context, listen: false)
+    final animators = artwork?.info.textAnimators ?? Provider.of<LumitUiState>(context, listen: false)
         .model
         .byId(layer.internallayerId)
         ?.info
@@ -795,16 +883,12 @@ class FoldRow extends StatelessWidget {
     final animators = layer.getText()?.animators;
     if (animators == null || index >= animators.length) return;
     showAnimatorMoreMenu(context, at,
-        layerId: layer.internallayerId.toString(),
+        layerId: _animatorOwner,
         renameScope: 'tl',
         comp: comp,
         animators: animators,
         index: index,
-        write: (next) {
-          writeTextAnimatorList(layer, next,
-              ui: Provider.of<LumitUiState>(context, listen: false));
-          onChanged();
-        });
+        write: (next) => _writeAnimators(context, (_) => next));
   }
 
   /// A heading's name, which an effect's Rename turns into its editor in place.
@@ -817,7 +901,7 @@ class FoldRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis);
     // An animator's name: double-click to rename, Enter keeps, Esc goes back.
     if (_animatorIndexOf(path) case final index?) {
-      final key = 'tl:${layer.internallayerId}/$index';
+      final key = 'tl:$_animatorOwner/$index';
       return ValueListenableBuilder<String?>(
         valueListenable: animatorRenaming,
         builder: (context, renaming, _) => renaming != key
@@ -837,11 +921,7 @@ class FoldRow extends StatelessWidget {
                       : null,
                   onDone: (name) {
                     animatorRenaming.value = null;
-                    final animators = layer.getText()?.animators;
-                    if (animators == null || index >= animators.length) return;
-                    writeTextAnimatorList(
-                        layer, animatorsRenamed(animators, index, name));
-                    onChanged();
+                    _writeAnimators(context, (list) => animatorsRenamed(list, index, name));
                   },
                   onCancel: () => animatorRenaming.value = null,
                 ),
@@ -869,32 +949,26 @@ class FoldRow extends StatelessWidget {
     );
   }
 
-  /// The add-effect glyph on a heading that offers one: the catalogue, dropped
-  /// from the glyph itself. Its own gesture, so filling the rack does not also
-  /// twirl the heading shut.
-  Widget _addEffectGlyph(Color ink) => LumitTooltip(
-        message: l10n.addEffect,
-        child: HoverMark(
-          snaps: true,
-          builder: (buttonContext, lit) => GestureDetector(
-            key: ValueKey<String>(
-                'atl-track-add-effect-${layer.internallayerId}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onAddEffect!(buttonContext),
-            child: SizedBox(
-              width: iconSize + 6,
-              child: glyph.LumitIcon(LumitIcons.addEffect,
-                  size: iconSize,
-                  colour: Color.lerp(ink,
-                      ThemeScope.of(buttonContext).theme.textPrimary, lit)),
-            ),
-          ),
-        ),
-      );
-
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return switch (row) {
+      FoldAnimationRow(:final lane, :final weight, :final scalars, :final expanded) =>
+        AnimationLaneControl(
+          parent: (artwork?.placement.propertyPath(path) ?? path).split('/lane/').first,
+          lane: lane,
+          weight: weight,
+          scalars: artwork == null ? scalars : scalars.map(artwork!.placement.onProgrammeClock).toList(),
+          comp: artwork?.ui.selectedComp ?? comp,
+          onSeek: artwork?.ui.scrubTo ?? onSeek,
+          onChanged: onChanged,
+          select: (_) => onSelectProperty(path),
+          selected: selectedProperties.contains(path),
+          column: valueColumn,
+          expanded: weight ? null : expanded,
+          onToggle: () => onFoldPaths == null
+              ? onToggle(path)
+              : onFoldPaths!([path], !expanded),
+        ),
       // The expression over a keyed row, named beneath it; its lane holds
       // the text.
       FoldExpressionRow() => Padding(
@@ -912,6 +986,8 @@ class FoldRow extends StatelessWidget {
       // chips): which of the three pictures this layer's lane draws. On the
       // lane's own outline row, listening to the session store itself, so a
       // tap repaints this chip and its lane and rebuilds nothing else.
+      FoldClipSourceRow(:final clip, :final field) =>
+        clipSourceControl(context, comp, layer, clip, field, onChanged, locked: locked),
       FoldWaveformRow() => Align(
           alignment: Alignment.centerRight,
           child: ListenableBuilder(
@@ -965,17 +1041,24 @@ class FoldRow extends StatelessWidget {
           builder: (_, lit) => GestureDetector(
             key: ValueKey<String>('tl-group-$path'),
             behavior: HitTestBehavior.opaque,
-            // **A heading is picked as well as twirled**. A plain click opens
-            // the heading, because the fold is how the outline is navigated; a
-            // *modified* click only picks, so Ctrl- and Shift-clicking a run of
-            // effects does not flap every one of them open on the way past.
+            // **A heading is picked as well as twirled**. Until this, a
+            // click on one only twirled, so an effect could not be selected here
+            // at all and Copy had nothing to take. A plain click still opens the
+            // heading, because that is what it has always done and the fold is
+            // how the outline is navigated; a *modified* click only picks, so
+            // Ctrl- and Shift-clicking a run of effects does not flap every one
+            // of them open on the way past.
             //
             // An effect's own heading only picks, whatever the click. Its name
             // is the thing being chosen, here and in the effect controls, so
             // choosing an open effect must not fold it away.
             onTap: () {
+              if (row case FoldGroupRow(effectTarget: (layer: final owner, clip: final clip?))
+                  when _clipHeading && !isModifiedClick) {
+                context.read<LumitUiState>().selectTimelineClip(owner, clip);
+              }
               onSelectProperty(path);
-              if (!isModifiedClick && effectIdOfPath(path) == null) {
+              if (!isModifiedClick && !_clipHeading && effectIdOfPath(path) == null) {
                 onToggle(path);
               }
             },
@@ -1013,7 +1096,9 @@ class FoldRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                 ],
-                TwirlSweep(
+                if (_clipHeading)
+                  timelineLayerTwirl(t, path, open, () => onToggle(path))
+                else TwirlSweep(
                   open: open,
                   onToggle: () => onToggle(path),
                   child: GestureDetector(
@@ -1065,9 +1150,7 @@ class FoldRow extends StatelessWidget {
                         animatorsPath(layer.internallayerId.toString())) ...[
                   Expanded(child: _headingName(context, label, named, lit)),
                   // Its button starts where the animators' Add does.
-                  SizedBox(
-                    width: animatorButtonsWidth,
-                    child: Align(
+                  _animatorButtons(Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: RowButton(
                     key: ValueKey<String>('tl-text-animate-$path'),
@@ -1092,14 +1175,14 @@ class FoldRow extends StatelessWidget {
                           solid: _solid(context),
                           onChanged: onChanged,
                           comp: comp,
-                          frame:
-                              context.read<LumitUiState>().playheadFrame.value,
+                          frame: artwork?.playhead.value ?? playheadFrame,
+                          onAdd: artwork == null ? null : (animators) =>
+                              _editLayer((content) => addTextAnimator(content, adding: animators)),
                         ),
                       );
                     },
                   ),
-                    ),
-                  ),
+                  )),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
                 ] else if (_animatorIndexOf(locked ? null : path)
@@ -1108,7 +1191,7 @@ class FoldRow extends StatelessWidget {
                   // moves among the layer's animators.
                   Expanded(
                     child: animatorDraggable(context,
-                        layerId: layer.internallayerId.toString(),
+                        layerId: _animatorOwner,
                         index: index,
                         name: label,
                         child: Row(children: [
@@ -1117,9 +1200,7 @@ class FoldRow extends StatelessWidget {
                               child: _headingName(context, label, named, lit)),
                         ])),
                   ),
-                  SizedBox(
-                    width: animatorButtonsWidth,
-                    child: Row(children: [
+                  _animatorButtons(Row(children: [
                   RowButton(
                     key: ValueKey<String>('tl-text-animator-add-$path'),
                     label: l10n.shapeOpAdd,
@@ -1142,11 +1223,9 @@ class FoldRow extends StatelessWidget {
                           animators: document.animators,
                           index: index,
                           style: document.style,
-                          solid: _solid(context),
-                          put: (next) {
-                            writeTextAnimator(layer, index, next);
-                            onChanged();
-                          },
+                          solid: false,
+                          put: (next) => _editLayer(
+                              (content) => writeTextAnimator(content, index, next)),
                         ),
                       );
                     },
@@ -1183,8 +1262,7 @@ class FoldRow extends StatelessWidget {
                             if (i != index) list[i],
                         ]),
                   ),
-                    ]),
-                  ),
+                  ])),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
                 ] else if (!locked &&
@@ -1205,11 +1283,20 @@ class FoldRow extends StatelessWidget {
                       position: at,
                       width: 150,
                       rows: (close) =>
-                          globalAddRows(() => close(null), layer, onChanged),
+                          globalAddRows(() => close(null), layer, onChanged,
+                              artwork: artwork),
                     ),
                   ),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
+                ] else if (_clipHeading) ...[
+                  Expanded(child: _headingName(context, label, named, lit)),
+                  if (presentation case TimelineProperty(repeated: true, clip: final clip?))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(context.read<LumitUiState>().model
+                          .heldTimecode(clip.startFrame.toInt()), style: t.mono),
+                    ),
                 ] else
                   Flexible(
                       child: _effectDraggable(context, label,
@@ -1217,16 +1304,22 @@ class FoldRow extends StatelessWidget {
                 // The glyph that fills the rack this heading names, where a
                 // panel offers one. It sits after the word, so the heading reads
                 // as what it is and the button as what it does.
-                if (onAddEffect != null) _addEffectGlyph(t.textMuted),
+                if (onAddEffect case final add? when !locked)
+                  _addEffectGlyph(t.textMuted, add, 'atl-track-add-effect-${layer.internallayerId}')
+                else if (row case FoldGroupRow(effectTarget: final target?) when !locked)
+                  timelineAddEffect(t, target.layer, clip: target.clip),
               ],
             ),
           ),
         ),
-      FoldTransformRow(:final group, :final transform) => TransformRowFrb(
+      FoldTransformRow(:final group, :final transform, :final placement) => TransformRowFrb(
           comp: comp,
           layer: layer,
+          artwork: artwork,
+          placement: placement,
           transform: transform,
           group: group,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1247,6 +1340,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldSettingRow(:final setting, :final info) => LayerSettingRowFrb(
           layer: layer,
+          artwork: artwork,
           setting: setting,
           light: info.light,
           material: info.material,
@@ -1259,10 +1353,13 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldEffectParamRow() => _TimelineParamRow(
+          nameGroup: presentation?.group,
+          artwork: artwork,
           comp: comp,
           layer: layer,
           row: row as FoldEffectParamRow,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1277,17 +1374,40 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           row: row as FoldFlowRow,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
             onChanged();
           },
         ),
-      FoldVolumeRow(:final scalar) => _VolumeRow(
+      FoldVolumeRow(:final scalar, :final clip) => _VolumeRow(
+          label: clip == null ? null : t.propertyCase(l10n.audioGain),
+          rowKey: clip == null ? 'tl-volume' : path,
+          max: clip == null ? 12 : 24,
+          write: clip == null ? null : (v) {
+            final batch = ClipPropertyEdit.of(context);
+            if (batch == null || scalar == null) {
+              layer.setClipGainKeys(clip: clip, value: v);
+              return;
+            }
+            asOneUndoStep(context.read<LumitState>().project, () {
+              for (final member in batch.members) {
+                if (member.row case FoldVolumeRow(scalar: final other?)) {
+                  final next = member.clip.id == clip ? v :
+                      batch.scalar(comp, member.clip, scalar, v, other);
+                  if (next != null) {
+                    member.layer.setClipGainKeys(clip: member.clip.id, value: next);
+                  }
+                }
+              }
+            });
+          },
           comp: comp,
           layer: layer,
           scalar: scalar,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1299,6 +1419,7 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: scalar,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1334,6 +1455,7 @@ class FoldRow extends StatelessWidget {
           layer: layer,
           scalar: send.level,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1357,8 +1479,10 @@ class FoldRow extends StatelessWidget {
         ),
       ),
       FoldTextRow(:final source) => ValueListenableBuilder<int>(
-          valueListenable: context.read<LumitUiState>().playheadFrame,
+          valueListenable:
+              artwork?.playhead ?? context.read<LumitUiState>().playheadFrame,
           builder: (_, frame, __) => TimelineTextRow(
+            artwork: artwork,
             comp: comp,
             layer: layer,
             source: source,
@@ -1372,11 +1496,13 @@ class FoldRow extends StatelessWidget {
             onLabelTap: () => onSelectProperty(path),
           ),
         ),
-      FoldRetimeRow(:final scalar) => RetimeRow(
+      FoldRetimeRow(:final scalar, :final placement) => RetimeRow(
           comp: comp,
           layer: layer,
           scalar: scalar,
+          placement: placement,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
           onLabelTap: () => onSelectProperty(path),
@@ -1384,6 +1510,7 @@ class FoldRow extends StatelessWidget {
       FoldMaskRow(:final mask) => MaskRow(
           comp: comp,
           layer: layer,
+          artwork: artwork,
           mask: mask,
           valueColumn: valueColumn,
           onChanged: () {
@@ -1394,13 +1521,16 @@ class FoldRow extends StatelessWidget {
         ),
       FoldMaskValueRow(:final mask, :final value, :final vertex) =>
         MaskValueRow(
+          nameGroup: presentation?.group,
           onLabelTap: () => onSelectProperty(path),
           comp: comp,
           layer: layer,
+          artwork: artwork,
           mask: mask,
           value: value,
           vertex: vertex,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1408,6 +1538,7 @@ class FoldRow extends StatelessWidget {
           },
         ),
       FoldShapeRow(:final item, :final open) => ShapeItemRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           item: item,
@@ -1419,6 +1550,7 @@ class FoldRow extends StatelessWidget {
           onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeModifierRow(:final modifier, :final open) => ShapeModifierRow(
+          artwork: artwork,
           layer: layer,
           modifier: modifier,
           valueColumn: valueColumn,
@@ -1429,6 +1561,7 @@ class FoldRow extends StatelessWidget {
           onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeGroupRow(:final group, :final open) => ShapeGroupRow(
+          artwork: artwork,
           layer: layer,
           group: group,
           valueColumn: valueColumn,
@@ -1440,6 +1573,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldShapePaintRow(:final item, :final modifier, :final which) =>
         ShapePaintRow(
+          artwork: artwork,
           layer: layer,
           item: item,
           modifier: modifier,
@@ -1449,6 +1583,8 @@ class FoldRow extends StatelessWidget {
         ),
       FoldShapeValueRow(:final item, :final modifier, :final value, :final stop) =>
         ShapeValueRow(
+          nameGroup: presentation?.group,
+          artwork: artwork,
           comp: comp,
           layer: layer,
           item: item,
@@ -1456,6 +1592,7 @@ class FoldRow extends StatelessWidget {
           value: value,
           stop: stop,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
@@ -1467,6 +1604,7 @@ class FoldRow extends StatelessWidget {
       ) =>
         AnimatorSettingRow(
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           setting: setting,
@@ -1486,6 +1624,7 @@ class FoldRow extends StatelessWidget {
       ) =>
         AnimatorLinkRow(
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           others: others,
@@ -1504,13 +1643,16 @@ class FoldRow extends StatelessWidget {
         :final selector
       ) =>
         AnimatorValueRow(
+          nameGroup: presentation?.group,
           comp: comp,
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           value: value,
           selector: selector,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: () {
             onEditProperty(path);
@@ -1519,32 +1661,41 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldStrokeValueRow(:final stroke, :final value) => StrokeValueRow(
+          nameGroup: presentation?.group,
+          artwork: artwork,
           comp: comp,
           layer: layer,
           stroke: stroke,
           value: value,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
       FoldStrokeRow(:final stroke) => StrokeRow(
+          artwork: artwork,
+          comp: comp,
           layer: layer,
           stroke: stroke,
           valueColumn: valueColumn,
           onChanged: onChanged,
         ),
       FoldPuppetPinRow(:final pin) => PuppetPinRow(
+          artwork: artwork,
           layer: layer,
           pin: pin,
           valueColumn: valueColumn,
           onChanged: onChanged,
         ),
       FoldPuppetValueRow(:final pin, :final value) => PuppetPinValueRow(
+          nameGroup: presentation?.group,
+          artwork: artwork,
           comp: comp,
           layer: layer,
           pin: pin,
           value: value,
           valueColumn: valueColumn,
+          playheadFrame: playheadFrame,
           onSeek: onSeek,
           onChanged: onChanged,
         ),
@@ -1557,24 +1708,30 @@ class FoldRow extends StatelessWidget {
 /// the value rides in on the fold row from the read model, and a drag
 /// in flight overlays its staged value on top.
 class _TimelineParamRow extends StatefulWidget {
+  final String? nameGroup;
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final FoldEffectParamRow row;
   final ValueColumn valueColumn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final VoidCallback? onLabelTap;
   final Color? graphColour;
 
   const _TimelineParamRow({
+    this.nameGroup,
     required this.comp,
     required this.layer,
     required this.row,
     required this.valueColumn,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
     this.graphColour,
+    this.artwork,
   });
 
   @override
@@ -1593,13 +1750,19 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   }
 
   void _resetMaterialRow(FoldEffectParamRow row) {
-    for (final instance in widget.layer.getMaterials()) {
-      if (instance.id() != row.info.id) continue;
-      try {
-        widget.layer.resetMaterialRow(material: instance, param: row.param.id);
-      } catch (_) {
-        // The material went away under the press; nothing to put back.
+    void reset(LayerReference layer, UuidValue id) {
+      for (final instance in layer.getMaterials()) {
+        if (instance.id() != id) continue;
+        try {
+          layer.resetMaterialRow(material: instance, param: row.param.id);
+        } catch (_) {}
+        break;
       }
+    }
+    if (widget.artwork case final artwork?) {
+      artwork.editToolItem(row.info.id, reset);
+    } else {
+      reset(widget.layer, row.info.id);
     }
     widget.onChanged();
   }
@@ -1608,6 +1771,31 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    final artwork = widget.artwork;
+    void write(UuidValue effect, Map<String, BridgeEffectValue> values) {
+      final batch = ClipPropertyEdit.of(context);
+      if (batch != null && row.clip != null && artwork == null) {
+        asOneUndoStep(context.read<LumitState>().project, () {
+          for (final member in batch.members) {
+            if (member.row case final FoldEffectParamRow peer) {
+              final next = peer.clip == row.clip ? values :
+                  batch.effect(widget.comp, member.clip, row, peer, values);
+              if (next.isNotEmpty) {
+                _editor.writeAll(member.layer, peer.info.id, next,
+                    clip: peer.clip, onCompClock: peer.onCompClock);
+              }
+            }
+          }
+        });
+      } else if (artwork == null) {
+        _editor.writeAll(widget.layer, effect, values,
+            clip: row.clip, onCompClock: row.onCompClock);
+      } else {
+        artwork.editToolItem(effect, (layer, id) => _editor.writeAll(layer, id, values));
+      }
+      setState(() {});
+      widget.onChanged();
+    }
     // A group header's row: the editor's third place to read a stack
     // from — the commit still goes through the carrier layer, where the
     // engine's shared instance lookup routes it to the group's own op.
@@ -1620,7 +1808,8 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
     _editor.drivers = row.driver;
     _editor.clipStack = switch (row.clip) {
       final c? => () =>
-          widget.layer.getClipEffects(clip: c, onCompClock: false),
+          widget.layer.getClipEffects(clip: c, onCompClock: row.onCompClock,
+              includeTransform: row.info.id == c),
       null => null,
     };
     final owner = widget.layer.internallayerId;
@@ -1650,6 +1839,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
       asTick: row.model && row.param.id == 'visible',
       onReset: row.material ? () => _resetMaterialRow(row) : null,
       effectId: row.info.id,
+      nameGroup: widget.nameGroup,
       param: row.param,
       valueColumn: widget.valueColumn,
       // One lane tall, like every other fold row: the card's own vertical
@@ -1665,48 +1855,50 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
       comp: widget.comp,
       ownerLayerId: widget.layer.internallayerId,
       ownerLayers: ui.model.layers,
+      playheadFrame: widget.playheadFrame,
+      playheadOverride: artwork?.playhead,
       onSeek: widget.onSeek,
       onLabelTap: widget.onLabelTap,
       graphColour: widget.graphColour,
       // A chained pair is two rows here, so each row writes both halves.
       onWrite: (effect, param, value) {
         _pick(ui, param);
-        _editor.writeAll(
-            widget.layer,
-            effect,
+        write(effect,
             withChained(
-                row.info, param, value, widget.comp, ui.playheadFrame.value));
-        setState(() {});
-        widget.onChanged();
+                row.info, param, value, widget.comp,
+                (artwork?.playhead ?? ui.playheadFrame).value));
       },
-      onWritePair: (effect, values) {
-        _editor.writeAll(widget.layer, effect, values);
-        setState(() {});
-        widget.onChanged();
-      },
+      onWritePair: write,
+      pairSource: row.info,
+      onCancelLive: row.info.audio ? () => setState(_editor.clear) : null,
       onLive: (effect, param, value) {
         _pick(ui, param);
         setState(() {
           final frame = ui.playheadFrame.value;
-          withChained(row.info, param, value, widget.comp, frame)
+          withChained(row.info, param, value, widget.comp, artwork?.playhead.value ?? frame)
               .forEach((id, v) => _editor.live(
-                  widget.comp, widget.layer, effect, id, v,
-                  frame: frame, scale: ui.viewerScale));
+                  artwork?.host ?? widget.comp, widget.layer, effect, id, v,
+                  frame: frame, scale: ui.viewerScale,
+                  clip: row.clip, onCompClock: row.onCompClock,
+                  audio: row.info.audio,
+                  occurrence: artwork?.placement.occurrence));
         });
       },
     );
   }
 
-  /// A style's, an Input's, a group header's or a clip's row is not on the
+  /// A style's, an Input's or a group header's row is not on the
   /// layer's own stack, so it has no point on the picture to pick.
   void _pick(LumitUiState ui, String param) {
     final row = widget.row;
-    if (!row.style && !row.inputs && !row.driver && row.group == null && row.clip == null) {
-      pickForPoint(ui, widget.layer, row.info, param);
+    if (widget.artwork == null && !row.style &&
+        !row.inputs && !row.driver && row.group == null) {
+      pickForPoint(ui, widget.layer, row.info, param, clip: row.clip);
     }
   }
 }
 
+/// The Audio group's one row: the layer's Volume, in dB.
 /// One control of the Flow group in the Timeline fold-out.
 ///
 /// Every kind but the Input rate writes the whole group in one op, so the row
@@ -1718,6 +1910,7 @@ class _FlowRow extends StatelessWidget {
   final LayerReference layer;
   final FoldFlowRow row;
   final ValueColumn valueColumn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1728,6 +1921,7 @@ class _FlowRow extends StatelessWidget {
     required this.layer,
     required this.row,
     required this.valueColumn,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
@@ -1738,7 +1932,7 @@ class _FlowRow extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     // Read once per document revision by the panel, never here. The
     // fallback covers a caller that supplied none, which the panel never is.
-    final p = row.params ?? layer.getFlowParams();
+    final p = row.params;
 
     void write(BridgeFlowParams next) {
       layer.setFlowParams(params: next);
@@ -1817,8 +2011,7 @@ class _FlowRow extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onLabelTap,
               child: Row(children: [
-                Flexible(
-                    child: Text(t.propertyCase(row.kind.label),
+                propertyLabel(t, null, Text(t.propertyCase(row.kind.label),
                         style: t.body.copyWith(
                             color: Color.lerp(
                                 t.textMuted, t.textPrimary, lit)))),
@@ -1859,7 +2052,7 @@ class _FlowRow extends StatelessWidget {
       return SizedBox(
         width: valueColumn.width,
         child: contentExpressionField(rate,
-            layer: layer, comp: comp, onWrite: (next) {
+            layer: layer, comp: comp, frame: playheadFrame, onWrite: (next) {
           layer.setFlowInputRate(value: next);
           onChanged();
         }),
@@ -1867,9 +2060,9 @@ class _FlowRow extends StatelessWidget {
     }
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
-      // An expression is read the same way, so it needs no case of its own
-      // here — `sampledScalar` is the one place either is evaluated.
-      BridgeScalar_Keyframed() ||
+      // An expression is sampled engine-side too, so it needs no case of its
+      // own here — `sampledScalar` is the one place either is evaluated.
+      BridgeScalar_Layered() || BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
         sampledScalar(rate, timeOfFrame(comp, playheadFrame)),
     };
@@ -1895,6 +2088,7 @@ class _VolumeRow extends StatefulWidget {
   /// riding in on the fold row.
   final BridgeScalar? scalar;
   final ValueColumn valueColumn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
@@ -1916,6 +2110,7 @@ class _VolumeRow extends StatefulWidget {
     required this.layer,
     required this.scalar,
     required this.valueColumn,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     this.label,
@@ -1987,8 +2182,7 @@ class _VolumeRowState extends State<_VolumeRow> {
               const SizedBox(width: 4),
               Expanded(
                 child: Row(children: [
-                  Flexible(
-                      child: Text(widget.label ?? t.propertyCase(l10n.volume),
+                  propertyLabel(t, null, Text(widget.label ?? t.propertyCase(l10n.volume),
                           style: t.body.copyWith(color: t.textMuted))),
                   ControlMark(control),
                 ]),
@@ -2007,6 +2201,7 @@ class _VolumeRowState extends State<_VolumeRow> {
                     ? contentExpressionField(scalar,
                         layer: widget.layer,
                         comp: widget.comp,
+                        frame: frame,
                         decimals: widget.decimals,
                         onWrite: (next) {
                           _write(next);

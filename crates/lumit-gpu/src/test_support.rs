@@ -27,7 +27,7 @@
 
 use crate::fx::FxEngine;
 use crate::scope::ScopeEngine;
-use crate::{composite::Compositor, ColourEngine, GpuContext, SharedGpu};
+use crate::{composite::Compositor, engines::SharedGpu, ColourEngine, GpuContext};
 use std::ops::Deref;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::ThreadId;
@@ -76,7 +76,7 @@ impl Lease {
 
     #[must_use]
     pub fn fx(&self) -> &FxEngine {
-        &self.shared().fx
+        self.shared().fx.for_gpu(&self.shared().ctx)
     }
 
     #[must_use]

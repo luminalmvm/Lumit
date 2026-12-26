@@ -49,10 +49,12 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       engine: ${{ steps.plan.outputs.engine }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      - run: python3 scripts/prepare-crates.py
       - name: Formatting
         run: |
           rustup toolchain install
@@ -115,9 +117,30 @@ jobs:
           TIER: ${{ inputs.tier || (github.base_ref == 'main' && startsWith(github.head_ref, 'release') && 'full') || '' }}
         run: python3 scripts/ci/plan.py
 
+  # The FFmpeg libraries Lumit changes, kept or downloaded, and built only when
+  # their sources move.
+  media:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ github.sha }}
+
+  # The same for Flutter's Linux window library.
+  shell:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['app-linux'] || fromJSON(needs.plan.outputs.jobs)['ui-budget']
+    strategy:
+      matrix:
+        mode: [debug, release]
+    uses: ./.github/workflows/vulkan-shell.yml
+    with:
+      ref: ${{ github.sha }}
+      mode: ${{ matrix.mode }}
+
   linux:
     name: engine tests (Linux)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['linux']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -151,7 +174,7 @@ jobs:
   # a time, so they have a machine to themselves.
   linux-render:
     name: render tests (Linux)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['linux-render']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -174,7 +197,7 @@ jobs:
 
   checks:
     name: engine checks (Linux, web, release)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['checks']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -208,7 +231,7 @@ jobs:
 
   windows-lint:
     name: engine clippy (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows-lint']
     runs-on: windows-latest
     timeout-minutes: 40
@@ -225,7 +248,7 @@ jobs:
   # Windows-only code: they catch little that Linux misses, and take the longest.
   windows:
     name: engine tests (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows']
     runs-on: windows-latest
     timeout-minutes: 60
@@ -253,7 +276,7 @@ jobs:
   # it waits for the merge.
   windows-render:
     name: render tests (Windows)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['windows-render']
     runs-on: windows-latest
     timeout-minutes: 90
@@ -280,6 +303,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && scripts/ci/cargo-profile.sh
       - name: FFmpeg 8.1.2 (extracted formula, cached keg)
         id: ffmpeg
@@ -319,7 +343,7 @@ jobs:
 
   frb:
     name: interface tests (engine)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['frb']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -349,7 +373,7 @@ jobs:
 
   app-linux:
     name: app (Linux)
-    needs: plan
+    needs: [plan, media, shell]
     if: fromJSON(needs.plan.outputs.jobs)['app-linux']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -365,6 +389,14 @@ jobs:
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - uses: ./.github/actions/flutter
       - name: flutter test (files that open a project, one at a time)
         working-directory: flutter_ui
@@ -399,7 +431,7 @@ jobs:
 
   codegen:
     name: bridge code is generated
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['codegen']
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -450,6 +482,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check
@@ -466,6 +499,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && scripts/ci/cargo-profile.sh
       - name: FFmpeg 8.1.2 (extracted formula, cached keg)
         id: ffmpeg
@@ -521,6 +555,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -577,6 +612,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install && rustup component add llvm-tools-preview && scripts/ci/cargo-profile.sh
       - uses: taiki-e/install-action@295d88030ae6db2cecc84c5a5940cb3d590099ae # main
         with:
@@ -599,7 +635,7 @@ jobs:
   # fails. docs/13's own figures belong to the reference desktop.
   performance:
     name: performance against the baseline
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['performance']
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -628,7 +664,7 @@ jobs:
   # docs/13's 8.3 ms, only which way it is moving.
   ui-budget:
     name: interface budgets on a real window
-    needs: plan
+    needs: [plan, media, shell]
     if: fromJSON(needs.plan.outputs.jobs)['ui-budget']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -642,6 +678,10 @@ jobs:
       - uses: ./.github/actions/bridge-linux
         with:
           engine: ${{ needs.plan.outputs.engine }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
       - uses: ./.github/actions/flutter
       - name: Drive the gestures on a real window (Xvfb)
         working-directory: flutter_ui
@@ -676,7 +716,7 @@ jobs:
   # The bridge as the browser has it. `checks` lints this on every pull request.
   no-media:
     name: bridge tests without media
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['no-media']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -693,7 +733,7 @@ jobs:
 
   ofx:
     name: OFX conformance (openfx-misc, ntsc-rs)
-    needs: plan
+    needs: [plan, media]
     if: fromJSON(needs.plan.outputs.jobs)['ofx']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -751,6 +791,7 @@ jobs:
       LUMIT_OFX_FUZZ_ITERS: 20000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/prepare-crates.py
       - run: rustup toolchain install nightly --profile minimal
       - run: cargo +nightly test -p lumit-ofx --test handle_fuzz --target x86_64-unknown-linux-gnu
       - uses: ./.github/actions/proven
@@ -762,7 +803,7 @@ jobs:
   # an issue, and the next run that passes closes it.
   report:
     name: say what failed
-    needs: [plan, linux, linux-render, checks, windows-lint, windows, windows-render, macos-lint, dart, frb, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
+    needs: [plan, media, shell, linux, linux-render, checks, windows-lint, windows, windows-render, macos-lint, dart, frb, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
     if: >-
       !cancelled() && contains(fromJSON('["refs/heads/main", "refs/heads/nightly"]'), github.ref) &&
       (github.event_name == 'push' || inputs.tier == 'full')

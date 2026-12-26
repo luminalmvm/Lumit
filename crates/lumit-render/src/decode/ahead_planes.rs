@@ -15,19 +15,11 @@ impl Planes {
     pub fn bytes(&self) -> usize {
         self.0.planes.iter().map(Vec::len).sum()
     }
-
-    fn on_card(&self) -> usize {
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        if let Some(video) = &self.0.video {
-            return video.bytes();
-        }
-        0
-    }
 }
 
 impl ByteSized for Planes {
     fn byte_size(&self) -> usize {
-        self.bytes() + self.on_card() + 64
+        self.bytes() + 64
     }
 }
 

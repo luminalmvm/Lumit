@@ -4,9 +4,6 @@
 //! scripts come out the way the font means them. Each glyph is then drawn from
 //! its outline, which is what lets it be scaled, slanted and outlined without
 //! going soft.
-//!
-//! An unstyled single line never comes here. It takes the path it always took
-//! in `lib.rs`, so it draws the same bytes it always drew.
 
 use std::collections::HashMap;
 
@@ -25,14 +22,16 @@ use crate::{BlockLayout, BlockLine, GlyphOutline, RasterText, TextBlock};
 mod axes;
 mod bidi;
 mod columns;
+mod emoji;
 mod ink;
+use ink::{over, paint};
 pub(crate) mod plate;
 pub(crate) mod reach;
 mod shape;
 pub(crate) mod window;
 mod wrap;
 use axes::{face_of, respace};
-use ink::{lay_whole, paint};
+use ink::lay_whole;
 use shape::{carets, Row};
 use wrap::{breaks, lines_of};
 
@@ -51,6 +50,7 @@ pub(crate) const FAUX_BOLD: f32 = 0.04;
 
 struct Placed {
     glyph: u32,
+    emoji: Option<std::sync::Arc<Face>>,
     /// The character it came from, counted over the whole text. A ligature
     /// belongs to its first character.
     ch: usize,
@@ -177,6 +177,10 @@ fn fit(block: &TextBlock<'_>, face: &Face, upright: bool) -> Laid {
     lay_at(block, face, Some(laid.fit * 0.9999), upright)
 }
 
+fn named_emoji(family: &str) -> bool {
+    family.to_ascii_lowercase().contains("emoji")
+}
+
 /// Lay the block out. `shrink` is how much of its size Shrink to fit sets it
 /// at, and with it no line wraps. `None` wraps to the box as ever.
 fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool) -> Laid {
@@ -234,6 +238,11 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
     );
     let setting = shape::Setting {
         shaper: harfrust::ShaperFont::new(&face.shaper),
+        size,
+        emoji_family: &style.emoji_family,
+        own_emoji: Some(face).filter(|face| {
+            style.emoji_family.is_empty() && (named_emoji(&style.family) || face.has_colour())
+        }),
         features,
         caps: style.caps,
         unit,
@@ -729,9 +738,33 @@ fn draw(
             let Some(glyph) = laid.glyphs.get(i) else {
                 continue;
             };
-            let path = paths
-                .entry((glyph.glyph, glyph.place))
-                .or_insert_with(|| glyph_path(&outlines, laid, glyph, location));
+            let image;
+            let path = if let Some(face) = &glyph.emoji {
+                image = emoji::art(face, glyph.glyph);
+                let Some(image) = image.as_deref() else {
+                    continue;
+                };
+                match image {
+                    emoji::Art::Mono(path) => path,
+                    _ => {
+                        if fill_now && style.fill_on {
+                            image.draw(
+                                &mut rgba,
+                                &mut scratch,
+                                (w, h),
+                                matrix,
+                                x.opacity,
+                                x.blur * zoom,
+                            );
+                        }
+                        continue;
+                    }
+                }
+            } else {
+                paths
+                    .entry((glyph.glyph, glyph.place))
+                    .or_insert_with(|| glyph_path(&outlines, laid, glyph, location))
+            };
             if path.is_empty() {
                 continue; // a space carries advance and no ink
             }
@@ -899,7 +932,16 @@ pub(crate) fn outlines(
         let Some(glyph) = laid.glyphs.get(i) else {
             continue;
         };
-        let Some(outline) = glyphs.get(skrifa::GlyphId::new(glyph.glyph)) else {
+        let fallback = glyph
+            .emoji
+            .as_ref()
+            .and_then(|f| f.font())
+            .map(|f| f.outline_glyphs());
+        let Some(outline) = fallback
+            .as_ref()
+            .unwrap_or(&glyphs)
+            .get(skrifa::GlyphId::new(glyph.glyph))
+        else {
             continue;
         };
         let mut pen = crate::Outliner::new(|x, y| {

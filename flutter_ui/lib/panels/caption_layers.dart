@@ -1,35 +1,15 @@
 
+import 'package:lumit_flutter/src/rust/api/captions.dart' show BridgeCue;
 import 'package:uuid/uuid.dart' show UuidValue;
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/src/rust/api/captions.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../state/dock.dart';
 import '../state/group_clock.dart';
 
-/// What each text layer turned out to be, by id. A layer is made a caption
-/// layer when it is made and never stops being one, so the answer is asked
-/// for once per layer rather than on every edit.
-final Map<UuidValue, bool> _known = {};
-
-/// Whether [entry] is a caption layer. Asks the engine the first time a text
-/// layer is seen, so call it from a listener or a gesture, never a build.
-bool isCaptionLayer(BridgeLayerEntry entry) {
-  if (entry.info.kind != BridgeLayerKind.text) return false;
-  final id = entry.layer.internallayerId;
-  final known = _known[id];
-  if (known != null) return known;
-  try {
-    return _known[id] = entry.layer.captions() != null;
-  } catch (_) {
-    return false;
-  }
-}
-
-void noteCaptionLayer(LayerReference layer) =>
-    _known[layer.internallayerId] = true;
+bool isCaptionLayer(BridgeLayerEntry? entry) =>
+    entry != null && entry.info.captionRow && entry.info.textSource != null;
 
 List<BridgeLayerEntry> captionLayersIn(LumitUiState ui) => [
       for (final entry in ui.model.layers)
@@ -65,7 +45,11 @@ typedef CaptionSpan = ({int from, int to, bool backwards});
 
 List<CaptionSpan> captionSpans(
     BridgeCue cue, (int, int) fps, GroupClock? clock) {
-  final (start, end) = (cue.start, cue.end);
+  return captionRangeSpans(cue.start, cue.end, fps, clock);
+}
+
+List<CaptionSpan> captionRangeSpans(BridgeRational? start, BridgeRational? end,
+    (int, int) fps, GroupClock? clock) {
   if (start == null || end == null) return const [];
   if (clock == null) {
     return [
@@ -101,23 +85,29 @@ bool stepToCaption(LumitUiState ui, {required bool forward}) {
   if (comp == null) return false;
   final entry = shownCaptionLayer(ui, captionLayersIn(ui),
       picked: ui.captionSelection.layer);
-  BridgeCaptions? captions;
-  try {
-    captions = entry?.layer.captions();
-  } catch (_) {}
-  if (entry == null || captions == null) return false;
-  final clock = clockOf(entry.layer);
-  final fps = ui.model.fpsExact;
+  if (entry == null) return false;
+  final tracks = ui.captionTracks;
+  final id = entry.layer.internallayerId.toString();
+  if (!tracks.has(id)) tracks.reread(entry.layer);
+  final track = tracks.track(id);
+  if (track == null) return false;
   final now = ui.playheadFrame.value;
-  int? best;
-  for (final cue in captions.cues) {
-    for (final (:from, :to, backwards: _) in captionSpans(cue, fps, clock)) {
-      if (clock != null && from >= to) continue;
-      if (forward ? from <= now : from >= now) continue;
-      if (best == null || (forward ? from < best : from > best)) best = from;
+  final clock = clockOf(entry.layer);
+  if (clock != null) {
+    int? best;
+    for (final cue in track.cues) {
+      for (final (:from, :to, backwards: _)
+          in captionSpans(cue, ui.model.fpsExact, clock)) {
+        if (from >= to || (forward ? from <= now : from >= now)) continue;
+        if (best == null || (forward ? from < best : from > best)) best = from;
+      }
     }
+    if (best == null) return false;
+    ui.scrubTo(best);
+    return true;
   }
-  if (best == null) return false;
-  ui.scrubTo(best);
+  final at = forward ? track.before(now + 1.0) : track.before(now.toDouble()) - 1;
+  if (at < 0 || at >= track.length) return false;
+  ui.scrubTo(track.starts[at].toInt());
   return true;
 }

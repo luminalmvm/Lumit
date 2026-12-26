@@ -132,7 +132,90 @@ pub enum AnyInstance {
     Vst3(Vst3Instance),
 }
 
+pub(crate) enum EditorMount {
+    Clap(crate::instance::editor::Mount),
+    Vst3(crate::vst3::editor::Mount),
+}
+
+pub(crate) enum NativeEditor {
+    Clap(crate::instance::editor::Editor),
+    Vst3(crate::vst3::editor::Editor),
+}
+
+impl EditorMount {
+    pub(crate) fn open(
+        self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<NativeEditor, HostError> {
+        match self {
+            Self::Clap(mount) => mount.open(title, placement).map(NativeEditor::Clap),
+            Self::Vst3(mount) => mount.open(title, placement).map(NativeEditor::Vst3),
+        }
+    }
+}
+
 impl AnyInstance {
+    pub(crate) fn prepare_editor(&mut self) -> Result<Option<EditorMount>, HostError> {
+        match self {
+            Self::Clap(plugin) => Ok(plugin.prepare_editor()?.map(EditorMount::Clap)),
+            Self::Vst3(plugin) => Ok(plugin.prepare_editor()?.map(EditorMount::Vst3)),
+        }
+    }
+
+    pub(crate) fn install_editor(&mut self, editor: NativeEditor) -> Result<(), HostError> {
+        match (self, editor) {
+            (Self::Clap(plugin), NativeEditor::Clap(editor)) => plugin.install_editor(editor),
+            (Self::Vst3(plugin), NativeEditor::Vst3(editor)) => plugin.install_editor(editor),
+            _ => return Err(HostError::EditorUnavailable),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn editor_visible(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.editor_visible(),
+            Self::Vst3(plugin) => plugin.editor_visible(),
+        }
+    }
+
+    pub(crate) fn detach_editor(&mut self) -> (Option<NativeEditor>, Option<[i32; 2]>) {
+        match self {
+            Self::Clap(plugin) => {
+                let (editor, origin) = plugin.detach_editor();
+                (editor.map(NativeEditor::Clap), origin)
+            }
+            Self::Vst3(plugin) => {
+                let (editor, origin) = plugin.detach_editor();
+                (editor.map(NativeEditor::Vst3), origin)
+            }
+        }
+    }
+
+    pub(crate) fn editor_tick(&mut self) {
+        match self {
+            Self::Clap(plugin) => plugin.editor_tick(),
+            Self::Vst3(plugin) => plugin.editor_tick(),
+        }
+    }
+
+    pub(crate) fn take_editor_edits(&mut self, accept: impl FnMut(crate::gestures::Edit)) {
+        match self {
+            Self::Clap(plugin) => plugin.take_edits(accept),
+            Self::Vst3(plugin) => plugin.take_edits(accept),
+        }
+    }
+
+    pub(crate) fn flush_editor_params(&mut self, events: &[ParamEvent]) {
+        match self {
+            Self::Clap(plugin) => {
+                plugin.stop_processing();
+                let _ = plugin.flush_params(events);
+                let _ = plugin.start_processing();
+            }
+            Self::Vst3(plugin) => plugin.flush_editor_params(events),
+        }
+    }
     #[must_use]
     pub fn ports(&self) -> Ports {
         match self {
@@ -227,6 +310,14 @@ impl AnyInstance {
         }
     }
 
+    pub(crate) fn initialise_default_state(&mut self) {
+        if let Self::Vst3(plugin) = self {
+            if let Ok(state) = plugin.save_state() {
+                let _ = plugin.load_state(&state);
+            }
+        }
+    }
+
     /// The blob to write into the `.lum`. Never parsed, always round-tripped.
     ///
     /// # Errors
@@ -236,6 +327,18 @@ impl AnyInstance {
         match self {
             Self::Clap(instance) => instance.save_state(),
             Self::Vst3(instance) => instance.save_state(),
+        }
+    }
+
+    pub(crate) fn snapshot_state(&mut self) -> Result<Vec<u8>, HostError> {
+        match self {
+            Self::Vst3(plugin) => plugin.save_state(),
+            Self::Clap(plugin) => {
+                plugin.stop_processing();
+                let saved = plugin.save_state();
+                plugin.start_processing()?;
+                saved
+            }
         }
     }
 
@@ -258,9 +361,17 @@ impl AnyInstance {
     ///
     /// The plugin refused the rate, the block size or the stereo pair.
     pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
+        self.activate_routed(rate, Default::default())
+    }
+
+    pub(crate) fn activate_routed(
+        &mut self,
+        rate: f64,
+        ports: crate::ipc::proto::PortSetup,
+    ) -> Result<(), HostError> {
         match self {
-            Self::Clap(instance) => instance.activate(rate),
-            Self::Vst3(instance) => instance.activate(rate),
+            Self::Clap(instance) => instance.activate_routed(rate, ports),
+            Self::Vst3(instance) => instance.activate_routed(rate, ports),
         }
     }
 

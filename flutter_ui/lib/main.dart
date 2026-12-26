@@ -14,6 +14,7 @@ import 'package:lumit_flutter/shell/about_window_frb.dart' show lumitVersion;
 import 'package:lumit_flutter/shell/splash_window.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScanProgress, BridgeScanStage, rescanPlugins;
+import 'package:lumit_flutter/src/rust/api/export.dart' show exportQueueRestore;
 import 'package:lumit_flutter/src/rust/api/system.dart' show prepareGraphics;
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:lumit_flutter/state/install_site.dart';
@@ -97,23 +98,23 @@ Future<void> _start(List<String> args) async {
       handler: kDebugMode ? CustomHandler() : probeBridge);
   // The browser build's files live in the engine, so they come after it.
   await installFiles();
-  // The browser hands its graphics card over as a promise, so it is asked for
-  // here, before a project needs it.
-  if (kIsWeb && !await prepareGraphics()) throw l10n.webNoGraphicsCard;
+  final graphics = prepareGraphics();
+  if (kIsWeb) {
+    if (!await graphics) throw l10n.webNoGraphicsCard;
+  } else {
+    unawaited(graphics);
+  }
   unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
-  // Start with an empty project rather than nothing at all. Every document
-  // command — import, new composition, save — is disabled while there is no
-  // project, so booting without one left the whole File and Composition menu
-  // dead and no way to make it live: the first thing a user does needs
-  // something to do it *to*.
-  state.newProject();
   // macOS says what a double-click or a clicked link asked for in an event,
   // not on the command line. What has come so far joins the arguments.
   args = [...args, ...await takeOpenRequests()];
   final fromArgs = projectPathFromArgs(args) ??
       (probeProjectPath.isEmpty ? null : probeProjectPath);
+  // Only allocate the blank document and its render worker when opening into
+  // an empty editor. A document launch starts the worker for that file.
+  if (fromArgs == null) await state.newProject();
   // An invite link clicked in a browser starts Lumit with the link, and the
   // Shared project window opens on it once there is a window to open it in.
   state.launchInvite = inviteFromArgs(args);
@@ -145,6 +146,7 @@ Future<void> _start(List<String> args) async {
   // missing because the scan had not reached it yet.
   final scan = _scanPlugins();
   unawaited(showSplash());
+  if (!kIsWeb && probeProjectPath.isEmpty) unawaited(exportQueueRestore());
   await Future.wait([
     scan,
     ExpressionsMetadata.load(),
@@ -163,7 +165,9 @@ Future<void> _start(List<String> args) async {
   }
   if (fromArgs != null) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(state.openProject(fromArgs, launch: true));
+    unawaited(state.openProject(fromArgs, launch: true).whenComplete(() async {
+      if (state.project == null) await state.newProject(ask: false, blank: true);
+    }));
     });
   }
   // Where a new project's template is, which is the workspace's to say. The
@@ -192,6 +196,12 @@ Future<void> _start(List<String> args) async {
   listenToRunner(hidden: () {
     clearCache();
     clearVramCache();
+  }, reopen: () {
+    final project = state.project;
+    // Asking this writes out the edits still on their way to the journal,
+    // which the next start offers back.
+    project?.endedBadly();
+    return project?.path();
   });
   unawaited(applyBackground(ui.workspace));
   WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());

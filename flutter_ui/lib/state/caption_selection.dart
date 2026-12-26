@@ -9,32 +9,15 @@ import 'package:uuid/uuid.dart' show UuidValue;
 /// names them.
 class CaptionSelection extends ChangeNotifier {
   UuidValue? layer;
+  UuidValue? timelineLayer;
 
   Set<int> cues = const {};
 
-  /// The caption to open for typing, set with [typeRequest].
-  int? typing;
-
-  /// Bumped to ask the Captions panel to come to the front and open [typing]
-  /// for typing, from the Timeline or the Viewer.
-  final ValueNotifier<int> typeRequest = ValueNotifier(0);
-
   void choose(UuidValue? layer, Set<int> cues) {
     if (this.layer == layer && setEquals(this.cues, cues)) return;
+    if (layer != timelineLayer || cues.isEmpty) timelineLayer = null;
     this.layer = layer;
     this.cues = Set.unmodifiable(cues);
     notifyListeners();
-  }
-
-  void requestTyping(UuidValue layer, int cue) {
-    choose(layer, {cue});
-    typing = cue;
-    typeRequest.value++;
-  }
-
-  @override
-  void dispose() {
-    typeRequest.dispose();
-    super.dispose();
   }
 }

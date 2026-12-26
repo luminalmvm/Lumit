@@ -66,6 +66,7 @@ fn baked(
 fn job(path: &str, in_s: f64, out_s: f64, offset_s: f64) -> AudioJob {
     let item = Uuid::now_v7();
     AudioJob {
+        child: None,
         item,
         layer: item,
         clip: None,
@@ -144,6 +145,26 @@ fn the_signature_tracks_everything_that_changes_the_sound() {
         jobs_signature(&a, 12.0, 0.0),
         "a duration change re-plans"
     );
+}
+
+#[test]
+fn a_picture_only_edit_keeps_the_mix_stamp_but_an_audio_gain_edit_changes_it() {
+    use lumit_core::model::LayerKind;
+    let (_, mut comp) = bare();
+    let duration = comp.duration.0;
+    let make = |name, kind| crate::edits::base_layer(name, kind, duration, Default::default());
+    let picture = make("Picture".into(), LayerKind::Solid { def: Uuid::nil() });
+    let mut sound = make("Audio".into(), LayerKind::Null);
+    sound.audio_only = true;
+    let mut placed = job("audio.wav", 0.0, 1.0, 0.0);
+    placed.layer = sound.id;
+    let jobs = [placed];
+    comp.layers.push(sound);
+    let stamp = desk_signature(&comp, &jobs);
+    comp.layers.push(picture);
+    assert_eq!(desk_signature(&comp, &jobs), stamp);
+    comp.layers[0].audio_gain_db = -6.0;
+    assert_ne!(desk_signature(&comp, &jobs), stamp);
 }
 
 #[test]
@@ -258,7 +279,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
 /// share one, because that is the one strip the mixer draws.
 /// Past the bank's size the extras still sound and simply have no bar.
 #[test]
-fn meter_slots_follow_the_mixer_strips_and_the_bank_is_bounded() {
+fn meter_slots_follow_all_the_mixer_strips() {
     let rate = 48_000u32;
     let tone = || {
         Arc::new(lumit_media::audio::AudioBuffer {
@@ -282,24 +303,19 @@ fn meter_slots_follow_the_mixer_strips_and_the_bank_is_bounded() {
         "the shared row's two sources meter onto the one slot"
     );
 
-    let many: Vec<AudioJob> = (0..lumit_audio::plan::MAX_NODES + 3)
-        .map(|_| job("x.wav", 0.0, 1.0, 0.0))
-        .collect();
+    let many: Vec<AudioJob> = (0..259).map(|_| job("x.wav", 0.0, 1.0, 0.0)).collect();
     let mut decoded = HashMap::new();
     for j in &many {
         decoded.insert(j.item, tone());
     }
     let (plan, strips) = plan_of(&many, &decoded, rate, 1.0);
     assert_eq!(plan.clips.len(), many.len(), "every source still sounds");
-    assert_eq!(strips.len(), lumit_audio::plan::MAX_NODES);
-    assert_eq!(
-        plan.clips
-            .iter()
-            .filter(|c| c.node == lumit_audio::plan::NONE)
-            .count(),
-        3,
-        "the three past the bank have no bar"
-    );
+    assert_eq!(strips.len(), many.len());
+    assert!(plan
+        .clips
+        .iter()
+        .enumerate()
+        .all(|(i, c)| usize::from(c.node) == i));
 }
 
 /// Choosing an output closes the open stream and forgets what was loaded,
@@ -864,7 +880,13 @@ fn sound_can_be_built_again_after_a_build_that_crashed() {
     let _one = state_tests();
     let (doc, comp) = bare();
     lock().worker_busy = true;
-    prepare_with(comp.id, doc, 0, |_, _, _, _| panic!("a crash in a build"));
+    prepare_mix::prepare_with(
+        comp.id,
+        doc,
+        0,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        |_, _, _, _, _| panic!("a crash in a build"),
+    );
     let st = lock();
     assert!(!st.worker_busy && !st.polishing && st.build.is_none());
 }

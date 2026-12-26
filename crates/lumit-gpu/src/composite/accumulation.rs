@@ -63,7 +63,7 @@ impl Compositor {
     #[must_use]
     pub fn accumulator(&self, ctx: &GpuContext, width: u32, height: u32) -> Accumulator {
         let make_f32 = |label: &str| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width,
@@ -200,7 +200,7 @@ impl Compositor {
     pub fn resolve(&self, ctx: &GpuContext, mut running: Accumulator) -> wgpu::Texture {
         self.add_waiting(ctx, &mut running);
         let (width, height) = (running.width, running.height);
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("accumulate"),
             size: wgpu::Extent3d {
                 width,
@@ -335,7 +335,7 @@ impl Compositor {
         // pass reads one and writes the other, so the sum stays exact in fp32
         // and only the final resolve to the working format rounds.
         let make_f32 = |label: &str| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width,
@@ -356,7 +356,7 @@ impl Compositor {
         let a_view = accum_a.create_view(&Default::default());
         let b_view = accum_b.create_view(&Default::default());
 
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("accumulate"),
             size: wgpu::Extent3d {
                 width,
@@ -498,52 +498,28 @@ impl Compositor {
         target
     }
 
-    pub(super) fn accum_copy(&self, ctx: &GpuContext) -> std::sync::Arc<wgpu::RenderPipeline> {
-        let build = || {
-            std::sync::Arc::new(Self::accum_copy_pipeline(
-                ctx,
-                &self.shader,
-                &self.accum_pipeline_layout,
-            ))
-        };
-        match self.pipeline_accum_copy.lock() {
-            Ok(mut copies) => {
-                std::sync::Arc::clone(copies.entry(ctx.working()).or_insert_with(build))
-            }
-            Err(_) => build(),
-        }
-    }
-
-    pub(super) fn accum_copy_pipeline(
+    pub(super) fn accum_copy(
+        &self,
         ctx: &GpuContext,
-        shader: &wgpu::ShaderModule,
-        layout: &wgpu::PipelineLayout,
-    ) -> wgpu::RenderPipeline {
-        ctx.device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("composite-accum-copy"),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some("fs_copy_f32"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: ctx.working(),
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview: None,
-                cache: ctx.pipeline_cache(),
+    ) -> std::sync::Arc<crate::DeferredRenderPipeline> {
+        let format = ctx.working();
+        let mut copies = self
+            .pipeline_accum_copy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        copies
+            .entry(format)
+            .or_insert_with(|| {
+                std::sync::Arc::new(crate::colour::fullscreen_pipeline(
+                    &ctx.device,
+                    &self.accum_pipeline_layout,
+                    &self.shader,
+                    format,
+                    "composite-accum-copy",
+                    "vs_layer",
+                    "fs_copy_f32",
+                ))
             })
+            .clone()
     }
 }

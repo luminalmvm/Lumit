@@ -177,7 +177,7 @@ class _PortfolioCanvasState extends State<PortfolioCanvas> {
                   alignment: Alignment.topLeft,
                   child: SizedBox(
                     width: width,
-                    child: Entrance.fade(
+                    child: Entrance(
                         key: ValueKey<String>(look),
                         spec: scope.motion.swap,
                         child: drawn),

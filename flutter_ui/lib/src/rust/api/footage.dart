@@ -5,11 +5,14 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'blender.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
+import 'footage/analysis.dart';
 import 'interpret.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'multicam.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -20,7 +23,7 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `stored_path`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `source_file`, `stored_path`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -36,6 +39,11 @@ BridgeProxyState proxyPoll() =>
 /// Ask the running MAKE-PROXY job to stop. The half-written file is removed — a
 /// cancelled proxy leaves nothing pretending to be a finished one.
 void proxyCancel() => BridgeLib.instance.api.crateApiFootageProxyCancel();
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<WaveformSource>>
+abstract class WaveformSource implements RustOpaqueInterface {
+  Float32List columns({required List<double> samples});
+}
 
 /// A footage item's In and Out marks, in seconds of its own time. An end left
 /// unmarked is `None`, which reads as the item's own start or end.
@@ -285,6 +293,13 @@ class FootageReference {
         that: this,
       );
 
+  Future<void> auditionWords(
+          {required int stream,
+          required BridgeRational start,
+          required BridgeRational end}) =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceAuditionWords(
+          that: this, stream: stream, start: start, end: end);
+
   /// Where this 3D model's trip through Blender stands, `None` when it
   /// needs none or is done. Cheap: it reads nothing.
   BridgeBlenderState? blenderState() =>
@@ -454,28 +469,6 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceOnlineRoom(
           that: this, original: original);
 
-  /// Play this file's own sound from the top — the Project panel's preview
-  /// (docs/07 §3.1). `false` when the file cannot be found on this machine,
-  /// so the panel can hush the button rather than offer a play that is silent.
-  /// [`Self::preview_audio_from`] starts part way in.
-  ///
-  /// There is no composition behind it and no layer made: the file is decoded
-  /// and heard as it is. Stopping is [`crate::api::audio::audio_stop`] and
-  /// where it has got to is [`crate::api::audio::audio_clock`] — one pair of
-  /// speakers, so one transport, and playing a comp silences a preview.
-  ///
-  /// Whether this file *has* any sound is [`Self::media_info`]'s
-  /// `audio_codec`, which the panel already holds; asking again here would be
-  /// a second probe for an answer that is on the screen.
-  ///
-  /// A build with no decoder can open nothing, so it says so and the button
-  /// never appears.
-  ///
-  /// **A file with several audio streams is heard as it would be placed.**
-  /// `arrival` is the setting *Several audio streams arrive as*: left out
-  /// or the first stream, the preview is the first stream; mixed or a layer
-  /// each, it is every stream together, which is what the layers it would
-  /// become sound like.
   bool previewAudio({BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferencePreviewAudio(
           that: this, arrival: arrival);
@@ -576,7 +569,8 @@ class FootageReference {
   /// question about the disk, and this deliberately touches none.
   /// Show this footage's file in the desktop's own file manager. False when
   /// the file can't be found, or no window could be opened.
-  bool reveal() => BridgeLib.instance.api.crateApiFootageFootageReferenceReveal(
+  Future<bool> reveal() =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceReveal(
         that: this,
       );
 
@@ -713,6 +707,11 @@ class FootageReference {
           {required int maxEdge, required int frame}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceThumbnail(
           that: this, maxEdge: maxEdge, frame: frame);
+
+  Future<(BridgeAnalysisStatus, String, TimelineSource?)> timelineSource() =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceTimelineSource(
+        that: this,
+      );
 
   /// This item's transcript, or `None` before it has one.
   BridgeTranscript? transcript() =>

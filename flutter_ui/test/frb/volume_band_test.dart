@@ -27,7 +27,7 @@ void main() {
     final comp = p.state.project!.newComposition(name: 'Cut');
     p.uiState.setSelectedComp(comp);
     final music = p.state.project!.importFootage(path: _toneWavFile());
-    comp.addFootageLayer(footage: music, asSequence: false);
+    comp.addFootageLayer(footage: music);
     final layer = comp.getLayers().first;
     layer.setVolumeDb(
         value: const BridgeScalar.expression(
@@ -63,9 +63,10 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Cut');
     p.uiState.setSelectedComp(comp);
-    comp.addFootageLayer(
-        footage: p.state.project!.importFootage(path: _toneWavFile()),
-        asSequence: false);
+    final path = _toneWavFile();
+    final music = p.state.project!.importFootage(path: '$path.offline.mov');
+    comp.addFootageLayer(footage: music);
+    music.relink(path: path);
     final layer = comp.getLayers().first;
     layer.setSpan(
         span: const BridgeSpan(
@@ -134,8 +135,10 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Cut');
     p.uiState.setSelectedComp(comp);
-    final music = p.state.project!.importFootage(path: _toneWavFile());
-    comp.addFootageLayer(footage: music, asSequence: false);
+    final path = _toneWavFile();
+    final music = p.state.project!.importFootage(path: '$path.offline.mov');
+    comp.addFootageLayer(footage: music);
+    music.relink(path: path);
     p.uiState.model.refresh();
 
     tester.view.physicalSize = const Size(1280, 600);

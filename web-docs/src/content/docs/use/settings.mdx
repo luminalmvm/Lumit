@@ -154,9 +154,14 @@ The window resizes from its corner and opens where it was left.
   node graph runs between its two sockets: **Curved**, as shipped, **Angled**, which turns
   only at 45 or 90 degrees, or **Hanging**, which droops like a slack cable.
 - **Waveforms**: **Style** is **Plain** or **Frequency**, which splits the waveform into low,
-  mid and high bands. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
+  mid and high bands. **Channels** defaults to **Separate**, with one row per channel
+  when space allows. **Combined** shows peaks from both channels in a single waveform
+  even on tall tracks. This leaves stereo playback and export unchanged. **Anchor** draws it from the **Centre** or the **Bottom**. **Scale** is
   how its height follows the level: **Linear**, **Square root** or **Logarithmic**. They
-  ship as **Frequency**, **Centre** and **Square root**.
+  ship as **Plain**, **Centre** and **Square root**. **Anchor** and **Scale** apply
+  to clips in NLE, Audio and the Compositing timeline, and to bus and Master waveforms.
+  Choose **Linear** for peak heights proportional to the signal. **Square root** and
+  **Logarithmic** make quieter passages easier to see. These settings leave the sound unchanged.
 
 <Shot file="settings-room-day.webp" caption="Lantern in the Dark scheme, with Room on Day."/>
 
@@ -174,11 +179,11 @@ lands a little past its mark and comes back.
 | Motion | Full | Minimal | None |
 | --- | --- | --- | --- |
 | A digit changing while a number is dragged | The new digit rises in and the old one leaves, upwards for a rising number and downwards for a falling one. A digit that is spinning is drawn plainly | Changes at once | Changes at once |
-| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms fade | Appears at once |
-| A menu or dropdown closing | Fades back towards its corner | Goes at once | Goes at once |
-| A dialogue opening | Fades and grows into place | A 50 ms fade | Appears at once |
-| A dialogue closing | Fades and shrinks, with the dimming behind it | Goes at once | Goes at once |
-| A tooltip | Fades in after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
+| A menu or dropdown opening | Grows from the corner it opened at | A 50 ms reveal | Appears at once |
+| A menu or dropdown closing | Closes towards its corner | Goes at once | Goes at once |
+| A dialogue opening | Opens and settles into place | A 50 ms reveal | Appears at once |
+| A dialogue closing | Closes as the dimming lifts | Goes at once | Goes at once |
+| A tooltip | Opens after half a second, slides to the next control while the pointer moves along a bar, and goes at once | Appears and goes at once | Appears and goes at once |
 | The chip in a segmented switch and on the workspace names | Slides to the new choice | Moves in 50 ms | Moves at once |
 | The mark on the current tab of a panel group, and the line under the current tab of a window that has tabs, such as the [Previews window](/use/review-links/#the-previews-window) | Slides to the tab that comes forward | Moves in 50 ms | Moves at once |
 | A tick box being ticked | The tick is drawn | Ticked at once | Ticked at once |
@@ -186,10 +191,11 @@ lands a little past its mark and comes back.
 | An icon with two states, such as an effect's eye, Play or Snap. The switches in the Timeline's outline change at once | One icon turns into the other: the eye shuts, the padlock opens, Play folds into Pause | A 50 ms fade | Changes at once |
 | A number that cannot be read | The field shakes and its edge turns red | The edge turns red | The edge turns red |
 | A notice of a finished job, a finished export, and an addon just installed in **Settings ▸ Addons** | A disc pops and its tick is drawn | The mark is there at once | The mark is there at once |
-| A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right and fades, and one that times out sinks and fades. A job's ring turns into its tick in the same card | A 50 ms fade, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
-| An addon being installed after its download, and the account and library sync marks | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
+| A notice in the corner | Rises in from below. The pile springs apart under the pointer. A dismissed card slides right, and one that times out sinks away. A job's ring turns into its tick in the same card | A 50 ms reveal, and the pile opens in 50 ms. A still ring, then the tick | Appears, opens and goes at once |
+| An addon being installed after its download, the account and library sync marks, and **Publish** and a free address in the Portfolio window | A ring turns, then the tick is drawn | A still ring, then the tick | A still ring, then the tick |
 | A progress bar while work runs | A highlight crosses the fill | No highlight | No highlight |
-| A twirl | The triangle turns and the rows under it rise in | The triangle turns in 50 ms | Changes at once |
+| Selecting or deselecting nodes, graph keys and tracking points | The selection fades in and out in place, even when you reverse a box selection | A 50 ms change | Changes at once |
+| A twirl | The triangle turns. Control groups unfold and fold back under the heading | The triangle turns in 50 ms | Changes at once |
 | Reordering layers | The layer is carried and the rows it passes step aside | A line marks the place | A line marks the place |
 | Footage, a composition, an effect, a preset or a template being dragged | The chip lifts and leans with its speed. Dropped, it settles into the place. Outside the Timeline and the Viewer, a ring spreads from it. Let go elsewhere, it flies back to its row | The chip follows the pointer | The chip follows the pointer |
 | Layers making room for a drop in the Timeline | The rows slide down a row | Slide in 50 ms | Move at once |
@@ -199,9 +205,18 @@ lands a little past its mark and comes back.
 | A zoom in the Viewer, the Timeline or the Audio timeline | Glides to the new magnification | Changes at once | Changes at once |
 | Wires being gathered into a [tie](/use/nodes/#ties-and-reroute-points), or let out of one | The wires travel to their places | Move in 50 ms | Move at once |
 | A step of [the tour](/start/install/#the-tour) | The lit part and its card cross the window to the next | Changes at once | Changes at once |
-| A style being picked, and **Reduce transparency** being switched | The window fades from the old look to the new | A 50 ms fade | Changes at once |
+| A style being picked, and **Reduce transparency** being switched | The new look sweeps across the window | A 50 ms reveal | Changes at once |
 | **Get Lumit Pro** being pressed in the Lumit Pro window | The window changes to waiting for the payment, and a band of colour spreads from where the button was across it, bending and blurring it as it passes. Colour stays round the window's edges for a moment, then clears. With **Reduce transparency** on, the band is a line in the accent colour | Changes at once | Changes at once |
 | The pictures in the Lumit Pro window | Draw themselves in, then loop while Lumit is in front | Still | Still |
+| The Portfolio window while the page loads | A highlight crosses the bars | Still bars | Still bars |
+| **Page** and **Look** changing places in the Portfolio window | The new panel opens from the top | A 50 ms reveal | Change at once |
+| The page in the Portfolio window when a choice on **Look** is shown or set, and when **Desktop** and **Phone** change | The new look opens from the top | A 50 ms reveal | Changes at once |
+| A preview or a heading dragged over the page in the Portfolio window | A dashed place opens where it will land, and a dashed outline appears on the featured preview and grows to its edge under the pointer. Dropped, a ring in the page's accent contracts to the preview | A line marks the place, and the outline opens over 50 ms. No ring | A line marks the place, and the outline is there at once. No ring |
+| The pointer on a preview in the Portfolio window | The preview grows a little, a line in the page's accent draws along its top edge, and its two marks appear from the top | The same in 50 ms, with the line there at once | At once |
+| A preview ticked onto the page in the Portfolio window, or taken off it | The new preview rises in, one taken off draws back, and the others slide to their places | The others slide in 50 ms | Changes at once |
+| A preview being featured in the Portfolio window | The star fills, and the preview opens at the top of the page | The preview opens over 50 ms | Changes at once |
+| A preview ticked or chosen out of sight in the Portfolio window | The page scrolls to it | The page jumps to it | The page jumps to it |
+| **Stats** in the Portfolio window when the range changes | Each digit that changes rises in, and the chart and the lists open from the top | The chart and the lists open from the top over 50 ms | Changes at once |
 
 The cache meters, the timecode, and values that change during playback do not animate at
 any level.
@@ -244,8 +259,8 @@ Every command and its shortcut, grouped by where it works. The defaults are list
   force under a name, in the [library](/use/library/). The row reads **Custom** once a
   shortcut has changed since. The Vegas preset puts split on `S`, snapping on `F8`, zoom on
   `↑` and `↓` and on the wheel with no key held, looping on `Q`, grouping on `G` and `U`,
-  the Cut timeline's switches on `Ctrl`+`L`, `Ctrl`+`Shift`+`X` and `Alt`+`F8`, and sets
-  **Clip drags in Cut** to **Vegas**. The other two presets set it to **Lumit default**, and
+  the NLE timeline's switches on `Ctrl`+`L`, `Ctrl`+`Shift`+`X` and `Alt`+`F8`, and sets
+  **Clip drags in NLE** to **Vegas**. The other two presets set it to **Lumit default**, and
   a saved set leaves it. See
   [the two presets](/reference/shortcuts/#the-after-effects-preset).
 - **Keymap file ▸ Import…** and **Export…** read and write the whole keymap as a `.json`
@@ -272,8 +287,8 @@ would clash in one panel swap keys. The same keys zoom with a trackpad or Magic 
 which takes `Alt` where the wheel needs no key.
 
 **Dragging** sets the modifier that breaks or joins handles in the
-[graph editor](/use/graph-editor/): `Alt` or `Ctrl`. **Clip drags in Cut** picks
-**Lumit default** or **Vegas** drags for the [Cut timeline](/use/cutting/#vegas-drags).
+[graph editor](/use/graph-editor/): `Alt` or `Ctrl`. **Clip drags in NLE** picks
+**Lumit default** or **Vegas** drags for the [NLE timeline](/use/cutting/#vegas-drags).
 
 ## Timeline
 
@@ -283,11 +298,8 @@ which takes `Alt` where the wheel needs no key.
   (**Retime opens to Speed**) and whether it reads in seconds rather than as a timecode
   (**Retime values in seconds**), whether a **Colour mixing** row left on **Project** is
   shown, in Effect controls and under a shape's gradient fill or stroke
-  (**Show every Colour mixing row**), whether video and image sequences are placed in a
-  [Sequence layer](/use/sequence-layers/) automatically (**Video arrives as a Sequence
-  layer**), whether a video's sound in the [Cut timeline](/use/cutting/) goes **On its own
-  track** or **With the picture** (**Video sound in Cut**), whether its tracks stand in any
-  order (**Cut tracks in any order**), whether pasted layers keep their original time rather
+  (**Show every Colour mixing row**), whether tracks in the [NLE timeline](/use/cutting/) stand in any
+  order (**NLE tracks in any order**), whether pasted layers keep their original time rather
   than pasting at the playhead (**Paste layers at their original time**), whether the
   playhead stays where playback stopped rather than going back to where it started
   (**Playhead stays where playback stopped**), and whether zooming time with the scroll
@@ -302,10 +314,10 @@ which takes `Alt` where the wheel needs no key.
   controls**), whether Effect controls shows its keyframes beside the parameters
   (**Keyframes in Effect controls**), whether an ease opens in a popup or the
   [Easing panel](/use/workspaces/) (**Shape eases in a popup**), and whether sound dragged
-  in the Cut or Audio timeline, and an Audio layer moved by its bar in the Timeline, lands
+  in the NLE or Audio timeline, and an Audio layer moved by its bar in the Timeline, lands
   on whole frames (**Sound moves in whole frames**).
   **Sound plays on through a freeze** and **Default transition** are for the
-  [Cut timeline](/use/cutting/#fades-and-dissolves).
+  [NLE timeline](/use/cutting/#fades-and-dissolves).
 - **Node graphs**: whether `Tab` (**Tab opens node search**) or `Shift+A` (**Shift+A opens
   node search**) on a node graph canvas opens [node search](/use/nodes/), both on by
   default, and whether a right-click on empty canvas opens the search instead of the
@@ -339,8 +351,18 @@ which takes `Alt` where the wheel needs no key.
   while playing, not to export, and is kept for this machine.
 - **Normalise to**, −24 to 0 dB, −1 by default. Where **Normalise** puts a sound's loudest
   sample.
-- **Scrub when dragging the playhead**: a plain drag on a ruler plays the sound as
-  [scrubbing](/use/audio/#scrubbing) does with `Ctrl`. Off by default.
+- **Scrub when dragging the playhead** lets you hear [short snippets](/use/audio/#scrubbing)
+  while dragging the ruler or moving the playhead with `C`. Off by default.
+- **Shuttle speeds** selects the speeds above 1× for `J` and `L`. Pick any combination
+  of 2× through 8×, 16× and 32×. Normal speed is always available.
+- **Shuttle step** sets how much `Shift+J` and `Shift+L` change the current speed
+  in either direction. The default is 0.5×. Fine steps can land between the selected
+  speeds and reach up to 32×.
+- **Shuttle audio** controls sound during `J` and `L` playback. **Speech** is the default.
+  It matches and overlaps sections of the waveform to keep voices at their usual pitch.
+  **Spectral (music)** preserves pitch by processing the frequencies in the mix.
+  **VariSpeed (tape)** changes pitch with speed. The choice applies in both directions
+  and leaves ordinary playback and scrubbing alone.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
   [Touch or Trim](/use/mixing/#automation) takes to glide back to its keys.
 
@@ -355,7 +377,7 @@ The copies go in an `autosaves/` folder beside the project. See
 
 ## Export
 
-What the export dialogue opens on.
+What the Export page opens on.
 
 <Shot file="settings-export.webp" caption="The Export page."/>
 
@@ -378,8 +400,9 @@ What the export dialogue opens on.
   which lowers the resolution to keep time. See [Preview and playback](/use/preview/).
   **Full resolution while dragging** draws a value drag at the Viewer's own resolution
   rather than a reduced one.
-- **Adaptive resolution limit**: how coarse a slow drag may be drawn. **Auto**, or **1/2**,
-  **1/4**, **1/8** or **1/16**.
+- **Adaptive resolution limit** sets the lowest resolution for scrubbing, live edits
+  and adaptive playback. **Disable** keeps the Viewer's selected resolution. Choose
+  **Auto** or a fraction to allow smaller previews.
 - **Wireframe while dragging**: off by default. A drag draws each layer as the outline of
   its rectangle, and the release draws the frame.
 - **Decode footage at shown size**: on by default. A footage layer shown smaller than its
@@ -421,6 +444,15 @@ What the export dialogue opens on.
   The line under **Where** names the folder in use, or reads
   **No folder Lumit may write to.** A choice for This project is saved in the project and
   can be undone.
+- **Timeline media cache** shows the combined disk use of waveforms, colour strips,
+  the pictures on Project and Library tiles, and audio saved for transcript corrections
+  across all projects. This includes
+  small checks saved alongside waveforms that help effects find the right samples.
+  **Clear** asks before removing these files. Your footage, transcripts, projects
+  and video seek indexes stay in place. Lumit can cache the media again as you edit.
+- **Library**: **Unused copies** is the disk space taken by files the Library copied that
+  none of its items use any more. **Clear** asks first. A project that uses one of those
+  files shows it as missing.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or
@@ -443,6 +475,11 @@ The model runtime and the model packs, and installed [extensions](/use/extension
 - **Runtime**: the **Model runtime**, with **Install**, or once installed **Remove**. Once an
   effect has asked for it, the line under it says what it is running on, or that it would
   not load. With files missing it says **Files are missing**.
+- Under **Transcription**, choose a [speech model](/use/addons/#transcription) for new
+  transcripts. **Automatic** chooses the recommended model for each language.
+  **Compact** prefers Cohere Nano or Qwen3 ASR 0.6B where available. You can
+  change the choice in **Transcribe** or **Create Captions**. Existing transcripts
+  and captions keep their text and timing.
 - **Installed**: each addon with its licence, size and what it does, and **Remove**. One
   with files missing says **Files are missing**.
 - **Available**: **Catalogue ▸ Check for addons** lists what can be downloaded, each with
@@ -474,8 +511,9 @@ Some settings stay on this computer and are not synced. They are listed under
 [Sync](/use/profiles/#sync).
 
 :::note[Not built yet]
-There is no page listing installed [plugins](/use/plugins/). Switching one off is a command
-on its row in the Effects & presets panel.
+**Audio plugins** manages the folders and installed effects for [CLAP and VST3](/use/audio-plugins/).
+For [OpenFX plugins](/use/plugins/), switching one off is a command
+on its row in the Effects panel.
 :::
 
 ## In the browser

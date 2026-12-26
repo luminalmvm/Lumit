@@ -20,6 +20,7 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -31,6 +32,8 @@ import 'shell.dart';
 import 'solid.dart';
 import 'state.dart';
 import 'template/library.dart';
+import 'template/library_source.dart';
+import 'timeline_preset.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
@@ -397,6 +400,10 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceAutosave(
           that: this, projectPath: projectPath, keep: keep);
 
+  PropertyEdit beginPropertyEdit({int? revision}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceBeginPropertyEdit(
+          that: this, revision: revision);
+
   /// Begin an undo group: everything committed until [`Self::end_undo_group`]
   /// becomes **one** undo step (docs/07 §4.7).
   ///
@@ -558,15 +565,14 @@ class ProjectReference {
         that: this,
       );
 
-  /// Correct words, across any number of items, as one undo step. Each
-  /// edit puts `texts` where `remove` words from `at` were: the same number
-  /// keep their times, speaker and paragraph, any other number is spread
-  /// over the stretch of those that changed, and no texts takes them out of the
-  /// transcript. The media is never touched. Several edits to one item are
-  /// read against the transcript as it stands, so they must not overlap.
-  void correctWords({required List<BridgeWordsEdit> edits}) => BridgeLib
-      .instance.api
-      .crateApiProjectProjectReferenceCorrectWords(that: this, edits: edits);
+  List<BridgeCompositionKind> compositionKinds({List<UuidValue>? items}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceCompositionKinds(
+          that: this, items: items);
+
+  Future<BridgeCorrection> correctWords(
+          {required List<BridgeWordsEdit> edits}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceCorrectWords(
+          that: this, edits: edits);
 
   /// A new group with nothing in its grades yet, and `shots` in it, each
   /// leaving any group it was in. Answers its id.
@@ -700,12 +706,14 @@ class ProjectReference {
   Future<BridgeImported> importFiles(
           {required List<String> paths,
           required List<String> bins,
+          UuidValue? parent,
           BridgeAiImport? aiImport,
           RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportFiles(
           that: this,
           paths: paths,
           bins: bins,
+          parent: parent,
           aiImport: aiImport,
           onProgress: onProgress);
 
@@ -866,6 +874,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceNewNodeGraph(
           that: this, name: name, settings: settings);
 
+  CompositionReference newTimeline(
+          {required String name, BridgeCompSettings? settings}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNewTimeline(
+          that: this, name: name, settings: settings);
+
   /// The name a comp made right now would get, if nobody typed one — "Comp 3"
   /// when the project holds two. What the New composition dialog puts in its
   /// Name field before the user touches it, so the field shows the same name
@@ -968,6 +981,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferencePlaceTemplate(
           that: this, path: path, folder: folder);
 
+  Future<BridgeLibraryPreview> previewLibraryAsset(
+          {required String path, required bool package}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePreviewLibraryAsset(
+          that: this, path: path, package: package);
+
   /// The project's colour shelf, in the order the colours were kept.
   ///
   /// Empty for a project nobody has kept a colour in. The picker reads this
@@ -981,6 +999,12 @@ class ProjectReference {
   void redo() => BridgeLib.instance.api.crateApiProjectProjectReferenceRedo(
         that: this,
       );
+
+  void rememberEditPlayhead(
+          {required UuidValue comp, required int before, required int after}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceRememberEditPlayhead(
+              that: this, comp: comp, before: before, after: after);
 
   void renameGradeGroup({required UuidValue group, required String name}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRenameGradeGroup(
@@ -1651,6 +1675,11 @@ class ProjectReference {
         that: this,
       );
 
+  (UuidValue, int)? takeHistoryPlayhead() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceTakeHistoryPlayhead(
+        that: this,
+      );
+
   /// The templates in this project that the library has a newer version of.
   List<BridgeTemplateUpdate> templateUpdates() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceTemplateUpdates(
@@ -1736,6 +1765,18 @@ class ProjectReference {
   /// to work cannot quietly ship the small picture.
   bool useProxies() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceUseProxies(
+        that: this,
+      );
+
+  List<UuidValue> usedItemIds() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedItemIds(
+        that: this,
+      );
+
+  /// The stretches of each item that compositions show, in seconds of the
+  /// item's own time.
+  Future<List<BridgeUsedRange>> usedRanges() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedRanges(
         that: this,
       );
 

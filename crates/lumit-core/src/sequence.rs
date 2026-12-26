@@ -19,7 +19,7 @@
 //! elsewhere; cutting (§8) and the graph lenses (§9) build on top.
 
 use crate::anim::{Animation, CubicSpan, Keyframe, Property, SideInterp};
-use crate::model::{default_true, is_true, Composition, EffectInstance, Layer, LayerKind};
+use crate::model::{default_true, is_true, Composition, EffectInstance};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
@@ -27,9 +27,21 @@ use uuid::Uuid;
 
 pub mod clip_gain;
 mod clip_opacity;
+pub mod clock;
+pub mod edit;
+mod editing;
+pub mod effect_stack;
+pub mod geometry;
+pub mod list;
+pub mod nested;
+pub mod ownership;
+mod picture_index;
+pub mod placement;
+pub mod selection;
 mod speed;
 pub mod spoken;
 pub mod takes;
+pub mod transfer;
 pub mod transition;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +49,7 @@ pub enum ClipSource {
     Footage(Uuid),
     Comp(Uuid),
     Solid(Uuid),
+    Adjustment,
 }
 
 impl ClipSource {
@@ -44,6 +57,7 @@ impl ClipSource {
     pub fn id(self) -> Uuid {
         match self {
             Self::Footage(id) | Self::Comp(id) | Self::Solid(id) => id,
+            Self::Adjustment => Uuid::nil(),
         }
     }
 }
@@ -159,13 +173,41 @@ impl Fade {
 /// One clip on a Sequence layer (docs/03-DATA-MODEL.md §5.3). Times are exact
 /// rationals in seconds; `place_*` are on the layer's timeline, `source_*`
 /// index into the clip's source.
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub struct Clip(std::sync::Arc<ClipData>);
+
+impl PartialEq for Clip {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || *self.0 == *other.0
+    }
+}
+
+impl std::ops::Deref for Clip {
+    type Target = ClipData;
+    fn deref(&self) -> &ClipData {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Clip {
+    fn deref_mut(&mut self) -> &mut ClipData {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<ClipData> for Clip {
+    fn from(data: ClipData) -> Self {
+        Self(std::sync::Arc::new(data))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Clip {
+pub struct ClipData {
     pub id: Uuid,
     pub source: ClipSource,
-    /// The angle a multicam clip plays: one Sequence layer of the comp it
-    /// plays, by id ([`crate::multicam`]). Unset on every other clip, and left
-    /// out of the file then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjustment_coverage: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<Uuid>,
     /// Trim into the source (seconds).
@@ -204,6 +246,16 @@ pub struct Clip {
     /// ahead of the row's own (docs/impl/audio-timeline.md §4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Box<geometry::PicturePlacement>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<crate::mask::Mask>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint: Vec<crate::paint::PaintStroke>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub puppet: Option<Box<crate::puppet::PuppetBlock>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Box<crate::graph::LayerGraph>>,
     /// The values this clip hands the graphics template it places: what
     /// [`crate::model::Layer::graph_inputs`] is to a Precomp layer. Keyed
     /// from the clip's own start, as its effects are. `None` is a clip that
@@ -232,6 +284,8 @@ pub struct Clip {
     /// file while unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked_by_user: bool,
     /// Which of its file's audio streams this clip sounds, for a footage clip
     /// of a file with more than one. The first unless it has been told
     /// otherwise, and left out of the file until then.
@@ -265,6 +319,8 @@ pub struct Clip {
     pub opacity: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub takes: Vec<takes::Take>,
+    #[serde(default, skip_serializing_if = "transition::edge::empty")]
+    pub edges: [Option<Box<EffectInstance>>; 2],
     /// What the overlap at this clip's start draws as, when another clip runs
     /// into it on a picture row ([`transition`]). Unset is the dissolve, and is
     /// left out of the file.
@@ -275,43 +331,6 @@ pub struct Clip {
 }
 
 impl Clip {
-    pub fn new(
-        source: ClipSource,
-        source_in: Rational,
-        source_out: Rational,
-        place_start: Rational,
-        place_duration: Rational,
-    ) -> Self {
-        Self {
-            id: Uuid::now_v7(),
-            source,
-            angle: None,
-            source_in,
-            source_out,
-            place_start,
-            place_duration,
-            retime: None,
-            interpolation: Interpolation::default(),
-            fade_in: Fade::default(),
-            fade_out: Fade::default(),
-            effects: Vec::new(),
-            inputs: None,
-            grade_versions: None,
-            fx: true,
-            gain_db: clip_gain::unity(),
-            link: None,
-            audio_streams: crate::model::AudioStreams::default(),
-            audible: true,
-            blend: None,
-            label: None,
-            group: None,
-            opacity: 1.0,
-            takes: Vec::new(),
-            transition: None,
-            extra: serde_json::Map::new(),
-        }
-    }
-
     /// The effect the overlap at this clip's start draws as, or `None` for the
     /// dissolve, which is also what a bypassed one draws as.
     pub fn drawn_transition(&self) -> Option<&EffectInstance> {
@@ -323,751 +342,6 @@ impl Clip {
         self.place_start
             .checked_add(self.place_duration)
             .unwrap_or(self.place_start)
-    }
-
-    /// A two-key retime running from `source_in` at `v0` to `v1` across the
-    /// clip — the straight-line speed the Vegas envelope authors.
-    ///
-    /// The keys carry their endpoint speeds as tangents, and the source
-    /// position they reach is the area under that straight line: the average
-    /// of the two speeds times the duration. That makes the cubic between them
-    /// have an exactly linear derivative, so the ramp the envelope draws and
-    /// the curve stored here are the same curve rather than two descriptions
-    /// of one.
-    fn ramp_property(&self, v0: Rational, v1: Rational) -> Option<(Property, Rational)> {
-        let d = self.place_duration;
-        let mean = v0
-            .checked_add(v1)
-            .ok()?
-            .checked_div(Rational::new(2, 1).ok()?)
-            .ok()?;
-        let source_out = self.source_in.checked_add(mean.checked_mul(d).ok()?).ok()?;
-        let chord = if d > Rational::ZERO {
-            source_out
-                .checked_sub(self.source_in)
-                .ok()?
-                .checked_div(d)
-                .ok()?
-                .to_f64()
-        } else {
-            0.0
-        };
-        // A side whose speed is already the chord stays Linear: the two are
-        // the same curve, and the bezier form would only change how the key
-        // draws (the same rule the envelope editor follows).
-        let side = |v: Rational| {
-            if (v.to_f64() - chord).abs() < 1e-12 {
-                SideInterp::Linear
-            } else {
-                SideInterp::Bezier {
-                    speed: v.to_f64(),
-                    influence: 1.0 / 3.0,
-                }
-            }
-        };
-        Some((
-            Property {
-                animation: Animation::Keyframed(vec![
-                    Keyframe {
-                        time: Rational::ZERO,
-                        value: self.source_in.to_f64(),
-                        interp_in: SideInterp::Linear,
-                        interp_out: side(v0),
-                    },
-                    Keyframe {
-                        time: d,
-                        value: source_out.to_f64(),
-                        interp_in: side(v1),
-                        interp_out: SideInterp::Linear,
-                    },
-                ]),
-                extra: serde_json::Map::new(),
-            },
-            source_out,
-        ))
-    }
-
-    /// This clip with a single speed *ramp* — speed running straight from `v0`
-    /// to `v1` across the clip — its place on the layer unchanged (beat-sync).
-    /// The montage speed gesture; `source_out` follows from the integral.
-    ///
-    /// The eased shapes the segment store offered (Slow/Fast/Smooth/Sharp) are
-    /// not here: they belong to the preset shelf, which is being reworked
-    /// (docs/TODO.md) and will be rebuilt on the property like everything else
-    /// that moved off the segment store.
-    pub fn with_ramp(&self, v0: Rational, v1: Rational) -> Clip {
-        match self.ramp_property(v0, v1) {
-            Some((retime, source_out)) => Clip {
-                retime: Some(retime),
-                source_out,
-                ..self.clone()
-            },
-            // Arithmetic that will not fit leaves the clip exactly as it was,
-            // which is always a legal clip.
-            None => self.clone(),
-        }
-    }
-
-    /// The map this clip actually plays by: its own, or the identity it is
-    /// playing without one.
-    ///
-    /// The identity runs from [`Self::source_in`] — **not from zero**. That
-    /// distinction is the whole reason this exists: every clip after a cut
-    /// starts part way into its source, and anything that assumed a clip's
-    /// map began at source zero sent it back to the top of the media the
-    /// moment it was retimed. Read the effective map and there is nothing to
-    /// assume.
-    pub fn effective_retime(&self) -> Property {
-        if let Some(map) = &self.retime {
-            return map.clone();
-        }
-        let end = self
-            .source_in
-            .checked_add(self.place_duration)
-            .unwrap_or(self.source_in);
-        Property {
-            animation: Animation::Keyframed(vec![
-                Keyframe {
-                    time: Rational::ZERO,
-                    value: self.source_in.to_f64(),
-                    interp_in: SideInterp::Linear,
-                    interp_out: SideInterp::Linear,
-                },
-                Keyframe {
-                    time: self.place_duration,
-                    value: end.to_f64(),
-                    interp_in: SideInterp::Linear,
-                    interp_out: SideInterp::Linear,
-                },
-            ]),
-            extra: serde_json::Map::new(),
-        }
-    }
-
-    /// This clip placed over `start..end` of its row instead, at whatever
-    /// speed that takes: the same stretch of source, with its map scaled to
-    /// the new length. `None` for an empty span or on overflow.
-    pub fn stretched(&self, start: Rational, end: Rational) -> Option<Clip> {
-        let length = end.checked_sub(start).ok()?;
-        if length <= Rational::ZERO || self.place_duration <= Rational::ZERO {
-            return None;
-        }
-        let k = length.checked_div(self.place_duration).ok()?;
-        let map = self.effective_retime();
-        let animation = match &map.animation {
-            Animation::Keyframed(keys) => {
-                Animation::Keyframed(crate::retime::stretch_keys(keys, Rational::ZERO, k)?)
-            }
-            held => held.clone(),
-        };
-        Some(Clip {
-            place_start: start,
-            place_duration: length,
-            retime: Some(Property {
-                animation,
-                extra: map.extra,
-            }),
-            ..self.clone()
-        })
-    }
-
-    /// The clip's single constant speed (1.0 = source rate), or None when its
-    /// map says something one number cannot.
-    ///
-    /// Read across **every** span, not just a two-key map: extending a clip
-    /// adds a key at the same speed, and three keys in a straight line are
-    /// still one constant speed however many of them there are.
-    pub fn constant_speed(&self) -> Option<f64> {
-        let Some(speeds) = self.span_speeds() else {
-            return self.retime.is_none().then_some(1.0);
-        };
-        let first = *speeds.first()?;
-        speeds
-            .iter()
-            .all(|v| (v - first).abs() < 1e-6)
-            .then_some(first)
-    }
-
-    /// The speed at both ends of every span, with the span's average between
-    /// them, in order. None when the clip is not retimed, or its map is not
-    /// keyframed.
-    ///
-    /// The average alone cannot tell a ramp from a constant, 100% into 300%
-    /// from a flat 200%. The ends alone cannot tell an ease, which is at 0 at
-    /// both, from a freeze.
-    fn span_speeds(&self) -> Option<Vec<f64>> {
-        let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
-            return None;
-        };
-        if keys.len() < 2 {
-            return None;
-        }
-        let keys = &*crate::anim::dynamic::baked(keys);
-        // Through `resolved_side`, so an automatic tangent reads as the speed
-        // its neighbours give it rather than as the ease it is remembering.
-        let side = |s: SideInterp, chord: f64| match s {
-            SideInterp::Bezier { speed, .. } => speed,
-            SideInterp::Hold => 0.0,
-            SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
-        };
-        let mut out = Vec::with_capacity((keys.len() - 1) * 3);
-        for i in 0..keys.len() - 1 {
-            let dt = keys[i + 1].time.checked_sub(keys[i].time).ok()?.to_f64();
-            if dt <= 0.0 {
-                return None;
-            }
-            let chord = (keys[i + 1].value - keys[i].value) / dt;
-            out.push(side(crate::anim::resolved_side(keys, i, true), chord));
-            out.push(chord);
-            out.push(side(crate::anim::resolved_side(keys, i + 1, false), chord));
-        }
-        Some(out)
-    }
-
-    /// The speed the clip leaves at, and the one it arrives at — the ends of
-    /// [`Self::span_speeds`]. Used when a clip is extended, so the map is
-    /// carried on at the speed it was already going rather than at 1×.
-    fn end_speeds(&self) -> Option<(f64, f64)> {
-        let speeds = self.span_speeds()?;
-        Some((*speeds.first()?, *speeds.last()?))
-    }
-
-    /// The clip's ramp as `(start speed, end speed)` when its map is two keys
-    /// — the shape the envelope authors. None for anything richer, which the
-    /// timeline cannot show as a pair of numbers.
-    pub fn ramp_view(&self) -> Option<(f64, f64)> {
-        let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
-            return None;
-        };
-        if keys.len() != 2 {
-            return None;
-        }
-        self.end_speeds()
-    }
-
-    /// How far this clip's source runs either side of its trim, on the
-    /// **layer's** own clock: `(first source moment, last source moment)` as
-    /// layer-local times, or `None` when the reach is not knowable.
-    ///
-    /// In plain terms: the clip shows a window onto a longer piece of media,
-    /// and this says where that whole piece would sit on the row if none of it
-    /// had been trimmed away — which is the faint outline the Timeline draws
-    /// around a trimmed clip (docs/15-DESIGN.md §12A.1).
-    ///
-    /// The clip-level twin of the layer bar's bounds, and it follows the same
-    /// three rules:
-    ///
-    /// * an un-retimed clip plays its source alongside its own clock from
-    ///   [`Self::source_in`], so source moment zero sits `source_in` before the
-    ///   clip's start and the source's last moment `source_duration` after
-    ///   that;
-    /// * a **retimed** clip has no reach — its map decides for itself which
-    ///   source moment each of its own frames shows, so its length stops being
-    ///   the source's business (docs/04-RETIMING.md);
-    /// * a source whose length could not be read has no reach either, rather
-    ///   than one pinned to a guess.
-    ///
-    /// `source_duration` is passed in because the document does not hold it: a
-    /// nested comp's is on the comp, and a footage item's comes from the media
-    /// probe, so only the caller can know it. Nothing is clamped — a clip
-    /// dragged so its source would begin before the row's origin reports a
-    /// negative first moment, exactly as a layer's bounds do.
-    pub fn source_reach(&self, source_duration: Option<Rational>) -> Option<(Rational, Rational)> {
-        if self.retime.is_some() {
-            return None;
-        }
-        let start = self.place_start.checked_sub(self.source_in).ok()?;
-        let end = start.checked_add(source_duration?).ok()?;
-        Some((start, end))
-    }
-
-    pub fn contains(&self, lt: f64) -> bool {
-        lt >= self.place_start.to_f64() && lt < self.place_end().to_f64()
-    }
-
-    /// The source time (seconds) shown at layer-local time `lt`, via the
-    /// clip's retime (which maps clip-local time → source time). Only
-    /// meaningful when [`Self::contains`] is true.
-    pub fn source_time(&self, lt: f64) -> f64 {
-        let clip_time = crate::time::layer_time(lt, self.place_start);
-        crate::time::on_grid(match &self.retime {
-            Some(map) => map.value_at(clip_time),
-            None => self.source_in.to_f64() + clip_time,
-        })
-    }
-
-    /// [`Self::source_time`] held inside the clip's trim, which is the moment
-    /// the render draws and the cache key names: on overrun the mapped source
-    /// position holds at the clip's [source_in, source_out] boundary rather
-    /// than running on into media past the trim (docs/04 §7.2). The raw map
-    /// stays available through [`Self::source_time`] for overrun detection.
-    /// A keyframed map holds at its own first and last key, and may pass the
-    /// trim between them where it turns round. `.max().min()` avoids
-    /// `f64::clamp`'s panic on a NaN map (engine crates never panic).
-    pub fn held_source_time(&self, lt: f64) -> f64 {
-        let shown = self.source_time(lt);
-        let Some((from, to)) = self.trim_window() else {
-            return shown;
-        };
-        shown.max(from.to_f64()).min(to.to_f64())
-    }
-
-    #[must_use]
-    pub fn trim_window(&self) -> Option<(Rational, Rational)> {
-        if matches!(&self.retime, Some(map) if matches!(map.animation, Animation::Keyframed(_))) {
-            return None;
-        }
-        let (a, b) = (self.source_in, self.source_out);
-        Some((a.min(b), a.max(b)))
-    }
-
-    /// Which moment of `nested` a clip that plays it shows at layer time
-    /// `lt`. Composition time is source time, so this is
-    /// [`Self::held_source_time`], and a Retime that runs past the comp holds
-    /// its last frame, as [`crate::model::nested_source_time`] holds a
-    /// Precomp layer's. The one place a clip's composition is given a time,
-    /// so the frame key, the decode plan and the draw agree on it.
-    pub fn nested_time(&self, nested: &Composition, lt: f64) -> f64 {
-        let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
-        let last = crate::time::on_grid(last);
-        if self.retime.is_none() {
-            // A template with an intro or an outro fits the clip's length:
-            // its ends keep their speed and the stretch between them takes
-            // what is left. Retime on the clip is the more exact
-            // instruction, and turns this off.
-            if let Some(timing) = nested.template_timing() {
-                let ends = self.inputs.as_ref().map_or(
-                    crate::template::time::Ends::BOTH,
-                    crate::fx::effects::template::ends,
-                );
-                let along = crate::time::layer_time(lt, self.place_start);
-                let length = self.place_duration.to_f64();
-                return crate::template::time::copy_time(timing, ends, length, along)
-                    .min(last)
-                    .max(0.0);
-            }
-            return self.held_source_time(lt);
-        }
-        self.held_source_time(lt).min(last).max(0.0)
-    }
-
-    /// The exact source time shown at layer time `at`, through the clip's
-    /// Retime and held at its trim as [`resolve`] holds it. Where
-    /// [`Self::source_time`] is the float the renderer samples with, this is
-    /// an answer to keep, on the flick grid where a map had to be read. None
-    /// on overflow.
-    pub fn source_at(&self, at: Rational) -> Option<Rational> {
-        let tau = at.checked_sub(self.place_start).ok()?;
-        let shown = match &self.retime {
-            None => self.source_in.checked_add(tau).ok()?,
-            Some(map) => {
-                Rational::from_f64_on_grid(map.value_at(tau.to_f64()), Rational::FLICK_DEN).ok()?
-            }
-        };
-        Some(match self.trim_window() {
-            Some((from, to)) => shown.max(from).min(to),
-            None => shown,
-        })
-    }
-
-    /// How far the clip's end, or its start with `at_start`, can be carried
-    /// outward before it asks for source its media does not have, as a length
-    /// on the layer. `source_duration` is the media's own length, which only
-    /// the caller can know ([`Self::source_reach`]).
-    ///
-    /// None when nothing holds the edge: a frozen edge uses no source, and a
-    /// source whose length could not be read has no end to run past. The top
-    /// of the source is always known, so an edge running towards it is held
-    /// either way.
-    pub fn spare(&self, at_start: bool, source_duration: Option<Rational>) -> Option<Rational> {
-        let speed = self
-            .end_speeds()
-            .map_or(1.0, |(v0, v1)| if at_start { v0 } else { v1 });
-        if speed == 0.0 {
-            return None;
-        }
-        // Carried outward, a head playing forwards and a tail playing
-        // backwards run towards the top of the source, and the other two
-        // towards its end.
-        let edge = if at_start {
-            self.source_in
-        } else {
-            self.source_out
-        };
-        let left = if at_start == (speed > 0.0) {
-            edge
-        } else {
-            source_duration?.checked_sub(edge).ok()?
-        }
-        .max(Rational::ZERO);
-        if speed.abs() == 1.0 {
-            return Some(left);
-        }
-        Rational::from_f64_on_grid(left.to_f64() / speed.abs(), Rational::FLICK_DEN).ok()
-    }
-
-    /// A copy of this clip that is a clip of its own: a fresh id, and fresh
-    /// ids down its effect stack, since an effect is found by its id alone.
-    /// The link is kept, and is the caller's to pair again.
-    pub fn duplicate(&self) -> Clip {
-        Clip {
-            id: Uuid::now_v7(),
-            effects: respawn(&self.effects),
-            inputs: self
-                .inputs
-                .as_ref()
-                .and_then(|i| respawn(std::slice::from_ref(i)).pop()),
-            grade_versions: crate::grade::versions::respawned(&self.grade_versions, Rational::ZERO),
-            transition: self
-                .transition
-                .as_ref()
-                .and_then(|t| respawn(std::slice::from_ref(t)).pop()),
-            group: None,
-            ..self.clone()
-        }
-    }
-
-    /// The clip's map cut at clip-local time `tau`: the part before, the part
-    /// after re-based to start at zero, and the exact source position the two
-    /// meet at.
-    ///
-    /// An un-retimed clip splits trivially — both halves stay un-retimed and
-    /// the meeting point is its natural source position — which is the common
-    /// case the razor hits on a freshly imported clip.
-    fn map_split(&self, tau: Rational) -> Option<(Option<Property>, Option<Property>, Rational)> {
-        let Some(map) = self.retime.as_ref() else {
-            return Some((None, None, self.source_in.checked_add(tau).ok()?));
-        };
-        // **An expression cannot be cut in two.** The source positions it
-        // produces are computed rather than stored, so splitting one means
-        // rewriting what the user typed — `(expr)` on the left and `(expr)`
-        // shifted on the right — which is not a cut, it is an edit of their
-        // work. Refused, exactly as [`Self::slip`] refuses one. Unreachable
-        // today: only transform and effect properties can carry an expression,
-        // and this wants deciding properly if Retime ever offers one.
-        if matches!(map.animation, Animation::Expression(_)) {
-            return None;
-        }
-        let on_grid = |v: f64| Rational::from_f64_on_grid(v, Rational::FLICK_DEN).ok();
-
-        let mut whole = map.clone();
-        whole.cut_preserving_shape(tau);
-        let Animation::Keyframed(keys) = &whole.animation else {
-            let s = on_grid(map.value_at(tau.to_f64()))?;
-            return Some((Some(map.clone()), Some(map.clone()), s));
-        };
-        let s_cut = on_grid(whole.value_at(tau.to_f64()))?;
-
-        let keyed = |keys: Vec<Keyframe>| {
-            Some(Property {
-                animation: Animation::Keyframed(keys),
-                extra: map.extra.clone(),
-            })
-        };
-        let left = keyed(keys.iter().filter(|k| k.time <= tau).copied().collect())?;
-        let mut rebased = Vec::new();
-        for k in keys.iter().filter(|k| k.time >= tau) {
-            rebased.push(Keyframe {
-                time: k.time.checked_sub(tau).ok()?,
-                ..*k
-            });
-        }
-        let right = keyed(rebased)?;
-        Some((Some(left), Some(right), s_cut))
-    }
-
-    /// Cut this clip at layer-local time `at` into two clips whose retimes
-    /// exactly partition the original (docs/03-DATA-MODEL.md §5.3,
-    /// docs/04-RETIMING.md §8.1, the beat-sync covenant: `place` never moves,
-    /// source positions stay exact).
-    ///
-    /// **An eased speed ramp cuts like anything else**. A span is one
-    /// cubic, and a cubic splits into two cubics that *are* the original curve
-    /// rather than an approximation of it, so the razor through the middle of a
-    /// ramp leaves two clips whose speeds concatenate to the speed that was
-    /// there before — sampled at every frame across the span, the halves and
-    /// the original agree to the last bit.
-    ///
-    /// **The fields divide the way the sound does**: the left piece keeps the
-    /// fade in and the right the fade out, both keep the fx bypass and the
-    /// gain, and each takes its own copy of the effect stack.
-    ///
-    /// None when `at` is not strictly inside the clip — an end is not a cut —
-    /// or when the map is expression-driven, which cannot be split without
-    /// rewriting it ([`Self::map_split`]).
-    pub fn cut(&self, at: Rational) -> Option<(Clip, Clip)> {
-        let tau_clip = at.checked_sub(self.place_start).ok()?;
-        if tau_clip <= Rational::ZERO || tau_clip >= self.place_duration {
-            return None;
-        }
-        let (left_retime, right_retime, s_cut) = self.map_split(tau_clip)?;
-        let right_duration = self.place_duration.checked_sub(tau_clip).ok()?;
-        let left = Clip {
-            id: self.id,
-            source: self.source,
-            angle: self.angle,
-            source_in: self.source_in,
-            source_out: s_cut,
-            place_start: self.place_start,
-            place_duration: tau_clip,
-            retime: left_retime,
-            interpolation: self.interpolation.clone(),
-            // The outside ends keep their fades and no fade is put at the cut:
-            // the two halves abut sample-exactly and play as the one sound did.
-            fade_in: self.fade_in,
-            fade_out: Fade::default(),
-            effects: respawn(&self.effects),
-            grade_versions: crate::grade::versions::respawned(&self.grade_versions, Rational::ZERO),
-            fx: self.fx,
-            gain_db: self.gain_db.clone(),
-            link: self.link,
-            audio_streams: self.audio_streams.clone(),
-            audible: self.audible,
-            blend: self.blend,
-            label: self.label,
-            group: self.group,
-            opacity: self.opacity,
-            takes: self.takes.clone(),
-            inputs: self.inputs.clone(),
-            transition: self.transition.clone(),
-            extra: self.extra.clone(),
-        };
-        let right = Clip {
-            id: Uuid::now_v7(),
-            source: self.source,
-            angle: self.angle,
-            source_in: s_cut,
-            source_out: self.source_out,
-            place_start: at,
-            place_duration: right_duration,
-            retime: right_retime,
-            interpolation: self.interpolation.clone(),
-            fade_in: Fade::default(),
-            fade_out: self.fade_out,
-            // A clip's effects are keyed from the clip's own start, and the
-            // later piece starts at the cut.
-            effects: {
-                let mut effects = respawn(&self.effects);
-                if let Ok(back) = Rational::ZERO.checked_sub(tau_clip) {
-                    crate::preset::shift_keys(&mut effects, back);
-                }
-                effects
-            },
-            inputs: self.inputs.as_ref().and_then(|inputs| {
-                let mut inputs = respawn(std::slice::from_ref(inputs));
-                if let Ok(back) = Rational::ZERO.checked_sub(tau_clip) {
-                    crate::preset::shift_keys(&mut inputs, back);
-                }
-                inputs.pop()
-            }),
-            grade_versions: crate::grade::versions::respawned(
-                &self.grade_versions,
-                Rational::ZERO
-                    .checked_sub(tau_clip)
-                    .unwrap_or(Rational::ZERO),
-            ),
-            fx: self.fx,
-            gain_db: clip_gain::shifted(&self.gain_db, Rational::ZERO.checked_sub(tau_clip).ok()?),
-            link: self.link,
-            audio_streams: self.audio_streams.clone(),
-            audible: self.audible,
-            blend: self.blend,
-            label: self.label,
-            group: self.group,
-            opacity: self.opacity,
-            takes: self.takes.clone(),
-            transition: None,
-            extra: self.extra.clone(),
-        };
-        Some((left, right))
-    }
-
-    /// Slide the clip along the Sequence layer by `delta` (docs/04-RETIMING.md
-    /// §8.2): its position moves, but the source window, local time and retime
-    /// are untouched — the same frames play, just earlier or later on the row.
-    /// None if the clip would start before the layer origin, or on overflow.
-    pub fn slide(&self, delta: Rational) -> Option<Clip> {
-        let place_start = self.place_start.checked_add(delta).ok()?;
-        if place_start.is_negative() {
-            return None;
-        }
-        Some(Clip {
-            place_start,
-            ..self.clone()
-        })
-    }
-
-    /// Slip the clip by `delta` of source time: its place and its length on
-    /// the row stay as they are, and what it shows moves, later in the source
-    /// for a positive `delta`. A keyframed map moves whole, so a ramp keeps
-    /// its shape and only starts from a different frame.
-    ///
-    /// None if the clip would start before the top of its source, on
-    /// overflow, or when the map is expression-driven, for the reason
-    /// [`Self::map_split`] gives.
-    pub fn slip(&self, delta: Rational) -> Option<Clip> {
-        let source_in = self.source_in.checked_add(delta).ok()?;
-        if source_in.is_negative() {
-            return None;
-        }
-        let source_out = self.source_out.checked_add(delta).ok()?;
-        let by = delta.to_f64();
-        let retime = match &self.retime {
-            None => None,
-            Some(map) => Some(Property {
-                animation: match &map.animation {
-                    Animation::Static(v) => Animation::Static(v + by),
-                    Animation::Keyframed(keys) => Animation::Keyframed(
-                        keys.iter()
-                            .map(|k| Keyframe {
-                                value: k.value + by,
-                                ..*k
-                            })
-                            .collect(),
-                    ),
-                    Animation::Expression(_) => return None,
-                },
-                extra: map.extra.clone(),
-            }),
-        };
-        Some(Clip {
-            source_in,
-            source_out,
-            retime,
-            ..self.clone()
-        })
-    }
-
-    /// Trim the clip's tail inward to end at layer time `new_end`
-    /// (docs/04-RETIMING.md §8.2, non-ripple): the retime is split at the new
-    /// edge and the outside discarded, so the kept portion plays exactly as
-    /// before. The clip keeps its identity and its start. None if `new_end` is
-    /// not strictly inside the clip (trimming *outward* extends per §7.3, which
-    /// needs the source's available length and is a separate op).
-    pub fn trim_end(&self, new_end: Rational) -> Option<Clip> {
-        let tau = new_end.checked_sub(self.place_start).ok()?;
-        if tau <= Rational::ZERO || tau >= self.place_duration {
-            return None;
-        }
-        let (left, _, source_out) = self.map_split(tau)?;
-        Some(Clip {
-            source_out,
-            place_duration: tau,
-            retime: left,
-            ..self.clone()
-        })
-    }
-
-    /// Trim the clip's head inward to start at layer time `new_start`
-    /// (docs/04-RETIMING.md §8.2, non-ripple): the retime is split at the new
-    /// edge, the outside discarded, and the kept portion's local time re-based
-    /// to zero — so it still plays exactly as before, just entered later. The
-    /// clip keeps its identity. None if `new_start` is not strictly inside the
-    /// clip (outward trims extend per §7.3, a separate op).
-    pub fn trim_start(&self, new_start: Rational) -> Option<Clip> {
-        let tau = new_start.checked_sub(self.place_start).ok()?;
-        if tau <= Rational::ZERO || tau >= self.place_duration {
-            return None;
-        }
-        let (_, right, source_in) = self.map_split(tau)?;
-        let place_duration = self.place_duration.checked_sub(tau).ok()?;
-        Some(Clip {
-            source_in,
-            place_start: new_start,
-            place_duration,
-            retime: right,
-            ..self
-                .clone()
-                .keys_moved(Rational::ZERO.checked_sub(tau).ok()?)
-        })
-    }
-
-    /// Extend the clip's tail outward to end at layer time `new_end`
-    /// (docs/04-RETIMING.md §7.3): the map is carried on at the speed it was
-    /// already going, so a tail that was frozen stays frozen and a moving one
-    /// keeps moving. The clip keeps its start; nothing else on the row moves.
-    ///
-    /// None when `new_end` is not actually past the current end, or on
-    /// overflow. Running past the media it has is *legal* — that is overrun,
-    /// and it renders as a held frame (§7.2) — so it is not refused here.
-    pub fn extend_end(&self, new_end: Rational) -> Option<Clip> {
-        let duration = new_end.checked_sub(self.place_start).ok()?;
-        if duration <= self.place_duration {
-            return None;
-        }
-        self.extended(duration.checked_sub(self.place_duration).ok()?, false)
-    }
-
-    /// Extend the clip's head outward to start at layer time `new_start`, the
-    /// mirror of [`Self::extend_end`]: the map is carried *backwards* at the
-    /// speed it starts with, so the clip enters earlier showing earlier
-    /// source. The clip's end never moves.
-    pub fn extend_start(&self, new_start: Rational) -> Option<Clip> {
-        if new_start >= self.place_start || new_start.is_negative() {
-            return None;
-        }
-        self.extended(self.place_start.checked_sub(new_start).ok()?, true)
-    }
-
-    fn extended(&self, added: Rational, at_start: bool) -> Option<Clip> {
-        let duration = self.place_duration.checked_add(added).ok()?;
-        let speed = self
-            .end_speeds()
-            .map_or(1.0, |(v0, v1)| if at_start { v0 } else { v1 });
-        let consumed =
-            Rational::from_f64_on_grid(speed * added.to_f64(), Rational::FLICK_DEN).ok()?;
-
-        let flat = |time: Rational, value: f64| Keyframe {
-            time,
-            value,
-            interp_in: SideInterp::Linear,
-            interp_out: SideInterp::Linear,
-        };
-        let retime = match &self.retime {
-            None => None,
-            Some(map) => {
-                let Animation::Keyframed(keys) = &map.animation else {
-                    return None;
-                };
-                let grown = if at_start {
-                    let first = keys.first()?;
-                    let mut grown =
-                        vec![flat(Rational::ZERO, first.value - speed * added.to_f64())];
-                    for k in keys {
-                        grown.push(Keyframe {
-                            time: k.time.checked_add(added).ok()?,
-                            ..*k
-                        });
-                    }
-                    grown
-                } else {
-                    let last = keys.last()?;
-                    let mut grown = keys.clone();
-                    grown.push(flat(duration, last.value + speed * added.to_f64()));
-                    grown
-                };
-                Some(Property {
-                    animation: Animation::Keyframed(grown),
-                    extra: map.extra.clone(),
-                })
-            }
-        };
-        Some(if at_start {
-            Clip {
-                place_start: self.place_start.checked_sub(added).ok()?,
-                place_duration: duration,
-                source_in: self.source_in.checked_sub(consumed).ok()?,
-                retime,
-                ..self.clone().keys_moved(added)
-            }
-        } else {
-            Clip {
-                place_duration: duration,
-                source_out: self.source_out.checked_add(consumed).ok()?,
-                retime,
-                ..self.clone()
-            }
-        })
     }
 }
 
@@ -1167,13 +441,12 @@ impl SequenceShape {
 /// that is a new clip. An effect is found by its id alone, so two pieces
 /// sharing one would answer for each other.
 pub(crate) fn respawn(effects: &[EffectInstance]) -> Vec<EffectInstance> {
-    effects
-        .iter()
-        .map(|e| EffectInstance {
-            id: Uuid::now_v7(),
-            ..e.clone()
-        })
-        .collect()
+    let mut copies = effects.to_vec();
+    for fx in &mut copies {
+        fx.id = Uuid::now_v7();
+    }
+    crate::fx::effects::particulate::systems::settle(&mut copies);
+    copies
 }
 
 fn map_last_value(map: &Property) -> Option<Rational> {
@@ -1202,51 +475,7 @@ fn map_last_value(map: &Property) -> Option<Rational> {
 /// map arithmetic a razor uses, so the half of a clip left beside a dropped
 /// one shows exactly what it showed before.
 pub fn overwrite_with(clips: &[Clip], dropped: Uuid) -> Vec<Clip> {
-    let Some(over) = clips.iter().find(|c| c.id == dropped) else {
-        return clips.to_vec();
-    };
-    let (start, end) = (over.place_start, over.place_end());
-    let mut out = Vec::with_capacity(clips.len() + 1);
-    for c in clips {
-        if c.id == dropped {
-            out.push(c.clone());
-            continue;
-        }
-        if c.place_end() <= start || c.place_start >= end {
-            out.push(c.clone());
-            continue;
-        }
-        if c.place_start >= start && c.place_end() <= end {
-            continue;
-        }
-        if c.place_start < start && c.place_end() > end {
-            if let Some(mut left) = c.trim_end(start) {
-                // The split divides the fades the way a razor does: the
-                // outside ends keep theirs, and nothing is put at the new edge.
-                left.fade_out = Fade::default();
-                out.push(left);
-            }
-            if let Some(right) = c.trim_start(end) {
-                out.push(Clip {
-                    fade_in: Fade::default(),
-                    transition: None,
-                    group: right.group,
-                    ..right.duplicate()
-                });
-            }
-            continue;
-        }
-        let trimmed = if c.place_start < start {
-            c.trim_end(start)
-        } else {
-            c.trim_start(end)
-        };
-        if let Some(trimmed) = trimmed {
-            out.push(trimmed);
-        }
-    }
-    out.sort_by_key(|c| c.place_start);
-    out
+    ownership::Divisions::default().overwrite(clips, dropped)
 }
 
 /// Ripple: move every clip that starts at or after `at` by `delta`, and leave
@@ -1411,13 +640,13 @@ pub fn clips_span(clips: &[Clip]) -> Option<(Rational, Rational)> {
 /// [`shown_at`], which answers with both and the dissolve between them, and
 /// the mixer asks for every clip that sounds at `lt`, so it walks the list
 /// itself and never comes here.
-pub fn active_clip(clips: &[Clip], lt: f64) -> Option<&Clip> {
-    clips.iter().find(|c| c.contains(lt))
+pub fn active_clip(clips: &list::Clips, lt: f64) -> Option<&Clip> {
+    clips.index().live(clips, lt)[0]
 }
 
 /// Resolve layer-local time `lt` to `(active clip id, source, source time)`,
 /// or None in a gap. One clip and no fades: see [`shown_at`] for the picture.
-pub fn resolve(clips: &[Clip], lt: f64) -> Option<(Uuid, ClipSource, f64)> {
+pub fn resolve(clips: &list::Clips, lt: f64) -> Option<(Uuid, ClipSource, f64)> {
     active_clip(clips, lt).map(|c| (c.id, c.source, c.held_source_time(lt)))
 }
 
@@ -1439,12 +668,17 @@ pub enum Shown<'a> {
     },
 }
 
-pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
-    let mut live = clips.iter().filter(|c| c.contains(lt));
-    let Some(first) = live.next() else {
+pub fn shown_at(clips: &list::Clips, lt: f64) -> Shown<'_> {
+    let [first, second] = clips.index().live(clips, lt);
+    let visible = |clip: &&Clip| !clip.graph.as_ref().is_some_and(|g| g.out_unwired);
+    let (first, second) = match (first.filter(visible), second.filter(visible)) {
+        (None, clip) => (clip, None),
+        pair => pair,
+    };
+    let Some(first) = first else {
         return Shown::Nothing;
     };
-    let Some(second) = live.next() else {
+    let Some(second) = second else {
         return Shown::One {
             clip: first,
             gain: lone_gain(clips, first, lt) * clip_opacity::opaque(first),
@@ -1476,72 +710,6 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
     }
 }
 
-#[must_use]
-pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64, mixed: bool) -> Option<Layer> {
-    let LayerKind::Sequence { clips } = &layer.kind else {
-        return None;
-    };
-    if layer.audio_only {
-        return None;
-    }
-    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match shown_at(clips, lt) {
-        Shown::Nothing => return None,
-        Shown::One { clip, .. } => (vec![(clip, 1.0)], clip),
-        Shown::Two {
-            outgoing,
-            incoming,
-            gain,
-            ..
-        } => (
-            // An overlap drawn apart draws each clip on its own, each with its own stack.
-            if !mixed && transition::drawn_apart(doc, layer, outgoing, incoming) {
-                Vec::new()
-            } else {
-                vec![(outgoing, 1.0 - gain), (incoming, gain)]
-            },
-            if gain >= 0.5 { incoming } else { outgoing },
-        ),
-    };
-    let stacked = |clip: &Clip| clip.fx && !clip.effects.is_empty();
-    if !shares.iter().any(|(clip, _)| stacked(clip)) && lead.blend.is_none() {
-        return None;
-    }
-    let mut worn = layer.clone();
-    let mut effects = Vec::new();
-    for (clip, share) in shares {
-        if !stacked(clip) {
-            continue;
-        }
-        let mut stack = clip.effects.clone();
-        crate::preset::shift_keys(&mut stack, clip.place_start);
-        if share < 1.0 {
-            scale_mix(&mut stack, share);
-        }
-        effects.extend(stack);
-    }
-    effects.extend(worn.effects);
-    worn.effects = effects;
-    if let Some(blend) = lead.blend {
-        worn.blend = blend;
-    }
-    Some(worn)
-}
-
-fn scale_mix(effects: &mut [EffectInstance], share: f64) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if param.id != crate::fx::schema::MIX_PARAM {
-                continue;
-            }
-            if let crate::model::EffectValue::Float(mix) = &mut param.value {
-                if let Some(scaled) = crate::anim::remapped(&mix.animation, share, 0.0) {
-                    mix.animation = scaled;
-                }
-            }
-        }
-    }
-}
-
 /// A fade's gain as an opacity. A Custom shape may overshoot, which a level
 /// can follow and an opacity cannot. The bounds are constants, so `clamp` has
 /// no reversed pair to panic on (docs/14 §4).
@@ -1552,7 +720,7 @@ fn opacity(shape: FadeShape, u: f64) -> f64 {
 /// How opaque `clip` is at `lt` where it is the only clip there: its own two
 /// fades, each read only at an end no other clip overlaps. Exactly 1 outside
 /// both, whatever the shape, so a moment no fade touches is a plain one.
-fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
+fn lone_gain(clips: &list::Clips, clip: &Clip, lt: f64) -> f64 {
     let (start, end) = (clip.place_start, clip.place_end());
     // A stored fade is never longer than its clip, as the sound mix reads it.
     let span = clip.place_duration.to_f64();
@@ -1560,19 +728,13 @@ fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
     let mut gain = 1.0;
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
-    if since < head {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start <= start && start < o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_in.shape, since / head);
-        }
+    if since < head && !clips.index().joined(clips, clip, start, true) {
+        gain *= transition::edge::gain(clip, false, since / head, clip.fade_in.shape);
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
-    if left < tail {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start < end && end <= o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_out.shape, left / tail);
-        }
+    if left < tail && !clips.index().joined(clips, clip, end, false) {
+        gain *= transition::edge::gain(clip, true, left / tail, clip.fade_out.shape);
     }
     gain
 }

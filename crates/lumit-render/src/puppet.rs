@@ -128,6 +128,14 @@ pub fn forget_document(doc: &Document) {
     for item in &doc.items {
         if let ProjectItem::Composition(comp) = item {
             for layer in &comp.layers {
+                if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+                    for clip in clips.iter() {
+                        held.ghosts.remove(&clip.id);
+                        if held.preview.is_some_and(|p| p.layer == clip.id) {
+                            held.preview = None;
+                        }
+                    }
+                }
                 held.ghosts.remove(&layer.id);
                 if held.preview.is_some_and(|p| p.layer == layer.id) {
                     held.preview = None;

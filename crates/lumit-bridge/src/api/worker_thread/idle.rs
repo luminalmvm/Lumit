@@ -24,7 +24,8 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
         return;
     };
     let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
-    if measure_frame(&mut state.renderer, &document, comp, frame, quality) {
+    let view = state.view_id();
+    if measure_frame(&mut state.renderer, &document, comp, frame, quality, view) {
         state.pending_measure.get_or_insert((comp, frame, quality));
     }
 }
@@ -46,37 +47,17 @@ pub(super) fn decode_next(state: &mut WorkerState) {
     let wants = state
         .renderer
         .prefetch_wants(&document, comp.id, frame + 1, quality);
-    state.prefetcher.request(wants);
+    state.renderer.read_ahead(&mut state.prefetcher, wants);
 }
 
 /// The document the idle measure renders against — **and the only place that
 /// measure touches the project lock**, so the guard is gone by the time the
 /// card is asked for anything (docs/14 §"no locks across GPU").
-///
-/// # In plain terms
-///
-/// Measuring a frame is the slowest thing the engine does: it gives up
-/// batching and waits for the graphics card at every layer and every effect
-/// (`lumit_render::profile`), which on a heavy composition is seconds. The
-/// project's document sits behind a read/write lock, and this used to hold the
-/// *read* half across the whole of that — the snapshot was bound over the
-/// guard, which shadows it rather than ending it, so the guard lived to the end
-/// of the function.
-///
-/// That is what froze the application. Letting go of a value drag commits on
-/// Dart's own thread and wants the *write* half; it queued behind the measure,
-/// and a Rust `RwLock` with a writer waiting turns every later reader away too
-/// — so every `#[frb(sync)]` question the interface asks while it rebuilds
-/// queued behind that. One idle measure, and nothing moved until the fenced
-/// composite finished. Taking the snapshot and getting out is what
-/// [`idle_fill`] and [`republish_after_bake`] either side of this already do.
 #[frb(ignore)]
 pub(super) fn measure_document(
     project: &crate::api::project::ProjectReference,
 ) -> Option<std::sync::Arc<lumit_core::model::Document>> {
-    let state = project.state().ok()?;
-    let held = state.read().ok()?;
-    Some(held.store.snapshot())
+    presentation::current(project).map(|(doc, _)| doc)
 }
 
 /// The measured composite itself — apart from the worker's state so a test
@@ -88,12 +69,10 @@ fn measure_frame(
     comp: Uuid,
     frame: u64,
     quality: lumit_render::plan::Quality,
+    view: u32,
 ) -> bool {
-    renderer.measure_frames(true);
+    renderer.measure_view(Some(view));
     renderer.aside(true);
-    // The result is the numbers, which the profile sink has already carried
-    // off; the texture is dropped. A fault here is a fault the scrub will
-    // report in its own right.
     let made = renderer.render_prepared_named(
         document,
         comp,
@@ -102,8 +81,8 @@ fn measure_frame(
         zero_copy_wants_bgra(),
         None,
     );
-    renderer.measure_frames(false);
     renderer.aside(false);
+    renderer.measure_frames(false);
     matches!(made, Err(e) if e == lumit_render::cancel::CANCELLED)
 }
 
@@ -150,6 +129,12 @@ pub(super) fn idle_backup(state: &mut WorkerState) {
     // whole frame of memory behind a thread already behind. That is how the
     // application reached tens of gigabytes while sitting idle.
     let disk = &state.disk;
+    if state.renderer.demotions_saturated()
+        || !state.unparked.is_empty()
+        || disk.pending_parks() >= lumit_render::diskio::MAX_PENDING_PARKS
+    {
+        return;
+    }
     if !state
         .renderer
         .start_backup(&|hash| disk.contains(hash) || disk.is_pending(hash))
@@ -234,7 +219,7 @@ pub(super) fn republish_last_frame(state: &mut WorkerState, stream: &mut WorkerR
 
 /// Make one view's last picture again, looking its way.
 #[frb(ignore)]
-fn republish(
+pub(super) fn republish(
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
     (view, comp_ref, frame, scale): (u32, CompositionReference, u64, f32),
@@ -250,7 +235,7 @@ fn republish(
     drop(project);
     // The chip is part of what the Viewer is showing, so the republish shows it
     // too — otherwise a finished bake quietly put the full stack back.
-    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
     publish_frame(
         state,
         comp_ref.id,
@@ -270,6 +255,12 @@ fn republish(
 /// nothing (or no room) left, so an idle editor stops spending the GPU.
 #[frb(ignore)]
 pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    if !crate::framecache::preview_enabled() {
+        state.fill_exhausted = true;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        ahead::prime_playback(state);
+        return;
+    }
     // Any request stops the fill's frame, which is made again next turn.
     let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
     // The fill banks for the view the user is working in, under its look.
@@ -316,7 +307,13 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // that is the cut picture — a fill under the other name would be work
     // nothing ever reads back.
     let view = state.camera_view();
-    let document = viewed_kept(&mut state.viewed, state.prefix, view, revision, document);
+    let document = viewed_kept(
+        &mut state.viewed,
+        state.prefix.clone(),
+        view,
+        revision,
+        document,
+    );
     let Some(comp) = document.comp(comp_ref.id) else {
         state.fill_exhausted = true;
         return;
@@ -340,42 +337,23 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // one a scrub can find.
     let quality = still_quality(scale);
     let bgra = zero_copy_wants_bgra();
-    let (_, budget, _) = state.renderer.frame_texture_stats();
-    let (cw, ch) = (comp.width, comp.height);
-    let s = scale.clamp(0.05, 1.0);
-    let frame_bytes = ((cw as f32 * s) as usize).max(1) * ((ch as f32 * s) as usize).max(1) * 4;
-    // A budget that cannot hold one frame is a budget the fill cannot use: the
-    // frame would evict itself the moment it landed.
-    if budget < frame_bytes {
+    let (used, budget, _) = state.renderer.frame_texture_stats();
+    let frame_bytes = HeadlessRenderer::frame_texture_bytes(comp.width, comp.height, quality);
+    let ram = state.renderer.ram_preview();
+    if ram && state.renderer.demotions_saturated() {
+        return;
+    }
+    if !ram && budget < frame_bytes {
         state.fill_exhausted = true;
         return;
     }
-    // **The fill does not stop at the card.** It used to keep a window around
-    // the playhead, as many frames as the card's budget holds, and stop there
-    // — which meant playback looping a work area longer than the window
-    // re-rendered its far side every pass, while the worker sat idle. Now the
-    // walk carries on: a frame rendered once the card is full pushes the
-    // card's stalest frame out, and an eviction is a read-back into the RAM
-    // tier (and on to disk). The eviction decision stays with the LRU, which
-    // drops the stalest and cheapest first. What the walk leaves behind is the
-    // card full and the rest of the work area held below it, so a loop that
-    // fits in VRAM plus RAM plays warm from end to end. The reach is bounded
-    // by both budgets, so the walk never cycles frames through disk.
-    //
-    // A frame held below is **climbed only while the card has room**. Once it
-    // is full, promoting one would push another down — and the next turn
-    // would promote that one, for ever. A frame in memory is warm enough; it
-    // goes up when playback asks for it.
-    // **The walk spends only the room there is.** Each frame it passes costs a
-    // frame of room, except one already held in memory, whose bytes are
-    // already out of the free figure. The room is the card's budget plus the
-    // memory tier's *free* bytes, not its whole budget: the tier holds every
-    // other comp's and every other scale's frames too, and counting those
-    // bytes as room sent the walk past what the tier could keep, so frames it
-    // made were evicted before playback asked for them and the next turn made
-    // them again. The fill never ran out, and an idle editor kept the graphics
-    // card busy.
-    let mut room = (budget + crate::framecache::account::free()) / frame_bytes;
+    // With everything copied to memory, either tier keeps a frame made now.
+    let free = crate::framecache::account::free();
+    let mut room = if ram {
+        free.max(budget.saturating_sub(used))
+    } else {
+        budget.saturating_add(free)
+    } / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have
@@ -402,7 +380,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         // it under, so a frame already held anywhere is skipped without a render.
         if let Some(key) = frame_name(state, &document, revision, comp_ref.id, frame, quality) {
             if state.renderer.has_frame_texture(key, bgra) {
-                room -= 1;
+                if !ram {
+                    room -= 1;
+                }
                 continue;
             }
             // **Held below: climb it, do not make it again.** The fill has no
@@ -414,6 +394,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // is the difference between reading a session's cache back and
             // rendering the whole of it a second time.
             let in_memory = crate::framecache::contains(key);
+            if (ram && in_memory) || state.renderer.copying_frame(key, bgra) {
+                continue;
+            }
             if in_memory || state.disk.contains(key) {
                 if !in_memory {
                     room -= 1;
@@ -426,6 +409,11 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
                 // or a scrub asks for them.
                 if !fits {
                     continue;
+                }
+                if !in_memory && state.disk_wanted.len() >= lumit_render::diskio::MAX_PENDING_READS
+                {
+                    state.fill_exhausted = true;
+                    return;
                 }
                 let provenance = lumit_render::headless::FrameProvenance {
                     comp: comp_ref.id,
@@ -466,8 +454,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         // device with slow read-backs is a fill that never ends. So the fill
         // waits for a slot instead: not exhausted, nothing made this turn, and
         // the worker comes back in a couple of milliseconds.
-        let (used, budget, _) = state.renderer.frame_texture_stats();
-        if used + frame_bytes > budget && state.renderer.demotions_saturated() {
+        if !state.renderer.frame_texture_fits(frame_bytes) && state.renderer.demotions_saturated() {
             return;
         }
         if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {

@@ -637,7 +637,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &TransformOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-transform-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-transform-out");
         self.dispatch_matted(
             ctx,
             &self.transform,
@@ -992,7 +992,6 @@ impl FxEngine {
             _pad: [0.0; 2],
         };
         let bytes = bytemuck::bytes_of(&p);
-        ctx.fills(&out, w, h, &[src]);
         self.dispatch_groups(ctx, net, src, src, None, &out, groups, bytes);
         Some(out)
     }

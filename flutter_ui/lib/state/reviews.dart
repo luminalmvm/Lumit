@@ -1174,8 +1174,8 @@ class ReviewsState extends ChangeNotifier {
       final s = c.getSettings();
       hasher.add(utf8.encode('${s.width}x${s.height} ${s.fpsNum}/${s.fpsDen} '
           '${c.durationFrames()} ${s.background.join(',')}\n'));
-      for (final entry in c.getModel().layers) {
-        final copied = entry.layer.copyLayer();
+      for (final owner in c.getLayers()) {
+        final copied = owner.copyLayer();
         try {
           final whole = jsonDecode(copied) as Map;
           final layer = whole['layer'] as Map;
@@ -1281,12 +1281,13 @@ class ReviewsState extends ChangeNotifier {
   /// that point at one that is still there.
   List<CommentMarker> pendingMarkers(
       Review review, ReviewVersion version, CompositionReference comp,
-      {Map<String, BridgeLayerEntry> layers = const {}}) {
+      {Map<String, BridgeLayerEntry> layers = const {},
+      List<BridgeLayerEntry>? overview}) {
     final held = _kept[review.id];
     final marked = held is Map ? held['marked'] : null;
     final present = {
       for (final m in markersOf(comp)) '${m.id}',
-      for (final entry in comp.getModel().layers)
+      for (final entry in overview ?? comp.layerOverview())
         for (final m in entry.info.markers) '${m.marker.id}',
     };
     return commentMarkers(

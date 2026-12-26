@@ -13,10 +13,12 @@ import '../state/comp_time.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart';
+import 'clip_artwork_binding.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 void editContentExpression(BuildContext context, CompositionReference comp,
     LayerReference layer, String? expression, VoidCallback onChanged,
-    {BridgeShapeItem? item, Rect? over}) {
+    {BridgeShapeItem? item, Rect? over, ClipArtworkBinding? artwork}) {
   final path = item != null;
   final language = path
       ? BridgeExpressionLanguage.javaScript
@@ -24,17 +26,27 @@ void editContentExpression(BuildContext context, CompositionReference comp,
           ? newExpressionLanguage(context)
           : textExpressionLanguage(layer: layer);
   final size = MediaQuery.sizeOf(context);
-  final time = context.read<LumitUiState>().timeOn(layer, comp);
+  final time = artwork == null
+      ? context.read<LumitUiState>().timeOn(layer, comp)
+      : timeOfFrame(comp, artwork.playhead.value);
 
   void write(BridgeScalar_Expression? next) {
     final text = next?.field0.trim().isEmpty == true ? null : next?.field0;
-    if (item != null) {
-      layer.setShapePathExpression(id: item.id, expression: text, time: time);
+    void apply(LayerReference target) {
+      if (item != null) {
+        final id = artwork?.placement.member(target, item.id) ?? item.id;
+        target.setShapePathExpression(id: id, expression: text, time: time);
+      } else {
+        setTextExpression(
+            layer: target,
+            expression: text ?? '',
+            language: next?.field1 ?? language);
+      }
+    }
+    if (artwork == null) {
+      apply(layer);
     } else {
-      setTextExpression(
-          layer: layer,
-          expression: text ?? '',
-          language: next?.field1 ?? language);
+      artwork.edit(apply);
     }
     onChanged();
   }
@@ -60,6 +72,7 @@ void editContentExpression(BuildContext context, CompositionReference comp,
 class ContentExpression extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final BridgeShapeItem? item;
   final String? expression;
   final VoidCallback onChanged;
@@ -69,6 +82,7 @@ class ContentExpression extends StatefulWidget {
       required this.comp,
       required this.layer,
       this.item,
+      this.artwork,
       required this.expression,
       required this.onChanged});
 
@@ -78,7 +92,7 @@ class ContentExpression extends StatefulWidget {
 
 class _ContentExpressionState extends State<ContentExpression> {
   String? _fault;
-  late final ValueNotifier<int> _frame;
+  late ValueListenable<int> _frame;
   int? _revision;
   final _validation = ContentExpressionCheck();
   BridgeExpressionLanguage? _language;
@@ -86,7 +100,7 @@ class _ContentExpressionState extends State<ContentExpression> {
   @override
   void initState() {
     super.initState();
-    _frame = context.read<LumitUiState>().playheadFrame;
+    _frame = widget.artwork?.playhead ?? context.read<LumitUiState>().playheadFrame;
     _frame.addListener(_check);
     _refresh();
   }
@@ -94,7 +108,14 @@ class _ContentExpressionState extends State<ContentExpression> {
   @override
   void didUpdateWidget(ContentExpression oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.expression != oldWidget.expression ||
+    final frame = widget.artwork?.playhead ?? context.read<LumitUiState>().playheadFrame;
+    final changed = _frame != frame;
+    if (changed) {
+      _frame.removeListener(_check);
+      _frame = frame;
+      _frame.addListener(_check);
+    }
+    if (changed || widget.expression != oldWidget.expression ||
         widget.layer.internallayerId != oldWidget.layer.internallayerId ||
         _revision != context.read<LumitUiState>().model.heldRevision) {
       _refresh();
@@ -143,7 +164,7 @@ class _ContentExpressionState extends State<ContentExpression> {
         final box = context.findRenderObject() as RenderBox;
         editContentExpression(context, widget.comp, widget.layer,
             widget.expression, widget.onChanged,
-            item: widget.item, over: box.localToGlobal(Offset.zero) & box.size);
+            item: widget.item, artwork: widget.artwork, over: box.localToGlobal(Offset.zero) & box.size);
       },
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (_fault case final why?)

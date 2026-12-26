@@ -114,6 +114,7 @@ int rotoCoveredFrames(BridgeRotoStatus status) {
 
 class RotoDisplayFrb extends StatefulWidget {
   final LayerReference? layer;
+  final UuidValue? clip;
 
   /// The node graph the brush is a box in, where it is one rather than an
   /// effect on a layer. One of the two is given.
@@ -142,6 +143,7 @@ class RotoDisplayFrb extends StatefulWidget {
   const RotoDisplayFrb({
     super.key,
     this.layer,
+    this.clip,
     this.graph,
     required this.effectId,
     required this.playheadFrame,
@@ -160,7 +162,8 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
   BridgeRotoStatus fetchStatus() =>
       widget.fetch?.call() ??
       widget.graph?.graphRotoStatus(effect: widget.effectId) ??
-      rotoStatus(layer: widget.layer!, effect: widget.effectId);
+      (widget.clip == null ? rotoStatus(layer: widget.layer!, effect: widget.effectId)
+          : widget.layer!.clipRotoStatus(clip: widget.clip!, effect: widget.effectId));
 
   @override
   VoidCallback get onChanged => widget.onChanged;
@@ -236,8 +239,12 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
         return;
       }
       final layer = widget.layer!;
-      final source = rotoSourceFrame(layer: layer, frame: widget.playheadFrame);
-      final staged = layer.getEffects();
+      final clip = widget.clip;
+      final source = clip == null
+          ? rotoSourceFrame(layer: layer, frame: widget.playheadFrame)
+          : layer.clipRotoSourceFrame(clip: clip, frame: widget.playheadFrame);
+      final staged = clip == null ? layer.getEffects()
+          : layer.getClipEffects(clip: clip, onCompClock: false);
       final instance =
           staged.where((e) => e.id() == widget.effectId).firstOrNull;
       if (instance == null) return;

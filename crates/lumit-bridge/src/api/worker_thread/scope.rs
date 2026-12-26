@@ -57,7 +57,7 @@ pub(super) fn trace_scope(
     // The kept copy, which playback has usually made already.
     let document = viewed_kept(
         &mut state.viewed,
-        state.prefix,
+        state.prefix.clone(),
         state.camera_views.get(&req.view).copied(),
         revision,
         document,
@@ -118,6 +118,22 @@ pub(super) fn trace_scope(
     Ok(())
 }
 
+/// Trace the picture just shown without waiting for the card: the traces are
+/// published as they come back.
+#[frb(ignore)]
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn trace_shown(
+    req: RenderScopeRequest,
+    renderer: &lumit_render::headless::HeadlessRenderer,
+    shown: &lumit_render::headless::PreparedFrame,
+    stream: &WorkerResponseStream,
+) {
+    let (kinds, mut stream) = (req.kinds.clone(), stream.clone());
+    renderer.start_prepared_trace(shown, &req.kinds, req.colours, move |traced| {
+        publish(&kinds, traced, &mut stream);
+    });
+}
+
 #[frb(ignore)]
 #[cfg(not(target_arch = "wasm32"))]
 fn publish(kinds: &[u32], traced: Result<Vec<Vec<u8>>, String>, stream: &mut WorkerResponseStream) {
@@ -132,20 +148,6 @@ fn publish(kinds: &[u32], traced: Result<Vec<Vec<u8>>, String>, stream: &mut Wor
         }
         Err(err) => note!("Scope trace failed: {err}"),
     }
-}
-
-#[frb(ignore)]
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn trace_shown(
-    req: RenderScopeRequest,
-    renderer: &lumit_render::headless::HeadlessRenderer,
-    shown: &lumit_render::headless::PreparedFrame,
-    stream: &WorkerResponseStream,
-) {
-    let (kinds, mut stream) = (req.kinds.clone(), stream.clone());
-    renderer.start_prepared_trace(shown, &req.kinds, req.colours, move |traced| {
-        publish(&kinds, traced, &mut stream);
-    });
 }
 
 #[frb(ignore)]

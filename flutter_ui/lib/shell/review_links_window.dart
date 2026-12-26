@@ -291,6 +291,7 @@ class _ReviewWindowState extends State<_ReviewWindow> {
       final version = _versionOf(review);
       final settings = comp.getSettings();
       final last = comp.durationFrames() - 1;
+      final layers = widget.ui.model.layersFor(comp);
       for (final c in _reviews.comments) {
         final point = c.point;
         if (c.version != version.n || c.parent != null || point == null) {
@@ -301,13 +302,15 @@ class _ReviewWindowState extends State<_ReviewWindow> {
         final under = layerAtCompPoint(
             widget.ui,
             comp,
+            layers,
+            settings,
             (version.startFrame + c.frame).clamp(0, last < 0 ? 0 : last),
             Offset(point.dx * settings.width, point.dy * settings.height));
         if (under == null) continue;
         _layers[c.id] = under;
       }
       _pending = _reviews
-          .pendingMarkers(review, version, comp, layers: _layers)
+          .pendingMarkers(review, version, comp, layers: _layers, overview: layers)
           .length;
     } catch (_) {
       _comp = null;

@@ -9,18 +9,8 @@
 //! **Splitting** gives every stream a row of its own, so each has its own
 //! Volume, its own effects and its own mute. **Merging** is the way back: one
 //! row sounding the streams mixed, and the rows that were split off gone.
-//!
-//! This is the half for a Footage layer. A Sequence layer keeps the choice on
-//! each clip, and its split and merge are edits of clips and rows, so they
-//! live with the other edits of that kind (`crate::api::cut`).
-//!
-//! Nothing here opens a file: the callers probe and pass in what they found.
-//! Runs on the UI thread, like every other document edit.
 
-use lumit_core::group::order::GroupOrder;
-use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind};
-use lumit_core::ops::Op;
-use uuid::Uuid;
+use lumit_core::model::{AudioStreams, FootageItem};
 
 use crate::api::state::LumitBridgeState;
 
@@ -36,29 +26,38 @@ pub(crate) struct Stream {
 /// a file with no sound, a file that will not probe, and a build with no
 /// media feature.
 pub(crate) fn of_item(state: &LumitBridgeState, footage: &FootageItem) -> Vec<Stream> {
+    at(state.path.as_deref(), footage)
+}
+
+pub(crate) fn at(file: Option<&std::path::Path>, footage: &FootageItem) -> Vec<Stream> {
     #[cfg(feature = "media")]
     {
-        let probed = crate::api::footage::FootageReference::resolve_source(state, footage)
+        let probed = crate::api::footage::FootageReference::source_at(file, footage)
             .and_then(|src| crate::probe::ensure_probed(&src));
         let Some(info) = probed else {
             return Vec::new();
         };
-        info.audio_streams()
-            .map(|a| Stream {
-                codec: a.codec.clone(),
-                channels: u32::try_from(a.channels).unwrap_or(0),
-                sample_rate: u32::try_from(a.sample_rate).unwrap_or(0),
-                title: a.title.clone(),
-                language: a.language.clone(),
-            })
-            .collect()
+        described(&info)
     }
 
     #[cfg(not(feature = "media"))]
     {
-        let _ = (state, footage);
+        let _ = (file, footage);
         Vec::new()
     }
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn described(info: &lumit_media::probe::MediaProbe) -> Vec<Stream> {
+    info.audio_streams()
+        .map(|a| Stream {
+            codec: a.codec.clone(),
+            channels: u32::try_from(a.channels).unwrap_or(0),
+            sample_rate: u32::try_from(a.sample_rate).unwrap_or(0),
+            title: a.title.clone(),
+            language: a.language.clone(),
+        })
+        .collect()
 }
 
 pub(crate) fn kept(chosen: &AudioStreams, count: usize) -> AudioStreams {
@@ -69,19 +68,6 @@ pub(crate) fn kept(chosen: &AudioStreams, count: usize) -> AudioStreams {
 
 pub(crate) fn all(count: usize) -> AudioStreams {
     AudioStreams::of(&(0..count as u32).collect::<Vec<_>>())
-}
-
-/// The streams a split gives rows of their own: the ones `chosen` sounds
-/// where it sounds several, and every stream the file has where it sounds the
-/// first as a layer does until told otherwise. Fewer than two is nothing to
-/// split.
-pub(crate) fn to_split(chosen: &AudioStreams, count: usize) -> Vec<u32> {
-    let there = |place: &u32| (*place as usize) < count;
-    let sounded: Vec<u32> = chosen.places().iter().copied().filter(there).collect();
-    if sounded.len() < 2 && chosen.is_first() {
-        return (0..count as u32).collect();
-    }
-    sounded
 }
 
 /// What a row split off for the stream at `place` is called: the row it came
@@ -96,186 +82,17 @@ pub(crate) fn split_name(base: &str, place: u32, streams: &[Stream]) -> String {
     }
 }
 
-/// **Split audio streams**, for a Footage layer: the layer is left sounding
-/// the first of its streams and each of the others goes on an Audio layer of
-/// its own directly below, a copy of this one as *Detach audio* makes, so
-/// every row starts out with the span, Volume and effects the one row had.
-///
-/// A stream an Audio layer beside this one already sounds is left where it
-/// is, so a layer that has been split has nothing more to give: the first
-/// stream alone is what a layer sounds before it is split and after.
-///
-/// Asked of a layer that is not heard while an Audio layer beside it is, as
-/// *Detach audio* leaves a picture and its sound, it is the one that is heard
-/// that is split.
-///
-/// The ops, and the ids of the layers they add. `None` when there is nothing
-/// to split.
-pub(crate) fn split_layer(
-    comp: &Composition,
-    layer: &Layer,
-    streams: &[Stream],
-) -> Option<(Vec<Op>, Vec<Uuid>)> {
-    if !matches!(layer.kind, LayerKind::Footage { .. }) {
-        return None;
-    }
-    let split_off =
-        |other: &&Layer| other.id != layer.id && other.audio_only && beside(comp, layer, other);
-    let heard = || {
-        let mut beside = comp.layers.iter().filter(split_off);
-        beside.find(|other| other.switches.audible)
-    };
-    let layer = match layer.switches.audible {
-        true => layer,
-        false => heard().unwrap_or(layer),
-    };
-    let apart: Vec<u32> = comp
-        .layers
-        .iter()
-        .filter(|other| other.id != layer.id && other.audio_only && beside(comp, layer, other))
-        .flat_map(|other| other.audio_streams.places().to_vec())
-        .collect();
-    // The layer keeps the first of its streams whatever is beside it.
-    let places = to_split(&layer.audio_streams, streams.len());
-    let (first, rest) = places.split_first()?;
-    let rest: Vec<u32> = rest
-        .iter()
-        .copied()
-        .filter(|p| !apart.contains(p))
-        .collect();
-    if rest.is_empty() {
-        return None;
-    }
-    // The layer's own change goes first, so the history names the edit after
-    // it and a locked layer refuses the lot.
-    let mut ops = vec![Op::SetLayerAudioStreams {
-        comp: comp.id,
-        layer: layer.id,
-        streams: AudioStreams::only(*first),
-    }];
-    let mut made = Vec::with_capacity(rest.len());
-    let mut sounds = Vec::with_capacity(rest.len());
-    for place in &rest {
-        // Effect ids are kept, as a detached layer's are: the layer's own
-        // driver graph finds its effects by them.
-        let mut sound = layer.clone();
-        sound.id = Uuid::now_v7();
-        sound.name = split_name(&layer.name, *place, streams);
-        sound.audio_only = true;
-        sound.audio_streams = AudioStreams::only(*place);
-        made.push(sound.id);
-        sounds.push(sound);
-    }
-    ops.push(GroupOrder::add_beside(comp, layer.id, sounds, 1).ok()?);
-    Some((ops, made))
-}
-
-/// Whether two Footage layers are the same stretch of one file, which a merge
-/// can fold together without moving any sound. A sound that runs past a cut
-/// goes with the picture it is under for longest.
-fn beside(comp: &Composition, layer: &Layer, other: &Layer) -> bool {
-    let shared = overlap(layer, other);
-    let (sound, picture) = if layer.audio_only {
-        (layer, other)
-    } else {
-        (other, layer)
-    };
-    let nearer = |l: &Layer| !l.audio_only && same_take(sound, l) && overlap(sound, l) > shared;
-    same_take(layer, other)
-        && shared > 0.0
-        && (sound.audio_only == picture.audio_only || !comp.layers.iter().any(nearer))
-}
-
-fn same_take(layer: &Layer, other: &Layer) -> bool {
-    match (&layer.kind, &other.kind) {
-        (LayerKind::Footage { item }, LayerKind::Footage { item: theirs }) => {
-            item == theirs && layer.start_offset == other.start_offset
-        }
-        _ => false,
-    }
-}
-
-fn overlap(layer: &Layer, other: &Layer) -> f64 {
-    let from = layer.in_point.0.max(other.in_point.0);
-    let to = layer.out_point.0.min(other.out_point.0);
-    to.to_f64() - from.to_f64()
-}
-
-/// **Merge audio streams**, for a Footage layer: one row sounds the streams
-/// mixed and the Audio layers split off beside it go.
-///
-/// The rows that belong together are the layers of the same file that start
-/// it at the same moment ([`beside`]). The one kept is the layer asked,
-/// unless that is an Audio layer and a layer with the picture is sounding
-/// beside it, which is then the one to keep. A layer that is not heard hands
-/// over to one beside it that is, so a merge never ends on a silent row. The
-/// one kept takes the streams of every Audio layer folded into it. A locked
-/// one stays as it is.
-///
-/// With nothing beside it to fold, the layer sounds every stream its file
-/// has: merging a layer that was never split.
-///
-/// `None` when that changes nothing.
-pub(crate) fn merge_layer(comp: &Composition, layer: &Layer, count: usize) -> Option<Vec<Op>> {
-    if !matches!(layer.kind, LayerKind::Footage { .. }) {
-        return None;
-    }
-    let beside = |other: &&Layer| beside(comp, layer, other);
-    let pictured = || {
-        comp.layers
-            .iter()
-            .filter(beside)
-            .find(|l| !l.audio_only && l.switches.audible)
-    };
-    let sounding = || {
-        let mut heard = comp.layers.iter().filter(beside);
-        heard.find(|l| l.audio_only && l.switches.audible)
-    };
-    let kept = match (layer.audio_only, layer.switches.audible) {
-        (false, true) => layer,
-        (true, true) => pictured().unwrap_or(layer),
-        (_, false) => pictured().or_else(sounding).unwrap_or(layer),
-    };
-    let folded: Vec<&Layer> = comp
-        .layers
-        .iter()
-        .filter(beside)
-        .filter(|l| l.id != kept.id && l.audio_only && !l.switches.locked)
-        .collect();
-
-    let mut places = kept.audio_streams.places().to_vec();
-    for gone in &folded {
-        places.extend_from_slice(gone.audio_streams.places());
-    }
-    let mut merged = AudioStreams::of(&places);
-    if folded.is_empty() {
-        merged = all(count);
-    }
-    if folded.is_empty() && merged == kept.audio_streams {
-        return None;
-    }
-
-    let mut ops = Vec::with_capacity(folded.len() + 1);
-    if merged != kept.audio_streams {
-        ops.push(Op::SetLayerAudioStreams {
-            comp: comp.id,
-            layer: kept.id,
-            streams: merged,
-        });
-    }
-    ops.extend(folded.iter().map(|gone| Op::RemoveLayer {
-        comp: comp.id,
-        layer: gone.id,
-    }));
-    Some(ops)
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use lumit_core::model::{Document, ProjectItem};
+    use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
+    use lumit_core::sequence::{
+        edit::{self, streams::Change, EditError},
+        placement, Clip,
+    };
     use lumit_core::time::Rational;
+    use uuid::Uuid;
 
     fn stream(title: Option<&str>) -> Stream {
         Stream {
@@ -326,27 +143,72 @@ mod tests {
         (doc, comp_id, layer_id)
     }
 
-    fn apply(doc: &mut Document, ops: Vec<Op>) {
-        lumit_core::ops::apply(doc, &Op::Batch { ops }).unwrap();
+    fn change(
+        doc: &mut Document,
+        id: Uuid,
+        row: usize,
+        streams: &[Stream],
+        change: Change,
+    ) -> Result<bool, EditError> {
+        let original = doc.comp(id).unwrap();
+        let mut comp = original.clone();
+        let mut rows = edit::project(&mut comp)?;
+        let clips = rows[row]
+            .clips
+            .iter()
+            .map(|clip| clip.id)
+            .collect::<Vec<_>>();
+        let mut gone = Vec::new();
+        let result = change.apply(&comp, &mut rows, &mut gone, &clips, |_| {
+            (0..streams.len() as u32)
+                .map(|p| split_name("take.mkv", p, streams))
+                .collect()
+        });
+        if matches!(result, Err(EditError::Empty)) {
+            return Ok(false);
+        }
+        result?;
+        let plan = edit::Plan {
+            comp,
+            rows,
+            first: vec![],
+            carried: vec![],
+            gone,
+        };
+        let Some(op) = plan.batch(original)? else {
+            return Ok(false);
+        };
+        lumit_core::ops::apply(doc, &op).unwrap();
+        Ok(true)
+    }
+
+    fn clip(layer: &Layer) -> Clip {
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return placement::from_layer(layer).unwrap().unwrap();
+        };
+        clips[0].clone()
     }
 
     #[test]
     fn splitting_gives_each_stream_a_row_and_merging_folds_them_back() {
         let streams = [stream(None), stream(Some("Microphone")), stream(None)];
-        let (mut doc, comp_id, layer_id) = recording();
-        let comp = doc.comp(comp_id).unwrap().clone();
-
-        let (ops, made) = split_layer(&comp, &comp.layers[0], &streams).unwrap();
-        apply(&mut doc, ops);
-        let comp = doc.comp(comp_id).unwrap().clone();
+        let (mut doc, id, first) = recording();
+        let original = &mut doc.comp_mut(id).unwrap().layers[0];
+        let offset = lumit_core::time::CompTime(Rational::new(1, 1).unwrap());
+        original.in_point = offset;
+        original.start_offset = offset;
+        assert!(change(&mut doc, id, 0, &streams, Change::Split).unwrap());
+        let comp = doc.comp(id).unwrap();
         let rows: Vec<_> = comp
             .layers
             .iter()
-            .map(|l| {
+            .map(|layer| {
+                assert_eq!(layer.in_point, offset);
+                assert_eq!(layer.start_offset, offset);
                 (
-                    l.name.as_str(),
-                    l.audio_only,
-                    l.audio_streams.places().to_vec(),
+                    layer.name.as_str(),
+                    layer.audio_only,
+                    clip(layer).audio_streams.places().to_vec(),
                 )
             })
             .collect();
@@ -355,83 +217,127 @@ mod tests {
             [
                 ("take.mkv", false, vec![0]),
                 ("take.mkv \u{b7} Microphone", true, vec![1]),
-                ("take.mkv \u{b7} 3", true, vec![2]),
+                ("take.mkv \u{b7} 3", true, vec![2])
             ]
         );
-        assert_eq!(made, [comp.layers[1].id, comp.layers[2].id]);
-        assert!(split_layer(&comp, &comp.layers[1], &streams).is_none());
-
-        let ops = merge_layer(&comp, &comp.layers[2], streams.len()).unwrap();
-        apply(&mut doc, ops);
-        let comp = doc.comp(comp_id).unwrap().clone();
-        assert_eq!(comp.layers.len(), 1);
-        assert_eq!(comp.layers[0].id, layer_id);
-        assert_eq!(comp.layers[0].audio_streams.places(), [0, 1, 2]);
-        assert!(merge_layer(&comp, &comp.layers[0], streams.len()).is_none());
-
-        let (ops, _) = split_layer(&comp, &comp.layers[0], &streams).unwrap();
-        apply(&mut doc, ops);
-        assert_eq!(doc.comp(comp_id).unwrap().layers.len(), 3);
+        assert!(!change(&mut doc, id, 1, &streams, Change::Split).unwrap());
+        assert!(change(&mut doc, id, 2, &streams, Change::Merge).unwrap());
+        let layers = &doc.comp(id).unwrap().layers;
+        assert_eq!(layers.len(), 1);
+        assert_eq!(layers[0].id, first);
+        assert_eq!(clip(&layers[0]).audio_streams.places(), [0, 1, 2]);
+        assert!(!change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+        assert!(change(&mut doc, id, 0, &streams, Change::Split).unwrap());
+        assert_eq!(doc.comp(id).unwrap().layers.len(), 3);
     }
 
     #[test]
     fn a_detached_picture_is_split_through_its_sound() {
         let streams = [stream(None), stream(None), stream(None)];
-        let (mut doc, comp_id, picture) = recording();
-        {
-            let comp = doc.comp_mut(comp_id).unwrap();
-            let mut sound = comp.layers[0].clone();
-            sound.id = Uuid::now_v7();
-            sound.audio_only = true;
-            comp.layers[0].switches.audible = false;
-            comp.layers.push(sound);
+        let (mut doc, id, picture) = recording();
+        let comp = doc.comp_mut(id).unwrap();
+        let mut sound =
+            lumit_core::edits::layers::split_precomp_sound(&mut comp.layers[0], "Audio".into())
+                .unwrap();
+        comp.layers[0].switches.audible = false;
+        sound.audio_gain_db = -6.0;
+        comp.layers.push(sound);
+        assert!(change(&mut doc, id, 0, &streams, Change::Split).unwrap());
+        let layers = &doc.comp(id).unwrap().layers;
+        assert_eq!(layers.len(), 4);
+        for (index, layer) in layers[1..].iter().enumerate() {
+            assert_eq!(layer.audio_gain_db, -6.0);
+            assert_eq!(clip(layer).audio_streams.places(), [index as u32]);
         }
-        let comp = doc.comp(comp_id).unwrap().clone();
-        let (ops, _) = split_layer(&comp, &comp.layers[0], &streams).unwrap();
-        apply(&mut doc, ops);
-        let rows: Vec<_> = doc
-            .comp(comp_id)
-            .unwrap()
-            .layers
-            .iter()
-            .map(|l| {
-                (
-                    l.id == picture,
-                    l.switches.audible,
-                    l.audio_streams.places().to_vec(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            rows,
-            [
-                (true, false, vec![0]),
-                (false, true, vec![0]),
-                (false, true, vec![1]),
-                (false, true, vec![2]),
-            ]
+        let mic = layers[2].id;
+        doc.comp_mut(id).unwrap().layers[2].switches.locked = true;
+        assert!(
+            matches!(change(&mut doc, id, 0, &streams, Change::Merge), Err(EditError::Locked(key)) if key == mic)
         );
-
-        let comp = doc.comp(comp_id).unwrap().clone();
-        let ops = merge_layer(&comp, &comp.layers[0], streams.len()).unwrap();
-        apply(&mut doc, ops);
-        let layers = &doc.comp(comp_id).unwrap().layers;
-        assert_eq!(layers.len(), 2);
+        let layer = &mut doc.comp_mut(id).unwrap().layers[2];
+        layer.switches.locked = false;
+        layer.audio_gain_db = -9.0;
+        assert!(!change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+        let layers = &mut doc.comp_mut(id).unwrap().layers;
+        layers[2].audio_gain_db = -6.0;
+        layers[0].duck = Some(lumit_core::mixer::Duck::behind(mic));
+        assert!(!change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+        let layers = &mut doc.comp_mut(id).unwrap().layers;
+        layers[0].duck = None;
+        let saved = layers[2].kind.clone();
+        if let LayerKind::Sequence { clips } = &mut layers[2].kind {
+            clips[0].source_out = Rational::new(3, 1).unwrap();
+        }
+        assert!(!change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+        doc.comp_mut(id).unwrap().layers[2].kind = saved;
+        assert!(change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+        let layers = &doc.comp(id).unwrap().layers;
         assert_eq!((layers[0].id, layers[0].switches.audible), (picture, false));
-        assert_eq!(layers[1].audio_streams.places(), [0, 1, 2]);
+        assert_eq!(clip(&layers[1]).audio_streams.places(), [0, 1, 2]);
+        assert_eq!(
+            layers
+                .iter()
+                .filter(|l| matches!(&l.kind, LayerKind::Sequence { clips } if !clips.is_empty()))
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn a_layer_alone_merges_to_every_stream_of_its_file() {
-        let (mut doc, comp_id, _) = recording();
-        let comp = doc.comp(comp_id).unwrap().clone();
-        assert!(merge_layer(&comp, &comp.layers[0], 1).is_none());
-        assert!(split_layer(&comp, &comp.layers[0], &[stream(None)]).is_none());
+        let (mut doc, id, _) = recording();
+        assert!(!change(&mut doc, id, 0, &[stream(None)], Change::Merge).unwrap());
+        assert!(!change(&mut doc, id, 0, &[stream(None)], Change::Split).unwrap());
+        assert!(change(
+            &mut doc,
+            id,
+            0,
+            &[stream(None), stream(None)],
+            Change::Merge
+        )
+        .unwrap());
+        let layers = &doc.comp(id).unwrap().layers;
+        assert_eq!(clip(&layers[0]).audio_streams.places(), [0, 1]);
+    }
 
-        let ops = merge_layer(&comp, &comp.layers[0], 2).unwrap();
-        apply(&mut doc, ops);
-        let layers = &doc.comp(comp_id).unwrap().layers;
-        assert_eq!(layers[0].audio_streams.places(), [0, 1]);
+    #[test]
+    fn coincident_recordings_stay_independent_even_when_moved_together() {
+        let streams = [stream(None), stream(None)];
+        for mode in 0..4 {
+            let (mut doc, id, _) = recording();
+            let comp = doc.comp_mut(id).unwrap();
+            let mut independent = comp.layers[0].clone();
+            independent.id = Uuid::now_v7();
+            independent.audio_only = true;
+            independent.audio_streams = AudioStreams::only(1);
+            comp.layers.push(independent);
+            if mode != 0 {
+                let key = Uuid::now_v7();
+                for layer in &mut comp.layers {
+                    let mut part = clip(layer);
+                    if mode == 2 {
+                        part.group = Some(key)
+                    }
+                    if mode == 3 {
+                        part.link = Some(key);
+                        part.linked_by_user = true
+                    }
+                    layer.kind = LayerKind::Sequence {
+                        clips: vec![part].into(),
+                    };
+                    layer.audio_streams = Default::default();
+                }
+            }
+            let before = comp.layers[1].clone();
+            assert!(change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+            let layers = &doc.comp(id).unwrap().layers;
+            assert_eq!(layers.len(), 2);
+            assert_eq!(layers[1], before);
+            assert!(change(&mut doc, id, 0, &streams, Change::Split).unwrap());
+            assert_eq!(doc.comp(id).unwrap().layers.len(), 3);
+            assert!(change(&mut doc, id, 0, &streams, Change::Merge).unwrap());
+            assert_eq!(doc.comp(id).unwrap().layers[1], before);
+        }
     }
 
     #[test]
@@ -449,29 +355,34 @@ mod tests {
             comp.layers.push(half);
         }
         let split = |doc: &mut Document, id: Uuid| {
-            let comp = doc.comp(comp_id).unwrap().clone();
-            let layer = comp.layers.iter().find(|l| l.id == id).unwrap();
-            let (ops, made) = split_layer(&comp, layer, &streams).unwrap();
-            apply(doc, ops);
-            made[0]
+            let layers = &doc.comp(comp_id).unwrap().layers;
+            let row = layers.iter().position(|l| l.id == id).unwrap();
+            assert!(change(doc, comp_id, row, &streams, Change::Split).unwrap());
         };
-        let one = split(&mut doc, first);
-        let two = split(&mut doc, second);
-        let comp = doc.comp_mut(comp_id).unwrap();
-        let late = comp.layers.iter_mut().find(|l| l.id == one).unwrap();
-        late.out_point = at(5, 2);
+        split(&mut doc, first);
+        split(&mut doc, second);
+        let heard = |doc: &Document| {
+            let layers = &doc.comp(comp_id).unwrap().layers;
+            let mut clips: Vec<lumit_core::sequence::Clip> = layers
+                .iter()
+                .filter(|l| l.id != first && l.id != second)
+                .filter_map(|l| match &l.kind {
+                    LayerKind::Sequence { clips } => Some(clips.to_vec()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            clips.sort_by_key(|c| c.place_start);
+            clips
+        };
+        let split = heard(&doc);
+        assert_eq!(split.len(), 2);
+        assert!(split.iter().all(|c| c.link.is_some()));
+        assert_ne!(split[0].link, split[1].link);
 
-        let comp = comp.clone();
-        let layer = comp.layers.iter().find(|l| l.id == second).unwrap();
-        let ops = merge_layer(&comp, layer, streams.len()).unwrap();
-        apply(&mut doc, ops);
-        let ids: Vec<Uuid> = doc
-            .comp(comp_id)
-            .unwrap()
-            .layers
-            .iter()
-            .map(|l| l.id)
-            .collect();
-        assert!(ids.contains(&one) && !ids.contains(&two));
+        let layers = &doc.comp(comp_id).unwrap().layers;
+        let row = layers.iter().position(|l| l.id == second).unwrap();
+        assert!(change(&mut doc, comp_id, row, &streams, Change::Merge).unwrap());
+        assert_eq!(heard(&doc), split[..1]);
     }
 }

@@ -1,0 +1,11 @@
+name: Desktop media
+description: Install the pinned FFmpeg SDK and the paired Vulkan video library
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: desktop-video-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        path: .lumit-deps/video
+    - shell: bash
+      run: python3 scripts/desktop-media.py install --github

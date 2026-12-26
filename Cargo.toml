@@ -3,6 +3,9 @@ resolver = "3"
 members = ["crates/lumit-*"]
 exclude = ["vendor"]
 
+[workspace.dependencies]
+wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu"] }
+
 [workspace.package]
 version = "0.12.1"
 edition = "2021"
@@ -162,18 +165,11 @@ opt-level = 3
 [profile.web.package.half]
 opt-level = 3
 
-# wgpu-hal 24.0.4 as published, plus the engine's changes to its Vulkan
-# backend (vendor/wgpu-hal/src/vulkan): kept device memory, the signed
-# remainder, one pipeline cache for every pipeline, Vulkan Video, and to its
-# Metal backend: a wait that wakes when the work is done rather than looking
-# every millisecond, and finished textures kept for the next of the same shape
-# (vendor/wgpu-hal/src/metal/spare.rs). It goes when those are upstream or the
-# engine moves off wgpu 24.
-#
-# wgpu-core 24.0.5, but losing the device no longer destroys its buffers under
-# the lock that takes, which hung (dropped in 26), and a wait that runs out is
-# asked again before the device counts as lost, not taken as done. It goes when
-# the engine moves off wgpu 24.
+# Lumit imports already-populated Vulkan textures with a producer timeline semaphore.
 [patch.crates-io]
 wgpu-core = { path = "vendor/wgpu-core" }
-wgpu-hal = { path = "vendor/wgpu-hal" }
+gpu-alloc = { path = ".lumit-deps/gpu-alloc-0.6.2-d6aae0b5ca5c" }
+naga = { path = ".lumit-deps/naga-24.0.0-65de17e1f792" }
+# Use the public codec configuration API with both FFmpeg 8 and 9.
+rsmpeg = { path = ".lumit-deps/rsmpeg-0.18.0+ffmpeg.8.0-e3deb4807da3" }
+wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-fb25814efd80" }

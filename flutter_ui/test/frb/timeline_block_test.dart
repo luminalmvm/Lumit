@@ -4,8 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
-    show TimelineAxis;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -102,11 +100,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// What one frame is worth in pixels — measured, because the axis is as
-    /// wide as the panel leaves it.
-    double perFrameOf(WidgetTester tester, dynamic p, Key laneKey) =>
-        (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-        (p.comp as CompositionReference).durationFrames();
+    double perFrameOf(WidgetTester tester, Key laneKey) =>
+        tester.widget<KeyLane>(find.byKey(laneKey)).axis.perFrame;
 
     /// Press a gesture into motion without letting go: two moves with a pump
     /// between, so the arena's slop is passed and the drag is a drag.
@@ -158,7 +153,7 @@ void main() {
 
       final lane = laneKeyOf(layer);
       expect(selectedOn(tester, lane), {0, 1, 2});
-      final perFrame = perFrameOf(tester, p, lane);
+      final perFrame = perFrameOf(tester, lane);
       final key =
           find.byKey(ValueKey<String>('tl-key-${opacityPath(layer)}#1'));
       final gesture =
@@ -188,7 +183,7 @@ void main() {
       await openTransform(tester, layer);
       await selectTheBlock(tester);
 
-      final perFrame = perFrameOf(tester, p, laneKeyOf(layer));
+      final perFrame = perFrameOf(tester, laneKeyOf(layer));
       final key =
           find.byKey(ValueKey<String>('tl-key-${opacityPath(layer)}#0'));
       final gesture =
@@ -317,9 +312,7 @@ void main() {
       Finder diamond(int i) => find.byKey(ValueKey<String>('tl-key-$path#$i'));
       expect(diamond(2), findsOneWidget);
 
-      final lane = tester.getRect(find.byKey(ValueKey<String>('tl-keys-$path')));
-      final perFrame =
-          (lane.width - TimelineAxis.pad * 2) / p.comp.durationFrames();
+      final perFrame = perFrameOf(tester, ValueKey<String>('tl-keys-$path'));
       await tester.drag(diamond(1), Offset(perFrame * 150, 0));
       await tester.pumpAndSettle();
       final y = frames(layer.getTransform().positionY);

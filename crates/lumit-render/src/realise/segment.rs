@@ -74,7 +74,7 @@ impl Realiser<'_> {
             // that follows is one pass over the whole segment rather than a
             // per-layer act, so it lands in the frame total instead
             // (crate::profile).
-            let (started, mut fx_ms) = self.layer_clock();
+            let mut clock = self.layer_clock();
             let entered = seen
                 .as_ref()
                 .filter(|_| scene::draws_in_scene(l))
@@ -114,7 +114,7 @@ impl Realiser<'_> {
                             ]
                         })
                     });
-                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms, seen)
+                    self.layer_picture(l, camera, (width, height), shadows, &mut clock, seen)
                 }
             };
             drop(entered);
@@ -139,12 +139,7 @@ impl Realiser<'_> {
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.
-                let so_far = started.map(|started| {
-                    self.ctx.flush();
-                    self.ctx.device.poll(wgpu::Maintain::Wait);
-                    started.elapsed()
-                });
-                waiting.push((so_far, fx_ms));
+                waiting.push(clock.map(|c| c.pause(&self.ctx)));
             } else {
                 let blurred;
                 (tex, grow, blurred) = self.lit(
@@ -170,7 +165,7 @@ impl Realiser<'_> {
                     tex = smear.0.clone();
                     average = Some(smear);
                 }
-                self.layer_done(l, started, fx_ms);
+                self.layer_done(l, clock);
             }
             grown.push(grow);
             linear_textures.push(tex);
@@ -203,26 +198,24 @@ impl Realiser<'_> {
                 .zip(waiting)
                 .zip(&grown)
                 .zip(&scene_depths)
-                .map(
-                    |(((((tex, l), (set, own)), (so_far, fx_ms)), grow), depth)| {
-                        let started = so_far.and_then(|d| web_time::Instant::now().checked_sub(d));
-                        let casters = set.and_then(|k| sets.get(k));
-                        let size = (width, height);
-                        let lit = self.lit(
-                            l,
-                            tex,
-                            eye,
-                            camera,
-                            (casters, own, maps.as_ref(), environment),
-                            *grow,
-                            size,
-                            depth.as_ref(),
-                            whole || !l.mb.is_empty(),
-                        );
-                        self.layer_done(l, started, fx_ms);
-                        lit
-                    },
-                )
+                .map(|(((((tex, l), (set, own)), paused), grow), depth)| {
+                    let clock = paused.map(|c| c.resume(&self.ctx));
+                    let casters = set.and_then(|k| sets.get(k));
+                    let size = (width, height);
+                    let lit = self.lit(
+                        l,
+                        tex,
+                        eye,
+                        camera,
+                        (casters, own, maps.as_ref(), environment),
+                        *grow,
+                        size,
+                        depth.as_ref(),
+                        whole || !l.mb.is_empty(),
+                    );
+                    self.layer_done(l, clock);
+                    lit
+                })
                 .collect();
             let keep_sharp = scene_depth.is_some() || below.is_some();
             linear_textures = Vec::with_capacity(lit.len());
@@ -274,17 +267,11 @@ impl Realiser<'_> {
                 })
             })
             .collect();
-        let matte_textures: Vec<Option<wgpu::Texture>> = layers
-            .iter()
-            .map(|l| {
-                let matte = l.matte.as_ref().filter(|_| l.opacity > 0.0);
-                matte.map(|m| self.matte_texture(width, height, cam_mat, m, region))
-            })
-            .collect();
+        let matte_textures = self.render_mattes(layers, width, height, cam_mat, region);
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> = linear_textures
             .iter()
             .zip(layers)
-            .zip(&matte_textures)
+            .zip(&matte_textures.textures)
             .zip(&mask_textures)
             .zip(&mb_textures)
             .zip(&grown)
@@ -427,6 +414,7 @@ impl Realiser<'_> {
             depth_runs.iter().map(Vec::as_slice).collect();
         // The depth of everything so far, for an adjustment layer above that
         // reads it, laid over what the segments below left.
+        let _trace = self.ctx.trace_span("layer composite");
         if let (Some(scene), Some(cam)) = (below, cam_mat) {
             *scene.depth = Some(self.compositor.composite_depth_joined(
                 &self.ctx,
@@ -607,7 +595,7 @@ impl Realiser<'_> {
     pub(super) fn cut(
         &self,
         picture: wgpu::Texture,
-        cov: Option<&(crate::draw::Bytes, u32, u32)>,
+        cov: Option<&(crate::draw::PicturePixels, u32, u32)>,
     ) -> wgpu::Texture {
         let Some(cov) = cov else {
             return picture;
@@ -618,7 +606,7 @@ impl Realiser<'_> {
 
     pub(super) fn mask_texture(
         &self,
-        (rgba, w, h): &(crate::draw::Bytes, u32, u32),
+        (rgba, w, h): &(crate::draw::PicturePixels, u32, u32),
         grow: (f32, f32),
     ) -> wgpu::Texture {
         // A grown picture is placed over a wider quad, and the mask is sampled

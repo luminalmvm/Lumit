@@ -1,3 +1,5 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::{Mutex, OnceLock};
 
 use crate::GpuContext;
@@ -104,12 +106,28 @@ pub(super) type LazyLensScatter = OnceLock<LensScatterFx>;
 impl LensScatterFx {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = ctx.effect_shader("fx-lens-scatter", include_str!("../fx_lens_scatter.wgsl"));
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-lens-scatter"),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(ctx.working(), include_str!("../fx_lens_scatter.wgsl")).into(),
+            ),
+        });
         let compute = |entry: &str, slots: &[(u32, Slot)]| {
             let group = if entry == "ls_h" { [64, 1] } else { [8, 8] };
             let bgl = bind_layout(device, entry, slots, wgpu::ShaderStages::COMPUTE);
-            let pl = ctx.effect_layout(entry, &[&bgl]);
-            let pipe = ctx.compute_pipeline(entry, Some(&pl), &module, entry);
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[&bgl],
+                push_constant_ranges: &[],
+            });
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            });
             let between = slots.iter().any(|(b, _)| *b == BETWEEN).then(|| {
                 device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some(entry),

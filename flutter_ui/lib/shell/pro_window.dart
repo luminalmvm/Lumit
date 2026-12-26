@@ -698,6 +698,7 @@ class ProHero extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   AnimatedSwitcher(
+                    transitionBuilder: revealSwap,
                     duration: ThemeScope.of(context).motion.swap.duration,
                     reverseDuration: Duration.zero,
                     child: Text(
@@ -841,16 +842,8 @@ class _Rise extends StatelessWidget {
   Widget build(BuildContext context) {
     final motion = ThemeScope.of(context).motion;
     if (!motion.carries || motion.revealRise == 0) return child;
-    final wait = index * 45;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 260 + wait),
-      curve: Interval(wait / (260 + wait), 1, curve: motion.reveal.curve),
-      builder: (context, shown, child) => Opacity(
-        opacity: shown,
-        child: Transform.translate(
-            offset: Offset(0, (1 - shown) * motion.revealRise), child: child),
-      ),
+    return StaggeredReveal(
+      index: index,
       child: child,
     );
   }

@@ -409,7 +409,7 @@ pub(crate) fn footage_source(
 pub(crate) fn footage_info(
     source: lumit_media::sequence::MediaSource,
 ) -> Option<lumit_script::FootageInfo> {
-    use lumit_core::time::{Duration, FrameRate, Rational};
+    use lumit_core::time::{Duration, FrameRate};
     let info = crate::probe::held_or_probed(source)?;
     let video = info.video.as_ref();
     let runs = info.runs_as_video();
@@ -424,14 +424,13 @@ pub(crate) fn footage_info(
     // are 127/30 seconds exactly. Sound alone is read to the millisecond.
     let duration = match rate {
         Some(rate) => {
-            let frames = (info.duration_seconds * rate.fps()).round() as i64;
+            let duration = crate::probe::duration(&info)?;
+            let frames = rate.nearest_frame_at(lumit_core::time::CompTime(duration));
             rate.time_of_frame(frames.max(1))
                 .ok()
                 .map(|t| Duration(t.0))
         }
-        None if video.is_none() => Rational::from_f64_on_grid(info.duration_seconds, 1000)
-            .ok()
-            .map(Duration),
+        None if video.is_none() => crate::probe::duration(&info).map(Duration),
         None => None,
     };
     Some(lumit_script::FootageInfo {
@@ -551,36 +550,25 @@ impl Host for AppHost<'_> {
             .project
             .state()
             .map_err(|_| failed("The project is closed."))?;
-        // Probed first and kept, so reading the file is not done under the
-        // project's lock.
-        #[cfg(feature = "media")]
-        {
-            let source = {
-                let state = state.read().map_err(|_| failed("The project is closed."))?;
-                match state.store.snapshot().item(item) {
-                    Some(lumit_core::model::ProjectItem::Footage(f)) => {
-                        crate::api::footage::FootageReference::resolve_source(&state, f)
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(source) = source {
-                let _ = crate::probe::ensure_probed(source);
-            }
-        }
         let state = state.read().map_err(|_| failed("The project is closed."))?;
         let doc = state.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
         let (layer, beside) = CompositionReference::footage_layers(
-            &state,
+            &mut sources,
             &doc,
             comp,
             item,
-            false,
             false,
             BridgeStreamsArrival::First,
         )
         .map_err(|_| failed("That footage cannot be placed."))?;
         Ok(std::iter::once(layer).chain(beside).collect())
+    }
+
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new()
+            .layer_has_audio(&std::sync::Arc::new(doc.clone()), layer)
     }
 
     fn export_vector(
@@ -729,7 +717,7 @@ impl Host for AppHost<'_> {
     ) -> Result<PathBuf, ScriptError> {
         name_taken(&self.store().snapshot(), comp, name, group)?;
         CompositionReference::new(self.project.id, comp)
-            .save_template(name.into(), group.into(), pack_fonts)
+            .save_template(name.into(), group.into(), pack_fonts, None)
             .map(PathBuf::from)
             .map_err(not_saved)
     }

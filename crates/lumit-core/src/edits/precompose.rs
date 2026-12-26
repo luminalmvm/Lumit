@@ -148,6 +148,7 @@ pub(super) fn precompose_ops(
     // The selection's own span, and the shift that brings it back to zero
     // inside the new comp. Without `adjust_duration` the shift is nothing
     // and the span is the whole comp, which is what leaves timing alone.
+    let output = super::routing::boundary(comp, &packed, leave_attributes)?;
     let min_in = packed
         .iter()
         .map(|l| l.in_point)
@@ -275,6 +276,7 @@ pub(super) fn precompose_ops(
             layer.out_point = shift_back(src.out_point)?;
             layer.start_offset = shift_back(src.start_offset)?;
         }
+        super::routing::inside(&mut layer, &packed, leave_attributes);
         inner_layers.push(layer);
     }
 
@@ -423,12 +425,15 @@ pub(super) fn precompose_ops(
     // trimmed comp needs the offset to line the two up; an untrimmed one
     // starts at zero and needs none.
     layer.start_offset = shift;
+    layer.audio_routes = output;
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
         layer.styles = src.styles.clone();
         layer.grade_versions = src.grade_versions.clone();
+        layer.markers = src.markers.clone();
         layer.graph = src.graph.clone();
+        layer.audio_gain_db = src.audio_gain_db;
         layer.masks = src.masks.clone();
         layer.paint = src.paint.clone();
         layer.puppet = src.puppet.clone();
@@ -458,6 +463,8 @@ pub(super) fn precompose_ops(
             }
             layer.retime = Some(map);
         }
+        crate::sequence::transfer::Clock::keep_attribute_times(&mut layer, src.start_offset)
+            .ok_or(OpError::InvalidSpan)?;
     }
     // Asked of the layers that are staying: the soloed ones being packed
     // away are about to leave, and a Precomp layer soloed on their account
@@ -587,11 +594,12 @@ pub(super) fn precompose_ops(
                 }),
             });
         }
-        // Captions made from a packed layer now hear it through the Precomp.
         own.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
         ));
-        ops.extend(lumit_core::ops::through_lock(comp.id, layer, own));
+        ops.extend(crate::edits::comp_settings::through_lock(
+            comp.id, layer, own,
+        ));
     }
     ops.extend(group_order);
     Ok((ops, layer_id))

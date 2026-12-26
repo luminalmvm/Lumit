@@ -20,6 +20,14 @@ void main() {
     expect(p.capsLockSuspends, isTrue);
   });
 
+  test('preview caching defaults to on and keeps an explicit off setting', () {
+    final settings = PerformanceSettings.fromJson(const {});
+    expect(settings.previewCacheEnabled, isTrue);
+    settings.previewCacheEnabled = false;
+    expect(PerformanceSettings.fromJson(settings.toJson()).previewCacheEnabled,
+        isFalse);
+  });
+
   test('the drag settings round-trip, and an odd limit is Auto', () {
     final p = PerformanceSettings(
         dragResolutionLimit: 8,
@@ -28,6 +36,8 @@ void main() {
         decodeAtShownSize: false);
     final back = PerformanceSettings.fromJson(p.toJson());
     expect(back.dragResolutionLimit, 8);
+    final fixed = PerformanceSettings(dragResolutionLimit: 1);
+    expect(PerformanceSettings.fromJson(fixed.toJson()).dragResolutionLimit, 1);
     expect(back.wireframeDrags, isTrue);
     expect(back.capsLockSuspends, isFalse);
     expect(back.decodeAtShownSize, isFalse);

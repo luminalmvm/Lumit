@@ -2,7 +2,10 @@
 //! runs them: expose, the spreading passes on Glow's blurs, the couplers, the
 //! grain's draw, development, then the gate and the Mix.
 
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+
+use crate::GpuContext;
 
 use super::blur::GlowShape;
 use super::lens_blur::{bind_layout, Slot};
@@ -166,13 +169,16 @@ impl FilmFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_noise_core.wgsl"),
-                    include_str!("../fx_film.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_noise_core.wgsl"),
+                        include_str!("../fx_film.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         let layout = bind_layout(
             device,
@@ -195,7 +201,7 @@ impl FilmFx {
             push_constant_ranges: &[],
         });
         let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

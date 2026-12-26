@@ -22,8 +22,17 @@ counted apart from the compositions.
 A composition is a layer stack or a node graph, never both. A node graph refuses every
 layer command, and a composition made with layers never becomes one.
 
+For a driver, an effect chain or a group on one clip, select the clip and open
+[Node graph](/use/nodes/). This keeps the wiring in the clip itself.
+
+To apply a separate graph, right-click a picture clip in NLE and choose **Add node
+graph to clip**. Choose an existing graph to reuse it, or **New node graph** to start a new one.
+If the project has no graphs yet, Lumit creates one directly. Its Input receives the clip’s picture. The Viewer shows the programme
+and the playhead stays on its timeline. **Open graph** brings the graph panel into the current workspace. **Return to edit** brings back the same placement. You can also drag the graph from Project onto a picture layer to give its output a separate place in the edit.
+To build an edit around an existing graph instead, choose **Nest in new composition** in the Project panel.
+
 Open a node graph as you open any composition and it draws in the
-[Node graph](/use/nodes/) panel. The [Timeline](/panels/timeline/) draws it too, under the
+[Node graph](/use/nodes/) panel. The [Compositing timeline](/panels/timeline/) draws it too, under the
 comp tabs and the ruler, with a lane of keyframes for each keyed row of the picked box, or
 of every box with none picked. [Effect controls](/panels/effect-controls/) show the picked
 box's rows.
@@ -75,6 +84,13 @@ through any number of boxes. A Switch is followed down its first socket.
   and this one that moves the picture does not move it.
 - The Roto brush and Refine edge tools stroke on the Roto brush box picked on the canvas.
   A first stroke does not add the box.
+
+## Save a complete graph
+
+Drag the graph from Project to [Presets](/use/presets/#generators). Choose **Generators**
+to find it in any project. Drop it on a graph canvas to nest it. A graph with a picture
+Input can also be dropped onto a picture clip, a layer or a picture wire. For just a few
+boxes, save a node group and find it under **Nodes**.
 
 ## What an Input reads
 
@@ -200,7 +216,7 @@ wire can join, and no saved groups.
 
 Dragging footage or a composition from the Project panel onto the canvas makes a Read box
 where it lands. A node graph dragged in lands as a **Node graph** box, and is refused on
-its own canvas. Dragging an effect from [Effects & presets](/panels/effects-presets/)
+its own canvas. Dragging an effect from [Effects](/panels/effects-presets/)
 makes its box there.
 
 `Ctrl+C` copies the picked boxes, and `Ctrl+V` pastes them at the pointer with their values,
@@ -209,7 +225,8 @@ originals. The Output is never copied. A paste works in any node graph in the pr
 
 ## Place a graph as a layer
 
-Drag a node graph into another composition and it lands as a **Precomp layer**.
+Drag a node graph onto empty space in the Compositing timeline to place a **Precomp layer**.
+On the NLE timeline, empty space places a composition clip.
 
 - Its Inputs are a card of their own in [Effect controls](/panels/effect-controls/),
   headed **Inputs**, above the layer's effects. The Timeline folds the same rows under the
@@ -219,15 +236,57 @@ Drag a node graph into another composition and it lands as a **Precomp layer**.
 
 <Shot file="node-graphs-inputs-card.webp" caption="The Inputs card of a graph placed as a layer." />
 
+## Reuse a graph
+
+Drag a graph from Project onto a picture wire in another graph. Release when
+the wire lights up to put the graph between the two boxes. On clear ground
+it arrives unconnected. A graph cannot contain itself, even through another graph.
+
+Right-click a single **Node graph** box on either canvas to change how you use it.
+
+- **Open graph** edits the shared original. Every use follows the change.
+- **Make independent** creates a Project copy and reconnects just this box
+  to it. Its input settings, animation and outside wires stay in place.
+  You can also right-click the graph in **Effect controls** and choose
+  **Make independent**.
+- **Expand inline** replaces this use with a local group of editable boxes.
+  Unwired input values and keys move to the controls they drive.
+- **Ungroup** brings the boxes out without the surrounding group. On a
+  local group, Ungroup removes only the grouping.
+
+A clip or layer has one picture chain. Keep graphs that branch and merge,
+read separate sources or need their own compositing settings as Node graph
+boxes there. Use **Make independent** to change one such instance in isolation.
+
+To reuse local boxes, select them and choose **Save as node graph** from
+a box or group menu. The originals stay in place. On a graph canvas choose
+a section with one picture output. Incoming picture, number and colour
+wires become Inputs on the new graph.
+
 ## Apply a graph to a layer
 
-The **Node graph** effect applies a graph to a layer. Add it from the layer's console,
-where every node graph in the project is listed under **Node graphs**.
+Drop the graph on a layer name or bar, or on a clip to affect only that clip.
+In **Effect controls**, drop above or below the middle of an effect card to
+insert at the highlighted line. Drop on empty space to append it.
+
+The **Node graph** effect applies a graph to a picture layer or clip. Select the
+layer header or the clip, then choose a graph in the console under **Node graphs**.
+Edits to the graph are shared. Each use has its own Input values.
 
 Its card is headed by the graph's name and carries an **Open graph** button, then the graph's
-Input rows, then the **Compositing** fold. The layer's picture at that point in the
+Input rows, then the **Compositing** fold. The picture at that point in the
 stack is the graph's first picture Input, and the graph's Output is what the effect hands
 on.
+
+Right-click an unwired picture socket or a static number, angle or colour
+socket and choose **Expose as input**. Lumit adds a connected Input box.
+For a control, the current static value becomes the starting value. Rename
+the Input to give the control a useful name on each instance.
+
+For each additional picture Input, choose a layer or a particular clip on
+another picture layer in Effect controls. The clip entries show the source
+and its start frame. A layer follows the edit on that row. A clip follows
+that placement when moved and supplies no picture outside its span.
 
 <Shot file="node-graphs-effect.webp" caption="The Node graph effect on a layer, headed by its graph's name." />
 

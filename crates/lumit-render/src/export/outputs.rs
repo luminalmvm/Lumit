@@ -71,7 +71,7 @@ pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
         ));
     }
     // A GIF's rate is capped, so it would have fewer frames than the rest.
-    let picture = |f: ExportFormat| matches!(f, ExportFormat::Video(_) | ExportFormat::Images(_));
+    let picture = ExportFormat::resumable;
     if !picture(spec.format) {
         return Err(format!(
             "other files cannot be written beside {}",

@@ -13,9 +13,6 @@ fn rgb_at(rgba: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
-/// A stroke drawn on a raster ten times its layer's size (a shape layer
-/// scaled up) keeps an even edge: dabs spaced by the raster's radius stood
-/// apart in layer units and scalloped it.
 #[test]
 fn a_stroke_drawn_large_keeps_an_even_edge() {
     let (w, h) = (800u32, 200u32);
@@ -81,9 +78,6 @@ fn a_square_brush_marks_its_corners_and_a_round_one_does_not() {
     };
     let round = dab(BrushShape::Round);
     let square = dab(BrushShape::Square);
-    // Just inside the corner of the 20×20 box, which is 14 px from the
-    // centre in a straight line — outside a radius-10 circle, inside a
-    // half-width-10 square.
     assert_eq!(
         alpha_at(&round, 40, 28, 28),
         0,
@@ -113,9 +107,6 @@ fn start_and_end_trim_the_stroke_by_its_length() {
         apply_strokes(&mut rgba, 80, 20, 80.0, 20.0, &[stroke], 0.0);
         rgba
     };
-    // Half drawn: the left half is marked and the right half is not. The
-    // cut is at 5 + 35 = 40, and the brush is 6 wide, so 36 is inside and
-    // 46 is clear of it.
     let half = line(0.0, 50.0);
     assert!(alpha_at(&half, 80, 36, 10) > 200, "the drawn half");
     assert_eq!(alpha_at(&half, 80, 46, 10), 0, "and nothing past the cut");
@@ -137,8 +128,6 @@ fn start_and_end_trim_the_stroke_by_its_length() {
     assert_eq!(all, plain);
 }
 
-/// An untrimmed stroke says nothing about Start or End in the file, so
-/// every project ever saved writes the bytes it wrote before.
 #[test]
 fn an_untrimmed_stroke_is_absent_from_the_file() {
     let stroke = PaintStroke::new("Line", vec![(1.0, 2.0), (3.0, 4.0)]);
@@ -157,8 +146,6 @@ fn an_untrimmed_stroke_is_absent_from_the_file() {
 #[test]
 fn a_strokes_blend_combines_it_with_what_is_under_it() {
     let dab = |blend: BlendMode, colour: LinearColour| {
-        // A mid-grey layer to mark. Opaque, so the source-over that lays
-        // the blended colour down is the blended colour.
         let mut rgba = raster(20, 20, [128, 128, 128, 255]);
         let mut stroke = PaintStroke::new("Dab", vec![(10.0, 10.0)]);
         stroke.width = 8.0;
@@ -291,18 +278,12 @@ fn a_short_raster_paints_nothing_rather_than_panicking() {
     assert!(short.iter().all(|&b| b == 0));
 }
 
-/// The coverage buffer is reused across the strokes of a pass, so one
-/// stroke's marks must never leak into the next stroke's composite. The
-/// second stroke's bounds rectangle here contains a pixel the first
-/// stroke painted red — stale coverage there would turn it blue.
 #[test]
 fn a_reused_coverage_buffer_carries_nothing_between_strokes() {
     let mut rgba = raster(40, 40, [0, 0, 0, 0]);
     let mut red = PaintStroke::new("Red", vec![(10.0, 10.0)]);
     red.width = 4.0;
     red.colour = crate::model::LinearColour([1.0, 0.0, 0.0, 1.0]);
-    // A wide dab lower down: its rectangle reaches (10, 10), but its round
-    // brush does not.
     let mut blue = PaintStroke::new("Blue", vec![(24.0, 24.0)]);
     blue.width = 24.0;
     blue.colour = crate::model::LinearColour([0.0, 0.0, 1.0, 1.0]);
@@ -329,9 +310,6 @@ fn marked_width(rgba: &[u8], w: u32, y: u32) -> u32 {
     (0..w).filter(|&x| alpha_at(rgba, w, x, y) > 0).count() as u32
 }
 
-/// Width scales by pressure, dab by dab. A golden-ish row rather than an
-/// exact byte: what is being pinned is that half the pressure is half the
-/// brush, not the anti-aliasing at its edge.
 #[test]
 fn pressure_scales_the_width_of_the_mark() {
     let dab = |pressure: Option<f64>| {

@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use lumit_core::model::{Composition, Document};
 use lumit_gpu::device::Fault;
+use lumit_gpu::yuv_pack::YuvWeights;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
-use super::{captions, frame, held, still, Channels, ExportEvent, ExportSpec};
+use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
 use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
+use crate::profile::viewer::Transfer;
 
 pub(super) struct Out {
     pub(super) spec: ExportSpec,
@@ -62,9 +64,6 @@ pub(super) fn renderer(
     // show; this is the rest of it (docs/08 §3.1, docs/impl/addons.md §6.3).
     renderer.refuse_substitution();
     renderer.hand_over_prefetched();
-    let card = renderer.governor().vram.budget;
-    renderer.set_effect_cache_budget(usize::try_from(card / 16).unwrap_or(usize::MAX));
-    renderer.file_repeated_effect_outputs(true);
     // The project's colour config, before anything is written: the refusal has
     // to happen with the config in hand, and it has to happen before a file
     // exists rather than halfway through one.
@@ -92,10 +91,13 @@ pub(super) fn frames(
     comp_id: Uuid,
     span: &frame::Span,
     outs: &mut [Out],
-    audio_mix: Option<&[f32]>,
+    mut audio_mix: Option<frame::Sound>,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
+    monitor: bool,
+    #[cfg(not(target_arch = "wasm32"))] mut pass: Option<&mut super::resume::Pass<'_>>,
 ) -> Result<(), String> {
+    let _session = monitor.then(|| super::preview::Session::start(comp_id));
     for out in outs.iter_mut() {
         out.pack.drawn_by(renderer);
     }
@@ -104,18 +106,51 @@ pub(super) fn frames(
     };
     let (out_fps, total) = (span.out_fps, span.total);
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
+    let size = first.sink.size();
     let rate = first.spec.audio_rate;
-    let chans = usize::from(first.spec.audio_layout.channels());
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let encoder_pool = match outs {
+        [one] => match &one.sink {
+            Sink::Video { encoder, .. } => encoder.export_pool(),
+            _ => None,
+        },
+        _ => None,
+    };
+    #[cfg(target_arch = "wasm32")]
+    let skip = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let skip = pass.as_ref().map_or(0, |p| p.skip);
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut prefixes = match pass.as_deref_mut() {
+        Some(p) => p.attach(outs)?,
+        None => Vec::new(),
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let mixing = audio_mix.is_some();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(p) = pass.as_ref() {
+        p.phase(
+            if skip > 0 {
+                super::resume::Phase::Reusing
+            } else {
+                super::resume::Phase::Exporting
+            },
+            mixing,
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     let weights = match outs {
         [Out {
             sink: Sink::Video { encoder, .. },
             pack,
             ..
-        }] if depth == BitDepth::Eight && pack.leaves_alone() => encoder.plane_weights(),
+        }] if depth == BitDepth::Eight && pack.leaves_alone() => encoder
+            .plane_weights()
+            .map(|[luma, blue, red]| YuvWeights { luma, blue, red }),
         _ => None,
     };
-    let weights =
-        weights.map(|[luma, blue, red]| lumit_gpu::yuv_pack::YuvWeights { luma, blue, red });
+    #[cfg(target_arch = "wasm32")]
+    let weights: Option<YuvWeights> = None;
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -124,48 +159,102 @@ pub(super) fn frames(
         })
         .unzip();
 
+    #[cfg(not(target_arch = "wasm32"))]
+    let reused = std::sync::Mutex::new(None);
     // The files are written on a thread of their own, so one frame is encoded
     // while the next is rendered. Only one finished frame waits between the
     // two, so this holds a frame or two more than a loop that took turns.
     let (rendered, written) = std::thread::scope(|s| {
-        let (frames, queued) = std::sync::mpsc::sync_channel::<Packed>(1);
+        let (frames, queued) = std::sync::mpsc::sync_channel::<Vec<Picture>>(1);
         let mut writers = writers;
+        #[cfg(not(target_arch = "wasm32"))]
+        let copied = &reused;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
             .spawn_scoped(s, move || -> Result<usize, String> {
-                let mut audio_fed = 0usize;
-                for (frame_n, Packed { files, planes }) in queued.iter().enumerate() {
-                    let upto = audio_mix.map(|mix| {
-                        audio_samples_through(frame_n + 1, out_fps, rate).min(mix.len() / chans)
-                    });
-                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(&files) {
-                        match &mut **sink {
-                            Sink::Video { encoder, size } if planes => encoder
-                                .write_planes(rgba, lumit_gpu::yuv_pack::plane_rows(size.0))
-                                .map_err(|e| e.to_string())?,
-                            sink => sink.write_rgba(rgba)?,
+                let mut count = 0;
+                for (frame_n, packed) in queued.iter().enumerate() {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if skip > 0 && frame_n == skip {
+                        prefixes.clear();
+                        drop(copied.lock().unwrap_or_else(|p| p.into_inner()).take());
+                    }
+                    match packed.first() {
+                        Some(Picture::Bytes(bytes)) if monitor => {
+                            super::preview::packed(span.source(frame_n), size, bytes, depth);
                         }
-                        if let (Some(mix), Some(upto), true, Sink::Video { encoder, .. }) =
-                            (audio_mix, upto, *sound, &mut **sink)
-                        {
-                            if upto > audio_fed {
-                                encoder
-                                    .write_audio(&mix[audio_fed * chans..upto * chans])
-                                    .map_err(|e| e.to_string())?;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        Some(Picture::Planes(bytes)) if monitor => {
+                            if let Some(weights) = &weights {
+                                super::preview::planes(span.source(frame_n), size, bytes, weights);
                             }
+                        }
+                        _ => {}
+                    }
+                    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+                    for (n, ((sink, subtitles, _), rgba)) in
+                        writers.iter_mut().zip(packed).enumerate()
+                    {
+                        match rgba {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Picture::Reuse => {
+                                if let Sink::Video { encoder, .. } = &mut **sink {
+                                    prefixes
+                                        .get_mut(n)
+                                        .and_then(Option::as_mut)
+                                        .ok_or("missing video checkpoint")?
+                                        .copy_one(encoder)
+                                        .map_err(|e| e.to_string())?;
+                                }
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Picture::Planes(bytes) => match &mut **sink {
+                                Sink::Video { encoder, size } => encoder
+                                    .write_planes(&bytes, lumit_gpu::yuv_pack::plane_rows(size.0))
+                                    .map_err(|e| e.to_string())?,
+                                _ => return Err("export: unexpected plane data".into()),
+                            },
+                            Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
+                            #[cfg(all(
+                                feature = "desktop-vulkan",
+                                any(windows, target_os = "linux")
+                            ))]
+                            Picture::Vulkan(image, preview) => match &mut **sink {
+                                Sink::Video { encoder, .. } => {
+                                    encoder.write_vulkan(image).map_err(|e| e.to_string())?;
+                                    if let Some(picture) = preview {
+                                        super::preview::publish(picture);
+                                    }
+                                }
+                                _ => return Err("Vulkan picture on a non-video output".into()),
+                            },
                         }
                         subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
                     }
-                    if let (Some((sink, ..)), Some(frame)) = (writers.first(), files.first()) {
-                        still::offer(frame, sink.size(), weights.filter(|_| planes));
+                    if let Some(mix) = &mut audio_mix {
+                        let through = if frame_n + 1 == total {
+                            usize::MAX
+                        } else {
+                            audio_samples_through(frame_n + 1, out_fps, rate)
+                        };
+                        mix.through(through, cancel, |block, _| {
+                            for (sink, _, sound) in &mut writers {
+                                if let (true, Sink::Video { encoder, .. }) = (*sound, &mut **sink) {
+                                    encoder.write_audio(block).map_err(|e| e.to_string())?;
+                                }
+                            }
+                            Ok(())
+                        })?;
                     }
-                    audio_fed = audio_fed.max(upto.unwrap_or(0));
-                    let _ = tx.send(ExportEvent::Progress {
-                        frame: frame_n + 1,
-                        total,
-                    });
+                    count = frame_n + 1;
+                    if count > skip {
+                        let _ = tx.send(ExportEvent::Progress {
+                            frame: count,
+                            total,
+                        });
+                    }
                 }
-                Ok(audio_fed)
+                Ok(count)
             })
             .map_err(|e| format!("export writer: {e}"))?;
         // Crop in composition pixels first, then letterbox into each file's
@@ -176,56 +265,113 @@ pub(super) fn frames(
         let draw = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize|
          -> Result<Rendered, String> {
-            // Only started here: the pixels are collected by `finish` below
-            // once the next frame is on its way.
-            let wide = match depth {
+            Ok(match depth {
+                // Only started here: the bytes are collected by `finish`
+                // below once the next frame is on its way.
                 BitDepth::Eight => {
-                    let (pending, planes) = renderer.start_preview_as(
+                    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                    if let Some(pool) = &encoder_pool {
+                        let transfer = Transfer::start();
+                        return Ok(
+                            match renderer.render_for_encoder(
+                                doc, comp_id, src as u64, quality, pool, monitor,
+                            )? {
+                                Ok((image, preview)) => {
+                                    let (width, height) = image.size();
+                                    transfer.record(
+                                        "export_gpu",
+                                        width as u64 * height as u64 * 4,
+                                        src as u64,
+                                    );
+                                    match preview {
+                                        Some(read) => Rendered::Monitored(image, read),
+                                        None => Rendered::Bytes(vec![Picture::Vulkan(image, None)]),
+                                    }
+                                }
+                                Err(readback) => {
+                                    Rendered::Coming(readback, "export_recovery", false)
+                                }
+                            },
+                        );
+                    }
+                    let (read, packed) = renderer.start_preview_as(
                         doc,
                         comp_id,
                         src as u64,
                         quality,
                         weights.as_ref(),
                     )?;
-                    return Ok(Rendered::Coming(pending, planes));
+                    Rendered::Coming(
+                        read,
+                        if packed { "export_yuv" } else { "export_u8" },
+                        packed,
+                    )
                 }
-                BitDepth::Sixteen => Present::Rgba16,
+                BitDepth::Sixteen => renderer
+                    .start_preview_wide(doc, comp_id, src as u64, quality, Present::Rgba16)
+                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
                 // The float depths read the composite back as it stands: no
                 // display transform, no curve, no clamp (docs/06 §7.4a). The
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
-                BitDepth::Half | BitDepth::Float => Present::LinearF32,
-            };
-            renderer
-                .start_preview_wide(doc, comp_id, src as u64, quality, wide)
-                .map(|(pending, _, _)| Rendered::Wide(pending))
+                BitDepth::Half | BitDepth::Float => renderer
+                    .start_preview_wide(doc, comp_id, src as u64, quality, Present::LinearF32)
+                    .map(|(pending, _, _)| Rendered::Wide(pending))?,
+            })
         };
         let collect = |renderer: &mut crate::headless::HeadlessRenderer,
                        frame: Rendered,
+                       src: usize,
                        packs: &[&frame::Pack]|
-         -> Result<Packed, String> {
-            Ok(match frame {
-                Rendered::Bytes(packed) => packed,
-                Rendered::Coming(pending, planes) => {
-                    let bytes = renderer.finish_preview(pending)?;
-                    if planes {
-                        Packed {
-                            files: vec![bytes],
-                            planes,
-                        }
-                    } else {
-                        pack_all(packs, bytes, |p, px| p.frame(px))
+         -> Result<Vec<Picture>, String> {
+            #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+            let (pending, reason, planes) =
+                match frame {
+                    Rendered::Bytes(packed) => return Ok(packed),
+                    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                    Rendered::Monitored(image, pending) => {
+                        let size = pending.size();
+                        let preview = renderer.finish_preview(pending).ok().map(|rgba| {
+                            super::preview::Picture {
+                                size,
+                                rgba,
+                                frame: src as u64,
+                            }
+                        });
+                        return Ok(vec![Picture::Vulkan(image, preview)]);
                     }
-                }
-                Rendered::Wide(pending) if depth == BitDepth::Sixteen => {
-                    let px = renderer.finish_preview16(pending)?;
-                    pack_all(packs, px, |p, px| p.frame(px))
-                }
-                Rendered::Wide(pending) => {
-                    let px = renderer.finish_preview_linear(pending)?;
-                    pack_all(packs, px, |p, px| p.float(px))
-                }
-            })
+                    Rendered::Wide(pending) => {
+                        let transfer = Transfer::start();
+                        let (reason, bytes, packed) = if depth == BitDepth::Sixteen {
+                            let px = renderer.finish_preview16(pending)?;
+                            let bytes = std::mem::size_of_val(px.as_slice());
+                            (
+                                "export_u16",
+                                bytes,
+                                pack_all(packs, px, |p, px| p.frame(px)),
+                            )
+                        } else {
+                            let px = renderer.finish_preview_linear(pending)?;
+                            let bytes = std::mem::size_of_val(px.as_slice());
+                            (
+                                "export_float",
+                                bytes,
+                                pack_all(packs, px, |p, px| p.float(px)),
+                            )
+                        };
+                        transfer.record(reason, bytes as u64, src as u64);
+                        return Ok(packed);
+                    }
+                    Rendered::Coming(pending, reason, planes) => (pending, reason, planes),
+                };
+            let transfer = Transfer::start();
+            let pixels = renderer.finish_preview(pending)?;
+            transfer.record(reason, pixels.len() as u64, src as u64);
+            #[cfg(not(target_arch = "wasm32"))]
+            if planes {
+                return Ok(vec![Picture::Planes(pixels)]);
+            }
+            Ok(pack_all(packs, pixels, |p, px| p.frame(px)))
         };
         let (clear, solid): (Vec<_>, Vec<_>) = packs
             .iter()
@@ -241,17 +387,16 @@ pub(super) fn frames(
             for (transparent, packs) in [(false, &solid), (true, &clear)] {
                 renderer.set_transparent_background(transparent);
                 let drawn = draw(renderer, src)?;
-                looks.push(collect(renderer, drawn, packs)?.files.into_iter());
+                looks.push(collect(renderer, drawn, src, packs)?.into_iter());
             }
             let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
-            Ok(Rendered::Bytes(Packed {
-                files: packs.iter().filter_map(&mut look).collect(),
-                planes: false,
-            }))
+            Ok(Rendered::Bytes(
+                packs.iter().filter_map(&mut look).collect(),
+            ))
         };
-        let finish = |renderer: &mut crate::headless::HeadlessRenderer, frame: Rendered| {
-            collect(renderer, frame, &packs)
-        };
+        let finish = |renderer: &mut crate::headless::HeadlessRenderer,
+                      frame: Rendered,
+                      src: usize| { collect(renderer, frame, src, &packs) };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
         // card has finished with everything before it, on a new device if it
@@ -286,7 +431,7 @@ pub(super) fn frames(
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
-         -> Result<Packed, String> {
+         -> Result<Vec<Picture>, String> {
             for _ in 0..FRAME_TRIES {
                 let _ = writeln!(
                     std::io::stderr(),
@@ -302,7 +447,7 @@ pub(super) fn frames(
                 }
                 why = match guarded(renderer, src)? {
                     Err(why) => why,
-                    Ok(frame) => match finish(renderer, frame) {
+                    Ok(frame) => match finish(renderer, frame, src) {
                         Ok(_) | Err(_) if renderer.device_lost() => {
                             "the graphics device was lost".into()
                         }
@@ -315,8 +460,8 @@ pub(super) fn frames(
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
                        (src, frame): (usize, Rendered)|
-         -> Result<Packed, String> {
-            match finish(renderer, frame) {
+         -> Result<Vec<Picture>, String> {
+            match finish(renderer, frame, src) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
                 }
@@ -338,7 +483,7 @@ pub(super) fn frames(
             renderer.read_ahead_with(ahead);
         }
         let mut asked = std::collections::VecDeque::new();
-        let mut asked_to = 0usize;
+        let mut asked_to = skip;
         let mut rendered = Ok(());
         let mut waiting: Option<(usize, Rendered)> = None;
         // Once a frame has faulted, the card is let finish each frame before
@@ -348,6 +493,30 @@ pub(super) fn frames(
             held::wait(cancel);
             if cancel.load(Ordering::Relaxed) {
                 break;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if pass.as_ref().is_some_and(|p| p.changing()) {
+                break;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if frame_n < skip {
+                if let Some(p) = pass.as_ref() {
+                    p.copy_stills(frame_n + 1)?;
+                }
+                if frames
+                    .send((0..packs.len()).map(|_| Picture::Reuse).collect())
+                    .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if frame_n == skip && skip > 0 {
+                if let Some(p) = pass.as_mut() {
+                    p.phase(super::resume::Phase::Exporting, mixing);
+                    *reused.lock().unwrap_or_else(|p| p.into_inner()) = p.reused();
+                }
             }
             let src = src_of(frame_n);
             let mut stop = false;
@@ -466,8 +635,12 @@ pub(super) fn frames(
             // renders. One drawn again goes at once, after the one still
             // waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                Rendered::Monitored(..) => waiting.replace((src, frame)).into_iter().collect(),
+                Rendered::Coming(..) | Rendered::Wide(_) => {
+                    waiting.replace((src, frame)).into_iter().collect()
+                }
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
-                _ => waiting.replace((src, frame)).into_iter().collect(),
             };
             for before in ready {
                 let packed = match deliver(&mut *renderer, before) {
@@ -482,9 +655,7 @@ pub(super) fn frames(
                     break 'frames;
                 }
             }
-            if let (true, Some((wsrc, Rendered::Coming(..) | Rendered::Wide(_)))) =
-                (reopened.take(), &waiting)
-            {
+            if let (true, Some((wsrc, _))) = (reopened.take(), &waiting) {
                 let wsrc = *wsrc;
                 waiting = None;
                 match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
@@ -522,19 +693,18 @@ pub(super) fn frames(
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    let audio_fed = written?;
-    for out in outs.iter_mut() {
-        // Any samples the per-frame rounding left behind.
-        if let (Some(mix), true, Sink::Video { encoder, .. }) =
-            (audio_mix, frame::carries_sound(&out.spec), &mut out.sink)
-        {
-            if mix.len() / chans > audio_fed {
-                encoder
-                    .write_audio(&mix[audio_fed * chans..])
-                    .map_err(|e| e.to_string())?;
-            }
+    let count = written?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(p) = pass {
+        p.written = count;
+        if count == total {
+            p.phase(super::resume::Phase::Finalising, false);
         }
-        out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
+    }
+    for out in outs.iter_mut() {
+        if count == total {
+            out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
+        }
         out.sink.finish()?;
     }
     Ok(())
@@ -550,27 +720,39 @@ fn pack_all<T: Clone>(
     packs: &[&frame::Pack],
     px: Vec<T>,
     pack: impl Fn(&frame::Pack, Vec<T>) -> Vec<u8>,
-) -> Packed {
-    let planes = false;
+) -> Vec<Picture> {
     let Some((last, rest)) = packs.split_last() else {
-        return Packed {
-            files: Vec::new(),
-            planes,
-        };
+        return Vec::new();
     };
-    let mut files: Vec<Vec<u8>> = rest.iter().map(|p| pack(p, px.clone())).collect();
-    files.push(pack(last, px));
-    Packed { files, planes }
+    let mut packed: Vec<Picture> = rest
+        .iter()
+        .map(|p| Picture::Bytes(pack(p, px.clone())))
+        .collect();
+    packed.push(Picture::Bytes(pack(last, px)));
+    packed
 }
 
-struct Packed {
-    files: Vec<Vec<u8>>,
-    planes: bool,
+enum Picture {
+    #[cfg(not(target_arch = "wasm32"))]
+    Planes(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Reuse,
+    Bytes(Vec<u8>),
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Vulkan(
+        lumit_media::encode::vulkan::ExportPicture,
+        Option<super::preview::Picture>,
+    ),
 }
 
 enum Rendered {
-    Bytes(Packed),
-    Coming(lumit_gpu::PendingReadback, bool),
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Monitored(
+        lumit_media::encode::vulkan::ExportPicture,
+        lumit_gpu::PendingReadback,
+    ),
+    Bytes(Vec<Picture>),
+    Coming(lumit_gpu::PendingReadback, &'static str, bool),
     Wide(lumit_gpu::PendingWide),
 }
 

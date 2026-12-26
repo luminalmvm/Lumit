@@ -1,50 +1,35 @@
-//! Speech to text: the words somebody said, when they said each one, and who
-//! was speaking, written down by Whisper on this machine (docs/impl/addons.md
-//! §4, the speech task).
-//!
-//! # In plain terms
-//!
-//! Audio is fed in at 16 kHz as it is decoded. A small model listens for
-//! speech as it arrives, and silence is never shown to Whisper, which is the
-//! main thing that stops it inventing sentences out of nothing. The speech is
-//! gathered into windows of at most thirty seconds, each window is written
-//! down on its own, and every word's time is worked out from where the model
-//! looked while writing it and then nudged to the nearest quiet point. Whisper
-//! leaves out "um" and "uh", so wherever the listener heard a voice and no
-//! word covers it, an "um" is put in with a confidence of exactly zero: no
-//! word the model wrote ever has that. A pause of a second starts a
-//! paragraph. When asked, a third model fingerprints the voices and the
-//! fingerprints are grouped into speakers, and [`cluster`] does the same
-//! grouping across several recordings so one person keeps one number.
-//!
-//! # Thread role and contract
-//!
-//! A [`Speech`] owns every session it opens and is never shared: each run is
-//! an FFI call that may hold the GPU (14-ENGINEERING-RULES §1.3). It lives on
-//! the analysis job's own thread. A [`Run`] does a bounded amount of work per
-//! [`Run::feed`]: the listener over the samples handed in, and a window
-//! written down whenever one fills, so a caller feeding a few seconds at a
-//! time can cancel between calls by dropping the run. Models are not
-//! bit-stable, so what comes back is a baked analysis kept beside the media,
-//! never something worked out inside a render (§3).
-
 mod align;
+mod boundaries;
 mod config;
 mod decode;
+mod dialogue;
 mod fbank;
+mod features;
+mod giga;
+mod identify;
 mod languages;
 mod mel;
+pub(crate) mod nemotron;
+mod omni;
+mod parakeet;
+mod qwen;
+mod recogniser;
+pub mod resident;
+pub mod routes;
 mod run;
+pub mod stages;
+pub mod timing;
 mod tokens;
 mod vad;
 mod voices;
 mod whisper;
 
+use resident::{Resident, Source};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::MlError,
-    manifest::{Arch, Task},
+    manifest::{Arch, Manifest, Task},
     runtime, store,
 };
 
@@ -67,26 +52,73 @@ pub enum Speakers {
     Off,
     Detect,
     Count(u32),
+    Turns(u32),
+}
+
+#[derive(Debug)]
+enum Engine {
+    Whisper(Box<whisper::Whisper>),
+    Qwen(Box<qwen::Model>),
+    Parakeet(Box<parakeet::Parakeet>),
+    Aligned(Box<recogniser::Recogniser>),
+}
+
+#[derive(Debug, Default)]
+enum Active {
+    #[default]
+    Empty,
+    Speakers(Box<Resident<dialogue::Model>>),
+    Primary(Resident<Engine>),
+    Russian(Resident<Box<recogniser::Recogniser>>),
+    Timing(Box<timing::Timing>),
 }
 
 #[derive(Debug)]
 pub struct Speech {
-    whisper: whisper::Whisper,
+    primary: Source,
+    timing: Option<Source>,
+    russian: Option<Source>,
+    active: Active,
+    provider: Option<&'static str>,
+    cacheable: bool,
+    /// The models that failed on a graphics card, which the rest of the job
+    /// runs on the processor.
+    failed: Vec<String>,
+    names: crate::manifest::Whisper,
     ear: vad::Ear,
-    voices: Option<voices::Voices>,
+    identity: [u8; 32],
+    model: String,
+    translates: bool,
 }
 
 #[derive(Debug)]
 pub struct Run<'s> {
     speech: &'s mut Speech,
+    cancel: Option<&'s std::sync::atomic::AtomicBool>,
     state: run::State,
+    step: Option<stages::Step>,
 }
+
+impl Drop for Run<'_> {
+    fn drop(&mut self) {
+        if self.step.is_none() {
+            self.speech.release();
+        }
+        self.speech.ear = vad::Ear::Loudness;
+    }
+}
+
+pub struct Checkpoint {
+    pub sample: u64,
+    pub heard: Heard,
+}
+
+pub type Report<'a> = dyn FnMut(f64, Option<Checkpoint>) -> Result<(), MlError> + 'a;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Heard {
     /// The language spoken, by code, or empty when nothing was heard.
     pub language: String,
-    /// Every word, in order, never overlapping.
     pub words: Vec<HeardWord>,
     /// Each stretch of one voice. Empty when speakers were not asked for.
     pub voices: Vec<Voice>,
@@ -100,8 +132,6 @@ pub struct HeardWord {
     pub start: f64,
     /// Seconds into the audio fed.
     pub end: f64,
-    /// The mean probability of its word pieces, at least 0.01. Exactly 0.0
-    /// for a filler put in where a voice was heard and nothing was written.
     pub confidence: f32,
     /// Which of [`Heard::voices`] said it.
     pub voice: Option<usize>,
@@ -118,61 +148,294 @@ pub struct Voice {
     pub embedding: Vec<f32>,
 }
 
-/// The installed speech pack a transcription uses: the largest, or with
-/// `translate`, the largest that can write what was said in English, when one
-/// is installed.
 #[must_use]
 pub fn pick(translate: bool) -> Option<store::Installed> {
+    select(translate, "", "")
+}
+
+#[must_use]
+pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::Installed> {
     let packs = store::snapshot();
-    let speech = || {
-        packs
-            .iter()
-            .filter(|p| !p.broken && p.manifest.task() == Some(Task::Speech))
-    };
-    let translates = |p: &&store::Installed| matches!(p.manifest.model.as_ref().map(|m| &m.arch), Some(Arch::Whisper(w)) if w.translates);
-    translate
-        .then(|| {
-            speech()
-                .filter(translates)
-                .max_by_key(|p| p.manifest.download_size())
-        })
-        .flatten()
-        .or_else(|| speech().max_by_key(|p| p.manifest.download_size()))
-        .cloned()
+    packs
+        .iter()
+        .filter(|p| !p.broken)
+        .filter_map(|p| Some((preference(&p.manifest, translate, language, choice)?, p)))
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, p)| p.clone())
+}
+
+pub fn preference(
+    manifest: &Manifest,
+    translate: bool,
+    language: &str,
+    choice: &str,
+) -> Option<u8> {
+    let arch = &manifest.model.as_ref()?.arch;
+    if translate {
+        return matches!(arch, Arch::Whisper(w) if w.translates).then_some(3);
+    }
+    routes::rank(&manifest.id, arch, language, choice)
+}
+
+#[must_use]
+pub fn supports_speakers(p: &store::Installed) -> bool {
+    p.manifest
+        .model
+        .as_ref()
+        .is_some_and(|m| m.arch.task() == Task::Speech)
+        && store::find(Task::Diarization).is_some()
+}
+
+fn cyrillic(text: &str) -> bool {
+    text.chars()
+        .any(|c| ('А'..='я').contains(&c) || matches!(c, 'Ё' | 'ё'))
+}
+
+pub fn supports_alignment(language: &str) -> bool {
+    recogniser::LANGUAGES.contains(&language)
+        || parakeet::LANGUAGES.contains(&language)
+        || matches!(
+            language,
+            "bn" | "he" | "hi" | "id" | "mr" | "tl" | "ta" | "te" | "th" | "tr"
+        )
+}
+
+pub fn identity(pack: &store::Installed) -> [u8; 32] {
+    identity_for(
+        pack,
+        routes::alignment("", None, pack).ok().flatten().as_ref(),
+    )
+}
+
+pub fn identity_for(pack: &store::Installed, timing: Option<&store::Installed>) -> [u8; 32] {
+    let mut key = store::identity(&pack.manifest);
+    if let Some(alignment) = timing {
+        for (byte, other) in key.iter_mut().zip(store::identity(&alignment.manifest)) {
+            *byte ^= other;
+        }
+    }
+    key
 }
 
 impl Speech {
-    /// Open the speech pack [`pick`] names, on the platform's accelerator
-    /// first.
-    ///
-    /// # Errors
-    ///
-    /// [`MlError::RuntimeMissing`] when no model runtime is installed,
-    /// [`MlError::PackMissing`] when no speech pack is, and whatever
-    /// [`crate::session::Session::open`] answers for a pack that is there and
-    /// will not open.
     pub fn open(translate: bool) -> Result<Self, MlError> {
-        if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
-            return Err(MlError::RuntimeMissing);
-        }
-        let installed = pick(translate).ok_or(MlError::PackMissing(Task::Speech))?;
-        let Some(Arch::Whisper(names)) = installed.manifest.model.as_ref().map(|model| &model.arch)
-        else {
+        Self::from_pack(&pick(translate).ok_or(MlError::PackMissing(Task::Speech))?)
+    }
+
+    pub fn from_pack(installed: &store::Installed) -> Result<Self, MlError> {
+        let alignment = routes::alignment("", None, installed)?;
+        Self::with_alignment(installed, alignment.as_ref())
+    }
+
+    pub fn with_alignment(
+        installed: &store::Installed,
+        alignment: Option<&store::Installed>,
+    ) -> Result<Self, MlError> {
+        let primary = Source::from_pack(installed)?;
+        let arch = &primary.arch;
+        if !matches!(
+            arch,
+            Arch::Whisper(_)
+                | Arch::Cohere { .. }
+                | Arch::GigaAm
+                | Arch::Parakeet
+                | Arch::QwenSmall
+                | Arch::QwenLarge
+        ) {
             return Err(MlError::PackUnreadable);
+        }
+        let names = match arch {
+            Arch::Whisper(w) => w.as_ref().clone(),
+            _ => crate::manifest::Whisper {
+                vad: matches!(arch, Arch::Parakeet | Arch::QwenLarge | Arch::QwenSmall)
+                    .then(|| "silero_vad.onnx".into()),
+                translates: false,
+                ..Default::default()
+            },
         };
-        let whisper = whisper::Whisper::open(&installed.path, names)?;
-        let ear = vad::Ear::open(&installed.path, names)?;
-        let voices = voices::Voices::open(&installed.path, names)?;
-        Ok(Speech {
-            whisper,
-            ear,
-            voices,
+        Ok(Self {
+            primary,
+            timing: alignment.map(Source::from_pack).transpose()?,
+            russian: None,
+            active: Active::Empty,
+            provider: None,
+            cacheable: true,
+            failed: Vec::new(),
+            ear: vad::Ear::Loudness,
+            names: names.clone(),
+            identity: identity_for(installed, alignment),
+            model: format!("{} {}", installed.manifest.id, installed.manifest.version),
+            translates: names.translates,
         })
+    }
+
+    fn release(&mut self) {
+        if let Active::Timing(model) = &self.active {
+            self.cacheable &= model.matches();
+        }
+        self.active = Active::Empty;
+    }
+
+    /// Give up on the graphics card for the model that has just failed on one,
+    /// or answer the error when that is not what went wrong.
+    fn recover(&mut self, error: MlError) -> Result<(), MlError> {
+        let (name, device) = match &self.active {
+            Active::Speakers(m) => (&m.name, m.device),
+            Active::Primary(m) => (&m.name, m.device),
+            Active::Russian(m) => (&m.name, m.device),
+            Active::Empty | Active::Timing(_) => return Err(error),
+        };
+        if !matches!(error, MlError::ModelFailed(_))
+            || device == runtime::Device::Cpu
+            || runtime::Device::requested()?.is_some()
+        {
+            return Err(error);
+        }
+        self.failed.push(name.clone());
+        self.cacheable = false;
+        self.release();
+        Ok(())
+    }
+
+    fn attempt<T>(
+        &mut self,
+        mut work: impl FnMut(&mut Self) -> Result<T, MlError>,
+    ) -> Result<T, MlError> {
+        match work(self) {
+            Err(error) => {
+                self.recover(error)?;
+                work(self)
+            }
+            done => done,
+        }
+    }
+
+    fn engine(&mut self) -> Result<&mut Engine, MlError> {
+        if !matches!(self.active, Active::Primary(_)) {
+            self.release();
+            let arch = &self.primary.arch;
+            let path = &self.primary.path;
+            let engine = self.primary.open(&self.failed, |device| match arch {
+                Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
+                    path, w, device,
+                )?))),
+                Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(qwen::Model::open(
+                    path, device, arch,
+                )?))),
+                Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
+                    path, device,
+                )?))),
+                Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
+                    recogniser::Recogniser::open(path, Some(*weights), device)?,
+                ))),
+                Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
+                    path, None, device,
+                )?))),
+                _ => Err(MlError::PackUnreadable),
+            })?;
+            let provider = match &engine.model {
+                Engine::Whisper(w) => w.provider(),
+                Engine::Aligned(m) => m.provider(),
+                Engine::Qwen(m) => m.device.name(),
+                Engine::Parakeet(m) => m.provider(),
+            };
+            self.provider = Some(provider);
+            self.cacheable &= provider == runtime::speech_provider(arch);
+            self.active = Active::Primary(engine);
+        }
+        match &mut self.active {
+            Active::Primary(m) => Ok(&mut m.model),
+            _ => Err(MlError::PackUnreadable),
+        }
+    }
+
+    fn prepare_russian(&mut self) -> Result<(), MlError> {
+        if self.russian.is_none() && matches!(self.primary.arch, Arch::Cohere { .. }) {
+            self.russian = store::pack("gigaam-v4")
+                .filter(|p| !p.broken)
+                .as_ref()
+                .map(Source::from_pack)
+                .transpose()?;
+            if let Some(source) = self.russian.as_mut() {
+                source.detecting = true;
+            }
+        }
+        Ok(())
+    }
+
+    fn russian(&mut self) -> Result<&mut recogniser::Recogniser, MlError> {
+        if !matches!(self.active, Active::Russian(_)) {
+            self.release();
+            let source = self.russian.as_ref().ok_or(MlError::PackUnreadable)?;
+            let m = source.open(&self.failed, |device| {
+                recogniser::Recogniser::open(&source.path, None, device).map(Box::new)
+            })?;
+            self.cacheable &= m.model.provider() == runtime::speech_provider(&source.arch);
+            self.active = Active::Russian(m);
+        }
+        match &mut self.active {
+            Active::Russian(m) => Ok(&mut m.model),
+            _ => Err(MlError::PackUnreadable),
+        }
+    }
+
+    fn aligner(&mut self) -> Result<&mut timing::Timing, MlError> {
+        if !matches!(self.active, Active::Timing(_)) {
+            self.release();
+            let source = self
+                .timing
+                .clone()
+                .ok_or(MlError::PackMissing(Task::Alignment))?;
+            self.active = Active::Timing(Box::new(timing::Timing::new(source)));
+        }
+        match &mut self.active {
+            Active::Timing(m) => Ok(m),
+            _ => Err(MlError::PackUnreadable),
+        }
+    }
+
+    pub fn take_aligner(&mut self) -> Option<Box<timing::Timing>> {
+        if let Active::Timing(model) = std::mem::take(&mut self.active) {
+            self.cacheable &= model.matches();
+            return Some(model);
+        }
+        None
+    }
+
+    /// What this pack is, for the key a transcription is filed under (§7).
+    #[must_use]
+    pub fn identity(&self) -> [u8; 32] {
+        self.identity
+    }
+
+    #[must_use]
+    pub fn provider(&self) -> &'static str {
+        self.provider
+            .unwrap_or_else(|| runtime::speech_provider(&self.primary.arch))
+    }
+
+    #[must_use]
+    pub fn matches_provider(&self, arch: &Arch) -> bool {
+        self.cacheable
+            && self.provider() == runtime::speech_provider(arch)
+            && !matches!(&self.active, Active::Timing(m) if !m.matches())
+    }
+
+    #[must_use]
+    pub fn model(&self) -> String {
+        self.model.clone()
     }
 
     #[must_use]
     pub fn tells_speakers(&self) -> bool {
-        self.voices.is_some()
+        store::find(Task::Diarization).is_some()
+    }
+
+    /// Whether the pack writes other languages in English well, so that
+    /// [`Options::translate`] is worth offering.
+    #[must_use]
+    pub fn translates(&self) -> bool {
+        self.translates
     }
 
     /// Start writing down one recording.
@@ -181,14 +444,56 @@ impl Speech {
     ///
     /// [`MlError::Invalid`] for a language this model does not know.
     pub fn start(&mut self, options: &Options) -> Result<Run<'_>, MlError> {
+        self.start_with_cancel(options, None)
+    }
+
+    pub fn start_with_cancel<'a>(
+        &'a mut self,
+        options: &Options,
+        cancel: Option<&'a std::sync::atomic::AtomicBool>,
+    ) -> Result<Run<'a>, MlError> {
+        self.release();
+        self.cacheable = self.failed.is_empty();
+        self.provider = None;
+        self.begin(options, cancel, None)
+    }
+
+    fn begin<'a>(
+        &'a mut self,
+        options: &Options,
+        cancel: Option<&'a std::sync::atomic::AtomicBool>,
+        step: Option<stages::Step>,
+    ) -> Result<Run<'a>, MlError> {
+        if options.speakers != Speakers::Off {
+            return Err(MlError::Invalid(
+                "Speaker analysis requires staged transcription".into(),
+            ));
+        }
+        if step.is_none_or(|s| s.first) {
+            self.ear = vad::Ear::open(&self.primary.path, &self.names)?;
+        }
+        let aligns = step.is_some_and(|s| s.phase == stages::Phase::Alignment);
+        if aligns || !matches!(self.primary.arch, Arch::Whisper(_)) {
+            if options.language.is_none() {
+                self.prepare_russian()?
+            }
+            return Ok(Run {
+                state: run::State::new(options.clone(), Vec::new(), 0),
+                speech: self,
+                step,
+                cancel,
+            });
+        }
+        let Engine::Whisper(model) = self.engine()? else {
+            return Err(MlError::PackUnreadable);
+        };
         if let Some(code) = &options.language {
-            if self.whisper.settings.language(code).is_none() {
+            if model.settings.language(code).is_none() {
                 return Err(MlError::Invalid(format!(
                     "this model does not know the language \"{code}\""
                 )));
             }
         }
-        self.ear.reset();
         let terms: Vec<&str> = options
             .vocabulary
             .split([',', '\n'])
@@ -198,46 +503,27 @@ impl Speech {
         let vocabulary = if terms.is_empty() {
             Vec::new()
         } else {
-            self.whisper
-                .tokens
-                .encode(&format!(" {}.", terms.join(", ")))
+            model.tokens.encode(&format!(" {}.", terms.join(", ")))
         };
         Ok(Run {
-            state: run::State::new(options.clone(), vocabulary),
+            state: run::State::new(options.clone(), vocabulary, run::PAD),
             speech: self,
+            step,
+            cancel,
         })
     }
 }
 
-/// Group the voices of several recordings into speakers, so the same person
-/// gets the same number in each: per recording, per voice, a speaker number
-/// shared across all of them.
-///
-/// With a `count`, exactly that many speakers (fewer only when there are
-/// fewer voices); without one, as many as the voices sound like.
-#[must_use]
-pub fn cluster(items: &[&[Voice]], count: Option<u32>) -> Vec<Vec<u32>> {
-    let prints: Vec<&[f32]> = items
-        .iter()
-        .flat_map(|item| item.iter().map(|voice| voice.embedding.as_slice()))
-        .collect();
-    let numbers = voices::group(&prints, count.map(|c| c as usize), run::BETWEEN_STRETCHES);
-    let mut at = 0;
-    items
-        .iter()
-        .map(|item| {
-            let out = numbers.get(at..at + item.len()).unwrap_or(&[]).to_vec();
-            at += item.len();
-            out
-        })
-        .collect()
-}
-
-/// Every language Whisper knows: code and the language's own name for
-/// itself, in Whisper's order.
-#[must_use]
 pub fn languages() -> &'static [(&'static str, &'static str)] {
     &languages::LANGUAGES
+}
+
+#[must_use]
+pub fn installed() -> bool {
+    matches!(
+        runtime::status(),
+        runtime::RuntimeStatus::Present | runtime::RuntimeStatus::Loaded { .. }
+    ) && store::find(Task::Speech).is_some()
 }
 
 #[cfg(test)]
@@ -293,7 +579,13 @@ mod tests {
         };
         let pack = packs.join("whisper-small");
         let (audio, expected) = (packs.join("dialogue.wav"), packs.join("dialogue.txt"));
-        if !pack.join(store::MANIFEST_FILE).is_file() || !audio.is_file() {
+        if !pack.join(store::MANIFEST_FILE).is_file()
+            || !packs
+                .join("nemotron-diarization")
+                .join(store::MANIFEST_FILE)
+                .is_file()
+            || !audio.is_file()
+        {
             runtime::no_runtime();
             return;
         }
@@ -302,13 +594,16 @@ mod tests {
         let _serial = crate::test_support::serially();
         // A pack of its own, so nothing here reads or writes the user's.
         let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("whisper-small");
-        std::fs::create_dir_all(&home).unwrap();
-        for entry in std::fs::read_dir(&pack).unwrap() {
-            let from = entry.unwrap().path();
-            let to = home.join(from.file_name().unwrap());
-            if std::fs::hard_link(&from, &to).is_err() {
-                std::fs::copy(&from, &to).unwrap();
+        for name in ["whisper-small", "nemotron-diarization"] {
+            let pack = packs.join(name);
+            let home = root.path().join(name);
+            std::fs::create_dir_all(&home).unwrap();
+            for entry in std::fs::read_dir(&pack).unwrap() {
+                let from = entry.unwrap().path();
+                let to = home.join(from.file_name().unwrap());
+                if std::fs::hard_link(&from, &to).is_err() {
+                    std::fs::copy(&from, &to).unwrap();
+                }
             }
         }
         store::with_dir(Some(root.path().to_path_buf()));
@@ -317,23 +612,31 @@ mod tests {
         assert!(speech.tells_speakers(), "the pack carries a speaker model");
         let samples = wav(&audio);
         let length = samples.len() as f64 / 16_000.0;
-        let mut run = speech
-            .start(&Options {
-                speakers: Speakers::Detect,
-                ..Options::default()
-            })
-            .unwrap();
-        for block in samples.chunks(16_000) {
-            run.feed(block).unwrap();
+        let options = Options {
+            speakers: Speakers::Detect,
+            ..Options::default()
+        };
+        let mut draft = stages::Draft::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut output = None;
+        for step in speech.steps(&options).unwrap() {
+            let mut run = speech
+                .start_step(&options, &cancel, step, &mut draft)
+                .unwrap();
+            for block in samples.chunks(16000) {
+                run.feed_with_progress(block, &mut |_, _| Ok(())).unwrap();
+            }
+            output = run.finish_step(&mut draft, &mut |_, _| Ok(())).unwrap();
+            speech.end_step();
         }
-        let heard = run.finish().unwrap();
+        let heard = output.unwrap();
         store::with_dir(None);
 
         assert_eq!(heard.language, "en");
-        let mut last_end = 0.0;
+        let mut ends = std::collections::BTreeMap::new();
         for word in &heard.words {
             assert!(
-                word.start >= last_end - 1e-9,
+                word.start >= ends.get(&word.voice).copied().unwrap_or_default() - 1e-9,
                 "{word:?} overlaps the word before"
             );
             assert!(
@@ -347,7 +650,7 @@ mod tests {
             if let Some(voice) = word.voice {
                 assert!(voice < heard.voices.len(), "{word:?} names no voice");
             }
-            last_end = word.end;
+            ends.insert(word.voice, word.end);
         }
 
         let wanted: Vec<String> = std::fs::read_to_string(expected)
@@ -375,11 +678,9 @@ mod tests {
         let rate = row[got.len()] as f64 / wanted.len() as f64;
         assert!(rate < 0.2, "word error rate {rate:.2}: {got:?}");
 
-        let numbers = cluster(&[&heard.voices], None);
-        let speakers = numbers[0].iter().copied().max().map_or(0, |top| top + 1);
         assert!(
-            speakers >= 2,
-            "three voices came back as {speakers} speaker"
+            heard.voices.len() >= 2,
+            "three voices came back as one speaker"
         );
     }
 }

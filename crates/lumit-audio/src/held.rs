@@ -24,7 +24,7 @@ impl Plans {
             stray: None,
             faded: 0,
             fade,
-            work: MixWork::new(rate),
+            work: MixWork::new(rate).with_scratch(),
             old: vec![0.0; fade * 2].into_boxed_slice(),
             graves: shared.graves.clone(),
         }
@@ -46,7 +46,7 @@ impl Plans {
         }
         let new = shared.plan.load_full();
         match std::mem::replace(&mut self.now, new) {
-            Some(old) if fades && self.now.is_some() => {
+            Some(old) if fades && self.now.is_some() && self.work.prepare_fade(shared, &old) => {
                 self.work.copy_state_from(work);
                 self.was = Some(old);
                 self.faded = 0;

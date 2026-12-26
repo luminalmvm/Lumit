@@ -496,7 +496,8 @@ pub fn property_speed_at(retime: Option<&crate::anim::Property>, lt: f64) -> f64
             from = lt.min(b - H).max(a);
         }
     }
-    (p.value_at(from + H) - p.value_at(from)) / H
+    let at = |t| crate::sequence::placement::mapped_time(p, t);
+    (at(from + H) - at(from)) / H
 }
 
 /// A map's keys said over a span `k` times as long, scaled about local time
@@ -1224,31 +1225,4 @@ mod tests {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod keyframe_seam_tests {
-    use super::*;
-    use crate::time::Rational;
-
-    /// A curve already in the value vocabulary — which is what the envelope
-    /// writes, and what `from_source_keyframes` produces — does round-trip
-    /// exactly. The seam is lossy in one direction only.
-    #[test]
-    fn a_map_shaped_curve_round_trips_exactly() {
-        let seed = Retime::single_ramp(
-            Rational::new(2, 1).unwrap(),
-            Rational::ZERO,
-            Rational::ONE,
-            Rational::new(3, 1).unwrap(),
-            Ease::Linear,
-        );
-        let mapped = Retime::from_source_keyframes(&seed.source_keyframes()).expect("a curve");
-        let again = Retime::from_source_keyframes(&mapped.source_keyframes()).expect("a curve");
-
-        for i in 0..=20 {
-            let t = f64::from(i) / 10.0;
-            assert!(
-                (mapped.evaluate(t) - again.evaluate(t)).abs() < 1e-9,
-                "drifted at t={t}"
-            );
-        }
-    }
-}
+mod keyframe_seam_tests;

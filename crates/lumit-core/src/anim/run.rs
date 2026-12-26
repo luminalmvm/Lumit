@@ -9,9 +9,9 @@ const JUST_BEFORE: f64 = 1.0e-9;
 impl Property {
     #[must_use]
     pub fn run(&self, lt: f64) -> f64 {
-        let keys = match &self.animation {
+        match &self.animation {
             Animation::Static(_) | Animation::Expression(_) => return self.value_at(lt) * lt,
-            Animation::Keyframed(keys) => keys,
+            _ => {}
         };
         let (from, to, sign) = if lt >= 0.0 {
             (0.0, lt, 1.0)
@@ -19,11 +19,16 @@ impl Property {
             (lt, 0.0, -1.0)
         };
         let mut cuts = vec![from];
-        cuts.extend(
-            keys.iter()
-                .map(|k| k.time.to_f64())
-                .filter(|&k| k > from && k < to),
-        );
+        self.animation.visit_times(&mut |time| {
+            let at = time.to_f64();
+            if at > from && at < to {
+                cuts.push(at);
+            }
+        });
+        if matches!(self.animation, Animation::Layered(_)) {
+            cuts.sort_by(f64::total_cmp);
+            cuts.dedup();
+        }
         cuts.push(to);
         sign * cuts
             .windows(2)

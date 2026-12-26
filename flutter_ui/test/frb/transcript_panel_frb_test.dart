@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_panel_frb.dart';
+import 'package:lumit_flutter/panels/transcript_text.dart';
 import 'package:lumit_flutter/src/rust/api/cut/transcript.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
@@ -17,14 +19,21 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Transcript panel (frb)', () {
-    testWidgets('Delete takes the selected words out of the clips, undo puts them back',
+    testWidgets('Word and pause edits follow the marked frames and undo cleanly',
         (tester) async {
       final p = freshProject();
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Talk');
       final footage = project.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: footage, asSequence: true);
-      BridgeRational tenths(int n) => BridgeRational(num: n, den: 10);
+      comp.addFootageLayer(footage: footage);
+      p.uiState.workspace.interface
+        ..transcriptShowPauses = false
+        ..transcriptPauseMs = 500
+        ..transcriptLongerThanMs = 75
+        ..transcriptShortenToMs = 0;
+      BridgeRational ms(int n) => BridgeRational(num: n, den: 1000);
+      const starts = [0, 60, 130, 315, 460];
+      const ends = [60, 130, 235, 400, 500];
       const said = ['one', 'two', 'three', 'four', 'five'];
       footage.setTranscript(
         transcript: BridgeTranscript(
@@ -36,8 +45,8 @@ void main() {
             for (final (i, text) in said.indexed)
               BridgeWord(
                 text: text,
-                start: tenths(i),
-                end: tenths(i + 1),
+                start: ms(starts[i]),
+                end: ms(ends[i]),
                 confidence: 1,
                 paragraph: i == 0,
               ),
@@ -80,6 +89,16 @@ void main() {
       expect(before.start, 0);
       expect(length, greaterThan(taken));
 
+      final paragraph = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is TranscriptParagraphPainter);
+      TranscriptParagraphPainter paint() =>
+          tester.widget<CustomPaint>(paragraph).painter! as TranscriptParagraphPainter;
+      await tester.tapAt(tester.getTopLeft(paragraph) +
+          paint().paragraph.rectsOf(2).first.center);
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, words[2].heardStartFrame);
+      expect(paint().marks.current, 2);
+
       p.uiState.activePane.value = Panel.transcript.pane();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.home);
@@ -90,12 +109,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       await tester.pump();
-      expect(p.uiState.transcriptSpan.value, (start: start, end: start + taken),
+      expect(p.uiState.activeCutTimeSelection,
+          (comp: comp.internalid, start: start, end: start + taken),
           reason: 'the Cut timeline is told the selected words\' stretch');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await settleFrb(tester);
 
+      expect(p.uiState.activeCutTimeSelection, isNull);
       expect(clips(), [(0, start), (start, length - taken)]);
 
       project.undo();
@@ -108,6 +129,90 @@ void main() {
               .where((t) => t.kind == BridgeSpokenKind.word)
               .map((t) => t.text),
           said);
+
+      await tester.tap(find.byKey(const ValueKey('transcript-pauses')));
+      await settleFrb(tester);
+      expect(paint().model.pauses(0), [3]);
+      expect(paint().model.pauses(75), [3]);
+      expect(paint().model.pauses(80), isEmpty);
+      for (final action in ['transcript-delete-all', 'transcript-shorten-all']) {
+        await tester.tap(find.byKey(ValueKey(action)));
+        await settleFrb(tester);
+        expect(clips(), [(0, 15), (15, length - 3)]);
+        expect(paint().model.pauses(0), isEmpty);
+        project.undo();
+        await settleFrb(tester);
+        expect(span(), before);
+        expect(paint().model.pauses(0), [3]);
+      }
+    });
+
+    testWidgets('only the file being heard is locked', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Talk');
+      final heard = project.importFootage(path: _toneWavFile());
+      final footage = project.importFootage(path: _toneWavFile());
+      comp.addFootageLayer(footage: footage);
+      BridgeRational ms(int n) => BridgeRational(num: n, den: 1000);
+      footage.setTranscript(
+        transcript: BridgeTranscript(
+          language: 'en',
+          stream: 0,
+          model: 'test',
+          speakers: const [],
+          words: [
+            for (final (i, text) in ['one', 'two', 'three'].indexed)
+              BridgeWord(
+                text: text,
+                start: ms(i * 150),
+                end: ms(i * 150 + 150),
+                confidence: 1,
+                paragraph: i == 0,
+              ),
+          ],
+        ),
+      );
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        child: const TranscriptPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await settleFrb(tester,
+          until: () =>
+              find.byKey(const ValueKey('transcript-page')).evaluate().isNotEmpty);
+      p.uiState.activePane.value = Panel.transcript.pane();
+      final job = p.state.transcription.progress;
+      addTearDown(() => job.value = null);
+
+      Future<int> clipsAfterDeleting(FootageReference item) async {
+        job.value = BridgeTranscribeEvent(
+          item: '${item.internalid}',
+          fraction: 0.5,
+          stage: BridgeTranscribeStage.listening,
+          speed: 1,
+          remaining: 1,
+        );
+        await settleFrb(tester);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+        await settleFrb(tester);
+        return comp.getLayers().single.getClips().length;
+      }
+
+      final whole = comp.getLayers().single.getClips().length;
+      expect(await clipsAfterDeleting(footage), whole);
+      expect(await clipsAfterDeleting(heard), 2,
+          reason: 'the word in the middle has gone');
+      job.value = null;
+      await settleFrb(tester);
     });
   }, skip: !engineAvailable);
 }

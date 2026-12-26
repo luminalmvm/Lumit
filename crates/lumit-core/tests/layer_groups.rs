@@ -172,7 +172,7 @@ fn repeated_group_copy_undo_keeps_the_inverse_bounded() {
         clip
     });
     source_layer.kind = LayerKind::Sequence {
-        clips: clips.to_vec(),
+        clips: clips.to_vec().into(),
     };
     let before = doc.clone();
     let (copy_id, mut copy) =

@@ -1,0 +1,140 @@
+diff --git a/src/back/spv/helpers.rs b/src/back/spv/helpers.rs
+--- a/src/back/spv/helpers.rs
++++ b/src/back/spv/helpers.rs
+@@ -74,9 +74,6 @@
+     ) -> (spirv::MemorySemantics, spirv::Scope) {
+         match self {
+-            Self::Storage { .. } => (spirv::MemorySemantics::UNIFORM_MEMORY, spirv::Scope::Device),
+-            Self::WorkGroup => (
+-                spirv::MemorySemantics::WORKGROUP_MEMORY,
+-                spirv::Scope::Workgroup,
+-            ),
++            Self::Storage { .. } => (spirv::MemorySemantics::empty(), spirv::Scope::Device),
++            Self::WorkGroup => (spirv::MemorySemantics::empty(), spirv::Scope::Workgroup),
+             _ => (spirv::MemorySemantics::empty(), spirv::Scope::Invocation),
+         }
+diff --git a/src/back/spv/block.rs b/src/back/spv/block.rs
+--- a/src/back/spv/block.rs
++++ b/src/back/spv/block.rs
+@@ -767,11 +767,42 @@
+                 };
+ 
+-                block.body.push(Instruction::binary(
+-                    spirv_op,
+-                    result_type_id,
+-                    id,
+-                    if reverse_operands { right_id } else { left_id },
+-                    if reverse_operands { left_id } else { right_id },
+-                ));
++                if spirv_op == spirv::Op::SRem {
++                    let boolean = match *left_ty_inner {
++                        crate::TypeInner::Vector { size, .. } => NumericType::Vector {
++                            size,
++                            scalar: crate::Scalar::BOOL,
++                        },
++                        _ => NumericType::Scalar(crate::Scalar::BOOL),
++                    };
++                    let bool_ty = self.get_type_id(LookupType::Local(LocalType::Numeric(boolean)));
++                    let ty = result_type_id;
++                    let zero = self.writer.get_constant_null(ty);
++                    let all = self.gen_id();
++                    let one = self.gen_id();
++                    let next = self.gen_id();
++                    let unsafe_rhs = self.gen_id();
++                    let divisor = self.gen_id();
++                    let quotient = self.gen_id();
++                    let product = self.gen_id();
++                    use spirv::Op;
++                    block.body.extend([
++                        Instruction::unary(Op::Not, ty, all, zero),
++                        Instruction::binary(Op::ISub, ty, one, zero, all),
++                        Instruction::binary(Op::IAdd, ty, next, right_id, one),
++                        Instruction::binary(Op::ULessThanEqual, bool_ty, unsafe_rhs, next, one),
++                        Instruction::select(ty, divisor, unsafe_rhs, one, right_id),
++                        Instruction::binary(Op::SDiv, ty, quotient, left_id, divisor),
++                        Instruction::binary(Op::IMul, ty, product, quotient, divisor),
++                        Instruction::binary(Op::ISub, ty, id, left_id, product),
++                    ]);
++                } else {
++                    block.body.push(Instruction::binary(
++                        spirv_op,
++                        result_type_id,
++                        id,
++                        if reverse_operands { right_id } else { left_id },
++                        if reverse_operands { left_id } else { right_id },
++                    ));
++                }
+                 id
+             }
+diff --git a/src/back/spv/writer.rs b/src/back/spv/writer.rs
+--- a/src/back/spv/writer.rs
++++ b/src/back/spv/writer.rs
+@@ -943,4 +943,5 @@
+         arena: &UniqueArena<crate::Type>,
+         handle: Handle<crate::Type>,
++        explicit_layout: bool,
+     ) -> Result<Word, Error> {
+         let ty = &arena[handle];
+@@ -974,5 +975,7 @@
+             let instruction = match ty.inner {
+                 crate::TypeInner::Array { base, size, stride } => {
+-                    self.decorate(id, Decoration::ArrayStride, &[stride]);
++                    if explicit_layout {
++                        self.decorate(id, Decoration::ArrayStride, &[stride]);
++                    }
+ 
+                     let type_id = self.get_type_id(LookupType::Handle(base));
+@@ -1015,5 +1018,7 @@
+                             _ => (),
+                         }
+-                        self.decorate_struct_member(id, index, member, arena)?;
++                        if explicit_layout {
++                            self.decorate_struct_member(id, index, member, arena)?;
++                        }
+                         let member_id = self.get_type_id(LookupType::Handle(member.ty));
+                         member_ids.push(member_id);
+@@ -1951,6 +1956,30 @@
+         }
+ 
+-        // write all types
++        let mut layout = vec![false; ir_module.types.len()];
++        for (_, var) in ir_module.global_variables.iter() {
++            if matches!(
++                var.space,
++                crate::AddressSpace::Storage { .. }
++                    | crate::AddressSpace::Uniform
++                    | crate::AddressSpace::PushConstant
++            ) {
++                layout[var.ty.index()] = true;
++            }
++        }
++        for (handle, ty) in ir_module.types.iter().rev() {
++            if layout[handle.index()] {
++                match &ty.inner {
++                    crate::TypeInner::Array { base, .. }
++                    | crate::TypeInner::BindingArray { base, .. } => layout[base.index()] = true,
++                    crate::TypeInner::Struct { members, .. } => {
++                        for member in members {
++                            layout[member.ty.index()] = true;
++                        }
++                    }
++                    _ => {}
++                }
++            }
++        }
+         for (handle, _) in ir_module.types.iter() {
+-            self.write_type_declaration_arena(&ir_module.types, handle)?;
++            self.write_type_declaration_arena(&ir_module.types, handle, layout[handle.index()])?;
+         }
+diff --git a/Cargo.toml b/Cargo.toml
+index f26006f..9035559 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -176,3 +176,7 @@ wgsl-in = [
+     "compact",
+ ]
+ wgsl-out = []
++
++# Changed for Lumit: lints allowed.
++[lints.rust]
++warnings = "allow"

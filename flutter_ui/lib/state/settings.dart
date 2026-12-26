@@ -6,10 +6,19 @@
 // reset to the default on every launch. The keymap blob in `Workspace` is the
 // same arrangement: the settings file ferries it, Rust decides what it does.
 
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/icons/icon_style.dart' show IconSet;
 import 'package:lumit_flutter/theme/theme.dart'
     show LabelCase, WireStyle;
+
+const adaptiveResolutionLimits = [0, 1, 2, 4, 8, 16];
+
+String adaptiveResolutionLabel(int divisor) => switch (divisor) {
+      0 => l10n.menuAuto,
+      1 => l10n.settingsDisableAdaptiveResolution,
+      _ => '1/$divisor',
+    };
 
 /// Which of the two playback behaviours the Viewer uses (docs/13 §B5).
 ///
@@ -78,16 +87,13 @@ class PerformanceSettings {
   /// whose machine can afford it, not a better default.
   bool fullResDragPreviews;
 
-  /// The **Adaptive resolution limit**: how coarse a drag may go when its
-  /// frames come slower than 50 ms. 0 is Auto (down to an eighth); 2, 4, 8 or
-  /// 16 cap it there, as After Effects CS6 had it.
+  /// The maximum divisor for adaptive playback, scrubbing and live edits.
+  /// Auto is 0 and 1 keeps the Viewer's chosen resolution.
   int dragResolutionLimit;
 
   /// **Wireframe while dragging**: a drag draws each layer as the outline of
   /// its rectangle, and the release draws the frame. Off by default.
   bool wireframeDrags;
-
-  bool cacheFrames;
 
   /// Whether Caps Lock suspends the Viewer's updates, as in After Effects.
   /// On by default, as there.
@@ -117,6 +123,7 @@ class PerformanceSettings {
   /// picked, in which case the engine keeps its default rather than pointing
   /// the tier at nothing.
   String? diskCacheFolder;
+  bool previewCacheEnabled;
 
   PerformanceSettings({
     // **Every frame is the shipped default**. Adaptive keeps time by
@@ -131,10 +138,10 @@ class PerformanceSettings {
     this.diskBudgetBytes,
     this.diskCacheLocation,
     this.diskCacheFolder,
+    this.previewCacheEnabled = true,
     this.fullResDragPreviews = false,
     this.dragResolutionLimit = 0,
     this.wireframeDrags = false,
-    this.cacheFrames = true,
     this.capsLockSuspends = true,
     this.decodeAtShownSize = true,
     this.hardwareDecode = true,
@@ -149,10 +156,10 @@ class PerformanceSettings {
         if (diskBudgetBytes != null) 'disk_budget_bytes': diskBudgetBytes,
         if (diskCacheLocation != null) 'disk_cache_location': diskCacheLocation,
         if (diskCacheFolder != null) 'disk_cache_folder': diskCacheFolder,
+        'preview_cache_enabled': previewCacheEnabled,
         'full_res_drag_previews': fullResDragPreviews,
         'drag_resolution_limit': dragResolutionLimit,
         'wireframe_drags': wireframeDrags,
-        'cache_frames': cacheFrames,
         'caps_lock_suspends_viewer': capsLockSuspends,
         'decode_at_shown_size': decodeAtShownSize,
         'hardware_decode': hardwareDecode,
@@ -179,13 +186,15 @@ class PerformanceSettings {
         diskBudgetBytes: _positiveInt(j['disk_budget_bytes']),
         diskCacheLocation: _nonEmpty(j['disk_cache_location']),
         diskCacheFolder: _nonEmpty(j['disk_cache_folder']),
+        previewCacheEnabled: j['preview_cache_enabled'] as bool? ?? j['cache_frames'] != false,
+        // Absent — a file written before the switch existed — is off, which is
+        // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,
         // Absent, or anything but a limit offered, is Auto.
-        dragResolutionLimit: const [2, 4, 8, 16].contains(j['drag_resolution_limit'])
+        dragResolutionLimit: adaptiveResolutionLimits.contains(j['drag_resolution_limit'])
             ? j['drag_resolution_limit'] as int
             : 0,
         wireframeDrags: j['wireframe_drags'] == true,
-        cacheFrames: j['cache_frames'] != false,
         // A new key: builds that had this off by default wrote false under
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,
@@ -356,15 +365,10 @@ class InterfaceSettings {
   /// sub-frame precision a whole-frame clock face cannot show.
   bool retimeInSeconds;
 
-  /// Whether video footage and image sequences added to a comp arrive as a
-  /// one-clip Sequence layer rather than a Footage layer.
-  ///
-  /// Still images never do: there is nothing to cut in a single frame.
-  bool videoAsSequenceLayer;
-
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
+  bool cutVegasDrags;
 
   /// The Cut timeline's Crossfade switch: a clip dragged across the end of
   /// another keeps the overlap, which is a dissolve or a crossfade.
@@ -377,6 +381,7 @@ class InterfaceSettings {
   /// What Ctrl+D and a clip dragged across another under Auto crossfade put on
   /// an overlap, by the transition's match name. Null is the dissolve.
   String? cutDefaultTransition;
+  double transitionSeconds;
 
   /// How long Freeze frame holds on a clip, and on a layer, in seconds. The
   /// last length asked for.
@@ -385,6 +390,8 @@ class InterfaceSettings {
 
   /// The Transcript panel's look: a silence shorter than this many
   /// milliseconds is part of the words round it, not a pause of its own.
+  String modelDevice;
+  String speechModel;
   int transcriptPauseMs;
 
   bool transcriptFollow;
@@ -428,10 +435,10 @@ class InterfaceSettings {
 
   /// Mouse drags in the Cut timeline the way Vegas has them: Ctrl drags a
   /// copy or stretches an edge, Alt slips, Ctrl+Alt slides, and Shift holds
-  /// snapping off. Turned on with the Vegas key preset.
-  bool cutVegasDrags;
 
+  SilenceOptions cutSilence;
   double cutHeadWidth;
+  double? cutVideoFraction;
 
   /// The Frames switch on the Cut and Audio timelines: sound moves in whole
   /// frames. Off, a sound clip goes where the pointer puts it.
@@ -445,7 +452,6 @@ class InterfaceSettings {
 
   /// Whether a video placed in the Cut timeline keeps its sound on its
   /// picture clip. Off, the sound goes on a linked clip on a sound track.
-  bool cutSoundWithPicture;
 
   /// Whether the Cut timeline stands its tracks in stack order, sound among
   /// picture, with no dividing line.
@@ -475,12 +481,6 @@ class InterfaceSettings {
 
   /// Whether a waveform draws as the three-band **multiwave** stack rather
   /// than one plain wave.
-  ///
-  /// On by default: a single wave says how loud a moment is and nothing about
-  /// what is in it, and a mastered track is one solid block whichever
-  /// instrument is playing. The stack splits it into bass, middle and treble,
-  /// so a kick and a hi-hat are told apart at a glance — which is what an edit
-  /// is aimed at. Off gives the plain wave back, unchanged.
   bool multiwaveWaveforms;
 
   /// Whether a style's see-through fills are drawn solid and nothing behind
@@ -497,6 +497,7 @@ class InterfaceSettings {
   /// whole row's height on the half that carries the information. Applies to
   /// the single wave and the stack alike.
   bool waveformsFromBottom;
+  bool combineWaveformChannels;
 
   WaveformScale waveformScale;
 
@@ -637,13 +638,16 @@ class InterfaceSettings {
     this.transformInEffectControls = false,
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
-    this.videoAsSequenceLayer = false,
     this.cutAutoRipple = false,
+    this.cutVegasDrags = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
     this.cutDefaultTransition,
+    this.transitionSeconds = 1,
     this.cutFreezeSeconds = 2,
     this.retimeHoldSeconds = 1,
+    this.modelDevice = '',
+    this.speechModel = '',
     this.transcriptPauseMs = 500,
     this.transcriptFollow = true,
     this.transcriptShowRemoved = false,
@@ -662,20 +666,21 @@ class InterfaceSettings {
     this.retimeRampInSeconds = false,
     this.retimeRampEase = 'linear',
     this.cutFreezeKeepsSound = false,
-    this.cutVegasDrags = false,
+    this.cutSilence = defaultSilenceOptions,
     this.cutHeadWidth = 180,
+    this.cutVideoFraction,
     this.quantiseSound = true,
     this.peakHoldSeconds = 3,
     this.streamsArrival = StreamsArrival.mixed,
-    this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
     this.wheelZoomAtPlayhead = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
-    this.multiwaveWaveforms = true,
+    this.multiwaveWaveforms = false,
     this.reduceTransparency = false,
     this.waveformsFromBottom = false,
+    this.combineWaveformChannels = false,
     this.waveformScale = WaveformScale.squareRoot,
     this.showToneMap = false,
     this.viewerGuidesLocked = false,
@@ -718,13 +723,16 @@ class InterfaceSettings {
         'transform_in_effect_controls': transformInEffectControls,
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
-        'video_as_sequence_layer': videoAsSequenceLayer,
         'cut_auto_ripple': cutAutoRipple,
+        'cut_vegas_drags': cutVegasDrags,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
         'cut_default_transition': cutDefaultTransition,
+        'transition_seconds': transitionSeconds,
         'cut_freeze_seconds': cutFreezeSeconds,
         'retime_hold_seconds': retimeHoldSeconds,
+        'model_device': modelDevice,
+        'speech_model': speechModel,
         'transcript_pause_ms': transcriptPauseMs,
         'transcript_follow': transcriptFollow,
         'transcript_show_removed': transcriptShowRemoved,
@@ -743,12 +751,18 @@ class InterfaceSettings {
         'retime_ramp_in_seconds': retimeRampInSeconds,
         'retime_ramp_ease': retimeRampEase,
         'cut_freeze_keeps_sound': cutFreezeKeepsSound,
-        'cut_vegas_drags': cutVegasDrags,
+        if (cutSilence != defaultSilenceOptions)
+          'cut_silence': {
+            'threshold_db': cutSilence.threshold,
+            'minimum': cutSilence.minimum,
+            'before': cutSilence.before,
+            'after': cutSilence.after,
+          },
         'cut_head_width': cutHeadWidth,
+        if (cutVideoFraction != null) 'cut_video_fraction': cutVideoFraction,
         'quantise_sound': quantiseSound,
         'peak_hold_seconds': peakHoldSeconds,
         'audio_streams_arrival': streamsArrival.name,
-        'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
         'wheel_zoom_at_playhead': wheelZoomAtPlayhead,
@@ -757,6 +771,7 @@ class InterfaceSettings {
         'multiwave_waveforms': multiwaveWaveforms,
         'reduce_transparency': reduceTransparency,
         'waveforms_from_bottom': waveformsFromBottom,
+        'combine_waveform_channels': combineWaveformChannels,
         'waveform_scale': waveformScale.name,
         'show_tone_map': showToneMap,
         'viewer_guides_locked': viewerGuidesLocked,
@@ -813,13 +828,19 @@ class InterfaceSettings {
             j['transform_in_effect_controls'] as bool? ?? false,
         retimeOpensToSpeed: j['retime_opens_to_speed'] as bool? ?? false,
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
-        videoAsSequenceLayer: j['video_as_sequence_layer'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
+        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,
         cutDefaultTransition: j['cut_default_transition'] as String?,
+        transitionSeconds: (j['transition_seconds'] as num?)?.toDouble().clamp(0.01, 60.0) ?? 1,
         cutFreezeSeconds: (j['cut_freeze_seconds'] as num?)?.toDouble() ?? 2,
         retimeHoldSeconds: (j['retime_hold_seconds'] as num?)?.toDouble() ?? 1,
+        modelDevice: j['model_device'] as String? ?? '',
+        speechModel: switch (j['speech_model']) {
+          'nano' => 'nano',
+          _ => '',
+        },
         transcriptPauseMs: (j['transcript_pause_ms'] as num?)?.toInt() ?? 500,
         transcriptFollow: j['transcript_follow'] as bool? ?? true,
         transcriptShowRemoved: j['transcript_show_removed'] as bool? ?? false,
@@ -841,8 +862,9 @@ class InterfaceSettings {
         retimeRampInSeconds: j['retime_ramp_in_seconds'] as bool? ?? false,
         retimeRampEase: j['retime_ramp_ease'] as String? ?? 'linear',
         cutFreezeKeepsSound: j['cut_freeze_keeps_sound'] as bool? ?? false,
-        cutVegasDrags: j['cut_vegas_drags'] as bool? ?? false,
+        cutSilence: _silenceOptions(j['cut_silence']),
         cutHeadWidth: (j['cut_head_width'] as num?)?.toDouble() ?? 180,
+        cutVideoFraction: (j['cut_video_fraction'] as num?)?.toDouble().clamp(0, 1),
         quantiseSound: j['quantise_sound'] as bool? ?? true,
         peakHoldSeconds: j['peak_hold_seconds'] as int? ?? 3,
         // 0.7.0 kept this under `streams_arrival` and wrote the first stream
@@ -854,18 +876,18 @@ class InterfaceSettings {
                 (j['audio_streams_arrival'] ??
                     (j['streams_arrival'] == 'split' ? 'split' : null)),
             orElse: () => StreamsArrival.mixed),
-        cutSoundWithPicture: j['cut_sound_with_picture'] as bool? ?? false,
         cutTracksAnyOrder: j['cut_tracks_any_order'] as bool? ?? false,
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
-        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? false,
+        wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? j['cut_zoom_on_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),
         pasteLayersAtOriginalTime:
             j['paste_layers_at_original_time'] as bool? ?? false,
-        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? true,
+        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? false,
         reduceTransparency: j['reduce_transparency'] as bool? ?? false,
         waveformsFromBottom: j['waveforms_from_bottom'] as bool? ?? false,
+        combineWaveformChannels: j['combine_waveform_channels'] as bool? ?? false,
         waveformScale: WaveformScale.values.firstWhere(
             (s) => s.name == j['waveform_scale'],
             orElse: () => WaveformScale.squareRoot),
@@ -922,4 +944,21 @@ class InterfaceSettings {
         labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
             LabelCase.sentence,
       );
+}
+
+typedef SilenceOptions = ({double threshold, double minimum, double before, double after});
+const SilenceOptions defaultSilenceOptions = (threshold: -40, minimum: .4, before: .08, after: .12);
+
+SilenceOptions _silenceOptions(Object? value) {
+  if (value is! Map) return defaultSilenceOptions;
+  double read(String key, double low, double high, double fallback) {
+    final n = value[key];
+    return n is num && n.isFinite ? n.toDouble().clamp(low, high) : fallback;
+  }
+  return (
+    threshold: read('threshold_db', -80, -1, defaultSilenceOptions.threshold),
+    minimum: read('minimum', .01, 5, defaultSilenceOptions.minimum),
+    before: read('before', 0, 1, defaultSilenceOptions.before),
+    after: read('after', 0, 1, defaultSilenceOptions.after),
+  );
 }

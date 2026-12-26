@@ -1,4 +1,5 @@
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::registry::installed::Definition;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -25,16 +26,6 @@ use super::jobs::{AudioChain, AudioJob, Carrier, ClipFade, ExpressionScope};
 /// input, and the caller places the whole of what it is given, so the decay
 /// simply sums with whatever follows.
 ///
-/// ponytail: the whole span is processed here, at plan-build time, rather than
-/// a block at a time into a lookahead ring on a chain worker
-/// (docs/impl/audio-plugins.md §3). The ring exists to keep the realtime
-/// callback off another process; a span already rendered keeps it off even more
-/// firmly. The plan streams its files now ([`lumit_audio::stream`]) and a
-/// racked clip is the one thing in it that is still held whole: its processed
-/// span stays in memory for as long as the plan does, outside the block
-/// budget, and [`super::live::RackBakes`] keeps it from being made again on every edit.
-/// The ring is the upgrade, with this function as the block loop it wraps,
-/// when a cut carries enough racked sound for that memory to matter.
 #[must_use]
 pub fn chain_bake(
     chain: &AudioChain,
@@ -65,6 +56,18 @@ pub fn chain_bake_until(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Option<(Vec<f32>, u32)> {
+    routed_until(chain, samples, &[], start_frame, rate, offline, cancel)
+}
+
+pub(super) fn routed_until(
+    chain: &AudioChain,
+    samples: &[f32],
+    sidechains: &[lumit_audio::rack::RackSidechain],
+    start_frame: i64,
+    rate: u32,
+    offline: bool,
+    cancel: &AtomicBool,
+) -> Option<(Vec<f32>, u32)> {
     use lumit_core::fx::audio_chain::{AUDIO_BLOCK_FRAMES, RING_BLOCKS, SETTLE_FRAMES};
 
     let frames = samples.len() / 2;
@@ -76,7 +79,7 @@ pub fn chain_bake_until(
     // and therefore how many blocks the run is — known. Baking a whole
     // envelope for a blur that turns out not to be a plugin would be work for
     // nothing, so opening is handed one time point rather than the envelope.
-    let opened = open_links(chain, start_frame, rate, offline);
+    let opened = open_links(chain, start_frame, rate, offline, false);
     if opened.is_empty() {
         return None;
     }
@@ -91,7 +94,7 @@ pub fn chain_bake_until(
     let tail = opened
         .iter()
         .map(|(instance, def, processor)| {
-            let values = bake_values(chain, instance, *def, start_frame, heard, rate);
+            let values = bake_values(chain, instance, def, start_frame, heard, rate);
             lumit_core::fx::audio_chain::longest_tail(processor.as_ref(), &values) as usize
         })
         .sum::<usize>();
@@ -103,12 +106,21 @@ pub fn chain_bake_until(
         .into_iter()
         .map(
             |(instance, def, processor)| lumit_core::fx::audio_chain::ChainLink {
-                values: bake_values(chain, instance, def, start_frame, blocks, rate),
+                values: bake_values(chain, instance, &def, start_frame, blocks, rate),
                 processor,
             },
         )
         .collect();
-    let out = lumit_core::fx::audio_chain::run_chain_until(&links, samples, cancel)?;
+    let inputs: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            sidechains
+                .iter()
+                .find(|s| s.effect == id.as_u128())
+                .map(|s| s.samples.as_slice())
+        })
+        .collect();
+    let out = lumit_core::fx::audio_chain::run_routed_until(&links, samples, &inputs, cancel)?;
     // The badge, per link (AP5, docs/12 §2.3): a link that shipped any block
     // dry files the host's own sentence against *its* instance — the same
     // table an OFX frame files into, read by the same `badge_of` — and a link
@@ -124,7 +136,7 @@ const NOT_OPENED: &str = "The plugin would not open.";
 
 pub(super) type Opened<'a> = (
     &'a lumit_core::model::EffectInstance,
-    &'static dyn lumit_core::fx::registry::EffectDef,
+    Definition,
     Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>,
 );
 
@@ -136,17 +148,35 @@ pub(super) fn open_links(
     start_frame: i64,
     rate: u32,
     offline: bool,
+    live: bool,
 ) -> Vec<Opened<'_>> {
     let mut opened = Vec::new();
     for instance in chain.effects.iter().filter(|e| e.enabled) {
-        let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
-        else {
+        let Some(def) = Definition::get(&instance.effect.match_name) else {
             continue;
         };
-        let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
+        let first = rows_of(instance, &def).map_or_else(Vec::new, |rows| {
             rows.at(chain, instance.id, start_frame, rate)
         });
-        if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
+        let processor = match &def {
+            Definition::Plugin(plugin) => {
+                let (layout, sidechain) = chain.rack_settings(instance.id);
+                let context = lumit_core::fx::registry::AudioOpenContext {
+                    offline,
+                    layout,
+                    sidechain,
+                    live_effect: live.then(|| lumit_core::fx::registry::AudioInstance {
+                        document: chain.doc.id.as_u128(),
+                        effect: instance.id.as_u128(),
+                    }),
+                };
+                plugin.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
+            }
+            Definition::Fixed(fixed) => {
+                crate::voice::open_audio(instance, *fixed, &first, rate, offline)
+            }
+        };
+        if let Some(processor) = processor {
             place(chain, processor.as_ref(), start_frame, rate);
             wind(chain, processor.as_ref(), start_frame, rate);
             if crate::gpufx::ofx::error_of(instance.id).as_deref() == Some(NOT_OPENED) {
@@ -246,7 +276,7 @@ pub fn job_bake(
 fn bake_values(
     chain: &AudioChain,
     instance: &lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
     start_frame: i64,
     blocks: usize,
     rate: u32,
@@ -282,17 +312,20 @@ pub(super) struct Rows<'a>(Vec<Row<'a>>);
 
 pub(super) fn rows_of<'a>(
     instance: &'a lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
 ) -> Option<Rows<'a>> {
     use lumit_core::fx::{params::ParamId, resolved::hard_range};
     use lumit_core::model::EffectValue;
 
     let rows: Vec<Row<'_>> = def
-        .schema()
-        .params
-        .iter()
-        .filter_map(|row| {
-            let held = instance.params.iter().find(|p| p.id == row.id)?;
+        .params()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let held = instance
+                .params
+                .get(index)
+                .filter(|param| param.id == row.id)
+                .or_else(|| instance.params.iter().find(|param| param.id == row.id))?;
             let property = match &held.value {
                 EffectValue::Float(property) => std::borrow::Cow::Borrowed(property),
                 EffectValue::Bool(on) => std::borrow::Cow::Owned(
@@ -510,7 +543,7 @@ pub(super) fn gain_bake(
     if !animated {
         return (gain_at(0.0), None);
     }
-    let stride = (rate / 100).max(1);
+    let stride = gain_stride(rate);
     let n = len / stride as usize + 2;
     let time = |idx: i64| (start_frame + idx) as f64 / f64::from(rate);
     let points: Vec<[f32; 2]> = (0..n)
@@ -543,10 +576,15 @@ pub(super) fn gain_bake(
         [1.0, 1.0],
         Some(lumit_audio::mix::GainEnvelope {
             stride,
+            phase: 0,
             points,
             exact,
         }),
     )
+}
+
+pub(super) fn gain_stride(rate: u32) -> u32 {
+    (rate / 100).max(1)
 }
 
 fn ramp_spans(

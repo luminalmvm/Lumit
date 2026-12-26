@@ -216,9 +216,6 @@ fn split_words(typed: &str, words: &mut Vec<String>) {
     }
 }
 
-/// A caption from its lines and times, its words spread over it by length:
-/// a file without word timing still colours them in turn as it plays.
-///
 /// Lines that all start with a dash are one speaker each, and the dashes are
 /// put back when the caption is shown or written. `None` for no words at all.
 pub(super) fn cue_of_lines<S: AsRef<str>>(
@@ -253,7 +250,7 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         return None;
     }
     let end = end.max(start);
-    let mut words: Vec<CueWord> = texts
+    let words = texts
         .into_iter()
         .map(|text| CueWord {
             text,
@@ -263,7 +260,8 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
             emphasis: false,
         })
         .collect();
-    spread(&mut words, start, end);
+    let mut extra = serde_json::Map::new();
+    extra.insert("untimed".into(), true.into());
     Some(Cue {
         start,
         end,
@@ -273,7 +271,7 @@ pub(super) fn cue_of_lines<S: AsRef<str>>(
         dashes,
         item: None,
         offset: None,
-        extra: serde_json::Map::new(),
+        extra,
     })
 }
 
@@ -331,12 +329,34 @@ pub(super) fn retime(cue: &mut Cue, moments: &[Moment], total: usize) {
             .unwrap_or(cue.end)
             .max(word.start);
     }
+    if cue.words.iter().all(|w| w.start < w.end) {
+        cue.extra.remove("untimed");
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::super::{srt, vtt};
+
+    #[test]
+    fn only_a_file_that_times_its_words_is_timed() {
+        let untimed = |name, text| {
+            let cues = super::super::read_file(name, text).unwrap();
+            cues[0].extra.contains_key("untimed")
+        };
+        let line = "Lumit <00:00:00.700>in <00:00:01.100>motion";
+        let web = format!("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\n{line}\n");
+        assert!(!untimed("Talk.vtt", &web));
+        assert!(!untimed(
+            "Song.lrc",
+            "[00:00.00]<00:00.00>Lumit <00:00.70>in <00:01.10>motion\n[00:02.00]\n"
+        ));
+        assert!(untimed(
+            "Talk.srt",
+            "1\n00:00:00,000 --> 00:00:02,000\nLumit in motion\n"
+        ));
+    }
 
     #[test]
     fn a_file_written_and_read_back_says_the_same_at_the_same_times() {

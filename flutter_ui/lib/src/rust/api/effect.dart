@@ -5,9 +5,11 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'effect/dynamic_side.dart';
 import 'graph.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'lens.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -17,98 +19,21 @@ import 'shader_fault.dart';
 import 'shape.dart';
 part 'effect.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `finish_audio_plugins`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keep_audio_cache`, `keep_report`, `keys_of`, `keys_under_at`, `of`, `offer_audio`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `property_at`, `property`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`, `written_on`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LateScan`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
-// These functions are ignored (category: IgnoreBecauseExplicitAttribute): `get_effects`, `new`
+// These functions are ignored because they are not marked as `pub`: `bridge_unit`, `core_unit`, `document_for`, `presets_in`, `read_instance_info`, `with_live_inputs`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
-/// Every built-in **effect**, in schema order — the Add-effect menu's source of
-/// truth ([`lumit_core::fx::catalogue::BUILTINS`]), and the frb form of v0's `list_effects`.
-///
-/// Stateless, so it is a free function rather than a method: the menu is
-/// available before any project is open.
-///
-/// **The drivers are here too**, filed under Controls
-/// ([`FxCategory::grouping`](lumit_core::fx::schema::FxCategory::grouping)): one search
-/// surface offers everything a layer can be given, and applying a driver puts
-/// it on the layer's graph rather than its stack — `LayerReference::add_effect`
-/// decides that, so no caller has to. [`list_drivers`] still answers the
-/// canvas's narrower question: which entries may be *dropped on the graph*.
-/// **The Compositing family is left out**, as the drivers once were: a Merge
-/// and a Switch join pictures a node graph's wires bring them, and a layer
-/// stack has neither the wires nor the second picture, so offering one here
-/// would be offering a control that could never do anything. **The Node graph
-/// effect is left out too**, for the opposite reason: it goes on a stack, but
-/// only ever bound to a comp, so it is added through the door that names one
-/// (`LayerReference::add_node_graph_effect`) rather than by a name with no
-/// graph behind it.
 List<BridgeEffectInfo> listEffects() =>
     BridgeLib.instance.api.crateApiEffectListEffects();
 
-/// The node graph console's catalogue: the Drivers and the Compositing
-/// families, in schema order.
-///
-/// The two vocabularies that only a graph can hold, answered in one call
-/// because the console lists them together. The panel adds the Read boxes, the
-/// Input boxes and the nested graphs itself, from the project's own items:
-/// those name documents rather than catalogue entries, so no listing here
-/// could carry them.
-///
-/// **Layer points is left out** (docs/impl/node-graph-comp.md §5.1), through
-/// the engine's own [`lumit_core::comp_graph::offered_in_graph`]: it taps
-/// another layer's first producer, and a graph has no layers, so the box could
-/// only ever hand out the empty stream. Inside a graph the wire is the tap.
 List<BridgeEffectInfo> listGraphNodes() =>
     BridgeLib.instance.api.crateApiEffectListGraphNodes();
 
-/// **All nine layer styles** (docs/impl/layer-styles.md §1), in §2's
-/// pinned painting order.
-///
-/// Deliberately **not** part of [`list_effects`]: the effect browser, the
-/// command palette and the Add-effect menu all walk that list, and offering
-/// "Drop shadow (style)" there beside the Drop shadow effect would be the wrong
-/// answer to every search for a shadow. A style is added from the Layer menu and
-/// from the panel's own Styles heading, and both read this.
-///
-/// Nine rather than the seven a menu offers, because the frontend asks this two
-/// questions and only one of them is about menus: **what may be added** (the
-/// seven [`BridgeStyleInfo::offered`] marks) and **what is this style called**
-/// (all nine — an imported project can carry a Satin, and a heading reading
-/// `style_satin` is what leaving it out looks like).
-///
-/// Its own tiny shape rather than [`BridgeEffectInfo`], because a style has none
-/// of what that carries: no browse category (they are one fixed family), no
-/// sockets (nothing wires to a style's declaration before it is on a layer), and
-/// no provenance (all nine are Lumit's).
 List<BridgeStyleInfo> listStyles() =>
     BridgeLib.instance.api.crateApiEffectListStyles();
 
-/// The Drivers family — the Graph panel's own search list, in the
-/// same shape and the same schema order as [`list_effects`].
-///
-/// Its own listing rather than a filter the frontend applies, because the
-/// distinction is the engine's: a driver makes a value, not a picture, so the
-/// canvas is the only place one can be *dropped*. Every entry carries the
-/// `controls` grouping key and heading its browse family gives it, so a driver
-/// reads as one more Controls entry wherever it is listed.
 List<BridgeEffectInfo> listDrivers() =>
     BridgeLib.instance.api.crateApiEffectListDrivers();
 
-/// Scan the standard OFX folders (and `OFX_PLUGIN_PATH`) **and the standard
-/// CLAP and VST3 folders** (and `CLAP_PATH`, `VST3_PATH`), and offer what is
-/// found as effects.
-///
-/// **Deliberately not `frb(sync)`**: this opens other people's bundles and
-/// spawns a broker process per bundle, which is tens of milliseconds at best
-/// and seconds on a machine with a large suite installed. flutter_rust_bridge
-/// runs it on a worker and hands Dart a future, so the interface never waits on
-/// it — the start-up scan and the rescan command are the same call.
-///
-/// Registration is additive and idempotent: calling this twice registers each
-/// plugin once, so a rescan after installing something new is safe at
-/// any moment.
-///
-/// `progress` hears about each bundle as it is opened and each effect it adds.
 Future<BridgePluginScan> rescanPlugins(
         {RustStreamSink<BridgeScanProgress>? progress, required bool again}) =>
     BridgeLib.instance.api
@@ -117,72 +42,22 @@ Future<BridgePluginScan> rescanPlugins(
 Future<BridgePluginScan> finishPluginScan() =>
     BridgeLib.instance.api.crateApiEffectFinishPluginScan();
 
-/// Switch a discovered plugin on or off, by the `match_name` the listing hands
-/// out (docs/12 §2.6).
-///
-/// Takes the match name rather than the plugin's own identifier because that is
-/// what the browser holds; deriving one from the other is the engine's business
-/// and would otherwise be a rule the frontend had to know. A name that is not a
-/// plugin's is simply ignored.
-///
-/// Two things happen: the answer is written to the preferences, so it survives
-/// a restart, and it takes effect **now** — a plugin switched off mid-session
-/// renders its input unchanged and its layers wear a badge, rather than the
-/// change waiting for a relaunch. Switching one back on does not re-register it
-/// within the session if it was never scanned in; a rescan does that.
-///
-/// # Errors
-///
-/// [`BridgeError::WriteFailed`] when the preference could not be written — the
-/// answer still holds for this session.
 void setPluginEnabled({required String effect, required bool enabled}) =>
     BridgeLib.instance.api
         .crateApiEffectSetPluginEnabled(effect: effect, enabled: enabled);
 
-/// What plugins have asked Lumit to say since this was last called, oldest
-/// first, taken as they are read.
-///
-/// **Never modal**: a plugin that wants to tell the user something gets a calm
-/// toast on the status strip and nothing more. A plugin's *question* is asked
-/// in a window of its own instead ([`crate::api::plugin_questions`]), and comes
-/// here only when there was nobody to ask, having been told "you decide", the
-/// reply OFX defines for a host that cannot ask.
-///
-/// Empty on every session with no plugins, which is what makes polling it from
-/// the shell's existing tick free.
 List<String> pluginMessages() =>
     BridgeLib.instance.api.crateApiEffectPluginMessages();
 
-/// Every `.lumfx` in the preset library and its groups, sorted by name — what the
-/// Effects & presets browser lists. A file that is not a preset (unreadable,
-/// or not preset JSON) is simply not listed; the folder is the user's to put
-/// things in, and a stray file there is not a fault.
 List<BridgePresetInfo> listPresets() =>
     BridgeLib.instance.api.crateApiEffectListPresets();
 
-/// Every `.lumgrp` **node group** in the same library folder, sorted by name —
-/// what the graph canvas's search offers beside the drivers.
-///
-/// The same folder as the effect presets, because it is the same kind of thing:
-/// something this person saved to use again, on any project.
 List<BridgePresetInfo> listNodeGroups() =>
     BridgeLib.instance.api.crateApiEffectListNodeGroups();
 
-/// Every `.lumngrp` **graph group** in the same library folder, sorted by
-/// name, which is what the node graph canvas's console offers
-/// (docs/impl/node-graph-comp.md §5.8).
-///
-/// Its own extension rather than the driver groups', so neither listing can
-/// offer the other's file: the two canvases hold different kinds of box, and a
-/// group of one means nothing to the other.
 List<BridgePresetInfo> listGraphGroups() =>
     BridgeLib.instance.api.crateApiEffectListGraphGroups();
 
-/// Write a saved group's details into its file and move the file to `to`,
-/// which is the same path unless the name changed.
-///
-/// Refused when `to` is some other file, so an edit never writes over a saved
-/// group.
 void editSavedGroup(
         {required String path,
         required String to,
@@ -190,70 +65,25 @@ void editSavedGroup(
     BridgeLib.instance.api
         .crateApiEffectEditSavedGroup(path: path, to: to, details: details);
 
-/// A preset file's text, ready for `load_preset`, whichever kind of preset the
-/// file is.
-///
-/// A Lumit `.lumfx` is handed back as it is. An After Effects `.ffx` is read
-/// and converted first, so the panels have one call to make and one kind of
-/// text to apply: its pseudo effects arrive as Custom controls, the effects
-/// Lumit has arrive as Lumit's, and its expressions come with them.
-///
-/// The file is told apart by its first bytes and not by its name. A file that
-/// is neither is refused as any other non-preset is.
-///
-/// Not sync: it reads a file, and converts one that is After Effects' own.
 Future<String> readEffectPreset({required String path}) =>
     BridgeLib.instance.api.crateApiEffectReadEffectPreset(path: path);
 
-/// Convert every After Effects `.ffx` in `folder`, and the folders inside it,
-/// into a `.lumfx` in the preset library, where the Effects & presets panel
-/// lists it in the same groups. A preset already in the library is never
-/// written over.
-///
-/// Not sync: a folder of presets can be a few hundred files.
 Future<BridgeFfxImport> importFfxPresets({required String folder}) =>
     BridgeLib.instance.api.crateApiEffectImportFfxPresets(folder: folder);
 
-/// Where the preset library lives, created on first ask — the save dialogue's
-/// default folder, so a saved preset appears in the listing without the user
-/// navigating anywhere. `None` only when the platform has no home directory.
 String? presetsDirPath() =>
     BridgeLib.instance.api.crateApiEffectPresetsDirPath();
 
-/// What `scalar` reads as at `time` — the value the picture is actually showing.
-///
-/// The panel needs this at exactly two moments, and both would be wrong done in
-/// Dart. Turning animation *off* keeps the value the curve currently has, rather
-/// than snapping to whatever the first key holds; adding a key at the playhead
-/// seeds it with the value already on screen, so the act of adding a key never
-/// moves the picture. Bezier keys make either one a real evaluation, not a
-/// lerp — so this is the engine's own [`lumit_core::anim::evaluate`] rather than
-/// a second implementation that would disagree with the renderer.
-///
-/// Sampling is in `f64` seconds, matching the engine: exactness is a property of
-/// key *times* (which cross as integer pairs), not of a sampled value.
 double sampleScalar(
         {required BridgeScalar scalar, required BridgeRational time}) =>
     BridgeLib.instance.api
         .crateApiEffectSampleScalar(scalar: scalar, time: time);
 
-/// Every one of `scalars` at the same `time`, in the order they were given.
-///
-/// The same answers as calling [`sample_scalar`] once per scalar, and the reason
-/// it exists is that the panel wants them all at once: on each frame of a scrub
-/// or a playback, *every* animated row on screen asks what its curve reads now.
-/// That was one crossing of the boundary per row per frame — chatter that grew
-/// with the number of lanes open, so a `U` on a busy layer made the playhead
-/// lag over frames the cache already held. One crossing carries the lot.
 Float64List sampleScalars(
         {required List<BridgeScalar> scalars, required BridgeRational time}) =>
     BridgeLib.instance.api
         .crateApiEffectSampleScalars(scalars: scalars, time: time);
 
-/// [`sample_scalars`], and with them Orientations, three scalars each in
-/// `turns`, read as the render reads them: between keys the three turn round
-/// together rather than each on its own. The scalars' values come first, then
-/// three for each Orientation, in order. One crossing for the lot.
 Float64List sampleScalarsAndTurns(
         {required List<BridgeScalar> scalars,
         required List<BridgeScalar> turns,
@@ -270,8 +100,6 @@ double sampleScalarWithContext(
     BridgeLib.instance.api.crateApiEffectSampleScalarWithContext(
         scalar: scalar, time: time, layer: layer, held: held, row: row);
 
-/// Why an expression on `layer` gives no number at `time`, or `None` when it
-/// runs. The sentence an expression's editor shows under the text.
 String? expressionFault(
         {required String expression,
         required BridgeExpressionLanguage language,
@@ -287,69 +115,21 @@ String? expressionFault(
         held: held,
         row: row);
 
-Float64List sampleScalarRangeWithContext(
-        {required BridgeScalar scalar,
-        required LayerReference layer,
-        required BridgeRational start,
-        required BridgeRational end,
-        required int samples,
-        BridgeExpressionRow? row}) =>
-    BridgeLib.instance.api.crateApiEffectSampleScalarRangeWithContext(
-        scalar: scalar,
-        layer: layer,
-        start: start,
-        end: end,
-        samples: samples,
-        row: row);
-
-/// Every parameter `effect` declares, in schema order — what the panel draws a
-/// row per.
-///
-/// Keyed by the same `match_name` [`list_effects`] hands out and `add_effect`
-/// takes. An unknown name is an empty list rather than an error: a project
-/// carrying an effect this build does not know still opens, and its instance
-/// simply has no rows to draw.
 List<BridgeParamInfo> listParameters({required String effect}) =>
     BridgeLib.instance.api.crateApiEffectListParameters(effect: effect);
 
-/// An effect's vector pairs, in schema order — the fourth static list beside
-/// [`list_parameters`], and memoised on the Dart side for the same reason
-/// (the schema never changes, and a fetch per card per rebuild is
-/// exactly the traffic the budget test forbids).
-///
-/// An unknown match name is an empty list rather than an error, like every
-/// other schema read: a project carrying an effect this build does not know
-/// still opens.
 List<BridgeParamPair> listPairs({required String effect}) =>
     BridgeLib.instance.api.crateApiEffectListPairs(effect: effect);
 
-/// Every parameter group `effect` declares, in schema order (empty for an
-/// effect with none, or an unknown name). The panel inserts each group's
-/// twirl at its first member's position and hides the members it covers from
-/// the flat run.
 List<BridgeParamGroup> listParameterGroups({required String effect}) =>
     BridgeLib.instance.api.crateApiEffectListParameterGroups(effect: effect);
 
-/// Every greying rule `effect` declares (empty for an effect whose controls are
-/// all independent, which is most of them, or for an unknown name — a project
-/// carrying an effect this build does not know still opens).
 List<BridgeEnabledWhen> listEnabledWhen({required String effect}) =>
     BridgeLib.instance.api.crateApiEffectListEnabledWhen(effect: effect);
 
-/// The v1 node vocabulary (custom-shader.md §4.3), in listing order. Static:
-/// asked once and memoised Dart-side like every other catalogue.
 List<BridgeShaderNodeKind> listShaderNodes() =>
     BridgeLib.instance.api.crateApiEffectListShaderNodes();
 
-/// Resolve one graph document for drawing: every box's ports and types, and
-/// whether the whole thing compiles.
-///
-/// A pure question — nothing is staged and no document moves — which is also
-/// how the canvas refuses a drop: build the candidate graph, ask, and decline
-/// visually when the answer names a mismatch or a cycle. The engine stays the
-/// single validator; the panel never learns the type rules (display and
-/// forward, decide in Rust). Called on gestures and reloads, never in a
-/// rebuild.
 BridgeShaderGraphView shaderGraphView({required String graph}) =>
     BridgeLib.instance.api.crateApiEffectShaderGraphView(graph: graph);
 
@@ -692,16 +472,53 @@ abstract class BridgeEffectInstance implements RustOpaqueInterface {
   /// commit that would undo to itself. Rows the document already holds are
   /// untouched: their values are the document's, not the source's defaults.
   List<String> syncParameters();
+
+  Future<String> transitionSettings();
 }
 
-/// An **automatic** bezier side ([`SideInterp::Auto`]): its speed is computed
-/// from the key's neighbours, `clamped` saying whether the computation is the
-/// plain smooth one or the one that cannot overshoot them.
-///
-/// `speed` and `influence` are the ease the side carried when it was last
-/// free. They cross in both directions untouched, which is what makes
-/// Free → Auto → Free give the custom ease back without the write path having
-/// to consult what was there before.
+class BridgeAnimationLane {
+  final UuidValue id;
+  final String name;
+  final bool enabled;
+  final bool linked;
+  final BridgeLaneBlend blend;
+  final BridgeScalar value;
+  final BridgeScalar weight;
+
+  const BridgeAnimationLane({
+    required this.id,
+    required this.name,
+    required this.enabled,
+    required this.linked,
+    required this.blend,
+    required this.value,
+    required this.weight,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      enabled.hashCode ^
+      linked.hashCode ^
+      blend.hashCode ^
+      value.hashCode ^
+      weight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAnimationLane &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          enabled == other.enabled &&
+          linked == other.linked &&
+          blend == other.blend &&
+          value == other.value &&
+          weight == other.weight;
+}
+
 class BridgeAutoSide {
   final bool clamped;
   final double speed;
@@ -726,8 +543,6 @@ class BridgeAutoSide {
           influence == other.influence;
 }
 
-/// A bezier side's After Effects-compatible handle: `speed` in value-units per
-/// second, `influence` as a fraction of the gap to the neighbouring key.
 class BridgeBezierSide {
   final double speed;
   final double influence;
@@ -749,7 +564,6 @@ class BridgeBezierSide {
           influence == other.influence;
 }
 
-/// A colour parameter: four independently animatable scene-linear channels.
 class BridgeColour {
   final BridgeScalar r;
   final BridgeScalar g;
@@ -777,57 +591,23 @@ class BridgeColour {
           a == other.a;
 }
 
-/// Which of the config's lists a [`BridgeParamKind::ColourName`] row offers
-/// ([`lumit_core::fx::colour_name::ColourNameRole`]). A View row lists the views of the
-/// display its sibling `display` row names.
 enum BridgeColourNameRole {
   space,
   display,
   view,
   look,
-
-  /// Read-only: the row shows what the loaded config calls itself.
   config,
   ;
 }
 
-/// One built-in effect as the Add-effect menu needs it: the stable `name` to
-/// pass to [`crate::api::layer::LayerReference::add_effect`], the sentence-case
-/// `label` to draw, and the category to group under. `category` is a stable
-/// machine key the menu sorts by; `category_label` is its heading.
 class BridgeEffectInfo {
   final String name;
   final String label;
   final String category;
   final String categoryLabel;
-
-  /// Where this entry came from: [`NAMESPACE_BUILTIN`], [`NAMESPACE_OFX`],
-  /// [`NAMESPACE_AUDIO`] or [`NAMESPACE_LFX`].
-  ///
-  /// A discovered plugin is drawn exactly as a built-in is — same row, same
-  /// star, same drag — and this is the one difference: docs/12 §2.6 asks for
-  /// "a small provenance tag in the effect's context menu", and nothing else.
-  /// It rides on the listing rather than being a second call, because the
-  /// browser needs it for every row it draws.
   final String namespace;
-
-  /// The sockets an instance of this entry would draw, from its declaration
-  /// alone — the parameters that can take a wire.
-  ///
-  /// Here because the Graph panel has to know an entry's ports *before* it is
-  /// in the document: it is what lets adding a driver and joining it to the
-  /// wire in hand be one commit and so one undo step, and what lets the Tab
-  /// search show only the entries a dragged wire could land on. `wired` is
-  /// always false — nothing is wired on a catalogue entry.
   final List<BridgePort> inputs;
-
-  /// The output sockets — empty for every image effect, and the declared
-  /// [`Signature::Data`](lumit_core::fx::registry::Signature::Data) ports for a driver.
   final List<BridgePort> outputs;
-
-  /// What other software calls the effects that become this one on import,
-  /// such as Deep Glow and S_Glow for Glow, so the effects search finds it
-  /// under those names too.
   final List<String> otherNames;
 
   const BridgeEffectInfo({
@@ -867,95 +647,28 @@ class BridgeEffectInfo {
           otherNames == other.otherNames;
 }
 
-/// Everything a panel draws for one effect instance, in one crossing:
-/// its id, match name, bypass state, and every parameter's current value. The
-/// instance is an opaque handle, so `id()`/`name()`/`get_value()` each cross
-/// the bridge — a card that read them one at a time cost a call per field per
-/// parameter per rebuild.
 class BridgeEffectInstanceInfo {
+  final bool transformCrop;
   final UuidValue id;
   final String name;
-
-  /// The user's own name for the instance, or `None` to show the
-  /// effect's label. `name` stays the `match_name` either way — it is the
-  /// schema key, not a display string.
   final String? customName;
   final UuidValue? partOf;
   final bool enabled;
-
-  /// Whether this instance is **sound** rather than picture: a built-in in
-  /// the Audio category, or a hosted audio plugin.
-  ///
-  /// Answered here so a panel holding an instance never has to read its match
-  /// name to find out. The name's `clap:`/`vst3:` prefix says where a plugin
-  /// came from, which is not the same question, and it has nothing to say
-  /// about an effect Lumit wrote itself.
   final bool audio;
   final List<BridgeParamValue> values;
-
-  /// The stems of the vector pairs this instance has chained, sorted.
-  /// Empty is "every pair unlinked", which is what every older project means.
-  ///
-  /// In the read model rather than asked per pair, for the reason every other
-  /// field here is: a chain glyph is drawn per point row per rebuild, and a
-  /// call apiece is exactly the hover-hot traffic the budget test forbids.
   final List<String> linkedPairs;
-
-  /// Why this instance is not doing its own work, or what it lost when it was
-  /// converted (docs/12 §1, §2.3): one of [`BADGE_REASONS`], or `None`.
-  ///
-  /// A **key**, not a sentence: the panel draws the calm badge in the user's
-  /// own language. The plugin failed, is switched off or is not installed, or
-  /// this build has never heard of the effect. The last two are the
-  /// placeholder docs/12 §1 requires: the instance is kept, values and all,
-  /// so saving cannot lose it.
   final String? badgeReason;
-
-  /// The engine's or the plugin's own words about the failure, where there
-  /// are any — shown beneath the badge, verbatim and untranslated, because it
-  /// is somebody else's sentence about somebody else's code.
   final String? badgeDetail;
-
-  /// The rows **this instance** has beyond its effect's schema
-  /// (docs/impl/custom-shader.md §1.5) — the Custom shader's own uniforms,
-  /// read off the source it holds, and empty for every other effect.
-  ///
-  /// Here rather than asked for per card, and for the reason every other
-  /// field of this struct is: the panel draws its rows on every rebuild, and
-  /// a call apiece is exactly the traffic `bridge_call_budget_test` forbids.
-  /// The declared half stays memoised Dart-side under the match name
-  /// ([`list_parameters`]); this is the half that cannot be, because it is a
-  /// fact about the instance. The two concatenated are what
-  /// [`BridgeEffectInstance::list_parameters`] answers in one piece.
   final List<BridgeParamInfo> derivedParams;
-
-  /// The rows this instance is not showing right now, by id: a plugin's
-  /// own hidden controls, as it last answered an edit (docs/12 §2.2). Empty
-  /// for every built-in. Here for the same reason as the rest: the panel
-  /// draws on every rebuild and may not call.
   final List<String> hiddenRows;
-
-  /// The rows a plugin has greyed, by id. Drawn, and not editable.
   final List<String> disabledRows;
   final bool hideDisabledRows;
-
-  /// The choice rows whose list a plugin has replaced, with the list to
-  /// draw in place of the schema's.
   final List<BridgeRowOptions> rowOptions;
-
-  /// The rows drawn under another name right now, with that name.
   final List<BridgeRowLabel> rowLabels;
-
-  /// The node graph this instance applies (docs/impl/node-graph-comp.md
-  /// §4.4), and `None` for every other effect.
-  ///
-  /// Beside [`Self::derived_params`] because it is the same class of fact: the
-  /// card draws the graph's name in its heading on every rebuild, and asking
-  /// the instance for its binding per card is the call in a build the budget
-  /// test forbids.
   final UuidValue? nodeGraphComp;
 
   const BridgeEffectInstanceInfo({
+    required this.transformCrop,
     required this.id,
     required this.name,
     this.customName,
@@ -977,6 +690,7 @@ class BridgeEffectInstanceInfo {
 
   @override
   int get hashCode =>
+      transformCrop.hashCode ^
       id.hashCode ^
       name.hashCode ^
       customName.hashCode ^
@@ -1000,6 +714,7 @@ class BridgeEffectInstanceInfo {
       identical(this, other) ||
       other is BridgeEffectInstanceInfo &&
           runtimeType == other.runtimeType &&
+          transformCrop == other.transformCrop &&
           id == other.id &&
           name == other.name &&
           customName == other.customName &&
@@ -1047,43 +762,21 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
   const factory BridgeEffectValue.layer([
     UuidValue? field0,
   ]) = BridgeEffectValue_Layer;
-
-  /// Which clip on the referenced layer a node listens to, or `None` for
-  /// unset. A bare id, as a `Layer` is: the panel resolves it against the
-  /// clips it already holds for that layer.
   const factory BridgeEffectValue.clip([
     UuidValue? field0,
   ]) = BridgeEffectValue_Clip;
-
-  /// Which of the owning layer's masks an effect walks: the mask id,
-  /// or `None` for "First mask". The *geometry* never crosses — the render
-  /// flattens it engine-side, beside the op.
   const factory BridgeEffectValue.maskPath([
     UuidValue? field0,
   ]) = BridgeEffectValue_MaskPath;
-
-  /// A tone curve as its own control points: 2..=32 `[x, y]` pairs
-  /// in the unit square, in x order. Crosses as written — the engine
-  /// straightens what it reads (`CurvePoints::sanitised`), so a panel
-  /// mid-drag need not, and a curve is never refused for being momentarily
-  /// out of order.
   const factory BridgeEffectValue.curve(
     List<Float32List> field0,
   ) = BridgeEffectValue_Curve;
-
-  /// An outline's points, `[x, y]` in `-1..1` of its box, in order. Crosses
-  /// as written; the engine straightens what it reads.
   const factory BridgeEffectValue.shape(
     List<Float32List> field0,
   ) = BridgeEffectValue_Shape;
-
-  /// A ramp's stops between its two colour rows, as a shape gradient's.
   const factory BridgeEffectValue.gradient(
     List<BridgeGradientStop> field0,
   ) = BridgeEffectValue_Gradient;
-
-  /// A name from the OCIO config, as the config spells it; empty is unset.
-  /// Also what a [`BridgeParamKind::Text`] row holds: the text as typed.
   const factory BridgeEffectValue.text(
     String field0,
   ) = BridgeEffectValue_Text;
@@ -1093,41 +786,25 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
 sealed class BridgeEnabledCond with _$BridgeEnabledCond {
   const BridgeEnabledCond._();
 
-  /// Editable while the named bool holds this value.
   const factory BridgeEnabledCond.boolIs(
     bool field0,
   ) = BridgeEnabledCond_BoolIs;
-
-  /// Editable while the named choice is on this option index.
   const factory BridgeEnabledCond.choiceIs(
     int field0,
   ) = BridgeEnabledCond_ChoiceIs;
-
-  /// Editable while the named choice is on anything but this index.
   const factory BridgeEnabledCond.choiceIsNot(
     int field0,
   ) = BridgeEnabledCond_ChoiceIsNot;
-
-  /// Editable while the named layer reference actually names a layer.
   const factory BridgeEnabledCond.layerSet() = BridgeEnabledCond_LayerSet;
-
-  /// Editable while the named layer reference names no layer.
   const factory BridgeEnabledCond.layerUnset() = BridgeEnabledCond_LayerUnset;
   const factory BridgeEnabledCond.nought() = BridgeEnabledCond_Nought;
   const factory BridgeEnabledCond.notNought() = BridgeEnabledCond_NotNought;
-
-  /// Editable while this other bool is on, or while the condition holds.
   const factory BridgeEnabledCond.or(
     String field0,
     BridgeEnabledCond field1,
   ) = BridgeEnabledCond_Or;
 }
 
-/// One greying rule: `param`'s row is editable only while `on` satisfies
-/// `cond`. The panel evaluates it against values it already holds, so ticking
-/// a switch greys its dependent row without a round trip;
-/// `lumit_core::fx::enabled::param_enabled` is the same rule in Rust and the authority
-/// the tests pin.
 class BridgeEnabledWhen {
   final String param;
   final String on_;
@@ -1152,18 +829,8 @@ class BridgeEnabledWhen {
           cond == other.cond;
 }
 
-/// The language an expression is written in
-/// ([`lumit_core::expression::script::Language`]).
-///
-/// It crosses with the text every time, in both directions. The person writing
-/// an expression picks it, and nothing works it out from the text: the same
-/// line can mean two things, and a guess would be wrong quietly.
 enum BridgeExpressionLanguage {
-  /// One line of Rhai, Lumit's first language. What an expression with
-  /// nothing stored beside it is.
   rhai,
-
-  /// JavaScript, as After Effects expressions are written.
   javaScript,
   ;
 }
@@ -1175,21 +842,14 @@ sealed class BridgeExpressionRow with _$BridgeExpressionRow {
   const factory BridgeExpressionRow.transform(
     BridgeTransformProp field0,
   ) = BridgeExpressionRow_Transform;
-
-  /// An effect's parameter by the effect's id and the parameter's.
   const factory BridgeExpressionRow.effect({
     required UuidValue effect,
     required String param,
   }) = BridgeExpressionRow_Effect;
 }
 
-/// What an import of After Effects presets did.
 class BridgeFfxImport {
-  /// Presets written into the library.
   final int imported;
-
-  /// Presets left out: unreadable, holding no effect, or named like one
-  /// already in the library.
   final int skipped;
 
   const BridgeFfxImport({
@@ -1209,10 +869,6 @@ class BridgeFfxImport {
           skipped == other.skipped;
 }
 
-/// A file parameter: the paths it references, and the index that selects which
-/// one is live. Two paths cannot be blended, so the index only ever steps
-/// (hold keyframes); the common case is one path and a static index.
-/// An empty `paths` means unset, which the consuming effect treats as identity.
 class BridgeFileParam {
   final List<String> paths;
   final BridgeScalar index;
@@ -1234,15 +890,10 @@ class BridgeFileParam {
           index == other.index;
 }
 
-/// One keyframe on one scalar channel.
 class BridgeKeyframe {
   final BridgeRational time;
   final double value;
-
-  /// Approaching this key.
   final BridgeSideInterp interpIn;
-
-  /// Leaving this key.
   final BridgeSideInterp interpOut;
 
   const BridgeKeyframe({
@@ -1267,25 +918,18 @@ class BridgeKeyframe {
           interpOut == other.interpOut;
 }
 
-/// One collapsible parameter group of an effect (docs/08 §1.2):
-/// the panel tucks the named member rows behind a twirl. An empty `label`
-/// renders headerless (the rows appear in place, no twirl) — the shape a
-/// conditional run of parameters takes. `visible_when_param` with a
-/// non-empty `visible_when_values` shows the group only while that sibling
-/// Choice parameter holds one of those indices.
+enum BridgeLaneBlend {
+  additive,
+  multiply,
+  override,
+  ;
+}
+
 class BridgeParamGroup {
   final String label;
-
-  /// Member parameter ids — a contiguous run of the schema's parameters.
   final List<String> params;
-
-  /// Whether the twirl starts closed.
   final bool collapsed;
-
-  /// See the struct docs.
   final String? visibleWhenParam;
-
-  /// See the struct docs. Empty when the group is unconditional.
   final Uint32List visibleWhenValues;
 
   const BridgeParamGroup({
@@ -1316,34 +960,11 @@ class BridgeParamGroup {
           visibleWhenValues == other.visibleWhenValues;
 }
 
-/// One declared parameter of an effect, as the panel needs to *draw* it:
-/// what to call it, what kind of control it is, and the range or option list
-/// that control needs.
-///
-/// This is the schema, not the value — [`BridgeEffectValue`] carries what a
-/// particular instance currently holds. The panel needs both: the value to show,
-/// and this to know whether "0.5" wants a slider from 0 to 100 or a colour
-/// channel, and what the third entry in a dropdown is called.
 class BridgeParamInfo {
-  /// Stable snake_case id — the key [`BridgeEffectInstance::get_value`] and
-  /// `set_value` take.
   final String id;
   final String label;
   final BridgeParamKind kind;
-
-  /// What the number *is*: the rider the row draws beside the value,
-  /// and — on a point pair — the unit a Viewer pick has to write in. Declared
-  /// per parameter engine-side, so a row's unit travels with the row rather
-  /// than with its id and the panel never has to guess.
   final BridgeUnit unit;
-
-  /// Whether this row comes from the **instance** rather than from the
-  /// effect's declaration (docs/impl/effect-registry.md §4): a Custom
-  /// shader's uniform, a Node graph's Input. False for every row
-  /// [`list_parameters`] answers, since a match name can only ever say what
-  /// the effect declares. The panel draws the two the same; the flag is for
-  /// the one row that sits between them, the Sync affordance
-  /// (docs/impl/custom-shader.md §1.5).
   final bool derived;
 
   const BridgeParamInfo({
@@ -1380,21 +1001,11 @@ sealed class BridgeParamKind with _$BridgeParamKind {
 
   const factory BridgeParamKind.float({
     required double default_,
-
-    /// The slider's travel. Typing may exceed it (docs/08 §1.2); only
-    /// `hard_min`/`hard_max` may not.
     required double sliderMin,
     required double sliderMax,
-
-    /// Hard bounds, either side open (a threshold clamps at zero
-    /// below and runs unbounded above).
     double? hardMin,
     double? hardMax,
   }) = BridgeParamKind_Float;
-
-  /// A whole-number parameter (docs/08 §1.2): the value is still a Float
-  /// scalar in the model — the kind only asks the row to step, display and
-  /// commit whole numbers.
   const factory BridgeParamKind.int({
     required int default_,
     required int sliderMin,
@@ -1402,133 +1013,56 @@ sealed class BridgeParamKind with _$BridgeParamKind {
     int? hardMin,
     int? hardMax,
   }) = BridgeParamKind_Int;
-
-  /// Degrees, drawn as a dial beneath the number (docs/07 §6). The value
-  /// crossing the bridge is a [`BridgeEffectValue::Float`] — an angle is a
-  /// number of degrees, and this kind only says which control to draw.
-  /// Unbounded, so the dial winds through full turns.
   const factory BridgeParamKind.angle({
     required double default_,
-
-    /// Snapping increment in degrees while a modifier is held.
     required double dialStep,
   }) = BridgeParamKind_Angle;
   const factory BridgeParamKind.choice({
     required List<String> options,
     required int default_,
-
-    /// Option indices after which the dropdown draws a group divider (T21).
-    /// Empty for an ungrouped list.
     required Uint32List dividersAfter,
   }) = BridgeParamKind_Choice;
   const factory BridgeParamKind.bool({
     required bool default_,
   }) = BridgeParamKind_Bool;
   const factory BridgeParamKind.colour({
-    /// Scene-linear RGBA. Channels animate independently in the model, so
-    /// the panel edits four scalars behind one swatch.
     required Float64List default_,
-
-    /// Per-channel edit range — a linear value may exceed 1 (an HDR tint)
-    /// or dip below 0 (a lift), so each colour declares its own.
     required double min,
     required double max,
   }) = BridgeParamKind_Colour;
   const factory BridgeParamKind.seed() = BridgeParamKind_Seed;
   const factory BridgeParamKind.file({
-    /// Lower-case extensions without the dot, for the open dialog.
     required List<String> filter,
     required String filterName,
   }) = BridgeParamKind_File;
-
-  /// A name from the project's OCIO config, drawn as a dropdown the panel
-  /// fills from the colour summary it already holds (docs/impl/ocio.md
-  /// §6.6). The value crossing is a [`BridgeEffectValue::Text`]: the
-  /// config's own spelling, empty for unset.
   const factory BridgeParamKind.colourName({
     required BridgeColourNameRole role,
   }) = BridgeParamKind_ColourName;
-
-  /// A short text the user types, drawn as a single-line text field. The
-  /// value crossing is a [`BridgeEffectValue::Text`], and the engine cuts
-  /// what is set to its cap (`lumit_core::fx::params::TEXT_MAX_BYTES`).
   const factory BridgeParamKind.text({
     required String default_,
   }) = BridgeParamKind_Text;
   const factory BridgeParamKind.layer() = BridgeParamKind_Layer;
-
-  /// One clip on the layer a sibling [`BridgeParamKind::Layer`] row names
-  /// (docs/impl/audio-nodes.md §3). The panel draws that layer's clips by
-  /// name and start, with None as the unset entry; the clips come from the
-  /// read model the panel already holds, so the row costs no call of its
-  /// own. A row whose layer row names nothing has nothing to offer, and
-  /// says so.
   const factory BridgeParamKind.clip() = BridgeParamKind_Clip;
-
-  /// One of the **owning layer's masks**, whose geometry the effect walks
-  /// (docs/08 §1.2). The panel draws the layer's masks by name, with
-  /// `unset` naming the unset entry; the mask names come from the read model
-  /// the panel already holds, so the row costs no call of its own.
   const factory BridgeParamKind.maskPath({
     required BridgeUnsetMask unset,
   }) = BridgeParamKind_MaskPath;
-
-  /// A tone curve, drawn as a curve editor. The panel edits the
-  /// point list itself; there is no range to declare, because the points
-  /// live in the unit square by definition. `default` is the shape Reset
-  /// goes back to: the diagonal for a tone curve, the flat middle line for
-  /// a hue curve.
   const factory BridgeParamKind.curve({
     required List<Float32List> default_,
   }) = BridgeParamKind_Curve;
-
-  /// An outline inside a box, as up to 32 points in `-1..1` of it. The
-  /// row shows how many there are; the Viewer draws them.
   const factory BridgeParamKind.shape() = BridgeParamKind_Shape;
-
-  /// A ramp's stops, drawn as the ramp. Its two ends are the colour rows
-  /// `from` and `to`.
   const factory BridgeParamKind.gradient({
     required String from,
     required String to,
   }) = BridgeParamKind_Gradient;
-
-  /// A closed range, drawn as a track and thumb with the value
-  /// beside it. `min`/`max` are the travel *and* the hard bound — that is
-  /// what closed means — so the row refuses a typed value outside them.
-  ///
-  /// The value crossing the bridge is a [`BridgeEffectValue::Float`], the
-  /// arrangement `Int` and `Angle` already use: the kind says which control
-  /// to draw, not how the number is stored, so the row keeps every float
-  /// affordance including keyframes and the graph editor.
   const factory BridgeParamKind.slider({
     required double default_,
     required double min,
     required double max,
-
-    /// Whether the thumb moves through the range logarithmically: travel
-    /// `t` in 0..1 sits at `min × (max/min)^t`, which is what a frequency
-    /// row wants (docs/impl/audio-effects.md §2). The value crossing is
-    /// unchanged, because the curve is the *control*, not the number.
     required bool log,
   }) = BridgeParamKind_Slider;
-
-  /// A **button**, drawn as one and pressed through
-  /// [`crate::api::layer::LayerReference::fire_effect_action`]. It carries no
-  /// value at all — no default, no range, nothing in
-  /// [`BridgeEffectInstanceInfo::values`] — because a press is an event and
-  /// not a number that could be keyframed, undone or interpolated.
   const factory BridgeParamKind.action() = BridgeParamKind_Action;
 }
 
-/// One **vector pair** of an effect: two adjacent `_x`/`_y` Float parameters
-/// the panel draws as one row of two wells with a chain between them.
-///
-/// The convention used to be read off the ids at the seam, by whoever needed
-/// it; [`lumit_core::fx::schema::EffectSchema::pairs`] is the declaration answering it
-/// now, so the panel, the link flag on the instance and the engine all get one
-/// answer. `stem` is the key the link flag is stored under, so it is the
-/// pair's identity rather than either half's id.
 class BridgeParamPair {
   final String stem;
   final String x;
@@ -1557,19 +1091,8 @@ class BridgeParamPair {
           isPoint == other.isPoint;
 }
 
-/// What the Sync and Remove affordances would do to one instance
-/// (docs/impl/custom-shader.md §1.5, docs/impl/effect-registry.md §4), read
-/// before either is pressed so the row can name its counts and the removal
-/// can say what it will break.
 class BridgeParamSync {
-  /// Rows the instance's own state derives that the document does not
-  /// carry, in derived order: what [`BridgeEffectInstance::sync_parameters`]
-  /// adds.
   final List<String> adds;
-
-  /// Rows the document carries that neither the declaration nor the
-  /// derivation names any more, in stored order: what
-  /// [`BridgeEffectInstance::remove_unused_parameters`] removes.
   final List<BridgeUnusedParam> removes;
 
   const BridgeParamSync({
@@ -1592,8 +1115,6 @@ class BridgeParamSync {
           removes == other.removes;
 }
 
-/// One parameter's current value, as [`BridgeEffectInstance::get_info`]
-/// carries it.
 class BridgeParamValue {
   final String id;
   final BridgeEffectValue value;
@@ -1615,24 +1136,17 @@ class BridgeParamValue {
           value == other.value;
 }
 
-/// What one scan of the machine's plugin folders did (docs/12 §2.6).
 class BridgePluginScan {
-  /// The labels of the effects this scan added, in the order they were found.
-  /// Empty for a rescan that found nothing new, which is the usual answer.
-  final List<String> registered;
-
-  /// One calm line per bundle or plugin turned away — a broken install, a
-  /// context this host cannot drive, a plugin the user switched off. Shown as
-  /// a report, never as a dialogue.
-  final List<String> skipped;
   final int late_;
   final bool newlySilent;
+  final List<String> registered;
+  final List<String> skipped;
 
   const BridgePluginScan({
-    required this.registered,
-    required this.skipped,
     required this.late_,
     required this.newlySilent,
+    required this.registered,
+    required this.skipped,
   });
 
   static Future<BridgePluginScan> default_() =>
@@ -1640,23 +1154,22 @@ class BridgePluginScan {
 
   @override
   int get hashCode =>
-      registered.hashCode ^
-      skipped.hashCode ^
       late_.hashCode ^
-      newlySilent.hashCode;
+      newlySilent.hashCode ^
+      registered.hashCode ^
+      skipped.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgePluginScan &&
           runtimeType == other.runtimeType &&
-          registered == other.registered &&
-          skipped == other.skipped &&
           late_ == other.late_ &&
-          newlySilent == other.newlySilent;
+          newlySilent == other.newlySilent &&
+          registered == other.registered &&
+          skipped == other.skipped;
 }
 
-/// A point parameter: two independently animatable axes.
 class BridgePoint {
   final BridgeScalar x;
   final BridgeScalar y;
@@ -1678,29 +1191,31 @@ class BridgePoint {
           y == other.y;
 }
 
-/// One saved `.lumfx` preset in the user's library: the display name it was
-/// saved under and the file to read when applying it.
 class BridgePresetInfo {
   final String name;
   final String path;
-
-  /// The group it is filed in, with `/` between nested groups. Empty at the
-  /// top of the library.
   final String group;
-
-  /// Whether it carries transform keys or text animators as well as effects.
   final bool keyed;
+  final bool? audioOnly;
+  final bool? hasAnimators;
 
   const BridgePresetInfo({
     required this.name,
     required this.path,
     required this.group,
     required this.keyed,
+    this.audioOnly,
+    this.hasAnimators,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ path.hashCode ^ group.hashCode ^ keyed.hashCode;
+      name.hashCode ^
+      path.hashCode ^
+      group.hashCode ^
+      keyed.hashCode ^
+      audioOnly.hashCode ^
+      hasAnimators.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1710,20 +1225,13 @@ class BridgePresetInfo {
           name == other.name &&
           path == other.path &&
           group == other.group &&
-          keyed == other.keyed;
+          keyed == other.keyed &&
+          audioOnly == other.audioOnly &&
+          hasAnimators == other.hasAnimators;
 }
 
-/// An exact rational time in seconds, as `num / den`.
-///
-/// Keyframe times cross as the integer pair the document stores, never as
-/// floating-point seconds (docs/17 "rational time crosses as integers"): a key
-/// at 1/3 s read back as 0.333… and written again would no longer land on the
-/// frame it was set on, and this round trip has to be exact.
 class BridgeRational {
   final int num;
-
-  /// Always positive in anything the engine hands out; a zero or negative
-  /// denominator coming the other way is refused, not normalised.
   final int den;
 
   const BridgeRational({
@@ -1743,8 +1251,6 @@ class BridgeRational {
           den == other.den;
 }
 
-/// A row drawn under another name (`RowState::labels`): Type fill's rows
-/// when its Direction is Columns.
 class BridgeRowLabel {
   final String id;
   final String label;
@@ -1766,7 +1272,6 @@ class BridgeRowLabel {
           label == other.label;
 }
 
-/// One choice row's list, as its plugin has it now.
 class BridgeRowOptions {
   final String id;
   final List<String> options;
@@ -1788,16 +1293,10 @@ class BridgeRowOptions {
           options == other.options;
 }
 
-/// What a saved group says about itself beside its boxes: what the Saved
-/// groups window lists and the shelf shows.
 class BridgeSavedGroupDetails {
   final String name;
   final String description;
-
-  /// Which chip of the label palette it wears, as an index.
   final int colour;
-
-  /// Whether it is kept on the shelf above the canvas.
   final bool shelf;
 
   const BridgeSavedGroupDetails({
@@ -1826,21 +1325,16 @@ class BridgeSavedGroupDetails {
 sealed class BridgeScalar with _$BridgeScalar {
   const BridgeScalar._();
 
+  const factory BridgeScalar.layered(
+    BridgeScalar field0,
+    List<BridgeAnimationLane> field1,
+  ) = BridgeScalar_Layered;
   const factory BridgeScalar.static_(
     double field0,
   ) = BridgeScalar_Static;
-
-  /// At least one key, strictly ascending in time — the invariant the
-  /// engine's keyframe ops maintain, enforced here on the way in.
   const factory BridgeScalar.keyframed(
     List<BridgeKeyframe> field0,
   ) = BridgeScalar_Keyframed;
-
-  /// The text, the language it is written in, and the keys kept under it
-  /// (`value` reads them, `loopOut` repeats them). Read, `None` is no keys.
-  /// Written, `None` leaves whatever keys the property
-  /// has, so a caller that only changes the text need not carry them, and a
-  /// list replaces them.
   const factory BridgeScalar.expression(
     String field0,
     BridgeExpressionLanguage field1, [
@@ -1848,20 +1342,10 @@ sealed class BridgeScalar with _$BridgeScalar {
   ]) = BridgeScalar_Expression;
 }
 
-/// How far the plugin scan has got, so the splash can say what it is waiting on.
 class BridgeScanProgress {
   final BridgeScanStage stage;
-
-  /// The bundle or file being opened, by its own name ("Sapphire"). Empty for
-  /// the extensions, which are read all at once.
   final String bundle;
-
-  /// The effect that bundle has just added, or empty while it is still being
-  /// opened.
   final String effect;
-
-  /// How many of this stage's bundles came before this one, and how many
-  /// there are.
   final int done;
   final int total;
 
@@ -1893,22 +1377,13 @@ class BridgeScanProgress {
           total == other.total;
 }
 
-/// Which part of the plugin scan a [`BridgeScanProgress`] is from.
 enum BridgeScanStage {
-  /// Extensions' LFX effects, read from files.
   extensions,
-
-  /// OFX bundles.
   effects,
-
-  /// CLAP and VST3 files.
   audio,
   ;
 }
 
-/// One box of the inner graph, resolved for drawing. `label` is the user's own
-/// name for the box, shown as-is and never translated, and a Parameter box
-/// always has one; the frontend names every box from `kind` beside it.
 class BridgeShaderGraphNode {
   final int id;
   final String kind;
@@ -1944,10 +1419,6 @@ class BridgeShaderGraphNode {
           outputs == other.outputs;
 }
 
-/// A stored inner graph as the canvas draws it, plus why it will not compile
-/// when it will not. The canvas draws a broken graph exactly as it draws a
-/// working one, since being broken is a state to work in and the badge is the
-/// messenger (§2.2), so the boxes and the fault travel together.
 class BridgeShaderGraphView {
   final List<BridgeShaderGraphNode> nodes;
   final BridgeShaderGraphError? error;
@@ -1969,8 +1440,6 @@ class BridgeShaderGraphView {
           error == other.error;
 }
 
-/// One entry of the inner graph's add-search: a kind the frontend translates,
-/// filed under its family.
 class BridgeShaderNodeKind {
   final String kind;
   final String category;
@@ -1992,8 +1461,6 @@ class BridgeShaderNodeKind {
           category == other.category;
 }
 
-/// One port as the inner canvas draws it: its name (an id the frontend
-/// translates — the engine sends no English here) and its nominal type.
 class BridgeShaderPort {
   final String id;
   final BridgeShaderTy ty;
@@ -2015,27 +1482,8 @@ class BridgeShaderPort {
           ty == other.ty;
 }
 
-/// What became of the shader one Custom shader instance holds
-/// (docs/impl/custom-shader.md §2.2).
-///
-/// # In plain terms
-///
-/// Somebody typed a program. Either it works, or the compiler has something to
-/// say about it — and the words are the compiler's own, untranslated, because it
-/// is somebody else's sentence about somebody else's code. The line
-/// numbers in it have been moved back onto the text the user is looking at, so
-/// "line 3" means the third line they typed rather than the third line of the
-/// wrapper Lumit put around it.
-///
-/// A shader that is merely *unfinished* is not a failure: `error` is `None` for
-/// an instance with no source, which renders as a passthrough and wears no badge.
 class BridgeShaderStatus {
-  /// The refusal or the compiler's message, or `None` when the shader draws.
   final String? error;
-
-  /// One calm sentence per annotation that would not parse. A typo in a doc
-  /// comment costs that row and not the other eight (§2.2), so these are
-  /// notes beside working rows rather than an error instead of them.
   final List<String> notes;
 
   const BridgeShaderStatus({
@@ -2055,11 +1503,6 @@ class BridgeShaderStatus {
           notes == other.notes;
 }
 
-/// What a wire in the inner graph carries, for the canvas to colour sockets
-/// by. Widths one to three are numbers, a vec4 is a colour, and a picture is
-/// the identity of a texture only the Sample box can read. No colour crosses
-/// the bridge; the frontend maps type to theme token, exactly as the layer
-/// graph's `BridgePortType` does.
 enum BridgeShaderTy {
   f32,
   vec2,
@@ -2086,19 +1529,9 @@ sealed class BridgeSideInterp with _$BridgeSideInterp {
   ) = BridgeSideInterp_Dynamic;
 }
 
-/// One entry of [`list_styles`]: the match name [`add_style`] takes, the
-/// English label the menu row shows through the engine-label table, and whether
-/// a menu should offer it at all.
-///
-/// [`add_style`]: crate::api::layer::LayerReference::add_style
 class BridgeStyleInfo {
   final String name;
   final String label;
-
-  /// Whether this style **renders** in this version (§8) — false for Satin
-  /// and Bevel and emboss, which are declared and imported losslessly but
-  /// draw nothing. A menu must not offer a style that changes no picture; a
-  /// heading still has to be able to name one.
   final bool offered;
 
   const BridgeStyleInfo({
@@ -2120,27 +1553,12 @@ class BridgeStyleInfo {
           offered == other.offered;
 }
 
-/// The unit a parameter's number is in — what the row draws as its
-/// rider beside the value, and what a point pick has to write in.
-///
-/// Mirrors [`lumit_core::fx::params::Unit`] with the two the seam has no use for
-/// folded away: `Unset` is a build failure engine-side, so nothing that ships
-/// can carry it, and `PctDiag` is forbidden to every parameter. Both
-/// arrive here as [`BridgeUnit::Raw`] — the panel draws no rider, which is the
-/// honest answer for a unit that must not exist.
 enum BridgeUnit {
-  /// A plain number: a gamma, a count, a stop, a rate in Hz. No rider.
   raw,
-
-  /// Per cent, where 100 is the whole of whatever it is a share of.
   percent,
-
-  /// Pixels at composition size (px@comp) — the one spatial unit.
   px,
   degrees,
   seconds,
-
-  /// Comp-rate frames.
   frames,
   ;
 }
@@ -2152,21 +1570,9 @@ enum BridgeUnsetMask {
   ;
 }
 
-/// One stored row nothing declares any more, and what removing it would cost.
-///
-/// Rule 1 (registry §4): nothing is removed behind the user's back, and the
-/// action that does remove it says what it will break first. What it can
-/// break is what the row itself holds: keyframes and an expression. An
-/// expression **elsewhere** that reads this id by name is not walked — that
-/// is a whole-document search for a sentence, and the expression degrades to
-/// its own missing-name rule rather than to a crash.
 class BridgeUnusedParam {
   final String id;
-
-  /// Whether any of its channels carries keyframes.
   final bool keyframed;
-
-  /// Whether any of its channels is driven by an expression.
   final bool expression;
 
   const BridgeUnusedParam({

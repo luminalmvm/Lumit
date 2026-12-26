@@ -6158,6 +6158,7 @@ fn every_parameter_declares_a_unit() {
             ("transform", "position_x"),
             ("transform", "position_y"),
             ("crop", "feather"),
+            ("crop", "radius"),
             ("cinematic_bars", "feather"),
             ("glow", "edge_width"),
             ("glow", "radius"),

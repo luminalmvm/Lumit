@@ -78,7 +78,7 @@ fn a_hold_in_a_clips_retime_ends_on_its_own_frame() {
 #[test]
 fn resolution_picks_the_clip_under_the_playhead() {
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
-    let clips = vec![clip(a, 0, 2), clip(b, 3, 2)];
+    let clips = vec![clip(a, 0, 2), clip(b, 3, 2)].into();
     assert_eq!(resolve(&clips, 1.0).unwrap().1, ClipSource::Footage(a));
     assert_eq!(resolve(&clips, 4.0).unwrap().1, ClipSource::Footage(b));
     assert!(resolve(&clips, 2.5).is_none());
@@ -99,7 +99,7 @@ fn a_picture_row_dissolves_across_an_overlap_and_fades_at_a_lone_end() {
     let mut c = clip(Uuid::now_v7(), 6, 2);
     (a.fade_in, b.fade_out, c.fade_in) = (linear(1), linear(1), linear(1));
     (a.fade_out, b.fade_in) = (linear(3), linear(3));
-    let clips = vec![b.clone(), c.clone(), a.clone()];
+    let clips = vec![b.clone(), c.clone(), a.clone()].into();
     let one = |clip: &Clip, gain: f64| (None, Some(clip.id), gain);
     let shown = |lt: f64| match shown_at(&clips, lt) {
         Shown::Nothing => (None, None, 0.0),
@@ -126,13 +126,14 @@ fn a_picture_row_dissolves_across_an_overlap_and_fades_at_a_lone_end() {
 #[test]
 fn resolve_holds_at_the_trimmed_end_on_overrun() {
     let src = Uuid::now_v7();
-    let clips = [Clip::new(
+    let clips = vec![Clip::new(
         ClipSource::Footage(src),
         rat(10, 1),
         rat(12, 1),
         rat(2, 1),
         rat(4, 1),
-    )];
+    )]
+    .into();
     let st = |lt: f64| resolve(&clips, lt).unwrap().2;
     assert!((st(2.0) - 10.0).abs() < 1e-9);
     assert!((st(4.0) - 12.0).abs() < 1e-9);
@@ -421,17 +422,7 @@ fn source_at_is_exact_follows_the_map_and_holds_at_the_trim() {
     assert!((shown - 3.0).abs() < 1e-6, "{shown}");
 }
 
-/// A duplicate is a clip of its own all the way down. Two clips sharing
-/// an effect id would answer for each other.
-#[test]
-fn a_duplicate_has_ids_of_its_own() {
-    let mut c = clip(Uuid::now_v7(), 0, 4);
-    c.effects = vec![instance()];
-    let copy = c.duplicate();
-    assert_ne!(copy.id, c.id);
-    assert_ne!(copy.effects[0].id, c.effects[0].id);
-    assert_eq!(copy.place_start, c.place_start);
-}
+mod copies;
 
 #[test]
 fn slipping_changes_the_frames_and_not_the_place() {
@@ -688,7 +679,7 @@ fn fast_against_fast_holds_the_power_and_linear_the_amplitude() {
 }
 
 #[test]
-fn a_cut_divides_the_fades_and_freshens_the_effects() {
+fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std::error::Error>> {
     let mut c = clip(Uuid::now_v7(), 0, 4);
     c.fade_in = Fade {
         seconds: rat(1, 2),
@@ -709,9 +700,70 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
         animation: Animation::Keyframed(vec![key(1, 0.0), key(3, -6.0)]),
         extra: serde_json::Map::new(),
     };
-    c.effects = vec![instance()];
+    c.effects = vec![crate::fx::builtins::instantiate("particulate").ok_or("Particulate")?];
+    let mut inputs = instance();
+    let key = |at| Keyframe {
+        time: rat(at, 1),
+        value: 10.0 * at as f64,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    for e in c.effects.iter_mut().chain(std::iter::once(&mut inputs)) {
+        let prop = e
+            .params
+            .iter_mut()
+            .find_map(|p| match &mut p.value {
+                crate::model::EffectValue::Float(prop) => Some(prop),
+                _ => None,
+            })
+            .expect("scalar");
+        prop.animation = Animation::Keyframed(vec![key(0), key(4)]);
+    }
+    let ramp = |scale: f64| Property {
+        animation: Animation::Keyframed(vec![
+            key(0),
+            Keyframe {
+                value: 40.0 * scale,
+                ..key(4)
+            },
+        ]),
+        extra: Default::default(),
+    };
+    let colour = c.effects[0]
+        .params
+        .iter_mut()
+        .find(|p| p.id == "colour_over_life")
+        .ok_or("colour over life")?;
+    colour.value = crate::model::EffectValue::Gradient(vec![crate::shape::GradientStop {
+        position: ramp(1.),
+        colour: std::array::from_fn(|_| ramp(0.025)),
+        opacity: ramp(2.),
+    }]);
+    c.inputs = Some(inputs);
+    let trimmed = c.trim_start(rat(2, 1)).expect("trimmed");
+    let restored = trimmed.extend_start(rat(0, 1)).expect("extended");
+    assert_eq!(restored.effects, c.effects);
+    assert_eq!(restored.inputs, c.inputs);
     let (left, right) = c.cut(rat(2, 1)).expect("a cut inside the clip");
 
+    let Some(crate::model::EffectValue::Gradient(stops)) =
+        right.effects[0].param("colour_over_life")
+    else {
+        return Err("gradient lost".into());
+    };
+    let at_cut = stops.first().ok_or("missing stop")?;
+    assert_eq!(at_cut.position.value_at(0.), 20.);
+    assert_eq!(at_cut.opacity.value_at(0.), 40.);
+    assert!(at_cut
+        .colour
+        .iter()
+        .all(|channel| channel.value_at(0.) == 0.5));
+    assert_eq!(trimmed.effects[0].params, right.effects[0].params);
+    assert_eq!(
+        trimmed.inputs.as_ref().map(|e| &e.params),
+        right.inputs.as_ref().map(|e| &e.params)
+    );
+    assert_ne!(trimmed.effects[0].params, c.effects[0].params);
     assert_eq!(left.fade_in, c.fade_in, "the left keeps the fade in");
     assert_eq!(left.fade_out, Fade::default(), "and no fade at the cut");
     assert_eq!(right.fade_in, Fade::default());
@@ -741,6 +793,7 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
     assert_eq!(trimmed.fade_in, c.fade_in);
     assert_eq!(trimmed.fade_out, c.fade_out);
     assert_eq!(trimmed.effects[0].id, c.effects[0].id);
+    Ok(())
 }
 
 #[test]
@@ -869,4 +922,121 @@ fn a_peak_row_is_nothing_at_both_ends_and_stored_in_the_middle() {
         assert_eq!(k.time, rat(20 + i64::from(step), 20), "key time at {u}");
         assert!((k.value - want).abs() < 1e-6, "blocks at {u}");
     }
+}
+
+#[test]
+fn source_keys_survive_a_round_trip_and_a_hold_across_a_split() {
+    let mut placed = clip(Uuid::now_v7(), 7, 3);
+    let mut curve = placed.effective_retime();
+    let mut peak = Keyframe {
+        time: rat(1, 1),
+        value: 2.,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let zero = Keyframe {
+        time: Rational::ZERO,
+        value: 0.,
+        ..peak
+    };
+    peak.interp_out = SideInterp::Hold;
+    curve.animation = Animation::Keyframed(vec![
+        zero,
+        peak,
+        Keyframe {
+            time: rat(2, 1),
+            interp_out: SideInterp::Linear,
+            ..peak
+        },
+        Keyframe {
+            time: rat(3, 1),
+            ..zero
+        },
+    ]);
+    placement::set_retime_map(&mut placed, curve).unwrap();
+    let visits = placed.source_visits(&[rat(1, 1), rat(2, 1)]).unwrap();
+    assert_eq!(
+        visits.iter().map(|v| (v.first, v.last)).collect::<Vec<_>>(),
+        [
+            (rat(1, 2), rat(1, 2)),
+            (rat(1, 1), rat(2, 1)),
+            (rat(5, 2), rat(5, 2))
+        ]
+    );
+    assert_eq!((visits[0].speed_in, visits[0].speed_out), (2., 2.));
+    assert_eq!((visits[1].speed_in, visits[1].speed_out), (2., -2.));
+    assert_eq!((visits[2].speed_in, visits[2].speed_out), (-2., -2.));
+    assert!(visits.iter().all(|v| !v.end_exclusive));
+    let mut jump = placed.clone();
+    let mut curve = jump.effective_retime();
+    curve.animation = Animation::Keyframed(vec![
+        Keyframe {
+            interp_out: SideInterp::Hold,
+            ..zero
+        },
+        peak,
+    ]);
+    placement::set_retime_map(&mut jump, curve).unwrap();
+    let visits = jump
+        .source_visits(&[Rational::ZERO, rat(1, 1), rat(2, 1)])
+        .unwrap();
+    assert_eq!(
+        visits
+            .iter()
+            .map(|v| (v.source, v.first, v.last, v.end_exclusive))
+            .collect::<Vec<_>>(),
+        [
+            (rat(0, 1), rat(0, 1), rat(1, 1), true),
+            (rat(2, 1), rat(1, 1), rat(3, 1), false)
+        ]
+    );
+    let (a, b) = placed.cut(rat(17, 2)).unwrap();
+    for piece in [a, b] {
+        let visit = piece.source_visits(&[rat(1, 1)]).unwrap();
+        assert_eq!(visit.len(), 1);
+        assert_eq!(
+            piece.source_at(piece.place_start.checked_add(visit[0].first).unwrap()),
+            Some(rat(1, 1))
+        );
+    }
+}
+
+#[test]
+fn a_single_frame_expression_turn_is_editable_across_search_windows(
+) -> Result<(), crate::time::TimeError> {
+    let mut placed = clip(Uuid::now_v7(), 0, 20);
+    let rate = crate::time::FrameRate::new(60, 1)?;
+    let mut curve = placed.effective_retime();
+    curve.animation = Animation::Expression("1.0 - (time - 5.0) * (time - 5.0) * 3600.0".into());
+    placement::set_retime_map(&mut placed, curve.clone())?;
+    let collect = |clip, keys| {
+        let mut scan = clock::scan::KeyScan::new(clip, keys, rate, rat(1, 60))?;
+        let mut all = Vec::new();
+        loop {
+            let page = scan.advance(100)?;
+            all.extend(page.visits);
+            if page.completed == page.total {
+                return Some(all);
+            }
+        }
+    };
+    let visits = collect(placed.clone(), vec![rat(1, 1), rat(0, 1)]).unwrap_or_default();
+    assert_eq!(
+        visits.iter().map(|v| v.first).collect::<Vec<_>>(),
+        [rat(299, 60), rat(5, 1), rat(301, 60)]
+    );
+    curve.animation = Animation::Expression("if time < 5.0 { 0.0 } else { 2.0 }".into());
+    placement::set_retime_map(&mut placed, curve)?;
+    let visits = collect(placed, vec![rat(0, 1), rat(1, 1), rat(2, 1)]).unwrap_or_default();
+    assert_eq!(
+        visits
+            .iter()
+            .map(|v| (v.source, v.first, v.last))
+            .collect::<Vec<_>>(),
+        [
+            (rat(0, 1), rat(0, 1), rat(299, 60)),
+            (rat(2, 1), rat(5, 1), rat(20, 1))
+        ]
+    );
+    Ok(())
 }

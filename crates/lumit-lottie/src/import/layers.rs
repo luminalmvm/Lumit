@@ -671,6 +671,11 @@ pub(super) fn shift(p: &mut Property, by: f64) {
     match &mut p.animation {
         Animation::Static(v) => *v += by,
         Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
+        Animation::Layered(_) => {
+            if let Some(next) = lumit_core::anim::remapped(&p.animation, 1.0, by) {
+                p.animation = next;
+            }
+        }
         Animation::Expression(_) => {}
     }
 }

@@ -176,8 +176,8 @@ Future<void> main() async {
   }
   BridgeRational secs(int s) => BridgeRational(num: s, den: 1);
   final music = state.project!.importFootage(path: '$fixtures/Music.wav');
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: music, asSequence: false);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: music);
   ui.model.refresh();
   await pause(2);
   final rows = comp.getLayers();
@@ -190,7 +190,6 @@ Future<void> main() async {
   track.setSpan(
       span: BridgeSpan(
           inPoint: secs(2), outPoint: secs(18), startOffset: secs(0)));
-  track.convertToSequenced();
   var clips = track.getClips();
   track.trimClip(
       clip: clips.single.id,

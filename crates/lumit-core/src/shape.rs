@@ -36,6 +36,8 @@ use crate::anim::Property;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
 
+pub(crate) mod animation;
+pub mod surface;
 use geometry::{box_of, control_points, flatten_fine_within, flatten_within, Affine};
 use modifier::{ShapeEntry, ShapeModifier};
 use raster::{runs, walked, Art};
@@ -610,12 +612,8 @@ pub fn puppet_on_art(
     let mut out = puppet.filter(|_| shift != (0.0, 0.0))?.clone();
     for pin in &mut out.pins {
         for (axis, by) in [(&mut pin.x, shift.0), (&mut pin.y, shift.1)] {
-            match &mut axis.animation {
-                crate::anim::Animation::Static(value) => *value -= by,
-                crate::anim::Animation::Keyframed(keys) => {
-                    keys.iter_mut().for_each(|key| key.value -= by);
-                }
-                crate::anim::Animation::Expression(_) => {}
+            if let Some(shifted) = crate::anim::remapped(&axis.animation, 1.0, -by) {
+                axis.animation = shifted;
             }
         }
         if let Some(rest) = &mut pin.rest {

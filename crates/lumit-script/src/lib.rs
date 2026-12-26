@@ -90,6 +90,7 @@ pub trait Host {
     /// The layers placing footage item `item` in `comp` makes, topmost first,
     /// sized and timed from the file. Nothing is added: the command does that.
     fn footage_layers(&self, comp: &Composition, item: Uuid) -> Result<Vec<Layer>, ScriptError>;
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool;
 
     /// Start exporting `comp` to `out`, or wherever the host puts an export
     /// when that is `None`. Answers a number to ask after it with.

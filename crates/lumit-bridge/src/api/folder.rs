@@ -60,6 +60,7 @@ impl FolderReference {
             .children
             .iter()
             .filter_map(|child| doc.item(*child))
+            .filter(|item| !item.is_private_artwork())
             .map(|item| item_reference(self.project, item))
             .collect())
     }

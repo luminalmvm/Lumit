@@ -13,6 +13,8 @@
 //! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod preview;
+pub mod session;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 
@@ -27,7 +29,8 @@ use crate::api::{composition::CompositionReference, BridgeError};
 /// layer invented — and is a *different answer* from `bitrate_auto`, which works
 /// a delivery-quality rate out from the frame and the rate.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct BridgeExportSpec {
     /// A preset name from the store, or empty for a custom export.
     pub preset: String,
@@ -172,7 +175,7 @@ pub struct BridgeExportSpec {
 /// One more file an export writes beside its own: its format key, and what
 /// is added to the chosen file's name before its extension.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportAlso {
     pub codec: String,
     pub suffix: String,
@@ -181,7 +184,7 @@ pub struct BridgeExportAlso {
 /// The loudness an export is made to: the mix is measured, the master moved
 /// to it, and the limiter holds the true peak.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BridgeExportLoudness {
     /// Integrated loudness, in LUFS.
     pub lufs: f64,
@@ -191,7 +194,7 @@ pub struct BridgeExportLoudness {
 
 /// What an export does with the composition's own caption layers.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeCaptionsOut {
     /// Drawn into the picture.
     Burn,
@@ -205,7 +208,7 @@ pub enum BridgeCaptionsOut {
 
 /// One key/value pair written into the container.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BridgeMetadataField {
     /// FFmpeg's own key — `title`, `artist`, `copyright`, `comment`,
     /// `creation_time`, or any other the container will take.
@@ -645,6 +648,11 @@ pub fn export_cancel() {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeExportQueueItem {
+    #[frb(default = false)]
+    pub armed: bool,
+    pub activity: Option<session::BridgeExportActivity>,
+    #[frb(default = false)]
+    pub held: bool,
     pub id: u32,
     /// The run of a graphics template's rows this item was queued with, and
     /// the template's name. The queue folds a run under one heading.
@@ -740,6 +748,21 @@ impl CompositionReference {
             .map_err(BridgeError::ExportFailed)
     }
 
+    #[frb(sync)]
+    pub fn update_export_snapshot(&self, id: u32) -> Result<bool, BridgeError> {
+        let document = {
+            let state = self.project()?;
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            state.store.snapshot()
+        };
+        if !lumit_render::decode::addon_needs(&document).is_empty() {
+            return Err(BridgeError::AddonMissing);
+        }
+        Ok(crate::export::driving::update_snapshot(
+            id, self.id, document, false,
+        ))
+    }
+
     /// Whether this composition names an addon this machine has not got, which
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
@@ -764,6 +787,20 @@ impl CompositionReference {
     }
 }
 
+pub fn export_queue_restore() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::export::driving::history::restore();
+    #[cfg(target_arch = "wasm32")]
+    false
+}
+
+pub fn export_queue_flush() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::export::driving::history::flush();
+    #[cfg(target_arch = "wasm32")]
+    false
+}
+
 /// Every item in the queue, oldest first.
 ///
 /// Asking is also what turns the queue over: the next item starts when the one
@@ -773,6 +810,9 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
     crate::export::queue_list()
         .into_iter()
         .map(|row| BridgeExportQueueItem {
+            held: row.held,
+            armed: row.armed,
+            activity: row.activity,
             id: row.id,
             group: row.group,
             group_name: row.group_name,

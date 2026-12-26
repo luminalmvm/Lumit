@@ -28,6 +28,19 @@ pub(super) fn feed_source(
         // does — the same tag on purpose, because the two render alike.
         _ if layer.adjustment => {
             h.update(b"adjust");
+            if let LayerKind::Sequence { clips } = &layer.kind {
+                let picture = lumit_core::sequence::shown_at(clips, lt);
+                if let Some((coverage, _, time)) =
+                    lumit_core::sequence::effect_stack::adjustment_coverage(doc, Some(picture), lt)
+                {
+                    if !key_memo::seen(visited, &coverage.id) {
+                        visited.push(coverage.id);
+                        let key = comp_key_visited(doc, coverage, time, quality, stamper, visited);
+                        visited.pop();
+                        h.update(&key?.0.to_le_bytes());
+                    }
+                }
+            }
         }
         LayerKind::Footage { item } => {
             // The retime maps local time → source time; the cache key must key
@@ -126,6 +139,10 @@ pub(super) fn feed_source(
             let style = &document.style;
             if let Some(font) = stamper.font_identity(&style.family, &style.face) {
                 h.update(b"libfont/");
+                h.update(&font);
+            }
+            if let Some(font) = stamper.emoji_identity(&style.emoji_family) {
+                h.update(b"emojifont/");
                 h.update(&font);
             }
             feed_f64(h, document.size);
@@ -320,6 +337,7 @@ pub(super) fn feed_source(
         LayerKind::Sequence { clips } => {
             use lumit_core::sequence::{Clip, ClipSource, Shown};
             let mut feed_clip = |h: &mut blake3::Hasher, clip: &Clip| -> Option<()> {
+                overlap_key::placement(h, clip);
                 let st = clip.held_source_time(lt);
                 match clip.source {
                     ClipSource::Footage(item) => {
@@ -353,6 +371,9 @@ pub(super) fn feed_source(
                         }
                     }
                     ClipSource::Solid(def) => feed_solid(h, doc, def),
+                    ClipSource::Adjustment => {
+                        h.update(b"adjustment-clip");
+                    }
                     ClipSource::Comp(comp) => {
                         if crate::key_memo::seen(visited, &comp) {
                             h.update(b"cycle");

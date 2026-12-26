@@ -13,9 +13,6 @@ use lumit_core::time::{CompTime, Rational};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-pub(crate) use layer_copies::fresh_clip_ties;
-pub use layer_copies::{layer_copies, layer_copy_among, ClipTies};
-
 mod precompose;
 mod precompose_group;
 
@@ -28,6 +25,20 @@ pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> Tr
         position_y: Property::fixed(f64::from(comp_h) * 0.5),
         ..TransformGroup::default()
     }
+}
+
+pub fn adjustment_layer(comp: &lumit_core::model::Composition) -> Layer {
+    base_layer(
+        "Adjustment".into(),
+        LayerKind::Adjustment,
+        comp.duration.0,
+        centred_transform(
+            f64::from(comp.width),
+            f64::from(comp.height),
+            comp.width,
+            comp.height,
+        ),
+    )
 }
 
 /// A fresh Camera layer for `comp` (docs/impl/camera.md §1): the eye sits
@@ -422,87 +433,7 @@ fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid
 /// it takes its parent chain with it: a parent that is not on the copy's side
 /// is copied too.
 pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
-    use std::collections::HashMap;
-
-    fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
-        let animators = match &layer.kind {
-            LayerKind::Text { document } => document.animators.as_slice(),
-            _ => &[],
-        };
-        layer
-            .parent
-            .into_iter()
-            .chain(
-                picture_rows(&mut layer.clone())
-                    .map(|id| *id)
-                    .collect::<Vec<_>>(),
-            )
-            .chain(
-                (animators.iter())
-                    .flat_map(lumit_core::text::TextAnimator::all_selectors)
-                    .filter(|s| s.kind == lumit_core::text::selector::SelectorKind::Proximity)
-                    .filter_map(|s| s.target),
-            )
-    }
-
-    /// The copy of `id` on the side `here` says yes to, made once.
-    fn copy_of(
-        layers: &[Layer],
-        id: Uuid,
-        here: &dyn Fn(Uuid) -> bool,
-        copies: &mut Vec<Layer>,
-        ids: &mut HashMap<Uuid, Uuid>,
-    ) -> Option<Uuid> {
-        if let Some(made) = ids.get(&id) {
-            return Some(*made);
-        }
-        let mut copy = crate::edits::layer_copy(layers.iter().find(|l| l.id == id)?)?;
-        ids.insert(id, copy.id);
-        copy.switches.visible = false;
-        copy.switches.audible = false;
-        copy.switches.solo = false;
-        crate::fx::effects::particulate::systems::settle(&mut copy.effects);
-        copy.parent = match copy.parent {
-            Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
-            kept => kept,
-        };
-        for target in links(&copy).collect::<Vec<_>>() {
-            if !here(target) && layers.iter().any(|l| l.id == target) {
-                copy_of(layers, target, here, copies, ids);
-            }
-        }
-        repoint_effects(&mut copy, ids);
-        copies.push(copy);
-        Some(ids[&id])
-    }
-
-    let known = |id: Uuid| layers.iter().any(|l| l.id == id);
-    let inside = |id: Uuid| moving.contains(&id);
-    let outside = |id: Uuid| !moving.contains(&id);
-    let mut out = LinkCopies::default();
-    for layer in layers {
-        let mover = inside(layer.id);
-        for target in links(layer).filter(|t| known(*t) && inside(*t) != mover) {
-            if mover {
-                copy_of(
-                    layers,
-                    target,
-                    &inside,
-                    &mut out.inside,
-                    &mut out.inside_ids,
-                );
-            } else {
-                copy_of(
-                    layers,
-                    target,
-                    &outside,
-                    &mut out.outside,
-                    &mut out.outside_ids,
-                );
-            }
-        }
-    }
-    out
+    LinkCopies::across(layers, moving)
 }
 
 pub struct Precompose<'a> {
@@ -568,26 +499,27 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
     use lumit_core::comp_graph::GraphNode;
     use lumit_core::fx::effects::{node_graph, template};
 
-    fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
-        for inst in list {
-            if inst.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
-                continue;
-            }
-            let Some(was) = node_graph::comp_of(inst) else {
-                continue;
-            };
-            let mut id = was;
-            f(&mut id);
-            follow(inst, id);
-        }
-    }
-
     fn follow(inst: &mut lumit_core::model::EffectInstance, comp: Uuid) {
         if node_graph::comp_of(inst).is_none_or(|was| was == comp) {
             return;
         }
         if let Some(serde_json::Value::Object(bound)) = inst.extra.get_mut(node_graph::EXTRA_KEY) {
             bound.insert("comp".into(), comp.to_string().into());
+        }
+    }
+
+    fn effect(inst: &mut lumit_core::model::EffectInstance, f: &mut dyn FnMut(&mut Uuid)) {
+        let Some((was, _)) = crate::model::dependencies::applied(inst) else {
+            return;
+        };
+        let mut id = was;
+        f(&mut id);
+        if id != was {
+            if let Some(serde_json::Value::Object(bound)) =
+                inst.extra.get_mut(node_graph::EXTRA_KEY)
+            {
+                bound.insert("comp".into(), id.to_string().into());
+            }
         }
     }
 
@@ -607,6 +539,10 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips {
+                    if let Some(coverage) = &mut clip.adjustment_coverage {
+                        f(coverage);
+                    }
+                    let clip = &mut **clip;
                     if let Some(inputs) = &mut clip.inputs {
                         template::visit_pictures(inputs, f);
                     }
@@ -617,7 +553,9 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                             follow(inputs, *id);
                         }
                     }
-                    effects(&mut clip.effects, f);
+                    for fx in clip.stored_effects_mut() {
+                        effect(fx, f);
+                    }
                     for take in &mut clip.takes {
                         if let lumit_core::sequence::ClipSource::Comp(id) = &mut take.source {
                             f(id);
@@ -627,16 +565,25 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             }
             _ => {}
         }
-        effects(&mut layer.effects, f);
+        for fx in layer.stored_effects_mut() {
+            effect(fx, f);
+        }
     }
     for group in &mut comp.groups {
-        effects(&mut group.effects, f);
+        for fx in &mut group.effects {
+            effect(fx, f);
+        }
     }
     if let Some(graph) = &mut comp.graph {
         for node in &mut graph.nodes {
             match node {
                 GraphNode::Read { item, .. } => f(item),
-                GraphNode::Fx(inst) => effects(std::slice::from_mut(inst), f),
+                GraphNode::Input { input, .. } => {
+                    if let Some(id) = &mut input.preview {
+                        f(id);
+                    }
+                }
+                GraphNode::Fx(inst) => effect(inst, f),
                 _ => {}
             }
         }
@@ -648,13 +595,13 @@ pub fn nested_comps(
     doc: &lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
 ) -> Vec<Uuid> {
-    let mut found = Vec::new();
-    visit_comp_refs(&mut comp.clone(), &mut |id| {
-        if doc.comp(*id).is_some() && !found.contains(id) {
-            found.push(*id);
-        }
-    });
-    found
+    use crate::model::dependencies::references;
+    let mut seen = std::collections::HashSet::new();
+    references(comp)
+        .filter_map(|(id, via)| {
+            (via.may_be_comp() && seen.insert(id) && doc.comp(id).is_some()).then_some(id)
+        })
+        .collect()
 }
 
 #[must_use]
@@ -684,171 +631,32 @@ pub fn reached_footage(doc: &lumit_core::model::Document, comp: Uuid) -> Vec<Uui
         .collect()
 }
 
-pub fn nests(
-    doc: &lumit_core::model::Document,
-    inner: &lumit_core::model::Composition,
-    outer: Uuid,
-) -> bool {
-    let mut below = nested_comps(doc, inner);
-    let mut seen = Vec::new();
-    while let Some(id) = below.pop() {
-        if id == outer {
-            return true;
-        }
-        if let Some(c) = doc.comp(id).filter(|_| !seen.contains(&id)) {
-            seen.push(id);
-            below.extend(nested_comps(doc, c));
-        }
-    }
-    false
-}
-
 /// Give everything `comps` hold fresh ids: layers, effects, graph boxes,
 /// masks, clips, markers, anything stored with an `id` of its own. Whatever
 /// names one of them inside `comps` (a parent, a matte, a layer parameter, a
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
-pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
-    let mut values: Vec<_> = comps
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .ok()?;
-    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
-    for (comp, value) in comps.iter_mut().zip(values) {
-        *comp = serde_json::from_value(value).ok()?;
-    }
-    Some(())
+pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> identity::Remap {
+    identity::compositions(comps)
 }
 
-pub fn item_notes(doc: &lumit_core::model::Document, from: Uuid, to: Uuid) -> Vec<Op> {
-    use lumit_core::transcript::TranscriptEdit;
-    let mut ops = Vec::new();
-    if let Some(label) = doc.item_labels.get(&from).copied() {
-        ops.push(Op::SetItemLabel { id: to, label });
-    }
-    if let Some(comment) = doc.item_comments.get(&from).cloned() {
-        ops.push(Op::SetItemComment { id: to, comment });
-    }
-    if let Some(proxy) = doc.proxies.get(&from).cloned() {
-        ops.push(Op::SetItemProxy {
-            id: to,
-            proxy: Some(Box::new(proxy)),
-        });
-    }
-    if let Some(trim) = doc.footage_trims.get(&from).cloned() {
-        ops.push(Op::SetFootageTrim {
-            id: to,
-            trim: Some(Box::new(trim)),
-        });
-    }
-    if let Some(mut markers) = doc.footage_markers.get(&from).cloned() {
-        markers.iter_mut().for_each(|m| m.id = Uuid::now_v7());
-        ops.push(Op::SetFootageMarkers { id: to, markers });
-    }
-    if let Some(transcript) = doc.transcripts.get(&from).cloned() {
-        ops.push(Op::EditTranscript {
-            item: to,
-            edit: Box::new(TranscriptEdit::Set(Some(transcript))),
-        });
-    }
-    ops
+pub mod identity;
+pub fn layer_copies(layers: &[Layer]) -> Option<Vec<Layer>> {
+    Some(identity::layers(&layers.iter().collect::<Vec<_>>()))
 }
 
-pub fn layer_copy(layer: &lumit_core::model::Layer) -> Option<lumit_core::model::Layer> {
+pub fn layer_copy(layer: &Layer) -> Option<Layer> {
     layer_copy_keeping(layer, None)
 }
 
-pub fn layer_copy_keeping(
-    layer: &lumit_core::model::Layer,
-    effect: Option<Uuid>,
-) -> Option<lumit_core::model::Layer> {
-    let mut copy = layer_copy_as_tied(layer, effect)?;
-    fresh_clip_ties(std::slice::from_mut(&mut copy), &mut ClipTies::new());
+pub fn layer_copy_keeping(layer: &Layer, effect: Option<Uuid>) -> Option<Layer> {
+    let mut copy = layer.clone();
+    identity::renew_keeping(&mut copy, effect);
     Some(copy)
 }
 
-fn layer_copy_as_tied(
-    layer: &lumit_core::model::Layer,
-    effect: Option<Uuid>,
-) -> Option<lumit_core::model::Layer> {
-    let mut value = serde_json::to_value(layer).ok()?;
-    refresh_ids(
-        std::slice::from_mut(&mut value),
-        std::iter::once(layer.id).chain(effect),
-    );
-    let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
-    copy.id = Uuid::now_v7();
-    let id = copy.id;
-    repoint_effects(&mut copy, &[(layer.id, id)].into());
-    Some(copy)
-}
-
-pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
-    use serde_json::Value;
-    use std::collections::HashMap;
-
-    fn collect(value: &Value, fresh: &mut HashMap<String, String>) {
-        match value {
-            Value::Object(fields) => {
-                if let Some(Value::String(id)) = fields.get("id") {
-                    if Uuid::try_parse(id).is_ok() {
-                        fresh
-                            .entry(id.clone())
-                            .or_insert_with(|| Uuid::now_v7().to_string());
-                    }
-                }
-                // A speaker is the same person in the copy, so a rename
-                // reaches both.
-                let kept = |(k, _): &(&String, &Value)| k.as_str() != "speakers";
-                fields
-                    .iter()
-                    .filter(kept)
-                    .for_each(|(_, v)| collect(v, fresh));
-            }
-            Value::Array(list) => list.iter().for_each(|v| collect(v, fresh)),
-            _ => {}
-        }
-    }
-
-    fn repoint(value: &mut Value, fresh: &HashMap<String, String>) {
-        match value {
-            Value::String(s) => {
-                if let Some(id) = fresh.get(s.as_str()) {
-                    s.clone_from(id);
-                } else if let Some((name, socket)) = s.split_once('/') {
-                    // A tie names a wire `kind:id/socket`, by the box it ends in.
-                    let (kind, id) = name.split_once(':').unwrap_or(("", name));
-                    if let Some(new) = fresh.get(id) {
-                        *s = if kind.is_empty() {
-                            format!("{new}/{socket}")
-                        } else {
-                            format!("{kind}:{new}/{socket}")
-                        };
-                    }
-                }
-            }
-            Value::Object(fields) => {
-                *fields = std::mem::take(fields)
-                    .into_iter()
-                    .map(|(k, mut v)| {
-                        repoint(&mut v, fresh);
-                        (fresh.get(&k).cloned().unwrap_or(k), v)
-                    })
-                    .collect();
-            }
-            Value::Array(list) => list.iter_mut().for_each(|v| repoint(v, fresh)),
-            _ => {}
-        }
-    }
-
-    let mut fresh = HashMap::new();
-    values.iter().for_each(|v| collect(v, &mut fresh));
-    for id in keep {
-        fresh.remove(&id.to_string());
-    }
-    values.iter_mut().for_each(|v| repoint(v, &fresh));
-}
+pub mod layers;
+mod routing;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompSettings {
@@ -884,12 +692,8 @@ pub fn comp_duration(
 /// neither reads as the other's.
 pub fn next_comp_name(doc: &lumit_core::model::Document, node_graph: bool) -> String {
     let existing = doc
-        .items
-        .iter()
-        .filter(|i| match i {
-            ProjectItem::Composition(c) => c.graph.is_some() == node_graph,
-            _ => false,
-        })
+        .project_compositions()
+        .filter(|c| c.graph.is_some() == node_graph)
         .count();
     if node_graph {
         format!("Node graph {}", existing + 1)
@@ -1009,6 +813,14 @@ pub fn new_comp_ops(
 /// with it. Without this every layer stays where it was against the top-left
 /// corner and a narrower comp shows them pushed to one side.
 pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSettings) -> Vec<Op> {
+    comp_settings_with_resize(comp, settings, false)
+}
+
+pub fn comp_settings_with_resize(
+    comp: &lumit_core::model::Composition,
+    settings: CompSettings,
+    scale_contents: bool,
+) -> Vec<Op> {
     let motion_blur = lumit_core::model::MotionBlur {
         // The dialog does not ask whether the master switch is on, or what
         // the shutter's phase is; both are left exactly as they stand.
@@ -1024,20 +836,24 @@ pub fn comp_settings_ops(comp: &lumit_core::model::Composition, settings: CompSe
     let mut ops = vec![Op::SetCompSettings {
         comp: comp.id,
         name: settings.name,
-        width: comp.width,
-        height: comp.height,
+        width: if scale_contents { width } else { comp.width },
+        height: if scale_contents { height } else { comp.height },
         frame_rate: settings.frame_rate,
         duration: settings.duration,
         background: LinearColour(settings.background),
     }];
     if (width, height) != (comp.width, comp.height) {
-        ops.push(Op::CropCompToRegion {
-            comp: comp.id,
-            x: (f64::from(comp.width) - f64::from(width)) / 2.0,
-            y: (f64::from(comp.height) - f64::from(height)) / 2.0,
-            width,
-            height,
-        });
+        if scale_contents {
+            comp_settings::FrameChange::fit(comp, width, height).apply(comp, &mut ops);
+        } else {
+            ops.push(Op::CropCompToRegion {
+                comp: comp.id,
+                x: (f64::from(comp.width) - f64::from(width)) / 2.0,
+                y: (f64::from(comp.height) - f64::from(height)) / 2.0,
+                width,
+                height,
+            });
+        }
     }
     if motion_blur != comp.motion_blur {
         ops.push(Op::SetCompMotionBlur {
@@ -1103,7 +919,10 @@ pub fn transform_ops_with_keys(
     use lumit_core::expression::script::SLOT_KEY;
 
     let next = layer.prop(prop).map(|held| {
-        let was_expression = matches!(held.animation, lumit_core::anim::Animation::Expression(_));
+        let was_expression = matches!(
+            held.animation.base(),
+            lumit_core::anim::Animation::Expression(_)
+        );
         let mut next = held.clone();
         next.set_animation(animation.clone());
         if let Some(language) = language {
@@ -1156,10 +975,43 @@ pub fn transform_ops_with_keys(
     ops
 }
 
-mod comp_settings;
-mod layer_copies;
+pub(crate) mod comp_settings;
 mod link_copies;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+pub fn item_notes(doc: &lumit_core::model::Document, from: Uuid, to: Uuid) -> Vec<Op> {
+    use lumit_core::transcript::TranscriptEdit;
+    let mut ops = Vec::new();
+    if let Some(label) = doc.item_labels.get(&from).copied() {
+        ops.push(Op::SetItemLabel { id: to, label });
+    }
+    if let Some(comment) = doc.item_comments.get(&from).cloned() {
+        ops.push(Op::SetItemComment { id: to, comment });
+    }
+    if let Some(proxy) = doc.proxies.get(&from).cloned() {
+        ops.push(Op::SetItemProxy {
+            id: to,
+            proxy: Some(Box::new(proxy)),
+        });
+    }
+    if let Some(trim) = doc.footage_trims.get(&from).cloned() {
+        ops.push(Op::SetFootageTrim {
+            id: to,
+            trim: Some(Box::new(trim)),
+        });
+    }
+    if let Some(mut markers) = doc.footage_markers.get(&from).cloned() {
+        markers.iter_mut().for_each(|m| m.id = Uuid::now_v7());
+        ops.push(Op::SetFootageMarkers { id: to, markers });
+    }
+    if let Some(transcript) = doc.transcripts.get(&from).cloned() {
+        ops.push(Op::EditTranscript {
+            item: to,
+            edit: Box::new(TranscriptEdit::Set(Some(transcript))),
+        });
+    }
+    ops
+}

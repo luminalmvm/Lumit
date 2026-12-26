@@ -25,6 +25,7 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
       internallayerId: id,
     ),
     info: BridgeLayerInfo(
+      hasTimelineSpan: true,
       pitchFollowsSpeed: false,
       sends: const [],
       audioGainDb: 0,
@@ -34,7 +35,6 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
       volumeDb: volumeDb,
       pan: const BridgeScalar.static_(0),
       wired: false,
-      textAnimators: const [],
       name: 'Music',
       kind: BridgeLayerKind.audio,
       switches: const BridgeLayerSwitches(
@@ -57,7 +57,6 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
       ),
       inFrame: 0,
       outFrame: 10,
-      clipFrames: const [],
       clips: const [],
       transform: BridgeTransform(
         orient: BridgeOrient.off,
@@ -86,7 +85,6 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
       paint: const [],
       shapeContents: const [],
       markers: const [],
-      flow: false,
       flowInputRate: const BridgeScalar.static_(0),
       trackCorrected: false,
     ),

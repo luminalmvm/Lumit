@@ -443,22 +443,28 @@ pub(crate) fn open_sized(
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
     let src = src.into();
-    let mut probe = probe_file(&src)?;
-    // The picture's numbers are the source's as it is interpreted, the same
-    // frames the index counts and the decoder hands back.
-    let runs = probe.runs_as_video();
-    if let Some(video) = probe.video.as_mut() {
-        let native = (video.fps_num, video.fps_den);
-        if runs {
-            probe.duration_seconds = src.interpret.duration(probe.duration_seconds, native);
-            (video.fps_num, video.fps_den) = src.interpret.fps(native);
-        }
-        video.width = src.interpret.width(video.width);
-    }
-    Ok(probe)
+    Ok(probe_file(&src)?.interpreted(src.interpret))
 }
 
-fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+impl MediaProbe {
+    #[must_use]
+    pub fn interpreted(mut self, interpret: crate::interpret::Interpretation) -> Self {
+        // The picture's numbers are the source's as it is interpreted, the same
+        // frames the index counts and the decoder hands back.
+        let runs = self.runs_as_video();
+        if let Some(video) = self.video.as_mut() {
+            let native = (video.fps_num, video.fps_den);
+            if runs {
+                self.duration_seconds = interpret.duration(self.duration_seconds, native);
+                (video.fps_num, video.fps_den) = interpret.fps(native);
+            }
+            video.width = interpret.width(video.width);
+        }
+        self
+    }
+}
+
+pub fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
         let layer = src.source_layer;

@@ -116,7 +116,7 @@ impl<'a> GroupClocks<'a> {
 
     pub fn in_span_at(&self, layer: &Layer, at: &Moment) -> bool {
         let time = self.comp_time_at(layer.id, at);
-        layer.in_point.0.to_f64() <= time && time < layer.out_point.0.to_f64()
+        layer.occupies_time(time)
     }
 
     pub fn on(&self, layer: Uuid, frame: f64) -> Option<On> {
@@ -212,7 +212,10 @@ pub fn moment_shown(
     if clocks.groups(layer).is_empty() {
         return Some(t);
     }
-    let shown = clocks.comp_time(layer, t.0.to_f64());
+    on_frame_grid(rate, clocks.comp_time(layer, t.0.to_f64()))
+}
+
+pub(crate) fn on_frame_grid(rate: crate::time::FrameRate, shown: f64) -> Option<CompTime> {
     let shown = CompTime(Rational::from_f64_on_grid(shown, Rational::FLICK_DEN).ok()?);
     let whole = rate.time_of_frame(rate.nearest_frame_at(shown)).ok()?;
     let off = (whole.0.to_f64() - shown.0.to_f64()).abs();
@@ -245,7 +248,18 @@ pub fn active(group: &LayerGroup) -> bool {
 }
 
 pub(crate) fn valid(curve: &Property) -> bool {
-    match &curve.animation {
+    valid_animation(&curve.animation)
+}
+
+fn valid_animation(animation: &Animation) -> bool {
+    match animation {
+        Animation::Layered(stack) => {
+            valid_animation(&stack.base)
+                && stack.lanes.iter().all(|lane| {
+                    valid_animation(&lane.value.animation)
+                        && valid_animation(&lane.weight.animation)
+                })
+        }
         Animation::Static(value) => value.is_finite(),
         Animation::Keyframed(keys) => {
             !keys.is_empty()

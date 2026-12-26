@@ -45,7 +45,13 @@ fn clip(at: i64) -> Clip {
 #[test]
 fn every_list_edit_undoes_and_redoes_to_the_same_bytes() {
     let (store, comp, layer) = doc_with_layer();
-    let row = added(&store, comp, LayerKind::Sequence { clips: Vec::new() });
+    let row = added(
+        &store,
+        comp,
+        LayerKind::Sequence {
+            clips: Default::default(),
+        },
+    );
     let contents = Vec::new();
     let art = added(&store, comp, LayerKind::Shape { contents });
     let first = store.applied_steps();
@@ -103,9 +109,16 @@ fn every_list_edit_undoes_and_redoes_to_the_same_bytes() {
     };
     let mut clips: Vec<Clip> = (0..4).map(clip).collect();
     step(set_clips(&clips));
+    let before = store.revision();
     clips[1].opacity = 0.0;
     clips[2].place_duration = Rational::new(1, 2).unwrap();
     step(set_clips(&clips));
+    let read = store.timeline(comp, Some(before));
+    let change = read.changes.as_ref().and_then(|changes| changes.get(&row));
+    assert_eq!(
+        change.map(|c| (c.start, c.removed, c.inserted)),
+        Some((1, 2, 2))
+    );
     clips[0].gain_db = Property::fixed(-0.0);
     clips[1].opacity = -0.0;
     clips[3].label = Some(2);

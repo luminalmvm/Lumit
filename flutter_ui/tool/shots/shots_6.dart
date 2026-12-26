@@ -66,9 +66,9 @@ Future<void> main() async {
   final music = project.importFootage(path: '$fixtures/Music.wav');
   final gameplay = project.importFootage(path: '$fixtures/Gameplay.mp4');
   final card = project.importFootage(path: '$fixtures/Title card.mp4');
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: gameplay, asSequence: false);
-  comp.addFootageLayer(footage: card, asSequence: false);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: gameplay);
+  comp.addFootageLayer(footage: card);
   comp.addPrecompLayer(comp: lower);
   final title = comp.addTextLayer();
   title.setText(

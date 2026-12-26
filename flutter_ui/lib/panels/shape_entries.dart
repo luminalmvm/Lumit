@@ -8,7 +8,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
-import 'layer_fold_frb.dart' show modifierScalarOf, modifierValues;
+import 'layer_fold_frb.dart' show modifierScalarOf,modifierValues,shapeItemWith;
 
 UuidValue shapeEntryId(BridgeShapeEntry entry) => switch (entry.kind) {
       BridgeShapeEntryKind_Item(:final field0) => field0.id,
@@ -340,3 +340,19 @@ extension ShapeEntries on List<BridgeShapeEntry> {
     return i;
   }
 }
+List<BridgeShapeEntry> withShapeIds(
+    List<BridgeShapeEntry> entries, Map<UuidValue, UuidValue> ids) => [
+  for (final entry in entries)
+    if (ids[shapeEntryId(entry)] case final id? when id != shapeEntryId(entry))
+      BridgeShapeEntry(depth: entry.depth, kind: switch (entry.kind) {
+        BridgeShapeEntryKind_Item(:final field0) =>
+          BridgeShapeEntryKind.item(shapeItemWith(field0, id: id)),
+        BridgeShapeEntryKind_Group(:final field0) => BridgeShapeEntryKind.group(
+          BridgeShapeGroup(id: id, name: field0.name, hidden: field0.hidden)),
+        BridgeShapeEntryKind_Modifier(:final field0) => BridgeShapeEntryKind.modifier(
+          BridgeShapeModifier(id: id, name: field0.name, kind: field0.kind,
+              hidden: field0.hidden, own: field0.own)),
+      })
+    else
+      entry,
+];

@@ -1,24 +1,20 @@
-
 import 'dart:io';
-import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show newLayerRow;
 import '../shell/settings_account.dart' show askBefore;
-import '../state/copies.dart' show focusCopyWords;
-import '../state/dock.dart';
-import '../state/template_library.dart';
-import 'layer_fold_frb.dart' show startLayersAt;
-
-const int _titleSeconds = 5;
+import '../state/drag_payloads.dart';
+import '../state/effect_target.dart';
+import 'artwork_target.dart' show viewerEditsClips;
+import 'place_items.dart';
 
 /// Bring the library template at [path] into the open project, filed in the
 /// Graphics templates folder, and answer its composition. A project that has
@@ -26,11 +22,12 @@ const int _titleSeconds = 5;
 Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
   final project = app.project;
   if (project == null) return null;
-  if (!File(path).existsSync()) {
+  if (!await File(path).exists()) {
     app.postNotice(l10n.templateGone, error: true);
     return null;
   }
   try {
+    if (app.project != project) return null;
     return await project.placeTemplate(
         path: path, folder: l10n.templatesFolder);
   } catch (_) {
@@ -39,9 +36,53 @@ Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
   }
 }
 
+bool graphEffectDrop(Object? data) =>
+    data is NodeGraphDragData || data is TemplateDragData && data.pictureInput;
+
+Future<bool> useGenerator(LumitState app, LumitUiState ui, String path,
+    bool Function(CompositionReference) place) async {
+  final project = app.project;
+  final comp = ui.selectedComp;
+  if (project == null || comp == null) return false;
+  project.beginUndoGroup();
+  try {
+    final source = await bringTemplate(app, path);
+    if (source == null || app.project != project || ui.selectedComp != comp) {
+      return false;
+    }
+    if (source == comp) {
+      app.postNotice(l10n.graphBoxRefused, error: true);
+      return false;
+    }
+    final placed = place(source);
+    app.notifyDocumentChanged();
+    return placed;
+  } catch (_) {
+    app.postNotice(l10n.templatePlaceFailed, error: true);
+    return false;
+  } finally {
+    project.endUndoGroup();
+  }
+}
+
+Future<bool> applyGraphDrop(
+    LumitState app, LumitUiState ui, EffectTarget target, Object data,
+    {UuidValue? before, Offset? at}) async {
+  bool apply(CompositionReference graph) =>
+      ui.applySavedGraph(target, graph, before: before, at: at);
+  if (data is NodeGraphDragData) return apply(data.comp);
+  if (data is! TemplateDragData ||
+      !data.pictureInput ||
+      !target.acceptsGraph(ui)) {
+    return false;
+  }
+  return useGenerator(app, ui, data.path, apply);
+}
+
 Future<void> openTemplate(LumitState app, LumitUiState ui, String path) async {
+  final project = app.project;
   final comp = await bringTemplate(app, path);
-  if (comp == null) return;
+  if (comp == null || app.project != project) return;
   app.notifyDocumentChanged();
   ui.setSelectedComp(comp);
 }
@@ -49,86 +90,55 @@ Future<void> openTemplate(LumitState app, LumitUiState ui, String path) async {
 /// The template at [path] as a Precomp layer in [comp] at [row], as a
 /// composition dropped on the Timeline lands. With [atFrame] its first frame
 /// is there. One undo step, and the new copy is selected.
-Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
-    CompositionReference comp, String path,
+Future<void> placeTemplateInTimeline(
+    LumitState app, LumitUiState ui, CompositionReference comp, String path,
     {int? row, int? atFrame}) async {
-  final project = app.project;
-  if (project == null) return;
-  LayerReference? made;
-  project.beginUndoGroup();
-  try {
-    final template = await bringTemplate(app, path);
-    if (template == null) return;
-    final layer = comp.addPrecompLayer(comp: template, row: row);
-    made = layer;
-    if (atFrame != null) startLayersAt(comp, [layer], atFrame);
-  } catch (_) {
-    // A composition cannot place itself. The engine refuses and nothing is
-    // placed.
-  } finally {
-    project.endUndoGroup();
-  }
-  app.notifyDocumentChanged();
+  if (ui.selectedComp != comp) return;
+  List<LayerReference> made = const [];
+  final placed = await useGenerator(app, ui, path, (template) {
+    made = placeItems(app, ui, comp, [ItemReference.composition(template)],
+        row: row, frame: atFrame);
+    return made.isNotEmpty;
+  });
+  if (!placed || ui.selectedComp != comp) return;
   ui.model.refresh();
-  if (made case final layer?) ui.setSelection([layer]);
+  ui.selectPlacedLayers(made);
 }
 
 /// The template at [path] as one clip in [comp] at [frame], on [target] or a
-/// new track, as a composition dropped on the Cut timeline lands. With
-/// [title] a template that has an intro or an outro is made five seconds
-/// long. One undo step; the new clip is picked. Answers it, or null when
+/// new track, as a composition dropped on the Cut timeline lands. Answers it, or null when
 /// nothing was placed.
 Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
     LumitState app, LumitUiState ui, CompositionReference comp, String path,
-    {LayerReference? target, required int frame, bool title = false}) async {
-  final project = app.project;
-  if (project == null) return null;
-  var result = BridgeCutResult.nothing;
+    {LayerReference? target, required int frame}) async {
+  if (ui.selectedComp != comp) return null;
   ({LayerReference layer, UuidValue clip})? made;
-  project.beginUndoGroup();
-  try {
-    final template = await bringTemplate(app, path);
-    if (template == null) return null;
+  final placed = await useGenerator(app, ui, path, (template) {
     final before = {
       for (final clip in target?.getClips() ?? const <BridgeClip>[]) clip.id,
     };
-    result = comp.cutPlaceComp(target: target, comp: template, atFrame: frame);
+    final result =
+        comp.cutPlaceComp(target: target, comp: template, atFrame: frame);
     if (result == BridgeCutResult.done) {
       final layer = target ?? comp.getLayers().first;
       final clip = layer
           .getClips()
-          .where((c) => !before.contains(c.id))
+          .where((c) =>
+              c.source == template.internalid &&
+              c.startFrame == frame &&
+              !before.contains(c.id))
           .firstOrNull;
       if (clip != null) {
         made = (layer: layer, clip: clip.id);
-        final marks = template.getTemplate();
-        if (title && (marks?.intro != null || marks?.outro != null)) {
-          final settings = comp.getSettings();
-          final frames = (_titleSeconds *
-                  settings.fpsNum /
-                  max(1, settings.fpsDen))
-              .round();
-          comp.cutStretch(
-              clip: clip.id,
-              startFrame: clip.startFrame,
-              endFrame: clip.startFrame + frames,
-              ripple: false,
-              linked: false);
-        }
       }
     }
-  } catch (_) {
-  } finally {
-    project.endUndoGroup();
-  }
-  ui.reportCut(result);
-  if (result != BridgeCutResult.done) return null;
-  app.notifyDocumentChanged();
+    ui.reportCut(result);
+    return result == BridgeCutResult.done;
+  });
+  if (!placed || ui.selectedComp != comp) return null;
   ui.model.refresh();
   if (made case final picked?) {
-    ui.cutPickRequest.value = {picked.clip.toString()};
-    ui.cutClip.value = picked;
-    ui.setSelection([picked.layer]);
+    ui.selectTimelineClip(picked.layer, picked.clip);
   }
   return made;
 }
@@ -139,47 +149,24 @@ Future<({LayerReference layer, UuidValue clip})?> placeTemplateInCut(
 LayerReference? _pictureTrack(LumitUiState ui) {
   final picked = ui.cutClip.value?.layer ?? ui.selectedLayer.value;
   if (picked == null) return null;
-  final entry = ui.model.byId(picked.internallayerId);
+  final entry = ui.model.byId(picked.internallayerId, placement: true);
   return entry?.info.kind == BridgeLayerKind.sequence ? picked : null;
 }
 
-/// Double-click, `Enter` or **Place** on a tile: at the playhead, in
-/// whichever of the Timeline and the Cut timeline had the keys last.
 Future<void> placeTemplateAtPlayhead(
     LumitState app, LumitUiState ui, String path) async {
   final comp = ui.selectedComp;
-  if (comp == null) {
-    app.postNotice(l10n.selectACompositionFirst);
+  if (comp == null || ui.model.isNodeGraph) {
+    await openTemplate(app, ui, path);
     return;
   }
   final frame = ui.playheadFrame.value;
-  if (TemplateUpdates.of(app, ui).lastTimeline == Panel.cutTimeline) {
-    await placeTemplateInCut(app, ui, comp, path,
-        target: _pictureTrack(ui), frame: frame);
-  } else {
-    await placeTemplateInTimeline(app, ui, comp, path,
-        row: newLayerRow(ui, comp), atFrame: frame);
+  if (!viewerEditsClips(ui)) {
+    await placeTemplateInTimeline(app, ui, comp, path, atFrame: frame);
+    return;
   }
-}
-
-/// Insert title with a template chosen for it: the template as a clip at
-/// [frame] on the selected picture track, its first words ready to type.
-/// False when none is chosen or its file has left the library, and Insert
-/// title makes a Text layer as it always has.
-bool insertTitleTemplate(LumitState app, LumitUiState ui,
-    CompositionReference comp, int frame) {
-  final path = ui.workspace.titleTemplate;
-  if (path.isEmpty || !File(path).existsSync()) return false;
-  () async {
-    final made = await placeTemplateInCut(app, ui, comp, path,
-        target: _pictureTrack(ui), frame: frame, title: true);
-    if (made == null) return;
-    // Effect controls has to have read the new clip before its card can
-    // take the cursor.
-    WidgetsBinding.instance.addPostFrameCallback(
-        (_) => focusCopyWords(ui, made.layer, clip: made.clip));
-  }();
-  return true;
+  await placeTemplateInCut(app, ui, comp, path,
+      target: _pictureTrack(ui), frame: frame);
 }
 
 String _stem(String path) {
@@ -200,8 +187,8 @@ Future<void> installTemplateFiles(BuildContext context, LumitState app,
       at = await installTemplate(path: path, replace: false);
       if (at == null) {
         if (!context.mounted) return;
-        if (!await askBefore(context, l10n.templateReplace(name),
-            l10n.gradeLookReplaceYes)) {
+        if (!await askBefore(
+            context, l10n.templateReplace(name), l10n.gradeLookReplaceYes)) {
           continue;
         }
         at = await installTemplate(path: path, replace: true);

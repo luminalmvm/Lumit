@@ -6,11 +6,6 @@
 //! [`schema`](crate::schema) wrote a plugin's *declaration* in Lumit's words;
 //! this writes its *behaviour*. Two halves, and they are deliberately apart:
 //!
-//! * [`AudioEffectDef`] is the catalogue entry — one value implementing the
-//!   same [`EffectDef`] trait every built-in implements, so nothing
-//!   downstream can tell an EQ plugin from a Gaussian blur except by what it
-//!   does. **Both plugin standards collapse into this one type**: VST3 mints
-//!   the same declaration as CLAP, and nothing after describe changed to let it.
 //! * [`AudioHost`] is where the sound goes. One method per thing the chain
 //!   worker needs — a block, the latency, the blob to save — and two
 //!   implementations behind it: [`LocalHost`], which loads the plugin into this
@@ -18,37 +13,27 @@
 //!   ships. The seam exists now so that the shipping one drops in without
 //!   anything above it noticing (the OFX lesson).
 //!
-//! # Why the lock is not a lock across FFI
-//!
-//! [`LocalHost`] keeps its instance behind a mutex because a `&self` method has
-//! to reach a plugin that both standards insist is single-threaded. That mutex is held
-//! across a call into somebody else's code, which docs/14 §7 forbids **where
-//! the plugin can call back and want the same lock**. It cannot: the only host
-//! functions a CLAP plugin can reach from inside `process` are the three
-//! request flags, and those are atomics
-//! ([`HostFlags`](crate::instance::HostFlags)) that take nothing; VST3's
-//! component handler is the same shape, one atomic flag. The host offers no
-//! extensions at all in v1, so there is no second door.
-//!
-//! It is also uncontended by construction — one instance is processed by one
-//! chain worker, and parallelism is across layers
-//! (docs/impl/audio-plugins.md §5).
+//! Local and brokered calls check out their instance or connection for one
+//! operation, then return it. The lock only protects that transfer.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_core::fx::{
-    audio_chain::AudioProcessor, params::ParamId, registry::EffectDef, schema::EffectSchema,
+    audio_chain::AudioProcessor,
+    params::ParamId,
+    registry::{installed::AudioPlugin, AudioOpenContext},
+    schema::PluginSchema,
 };
 use lumit_core::markers::BeatGrid;
 use serde::{Deserialize, Serialize};
 
 use crate::abi::{AnyInstance, AnyModule};
 use crate::describe::PluginDescriptor;
+use crate::exclusive::Exclusive;
 use crate::instance::HostError;
 use crate::ipc::broker::{Broker, BrokerError};
-use crate::ipc::proto::{Bring, InstanceId};
+use crate::ipc::proto::{Bring, InstanceId, PortSetup};
 use crate::process::{Block, ParamEvent, INTERLEAVED_LEN};
 use crate::schema::{value_routes, ValueRoute};
 use crate::transport::Transport;
@@ -82,6 +67,7 @@ impl InstanceSetup {
             params: self.params.clone(),
             rate: self.rate,
             offline: self.offline,
+            ports: PortSetup::default(),
         }
     }
 }
@@ -91,6 +77,21 @@ impl InstanceSetup {
 /// **Never called with any lock held**, and never from a rebuild path: a block
 /// may block on somebody else's code.
 pub trait AudioHost: Send + Sync {
+    fn editor_is_open(&self) -> bool {
+        false
+    }
+
+    fn process_routed(
+        &self,
+        input: &[f32],
+        _sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        at: Transport,
+    ) -> Result<(), HostError> {
+        self.process(input, output, events, at)
+    }
+
     /// One block. `input` and `output` are Lumit's **interleaved** stereo,
     /// [`INTERLEAVED_LEN`] samples each; the de-interleaving happens inside.
     ///
@@ -132,7 +133,7 @@ pub trait AudioHost: Send + Sync {
 /// third-party code is the broker (AP2): a plugin that dies must cost one block
 /// rather than the session, and no amount of care in this file achieves that.
 pub struct LocalHost {
-    running: Mutex<Running>,
+    running: Exclusive<Running>,
     latency: u32,
     warning: Option<String>,
 }
@@ -140,9 +141,158 @@ pub struct LocalHost {
 struct Running {
     instance: AnyInstance,
     block: Block,
+    editor: crate::gestures::Gestures,
+    events: Vec<ParamEvent>,
+    project_params: std::collections::BTreeSet<u32>,
 }
 
 impl LocalHost {
+    pub fn stage_audio(&self, events: &[ParamEvent]) -> bool {
+        self.with(|running| {
+            running.editor.with_values(events, &mut running.events);
+            match &mut running.instance {
+                AnyInstance::Vst3(plugin) => plugin.stage(&running.events),
+                AnyInstance::Clap(_) => false,
+            }
+        })
+    }
+
+    pub fn prepare_audio(&self) {
+        self.with(|running| {
+            if let AnyInstance::Vst3(plugin) = &mut running.instance {
+                plugin.prepare(&running.events);
+            }
+        });
+    }
+
+    pub fn process_staged(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        at: Transport,
+    ) -> Result<bool, HostError> {
+        self.with(|running| {
+            running.block.load(input);
+            running.block.load_sidechain(sidechain.unwrap_or_default());
+            running.block.set_transport(at);
+            let feedback = match &mut running.instance {
+                AnyInstance::Vst3(plugin) => plugin.process_prepared(&mut running.block)?,
+                AnyInstance::Clap(plugin) => {
+                    running.block.set_events(&running.events);
+                    plugin.process(&mut running.block, at.steady)?;
+                    plugin.wants_callback()
+                }
+            };
+            running.block.store(output);
+            Ok(feedback)
+        })
+    }
+
+    pub fn take_feedback(&self, updates: &mut crate::vst3::ControllerUpdates) {
+        self.with(|running| match &mut running.instance {
+            AnyInstance::Vst3(plugin) => plugin.take_feedback(updates),
+            AnyInstance::Clap(plugin) => plugin.answer_callback(),
+        });
+    }
+}
+
+impl LocalHost {
+    pub fn show_editor(
+        &self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<(), HostError> {
+        let mount = self.with(|running| {
+            let mount = running.instance.prepare_editor()?;
+            if mount.is_some() {
+                running.instance.take_editor_edits(|_| {});
+            }
+            Ok::<_, HostError>(mount)
+        })?;
+        let Some(mount) = mount else {
+            return Ok(());
+        };
+        let editor = mount.open(title, placement)?;
+        self.with(|running| {
+            running.instance.install_editor(editor)?;
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
+            Ok(())
+        })
+    }
+
+    pub fn editor_tick(&self) -> bool {
+        self.with(|running| {
+            running.instance.editor_tick();
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
+            running.editor.pending() || !running.instance.editor_visible()
+        })
+    }
+
+    pub fn accept_editor(&self, through: u64) {
+        self.with(|running| running.editor.accept(through));
+    }
+
+    pub fn detach_editor(&self, close: bool) -> (bool, Option<[i32; 2]>) {
+        let (visible, editor, origin) = self.with(|running| {
+            if !close && running.instance.editor_visible() {
+                return (true, None, None);
+            }
+            let (editor, origin) = running.instance.detach_editor();
+            (false, editor, origin)
+        });
+        drop(editor);
+        (visible, origin)
+    }
+
+    pub fn editor_status(
+        &self,
+        visible: bool,
+        origin: Option<[i32; 2]>,
+    ) -> Result<crate::ipc::proto::EditorStatus, HostError> {
+        let (edits, state) = self.with(|running| {
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
+            let (edits, dirty) = running.editor.take(!visible);
+            let capture = dirty
+                || edits
+                    .iter()
+                    .flat_map(|edit| &edit.points)
+                    .any(|p| !running.project_params.contains(&p.param));
+            if !capture {
+                return (edits, None);
+            }
+            if !edits.is_empty() {
+                let latest = edits
+                    .iter()
+                    .flat_map(|edit| &edit.points)
+                    .map(|p| (p.param, p.value))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                let events: Vec<_> = latest
+                    .into_iter()
+                    .map(|(id, value)| ParamEvent { time: 0, id, value })
+                    .collect();
+                running.instance.flush_editor_params(&events);
+            }
+            (edits, running.instance.snapshot_state().ok())
+        });
+        let now = std::time::Instant::now();
+        let reported = crate::ipc::stamp::Stamp::now();
+        let edits = edits.into_iter().map(|edit| edit.report(now)).collect();
+        Ok(crate::ipc::proto::EditorStatus {
+            reported,
+            visible,
+            edits,
+            state,
+            origin,
+        })
+    }
+
     /// Bring one plugin up, in the order [`crate::HOST_ACTIONS`] pins.
     ///
     /// # Errors
@@ -153,6 +303,14 @@ impl LocalHost {
     /// [`LocalHost::warning`] and the plugin still plays, which is CLAP's whole
     /// design and docs/12 §1's rule about losing nothing.
     pub fn open(module: &AnyModule, setup: &InstanceSetup) -> Result<Self, HostError> {
+        Self::open_routed(module, setup, PortSetup::default())
+    }
+
+    pub fn open_routed(
+        module: &AnyModule,
+        setup: &InstanceSetup,
+        ports: PortSetup,
+    ) -> Result<Self, HostError> {
         let mut instance = module.create(&setup.plugin_id)?;
         let mut warning = None;
 
@@ -160,6 +318,8 @@ impl LocalHost {
             if let Err(error) = instance.load_state(bytes) {
                 warning = Some(error.to_string());
             }
+        } else {
+            instance.initialise_default_state();
         }
 
         let events: Vec<ParamEvent> = setup
@@ -181,15 +341,19 @@ impl LocalHost {
             instance.set_offline(true);
         }
 
-        instance.activate(f64::from(setup.rate))?;
+        instance.activate_routed(f64::from(setup.rate), ports)?;
         instance.start_processing()?;
         let latency = instance.latency();
         instance.answer_restart();
+        let project_params = setup.params.iter().map(|(id, _)| *id).collect();
 
         Ok(Self {
-            running: Mutex::new(Running {
+            running: Exclusive::new(Running {
                 instance,
                 block: Block::new(),
+                editor: Default::default(),
+                events: Vec::new(),
+                project_params,
             }),
             latency,
             warning,
@@ -206,8 +370,7 @@ impl LocalHost {
     }
 
     fn with<T>(&self, body: impl FnOnce(&mut Running) -> T) -> T {
-        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        body(&mut running)
+        self.running.with(body)
     }
 }
 
@@ -219,9 +382,28 @@ impl AudioHost for LocalHost {
         events: &[ParamEvent],
         at: Transport,
     ) -> Result<(), HostError> {
+        self.process_routed(input, None, output, events, at)
+    }
+
+    fn process_routed(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        at: Transport,
+    ) -> Result<(), HostError> {
         self.with(|running| {
             running.block.load(input);
+            running.block.load_sidechain(sidechain.unwrap_or_default());
+            let events = {
+                running.editor.with_values(events, &mut running.events);
+                &running.events
+            };
             running.instance.process(&mut running.block, events, at)?;
+            if let AnyInstance::Clap(plugin) = &running.instance {
+                plugin.answer_callback();
+            }
             running.block.store(output);
             Ok(())
         })
@@ -236,19 +418,7 @@ impl AudioHost for LocalHost {
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
-        // Saving is a main-thread call that CLAP forbids while processing
-        // (§9), so the plugin steps out of the stream and back into it. Once
-        // per project save, never per block.
-        self.with(|running| {
-            running.instance.stop_processing();
-            let saved = running.instance.save_state();
-            let restarted = running.instance.start_processing();
-            match (saved, restarted) {
-                (Ok(bytes), Ok(())) => Ok(bytes),
-                (Ok(bytes), Err(_)) => Ok(bytes),
-                (Err(error), _) => Err(error),
-            }
-        })
+        self.with(|running| running.instance.snapshot_state())
     }
 }
 
@@ -291,33 +461,40 @@ impl<'a> BlockJob<'a> {
 ///
 /// One broker per module — a `.clap` file or a `.vst3` bundle — shared by every
 /// plugin in it and by every
-/// instance of every plugin in it, behind one lock: a module holding forty
-/// effects gets one process, not forty. The lock is short and
-/// uncontended by construction — one instance is driven by one chain worker,
-/// and parallelism is across layers — and **no FFI happens under it**, because
-/// all the FFI is in the other process. What happens under it is a pipe write
-/// and a bounded wait, which is what docs/14 §1 permits and what a deadline is
-/// for.
+/// instance of every plugin in it. A module holding forty effects gets one
+/// process and a serial control connection. Deadlines bound the pipe waits.
 pub struct BrokerHost {
-    broker: Arc<Mutex<Broker>>,
+    pub(crate) broker: Arc<Exclusive<Broker>>,
     /// The plugin's own id, which is what the switched-off list names.
     plugin_id: String,
-    instance: InstanceId,
+    pub(crate) instance: InstanceId,
+    pub(crate) editor_open: std::sync::atomic::AtomicBool,
     latency: u32,
     margin: Duration,
     warning: Option<String>,
 }
 
 impl BrokerHost {
-    pub fn open(broker: Arc<Mutex<Broker>>, setup: &InstanceSetup) -> Result<Self, BrokerError> {
-        let created = {
-            let mut held = broker.lock().unwrap_or_else(PoisonError::into_inner);
-            held.create_instance(setup.to_bring())?
-        };
+    pub fn open(
+        broker: Arc<Exclusive<Broker>>,
+        setup: &InstanceSetup,
+    ) -> Result<Self, BrokerError> {
+        Self::open_routed(broker, setup, PortSetup::default())
+    }
+
+    pub fn open_routed(
+        broker: Arc<Exclusive<Broker>>,
+        setup: &InstanceSetup,
+        ports: PortSetup,
+    ) -> Result<Self, BrokerError> {
+        let mut bring = setup.to_bring();
+        bring.ports = ports;
+        let created = broker.with(|broker| broker.create_instance(bring))?;
         Ok(Self {
             broker,
             plugin_id: setup.plugin_id.clone(),
             instance: created.instance,
+            editor_open: std::sync::atomic::AtomicBool::new(false),
             latency: created.latency,
             margin: if setup.offline {
                 EXPORT_MARGIN
@@ -331,11 +508,6 @@ impl BrokerHost {
     #[must_use]
     pub fn warning(&self) -> Option<&str> {
         self.warning.as_deref()
-    }
-
-    #[must_use]
-    pub fn broker(&self) -> &Arc<Mutex<Broker>> {
-        &self.broker
     }
 
     /// One batch of blocks, which is how the chain worker fills its lookahead
@@ -355,32 +527,38 @@ impl BrokerHost {
         jobs: &[BlockJob<'_>],
         outputs: &mut [f32],
     ) -> Vec<Result<(), HostError>> {
-        let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
-        if broker.is_switched_off(&self.plugin_id) {
-            outputs.fill(0.0);
-            return jobs
-                .iter()
-                .map(|_| Err(HostError::Failed("the plugin is switched off".to_owned())))
-                .collect();
-        }
-
-        let mut answers = Vec::with_capacity(jobs.len());
-        for (job, output) in jobs.iter().zip(outputs.chunks_mut(INTERLEAVED_LEN)) {
-            let answer = broker.process(
-                self.instance,
-                job.input,
-                output,
-                job.events,
-                job.at,
-                job.margin,
-            );
-            answers.push(answer.map_err(HostError::Failed));
-        }
-        answers
+        self.broker.with(|broker| {
+            if broker.is_switched_off(&self.plugin_id) {
+                outputs.fill(0.0);
+                return jobs
+                    .iter()
+                    .map(|_| Err(HostError::Failed("the plugin is switched off".to_owned())))
+                    .collect();
+            }
+            jobs.iter()
+                .zip(outputs.chunks_mut(INTERLEAVED_LEN))
+                .map(|(job, output)| {
+                    broker
+                        .process(
+                            self.instance,
+                            job.input,
+                            output,
+                            job.events,
+                            job.at,
+                            job.margin,
+                        )
+                        .map_err(HostError::Failed)
+                })
+                .collect()
+        })
     }
 }
 
 impl AudioHost for BrokerHost {
+    fn editor_is_open(&self) -> bool {
+        self.editor_open.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn process(
         &self,
         input: &[f32],
@@ -388,9 +566,29 @@ impl AudioHost for BrokerHost {
         events: &[ParamEvent],
         at: Transport,
     ) -> Result<(), HostError> {
-        let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
-        broker
-            .process(self.instance, input, output, events, at, self.margin)
+        self.process_routed(input, None, output, events, at)
+    }
+
+    fn process_routed(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        at: Transport,
+    ) -> Result<(), HostError> {
+        self.broker
+            .with(|broker| {
+                broker.process_routed(
+                    self.instance,
+                    input,
+                    sidechain,
+                    output,
+                    events,
+                    at,
+                    self.margin,
+                )
+            })
             .map_err(HostError::Failed)
     }
 
@@ -399,92 +597,67 @@ impl AudioHost for BrokerHost {
     }
 
     fn wants_restart(&self) -> bool {
-        let broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
-        broker.wants_restart(self.instance)
+        self.broker
+            .with(|broker| broker.wants_restart(self.instance))
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
-        let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
-        broker
-            .save(self.instance)
+        self.broker
+            .with(|broker| broker.save(self.instance))
             .map_err(|error| HostError::Failed(error.to_string()))
     }
 }
 
 impl Drop for BrokerHost {
     fn drop(&mut self) {
-        let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
-        broker.destroy(self.instance);
+        self.broker.with(|broker| broker.destroy(self.instance));
     }
 }
 
 pub struct AudioEffectDef {
-    schema: &'static EffectSchema,
-    routes: Vec<ValueRoute>,
+    pub schema: PluginSchema,
+    routes: Arc<[ValueRoute]>,
+    controls: std::collections::BTreeMap<u32, usize>,
     defaults: Vec<(u32, f64)>,
-    module: PathBuf,
     plugin_id: String,
+    sidechain: Option<(String, u32)>,
 }
 
 impl AudioEffectDef {
-    /// Build the definition for one described plugin.
-    ///
-    /// `schema` is the leaked declaration [`crate::schema::schema_of`] made
-    /// from the same descriptor; the two are passed separately rather than
-    /// derived here because the scan already has the schema in hand and leaking
-    /// a second copy of it would be a second answer to the same question.
     #[must_use]
-    pub fn new(
-        descriptor: &PluginDescriptor,
-        schema: &'static EffectSchema,
-        module: &Path,
-    ) -> Self {
+    pub fn new(descriptor: &PluginDescriptor, schema: PluginSchema) -> Self {
+        let routes = sorted(value_routes(descriptor));
+        let controls = routes
+            .iter()
+            .enumerate()
+            .map(|(index, route)| (route.param, index))
+            .collect();
         Self {
             schema,
-            routes: value_routes(descriptor),
+            routes,
+            controls,
             defaults: descriptor.defaults(),
-            module: module.to_path_buf(),
             plugin_id: descriptor.id.clone(),
+            sidechain: descriptor
+                .ports
+                .sidechain()
+                .map(|port| (port.name.clone(), port.channels)),
         }
     }
 
-    /// Give this definition the `'static` lifetime the catalogue holds.
-    ///
-    /// The leak is the honest spelling of that lifetime: an effect discovered
-    /// at scan time lives as long as the session. Registering it is the
-    /// caller's next move and is deliberately not done here — the catalogue
-    /// entry and the mix seam have to arrive together (AP3), and a definition
-    /// that registered itself would make half of that pair happen out of the
-    /// composition root's sight.
     #[must_use]
-    pub fn leak(self) -> &'static dyn EffectDef {
-        Box::leak(Box::new(self))
+    pub fn control(&self, param: u32) -> Option<&ValueRoute> {
+        self.routes.get(*self.controls.get(&param)?)
     }
 
-    #[must_use]
-    pub fn routes(&self) -> &[ValueRoute] {
-        &self.routes
-    }
-
-    /// The plugin parameter one schema row addresses. A CLAP parameter id or a
-    /// VST3 `ParamID` — the same `u32` either way, which is why one route table
-    /// serves both.
     #[must_use]
     pub fn plugin_param(&self, row: ParamId) -> Option<u32> {
-        self.routes
-            .iter()
-            .find(|route| route.id == row)
-            .map(|route| route.param)
+        route_for(&self.routes, row).map(|route| route.param)
     }
 
     #[must_use]
     pub fn defaults(&self) -> &[(u32, f64)] {
         &self.defaults
-    }
-
-    #[must_use]
-    pub fn module(&self) -> &Path {
-        &self.module
     }
 
     #[must_use]
@@ -501,12 +674,10 @@ impl AudioEffectDef {
     ) -> InstanceSetup {
         let mut params = self.defaults.clone();
         for (row, value) in values {
-            if let Some(id) = self.plugin_param(*row) {
-                if let Some(slot) = params.iter_mut().find(|(known, _)| *known == id) {
-                    slot.1 = *value;
-                } else {
-                    params.push((id, *value));
-                }
+            if let Some(slot) =
+                route_for(&self.routes, *row).and_then(|route| params.get_mut(route.index))
+            {
+                slot.1 = *value;
             }
         }
         InstanceSetup {
@@ -519,55 +690,69 @@ impl AudioEffectDef {
     }
 }
 
-impl EffectDef for AudioEffectDef {
-    fn schema(&self) -> &'static EffectSchema {
-        self.schema
+impl AudioPlugin for crate::catalogue::Installed {
+    fn schema(&self) -> &PluginSchema {
+        &self.definition.schema
     }
 
-    /// An audio effect touches no picture at all, so the render path skips it
-    /// and the registry-agreement test excuses it from needing a GPU entry.
-    fn is_image_op(&self) -> bool {
-        false
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        self.definition
+            .sidechain
+            .as_ref()
+            .map(|(name, channels)| (name.as_str(), *channels))
     }
 
-    /// One live instance of this plugin, in a broker process.
-    ///
-    /// This is the whole of the mix seam from the catalogue's side: the mixer
-    /// walks a layer's stack, asks every definition in it this question, and
-    /// the ones that answer *are* the layer's insert chain, in stack order.
-    ///
-    /// `None` rather than an error for every way it can fail to come up — the
-    /// broker will not start, the module will not describe, the plugin is
-    /// switched off — because there is one thing to do about any of them: leave
-    /// the link out and let the sound through dry.
-    fn open_audio(
+    fn open_audio_routed(
         &self,
         state: Option<Vec<u8>>,
         values: &[(ParamId, f64)],
         rate: u32,
-        offline: bool,
+        context: AudioOpenContext,
     ) -> Option<Arc<dyn AudioProcessor>> {
         // A switched-off plugin is refused before any of its code runs (the
         // switched-off rule, kept for audio): the chain heals around the
         // missing link, the sound goes through dry, and the badge comes from
         // the bridge reading the same list rather than from a block that was
         // never asked for.
+        let def = &self.definition;
         if crate::ipc::broker::session_disabled()
             .lock()
-            .is_ok_and(|list| list.contains(&self.plugin_id))
+            .is_ok_and(|list| list.contains(&def.plugin_id))
         {
             return None;
         }
-        let broker = crate::ipc::broker::module_broker(&self.module).ok()?;
-        let mut setup = self.setup(state, values, rate);
-        setup.offline = offline;
-        let host = BrokerHost::open(broker, &setup).ok()?;
-        Some(Arc::new(HostedAudio::new(
-            Box::new(host),
-            self.routes.clone(),
+        let current = crate::catalogue::current(&def.schema.match_name)?;
+        if !std::ptr::eq(self, &*current) {
+            return None;
+        }
+        let mut setup = def.setup(state, values, rate);
+        setup.offline = context.offline;
+        let ports = PortSetup {
+            mono: !context.layout.is_stereo(),
+            sidechain: context.sidechain && def.sidechain.is_some(),
+        };
+        let host = if let Some(id) = context.live_effect {
+            crate::editor::playback_instance(id, &self.module, &setup, ports).ok()?
+        } else {
+            let broker = crate::ipc::broker::render_broker(&self.module).ok()?;
+            Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?)
+        };
+        Some(Arc::new(HostedAudio::with_routes(
+            host,
+            def.routes.clone(),
             rate,
         )))
     }
+}
+
+fn sorted(mut routes: Vec<ValueRoute>) -> Arc<[ValueRoute]> {
+    routes.sort_unstable_by_key(|route| route.id);
+    routes.into()
+}
+
+fn route_for(routes: &[ValueRoute], id: ParamId) -> Option<&ValueRoute> {
+    let at = routes.binary_search_by_key(&id, |route| route.id).ok()?;
+    routes.get(at)
 }
 
 /// One open plugin, wearing the engine's own words.
@@ -578,10 +763,10 @@ impl EffectDef for AudioEffectDef {
 /// standards land here — VST3's front end fills the same routes from its own
 /// `ParamID`s, and nothing below this line changed to let it.
 pub struct HostedAudio {
-    host: Box<dyn AudioHost>,
-    routes: Vec<ValueRoute>,
     rate: u32,
     placed: Mutex<(i64, Option<BeatGrid>)>,
+    host: Arc<dyn AudioHost>,
+    routes: Arc<[ValueRoute]>,
     /// The sentence the most recent refused block carried, for the calm badge
     /// (AP5). Behind a mutex because [`AudioProcessor::process`] takes `&self`;
     /// uncontended by construction — one instance is driven by one bake.
@@ -590,7 +775,11 @@ pub struct HostedAudio {
 
 impl HostedAudio {
     #[must_use]
-    pub fn new(host: Box<dyn AudioHost>, routes: Vec<ValueRoute>, rate: u32) -> Self {
+    pub fn new(host: Arc<dyn AudioHost>, routes: Vec<ValueRoute>, rate: u32) -> Self {
+        Self::with_routes(host, sorted(routes), rate)
+    }
+
+    fn with_routes(host: Arc<dyn AudioHost>, routes: Arc<[ValueRoute]>, rate: u32) -> Self {
         Self {
             host,
             routes,
@@ -602,9 +791,24 @@ impl HostedAudio {
 }
 
 impl AudioProcessor for HostedAudio {
+    fn editor_is_open(&self) -> bool {
+        self.host.editor_is_open()
+    }
+
     fn process(
         &self,
         input: &[f32],
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process_with_sidechain(input, None, output, values, steady)
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
         output: &mut [f32],
         values: &[(ParamId, f64)],
         steady: i64,
@@ -615,7 +819,7 @@ impl AudioProcessor for HostedAudio {
         let events: Vec<ParamEvent> = values
             .iter()
             .filter_map(|(id, value)| {
-                let route = self.routes.iter().find(|route| route.id == *id)?;
+                let route = route_for(&self.routes, *id)?;
                 Some(ParamEvent {
                     time: 0,
                     id: route.param,
@@ -625,7 +829,10 @@ impl AudioProcessor for HostedAudio {
             .collect();
         let (origin, grid) = self.placed.lock().map_or((0, None), |placed| *placed);
         let at = Transport::new(steady, origin, self.rate, grid);
-        match self.host.process(input, output, &events, at) {
+        match self
+            .host
+            .process_routed(input, sidechain, output, &events, at)
+        {
             Ok(()) => true,
             Err(error) => {
                 // Kept, not shown: the bake that ships the block dry reads it

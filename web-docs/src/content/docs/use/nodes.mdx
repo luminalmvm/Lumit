@@ -7,14 +7,40 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The **Node graph** draws the selected layer's [effect stack](/use/effects/) as boxes
+The **Node graph** draws the selected clip's or layer's [effect stack](/use/effects/) as boxes
 joined left to right by wires. It is the same stack the Effect Controls panel lists, 
 with the ability to wire a **driver** into parameters.
 
 <Shot file="graph-panel.png" caption="The Node graph: a layer's image chain wired left to right, with a driver feeding one of its parameters." eager/>
 
 Open it from **Window ▸ Panels ▸ Node graph**, or switch to the **Nodes** workspace. The panel
-follows the layer selected in the Timeline. With a
+follows the selection. Pick a picture clip to wire its effects. Pick the layer header
+to work on the effects shared by the layer. The last box reads **Clip out** or
+**Layer out** to show which stack you are editing. The Viewer keeps showing the
+result in the composition. A split gives each half its own copy of the wiring. Moving the clip
+carries its drivers, keys, notes and groups with it.
+
+Duplicate an effect to give the copy its own drivers. Copy and paste also takes
+the drivers and the wires between the effects you selected. The first key lands
+at the playhead. Saving and loading an effect preset keeps the wiring and the
+original key times.
+
+Drag a node graph from Project onto the canvas to apply it to the current
+clip or layer. Drop on a highlighted picture wire to insert it there, or on
+clear ground to put it at the end of the stack.
+
+Select effects and drivers together and choose **Save as node graph** from
+a box's menu or a group's title bar to create an independent Project item. It
+receives a picture Input followed by the effects in stack order. For a clip with
+a source in Project, the Input uses that item for a standalone preview. When you
+apply the graph, it receives the picture at that point in the stack.
+Wires between selected boxes stay connected. If a driver sits outside the
+selection, its incoming number or colour wire becomes an Input. Include the
+driver in the selection to keep its animation inside the new graph.
+The original clip or layer keeps its effects. Add Inputs in the new graph to make
+controls available to each use of it.
+
+With a
 [node graph composition](/use/node-graphs/) open it draws that instead, and inside a
 Custom shader it draws the [shader graph](/use/shaders/#the-shader-graph).
 
@@ -68,10 +94,10 @@ three switches, **Frame selected** and **Frame all**.
   pointer, from 20% to 200%.
 - **Frame selected** (`F`) fits the picked boxes on screen, or every box with none picked,
   and **Frame all** (`Shift+F`) every box.
-- A **primary drag on empty canvas** sweeps a selection box, which picks the boxes wholly
-  inside it. With `Shift` or `Ctrl` held it adds to the selection. Click replaces the
+- A **primary drag on empty canvas** selects nodes as the box touches them. Drag back to
+  leave nodes out or press `Esc` to cancel. With `Shift` or `Ctrl` held it adds to the selection. Click replaces the
   selection, `Ctrl`-click toggles one, `Shift`-click adds, and `Ctrl+A` selects everything.
-- **Dragging an effect** from [Effects & presets](/panels/effects-presets/) onto the canvas
+- **Dragging an effect** from [Effects](/panels/effects-presets/) onto the canvas
   adds it: an effect joins the stack, a driver lands where it is let go.
 - A **right-click on empty canvas** opens the canvas menu: **Add node…**, **Paste**,
   **Select all**, **Frame selected**, **Frame all**, **Add note**, **Group**,
@@ -136,6 +162,10 @@ Right-click a socket for **Disconnect** and the twirl's two names. Right-click a
 **Add reroute** and **Delete**.
 
 ## Groups
+
+Saved groups appear under **Nodes** in [Presets](/use/presets/). Drop a layer group
+of nodes on a layer’s graph or a node graph group on a node graph. Each placement
+is a separate copy. To keep a live reference to a project graph, drag it from Project.
 
 A **group** is a named, coloured frame behind some boxes. It follows them as they move, and
 a group can sit inside another.
@@ -240,7 +270,7 @@ The [Siceliot](/effects/#siceliot) drivers give each copy
 
 Add one from the effect console, `ctrl+space`, where they are grouped under **Controls**
 and **Siceliot**, and wire its output to a parameter's socket. A driver chosen from the
-**Effect** menu or [Effects & presets](/panels/effects-presets/)
+**Drivers** menu, the **Effect** menu or [Effects](/panels/effects-presets/)
 lands on the graph too, unwired. With a wire in hand the console lists only the drivers
 that wire can join.
 
@@ -360,7 +390,7 @@ effects, the [Roto brush](/effects/utility/roto-brush/),
 <Shot file="nodes-workspace.png" caption="The Nodes workspace: the graph across most of the window, a small Viewer and the Node panel down the right." />
 
 The **Nodes** workspace puts the node graph across most of the window, with the Timeline
-beneath it, and a Viewer and the **Node panel** at the right. **Effects & presets** and
+beneath it, and a Viewer and the **Node panel** at the right. **Effects** and
 **Expressions** sit shut under the Node panel.
 
 :::note[What the graph does not draw]

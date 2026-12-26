@@ -25,6 +25,14 @@
 //! export == the written file by construction — gated by the bit-identity
 //! matrix in this file's tests.
 
+pub mod engines;
+#[cfg(not(target_arch = "wasm32"))]
+mod prepare_graphics;
+mod prepare_sources;
+mod preview_frame;
+#[cfg(all(test, feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod replay;
+
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
 use crate::plan::{plan_comp_frame_held, Quality};
@@ -39,31 +47,27 @@ use lumit_media::audio::SoundSource;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use uuid::Uuid;
 
 use probing::probe_item;
 use probing::seen;
 
-pub(crate) mod audio_jobs;
 mod budget;
-mod card_reads;
+mod cache_transfers;
 mod copies;
 mod crop;
-mod decode_jobs;
-mod demotions;
-use demotions::Demotion;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod encoder;
 mod export_reads;
 mod faults;
-mod frame_textures;
 mod group_retime;
-pub mod namer;
-mod presentation;
-mod preview;
-mod probing;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod prepare_pipelines;
+mod preview_codec;
+pub(crate) mod probing;
 mod reuse;
 mod routes;
-mod setup;
 mod shed;
 #[cfg(not(target_arch = "wasm32"))]
 mod video;
@@ -75,7 +79,7 @@ mod web;
 /// afterwards, so a failed frame never discards the compiled pipelines.
 struct Parts {
     colour: lumit_gpu::ColourEngine,
-    compositor: lumit_gpu::composite::Compositor,
+    compositor: Arc<lumit_gpu::composite::Compositor>,
     /// One effect engine per **working format** (docs/06 §3.4), built on first
     /// use and kept.
     ///
@@ -90,7 +94,7 @@ struct Parts {
     /// The cost is one build per depth a session actually uses: a pause the
     /// first time somebody switches, then nothing. A project that never
     /// changes depth builds exactly what it always did.
-    fx: HashMap<wgpu::TextureFormat, Arc<lumit_gpu::fx::FxEngine>>,
+    fx: Arc<lumit_gpu::engines::EffectEngines>,
     lut_cache: std::cell::RefCell<crate::fxops::LutCache>,
     /// The per-effect intermediate cache, VRAM only. Lives here
     /// rather than beside `frame_textures` because its entries are textures
@@ -104,22 +108,7 @@ struct Parts {
 }
 
 impl Parts {
-    /// Build the effect engine for the context's current working format if
-    /// this is the first frame to want it (see [`Self::fx`]).
-    ///
-    /// Separate from reading it back so the mutable borrow ends here: the
-    /// realiser takes shared references to several of these fields at once.
-    fn ensure_fx(&mut self, ctx: &lumit_gpu::GpuContext) {
-        if !self.fx.contains_key(&ctx.working()) {
-            let mut fx = lumit_gpu::fx::FxEngine::new(ctx);
-            if let Some(wide) = self.fx.get(&lumit_gpu::WORKING_FORMAT) {
-                fx.lend_headroom(Arc::clone(wide));
-            }
-            self.fx.insert(ctx.working(), Arc::new(fx));
-        }
-    }
-
-    /// Every engine built so far.
+    /// Every effect engine built so far.
     ///
     /// The flare's bake settings and counters are a fact about the *session*,
     /// not about one depth: a project switched from sixteen bits to
@@ -127,7 +116,7 @@ impl Parts {
     /// counters the tests read must add up across whatever was built. So the
     /// settings go to all of them and the counters sum.
     fn fx_all(&self) -> impl Iterator<Item = &lumit_gpu::fx::FxEngine> {
-        self.fx.values().map(AsRef::as_ref)
+        self.fx.initialised()
     }
 }
 
@@ -136,7 +125,7 @@ impl Parts {
 /// to the comp being rendered at call time, since the same item can appear in
 /// comps of different dimensions.
 #[derive(Clone)]
-enum Probe {
+pub(crate) enum Probe {
     Ok {
         fps: f64,
         frames: usize,
@@ -165,19 +154,27 @@ pub struct HeadlessRenderer {
     /// unwinds (never expected — engine crates forbid panics) leaves this `None`,
     /// and further calls answer a calm error rather than crashing.
     parts: Option<Parts>,
+    exact_playback_render: bool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pipeline_preparation: Option<prepare_pipelines::Preparation>,
     /// The GPU scope pass, v1. Held directly rather than in [`Parts`]
     /// because a scope trace runs *from a finished frame*, not during a
     /// composite, so it is never lent to the `Renderer` — it borrows `&self.gpu`
     /// on its own. Compiled once with the other engines.
     scope: lumit_gpu::scope::ScopeEngine,
-    /// What has been learnt about footage files so far, filled as frames
-    /// first ask ([`ProbeView`]). Behind a `RefCell` because naming a frame
-    /// takes `&self` and may still be the first to ask about a file. Nothing
-    /// borrows it for longer than one question.
+    /// Media metadata shared by frame naming and decode planning.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
     stills_ahead: RefCell<probing::Stills>,
+    #[cfg(not(target_arch = "wasm32"))]
+    graphics_ahead: Option<prepare_graphics::GraphicsAhead>,
     pool: DecodePool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    video_sources: crate::vulkan_sources::VideoSources,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    vulkan_viewers: HashMap<u32, crate::vulkan_viewer::Viewer>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    viewer_readers: crate::vulkan_viewer::Readers,
     /// The last interactive frame's decoded per-layer pixels, kept with the
     /// plan that produced them — what makes a live value drag cost no decoding
     /// at all. Replaced whenever a render genuinely needs different pixels.
@@ -197,11 +194,10 @@ pub struct HeadlessRenderer {
     /// committed and its pixels must not be filed under a name the document does
     /// not describe.
     frame_textures: lumit_cache::ByteLru<FrameTextureKey, FrameTexture>,
-    /// Read-backs of evicted frames still in flight — the VRAM→RAM rung of the
-    /// demotion ladder (docs/06 §5.3). Bounded by [`MAX_DEMOTIONS_IN_FLIGHT`],
-    /// more for a shed; drained by [`Self::poll_demotions`].
+    preview_slots: Option<usize>,
+    preview_codec: Option<preview_codec::Codec>,
     demotions: Vec<Demotion>,
-    demotion_copies: demotions::Copies,
+    demotion_copies: preview_codec::Copies,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
     /// that left VRAM and reached no lower tier. A count, because a test that
     /// asserts every evicted frame is held somewhere has to be able to tell a
@@ -212,7 +208,7 @@ pub struct HeadlessRenderer {
     /// design — a miss costs a render — and counted for the same reason as
     /// the refusals above.
     demotions_dropped: u64,
-    upload_pool: Vec<std::sync::Arc<wgpu::Texture>>,
+    upload_pool: Vec<cache_transfers::SpareTexture>,
     frame_texture_hits: u64,
     reach_seen: Option<crate::realise::Reach>,
     reach_by_frame: HashMap<u128, crate::realise::Reach>,
@@ -226,17 +222,13 @@ pub struct HeadlessRenderer {
     /// renderer that reports nothing, which is what playback wants: a frame due
     /// in 16 ms has no use for a progress bar and no time to describe itself.
     progress: Option<crate::profile::ProgressSink>,
-    /// Where a finished frame's per-layer and per-effect timings go, when they
-    /// have been asked for ([`Self::measure_frames`]). Separate from `progress`
-    /// because measuring costs real time (it fences the graphics card at each
-    /// node) while reporting progress does not — so the Timeline's render-time
-    /// column turns this on, and turning it off costs nothing to have had.
+    pending_profile: Option<crate::profile::clock::Pending>,
     profile: Option<crate::profile::ProfileSink>,
     /// Whether the *next* frame is watched, and whether it is measured. Set per
     /// render by the owner, because the same renderer serves both a scrub (a
     /// frame worth describing) and playback (a frame that must not be slowed).
     watching: bool,
-    measuring: bool,
+    measuring: Option<u32>,
     /// The Viewer's own exposure and tone map — a way of *looking* at
     /// the composite, never part of it.
     ///
@@ -269,46 +261,11 @@ pub struct HeadlessRenderer {
     /// the backdrop above it is a way of looking, which the export renderer
     /// is never given.
     ground: Option<crate::realise::ViewGround>,
-    /// The read-back buffer an export's last frame gave back, for its next
-    /// ([`Self::finish_preview`]). Never set on the Viewer's renderer.
     spare_readback: Option<lumit_gpu::SpareReadback>,
     /// The Viewer's region of interest as comp fractions, or `None`
     /// for the whole frame. Preview-only: the export renderer is never given
     /// one, the same construction that keeps the preview scale out of files.
     region: Option<[f32; 4]>,
-    /// The Windows zero-copy Viewer targets: **one per size, kept and
-    /// reused**, most recently used last.
-    ///
-    /// This was a single texture re-created whenever the size changed, and that
-    /// is a handle churn the frontend cannot survive. Dart registers a texture
-    /// with the platform runner and identifies it by its handle, so a new handle
-    /// means a new registration and a round trip during which the outgoing
-    /// texture is still on screen. One size change is fine. The case that is not
-    /// is **alternation** — and creating a comp inside an existing project
-    /// produces exactly that, because renders for the outgoing comp are still in
-    /// flight while the new one starts, so present is called alternately at two
-    /// sizes and a re-created texture hands out a fresh handle every frame. The
-    /// registrations pile up, the compositor is asked to bind handles faster
-    /// than it can, and it dies with "Binding D3D surface failed". An empty
-    /// project has no outgoing comp, so no alternation and no crash — which is
-    /// exactly the difference the bug report drew.
-    ///
-    /// Held per size, alternation costs nothing after the first frame at each:
-    /// the same handle comes back, and Dart recognises it and does not
-    /// re-register at all. It also means a texture is never freed under a
-    /// compositor still drawing it, which is a second way the old shape could
-    /// fail and this one cannot.
-    ///
-    /// Bounded and least-recently-used, because sizes are unbounded in
-    /// principle: dragging the Viewer walks through a great many.
-    ///
-    /// **Keyed by the view that asked as well as by the size.** Several Viewer
-    /// views can be on screen at once, and two of them on same-sized comps
-    /// would otherwise find the same entry and overwrite each other's picture
-    /// every frame — two Viewers flickering between two comps, with nothing in
-    /// the code looking wrong (docs/impl/multi-viewer.md §2.2).
-    #[cfg(all(windows, feature = "shared-texture"))]
-    shared: Vec<(u32, lumit_gpu::shared::SharedTexture)>,
     #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
     shared_dmabuf: Vec<(u32, lumit_gpu::shared_linux::SharedDmabuf)>,
     #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -322,7 +279,6 @@ pub struct HeadlessRenderer {
 /// between them re-uses handles instead of minting them. Small enough that a
 /// slow drag through many sizes does not accumulate.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -341,7 +297,6 @@ const SHARED_TARGET_POOL: usize = 4;
 /// churn the pool exists to prevent — so the ceiling governs the spares and
 /// never the picture on screen.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -352,7 +307,6 @@ const SHARED_TARGET_BYTES: u64 = 256 * 1024 * 1024;
 /// Two textures' worth: the shared resource itself plus the second,
 /// platform-shareable copy of it that the frontend actually samples.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -372,7 +326,6 @@ fn shared_target_bytes(w: u32, h: u32) -> u64 {
 /// Pure, and separated out for exactly that reason: this is the part that is
 /// easy to get wrong and it can be tested on a machine with no adapter.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     all(target_os = "macos", feature = "shared-texture-macos")
 ))]
@@ -434,20 +387,14 @@ struct Retained {
 /// copy. The number stays valid across frames (the same texture is re-used) and
 /// only changes when the comp is resized.
 ///
-/// Windows and macOS share this shape because their payloads are genuinely the
-/// same: one opaque integer naming a piece of graphics memory, plus its size.
-/// Only what the integer *is* differs — an NT handle there, an `IOSurfaceID`
-/// here — and neither side does anything with it but pass it on. Linux needs
-/// more (stride, offset, DRM format) and has its own [`SharedFrameInfoLinux`].
+/// Desktop Vulkan publishes a renderer mailbox token. Metal publishes an IOSurface ID.
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
 pub struct SharedFrameInfo {
-    /// The NT `HANDLE` value of the shared texture on Windows (a
-    /// `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle` surface); the
-    /// `IOSurfaceID` on macOS, which the runner passes to `IOSurfaceLookup`.
+    /// An opaque ID understood by the matching platform runner.
     pub handle: u64,
     pub width: u32,
     pub height: u32,
@@ -552,6 +499,8 @@ type FrameTextureKey = (u128, bool);
 /// is good enough.
 const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 
+const SHED_DEMOTIONS: usize = 28;
+
 /// How many display textures are kept for re-use after they leave the VRAM
 /// cache ([`HeadlessRenderer::upload_frame_texture`]).
 ///
@@ -562,19 +511,28 @@ const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 /// time, and the texture of the frame before it is usually free again.
 const MAX_POOLED_TEXTURES: usize = 4;
 
+struct Demotion {
+    _room: Option<lumit_budget::Reservation>,
+    transfer: crate::profile::viewer::Transfer,
+    key: u128,
+    bgra: bool,
+    cost_ms: u32,
+    provenance: FrameProvenance,
+    pending: preview_codec::Readback,
+    /// True when the frame is still on the card and this is a *copy* for the
+    /// tiers below, not a frame on its way out ([`HeadlessRenderer::start_backup`]).
+    /// The frame is then marked as held below when the copy lands, so a later
+    /// eviction does not read the same pixels a second time.
+    backup: bool,
+}
+
 pub struct DemotedFrame {
     /// The frame's content hash: the same name every tier files it under, which
     /// is what lets a frame come back up without anyone knowing where it went.
     pub key: u128,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes in the channel order they were composited in — see
-    /// [`Self::bgra`].
-    pub rgba: Vec<u8>,
-    /// True when `rgba` is really BGRA (the Windows/macOS zero-copy order). The
-    /// bytes are kept in the order they came down so the trip back up needs no
-    /// swizzle; anything that wants one canonical order (the disk tier's file
-    /// format) converts on its own thread.
+    pub bytes: Vec<u8>,
     pub bgra: bool,
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
@@ -586,7 +544,6 @@ pub struct Promotion<'a> {
     pub bgra: bool,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes, plain or packed ([`lumit_cache::pack`]).
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
@@ -601,7 +558,7 @@ impl DemotedFrame {
             bgra: self.bgra,
             width: self.width,
             height: self.height,
-            bytes: &self.rgba,
+            bytes: &self.bytes,
             cost_ms: self.cost_ms,
             provenance: self.provenance,
             kept_below: true,
@@ -611,7 +568,9 @@ impl DemotedFrame {
 
 /// One cached display texture. Costed by its pixel footprint — display
 /// textures are 4 bytes per pixel in either channel order.
+#[derive(Clone)]
 struct FrameTexture {
+    staged: bool,
     texture: std::sync::Arc<wgpu::Texture>,
     handed: Option<wgpu::SubmissionIndex>,
     provenance: FrameProvenance,
@@ -629,12 +588,6 @@ struct FrameTexture {
     /// for the frames that leave by being *copied* rather than evicted, which
     /// never go through the eviction path that reports it.
     cost_ms: u32,
-}
-
-impl lumit_cache::ByteSized for FrameTexture {
-    fn byte_size(&self) -> usize {
-        (self.texture.width() as usize) * (self.texture.height() as usize) * 4 + 64
-    }
 }
 
 /// One source decode a prefetcher should perform ahead of the playhead:
@@ -662,21 +615,15 @@ pub struct PreparedFrame {
     /// what tells the pool of textures for re-use that a present still needs
     /// this one ([`HeadlessRenderer::upload_frame_texture`]).
     texture: std::sync::Arc<wgpu::Texture>,
+    /// How far a node graph composition's picture reaches past the frame, for
+    /// the Viewer's outline. `None` for every other frame.
+    reach: Option<crate::realise::Reach>,
+    cut: bool,
     #[cfg_attr(
         not(all(target_os = "macos", feature = "shared-texture-macos")),
         allow(dead_code)
     )]
     handed: Option<wgpu::SubmissionIndex>,
-    /// How far a node graph composition's picture reaches past the frame, for
-    /// the Viewer's outline. `None` for every other frame.
-    reach: Option<crate::realise::Reach>,
-    cut: bool,
-}
-
-#[must_use]
-pub struct Showing {
-    #[cfg(all(windows, feature = "shared-texture"))]
-    on_card: lumit_gpu::shared::showing::Showing,
 }
 
 impl PreparedFrame {
@@ -701,6 +648,90 @@ impl PreparedFrame {
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
         (self.texture.width(), self.texture.height())
+    }
+}
+
+impl HeadlessRenderer {
+    fn export_texture(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+    ) -> Result<wgpu::Texture, String> {
+        let (shown, cw, ch) = self.preview_display_texture(doc, comp_id, frame, quality)?;
+        let Some(parts) = self.parts.as_ref() else {
+            return Err("headless preview: renderer is unavailable after an earlier fault".into());
+        };
+        if (cw, ch) == (shown.width(), shown.height()) {
+            return Ok(shown);
+        }
+        // A coarse tier composited smaller: brought back up on the card, as
+        // `render_preview` does at a scale of one.
+        let full = parts.colour.display_scaled(
+            &self.gpu,
+            &shown,
+            cw,
+            ch,
+            lumit_gpu::DisplayParams::NEUTRAL,
+        );
+        Ok(full)
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn encoder_device(
+        &self,
+    ) -> Option<lumit_media::decode::vulkan::renderer_device::MediaDevice> {
+        let queues = self.gpu.video_queues.as_ref()?;
+        if queues.encode_operations == 0 {
+            return None;
+        }
+        self.video_sources.media_device()
+    }
+
+    #[cfg(all(windows, feature = "desktop-vulkan"))]
+    pub fn export_resolve_frame(
+        &self,
+        frame: &PreparedFrame,
+    ) -> Result<crate::resolve_vulkan::Picture, String> {
+        crate::resolve_vulkan::publish(&self.gpu, &self.transfer_source(&frame.texture))
+    }
+
+    // A transfer would move a texture out of the layout Flutter is sampling.
+    // Only make a private snapshot when a live native publication needs one.
+    fn transfer_source(&self, texture: &Arc<wgpu::Texture>) -> wgpu::Texture {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if self.viewer_readers.contains(texture) {
+            if let Some(parts) = &self.parts {
+                let snapshot = parts.colour.snapshot_display(&self.gpu, texture);
+                self.gpu.flush();
+                return snapshot;
+            }
+        }
+        texture.as_ref().clone()
+    }
+
+    /// Read a held frame's pixels back off the card, as tight 8-bit bytes in
+    /// the channel order it is held in — `(width, height, bytes)`.
+    ///
+    /// For the Scopes: a frame the Viewer is showing from the card is the frame
+    /// they should trace, and reading it back is a copy where compositing it
+    /// again was a render. This one waits for the card, which is the right
+    /// trade for a trace — it is throttled to a few a second and was paying
+    /// for a whole composite — and the wrong one for anything on the
+    /// preview's critical path, which is what [`Self::start_backup`] and the
+    /// demotions use the asynchronous read-back for. Does not touch the
+    /// entry's eviction recency. `None` when the frame is not held, or the
+    /// read-back fails.
+    #[must_use]
+    pub fn read_back_frame_texture(&self, key: u128, bgra: bool) -> Option<(u32, u32, Vec<u8>)> {
+        let held = self.frame_textures.peek(&(key, bgra))?;
+        let parts = self.parts.as_ref()?;
+        let bytes = parts
+            .colour
+            .readback8(&self.gpu, &self.transfer_source(&held.texture))
+            .ok()?;
+        Some((held.texture.width(), held.texture.height(), bytes))
     }
 }
 
@@ -736,13 +767,13 @@ pub struct AudioJobsBuilder {
     /// [`AudioJobsBuilder::layer_audio_jobs`]. `None` for every ordinary mix,
     /// which is the comp as it actually sounds.
     heard: Option<Uuid>,
-    /// Route and solo the comp being mixed in the jobs, as a nested comp is.
     fold: bool,
     asked: Option<std::collections::HashSet<SoundSource>>,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (SoundSource, u32)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+mod audio_sources;
+
+pub(crate) mod sound;
 
 /// Which display target a composite is presented into: the Viewer's own
 /// RGBA8, the shared-texture Viewer's BGRA8 (ANGLE matches share handles
@@ -797,7 +828,7 @@ pub(crate) fn media_path(m: &lumit_core::model::MediaRef) -> PathBuf {
     }
 }
 
-fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
+pub(crate) fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     lumit_media::sequence::MediaSource {
         path: footage_path(f),
         sequence_fps: f.sequence_fps(),
@@ -809,8 +840,6 @@ fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     .stamped()
 }
 
-/// Probe one footage path into a [`Probe`]. A path that is not a file, an
-/// unreadable file, or one whose frame index will not build falls to
 /// Which source frames of each footage item an export of `comp_id` by `spec`
 /// reads: the frame under each one it writes, with whatever a frame blend,
 /// a temporal effect, motion blur or an edit point beside it reads as well.
@@ -907,7 +936,7 @@ pub fn source_frames_used(
     used
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone, Default)]
 struct Probes {
     /// Probe results by footage id, kept beside the source they were read
     /// from, so a relink or a run of stills read at a new rate probes again.
@@ -974,3 +1003,16 @@ pub(crate) mod tests;
 /// this one, or its own device to lose, still calls [`HeadlessRenderer::new`].
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
+
+mod setup;
+
+mod decode_jobs;
+
+mod frame_textures;
+
+mod presentation;
+
+mod preview;
+
+mod card_reads;
+pub mod namer;

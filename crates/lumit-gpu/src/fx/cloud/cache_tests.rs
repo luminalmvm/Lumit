@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{shader_source, GpuGas};
-use crate::OwnShaders;
+use crate::own_shader::OwnShaders;
 use bytemuck::Zeroable;
 use wgpu::util::DeviceExt;
 

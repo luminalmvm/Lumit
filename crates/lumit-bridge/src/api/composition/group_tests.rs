@@ -500,9 +500,14 @@ fn a_stagger_places_layers_in_order_and_a_fan_stops_each_at_the_wall() {
     let lined = comp.get_model().expect("model");
     assert_eq!(span(&lined, 1).0, span(&lined, 3).0, "both start together");
 
-    let frames = |frame: i64| comp.time_of_frame(frame).expect("a time");
-    comp.fan_layers(vec![all[0], all[1]], vec![frames(-5), frames(4)])
-        .expect("clamped, not refused");
+    comp.fan_layers(
+        vec![all[0], all[1]],
+        vec![
+            comp.time_of_frame(-5).unwrap(),
+            comp.time_of_frame(4).unwrap(),
+        ],
+    )
+    .expect("clamped, not refused");
     let fanned = comp.get_model().expect("model");
     assert_eq!(span(&fanned, 0).0, 0, "already on the wall, it stays");
     assert_eq!(span(&fanned, 1).0, span(&lined, 1).0 + 4);

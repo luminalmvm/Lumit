@@ -123,6 +123,25 @@ fn rows_of(layer: Uuid, settings: &ModelSettings, scene: &ModelScene) -> Vec<Eff
     rows_from(layer, &settings.materials, &materials_of(scene), 0)
 }
 
+pub(crate) fn copied_addresses(
+    doc: &Document,
+    item: Uuid,
+    layer: Uuid,
+    copy: Uuid,
+    ids: &mut lumit_core::edits::identity::Remap,
+) {
+    use lumit_core::model_part::part_id;
+    let Some(Some(scene)) = crate::model::read_so_far(doc, item) else {
+        return;
+    };
+    for slot in 0..materials_of(&scene).len() {
+        ids.insert(material_id(layer, slot), material_id(copy, slot));
+    }
+    for node in 0..scene.nodes.len() {
+        ids.insert(part_id(layer, node), part_id(copy, node));
+    }
+}
+
 pub(crate) fn rows_from(
     layer: Uuid,
     kept: &[Option<EffectInstance>],

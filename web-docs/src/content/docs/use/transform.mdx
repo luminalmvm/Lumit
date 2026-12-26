@@ -86,9 +86,9 @@ keyframes, named for the axis: **Anchor point x**, **Anchor point y**. **Combine
 the same menu puts them back, with Scale linked. On one row, a keyframe is moved in time or
 deleted on every axis at once.
 
-Scale's menu also carries **Link axes** and **Unlink axes**:
-linked, one edit scales both by the same factor; unlinked, each box is edited on its own.
-Scale starts linked.
+Scale shows both X and Y. The chain between them starts on. Edit either value to scale
+both by the same factor. Click the chain to edit each axis independently, or use
+**Link axes** and **Unlink axes** in the row menu.
 
 **Animation ▸ Separate dimensions** holds a row for each of the three properties, and
 separates or combines it on every selected layer.
@@ -133,7 +133,7 @@ only for an expression.
 
 ## The gizmo
 
-Select a layer and the Viewer draws its wireframe and a transform gizmo. Drag the handles
+Select **Transform** on the layer or clip to show its gizmo in the Viewer. Drag the handles
 to move, scale, and rotate.
 
 <Shot file="transform-gizmo.webp" caption="A scaled and turned layer selected in the Viewer: its wireframe, the eight squares, the rotation bar and the anchor point." />
@@ -150,9 +150,8 @@ Hold `Shift` to keep a move to one axis, or a scale in proportion, or a rotation
 Viewer](/panels/viewer/#moving-a-layer).
 
 - **Click** a layer to select it. `Shift`-click adds it to the selection, or takes it out.
-- **Drag from empty picture** to sweep a box. Every layer wholly inside it is selected, or
-  every layer it touches with **Selection box** in **Settings ▸ Viewer** on **Layers it
-  touches**. `Shift` adds them to the selection.
+- **Drag from empty picture** to sweep a box. Layers are selected as the box touches them.
+  Hold `Shift` to add to the selection. Drag back to leave layers out or press `Esc` to cancel.
 - An unselected layer under the pointer shows its box faintly.
 
 With several layers selected each shows its own box and handles. A drag on one scales or
@@ -214,7 +213,7 @@ The Viewer draws a parented layer's outline, handles and motion path through the
 chain. Drags, nudges and **Align** move its Position in the parent's space.
 
 Set the parent in the **Parent** column of the
-[Timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
+[Compositing timeline](/panels/timeline/#the-outline-columns), or under **Parent ▸** on the layer's
 [row menu](/use/layers/#the-row-menu). The picker lists every other layer in the
 composition, and **None**. Dragging the
 [pick whip](/panels/timeline/#the-outline-columns) beside it onto a layer's row picks that

@@ -1,16 +1,78 @@
-// Drag-a-box selection, shared by the Timeline's lanes and the graph editor.
-//
-// In plain terms: put this as a `Positioned.fill` layer in a Stack, behind the
-// things that take their own gestures (bars, key handles). Dragging on empty
-// space draws the box; on release [onSelect] gets the box's rectangle in local
-// coordinates and the owner decides what fell inside it. A plain click calls
-// [onClear] — a selection box around nothing means "select nothing" everywhere.
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'controls.dart';
+import 'drag_escape.dart';
+
+bool get marqueeAdds {
+  final keys = HardwareKeyboard.instance;
+  return keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
+}
+
+class MarqueeDrag<T> {
+  final box = ValueNotifier<Rect?>(null);
+  final _escape = DragEscape();
+  Offset? _origin;
+  Set<T> _original = {};
+  Set<T> _last = {};
+  bool _adding = false;
+  ValueChanged<Set<T>>? _apply;
+  VoidCallback? _restore;
+
+  bool get active => _origin != null;
+  bool get moved => box.value != null;
+  bool get adding => _adding;
+
+  void begin(Offset from, Iterable<T> selected, ValueChanged<Set<T>> apply,
+      {bool? additive, VoidCallback? restore}) {
+    _origin = from;
+    _original = selected.toSet();
+    _last = _original;
+    _adding = additive ?? marqueeAdds;
+    _apply = apply;
+    _restore = restore;
+    _escape.begin(cancel);
+  }
+
+  void update(Offset at, Iterable<T> Function(Rect) hits) {
+    final origin = _origin;
+    if (origin == null) return;
+    final rect = Rect.fromPoints(origin, at);
+    if (rect == box.value) return;
+    box.value = rect;
+    final next = <T>{if (_adding) ..._original, ...hits(rect)};
+    if (setEquals(next, _last)) return;
+    _last = next;
+    _apply?.call(next);
+  }
+
+  void cancel() {
+    if (!active) return;
+    final restore = _restore;
+    if (restore != null) {
+      restore();
+    } else if (!setEquals(_last, _original)) {
+      _apply?.call(_original);
+    }
+    end();
+  }
+
+  void end() {
+    _escape.end();
+    _origin = null;
+    _apply = null;
+    _restore = null;
+    _original = {};
+    _last = {};
+    box.value = null;
+  }
+
+  void dispose() {
+    _escape.dispose();
+    box.dispose();
+  }
+}
 
 const double marqueeWashAlpha = 0.12;
 
@@ -28,11 +90,11 @@ class MarqueeBox extends StatelessWidget {
     return IgnorePointer(
       child: Container(
         decoration: BoxDecoration(
-          // **What is selected is one colour, and it is not the accent**
-          // (docs/impl/timeline-interaction.md P4): the box draws in the same
-          // `text_primary` the selection it makes will.
-          color: t.textPrimary.withValues(alpha: marqueeWashAlpha),
-          border: Border.all(color: t.textPrimary, width: 1),
+          color: Color.lerp(t.selectionFill, t.m.ink, 0.35)!
+              .withValues(alpha: marqueeWashAlpha * 2),
+          border:
+              Border.all(color: t.m.barRing(selected: true), width: t.m.edge),
+          borderRadius: BorderRadius.circular(t.m.rSm),
         ),
       ),
     );
@@ -42,29 +104,52 @@ class MarqueeBox extends StatelessWidget {
 class MarqueeOverlay extends StatelessWidget {
   final ValueListenable<Rect?> box;
 
-  const MarqueeOverlay({super.key, required this.box});
+  final Offset offset;
+  final Key? boxKey;
+  const MarqueeOverlay(
+      {super.key, required this.box, this.offset = Offset.zero, this.boxKey});
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+        child: ValueListenableBuilder<Rect?>(
+          valueListenable: box,
+          builder: (context, rect, _) =>
+              MarqueeFace(rect?.shift(offset), boxKey: boxKey),
+        ),
+      );
+}
+
+class MarqueeFace extends StatelessWidget {
+  final Rect? rect;
+  final Key? boxKey;
+  const MarqueeFace(this.rect, {super.key, this.boxKey});
 
   @override
   Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: ValueListenableBuilder<Rect?>(
-        valueListenable: box,
-        builder: (context, rect, _) => rect == null
-            ? const SizedBox.shrink()
-            : Stack(children: [
-                Positioned.fromRect(rect: rect, child: const MarqueeBox()),
-              ]),
+    final fade = ThemeScope.of(context).motion.hoverOut;
+    return IgnorePointer(
+      child: AnimatedSwitcher(
+        duration: Duration.zero,
+        reverseDuration: fade.duration,
+        switchOutCurve: FlippedCurve(fade.curve),
+        child: rect == null
+            ? null
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fromRect(
+                      key: boxKey, rect: rect!, child: const MarqueeBox())
+                ],
+              ),
       ),
     );
   }
 }
 
-class MarqueeSelect extends StatefulWidget {
-  /// The finished box, in this widget's own coordinates, and whether the drag
-  /// was **additive**: `Shift` or `Ctrl` held when it started, not at its
-  /// release.
-  final void Function(Rect rect, bool additive) onSelect;
-
+class MarqueeSelect<T> extends StatefulWidget {
+  final Iterable<T> Function() selected;
+  final Iterable<T> Function(Rect) hits;
+  final ValueChanged<Set<T>> onSelect;
   final VoidCallback onClear;
 
   /// When set, a click reports *where* it landed instead of calling
@@ -83,53 +168,56 @@ class MarqueeSelect extends StatefulWidget {
   /// through [onClaimedEnd], and no box is drawn.
   final bool Function(Offset local)? claim;
   final ValueChanged<Offset>? onClaimedMove;
+  final ValueChanged<Offset>? onClaimedPosition;
   final VoidCallback? onClaimedEnd;
+  final VoidCallback? onClaimedCancel;
 
   const MarqueeSelect({
     super.key,
+    required this.selected,
+    required this.hits,
     required this.onSelect,
     required this.onClear,
     this.onTapAt,
     this.box,
     this.claim,
     this.onClaimedMove,
+    this.onClaimedPosition,
     this.onClaimedEnd,
+    this.onClaimedCancel,
   });
 
   @override
-  State<MarqueeSelect> createState() => _MarqueeSelectState();
+  State<MarqueeSelect<T>> createState() => _MarqueeSelectState<T>();
 }
 
-class _MarqueeSelectState extends State<MarqueeSelect> {
+class _MarqueeSelectState<T> extends State<MarqueeSelect<T>> {
+  final _drag = MarqueeDrag<T>();
   Offset? _from;
-  Offset? _to;
-
   bool _additive = false;
-
   bool _claimed = false;
+  int? _pointer;
 
-  void _show(Offset? to) {
-    setState(() {
-      _to = to;
-      if (to == null) _from = null;
-    });
-    final from = _from;
-    widget.box?.value =
-        from == null || to == null ? null : Rect.fromPoints(from, to);
+  @override
+  void initState() {
+    super.initState();
+    _drag.box.addListener(_publish);
   }
 
-  void _finish() {
-    final from = _from;
-    final to = _to;
-    final additive = _additive;
-    _show(null);
-    if (from == null || to == null) return;
-    widget.onSelect(Rect.fromPoints(from, to), additive);
+  void _publish() => widget.box?.value = _drag.box.value;
+
+  @override
+  void dispose() {
+    _drag.dispose();
+    super.dispose();
   }
 
-  void _endClaim() {
+  void _endClaim({bool cancelled = false}) {
     _claimed = false;
-    widget.onClaimedEnd?.call();
+    final finish = cancelled
+        ? widget.onClaimedCancel ?? widget.onClaimedEnd
+        : widget.onClaimedEnd;
+    finish?.call();
   }
 
   @override
@@ -137,49 +225,68 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            // **Everything but the trackpad drags a box** — see [dragDevices]
-            // for why the trackpad's two-finger pan is left to the scrollable
-            // underneath.
-            supportedDevices: dragDevices,
-            onTap: widget.onTapAt == null ? widget.onClear : null,
-            onTapUp: widget.onTapAt == null
-                ? null
-                : (d) => widget.onTapAt!(d.localPosition),
-            // Down, not start: a pan's start position is where the slop was
-            // exceeded, which would eat the box's first corner and whatever
-            // sat nearest it.
-            onPanDown: (d) {
-              _from = d.localPosition;
-              final keys = HardwareKeyboard.instance;
-              _additive = keys.isShiftPressed ||
-                  keys.isControlPressed ||
-                  keys.isMetaPressed;
+          child: Listener(
+            onPointerDown: (event) => _pointer ??= event.pointer,
+            onPointerUp: (event) {
+              if (event.pointer == _pointer) _pointer = null;
             },
-            // Claimed at the start rather than the down, so a click that
-            // never moves is still a click.
-            onPanStart: (d) {
-              final from = _from;
-              _claimed = from != null && (widget.claim?.call(from) ?? false);
-              if (_claimed) {
-                _from = null;
-                return;
+            onPointerCancel: (event) {
+              if (event.pointer != _pointer) return;
+              _pointer = null;
+              _drag.cancel();
+              if (_claimed && widget.onClaimedCancel != null) {
+                _endClaim(cancelled: true);
               }
-              _show(d.localPosition);
             },
-            onPanUpdate: (d) => _claimed
-                ? widget.onClaimedMove?.call(d.delta)
-                : _show(d.localPosition),
-            onPanEnd: (_) => _claimed ? _endClaim() : _finish(),
-            onPanCancel: () => _claimed ? _endClaim() : _show(null),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              // **Everything but the trackpad drags a box** — see [dragDevices]
+              // for why the trackpad's two-finger pan is left to the scrollable
+              // underneath.
+              supportedDevices: dragDevices,
+              onTap: widget.onTapAt == null ? widget.onClear : null,
+              onTapUp: widget.onTapAt == null
+                  ? null
+                  : (d) => widget.onTapAt!(d.localPosition),
+              // Down, not start: a pan's start position is where the slop was
+              // exceeded, which would eat the box's first corner and whatever
+              // sat nearest it.
+              onPanDown: (d) {
+                _from = d.localPosition;
+                _additive = marqueeAdds;
+              },
+              // Claimed at the start rather than the down, so a click that
+              // never moves is still a click.
+              onPanStart: (d) {
+                final from = _from;
+                _claimed = from != null && (widget.claim?.call(from) ?? false);
+                if (_claimed) {
+                  widget.onClaimedPosition?.call(d.localPosition);
+                  _from = null;
+                  return;
+                }
+                if (from != null) {
+                  _drag.begin(
+                      from, widget.selected(), (ids) => widget.onSelect(ids),
+                      additive: _additive);
+                  _drag.update(d.localPosition, widget.hits);
+                }
+              },
+              onPanUpdate: (d) {
+                if (_claimed) {
+                  widget.onClaimedMove?.call(d.delta);
+                  widget.onClaimedPosition?.call(d.localPosition);
+                } else {
+                  _drag.update(d.localPosition, widget.hits);
+                }
+              },
+              onPanEnd: (_) => _claimed ? _endClaim() : _drag.end(),
+              onPanCancel: () =>
+                  _claimed ? _endClaim(cancelled: true) : _drag.cancel(),
+            ),
           ),
         ),
-        if (widget.box == null && _from != null && _to != null)
-          Positioned.fromRect(
-            rect: Rect.fromPoints(_from!, _to!),
-            child: const MarqueeBox(),
-          ),
+        if (widget.box == null) MarqueeOverlay(box: _drag.box),
       ],
     );
   }

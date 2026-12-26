@@ -18,7 +18,7 @@ fn clips(row: &LayerReference) -> Vec<Clip> {
         panic!("a Sequence layer");
     };
     clips.sort_by_key(|c| c.place_start);
-    clips
+    clips.into_vec()
 }
 
 /// Each clip's angle on a row, earliest first.
@@ -56,7 +56,9 @@ fn placed() -> (
         );
         let mut layer = crate::edits::base_layer(
             (*name).into(),
-            LayerKind::Sequence { clips: vec![clip] },
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
             ten,
             crate::edits::centred_transform(1920.0, 1080.0, 1920, 1080),
         );
@@ -83,7 +85,7 @@ fn placed() -> (
     assert_eq!(done, BridgeCutResult::Done);
     let layers = edit.get_layers().expect("layers");
     assert_eq!(layers.len(), 2, "a picture row and a sound row");
-    let (picture, sound) = (layers[0], layers[1]);
+    let (picture, sound) = (layers[0].clone(), layers[1].clone());
     (project, edit, picture, sound, mc, ids)
 }
 
@@ -168,22 +170,41 @@ fn a_multicam_clip_cuts_and_switches_its_halves() {
     assert_eq!(angles(&sound)[0], Some(recorder));
     assert_eq!(clips(&sound).len(), 4);
 
-    // A picture clip that plays its own sound never takes a sound angle.
     let (zero, one) = (
         BridgeRational { num: 0, den: 1 },
         BridgeRational { num: 1, den: 1 },
     );
     let placed = edit
-        .cut_place_multicam(None, mc, zero, one, 600, false, true, None, None)
+        .cut_place_multicam(None, mc, zero, one, 600, false, None, None)
         .expect("answered");
     assert_eq!(placed, BridgeCutResult::Done);
-    let heard = edit.get_layers().expect("layers")[0];
-    assert!(clips(&heard)[0].audible, "heard");
+    let rows = edit.get_layers().expect("layers");
+    let shot = clips(&rows[0]).remove(0);
+    assert!(!shot.audible);
+    let sound = rows
+        .iter()
+        .flat_map(clips)
+        .find(|c| c.audible && c.link == shot.link)
+        .expect("linked sound");
+    let next_angle = if sound.angle == Some(recorder) {
+        b
+    } else {
+        recorder
+    };
     assert_eq!(
-        edit.cut_to_angle(610, recorder, BridgeAngleSwitch::Sound, Some(heard), true)
-            .expect("answered"),
-        BridgeCutResult::Nothing
+        edit.cut_to_angle(
+            610,
+            next_angle,
+            BridgeAngleSwitch::Sound,
+            Some(rows[0].clone()),
+            true
+        )
+        .expect("answered"),
+        BridgeCutResult::Done
     );
+    assert!(clips(&rows[0])
+        .iter()
+        .all(|c| c.angle == shot.angle && !c.audible));
 }
 
 #[test]
@@ -249,49 +270,65 @@ fn switches_reach_only_the_rows_they_change() {
         BridgeRational { num: 0, den: 1 },
         BridgeRational { num: 1, den: 1 },
     );
-    edit.cut_place_multicam(None, mc, zero, one, 1900, false, true, None, None)
+    edit.cut_place_multicam(None, mc, zero, one, 1900, false, None, None)
         .expect("placed");
-    let heard = edit.get_layers().expect("layers")[0];
-    let before = angles(&heard)[0];
+    let shown = edit.get_layers().expect("layers").remove(0);
+    let front = angles(&shown)[0];
+    let heard = || angles(&sound).last().copied().flatten();
+    let before = heard();
     let step = edit
         .cut_step_angle(1910, true, BridgeAngleSwitch::Sound)
         .expect("answered");
     assert_eq!(step, BridgeCutResult::Done);
-    let after = angles(&heard)[0];
+    let after = heard();
     assert!(after != before && [Some(a), Some(b)].contains(&after));
+    assert_eq!(angles(&shown), [front]);
 
-    let other = if after == Some(a) { b } else { a };
+    let other = if front == Some(a) { b } else { a };
     let painted = edit
         .cut_paint_angle(1890, 1910, other, BridgeAngleSwitch::Picture, true)
         .expect("answered");
     assert_eq!(painted, BridgeCutResult::Done);
-    assert_eq!(angles(&heard)[..2], [Some(other), after]);
+    assert_eq!(angles(&shown)[..2], [Some(other), front]);
+    assert_eq!(heard(), after);
 }
 
 #[test]
 fn a_multicam_clip_in_a_slowed_group_cuts_at_the_frame_on_screen() {
     let (project, edit, picture, sound, _mc, [a, b, _]) = placed();
-    let rows = vec![picture.id(), sound.id()];
-    let group = edit.group_layers(rows, "Slow".into()).expect("grouped");
     let key = |second: i64, value: f64| lumit_core::anim::Keyframe {
         time: Rational::new(second, 1).expect("a time"),
         value,
         interp_in: lumit_core::anim::SideInterp::Linear,
         interp_out: lumit_core::anim::SideInterp::Linear,
     };
-    commit(
-        &project,
-        Op::SetGroupRetime {
-            comp: edit.id(),
-            group,
-            retime: Some(lumit_core::anim::Property {
-                animation: lumit_core::anim::Animation::Keyframed(
-                    [key(0, 0.0), key(10, 5.0)].into(),
-                ),
-                ..lumit_core::anim::Property::fixed(0.0)
-            }),
-        },
-    );
+    let slow = |ids| {
+        let group = edit.group_layers(ids, "Slow".into()).expect("grouped");
+        commit(
+            &project,
+            Op::SetGroupRetime {
+                comp: edit.id(),
+                group,
+                retime: Some(lumit_core::anim::Property {
+                    animation: lumit_core::anim::Animation::Keyframed(
+                        [key(0, 0.0), key(10, 5.0)].into(),
+                    ),
+                    ..lumit_core::anim::Property::fixed(0.0)
+                }),
+            },
+        );
+    };
+    slow(vec![picture.id()]);
+    let done = edit.cut_to_angle(60, b, BridgeAngleSwitch::Both, None, true);
+    assert_eq!(done.expect("answered"), BridgeCutResult::Done);
+    let (pic, snd) = (clips(&picture), clips(&sound));
+    assert_eq!(pic[1].place_start, Rational::new(1, 2).expect("a time"));
+    assert_eq!(snd[1].place_start, Rational::ONE);
+    assert_eq!(pic[1].link, snd[1].link);
+    project.undo().expect("undo cut");
+    project.undo().expect("undo Retime");
+    project.undo().expect("undo group");
+    slow(vec![picture.id(), sound.id()]);
     let there = edit.multicam_at(60, false).expect("read").expect("a clip");
     assert_eq!(there.frame, 30);
     let done = edit.cut_to_angle(60, b, BridgeAngleSwitch::Both, None, true);

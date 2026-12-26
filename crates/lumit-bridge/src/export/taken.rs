@@ -44,9 +44,9 @@ pub(crate) fn taken_by_another(
         || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
         || queue_list().iter().any(|row| {
             Some(row.id) != except
-                && files
-                    .iter()
-                    .any(|(p, _)| same(&row.out_path, p) || row.also.iter().any(|a| same(a, p)))
+                && files.iter().any(|(p, _)| {
+                    same_file(&row.out_path, p) || row.also.iter().any(|a| same_file(a, p))
+                })
                 && matches!(
                     row.state,
                     QueueRowState::Waiting | QueueRowState::Running { .. }
@@ -54,8 +54,16 @@ pub(crate) fn taken_by_another(
         })
 }
 
-fn same(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
+fn same_file(a: &str, b: &str) -> bool {
+    let plain = |path: &str| {
+        let path = path.to_lowercase();
+        if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path
+        }
+    };
+    plain(a) == plain(b)
 }
 
 /// The first of `name_2.ext`, `name_3.ext`, … that writes over nothing, for

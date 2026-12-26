@@ -7,9 +7,10 @@ import '../frb_generated.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `put_text_document`, `read_number`, `read`, `source`, `text_at_frame`, `write_number`, `write`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `put_text_document`, `read_number`, `read`, `text_at_frame`, `write_number`, `write`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
 
 enum BridgeNumberFormat {
   number,
@@ -112,39 +113,4 @@ class BridgeTextNumber {
           format == other.format &&
           rateNum == other.rateNum &&
           rateDen == other.rateDen;
-}
-
-class BridgeTextSource {
-  final BridgeScalar scalar;
-  final bool counts;
-  final int decimals;
-  final String text;
-  final bool driven;
-
-  const BridgeTextSource({
-    required this.scalar,
-    required this.counts,
-    required this.decimals,
-    required this.text,
-    required this.driven,
-  });
-
-  @override
-  int get hashCode =>
-      scalar.hashCode ^
-      counts.hashCode ^
-      decimals.hashCode ^
-      text.hashCode ^
-      driven.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeTextSource &&
-          runtimeType == other.runtimeType &&
-          scalar == other.scalar &&
-          counts == other.counts &&
-          decimals == other.decimals &&
-          text == other.text &&
-          driven == other.driven;
 }

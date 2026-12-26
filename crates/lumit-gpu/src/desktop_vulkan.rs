@@ -1,0 +1,394 @@
+#![allow(unsafe_code)]
+mod media_features;
+use ash::vk;
+use std::ffi::CStr;
+
+#[repr(C)]
+struct Vp9Features {
+    s_type: vk::StructureType,
+    p_next: *mut std::ffi::c_void,
+    video_decode_vp9: vk::Bool32,
+}
+
+unsafe impl vk::TaggedStructure for Vp9Features {
+    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_514_000);
+}
+unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Vp9Features {}
+unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
+
+#[derive(Clone)]
+pub struct VideoQueues {
+    local_heap: Option<LocalHeap>,
+    pub graphics_family: u32,
+    pub decode_family: u32,
+    pub decode_operations: u32,
+    pub encode_family: u32,
+    pub encode_operations: u32,
+    pub core_features: vk::PhysicalDeviceFeatures,
+    pub media_features: media_features::MediaFeatures,
+    pub presentation_queue: Option<u32>,
+}
+
+pub(crate) fn open(
+    adapter: &wgpu::Adapter,
+    descriptor: &wgpu::DeviceDescriptor<'_>,
+) -> Result<((wgpu::Device, wgpu::Queue), VideoQueues), String> {
+    #[cfg(windows)]
+    if crate::device::plain() {
+        return Err("safe graphics mode".into());
+    }
+    let features = descriptor.required_features;
+    // SAFETY: the raw device uses this adapter, its wgpu features and
+    // extensions, and the indicated graphics queue. Ownership passes to HAL.
+    let (open, queues) = unsafe {
+        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|adapter| {
+            let adapter = adapter.ok_or("Vulkan adapter unavailable")?;
+            let instance = adapter.shared_instance().raw_instance();
+            let physical = adapter.raw_physical_device();
+            let props = instance.get_physical_device_properties(physical);
+            if props.api_version < vk::API_VERSION_1_3 {
+                return Err("Vulkan media needs Vulkan 1.3".into());
+            }
+            if props.device_type == vk::PhysicalDeviceType::CPU {
+                return Err("software Vulkan adapter".into());
+            }
+            let available = instance
+                .enumerate_device_extension_properties(physical)
+                .map_err(|e| e.to_string())?;
+            let supports = |name: &CStr| {
+                available
+                    .iter()
+                    .any(|e| e.extension_name_as_c_str().ok() == Some(name))
+            };
+            let mut extensions = adapter.required_device_extensions(features);
+            #[cfg(windows)]
+            if supports(ash::khr::external_memory_win32::NAME)
+                && !extensions.contains(&ash::khr::external_memory_win32::NAME)
+            {
+                extensions.push(ash::khr::external_memory_win32::NAME);
+            }
+            let video_extensions = [vk::KHR_VIDEO_QUEUE_NAME, vk::KHR_VIDEO_DECODE_QUEUE_NAME];
+            let has_video = video_extensions.iter().all(|name| supports(name));
+            if has_video {
+                for name in video_extensions {
+                    if !extensions.contains(&name) {
+                        extensions.push(name);
+                    }
+                }
+            }
+            let mut maintenance = vk::PhysicalDeviceVideoMaintenance1FeaturesKHR::default();
+            if supports(vk::KHR_VIDEO_MAINTENANCE1_NAME) {
+                let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut maintenance);
+                instance.get_physical_device_features2(physical, &mut probe);
+            }
+            let mut encode_ops = vk::VideoCodecOperationFlagsKHR::empty();
+            if maintenance.video_maintenance1 == vk::TRUE
+                && supports(vk::KHR_VIDEO_QUEUE_NAME)
+                && supports(vk::KHR_VIDEO_ENCODE_QUEUE_NAME)
+            {
+                for (name, op) in [
+                    (
+                        vk::KHR_VIDEO_ENCODE_H264_NAME,
+                        vk::VideoCodecOperationFlagsKHR::ENCODE_H264,
+                    ),
+                    (
+                        vk::KHR_VIDEO_ENCODE_H265_NAME,
+                        vk::VideoCodecOperationFlagsKHR::ENCODE_H265,
+                    ),
+                ] {
+                    if supports(name) {
+                        encode_ops |= op;
+                        for ext in [
+                            vk::KHR_VIDEO_QUEUE_NAME,
+                            vk::KHR_VIDEO_ENCODE_QUEUE_NAME,
+                            name,
+                        ] {
+                            if !extensions.contains(&ext) {
+                                extensions.push(ext);
+                            }
+                        }
+                    }
+                }
+            }
+            if !encode_ops.is_empty() && !extensions.contains(&vk::KHR_VIDEO_MAINTENANCE1_NAME) {
+                extensions.push(vk::KHR_VIDEO_MAINTENANCE1_NAME);
+            }
+            let codecs = [
+                (
+                    vk::KHR_VIDEO_DECODE_H264_NAME,
+                    vk::VideoCodecOperationFlagsKHR::DECODE_H264,
+                ),
+                (
+                    vk::KHR_VIDEO_DECODE_H265_NAME,
+                    vk::VideoCodecOperationFlagsKHR::DECODE_H265,
+                ),
+                (
+                    vk::KHR_VIDEO_DECODE_AV1_NAME,
+                    vk::VideoCodecOperationFlagsKHR::DECODE_AV1,
+                ),
+            ];
+            let mut operations = vk::VideoCodecOperationFlagsKHR::empty();
+            for (name, codec) in codecs {
+                if has_video && supports(name) {
+                    if !extensions.contains(&name) {
+                        extensions.push(name);
+                    }
+                    operations |= codec;
+                }
+            }
+            let vp9_name = c"VK_KHR_video_decode_vp9";
+            let mut vp9 = Vp9Features {
+                s_type: <Vp9Features as vk::TaggedStructure>::STRUCTURE_TYPE,
+                p_next: std::ptr::null_mut(),
+                video_decode_vp9: vk::FALSE,
+            };
+            if has_video && supports(vp9_name) {
+                let mut probe = vk::PhysicalDeviceFeatures2::default().push_next(&mut vp9);
+                instance.get_physical_device_features2(physical, &mut probe);
+                if vp9.video_decode_vp9 != vk::FALSE {
+                    extensions.push(vp9_name);
+                    operations |= vk::VideoCodecOperationFlagsKHR::from_raw(0x8);
+                }
+            }
+            let count = instance.get_physical_device_queue_family_properties2_len(physical);
+            let mut video = vec![vk::QueueFamilyVideoPropertiesKHR::default(); count];
+            let mut families: Vec<_> = video
+                .iter_mut()
+                .map(|q| {
+                    let props = vk::QueueFamilyProperties2::default();
+                    if has_video || !encode_ops.is_empty() {
+                        props.push_next(q)
+                    } else {
+                        props
+                    }
+                })
+                .collect();
+            instance.get_physical_device_queue_family_properties2(physical, &mut families);
+            let properties: Vec<_> = families.iter().map(|q| q.queue_family_properties).collect();
+            drop(families);
+            let graphics = properties
+                .iter()
+                .position(|q| {
+                    q.queue_count >= 2
+                        && q.queue_flags
+                            .contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
+                })
+                .ok_or("no independent graphics queue for decoding")?;
+            let decode = properties
+                .iter()
+                .enumerate()
+                .filter(|(i, q)| {
+                    q.queue_flags.contains(vk::QueueFlags::VIDEO_DECODE_KHR)
+                        && video[*i].video_codec_operations.intersects(operations)
+                })
+                .max_by_key(|(i, _)| {
+                    (video[*i].video_codec_operations & operations)
+                        .as_raw()
+                        .count_ones()
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(graphics);
+            let encode = properties
+                .iter()
+                .enumerate()
+                .filter(|(i, q)| {
+                    q.queue_flags.contains(vk::QueueFlags::VIDEO_ENCODE_KHR)
+                        && video[*i].video_codec_operations.intersects(encode_ops)
+                })
+                .max_by_key(|(i, _)| {
+                    (video[*i].video_codec_operations & encode_ops)
+                        .as_raw()
+                        .count_ones()
+                })
+                .map(|(i, _)| i)
+                .unwrap_or(graphics);
+            let graphics_count = properties[graphics].queue_count.min(3) as usize;
+            let priorities = [1.0; 3];
+            let mut queues = vec![vk::DeviceQueueCreateInfo::default()
+                .queue_family_index(graphics as u32)
+                .queue_priorities(&priorities[..graphics_count])];
+            if graphics != decode {
+                queues.push(
+                    vk::DeviceQueueCreateInfo::default()
+                        .queue_family_index(decode as u32)
+                        .queue_priorities(&priorities[..1]),
+                );
+            }
+            if encode != graphics && encode != decode {
+                queues.push(
+                    vk::DeviceQueueCreateInfo::default()
+                        .queue_family_index(encode as u32)
+                        .queue_priorities(&priorities[..1]),
+                );
+            }
+            let mut sync = vk::PhysicalDeviceSynchronization2Features::default();
+            let mut ycbcr = vk::PhysicalDeviceSamplerYcbcrConversionFeatures::default();
+            let mut timeline = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+            let mut support = vk::PhysicalDeviceFeatures2::default()
+                .push_next(&mut sync)
+                .push_next(&mut ycbcr)
+                .push_next(&mut timeline);
+            instance.get_physical_device_features2(physical, &mut support);
+            if sync.synchronization2 == 0
+                || ycbcr.sampler_ycbcr_conversion == 0
+                || timeline.timeline_semaphore == 0
+            {
+                return Err("required Vulkan synchronization or plane sampling unavailable".into());
+            }
+            let expect = supports(vk::KHR_SHADER_EXPECT_ASSUME_NAME);
+            if expect && !extensions.contains(&vk::KHR_SHADER_EXPECT_ASSUME_NAME) {
+                extensions.push(vk::KHR_SHADER_EXPECT_ASSUME_NAME);
+            }
+            let names: Vec<_> = extensions.iter().map(|e| e.as_ptr()).collect();
+            let mut requested = adapter.physical_device_features(&extensions, features);
+            let mut base = vk::DeviceCreateInfo::default()
+                .queue_create_infos(&queues)
+                .enabled_extension_names(&names);
+            if !encode_ops.is_empty() {
+                base = base.push_next(&mut maintenance);
+            }
+            if vp9.video_decode_vp9 != vk::FALSE {
+                base = base.push_next(&mut vp9);
+            }
+            let info = requested.add_to_device_create(base);
+            let (raw, core_features, media_features) =
+                media_features::create(instance, physical, info, expect)
+                    .map_err(|e| e.to_string())?;
+            let caps = VideoQueues {
+                local_heap: (props.device_type == vk::PhysicalDeviceType::DISCRETE_GPU)
+                    .then(|| {
+                        LocalHeap::new(instance, physical, supports(vk::EXT_MEMORY_BUDGET_NAME))
+                    })
+                    .flatten(),
+                graphics_family: graphics as u32,
+                decode_family: decode as u32,
+                decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
+                encode_family: encode as u32,
+                encode_operations: (video[encode].video_codec_operations & encode_ops).as_raw(),
+                core_features,
+                media_features,
+                presentation_queue: (graphics_count >= 3).then_some(2),
+            };
+            let cleanup = raw.clone();
+            let open = adapter
+                .device_from_raw(
+                    raw,
+                    None,
+                    &extensions,
+                    features,
+                    &descriptor.memory_hints,
+                    graphics as u32,
+                    1,
+                )
+                .map_err(|e| {
+                    cleanup.destroy_device(None);
+                    format!("wrap Vulkan device: {e:?}")
+                })?;
+            Ok::<_, String>((open, caps))
+        })
+    }?;
+    let pair =
+        unsafe { adapter.create_device_from_hal::<wgpu::hal::api::Vulkan>(open, descriptor, None) }
+            .map_err(|e| e.to_string())?;
+    Ok((pair, queues))
+}
+
+#[derive(Clone, Copy)]
+struct LocalHeap {
+    index: usize,
+    capacity: u64,
+    can_query: bool,
+    #[cfg(windows)]
+    adapter: Option<(u64, u32)>,
+}
+
+pub struct CardMemory {
+    pub capacity: u64,
+    pub free: u64,
+    #[cfg(windows)]
+    pub adapter: Option<(u64, u32)>,
+}
+
+impl LocalHeap {
+    unsafe fn new(
+        instance: &ash::Instance,
+        physical: vk::PhysicalDevice,
+        can_query: bool,
+    ) -> Option<Self> {
+        let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
+        let (index, heap) = memory
+            .memory_heaps_as_slice()
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .max_by_key(|(_, h)| h.size)?;
+        #[cfg(windows)]
+        let adapter = {
+            let mut id = vk::PhysicalDeviceIDProperties::default();
+            let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
+            unsafe { instance.get_physical_device_properties2(physical, &mut props) };
+            (id.device_luid_valid == vk::TRUE && id.device_node_mask != 0).then(|| {
+                (
+                    u64::from_le_bytes(id.device_luid),
+                    id.device_node_mask.trailing_zeros(),
+                )
+            })
+        };
+        Some(Self {
+            index,
+            capacity: heap.size,
+            can_query,
+            #[cfg(windows)]
+            adapter,
+        })
+    }
+}
+
+impl crate::GpuContext {
+    pub fn set_transient_reserve(&self, bytes: u64) {
+        #[cfg(windows)]
+        let bytes = if crate::device::plain() { 0 } else { bytes };
+        // SAFETY: The allocator belongs to this device and only drains wholly unused blocks.
+        unsafe {
+            self.device
+                .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    if let Some(device) = device {
+                        device.set_transient_reserve(bytes);
+                    }
+                });
+        }
+    }
+
+    #[must_use]
+    pub fn card_memory(&self) -> Option<CardMemory> {
+        let heap = self.video_queues.as_ref()?.local_heap?;
+        let mut free = heap.capacity;
+        if heap.can_query {
+            unsafe {
+                self.device
+                    .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                        let device = device?;
+                        let instance = device.shared_instance().raw_instance();
+                        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+                        let mut props =
+                            vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+                        instance.get_physical_device_memory_properties2(
+                            device.raw_physical_device(),
+                            &mut props,
+                        );
+                        if budget.heap_budget[heap.index] != 0 {
+                            free = budget.heap_budget[heap.index]
+                                .saturating_sub(budget.heap_usage[heap.index]);
+                        }
+                        Some(())
+                    })?;
+            }
+        }
+        Some(CardMemory {
+            capacity: heap.capacity,
+            free,
+            #[cfg(windows)]
+            adapter: heap.adapter,
+        })
+    }
+}
