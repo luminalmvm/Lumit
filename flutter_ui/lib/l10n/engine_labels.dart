@@ -4506,6 +4506,8 @@ String addonTask(String task) {
       return l10n.addonTaskSpeech;
     case 'alignment':
       return l10n.speechWordTiming;
+    case 'diarization':
+      return l10n.transcriptStageSpeakers;
     case 'voice':
       return l10n.addonTaskVoice;
     default:
