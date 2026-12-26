@@ -365,6 +365,8 @@ impl Realiser<'_> {
                     && (shadows.2.is_none() || !l.three_d)
                     && coverage.is_none()
                     && texture.format().is_srgb()
+                    && texture.width() as f32 >= l.natural_size.0 * self.render_scale
+                    && texture.height() as f32 >= l.natural_size.1 * self.render_scale
                     && self.input_transform(colour_space).is_none()
                 {
                     texture.clone()

@@ -536,7 +536,12 @@ fn host_reason(job: &CompJob) -> Option<&'static str> {
             .any(|(_, want)| *want == lumit_core::fx::temporal::FlowWant::Measured)
     {
         Some("host_flow")
-    } else if !job.shutter.is_empty() {
+    } else if job.shutter_flow.is_some()
+        || job
+            .shutter
+            .iter()
+            .any(|sample| sample.blend.is_some() || !sample.offset.is_finite())
+    {
         Some("host_shutter")
     } else {
         None

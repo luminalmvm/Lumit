@@ -18,7 +18,8 @@ impl lumit_cache::ByteSized for Cached {
 pub(super) const CACHE_BYTES: usize = 512 * 1024 * 1024;
 
 pub(super) fn reads_window(job: &CompJob) -> bool {
-    !job.temporal.is_empty()
+    !job.shutter.is_empty()
+        || !job.temporal.is_empty()
         || job
             .cuts
             .iter()
@@ -43,6 +44,7 @@ pub(super) fn frames(job: &CompJob) -> impl Iterator<Item = usize> + '_ {
         std::iter::once(frame).chain(blend.map(|(frame, _)| frame))
     };
     pair(job.source_frame, job.blend)
+        .chain(job.shutter.iter().map(|sample| sample.source_frame))
         .chain(job.temporal.iter().map(|&(_, frame)| frame))
         .chain(job.cuts.iter().flat_map(move |cut| {
             let extra = match cut {
@@ -79,6 +81,11 @@ impl VideoSources {
             }
         };
         let mut pixels = CompLayerPixels::resident(job, picture(job)?);
+        for sample in &job.shutter {
+            let other = job.moment(sample);
+            let moment = CompLayerPixels::resident(&other, picture(&other)?);
+            pixels.shutter.push((sample.offset, Some(Box::new(moment))));
+        }
         for cut in &job.cuts {
             if let Cut::Moment(offset, other) = cut {
                 let moment = match other {
