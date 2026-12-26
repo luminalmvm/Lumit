@@ -45,9 +45,9 @@ use crate::{
         footage::FootageReference,
         state::PROJECTS,
         transcript::{
-            BridgeLanguage, BridgeSpeaker, BridgeSpeechReady, BridgeTranscribeEvent,
-            BridgeTranscribeOptions, BridgeTranscribeOutcome, BridgeTranscribeStage,
-            BridgeTranscript, BridgeWord,
+            BridgeLanguage, BridgeSpeaker, BridgeSpeechGroup, BridgeSpeechModel, BridgeSpeechReady,
+            BridgeTranscribeEvent, BridgeTranscribeOptions, BridgeTranscribeOutcome,
+            BridgeTranscribeStage, BridgeTranscript, BridgeWord,
         },
         BridgeError,
     },
@@ -362,6 +362,51 @@ pub(crate) fn ready() -> BridgeSpeechReady {
             .is_some_and(lumit_ml::speech::supports_speakers),
         translates: lumit_ml::speech::pick(true).is_some(),
     }
+}
+
+pub(crate) fn model(manifest: &str) -> Option<BridgeSpeechModel> {
+    use lumit_ml::{
+        manifest::{Arch, Task},
+        speech::{languages, routes},
+    };
+    let manifest = lumit_ml::manifest::parse(manifest).ok()?;
+    let arch = &manifest.model.as_ref()?.arch;
+    let group = match arch.task() {
+        Task::Speech => BridgeSpeechGroup::Recognition,
+        Task::Alignment => BridgeSpeechGroup::WordTiming,
+        Task::Diarization => BridgeSpeechGroup::Speakers,
+        _ => return None,
+    };
+    let id = manifest.id.as_str();
+    let hears = |code: &str| match group {
+        BridgeSpeechGroup::Recognition => routes::hears(id, arch, code),
+        BridgeSpeechGroup::WordTiming => routes::aligners(code).contains(&id),
+        BridgeSpeechGroup::Speakers => false,
+    };
+    let known: Vec<&str> = languages()
+        .iter()
+        .map(|(code, _)| *code)
+        .filter(|code| hears(code))
+        .collect();
+    let mut needs = Vec::new();
+    if group == BridgeSpeechGroup::Recognition && !routes::native(id) {
+        for timing in known.iter().flat_map(|code| routes::aligners(code)) {
+            if !needs.iter().any(|id| id == timing) {
+                needs.push((*timing).to_owned());
+            }
+        }
+    }
+    Some(BridgeSpeechModel {
+        name: manifest.name.clone(),
+        group,
+        size: manifest.download_size(),
+        languages: known.into_iter().map(str::to_owned).collect(),
+        installed: lumit_ml::store::pack(id).is_some_and(|p| !p.broken),
+        needs,
+        vocabulary: matches!(arch, Arch::Whisper(_)),
+        translates: matches!(arch, Arch::Whisper(w) if w.translates),
+        id: id.to_owned(),
+    })
 }
 
 /// The one job that may run.

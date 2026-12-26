@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::MlError,
-    manifest::{Arch, Task},
+    manifest::{Arch, Manifest, Task},
     runtime, store,
 };
 
@@ -155,32 +155,22 @@ pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::In
     packs
         .iter()
         .filter(|p| !p.broken)
-        .filter_map(|p| {
-            Some((
-                preference(
-                    &p.manifest.model.as_ref()?.arch,
-                    translate,
-                    language,
-                    choice,
-                )?,
-                p,
-            ))
-        })
+        .filter_map(|p| Some((preference(&p.manifest, translate, language, choice)?, p)))
         .max_by_key(|(score, _)| *score)
         .map(|(_, p)| p.clone())
 }
 
-pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) -> Option<u8> {
+pub fn preference(
+    manifest: &Manifest,
+    translate: bool,
+    language: &str,
+    choice: &str,
+) -> Option<u8> {
+    let arch = &manifest.model.as_ref()?.arch;
     if translate {
         return matches!(arch, Arch::Whisper(w) if w.translates).then_some(3);
     }
-    if matches!(arch, Arch::Whisper(_))
-        && matches!(choice, "" | "auto")
-        && (language.is_empty() || routes::models(language).is_empty())
-    {
-        return Some(1);
-    }
-    routes::rank(arch, language, choice)
+    routes::rank(&manifest.id, arch, language, choice)
 }
 
 #[must_use]
