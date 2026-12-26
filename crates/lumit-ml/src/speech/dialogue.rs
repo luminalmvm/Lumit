@@ -1,11 +1,18 @@
 mod overlap;
 use super::{
+    identify,
     nemotron::features::Filters,
     stages::{Draft, Phase, Step},
     voices::{unit, Voices},
-    Active, Heard, Options, Report, Source, Speakers, Speech, Voice,
+    Active, Checkpoint, Heard, Options, Report, Source, Speakers, Speech, Voice,
 };
-use crate::{error::MlError, manifest::Task, runtime, session::Session, store};
+use crate::{
+    error::MlError,
+    manifest::{Arch, Task},
+    runtime,
+    session::Session,
+    store,
+};
 use std::{
     fs::File,
     sync::atomic::{AtomicBool, Ordering},
@@ -43,19 +50,17 @@ impl Speech {
                     "SR-CorrNet"
                 }
                 .into();
-                runtime::select(Some(&source.arch), |device| {
-                    source.load(device, || match phase {
-                        Phase::Activity => Ok(Model::Turns(
-                            Session::on_device(path, "diarization.onnx", device)?,
-                            Filters::load(path)?,
-                        )),
-                        Phase::Separation => Ok(Model::Separator(Session::on_device(
-                            path,
-                            "sr-corrnet.onnx",
-                            device,
-                        )?)),
-                        _ => Err(MlError::ShapeMismatch),
-                    })
+                source.open(&self.failed, |device| match phase {
+                    Phase::Activity => Ok(Model::Turns(
+                        Session::on_device(path, "diarization.onnx", device)?,
+                        Filters::load(path)?,
+                    )),
+                    Phase::Separation => Ok(Model::Separator(Session::on_device(
+                        path,
+                        "sr-corrnet.onnx",
+                        device,
+                    )?)),
+                    _ => Err(MlError::ShapeMismatch),
                 })?
             };
             self.active = Active::Speakers(Box::new(loaded));
@@ -96,6 +101,9 @@ pub struct Stream<'a> {
     buf: Vec<f32>,
     index: usize,
     heard: Heard,
+    /// Where each of the plan's voices is in `heard`, once it has spoken.
+    ids: Vec<Option<usize>>,
+    incremental: bool,
 }
 impl<'a> Stream<'a> {
     pub(super) fn new(
@@ -118,7 +126,13 @@ impl<'a> Stream<'a> {
                 voices: vec![],
                 language: String::new(),
             },
+            ids: vec![],
+            incremental: false,
         }
+    }
+
+    pub(super) fn enable_checkpoints(&mut self) {
+        self.incremental = true;
     }
     pub(super) fn feed(
         &mut self,
@@ -140,12 +154,16 @@ impl<'a> Stream<'a> {
             let offset = self.index * STRIDE * HOP - left;
             let end = (left + STRIDE * HOP).min(n);
             let audio = &self.buf[..n];
+            let ends = n == end && finish && self.buf.len() == n;
+            let mut passage = None;
             if self.step.phase == Phase::Activity {
-                let Model::Turns(session, filters) = self.speech.speaker_model(Phase::Activity)?
-                else {
-                    return Err(MlError::ShapeMismatch);
-                };
-                let scores = activity(session, filters, audio)?;
+                let scores = self.speech.attempt(|speech| {
+                    let Model::Turns(session, filters) = speech.speaker_model(Phase::Activity)?
+                    else {
+                        return Err(MlError::ShapeMismatch);
+                    };
+                    activity(session, filters, audio)
+                })?;
                 self.plan.blocks.push(Block {
                     scores,
                     parts: vec![],
@@ -167,19 +185,15 @@ impl<'a> Stream<'a> {
                             if self.cancel.load(Ordering::Relaxed) {
                                 return Err(MlError::Cancelled);
                             }
-                            let Model::Separator(model) =
-                                self.speech.speaker_model(Phase::Separation)?
-                            else {
-                                return Err(MlError::ShapeMismatch);
-                            };
-                            block.parts.push(overlap::separate(
-                                model,
-                                audio,
-                                a,
-                                b,
-                                count,
-                                &mut self.plan.scratch,
-                            )?);
+                            let scratch = &mut self.plan.scratch;
+                            block.parts.push(self.speech.attempt(|speech| {
+                                let Model::Separator(model) =
+                                    speech.speaker_model(Phase::Separation)?
+                                else {
+                                    return Err(MlError::ShapeMismatch);
+                                };
+                                overlap::separate(model, audio, a, b, count, scratch)
+                            })?);
                         }
                     }
                     Phase::Identity => {
@@ -218,6 +232,8 @@ impl<'a> Stream<'a> {
                             first: self.plan.pass == 0,
                             ..self.step
                         };
+                        let mut said = Vec::new();
+                        let mut cut = end;
                         for channel in &mut block.streams {
                             let data = match channel.local {
                                 Some(i) => {
@@ -227,7 +243,7 @@ impl<'a> Stream<'a> {
                             };
                             let mut run =
                                 self.speech.begin(&options, Some(self.cancel), Some(step))?;
-                            run.state.batch.input = std::mem::take(&mut channel.draft);
+                            run.carry_on(&mut channel.draft);
                             run.feed_with_progress(data, &mut |_, _| Ok(()))?;
                             if let Some(result) =
                                 run.finish_step(&mut channel.draft, &mut |_, _| Ok(()))?
@@ -238,6 +254,9 @@ impl<'a> Stream<'a> {
                                 for mut word in result.words {
                                     let mid = ((word.start + word.end) * 8000.) as usize;
                                     if !(left..end).contains(&mid) {
+                                        if mid >= end {
+                                            cut = cut.min((word.start * 16000.) as usize);
+                                        }
                                         continue;
                                     }
                                     let from = (word.start.max(0.) * 100.) as usize;
@@ -266,16 +285,39 @@ impl<'a> Stream<'a> {
                                     word.voice = block.ids[local];
                                     word.start += offset as f64 / 16000.;
                                     word.end += offset as f64 / 16000.;
-                                    self.heard.words.push(word);
+                                    said.push(word);
                                 }
                             }
+                        }
+                        if self.step.last {
+                            said.sort_by(|a, b| a.start.total_cmp(&b.start));
+                            self.ids.resize(self.plan.voices.len(), None);
+                            for word in &mut said {
+                                let Some(index) = word.voice else { continue };
+                                let id = self.ids[index].get_or_insert_with(|| {
+                                    self.heard.voices.push(self.plan.voices[index].clone());
+                                    self.heard.voices.len() - 1
+                                });
+                                word.voice = Some(*id);
+                            }
+                            passage = (self.incremental && !ends && !said.is_empty()).then(|| {
+                                Checkpoint {
+                                    sample: (offset + cut) as u64,
+                                    heard: Heard {
+                                        language: self.heard.language.clone(),
+                                        words: said.clone(),
+                                        voices: self.heard.voices.clone(),
+                                    },
+                                }
+                            });
+                            self.heard.words.append(&mut said);
                         }
                     }
                 }
             }
-            report((offset + end) as f64 / 16000., None)?;
+            report((offset + end) as f64 / 16000., passage)?;
             self.index += 1;
-            if n == end && finish && self.buf.len() == n {
+            if ends {
                 self.buf.clear();
                 break;
             }
@@ -289,14 +331,12 @@ impl<'a> Stream<'a> {
         }
         if self.step.last {
             self.heard.words.sort_by(|a, b| a.start.total_cmp(&b.start));
-            let mut ids = vec![None; self.plan.voices.len()];
-            for word in &mut self.heard.words {
-                let Some(index) = word.voice else { continue };
-                let id = ids[index].get_or_insert_with(|| {
-                    self.heard.voices.push(self.plan.voices[index].clone());
-                    self.heard.voices.len() - 1
-                });
-                word.voice = Some(*id);
+            let whisper = matches!(self.speech.primary.arch, Arch::Whisper(_));
+            if self.options.language.is_none() && !whisper {
+                let words = self.heard.words.iter().map(|w| w.text.as_str());
+                if let Some(language) = identify::language(words) {
+                    self.heard.language = language.to_owned();
+                }
             }
             Ok(Some(self.heard))
         } else {

@@ -332,20 +332,17 @@ pub fn speech_routes() -> Vec<BridgeSpeechRoute> {
         .chain(languages().iter().map(|(code, _)| *code))
         .filter_map(|language| {
             let models = routes::models(language);
+            let aligners = routes::aligners(language);
             (!models.is_empty()).then(|| BridgeSpeechRoute {
                 language: language.into(),
                 compact: routes::compact(&models).to_owned(),
                 native_models: models
                     .iter()
-                    .filter(|id| routes::native(id))
+                    .filter(|id| routes::native(id) && !aligners.contains(&"native"))
                     .map(|&id| id.to_owned())
                     .collect(),
                 models: models.into_iter().map(String::from).collect(),
-                aligners: routes::aligners(language)
-                    .iter()
-                    .copied()
-                    .map(String::from)
-                    .collect(),
+                aligners: aligners.iter().copied().map(String::from).collect(),
             })
         })
         .collect()
@@ -376,15 +373,49 @@ pub fn speech_catalogue(
         .into_iter()
         .filter_map(|s| {
             let p = lumit_ml::manifest::parse(&s).ok()?;
-            let rank = lumit_ml::speech::preference(
-                &p.model.as_ref()?.arch,
-                translate,
-                language.trim(),
-                &model,
-            )?;
+            let rank = lumit_ml::speech::preference(&p, translate, language.trim(), &model)?;
             Some((rank, p.id))
         })
         .collect::<Vec<_>>();
     fits.sort_by_key(|(rank, _)| std::cmp::Reverse(*rank));
     fits.into_iter().map(|(_, id)| id).collect()
+}
+
+/// What a speech model is for.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeSpeechGroup {
+    Recognition,
+    WordTiming,
+    Speakers,
+}
+
+/// One speech model of the catalogue.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeSpeechModel {
+    pub id: String,
+    pub name: String,
+    pub group: BridgeSpeechGroup,
+    /// Bytes to download on this platform.
+    pub size: u64,
+    /// The codes of the languages it hears, empty for one that hears no words.
+    pub languages: Vec<String>,
+    pub installed: bool,
+    /// The word timing models it works with, the recommended first, when it
+    /// must have one beside it.
+    pub needs: Vec<String>,
+    /// Takes words to expect.
+    pub vocabulary: bool,
+    /// Writes other languages down in English.
+    pub translates: bool,
+}
+
+/// The speech models among the catalogue's `manifests`, in its order.
+#[frb(sync)]
+pub fn speech_models(manifests: Vec<String>) -> Vec<BridgeSpeechModel> {
+    manifests
+        .iter()
+        .filter_map(|text| crate::speech::model(text))
+        .collect()
 }

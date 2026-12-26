@@ -6,6 +6,7 @@ mod dialogue;
 mod fbank;
 mod features;
 mod giga;
+mod identify;
 mod languages;
 mod mel;
 pub(crate) mod nemotron;
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::MlError,
-    manifest::{Arch, Task},
+    manifest::{Arch, Manifest, Task},
     runtime, store,
 };
 
@@ -80,6 +81,9 @@ pub struct Speech {
     active: Active,
     provider: Option<&'static str>,
     cacheable: bool,
+    /// The models that failed on a graphics card, which the rest of the job
+    /// runs on the processor.
+    failed: Vec<String>,
     names: crate::manifest::Whisper,
     ear: vad::Ear,
     identity: [u8; 32],
@@ -155,32 +159,22 @@ pub fn select(translate: bool, language: &str, choice: &str) -> Option<store::In
     packs
         .iter()
         .filter(|p| !p.broken)
-        .filter_map(|p| {
-            Some((
-                preference(
-                    &p.manifest.model.as_ref()?.arch,
-                    translate,
-                    language,
-                    choice,
-                )?,
-                p,
-            ))
-        })
+        .filter_map(|p| Some((preference(&p.manifest, translate, language, choice)?, p)))
         .max_by_key(|(score, _)| *score)
         .map(|(_, p)| p.clone())
 }
 
-pub fn preference(arch: &Arch, translate: bool, language: &str, choice: &str) -> Option<u8> {
+pub fn preference(
+    manifest: &Manifest,
+    translate: bool,
+    language: &str,
+    choice: &str,
+) -> Option<u8> {
+    let arch = &manifest.model.as_ref()?.arch;
     if translate {
         return matches!(arch, Arch::Whisper(w) if w.translates).then_some(3);
     }
-    if matches!(arch, Arch::Whisper(_))
-        && matches!(choice, "" | "auto")
-        && (language.is_empty() || routes::models(language).is_empty())
-    {
-        return Some(1);
-    }
-    routes::rank(arch, language, choice)
+    routes::rank(&manifest.id, arch, language, choice)
 }
 
 #[must_use]
@@ -266,6 +260,7 @@ impl Speech {
             active: Active::Empty,
             provider: None,
             cacheable: true,
+            failed: Vec::new(),
             ear: vad::Ear::Loudness,
             names: names.clone(),
             identity: identity_for(installed, alignment),
@@ -281,30 +276,62 @@ impl Speech {
         self.active = Active::Empty;
     }
 
+    /// Give up on the graphics card for the model that has just failed on one,
+    /// or answer the error when that is not what went wrong.
+    fn recover(&mut self, error: MlError) -> Result<(), MlError> {
+        let (name, device) = match &self.active {
+            Active::Speakers(m) => (&m.name, m.device),
+            Active::Primary(m) => (&m.name, m.device),
+            Active::Russian(m) => (&m.name, m.device),
+            Active::Empty | Active::Timing(_) => return Err(error),
+        };
+        if !matches!(error, MlError::ModelFailed(_))
+            || device == runtime::Device::Cpu
+            || runtime::Device::requested()?.is_some()
+        {
+            return Err(error);
+        }
+        self.failed.push(name.clone());
+        self.cacheable = false;
+        self.release();
+        Ok(())
+    }
+
+    fn attempt<T>(
+        &mut self,
+        mut work: impl FnMut(&mut Self) -> Result<T, MlError>,
+    ) -> Result<T, MlError> {
+        match work(self) {
+            Err(error) => {
+                self.recover(error)?;
+                work(self)
+            }
+            done => done,
+        }
+    }
+
     fn engine(&mut self) -> Result<&mut Engine, MlError> {
         if !matches!(self.active, Active::Primary(_)) {
             self.release();
             let arch = &self.primary.arch;
             let path = &self.primary.path;
-            let engine = runtime::select(Some(arch), |device| {
-                self.primary.load(device, || match arch {
-                    Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
-                        path, w, device,
-                    )?))),
-                    Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(
-                        qwen::Model::open(path, device, arch)?,
-                    ))),
-                    Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
-                        path, device,
-                    )?))),
-                    Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
-                        recogniser::Recogniser::open(path, Some(*weights), device)?,
-                    ))),
-                    Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
-                        path, None, device,
-                    )?))),
-                    _ => Err(MlError::PackUnreadable),
-                })
+            let engine = self.primary.open(&self.failed, |device| match arch {
+                Arch::Whisper(w) => Ok(Engine::Whisper(Box::new(whisper::Whisper::open(
+                    path, w, device,
+                )?))),
+                Arch::QwenSmall | Arch::QwenLarge => Ok(Engine::Qwen(Box::new(qwen::Model::open(
+                    path, device, arch,
+                )?))),
+                Arch::Parakeet => Ok(Engine::Parakeet(Box::new(parakeet::Parakeet::open(
+                    path, device,
+                )?))),
+                Arch::Cohere { weights, .. } => Ok(Engine::Aligned(Box::new(
+                    recogniser::Recogniser::open(path, Some(*weights), device)?,
+                ))),
+                Arch::GigaAm => Ok(Engine::Aligned(Box::new(recogniser::Recogniser::open(
+                    path, None, device,
+                )?))),
+                _ => Err(MlError::PackUnreadable),
             })?;
             let provider = match &engine.model {
                 Engine::Whisper(w) => w.provider(),
@@ -340,10 +367,8 @@ impl Speech {
         if !matches!(self.active, Active::Russian(_)) {
             self.release();
             let source = self.russian.as_ref().ok_or(MlError::PackUnreadable)?;
-            let m = runtime::select(Some(&source.arch), |d| {
-                source.load(d, || {
-                    recogniser::Recogniser::open(&source.path, None, d).map(Box::new)
-                })
+            let m = source.open(&self.failed, |device| {
+                recogniser::Recogniser::open(&source.path, None, device).map(Box::new)
             })?;
             self.cacheable &= m.model.provider() == runtime::speech_provider(&source.arch);
             self.active = Active::Russian(m);
@@ -428,7 +453,7 @@ impl Speech {
         cancel: Option<&'a std::sync::atomic::AtomicBool>,
     ) -> Result<Run<'a>, MlError> {
         self.release();
-        self.cacheable = true;
+        self.cacheable = self.failed.is_empty();
         self.provider = None;
         self.begin(options, cancel, None)
     }
@@ -447,7 +472,8 @@ impl Speech {
         if step.is_none_or(|s| s.first) {
             self.ear = vad::Ear::open(&self.primary.path, &self.names)?;
         }
-        if !matches!(self.primary.arch, Arch::Whisper(_)) {
+        let aligns = step.is_some_and(|s| s.phase == stages::Phase::Alignment);
+        if aligns || !matches!(self.primary.arch, Arch::Whisper(_)) {
             if options.language.is_none() {
                 self.prepare_russian()?
             }

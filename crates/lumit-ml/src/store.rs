@@ -262,7 +262,7 @@ pub fn identity_on(manifest: &Manifest, provider: &str) -> [u8; 32] {
         {
             (runtime::speech_provider(arch), None)
         }
-        _ => (runtime::provider(), None),
+        _ => (provider, None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;
     let parts = [manifest.id.as_str(), manifest.version.as_str(), provider];
@@ -458,7 +458,7 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
     }
     for (download, file) in platform.active().skip(incoming - files.len()).zip(files) {
         let placed = match download.unpack {
-            Unpack::File => copy_file(file, download.size, &staging.join(&download.dest)),
+            Unpack::File => place_file(file, download.size, &staging.join(&download.dest)),
             Unpack::Zip => take_from_zip(file, download.size, &download.entries, &staging),
             Unpack::TarGz => tarball::take(file, download.size, &download.entries, &staging),
         };
@@ -529,7 +529,9 @@ pub fn remove(id: &str) -> Result<(), MlError> {
     gone
 }
 
-fn copy_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
+/// Put a file into the folder being built, sharing its bytes where both are on
+/// one disk so a pack of several gigabytes never needs twice its size.
+fn place_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
     let meta = fs::metadata(from).map_err(|e| MlError::Invalid(e.to_string()))?;
     if meta.len() != size {
         return Err(MlError::Invalid(format!(
@@ -538,8 +540,8 @@ fn copy_file(from: &Path, size: u64, to: &Path) -> Result<(), MlError> {
             meta.len()
         )));
     }
-    fs::copy(from, to)
-        .map(|_| ())
+    fs::hard_link(from, to)
+        .or_else(|_| fs::copy(from, to).map(|_| ()))
         .map_err(|e| MlError::Invalid(e.to_string()))
 }
 
@@ -671,8 +673,9 @@ mod tests {
         with_dir(Some(root.path().to_path_buf()));
 
         let plain = a_file(downloads.path(), "m.onnx", 12);
-        let installed = install(&one_file("plain", 12), &[plain]).unwrap();
+        let installed = install(&one_file("plain", 12), std::slice::from_ref(&plain)).unwrap();
         assert!(!installed.broken);
+        fs::remove_file(&plain).unwrap();
         assert_eq!(
             held(&root.path().join("plain")),
             vec!["addon.json", "model.onnx"]

@@ -1,8 +1,13 @@
 use super::*;
+use lumit_core::sequence::spoken::fillers::is_hesitation;
 
 /// The words a layer plays, per footage item, in source time: each item's
 /// transcript cut to the stretches of the file the layer plays.
-fn heard_words(doc: &Document, source: &Layer) -> Result<Vec<(Uuid, Vec<CueWord>)>, BridgeError> {
+fn heard_words(
+    doc: &Document,
+    source: &Layer,
+    fillers: bool,
+) -> Result<Vec<(Uuid, Vec<CueWord>)>, BridgeError> {
     let mut spans: Vec<(Uuid, f64, f64)> = Vec::new();
     spans_of(doc, source, 0, &mut spans);
     if spans.is_empty() {
@@ -30,6 +35,10 @@ fn heard_words(doc: &Document, source: &Layer) -> Result<Vec<(Uuid, Vec<CueWord>
             .iter()
             .enumerate()
             .filter(|(index, w)| {
+                if !fillers && (w.confidence == 0.0 || is_hesitation(&transcript.language, &w.text))
+                {
+                    return false;
+                }
                 if let Some(keep) = &keep {
                     return keep.contains(&(*item, *index));
                 }
@@ -272,7 +281,7 @@ pub(crate) fn create(
     if layer.audio_only && matches!(layer.kind, LayerKind::Sequence { .. }) {
         return scoped(comp_ref, vec![source], Vec::new(), None, options, look);
     }
-    let heard = heard_words(&doc, layer)?;
+    let heard = heard_words(&doc, layer, options.fillers)?;
     let limits = limits_in(comp, &options.limits);
     let mut speakers: Vec<lumit_core::transcript::Speaker> = Vec::new();
     let mut language = String::new();
@@ -291,24 +300,10 @@ pub(crate) fn create(
     let names = |id: Uuid| speakers.iter().find(|s| s.id == id).map(|s| s.name.clone());
     let mut cues_out = Vec::new();
     for (item, words) in &heard {
-        let language = doc
-            .transcripts
-            .get(item)
-            .map_or("", |t| t.language.as_str());
-        let words: Vec<CueWord> = if options.fillers {
-            words.clone()
-        } else {
-            words
-                .iter()
-                .filter(|w| {
-                    !lumit_core::sequence::spoken::fillers::is_hesitation(language, &w.text)
-                })
-                .cloned()
-                .collect()
-        };
         let mut groups = std::collections::BTreeMap::new();
         for w in words {
-            groups.entry(w.speaker).or_insert_with(Vec::new).push(w);
+            let group = groups.entry(w.speaker).or_insert_with(Vec::new);
+            group.push(w.clone());
         }
         for mut cue in groups
             .into_values()

@@ -1,4 +1,4 @@
-use super::{Run, Word, CHUNK, RATE, WINDOW};
+use super::{fillers, Run, Word, CHUNK, PARAGRAPH, RATE, WINDOW};
 use crate::{
     error::MlError,
     session::Session,
@@ -8,11 +8,12 @@ use crate::{
         features::MAX_SAMPLES as COHERE,
         giga,
         recogniser::{append, quietest, Recogniser},
+        routes,
         vad::Ear,
         Arch, Engine, Source, Speech,
     },
 };
-use std::ops::Range;
+use std::{collections::VecDeque, ops::Range};
 
 fn quiet(audio: &[f32]) -> usize {
     quietest(&audio[WINDOW..COHERE - RATE / 10]) + WINDOW
@@ -49,6 +50,7 @@ enum Words {
 pub(in crate::speech) struct Passage {
     span: Range<usize>,
     words: Words,
+    opens: bool,
 }
 
 #[derive(Default, Debug)]
@@ -99,7 +101,7 @@ impl Run<'_> {
         if !batch.incremental || (batch.reported_at > 0 && end < batch.reported_at + WINDOW) {
             return None;
         }
-        let heard = self.checkpoint()?;
+        let heard = self.checkpoint(self.state.batch.reported_at..end)?;
         self.state.batch.reported_at = end;
         Some(crate::speech::Checkpoint {
             sample: end as u64,
@@ -115,6 +117,48 @@ impl Run<'_> {
             return Err(MlError::Cancelled);
         }
         Ok(())
+    }
+
+    /// Whisper's words as passages for the word timing model, with the gaps an
+    /// "um" belongs in for its voices.
+    pub(in crate::speech) fn written(&mut self) -> VecDeque<Passage> {
+        let state = &mut self.state;
+        let mut words = std::mem::take(&mut state.words);
+        words.sort_by(|a, b| a.start.total_cmp(&b.start));
+        let at = |seconds: f64| (seconds.max(0.) * RATE as f64) as usize;
+        let (mut words, gaps): (Vec<_>, Vec<_>) = fillers(words, &state.voiced)
+            .into_iter()
+            .partition(|w| w.confidence > 0.);
+        state.voiced = gaps.iter().map(|w| (at(w.start), at(w.end))).collect();
+        let mut out = VecDeque::<Passage>::new();
+        while let Some(first) = words.first() {
+            let (from, opens) = (first.start, first.opens);
+            let n = (1..words.len())
+                .find(|&i| {
+                    words[i].start - words[i - 1].end >= PARAGRAPH
+                        || words[i].end - from >= 25.
+                        || (words[i].opens && words[i].window != words[i - 1].window)
+                })
+                .unwrap_or(words.len());
+            let next = words.get(n).map_or(f64::MAX, |w| w.start);
+            let last = words[..n].iter().map(|w| w.end).fold(from, f64::max);
+            let before = out.back().map_or(0, |p| p.span.end);
+            let start = at(from - 0.25).max(before);
+            let end = at((last + 0.25).min(next).max(last + 0.02));
+            let offset = start as f64 / RATE as f64;
+            let timed = words.drain(..n).map(|w| Timed {
+                text: w.text,
+                start: w.start - offset,
+                end: w.end.max(w.start + 0.01) - offset,
+                probability: w.confidence,
+            });
+            out.push_back(Passage {
+                words: Words::Native(timed.collect()),
+                span: start..end.min(state.received).max(start),
+                opens,
+            });
+        }
+        out
     }
 
     fn detecting(&self) -> bool {
@@ -238,20 +282,30 @@ impl Run<'_> {
                     .as_ref()
                     .ok_or(MlError::PackUnreadable)?,
             )?;
-            Words::Detected(detect(audio, detector, self.speech.russian()?)?)
+            Words::Detected(
+                self.speech
+                    .attempt(|speech| detect(audio, detector, speech.russian()?))?,
+            )
         } else {
-            match self.speech.engine()? {
-                Engine::Qwen(m) => Words::Text(m.recognise(
-                    audio,
-                    language.ok_or(MlError::PackUnreadable)?,
-                    self.cancel,
-                )?),
-                Engine::Parakeet(m) => Words::Native(m.recognise(audio)?),
-                Engine::Aligned(m) => Words::Native(m.recognise(audio, language)?),
-                Engine::Whisper(_) => return Err(MlError::PackUnreadable),
-            }
+            let cancel = self.cancel;
+            self.speech.attempt(|speech| {
+                Ok(match speech.engine()? {
+                    Engine::Qwen(m) => Words::Text(m.recognise(
+                        audio,
+                        language.ok_or(MlError::PackUnreadable)?,
+                        cancel,
+                    )?),
+                    Engine::Parakeet(m) => Words::Native(m.recognise(audio)?),
+                    Engine::Aligned(m) => Words::Native(m.recognise(audio, language)?),
+                    Engine::Whisper(_) => return Err(MlError::PackUnreadable),
+                })
+            })?
         };
-        state.batch.passages.push(Passage { span, words });
+        state.batch.passages.push(Passage {
+            span,
+            words,
+            opens: false,
+        });
         Ok(())
     }
 
@@ -268,8 +322,10 @@ impl Run<'_> {
                     let mut tail = [0.; 480];
                     let audio =
                         samples(&self.state.audio, self.state.base, &passage.span, &mut tail)?;
-                    passage.words =
-                        Words::Native(complete(audio, self.speech, std::mem::take(parts))?);
+                    let words = self
+                        .speech
+                        .attempt(|speech| complete(audio, speech, parts))?;
+                    passage.words = Words::Native(words);
                     if self.step.is_none() && self.speech.timing.is_some() {
                         progress(self.progress(1, passage.span.end), None)?;
                     }
@@ -279,14 +335,19 @@ impl Run<'_> {
         if self.step.is_some_and(|s| !s.last) {
             self.state.batch.output.spans.extend(passages.drain(..));
         }
-        for Passage { span, words } in passages {
+        let fits = self.speech.timing.as_ref().is_some_and(|source| {
+            let language = self.state.language.as_deref().unwrap_or_default();
+            let mut ids = routes::aligners(language).iter();
+            ids.any(|id| source.path.ends_with(id))
+        });
+        for Passage { span, words, opens } in passages {
             self.check_cancel()?;
             let mut tail = [0.; 480];
             let audio = samples(&self.state.audio, self.state.base, &span, &mut tail)?;
             let timed = match words {
                 Words::Text(text) => self.speech.aligner()?.transcribed(audio, text)?,
                 Words::Native(mut timed) => {
-                    if !timed.is_empty() && self.speech.timing.is_some() {
+                    if !timed.is_empty() && fits {
                         self.speech.aligner()?.refine(audio, &mut timed);
                     }
                     timed
@@ -295,7 +356,7 @@ impl Run<'_> {
             };
             self.check_cancel()?;
             let end = span.end;
-            self.publish(span, timed)?;
+            self.publish(span, timed, opens);
             let pass = usize::from(self.speech.timing.is_some()) + usize::from(self.detecting());
             let last_window =
                 self.step.is_some_and(|s| !s.first) && self.state.batch.input.spans.is_empty();
@@ -317,17 +378,8 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn publish(&mut self, span: Range<usize>, timed: Vec<Timed>) -> Result<(), MlError> {
+    fn publish(&mut self, span: Range<usize>, timed: Vec<Timed>, mut opens: bool) {
         let state = &mut self.state;
-        let language = state.options.language.as_deref();
-        if language.is_none() && !timed.is_empty() {
-            let russian = (state.words.is_empty() || state.language.as_deref() == Some("ru"))
-                && timed.iter().any(|w| cyrillic(&w.text))
-                && !timed
-                    .iter()
-                    .any(|w| w.text.chars().any(|c| c.is_ascii_alphabetic()));
-            state.language = russian.then(|| "ru".into());
-        }
         let offset = span.start as f64 / RATE as f64;
         let limit = span.end as f64 / RATE as f64;
         for w in timed {
@@ -342,11 +394,10 @@ impl Run<'_> {
                 end,
                 confidence: w.probability.clamp(0.01, 1.),
                 window: state.windows,
-                opens: false,
+                opens: std::mem::take(&mut opens),
             });
         }
         state.windows += 1;
-        Ok(())
     }
 }
 
@@ -391,7 +442,11 @@ fn detect(
     Ok(passages)
 }
 
-fn complete(audio: &[f32], speech: &mut Speech, passages: Detected) -> Result<Vec<Timed>, MlError> {
+fn complete(
+    audio: &[f32],
+    speech: &mut Speech,
+    passages: &Detected,
+) -> Result<Vec<Timed>, MlError> {
     let mut recognise = |samples: &[f32]| {
         let Engine::Aligned(m) = speech.engine()? else {
             return Err(MlError::PackUnreadable);
@@ -404,7 +459,7 @@ fn complete(audio: &[f32], speech: &mut Speech, passages: Detected) -> Result<Ve
         if span.start >= from + 480 {
             append(&mut result, from, recognise(&audio[from..span.start])?);
         }
-        append(&mut result, span.start, words);
+        append(&mut result, span.start, words.clone());
         from = span.end;
     }
     if audio.len() >= from + 480 {

@@ -63,3 +63,44 @@ fn continuous_shuttle_preserves_pitch_or_transposes_and_stops() {
         }
     }
 }
+
+#[test]
+fn a_loud_mix_is_limited_and_never_cut_while_shuttling() {
+    let rate = 48_000u32;
+    let samples: Vec<f32> = (0..rate as usize * 4)
+        .flat_map(|n| [(std::f32::consts::TAU * 337.0 * n as f32 / rate as f32).sin() * 2.0; 2])
+        .collect();
+    let shared = Shared::new(Some(plan_of(Arc::new(AudioBuffer { rate, samples }))));
+    let (mut scrub, mut work) = (Scrub::new(rate), MixWork::new(rate));
+    let mut plans = crate::held::Plans::new(rate, &shared);
+    let mut out = vec![0.0f32; 480 * 2];
+    let ceiling = crate::mix::MASTER_CEILING;
+    for mode in [Mode::Speech, Mode::Spectral, Mode::VariSpeed] {
+        shared.shuttle.store(
+            Cursor::new(rate as usize, 150, mode).encode(),
+            Ordering::Release,
+        );
+        let mut heard = Vec::new();
+        for n in 0..60 {
+            fill(
+                &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+            );
+            if n >= 12 {
+                heard.extend(out.chunks_exact(2).map(|p| p[0].abs()));
+            }
+        }
+        let flat = heard.iter().filter(|v| **v > ceiling * 0.99).count();
+        assert!(heard.iter().all(|v| *v <= ceiling));
+        assert!(heard.iter().any(|v| *v > ceiling * 0.8));
+        assert!(
+            flat * 5 < heard.len(),
+            "mode {} sits at the ceiling for {flat} of {}",
+            mode as u8,
+            heard.len()
+        );
+        shared.shuttle.store(0, Ordering::Release);
+        fill(
+            &shared, &mut plans, &mut scrub, &mut work, None, &mut out, 2,
+        );
+    }
+}

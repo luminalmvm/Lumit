@@ -114,6 +114,14 @@ pub fn addon_accepts(manifest: String) -> bool {
     lumit_ml::manifest::parse(&manifest).is_ok()
 }
 
+/// Bytes free on the disk addons are kept on, or `None` when it will not say,
+/// so a download that cannot fit is turned down before it starts.
+#[frb(sync)]
+#[must_use]
+pub fn addon_space() -> Option<u64> {
+    crate::framecache::disk::free_bytes(&store::dir()?)
+}
+
 /// Install an addon from its manifest and the files Dart fetched and verified,
 /// one file per download of this platform's block, in the manifest's order.
 ///

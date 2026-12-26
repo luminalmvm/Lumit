@@ -39,6 +39,8 @@ pub(super) struct Source {
 #[derive(Debug)]
 pub(super) struct Resident<T> {
     pub model: T,
+    pub name: String,
+    pub device: runtime::Device,
     _memory: Option<Reservation>,
     _display: Display,
 }
@@ -58,6 +60,20 @@ impl Source {
             detecting: false,
             bytes: pack.manifest.size,
         })
+    }
+
+    /// Load this on the best device there is, or on the processor when it is
+    /// one of `failed`, the models a graphics card has already let down.
+    pub fn open<T>(
+        &self,
+        failed: &[String],
+        mut open: impl FnMut(runtime::Device) -> Result<T, MlError>,
+    ) -> Result<Resident<T>, MlError> {
+        let mut load = |device| self.load(device, || open(device));
+        if failed.contains(&self.name) {
+            return load(runtime::Device::Cpu);
+        }
+        runtime::select(Some(&self.arch), load)
     }
 
     pub fn load<T>(
@@ -101,6 +117,8 @@ impl Source {
         *ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
         Ok(Resident {
             model,
+            name: self.name.clone(),
+            device,
             _memory: memory,
             _display: display,
         })

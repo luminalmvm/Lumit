@@ -1,7 +1,31 @@
-use super::cues::{Cue, CueWord};
+use super::cues::{spaced, Cue, CueWord};
+use super::{space_before, words_of};
 use crate::time::Rational;
 
-fn tokens(text: &str) -> (Vec<String>, Vec<usize>) {
+/// `typed`, whose script puts no spaces between words, cut where `old` cut it.
+fn split_like(typed: &str, old: &[CueWord], out: &mut Vec<String>) {
+    let mut loose = String::new();
+    let mut rest = typed;
+    while let Some(first) = rest.chars().next() {
+        let kept = old
+            .iter()
+            .map(|w| w.text.trim_end())
+            .filter(|t| !t.is_empty() && !spaced(t, t))
+            .filter(|t| rest.starts_with(t))
+            .max_by_key(|t| t.len());
+        if let Some(kept) = kept {
+            out.extend(words_of(&std::mem::take(&mut loose)));
+            out.push(kept.to_owned());
+            rest = &rest[kept.len()..];
+        } else {
+            loose.push(first);
+            rest = &rest[first.len_utf8()..];
+        }
+    }
+    out.extend(words_of(&loose));
+}
+
+fn tokens(text: &str, old: Option<&[CueWord]>) -> (Vec<String>, Vec<usize>) {
     let mut out: Vec<String> = Vec::new();
     let mut breaks = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -25,8 +49,17 @@ fn tokens(text: &str) -> (Vec<String>, Vec<usize>) {
                     prefix.push(' ');
                 }
             } else {
-                prefix.push_str(token);
-                out.push(std::mem::take(&mut prefix));
+                let from = out.len();
+                match old {
+                    Some(old) => split_like(token, old, &mut out),
+                    None => out.push(token.to_owned()),
+                }
+                if let Some(first) = out.get_mut(from) {
+                    first.insert_str(0, &std::mem::take(&mut prefix));
+                }
+                if from > start {
+                    space_before(&mut out, from);
+                }
             }
         }
         if !prefix.is_empty() {
@@ -56,7 +89,7 @@ pub(super) fn split_legacy(cue: &mut Cue) {
         {
             continue;
         }
-        let (pieces, _) = tokens(&w.text);
+        let (pieces, _) = tokens(&w.text, None);
         let count = pieces.len();
         if count < 2 {
             continue;
@@ -86,7 +119,7 @@ fn distribute(from: Rational, to: Rational, i: usize, count: usize) -> Rational 
 }
 
 pub fn retimed(old: &Cue, text: &str) -> Cue {
-    let (tokens, breaks) = tokens(text);
+    let (tokens, breaks) = tokens(text, Some(&old.words));
     let mut next = old.clone();
     next.words.clear();
     next.breaks = breaks;
