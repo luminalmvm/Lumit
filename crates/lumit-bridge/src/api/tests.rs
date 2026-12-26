@@ -2198,7 +2198,7 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
 /// Precompose moving every attribute: the chosen layers go into a new comp as
 /// they were, one Precomp layer stands where the topmost of them stood, timing
 /// is untouched, and the whole move is one undo step.
-mod precompose;
+mod precompose_tests;
 
 /// Converting the mix to a precomp, the two-level pack
 /// (docs/impl/audio-timeline.md §2, plan 13): a comp per audio row holding one

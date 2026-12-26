@@ -113,7 +113,7 @@ class MediaLibrary extends ChangeNotifier {
       asset.managed ? _whole(asset.path) : asset.path;
   File get _backup => File('${_file.path}.bak');
   List<Object?> _unread = const [];
-  DateTime? _readAt;
+  (DateTime, int)? _read;
 
   bool lost(String parent) =>
       parent.isNotEmpty &&
@@ -132,12 +132,15 @@ class MediaLibrary extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<(DateTime, int)> get _written async {
+    final stat = await _file.stat();
+    return (stat.modified, stat.size);
+  }
+
   Future<void> refresh() {
     final done = _pending.then((_) async {
       await ready;
-      final stat = await _file.stat();
-      if (failed ||
-          stat.type == FileSystemEntityType.file && stat.modified != _readAt) {
+      if (failed || await _file.exists() && await _written != _read) {
         await _load();
       }
     });
@@ -159,7 +162,7 @@ class MediaLibrary extends ChangeNotifier {
       try {
         final found = await _decode(await file.readAsBytes());
         if (damaged) await _setAside();
-        _readAt = (await _file.stat()).modified;
+        _read = await _written;
         return found;
       } on FormatException {
         damaged = true;
@@ -211,7 +214,7 @@ class MediaLibrary extends ChangeNotifier {
         } finally {
           if (await temp.exists()) await temp.delete();
         }
-        _readAt = (await _file.stat()).modified;
+        _read = await _written;
         _take((read: next.values.toList(), unread: unread));
         await _drop(before.difference(_used));
       });
@@ -352,7 +355,6 @@ class MediaLibrary extends ChangeNotifier {
     _stop?.call();
   }
 
-  /// Runs a save the engine can stop part way, and gives back null when it was.
   Future<T?> save<T>(void Function() stop, Future<T?> Function() task) async {
     if (cancelled) return null;
     _stop = stop;

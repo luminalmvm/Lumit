@@ -76,6 +76,17 @@ void main() {
     expect(first.entries, hasLength(6));
   });
 
+  test('a change within the same tick of the clock is still seen', () async {
+    final first = MediaLibrary.current;
+    await first.add([media('a')]);
+    final at = (await catalogue().stat()).modified;
+    final second = another();
+    await second.add([media('b')]);
+    await catalogue().setLastModified(at);
+    await first.refresh();
+    expect(first.entries, hasLength(2));
+  });
+
   test('two windows saving at once keep both', () async {
     final first = MediaLibrary.current, second = another();
     await Future.wait([
