@@ -9,18 +9,6 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub fn is_filler(text: &str) -> bool {
-    let bare: String = text
-        .chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    matches!(
-        bare.as_str(),
-        "um" | "umm" | "uh" | "uhh" | "er" | "erm" | "ah" | "hmm" | "mm" | "mhm" | "eh"
-    )
-}
-
 #[derive(Clone, PartialEq)]
 struct Word {
     clip: Uuid,
@@ -46,8 +34,12 @@ fn words(
             if !whole && !rows.contains(&h.row) && !clips.contains(&clip) {
                 return None;
             }
-            let w = doc.transcripts.get(&h.item)?.words.get(h.index)?;
-            if !fillers && is_filler(&w.text) {
+            let transcript = doc.transcripts.get(&h.item)?;
+            let w = transcript.words.get(h.index)?;
+            let filler = || {
+                w.confidence == 0.0 || spoken::fillers::is_hesitation(&transcript.language, &w.text)
+            };
+            if !fillers && filler() {
                 return None;
             }
             Some(Word {
