@@ -1,6 +1,6 @@
 ---
 title: Cutting
-description: Cut footage on tracks of clips in the Cut workspace.
+description: Cut footage on tracks of clips in the NLE workspace.
 sidebar:
   order: 8.5
 ---
@@ -8,15 +8,15 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
-The **Cut** workspace arranges Lumit for cutting footage: the composition in the Viewer, with a
+The **NLE** workspace arranges Lumit for cutting footage: the composition in the Viewer, with a
 **source view** beside it once footage is loaded, and the **NLE timeline** across the bottom
 with the [Mixer](/panels/audio/#mixer) at its right. **Window ▸ Panels ▸ NLE timeline** shows the
 NLE timeline in any workspace.
 
-<Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
+<Shot file="cut-workspace.png" caption="The NLE workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
 
 After importing footage into a project without a composition, choose **New composition**
-in the Viewer. **Start in Cut with video and audio tracks** selects **Automatic**
+in the Viewer. **Start in NLE with video and audio tracks** selects **Automatic**
 duration by default. Change it in **Composition settings** at any time.
 
 Automatic duration follows the last picture or sound, including gaps before it.
@@ -34,7 +34,7 @@ The NLE timeline shows the open composition. Each track is a layer of that compo
 the same composition opens in the [Compositing timeline](/panels/timeline/) and the
 [Audio timeline](/panels/audio/#audio-timeline).
 
-Choose **Composition ▸ New composition…** and select **Start in Cut with video and
+Choose **Composition ▸ New composition…** and select **Start in NLE with video and
 audio tracks** for an empty Video track and Audio track. Open a nested composition
 through a clip to work at the frame shown by that placement. The timeline header shows how you got there. Click a parent name to
 return to its original playhead position and selection. A shared source shows
@@ -48,7 +48,7 @@ Programme into Intro.
 ### Exchange timelines
 
 Choose **File ▸ Import ▸ OpenTimelineIO timeline…** to bring an `.otio` file
-into the current project as a new timeline. The import opens in Cut and is
+into the current project as a new timeline. The import opens in NLE and is
 one undo step. Missing media keeps its place and can be relinked in Project.
 
 Choose **File ▸ Export as ▸ OpenTimelineIO timeline…** to write the current
@@ -173,12 +173,12 @@ The reveal updates as you add or remove keyframes. Shortcuts follow the selectio
 For example, `P` shows a selected clip's Position. Select the track header and press
 `P` for the whole track's Position.
 
-With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
+With **Settings ▸ Timeline ▸ NLE tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
 With the setting off, a track moves among the tracks on its side of the line.
 
 Drag the top edge of a video header upwards to make the track taller. For audio,
-drag the bottom edge downwards. With **Cut tracks in any order** on, every track
+drag the bottom edge downwards. With **NLE tracks in any order** on, every track
 resizes from the bottom. Double-click the resize edge to reset its height. Heights are saved with the
 project. Drag the headers' right edge to make them wider or narrower, from 120 to 480
 pixels. Double-click that edge, or right-click it for **Reset width**, to put them back.
@@ -262,9 +262,9 @@ and layer editing. Each plain title or rectangle has its own artwork. Titles ins
 using a favourite template show the template's published controls.
 
 To draw artwork directly, use the **Type**, **Shape** or **Pen** tool in the Viewer.
-On Cut, new artwork is placed as a clip. In the compositing layouts, the tools work
+In NLE, new artwork is placed as a clip. In the compositing layouts, the tools work
 with layers. **Layer ▸ New** also places Text, Solid and Adjustment clips when
-you use it from Cut. Select a Shape clip on Cut to
+you use it from NLE. Select a Shape clip in NLE to
 add shapes to it in the Viewer, or hold `Alt` to draw a mask. With a title selected,
 click its words with the Type tool to edit them in the programme. Holding `Alt` on a
 Video track header lets you draw a mask for the whole track.
@@ -329,8 +329,8 @@ to use the whole file again. The region in the composition stays where you left 
 | **Insert**, `,` | Places the marked stretch at the playhead and moves everything after it later. |
 | **Overwrite**, `.` | Places the marked stretch at the playhead, over what is there. |
 | **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the NLE timeline, which keeps its place and length. |
-| **Fit to fill**, `Shift+F` | Places the marked stretch over the Cut time selection, at whatever speed fills it. |
-| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place, its length and the dissolves either side of it. |
+| **Fit to fill**, `Shift+F` | Places the marked stretch over the NLE time selection, at whatever speed fills it. |
+| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the NLE timeline, which keeps its place, its length and the dissolves either side of it. |
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the work area, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
@@ -367,7 +367,7 @@ A video with marks brings only its marked stretch wherever it is placed. Dropped
 Timeline, its In lands where it is dropped. Dropped on a track, the clip holds the
 marked stretch, and several files dropped together are spaced by their marked lengths.
 
-New picture clips placed in Cut fit inside the composition without changing their aspect
+New picture clips placed in NLE fit inside the composition without changing their aspect
 ratio. Expand **Transform** under a picture clip to adjust its placement. It stays
 with the clip when you bypass or remove effects. **Reset** restores the original
 fit. For example, a 2560 × 1440 picture in a 1920 × 1080 composition has its anchor
@@ -388,7 +388,7 @@ and `Ctrl+→` step a frame, `Shift+Page Up` and `Shift+Page Down` step ten, and
 A loaded source and its marks stay beside the programme when you switch workspaces.
 Choose **One view** in the Viewer to give the programme the whole pane.
 
-Drag footage from Project over either a Video track or an Audio track on Cut.
+Drag footage from Project over either a Video track or an Audio track in NLE.
 The outlines show where the picture and sound will land together. The start or end
 snaps as it does when you move a clip. The Audio timeline takes only sound.
 
@@ -547,7 +547,7 @@ out, or press `Esc` before releasing to restore your original selection.
 By default, clicking clips or empty track space leaves the playhead in place. Click or drag
 on the ruler to seek, or hold `C` to move the playhead with the pointer.
 
-In **Settings → Shortcuts**, choose **Vegas** for **Clip drags in Cut** to slip a clip with `Alt`+drag and seek with a click. Use `Ctrl`+drag to copy in either mode.
+In **Settings → Shortcuts**, choose **Vegas** for **Clip drags in NLE** to slip a clip with `Alt`+drag and seek with a click. Use `Ctrl`+drag to copy in either mode.
 
 Swipe on a trackpad or Magic Mouse to scroll. Hold `Ctrl` while swiping to zoom.
 With the Vegas preset the wheel zooms with no key held and scrolls the tracks with `Ctrl`.
@@ -808,7 +808,7 @@ changes. If you trimmed one part separately, its offset is preserved. Hold
 
 The waveform follows the clip's source trim and speed, including on picture clips
 that play their own sound.
-Cut reuses the overview when you zoom back out. At close zoom, short windows
+NLE reuses the overview when you zoom back out. At close zoom, short windows
 from a constant-speed clip can use decoded audio samples for finer peaks.
 
 A sound clip's level is a line across it, from −60 dB at the foot to +24 dB at the top. Drag
@@ -890,7 +890,7 @@ original's group.
 ## Working on a shot in context
 
 Right-click a clip and choose **Focus selected layers** to see just the layers holding
-your selection. Cut and Audio share this view. The Viewer still shows the whole picture
+your selection. NLE and Audio share this view. The Viewer still shows the whole picture
 and the rest of the mix keeps playing. Choose **Show all layers** above either timeline
 to return. Focus changes the view without adding an undo step.
 
@@ -920,12 +920,12 @@ sound on its own track.
 
 ## Clips as compositions
 
-A composition you precompose in place appears on Cut as the same kind of clip as a
+A composition you precompose in place appears in NLE as the same kind of clip as a
 composition dragged in from Project. You can split it, move it between picture layers,
 ripple delete it or edit its speed. Each placement has its own timing. Opening either
 half of a split takes you into the same editable source composition.
 
-On Cut, **Layer → Precompose** packs the selected clips into a composition at their
+In NLE, **Layer → Precompose** packs the selected clips into a composition at their
 original position. With **Linked** on, their linked sound comes with them. Other clips
 on the same layer stay in the programme.
 

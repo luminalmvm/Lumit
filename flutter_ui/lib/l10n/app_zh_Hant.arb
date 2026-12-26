@@ -3034,7 +3034,7 @@
   "settingsColourScheme": "配色方案",
   "settingsCompact": "緊湊",
   "settingsCustomColours": "自訂顏色",
-  "settingsCutTracksInAnyOrder": "剪輯軌道不分順序",
+  "settingsCutTracksInAnyOrder": "NLE 軌道不分順序",
   "settingsDiscordStatus": "Discord 狀態",
   "settingsDiscordStatusApp": "僅 Lumit",
   "settingsDiscordStatusNames": "專案和合成",
