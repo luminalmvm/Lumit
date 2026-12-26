@@ -1822,7 +1822,7 @@ void main() {
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const ViewerPanelFrb()));
     await tester.pumpAndSettle();
-    final mark = find.byKey(ValueKey('viewer-fx-point-${row.internallayerId}/$id/centre_x'));
+    final mark = find.byKey(ValueKey('viewer-fx-point-c:$clip/$id/centre_x'));
     final drag = await tester.startGesture(tester.getCenter(mark));
     for (var tick = 0; tick < 8; tick++) {
       await drag.moveBy(const Offset(6, 4));
