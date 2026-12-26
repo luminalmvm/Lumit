@@ -42,7 +42,7 @@ class CompositorVulkan final : public Compositor {
   struct Store;
   // What the runner is told in the LumitGraphics message's wparam
   // (flutter_ui/windows/runner/flutter_window.cpp).
-  enum class Notice : WPARAM { kLost = 1, kSolid = 2 };
+  enum class Notice : WPARAM { kLost = 1, kSolid = 2, kUnavailable = 3 };
   std::shared_ptr<View> Attach(FlutterViewId id);
   // Draw a frame the window did not take again, or say the device is gone.
   void Missed(FlutterViewId id, View& view, VkResult status);

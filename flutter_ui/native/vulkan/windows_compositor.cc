@@ -186,6 +186,11 @@ void CompositorVulkan::Tell(Notice notice) {
 }
 
 void CompositorVulkan::Missed(FlutterViewId id, View& view, VkResult status) {
+  if (first_window_ && status == VK_ERROR_FORMAT_NOT_SUPPORTED) {
+    lost_ = true;
+    Tell(Notice::kUnavailable);
+    return;
+  }
   if (status == VK_ERROR_DEVICE_LOST) {
     // Flutter's own images were on the device, so nothing can be drawn again
     // in this process. The runner reopens Lumit.
@@ -233,7 +238,14 @@ bool CompositorVulkan::CreateBackingStore(
     const FlutterBackingStoreConfig& config, FlutterBackingStore* out) {
   if (lost_) return false;
   auto view = Attach(config.view_id);
-  if (!view) return false;
+  if (!view) {
+    if (first_window_ && config.view_id == kImplicitViewId &&
+        engine_->WindowForVulkanView(config.view_id)) {
+      lost_ = true;
+      Tell(Notice::kUnavailable);
+    }
+    return false;
+  }
   // The runner marks a see-through window (windows/runner/backdrop.cpp).
   view->swap->SeeThrough(
       GetPropW(GetAncestor(view->window, GA_ROOT), L"LumitSeeThrough") !=

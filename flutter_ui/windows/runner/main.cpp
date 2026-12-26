@@ -121,10 +121,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!window.Create(L"Lumit", origin, size)) {
     // Flutter and the Viewer both draw with Vulkan, and there is nothing to
     // draw with instead.
-    ::MessageBoxW(nullptr,
-                  L"Lumit could not start Vulkan. Make sure Vulkan is "
-                  L"installed.",
-                  L"Lumit", MB_OK | MB_ICONERROR);
+    FlutterWindow::VulkanUnavailable();
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
