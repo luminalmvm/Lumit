@@ -162,6 +162,12 @@ fn corrected(
             word.end = b;
             word.confidence = p;
             word.extra.remove("review");
+        } else if same && old.len() == 1 {
+            word.confidence = if word.confidence > 0. {
+                word.confidence
+            } else {
+                1.
+            };
         } else if !equivalent && !(same && manual) {
             aligner.estimated();
             word.extra.insert("review".into(), true.into());
