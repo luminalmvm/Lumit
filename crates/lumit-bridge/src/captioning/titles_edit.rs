@@ -226,7 +226,7 @@ pub(crate) fn style(
         apply(&mut template, &next);
     }
     let mut ops = Vec::new();
-    if template != default || titles::defaults(row).is_none() {
+    if titles::is_row(row) && template != default {
         ops.push(titles::defaults_op(comp.id, row.id, template.clone()));
     }
     let mut items = 0;
@@ -303,7 +303,7 @@ pub(super) fn commit(
     template.text.clear();
     template.captions = Some(Arc::new(data));
     let mut ops = Vec::new();
-    if template != default {
+    if titles::is_row(row) && template != default {
         ops.push(titles::defaults_op(held.comp.id, row.id, template.clone()));
     }
     let mut items = 0;

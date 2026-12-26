@@ -120,7 +120,7 @@ impl CompositionReference {
                     .layers
                     .iter()
                     .find(|l| l.id == edit.rows[row].id)
-                    .and_then(|l| lumit_core::captions::titles::template(doc, l))
+                    .and_then(lumit_core::captions::titles::defaults)
                 {
                     crate::captioning::titles_edit::apply(document, &style);
                 }

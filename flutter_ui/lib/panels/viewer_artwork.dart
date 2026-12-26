@@ -1,4 +1,5 @@
 import 'package:flutter/widgets.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -148,7 +149,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     final clip = selectedViewerClip(ui);
     if (clip != null) return clip;
     final id = ui.selectedLayerIds.singleOrNull;
-    if (id == null) return null;
+    if (id == null || !isCaptionLayer(ui.model.byId(id))) return null;
     final captions = ui.captionTracks.track(id.toString());
     final at = captions?.at(ui.playheadFrame.value.toDouble());
     final active = at == null ? null : captions?.cues[at].clip;

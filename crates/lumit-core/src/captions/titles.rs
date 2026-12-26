@@ -18,7 +18,11 @@ const ID: &str = "title_clip";
 const TIMED: &str = "timed_title";
 
 pub fn is_row(layer: &Layer) -> bool {
-    matches!(&layer.kind,LayerKind::Sequence{clips} if layer.extra.contains_key(STYLE) || clips.iter().any(is_caption))
+    matches!(layer.kind, LayerKind::Sequence { .. }) && layer.extra.contains_key(ORIGIN)
+}
+
+pub fn has_captions(layer: &Layer) -> bool {
+    is_row(layer) || matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(is_caption))
 }
 
 pub fn kept_layer(layer: &Layer) -> Option<&TextDocument> {
@@ -57,6 +61,9 @@ pub fn template(doc: &Document, row: &Layer) -> Option<TextDocument> {
 }
 
 pub fn defaults(layer: &Layer) -> Option<TextDocument> {
+    if !is_row(layer) {
+        return None;
+    }
     serde_json::from_value(layer.extra.get(STYLE)?.clone()).ok()
 }
 
@@ -479,6 +486,10 @@ pub fn upgrade(doc: &mut Document) {
             continue;
         };
         for idx in 0..comp.layers.len() {
+            let layer = &comp.layers[idx];
+            if layer.extra.contains_key(STYLE) && !is_row(layer) {
+                clear_defaults(&mut Arc::make_mut(comp).layers[idx]);
+            }
             if !matches!(&comp.layers[idx].kind,LayerKind::Text{document} if document.captions.is_some() && document.text.contains(crate::text::emoji::candidate))
             {
                 continue;

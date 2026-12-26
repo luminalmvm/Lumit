@@ -10,6 +10,7 @@
 
 import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
+import 'caption_layers.dart' show isCaptionLayer;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -70,7 +71,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   VoidCallback? _restoreTrackStyle(LumitUiState ui, TextTarget target) {
     final clip = target.artwork;
     if (clip == null ||
-        ui.model.byId(clip.layer.internallayerId)?.info.captionRow != true) {
+        !isCaptionLayer(ui.model.byId(clip.layer.internallayerId))) {
       return null;
     }
     return () {

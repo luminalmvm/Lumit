@@ -38,7 +38,7 @@ pub(crate) fn info<'a>(
     };
 
     let occupied = layer.occupied_span();
-    let caption_row = lumit_core::captions::titles::is_row(layer);
+    let caption_row = lumit_core::captions::titles::has_captions(layer);
     BridgeLayerInfo {
         precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
@@ -217,7 +217,7 @@ pub(crate) fn info<'a>(
                     ) && lumit_core::track::has_correction(l)
                 })),
         text_source: match &layer.kind {
-            _ if caption_row => lumit_core::captions::titles::template(doc, layer).map(|text| {
+            _ if caption_row => lumit_core::captions::titles::defaults(layer).map(|text| {
                 crate::api::assets::BridgeTextDocument::read(&text, layer.start_offset.0)
             }),
             K::Text { document } => Some(crate::api::assets::BridgeTextDocument::read(

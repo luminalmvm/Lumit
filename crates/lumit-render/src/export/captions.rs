@@ -51,7 +51,7 @@ impl SubtitleFormat {
 }
 
 fn is_caption(layer: &Layer) -> bool {
-    lumit_core::captions::titles::is_row(layer)
+    lumit_core::captions::titles::has_captions(layer)
         || matches!(&layer.kind, LayerKind::Text{document} if document.captions.is_some())
 }
 

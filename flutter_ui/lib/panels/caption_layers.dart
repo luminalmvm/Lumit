@@ -8,7 +8,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import '../state/dock.dart';
 import '../state/group_clock.dart';
 
-bool isCaptionLayer(BridgeLayerEntry entry) => entry.info.captionRow;
+bool isCaptionLayer(BridgeLayerEntry? entry) =>
+    entry != null && entry.info.captionRow && entry.info.textSource != null;
 
 List<BridgeLayerEntry> captionLayersIn(LumitUiState ui) => [
       for (final entry in ui.model.layers)
@@ -44,7 +45,11 @@ typedef CaptionSpan = ({int from, int to, bool backwards});
 
 List<CaptionSpan> captionSpans(
     BridgeCue cue, (int, int) fps, GroupClock? clock) {
-  final (start, end) = (cue.start, cue.end);
+  return captionRangeSpans(cue.start, cue.end, fps, clock);
+}
+
+List<CaptionSpan> captionRangeSpans(BridgeRational? start, BridgeRational? end,
+    (int, int) fps, GroupClock? clock) {
   if (start == null || end == null) return const [];
   if (clock == null) {
     return [
