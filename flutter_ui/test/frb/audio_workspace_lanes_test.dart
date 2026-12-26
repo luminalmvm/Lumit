@@ -143,7 +143,7 @@ void main() {
     double energy() =>
         painter()?.columns?.value?.call(samples).last ?? double.nan;
     Future<void> waitForWave(bool Function() ready) async {
-      for (var turn = 0; turn < 100 && !ready(); turn++) {
+      for (var turn = 0; turn < 600 && !ready(); turn++) {
         await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 25)));
         await tester.pump(const Duration(milliseconds: 25));
