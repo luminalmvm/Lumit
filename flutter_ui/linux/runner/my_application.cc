@@ -1153,10 +1153,19 @@ static void reopen_cb(GObject* channel, GAsyncResult* result, gpointer) {
              : nullptr);
 }
 
+[[noreturn]] static void vulkan_unavailable() {
+  say(GTK_MESSAGE_ERROR,
+      "Lumit could not start Vulkan. Make sure Vulkan is installed.");
+  _exit(EXIT_FAILURE);
+}
+
 // What the Vulkan shell has to say about the card
 // (native/vulkan/gtk_compositor.h).
 static void graphics_cb(GSimpleAction*, GVariant* notice, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
+  if (g_variant_get_int32(notice) == 3) {
+    vulkan_unavailable();
+  }
   if (g_variant_get_int32(notice) != 1) {
     backdrop_solid_only();
     composited_cb(self);
@@ -1288,9 +1297,7 @@ static void my_application_activate(GApplication* application) {
   // Flutter and the Viewer both draw with Vulkan, and there is nothing to
   // draw with instead.
   if (!viewer_texture_bridge_ready(fl_view_get_engine(view))) {
-    say(GTK_MESSAGE_ERROR,
-        "Lumit could not start Vulkan. Make sure Vulkan is installed.");
-    _exit(EXIT_FAILURE);
+    vulkan_unavailable();
   }
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));

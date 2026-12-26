@@ -16,6 +16,7 @@ class FlutterWindow : public Win32Window {
  public:
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
+  static void VulkanUnavailable();
 
   // Keep the window hidden until it is asked for: Lumit was started at
   // sign-in, to sit in the tray. Called before Create.

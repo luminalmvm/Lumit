@@ -856,6 +856,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // (native/vulkan/windows_compositor.h).
   static const UINT graphics = ::RegisterWindowMessageW(L"LumitGraphics");
   if (message == graphics) {
+    if (wparam == 3) {
+      VulkanUnavailable();
+      ::ExitProcess(EXIT_FAILURE);
+    }
     if (wparam == 1) {
       GraphicsLost();
     } else {
@@ -1025,6 +1029,13 @@ void FlutterWindow::TrayMenu() {
   } else if (chosen == 2) {
     Tell("lumit/window", "quit");
   }
+}
+
+void FlutterWindow::VulkanUnavailable() {
+  ::MessageBoxW(nullptr,
+                L"Lumit could not start Vulkan. Make sure Vulkan is "
+                L"installed.",
+                L"Lumit", MB_OK | MB_ICONERROR);
 }
 
 void FlutterWindow::GraphicsLost() {

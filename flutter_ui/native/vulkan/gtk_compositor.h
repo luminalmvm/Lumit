@@ -52,7 +52,7 @@ class GtkCompositor {
   std::shared_ptr<View> Find(FlutterViewId);
   // What the application's "graphics" action is told
   // (flutter_ui/linux/runner/my_application.cc).
-  enum class Notice : gint32 { kLost = 1, kSolid = 2 };
+  enum class Notice : gint32 { kLost = 1, kSolid = 2, kUnavailable = 3 };
   void Missed(View& view, VkResult status);
   void Tell(Notice notice);
   void* bridge_{};
