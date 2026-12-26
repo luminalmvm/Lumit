@@ -100,6 +100,24 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(offset, findsOneWidget);
+      List<BridgeKeyframe> keys() =>
+          (p.layer.getText()!.animators.single.selector.offset
+                  as BridgeScalar_Keyframed)
+              .field0;
+      final before = keys();
+      p.uiState.scrubTo(p.comp.fps().round() ~/ 2);
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(tester.getCenter(offset),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 6; i++) {
+        await drag.moveBy(const Offset(5, 0));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pump();
+      expect(keys(), hasLength(before.length + 1));
+      expect(keys().first.value, before.first.value);
+      expect(keys().last.value, before.last.value);
     });
 
     testWidgets('the box round a line is the line the engine draws',

@@ -216,12 +216,9 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
         };
 
     void write(_Bar bar, _Grip g, double v) {
-      final value = switch (g) {
-        _Grip.start => TextAnimatorValue.rangeStart,
-        _Grip.end => TextAnimatorValue.rangeEnd,
-        _Grip.offset => TextAnimatorValue.rangeOffset,
-      };
-      final scalar = selectorScalarOf(bar.s, value);
+      final value = valueOfGrip(g);
+      final scalar = selectorScalarOf(
+          selectorAt(animators[bar.animator], bar.selector), value);
       box.edit(widget.uiState, (layer) => writeTextAnimatorScalar(
         layer: layer,
         index: bar.animator,
