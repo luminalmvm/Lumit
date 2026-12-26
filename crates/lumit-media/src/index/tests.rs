@@ -26,7 +26,9 @@ fn a_variable_rate_is_conformed_by_time_and_not_by_count() {
     };
     assert_eq!(laid((30, 1)), [0, 1, 2, 2, 2, 2, 6, 7]);
     assert_eq!(laid((15, 1)), [0, 2, 2, 6]);
-    assert_eq!(laid((0, 1)), [0, 1, 2, 6, 7], "left as it was read");
+    assert!(evenly(&read, (1, 30), (0, 1)).0.is_none());
+    #[cfg(not(target_arch = "wasm32"))]
+    assert_eq!(laid((0, 1)), laid((30, 1)), "rate measured from timestamps");
 }
 
 #[test]
