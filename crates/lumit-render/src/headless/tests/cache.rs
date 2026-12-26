@@ -243,7 +243,13 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     assert_eq!(demoted.len(), 1, "the evicted frame came back down");
     assert_eq!(demoted[0].key, first, "under the name it was held by");
     assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
-    assert_eq!(demoted[0].bytes.len(), 8 * 8 * 4, "a whole frame of bytes");
+    assert_eq!(
+        lumit_cache::preview::Picture::from_bytes(&demoted[0].bytes, 8, 8)
+            .and_then(|picture| picture.unpack())
+            .expect("a whole frame"),
+        *expected,
+        "the demotion preserves the pixels"
+    );
 
     let back = r
         .upload_frame_texture(demoted[0].promotion())
