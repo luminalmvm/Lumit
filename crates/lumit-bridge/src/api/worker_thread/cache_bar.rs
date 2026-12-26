@@ -365,20 +365,6 @@ pub(super) fn publish_cache_bar(
     }
 }
 
-#[frb(ignore)]
-pub(super) fn sweep_anchor(
-    kept: &mut u64,
-    playhead: u64,
-    refined_to: u64,
-    rebuild: bool,
-    frames: u64,
-) -> u64 {
-    if rebuild || refined_to == 0 || refined_to >= frames {
-        *kept = playhead;
-    }
-    *kept % frames.max(1)
-}
-
 /// What the bar should draw for one frame, as the two-nibble strip byte
 /// [`crate::framecache::bar`] documents: the storage state (`0` nothing, `1`
 /// held coarser, `2` held at this scale, `3` on disk coarser, `4` on disk at
