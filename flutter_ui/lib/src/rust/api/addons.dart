@@ -26,6 +26,10 @@ List<BridgeAddon> addonList() =>
 bool addonAccepts({required String manifest}) =>
     BridgeLib.instance.api.crateApiAddonsAddonAccepts(manifest: manifest);
 
+/// Bytes free on the disk addons are kept on, or `None` when it will not say,
+/// so a download that cannot fit is turned down before it starts.
+int? addonSpace() => BridgeLib.instance.api.crateApiAddonsAddonSpace();
+
 /// Install an addon from its manifest and the files Dart fetched and verified,
 /// one file per download of this platform's block, in the manifest's order.
 ///
