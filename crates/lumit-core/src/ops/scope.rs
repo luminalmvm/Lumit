@@ -169,6 +169,9 @@ impl Op {
             Self::SetSequenceClips { comp, clips, .. } => doc.would_cycle_clips(*comp, clips),
             Self::SpliceSequence { comp, edit, .. } => doc.would_cycle_clips(*comp, &edit.insert),
             Self::SetCompGraph { comp, graph } => doc.would_cycle(*comp, dep::graph(graph)),
+            Self::GroupLayers { comp, group, .. } => {
+                doc.would_cycle(*comp, group.effects.iter().filter_map(dep::applied))
+            }
             Self::SetGroupEffects { comp, effects, .. }
             | Self::SetLayerEffects { comp, effects, .. }
             | Self::SetLayerStyles {

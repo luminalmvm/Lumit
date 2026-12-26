@@ -42,6 +42,40 @@ fn a_project_that_already_loops_still_takes_other_edits() {
 }
 
 #[test]
+fn appending_layers_to_a_grouped_composition_cannot_make_a_loop() {
+    let mut comp = bare_comp("Main");
+    let id = comp.id;
+    comp.groups.push(crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Group".into(),
+        label: 0,
+        position: Some(crate::group::GroupPosition {
+            parent: None,
+            index: 0,
+        }),
+        pass_through: false,
+        retime: None,
+        members: Vec::new(),
+        effects: Vec::new(),
+    });
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let add = |index, kind| Op::AddLayer {
+        comp: id,
+        index,
+        layer: Box::new(bare_layer(kind)),
+    };
+    let op = Op::Batch {
+        ops: vec![
+            add(0, LayerKind::Null),
+            add(1, LayerKind::Precomp { comp: id }),
+        ],
+    };
+    assert!(matches!(apply(&mut doc, &op), Err(OpError::NestingLoop)));
+    assert!(doc.comp(id).unwrap().layers.is_empty());
+}
+
+#[test]
 fn every_grade_version_is_among_a_compositions_effects() {
     let versions = || {
         let version = |name: &str| crate::grade::versions::GradeVersion {
