@@ -1,4 +1,4 @@
-use lumit_core::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{Document, EffectInstance, EffectValue, Layer, LayerKind};
 use lumit_core::sequence::{shown_at, transition, Shown};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -14,15 +14,14 @@ pub(super) struct Input<'a> {
 
 pub(super) fn collect<'a>(
     doc: &Document,
-    comp: &'a Composition,
-    clocks: &lumit_core::group::retime::GroupClocks<'_>,
-    sampled: (&[lumit_core::fx::temporal::Sampled], &[f64]),
+    hosts: &super::graph_time::Hosts<'a>,
+    sampled: &[lumit_core::fx::temporal::Sampled],
     environment: [Option<Uuid>; 2],
     visible: impl Fn(usize, &Layer) -> bool,
     active: impl Fn(usize, &Layer) -> bool,
     mut graph: impl FnMut(usize, &Layer, &EffectInstance, f64),
 ) -> Vec<Input<'a>> {
-    let (sampled, times) = sampled;
+    let (comp, clocks, times) = (hosts.comp, hosts.clocks, hosts.stepped);
     let mut inputs: Vec<Input<'a>> = comp.layers.iter().map(|_| Input::default()).collect();
     let mut pending = Vec::new();
     for (index, layer) in comp.layers.iter().enumerate() {

@@ -206,9 +206,8 @@ pub(super) fn walk(
     };
     let inputs = inputs::collect(
         doc,
-        comp,
-        &clocks,
-        (&sampled, &sample_times),
+        &hosts,
+        &sampled,
         [comp.environment_source(t), comp.environment_backdrop(t)],
         |idx, l| {
             !occluder.is_some_and(|o| idx > o)

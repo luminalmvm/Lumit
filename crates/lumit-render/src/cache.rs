@@ -481,10 +481,12 @@ pub trait NestedKeyer {
     }
 }
 
+type Served<'a> = &'a dyn Fn(u128, &[(f32, f32)]) -> bool;
+
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
 /// the quality it renders at.
 pub struct NestedKeys<'a> {
-    pub served: Option<&'a dyn Fn(u128, &[(f32, f32)]) -> bool>,
+    pub served: Option<Served<'a>>,
     plans: InputPlans,
     colour: u64,
     document: &'a std::sync::Arc<Document>,

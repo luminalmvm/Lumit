@@ -80,7 +80,7 @@ pub(super) fn input(
     layer: &Layer,
     lt: f64,
     masks: bool,
-    picture: impl FnOnce(&Layer) -> Option<LayerPixels>,
+    picture: &impl Fn(&Layer) -> Option<LayerPixels>,
 ) -> Option<Input> {
     let Some(lp) = resident(pixels, layer.id) else {
         let mut bare;
