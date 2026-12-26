@@ -46,6 +46,20 @@ void main() {
         jsonDecode(await catalogue().readAsString()), contains(equals(strange)));
   });
 
+  test('a cycle in saved folders cannot hang a move', () async {
+    final first = MediaLibrary.current;
+    await first.add([media('m')]);
+    await catalogue().writeAsString(jsonEncode([
+      media('m'),
+      LibraryAsset('a', 'A', AssetKind.folder, parent: 'b'),
+      LibraryAsset('b', 'B', AssetKind.folder, parent: 'a'),
+    ]));
+    final library = another();
+    await library.move({'m'}, 'a');
+    expect(library.entries['m']!.parent, 'a');
+    expect(library.entries.values.where((item) => item.parent.isEmpty), hasLength(1));
+  });
+
   test('a damaged catalogue falls back to the last good one', () async {
     await MediaLibrary.current.add([media('a')]);
     await MediaLibrary.current.add([media('b')]);

@@ -69,16 +69,36 @@ Future<String> _encode(List<LibraryAsset> entries, List<Object?> unread) =>
 Future<_Catalogue> _decode(Uint8List bytes) => Isolate.run(() {
       final list = jsonDecode(utf8.decode(bytes));
       if (list is! List) throw const FormatException();
-      final read = <LibraryAsset>[];
+      final read = <String, LibraryAsset>{};
       final unread = <Object?>[];
       for (final v in list) {
         try {
-          read.add(LibraryAsset.fromJson(v));
+          final entry = LibraryAsset.fromJson(v);
+          if (entry.id.isEmpty || read.containsKey(entry.id)) {
+            unread.add(v);
+            continue;
+          }
+          read[entry.id] = entry;
         } catch (_) {
           unread.add(v);
         }
       }
-      return (read: read, unread: unread);
+      final checked = <String>{};
+      for (final entry in read.values) {
+        final chain = <String>{};
+        var id = entry.id;
+        while (id.isNotEmpty && !checked.contains(id)) {
+          final item = read[id];
+          if (item == null) break;
+          if (!chain.add(id)) {
+            item.parent = '';
+            break;
+          }
+          id = item.parent;
+        }
+        checked.addAll(chain);
+      }
+      return (read: read.values.toList(), unread: unread);
     });
 
 Future<Digest> _digest(String path) =>
