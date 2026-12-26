@@ -3798,9 +3798,8 @@ impl LayerReference {
         let Some(clip) = placement::from_layer(layer).map_err(|_| BridgeError::InvalidTime)? else {
             return Ok(None);
         };
-        let shown = lumit_core::group::retime::shown_frame(outer, layer.id, outer_frame);
         NestedClock::new(outer, layer, &clip, inner)
-            .and_then(|clock| clock.source_frame(shown))
+            .and_then(|clock| clock.source_frame(outer_frame))
             .map(Some)
             .ok_or(BridgeError::InvalidTime)
     }

@@ -107,10 +107,9 @@ pub(crate) fn preview(
     };
     editable(row)?;
     let next = crate::api::assets::document::text_document_of(text, row.start_offset.0)?;
-    let time = comp
-        .frame_rate
-        .time_of_frame(frame)
-        .map_err(|_| BridgeError::InvalidTime)?;
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let time = lumit_core::group::retime::moment_shown(comp, &clocks, row.id, frame)
+        .ok_or(BridgeError::InvalidTime)?;
     let local = lumit_core::time::layer_time(time.0.to_f64(), row.start_offset.0);
     let ids = match shown_at(clips, local) {
         Shown::Nothing => return Ok(()),

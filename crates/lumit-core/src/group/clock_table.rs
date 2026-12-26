@@ -6,8 +6,16 @@ const DEEPEST: u32 = 14;
 
 #[must_use]
 pub fn clock_table(groups: &[&LayerGroup], end: f64, step: f64) -> Vec<[f64; 2]> {
-    let end = end.max(step);
     let curves = groups.iter().filter_map(|group| group.retime.as_ref());
+    from_curves(curves, end, step)
+}
+
+pub(crate) fn from_curves<'a>(
+    curves: impl Iterator<Item = &'a Property>,
+    end: f64,
+    step: f64,
+) -> Vec<[f64; 2]> {
+    let end = end.max(step);
     curves.fold(vec![[0.0, 0.0], [end, end]], |table, curve| {
         through(&table, curve, step / 2000.0)
     })
