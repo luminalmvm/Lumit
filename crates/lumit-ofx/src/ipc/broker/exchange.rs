@@ -20,7 +20,16 @@ impl Broker {
                 Err(Fault::Refused(format!("{action}: {message}")))
             }
             Ok(reply) => {
-                self.strikes = 0;
+                let kept = matches!(
+                    message,
+                    HostMessage::ParamSnapshot { .. }
+                        | HostMessage::CreateInstance { .. }
+                        | HostMessage::FramesNeeded { .. }
+                );
+                if !(kept && self.lost) {
+                    self.strikes = 0;
+                    self.lost = false;
+                }
                 Ok(reply)
             }
             Err(fault) => {
