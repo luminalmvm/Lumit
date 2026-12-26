@@ -62,6 +62,14 @@ impl Face {
         FontRef::from_index((*self.bytes).as_ref(), self.index).ok()
     }
 
+    pub(crate) fn has_colour(&self) -> bool {
+        self.font().is_some_and(|font| {
+            [b"COLR", b"CBDT", b"sbix", b"SVG "]
+                .into_iter()
+                .any(|tag| font.table_data(skrifa::Tag::new(tag)).is_some())
+        })
+    }
+
     pub(crate) fn bitmap_face(&self) -> Option<ttf_parser::Face<'_>> {
         ttf_parser::Face::parse((*self.bytes).as_ref(), self.index).ok()
     }
