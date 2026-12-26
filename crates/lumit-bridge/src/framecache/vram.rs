@@ -75,6 +75,7 @@ impl CardCache {
         renderer: &mut HeadlessRenderer,
         playback: Option<crate::api::composition::BridgePlaybackMode>,
         since_request: std::time::Duration,
+        disk_enabled: bool,
     ) -> bool {
         use crate::api::composition::BridgePlaybackMode;
         let playing = playback.is_some();
@@ -107,7 +108,8 @@ impl CardCache {
         } else {
             budget / 4
         };
-        let ram = !cfg!(target_arch = "wasm32")
+        let ram = !disk_enabled
+            && !cfg!(target_arch = "wasm32")
             && !renderer.unified_memory()
             && request > 0
             && super::stats().1 > 0;

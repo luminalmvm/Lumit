@@ -243,7 +243,8 @@ impl HeadlessRenderer {
                         bgra: demotion.bgra,
                         cost_ms: demotion.cost_ms,
                         provenance: demotion.provenance,
-                        still_on_card: demotion.backup,
+                        still_on_card: demotion.backup
+                            && self.has_frame_texture(demotion.key, demotion.bgra),
                     });
                 }
                 Some(Err(_)) => self.demotions_failed += 1,

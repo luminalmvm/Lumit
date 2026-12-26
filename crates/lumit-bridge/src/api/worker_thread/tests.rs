@@ -513,7 +513,7 @@ pub(super) fn worker_state(
         card_cache: Default::default(),
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
-        published_vram: (0, 0),
+        published_vram_version: 0,
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
