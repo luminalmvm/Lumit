@@ -7,7 +7,7 @@ fn second_at(second: i64) -> Rational {
     Rational::new(second, 1).expect("a time")
 }
 
-fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
+pub(super) fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
     let keys = pairs.map(|(second, value)| Keyframe {
         time: second_at(second),
         value,

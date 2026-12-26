@@ -198,11 +198,20 @@ impl CompositionReference {
             .checked_add(length)
             .map_err(|_| BridgeError::InvalidTime)?;
         let end_frame = edit.frame_up(end).map_err(|_| BridgeError::InvalidTime)?;
+        let clocks = GroupClocks::new(&edit.comp);
         let row = edit
             .row_of(target.id())
             .filter(|&r| {
                 let row = &edit.rows[r];
-                row.audio_only && !row.locked && !row.clips.iter().any(|clip| covers(clip, at, end))
+                let Ok(start) = edit.on_clock(&clocks, None, row.id, at) else {
+                    return false;
+                };
+                let Ok(until) = start.checked_add(length) else {
+                    return false;
+                };
+                row.audio_only
+                    && !row.locked
+                    && !row.clips.iter().any(|clip| covers(clip, start, until))
             })
             .or_else(|| edit.sound_landing(None, at, end, false, &[]))
             .unwrap_or_else(|| {
@@ -213,6 +222,9 @@ impl CompositionReference {
                     f64::from(edit.comp.height),
                 )
             });
+        let at = edit
+            .on_clock(&GroupClocks::new(&edit.comp), None, edit.rows[row].id, at)
+            .map_err(|_| BridgeError::InvalidTime)?;
         let doc = self.document()?;
         if doc.item(take.item.id).is_some() {
             return Err(BridgeError::InvalidItem);
