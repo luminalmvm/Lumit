@@ -6,6 +6,7 @@ use std::ffi::{c_char, c_int, c_void, CString};
 type Ptr = *mut c_void;
 
 #[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {}
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {}
 #[link(name = "objc")]
