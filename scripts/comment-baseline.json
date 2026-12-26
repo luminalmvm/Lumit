@@ -244,7 +244,7 @@
   "crates/lumit-bridge/src/api/worker_thread/scope.rs": 38,
   "crates/lumit-bridge/src/api/worker_thread/storage.rs": 15,
   "crates/lumit-bridge/src/api/worker_thread/tests.rs": 71,
-  "crates/lumit-bridge/src/api/worker_thread/tests/fill.rs": 64,
+  "crates/lumit-bridge/src/api/worker_thread/tests/fill_tests.rs": 64,
   "crates/lumit-bridge/src/api/worker_thread/views.rs": 42,
   "crates/lumit-bridge/src/api/worker_thread/web.rs": 41,
   "crates/lumit-bridge/src/audio.rs": 210,

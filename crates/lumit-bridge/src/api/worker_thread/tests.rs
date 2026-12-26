@@ -3,7 +3,7 @@ use crate::api::composition::{BridgePlaybackMode, CompositionReference};
 use std::sync::mpsc::channel;
 use uuid::Uuid;
 
-mod fill;
+mod fill_tests;
 
 #[test]
 fn a_dequeued_seek_survives_its_own_send() {
