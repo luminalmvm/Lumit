@@ -272,9 +272,11 @@ impl<'a> Edit<'a> {
             kept.effects.extend(effects);
             kept.gain_db = gain.unwrap_or_else(lumit_core::anim::Property::zero);
             for row in &mut self.rows {
-                let before = row.clips.len();
+                if !row.clips.iter().any(|c| gone.contains(&c.id)) {
+                    continue;
+                }
                 row.clips.retain(|c| !gone.contains(&c.id));
-                if row.clips.is_empty() && before > 0 && row.audio_only && row.fresh.is_none() {
+                if row.clips.is_empty() && row.audio_only && row.fresh.is_none() {
                     self.gone.push(row.id);
                 }
             }
@@ -287,12 +289,13 @@ impl<'a> Edit<'a> {
     }
 
     pub(super) fn delete(&mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
-        let gone = self.chosen(clips, linked)?;
+        let gone: std::collections::HashSet<_> =
+            self.chosen(clips, linked)?.into_iter().collect();
         let holds = |row: &&Row| row.clips.iter().any(|c| gone.contains(&c.id));
         let first = self.rows.iter().find(holds).map(|row| row.id);
         let clocks = GroupClocks::new(&self.comp);
         let mut spans: Vec<(Rational, Rational)> = Vec::new();
-        for row in &self.rows {
+        for row in self.rows.iter().filter(|_| ripple) {
             for c in row.clips.iter().filter(|c| gone.contains(&c.id)) {
                 let on = |at| match first {
                     Some(first) => self.on_clock(&clocks, Some(row.id), first, at),
@@ -303,9 +306,8 @@ impl<'a> Edit<'a> {
             }
         }
         for row in &mut self.rows {
-            let had = row.clips.len();
-            row.clips.retain(|c| !gone.contains(&c.id));
-            if row.clips.len() < had {
+            if row.clips.iter().any(|c| gone.contains(&c.id)) {
+                row.clips.retain(|c| !gone.contains(&c.id));
                 row.exclude_from_ripple = false;
             }
         }
@@ -335,7 +337,8 @@ impl<'a> Edit<'a> {
         let mut delta = self.time(by_frames)?;
         let mut named = clips.to_vec();
         named.push(grabbed);
-        let moving = self.chosen(&named, linked)?;
+        let moving: std::collections::HashSet<_> =
+            self.chosen(&named, linked)?.into_iter().collect();
 
         let all_sound = self
             .rows
@@ -776,6 +779,9 @@ impl<'a> Edit<'a> {
         let mut gone = 0;
         for r in rows {
             let clips = &mut self.rows[*r].clips;
+            if !clips.iter().any(|c| covers(c, start, end)) {
+                continue;
+            }
             let had = clips.len();
             clips.retain(|c| !covers(c, start, end));
             gone += had - clips.len();

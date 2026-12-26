@@ -1,5 +1,14 @@
 use super::*;
 
+fn shift(row: &mut Row, at: Rational, by: Rational) -> Cut {
+    if !by.is_zero() && row.clips.iter().any(|c| c.place_start >= at) {
+        row.clips = sequence::shift_from(&row.clips, at, by)
+            .ok_or(BridgeCutResult::Overlap)?
+            .into();
+    }
+    Ok(())
+}
+
 impl Edit<'_> {
     pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
         self.ripple_by(|_, _, _| Ok((at, delta)))
@@ -13,9 +22,7 @@ impl Edit<'_> {
         for (row, (at, by)) in self.rows.iter_mut().zip(moves) {
             if row.audio_only && row.ripples() {
                 self.ripple_keys.record(row.id, at, by);
-                row.clips = sequence::shift_from(&row.clips, at, by)
-                    .ok_or(BridgeCutResult::Overlap)?
-                    .into();
+                shift(row, at, by)?;
             }
         }
         Ok(())
@@ -65,9 +72,7 @@ impl Edit<'_> {
         for ((row, (at, by)), edge) in self.rows.iter_mut().zip(moves).zip(edges) {
             if row.ripples() {
                 self.ripple_keys.record(row.id, at, by);
-                row.clips = sequence::shift_from(&row.clips, edge, by)
-                    .ok_or(BridgeCutResult::Overlap)?
-                    .into();
+                shift(row, edge, by)?;
             }
         }
         self.carry_on_clocks(layers.into_iter())
@@ -94,9 +99,7 @@ impl Edit<'_> {
                 continue;
             }
             self.ripple_keys.record(row.id, at, delta);
-            row.clips = sequence::shift_from(&row.clips, at, delta)
-                .ok_or(BridgeCutResult::Overlap)?
-                .into();
+            shift(row, at, delta)?;
         }
         self.carry_on_clocks(moves)
     }
