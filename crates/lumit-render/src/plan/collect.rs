@@ -283,7 +283,14 @@ pub(super) fn walk(
                 }
             }
         }
-        let needs_host = crate::build::needs_host_pixels(layer);
+        let needs_host = crate::build::needs_host_pixels(layer)
+            || !opened[idx].is_empty()
+                && lumit_core::fx::temporal::stack_accumulation_mb(
+                    &layer.effects,
+                    layer.switches.fx,
+                    lt,
+                )
+                .is_some();
         let only_drawn = flat
             && !input.referenced
             && placement.is_none()
