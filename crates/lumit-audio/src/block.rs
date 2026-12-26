@@ -29,7 +29,7 @@ pub struct ListenSidechain {
 
 /// A master limiter reduction past this (0.1 dB) lights the master's clip
 /// lamp.
-const LAMP_GAIN: f32 = 0.988_553_1;
+pub(crate) const LAMP_GAIN: f32 = 0.988_553_1;
 
 pub trait RackSource {
     fn needs_clip_input(&self) -> bool {
@@ -146,6 +146,7 @@ pub struct MixWork {
     owns_live: bool,
     limiter: Limiter,
     limit: bool,
+    open: bool,
     seen: u64,
     rate: u32,
 }
@@ -221,6 +222,7 @@ impl MixWork {
             owns_live: false,
             limiter: Limiter::new(rate),
             limit: true,
+            open: false,
             seen: 0,
             rate,
         }
@@ -275,6 +277,10 @@ impl MixWork {
     /// (a scrub, slowed playback) needs, since the limiter looks ahead.
     pub fn set_limiter(&mut self, on: bool) {
         self.limit = on;
+    }
+
+    pub fn set_open(&mut self, open: bool) {
+        self.open = open;
     }
 
     pub fn preroll(&self, plan: &MixPlan) -> Option<usize> {
@@ -585,6 +591,7 @@ impl MixPlan {
             master: master_glide,
             limiter,
             limit,
+            open,
             owns_live,
             sidechain_monitor,
             ..
@@ -770,6 +777,8 @@ impl MixPlan {
         let ceiling = self.ceiling;
         let (lowest, clamped) = if *limit {
             (limiter.process(ceiling, out), false)
+        } else if *open {
+            (1.0, false)
         } else {
             let mut clamped = false;
             for v in out.iter_mut() {

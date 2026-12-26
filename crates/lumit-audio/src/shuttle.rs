@@ -1,4 +1,5 @@
-use crate::block::{MixWork, RingSource};
+use crate::block::{MixWork, RingSource, LAMP_GAIN};
+use crate::limiter::Limiter;
 use crate::meter::MeterAccs;
 use crate::plan::MixPlan;
 use crate::{put, slow::Grains, AudioEngine, Shared, SCRUB_FADE_FRAMES};
@@ -63,6 +64,11 @@ impl Cursor {
                 .saturating_add_signed(i64::from(self.percent) * frames as i64),
             ..self
         }
+    }
+
+    fn ahead(self, frames: usize) -> Option<Self> {
+        let travel = u64::from(self.percent.unsigned_abs()) * frames as u64;
+        (self.percent > 0 || self.ticks >= travel).then(|| self.advance(frames))
     }
 }
 
@@ -206,6 +212,7 @@ pub(super) struct Processor {
     speech: Grains,
     music: spectral::Vocoder,
     tape: tape::Tape,
+    limiter: Limiter,
     next: u64,
     last: [f32; 2],
     edge: [f32; 2],
@@ -218,6 +225,7 @@ impl Processor {
             speech: Grains::new(rate),
             music: spectral::Vocoder::new(rate),
             tape: tape::Tape::new(),
+            limiter: Limiter::new(rate),
             next: 0,
             last: [0.0; 2],
             edge: [0.0; 2],
@@ -235,6 +243,36 @@ impl Processor {
         self.last = [0.0; 2];
     }
 
+    fn begin_fade(&mut self) {
+        self.edge = self.last;
+        self.fade = SCRUB_FADE_FRAMES;
+    }
+
+    fn sound(&mut self, source: &mut Source<'_>, at: Option<Cursor>) -> [f32; 2] {
+        let Some(c) = at.filter(|c| c.at() < source.plan.total_frames) else {
+            return [0.0; 2];
+        };
+        let reverse = c.percent < 0;
+        let at = c.at() as i64;
+        match c.mode {
+            _ if c.percent.unsigned_abs() == 100 => self.tape.next(source, c),
+            Mode::VariSpeed => self.tape.next(source, c),
+            Mode::Speech => {
+                if self.speech.empty() {
+                    let seek = self.speech.seek;
+                    source.read(
+                        at - i64::from(c.percent.signum()) * seek as i64,
+                        reverse,
+                        &mut self.speech.span,
+                    );
+                    self.speech.join(seek, seek);
+                }
+                self.speech.next()
+            }
+            Mode::Spectral => self.music.next(source, at, reverse),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn fill(
         &mut self,
@@ -246,9 +284,10 @@ impl Processor {
         out: &mut [f32],
         channels: usize,
     ) -> usize {
-        if command != self.next {
-            self.edge = self.last;
-            self.fade = SCRUB_FADE_FRAMES;
+        let changed = command != self.next;
+        if changed {
+            self.begin_fade();
+            self.limiter.reset();
             self.speech.reset();
             self.music.reset();
             self.tape.reset();
@@ -259,33 +298,24 @@ impl Processor {
             meters,
             missed: 0,
         };
+        source.work.set_open(true);
+        let mut lowest = 1.0f32;
         let mut cursor = Cursor::decode(command);
+        let look = self.limiter.latency() as usize;
+        if let Some(c) = cursor.filter(|_| changed) {
+            for n in 0..look {
+                let mut pair = self.sound(&mut source, c.ahead(n));
+                self.limiter.process(plan.ceiling, &mut pair);
+            }
+        }
         for frame in out.chunks_exact_mut(channels) {
             let mut pair = [0.0; 2];
             if let Some(c) = &mut cursor {
-                let reverse = c.percent < 0;
-                let at = c.at() as i64;
-                if c.at() < plan.total_frames {
-                    pair = match c.mode {
-                        _ if c.percent.unsigned_abs() == 100 => self.tape.next(&mut source, *c),
-                        Mode::VariSpeed => self.tape.next(&mut source, *c),
-                        Mode::Speech => {
-                            if self.speech.empty() {
-                                let seek = self.speech.seek;
-                                source.read(
-                                    at - i64::from(c.percent.signum()) * seek as i64,
-                                    reverse,
-                                    &mut self.speech.span,
-                                );
-                                self.speech.join(seek, seek);
-                            }
-                            self.speech.next()
-                        }
-                        Mode::Spectral => self.music.next(&mut source, at, reverse),
-                    };
-                }
-                if reverse && c.ticks < u64::from(c.percent.unsigned_abs()) {
+                pair = self.sound(&mut source, c.ahead(look));
+                lowest = lowest.min(self.limiter.process(plan.ceiling, &mut pair));
+                if c.ahead(1).is_none() {
                     cursor = None;
+                    self.begin_fade();
                 } else {
                     *c = c.advance(1);
                 }
@@ -298,14 +328,16 @@ impl Processor {
                 self.fade -= 1;
             }
             self.last = pair;
-            put(
-                frame,
-                pair[0].clamp(-1.0, 1.0),
-                pair[1].clamp(-1.0, 1.0),
-                Some(1.0),
-            );
+            put(frame, pair[0], pair[1], Some(1.0));
             if cursor.is_none() && self.fade == 0 {
                 break;
+            }
+        }
+        source.work.set_open(false);
+        if let Some(master) = source.meters.get_mut(plan.nodes.len()) {
+            master.reduce(lowest);
+            if lowest < LAMP_GAIN {
+                master.clip();
             }
         }
         self.next = cursor.map_or(0, Cursor::encode);
