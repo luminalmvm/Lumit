@@ -642,13 +642,19 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
               Expanded(
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: HouseCheckbox(
-                    key: ValueKey<String>('speech-install-tick-${model.id}'),
-                    value: model.installed || _ticked.contains(model.id),
-                    label: model.name.isEmpty ? model.id : model.name,
-                    onChanged: busy || model.installed
-                        ? null
-                        : (on) => _tick(model, on),
+                  child: MergeSemantics(
+                    child: Semantics(
+                      checked: model.installed || _ticked.contains(model.id),
+                      enabled: !busy && !model.installed,
+                      child: HouseCheckbox(
+                        key: ValueKey<String>('speech-install-tick-${model.id}'),
+                        value: model.installed || _ticked.contains(model.id),
+                        label: model.name.isEmpty ? model.id : model.name,
+                        onChanged: busy || model.installed
+                            ? null
+                            : (on) => _tick(model, on),
+                      ),
+                    ),
                   ),
                 ),
               ),
