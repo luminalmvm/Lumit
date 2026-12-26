@@ -48,6 +48,7 @@ fn collect(
     doc: &Document,
     changes: &mut Changes,
     artwork: &mut BTreeSet<Uuid>,
+    lists: &mut impl Iterator<Item = (Uuid, Uuid, Change)>,
 ) -> Option<()> {
     use crate::model::LayerKind;
     if let (Op::Batch { ops }, Op::Batch { ops: back }) = (op, inverse) {
@@ -55,7 +56,7 @@ fn collect(
             return None;
         }
         for (step, undo) in ops.iter().zip(back.iter().rev()) {
-            collect(step, undo, id, doc, changes, artwork)?;
+            collect(step, undo, id, doc, changes, artwork, lists)?;
         }
         return Some(());
     }
@@ -99,12 +100,14 @@ fn collect(
                 inserted: edit.inserted(),
             });
         }
-        (Op::SetSequenceClips { clips, .. }, Op::SetSequenceClips { clips: old, .. }) => {
-            return changes.entry(layer).or_default().append(Change {
-                start: 0,
-                removed: old.len(),
-                inserted: clips.len(),
-            });
+        (Op::SetSequenceClips { .. }, Op::SetSequenceClips { .. }) => {
+            let (new, old, edit) = lists.next()?;
+            if new != layer || old != layer {
+                return None;
+            }
+            if edit.removed != 0 || edit.inserted != 0 {
+                return changes.entry(layer).or_default().append(edit);
+            }
         }
         (
             Op::SetLayerSpan { start_offset, .. },
@@ -170,6 +173,7 @@ fn latest(journal: &Journal, revision: u64, id: Uuid, doc: &Document) -> Option<
         doc,
         &mut changes,
         &mut artwork,
+        &mut op.clip_changes(inverse),
     )?;
     if !artwork.is_empty() {
         for layer in &doc.comp(id)?.layers {
