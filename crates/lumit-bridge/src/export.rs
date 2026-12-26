@@ -242,7 +242,6 @@ pub(crate) fn preset_delete(name: &str) -> Result<(), String> {
     library.save_default()
 }
 
-#[cfg(feature = "media")]
 fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportFormat, String> {
     use lumit_media::encode::{ImageFormat, VideoCodec};
     use lumit_render::export::format::{AudioFormat, ExportFormat};

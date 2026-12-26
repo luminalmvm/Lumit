@@ -4527,9 +4527,10 @@ impl LayerReference {
                 .is_none_or(|info| info.has_picture()))
         }
         #[cfg(not(feature = "media"))]
-        Ok(crate::api::composition::CompositionReference::has_picture(
-            &proj, footage,
-        ))
+        {
+            let _ = footage;
+            Ok(true)
+        }
     }
 
     /// Whether this layer has a picture to sample — the mirror of

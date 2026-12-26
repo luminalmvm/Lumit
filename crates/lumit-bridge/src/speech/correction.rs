@@ -3,9 +3,12 @@ use super::*;
 use crate::api::transcript::BridgeCorrection;
 
 pub(crate) struct Aligner<'a> {
+    #[cfg(feature = "media")]
     session: &'a mut session::Session,
+    #[cfg(feature = "media")]
     project: Uuid,
     cancel: &'a AtomicBool,
+    #[cfg(feature = "media")]
     total: usize,
     index: usize,
     outcome: BridgeCorrection,
@@ -20,10 +23,15 @@ pub(crate) fn run(
     edit: impl FnOnce(&mut Aligner<'_>) -> Result<(), BridgeError> + Send + 'static,
 ) -> Result<BridgeCorrection, BridgeError> {
     session::run(project, move |session, cancel| {
+        #[cfg(not(feature = "media"))]
+        let _ = (session, total);
         let mut aligner = Aligner {
+            #[cfg(feature = "media")]
             session,
+            #[cfg(feature = "media")]
             project,
             cancel,
+            #[cfg(feature = "media")]
             total,
             index: 0,
             outcome: BridgeCorrection::Applied,

@@ -23,8 +23,10 @@ pub struct LibrarySource {
     project: ProjectReference,
     doc: Arc<Document>,
     id: Uuid,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     audio_id: Uuid,
     file: Option<String>,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     streams: usize,
 }
 
@@ -63,8 +65,10 @@ impl ProjectReference {
             project: self.clone(),
             doc: Arc::new(doc),
             id,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
             audio_id: Uuid::now_v7(),
             file,
+            #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
             streams: facts.audio_streams as usize,
         };
         Ok(BridgeLibraryPreview { facts, source })

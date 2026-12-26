@@ -222,7 +222,7 @@ impl LayerReference {
             crate::audio::listen_sidechain(self.comp_id, effect, channels == 1, doc);
         }
         #[cfg(not(feature = "media"))]
-        let _ = doc;
+        let _ = (doc, effect);
         Ok(())
     }
 

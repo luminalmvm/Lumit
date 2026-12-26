@@ -218,7 +218,6 @@ impl FootageReference {
     }
 
     #[frb(ignore)]
-    #[cfg(feature = "media")]
     pub(crate) fn source_file(
         path: PathBuf,
         f: &FootageItem,

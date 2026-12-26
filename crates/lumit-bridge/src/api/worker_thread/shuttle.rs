@@ -2,13 +2,20 @@ use super::{BridgeShuttleAudio, Playback};
 
 #[derive(Default)]
 pub(super) struct Sound {
+    #[cfg(feature = "media")]
     mode: BridgeShuttleAudio,
     last: Option<web_time::Instant>,
 }
 
 impl Sound {
     pub(super) fn new(mode: BridgeShuttleAudio) -> Self {
-        Self { mode, last: None }
+        #[cfg(not(feature = "media"))]
+        let _ = mode;
+        Self {
+            #[cfg(feature = "media")]
+            mode,
+            last: None,
+        }
     }
 }
 

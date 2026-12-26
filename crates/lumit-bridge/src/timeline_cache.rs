@@ -16,13 +16,14 @@ impl Generation {
     pub fn now() -> Self {
         Self(EPOCH.load(Ordering::Acquire))
     }
+    #[cfg(feature = "media")]
     pub fn number(self) -> u64 {
         self.0
     }
     pub fn valid(self) -> bool {
         self.0.is_multiple_of(2) && self == Self::now()
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     pub fn write<T>(self, store: impl FnOnce() -> T) -> Option<T> {
         let _guard = WRITERS.read().unwrap_or_else(PoisonError::into_inner);
         self.valid().then(store)

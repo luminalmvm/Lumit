@@ -74,7 +74,8 @@ impl<'a> Source<'a> {
                 name: &c.name,
                 span: SourceSpan::composition(c),
                 rate: Some(c.frame_rate),
-                ..Self::default()
+                #[cfg(feature = "media")]
+                probe: None,
             },
             item if matches!(source, ClipSource::Solid(_) | ClipSource::Adjustment) => Self {
                 name: item.map_or("", ProjectItem::name),

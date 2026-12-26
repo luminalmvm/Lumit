@@ -1,6 +1,8 @@
 use super::{AtomicBool, BridgeError, Ordering, Uuid};
 use lumit_budget::{process, Ledger, Tier};
-use lumit_ml::{speech::timing::Timing, store::Installed};
+use lumit_ml::speech::timing::Timing;
+#[cfg(feature = "media")]
+use lumit_ml::store::Installed;
 use std::{
     sync::{mpsc, OnceLock},
     time::{Duration, Instant},
@@ -29,6 +31,7 @@ impl Session {
         self.last_use = Some(Instant::now());
     }
 
+    #[cfg(feature = "media")]
     pub(super) fn aligner(&mut self, pack: &Installed) -> Option<&mut Timing> {
         if !self
             .model
