@@ -10,7 +10,7 @@ import '../../layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `artwork_span`, `overlay_row_for_size`, `overlay_row`, `rectangle`
+// These functions are ignored because they are not marked as `pub`: `artwork_span`, `overlay_row`, `rectangle`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`
 
 class BridgeGraphicPlacement {
