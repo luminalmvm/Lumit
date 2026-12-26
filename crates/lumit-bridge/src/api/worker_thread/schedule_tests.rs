@@ -3,7 +3,7 @@ use crate::api::composition::{BridgePlaybackMode, CompositionReference};
 use std::sync::mpsc::channel;
 use uuid::Uuid;
 
-fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
+pub(super) fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
     Playback {
         session: 0,
         comp: CompositionReference::new(Uuid::nil(), Uuid::nil()),

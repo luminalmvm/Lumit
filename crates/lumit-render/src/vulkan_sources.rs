@@ -20,24 +20,21 @@ const MAX_IDLE_STREAMS: usize = 4;
 const PARALLEL_OPENS: usize = 3;
 type ReaderKey = (Uuid, usize, bool);
 
-struct Decoder {
-    video: VulkanVideoDecoder,
-    count: Arc<AtomicUsize>,
+#[derive(Default)]
+struct DecoderBudget {
+    count: AtomicUsize,
+    ledger: Arc<lumit_budget::Ledger>,
 }
 
-impl Decoder {
-    fn new(video: VulkanVideoDecoder, count: &Arc<AtomicUsize>) -> Box<Self> {
-        count.fetch_add(1, Ordering::Relaxed);
-        Box::new(Self {
-            video,
-            count: count.clone(),
-        })
-    }
+struct Decoder {
+    video: VulkanVideoDecoder,
+    budget: Arc<DecoderBudget>,
+    _held: Option<lumit_budget::Reservation>,
 }
 
 impl Drop for Decoder {
     fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::Relaxed);
+        self.budget.count.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -56,7 +53,7 @@ pub(crate) struct VideoSources {
     mix: Option<mix::Mix>,
     ahead: Option<ahead::Ahead>,
     forecast: reverse::Forecast,
-    open: Arc<AtomicUsize>,
+    open: Arc<DecoderBudget>,
     temporal_frames: Option<lumit_cache::ByteLru<temporal::Key, temporal::Cached>>,
     active: HashMap<ReaderKey, Stream>,
     idle: VecDeque<(ReaderKey, Stream)>,
@@ -79,7 +76,7 @@ impl VideoDevice {
 
 impl VideoSources {
     pub(crate) fn decoder_count(&self) -> usize {
-        self.open.load(Ordering::Relaxed)
+        self.open.count.load(Ordering::Relaxed)
     }
 
     fn trim_idle(&mut self, limit: usize, background: bool) {
@@ -120,6 +117,10 @@ impl VideoSources {
             mix,
             device,
             temporal_frames,
+            open: Arc::new(DecoderBudget {
+                count: AtomicUsize::new(0),
+                ledger: ctx.ledger().clone(),
+            }),
             ..Self::default()
         }
     }

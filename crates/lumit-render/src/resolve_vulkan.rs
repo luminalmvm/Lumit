@@ -174,7 +174,11 @@ pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Pictu
             Ok::<_, String>(())
         })?;
         let transfer = crate::profile::viewer::Transfer::start();
+        let before = wgpu::core::FAILED_SUBMISSIONS.get();
         let submitted = gpu.queue.submit([cmd.finish()]);
+        if wgpu::core::FAILED_SUBMISSIONS.get() != before {
+            return Err("the card refused the Resolve image".into());
+        }
         gpu.device
             .poll(wgpu::Maintain::WaitForSubmissionIndex(submitted));
         transfer.record("resolve_shared_buffer", bytes, 0);

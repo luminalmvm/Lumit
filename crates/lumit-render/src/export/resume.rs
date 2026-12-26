@@ -11,6 +11,8 @@ pub mod folder;
 
 use folder::Folder;
 
+type FreeSpace = fn(&Path) -> Option<u64>;
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
@@ -46,7 +48,7 @@ struct Request {
     restart: bool,
     activity: Activity,
     doc: Option<Arc<Document>>,
-    room: Option<u64>,
+    room: Option<FreeSpace>,
 }
 
 impl Control {
@@ -72,11 +74,11 @@ impl ExportHandle {
         self.revise(doc, true, None)
     }
 
-    pub fn resume_with(&self, doc: Arc<Document>, room: Option<u64>) -> bool {
+    pub fn resume_with(&self, doc: Arc<Document>, room: Option<FreeSpace>) -> bool {
         self.revise(doc, false, room)
     }
 
-    fn revise(&self, doc: Arc<Document>, restart: bool, room: Option<u64>) -> bool {
+    fn revise(&self, doc: Arc<Document>, restart: bool, room: Option<FreeSpace>) -> bool {
         let Ok(mut state) = self.control.state.lock() else {
             return false;
         };
@@ -112,7 +114,7 @@ pub(super) struct Pass<'a> {
     old: Option<Completed>,
     current: Option<Completed>,
     folder: Option<Folder>,
-    room: Option<u64>,
+    room: Option<FreeSpace>,
     path: PathBuf,
     stills: Vec<PathBuf>,
     incompatible: bool,
@@ -274,7 +276,7 @@ impl Pass<'_> {
             let stop = || cancel.load(Ordering::Relaxed);
             let limit = old.unchanged(doc, comp, span, spec, &stop);
             self.skip = old.checkpoints(limit, span.total, &self.path, spec, &stop);
-            if !old.fits(self.skip, self.room) {
+            if !old.fits(self.skip, self.room.and_then(|free| free(old.folder.path()))) {
                 self.skip = 0;
             }
         }

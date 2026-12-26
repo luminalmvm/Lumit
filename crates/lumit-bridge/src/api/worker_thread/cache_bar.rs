@@ -51,10 +51,12 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     // by content now (docs/06 §5.2), so an edit renames exactly the frames
     // it changed and leaves the rest addressable — which is what keeps the cache
     // bar green through a rename, and what makes an undo instantly valid.
+    sync_disk(state);
     if state.card_cache.sync(
         &mut state.renderer,
         state.playback.as_ref().map(|playback| playback.mode),
         state.last_request.elapsed(),
+        state.disk_sent.location.1.is_some() && state.disk_sent.budget > 0,
     ) {
         state.fill_exhausted = false;
     }
@@ -112,9 +114,10 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
         state.renderer.governor(),
         state.renderer.vram_overdrawn(),
     );
-    let (used, _, entries) = state.renderer.frame_texture_stats();
-    if (used as u64, entries as u64) != state.published_vram {
-        state.published_vram = (used as u64, entries as u64);
+    let version = state.renderer.frame_texture_version();
+    if version != state.published_vram_version {
+        state.published_vram_version = version;
+        let (used, _, entries) = state.renderer.frame_texture_stats();
         crate::framecache::vram::publish(used as u64, entries as u64);
         // What the card holds has changed, thus there may be something new to
         // copy down. Cheaper than asking the backup itself, which would walk
@@ -122,7 +125,6 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
         state.backup_exhausted = false;
     }
 
-    sync_disk(state);
     drain_demotions(state);
     collect_disk_loads(state);
 }

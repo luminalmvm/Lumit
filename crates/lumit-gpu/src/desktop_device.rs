@@ -20,7 +20,21 @@ pub fn window_draws_on(device: u64) -> bool {
 pub(crate) fn existing() -> Option<GpuContext> {
     let owner = DESKTOP.lock().ok()?.upgrade()?;
     let ctx = owner.lock().ok()?;
-    (!ctx.device_lost()).then(|| ctx.clone_handle())
+    if ctx.device_lost() {
+        return None;
+    }
+    let ledger = lumit_budget::Ledger::with_budgets(
+        ctx.ledger().budget(lumit_budget::Tier::Vram),
+        ctx.ledger().budget(lumit_budget::Tier::Ram),
+    );
+    ledger.join_process();
+    Some(GpuContext {
+        ledger,
+        over_budget: Arc::new(ctx.over_budget.for_renderer()),
+        scratch: Default::default(),
+        staging: Default::default(),
+        ..ctx.clone_handle()
+    })
 }
 
 #[repr(C)]

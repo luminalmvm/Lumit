@@ -181,7 +181,7 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     // lives on the renderer) and the published figures must stop describing
     // frames that no longer exist.
     state.card_cache = Default::default();
-    state.published_vram = (0, 0);
+    state.published_vram_version = 0;
     crate::framecache::vram::publish(0, 0);
     // Everything the idle work had concluded was concluded about a different
     // renderer: there are frames to fill and frames to back up again, and the
@@ -191,6 +191,21 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     state.published_bar = None;
     // Held pictures belong to the old device.
     state.stand_ins.clear();
+    state.presented = None;
+    state.prefetcher = Default::default();
+    state.decoded_next = None;
+    if let Some(playback) = &mut state.playback {
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        drop(playback.presenter.take());
+        if let Some((frame, _)) = playback.ring.pop_front() {
+            playback.ring.clear();
+            playback.retry_frame(frame);
+        }
+        playback.prefetched_to = None;
+        playback.cut_ahead_to = None;
+        playback.turn_lined_to = None;
+        playback.serving_cache = false;
+    }
     _ = stream.add(WorkerResponse::DeviceReset);
     // And put the picture back, on the new device.
     republish_last_frame(state, stream);
@@ -344,7 +359,7 @@ pub(super) fn worker_loop(
         card_cache: Default::default(),
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
-        published_vram: (0, 0),
+        published_vram_version: 0,
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,

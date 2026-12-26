@@ -208,10 +208,10 @@ mod tests {
         let texture = sampled_texture(&ctx, rgba)?;
         drop((decoder, converter, device));
         let colour = lumit_gpu::ColourEngine::new(&ctx);
-        let linear = colour.linearise(&ctx, &texture);
+        let linear = colour.linearise_video(&ctx, &texture, None);
         let shown = colour.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL);
         let actual = colour.readback8(&ctx, &shown)?;
-        let expected = reference.frame_rgba(frame, None)?;
+        let expected = reference.frame_rgba(frame, None)?.narrowed();
         assert_eq!(actual.len(), expected.rgba.len());
         let worst = actual
             .iter()

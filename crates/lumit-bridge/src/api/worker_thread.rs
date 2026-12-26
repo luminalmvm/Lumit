@@ -207,9 +207,7 @@ pub struct WorkerState {
     seen_vram_clears: u64,
     /// Frames too big for the memory budget, said once ([`over_budget::tell`]).
     refusals: over_budget::Refusals,
-    /// `(used, entries)` last published for the VRAM meter, so an unchanged
-    /// cache publishes nothing.
-    published_vram: (u64, u64),
+    published_vram_version: u64,
     /// What the cache bar's published strip was computed from, so an unchanged
     /// world is not hashed again: what the bar asked for, the document revision,
     /// and each tier's own change counter.

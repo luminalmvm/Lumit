@@ -336,9 +336,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     let quality = still_quality(scale);
     let bgra = zero_copy_wants_bgra();
     let (used, budget, _) = state.renderer.frame_texture_stats();
-    let (cw, ch) = (comp.width, comp.height);
-    let s = scale.clamp(0.05, 1.0);
-    let frame_bytes = ((cw as f32 * s) as usize).max(1) * ((ch as f32 * s) as usize).max(1) * 4;
+    let frame_bytes = HeadlessRenderer::frame_texture_bytes(comp.width, comp.height, quality);
     let ram = state.renderer.ram_preview();
     if ram && state.renderer.demotions_saturated() {
         return;
@@ -394,7 +392,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // is the difference between reading a session's cache back and
             // rendering the whole of it a second time.
             let in_memory = crate::framecache::contains(key);
-            if ram && (in_memory || state.renderer.copying_frame(key, bgra)) {
+            if (ram && in_memory) || state.renderer.copying_frame(key, bgra) {
                 continue;
             }
             if in_memory || state.disk.contains(key) {

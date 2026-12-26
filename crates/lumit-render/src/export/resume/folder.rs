@@ -45,15 +45,20 @@ impl Folder {
 
     pub(super) fn deliver(mut self, chosen: &Path) -> Result<(), String> {
         let dir = chosen.parent().unwrap_or_else(|| Path::new(""));
-        self.lock = None;
-        std::fs::remove_file(self.path().join(LOCK)).map_err(|e| e.to_string())?;
-        let mut moves = std::fs::read_dir(self.path())
+        if let Some(lock) = self.lock.take() {
+            let _ = lock.set_len(1);
+        }
+        let files = std::fs::remove_file(self.path().join(LOCK))
+            .and_then(|()| std::fs::read_dir(self.path()))
             .and_then(|files| {
                 files
                     .map(|file| file.map(|f| (f.path(), dir.join(f.file_name()))))
                     .collect::<io::Result<Vec<_>>>()
-            })
-            .map_err(|e| e.to_string())?;
+            });
+        let mut moves = match files {
+            Ok(moves) => moves,
+            Err(e) => return self.keep(chosen, e.to_string()),
+        };
         moves.sort_by_key(|(_, to)| to.file_name() == chosen.file_name());
         let refused = moves
             .iter()
@@ -73,6 +78,10 @@ impl Folder {
                 return Err(format!("{why}. The export was saved as {}", name(&kept)));
             }
         }
+        self.keep(chosen, why)
+    }
+
+    fn keep(self, chosen: &Path, why: String) -> Result<(), String> {
         let hidden = self.folder.keep();
         let kept = free_name(&chosen.with_extension(""));
         let kept = rename(&hidden, &kept).map_or(hidden, |()| kept);
@@ -151,7 +160,7 @@ pub fn clear_left(dir: &Path) {
                 .duration_since(at)
                 .is_ok_and(|age| age > NEW)
         });
-        if settled && lock.try_lock().is_ok() {
+        if settled && lock.try_lock().is_ok() && lock.metadata().is_ok_and(|m| m.len() == 0) {
             drop(lock);
             let _ = std::fs::remove_dir_all(entry.path());
         }
@@ -191,6 +200,17 @@ mod tests {
         assert!(why.contains("saved as shot_1.mp4"), "{why}");
         assert_eq!(left(dir.path()), ["shot.mp4", "shot_1.mp4"]);
         let kept = std::fs::read(dir.path().join("shot_1.mp4")).unwrap();
+        assert_eq!(kept, b"finished");
+    }
+
+    #[test]
+    fn a_finished_export_survives_a_missing_lock_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = finished(dir.path(), &["shot.mp4"]);
+        std::fs::remove_file(folder.path().join(LOCK)).unwrap();
+        let why = folder.deliver(&dir.path().join("shot.mp4")).unwrap_err();
+        assert!(why.contains("are in shot_1"), "{why}");
+        let kept = std::fs::read(dir.path().join("shot_1/shot.mp4")).unwrap();
         assert_eq!(kept, b"finished");
     }
 

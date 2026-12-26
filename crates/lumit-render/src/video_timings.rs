@@ -41,7 +41,7 @@ fn vod_decode_to_display_timings() -> Result<(), Box<dyn std::error::Error>> {
     };
     let open = at.elapsed();
     let mut render = |f| {
-        let linear = colour.linearise(&ctx, &source(f)?);
+        let linear = colour.linearise_video(&ctx, &source(f)?, None);
         Ok::<_, lumit_media::MediaError>(colour.display(&ctx, &linear, DisplayParams::NEUTRAL))
     };
     let before = Instant::now();

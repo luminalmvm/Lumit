@@ -51,10 +51,18 @@ pub(crate) struct Gate {
     yielded_at: AtomicU64,
     wanted: AtomicU64,
     unmade: std::sync::Mutex<Option<String>>,
-    starved: AtomicU64,
+    starved: std::sync::Arc<AtomicU64>,
 }
 
 impl Gate {
+    #[cfg(any(test, all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+    pub(crate) fn for_renderer(&self) -> Self {
+        Self {
+            starved: self.starved.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn note_error(&self, error: &str) {
         if error.contains(crate::device::NO_ROOM) {
             self.starved.fetch_add(1, Ordering::Relaxed);
@@ -391,4 +399,16 @@ impl crate::GpuContext {
         self.ledger.unwant(tier);
         room
     }
+}
+
+#[test]
+fn an_export_shares_card_errors_but_never_skips_a_frame_for_the_viewer() {
+    let device = Gate::default();
+    let viewer = device.for_renderer();
+    viewer.refuse.store(true, Ordering::Relaxed);
+    let export = viewer.for_renderer();
+    device.note_error(crate::device::NO_ROOM);
+    assert!(!export.refuse.load(Ordering::Relaxed));
+    assert_eq!(viewer.starved.load(Ordering::Relaxed), 1);
+    assert_eq!(export.starved.load(Ordering::Relaxed), 1);
 }

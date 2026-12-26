@@ -38,12 +38,16 @@ impl super::CompLayerPixels {
             elsewhere: Vec::new(),
             width: texture.width(),
             height: texture.height(),
+            format: if texture.format() == wgpu::TextureFormat::Rgba16Float {
+                lumit_media::decode::PixelFormat::Srgb16
+            } else {
+                lumit_media::decode::PixelFormat::Srgb8
+            },
             source: DecodedSource::Gpu {
                 texture,
                 neighbours: Vec::new(),
                 motion: Vec::new(),
             },
-            format: lumit_media::decode::PixelFormat::Srgb8,
             natural_w: job.natural_w,
             natural_h: job.natural_h,
             temporal: Vec::new(),

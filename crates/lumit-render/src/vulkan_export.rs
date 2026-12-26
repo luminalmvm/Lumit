@@ -87,7 +87,11 @@ pub(super) fn publish(
                 c.map(|c| c.signal_external(semaphore, next))
             })
             .ok_or("Vulkan export queue lost")?;
+        let before = wgpu::core::FAILED_SUBMISSIONS.get();
         ctx.queue.submit([commands.finish()]);
+        if wgpu::core::FAILED_SUBMISSIONS.get() != before {
+            return Err("the card refused the export image".into());
+        }
         vulkan::written(&mut frame, next);
     }
     #[cfg(test)]

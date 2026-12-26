@@ -244,19 +244,18 @@ mod tests {
             texture
         };
         let (first, second) = (ramp(400), ramp(600));
-        for (mode, expected) in [
-            (
-                Mode::Blend,
-                (|a, b, light| light((a + b) / 2.0)) as fn(f32, f32, &dyn Fn(f32) -> f32) -> f32,
-            ),
-            (Mode::Dissolve, |a, b, light| (light(a) + light(b)) / 2.0),
-        ] {
+        for mode in [Mode::Blend, Mode::Dissolve] {
             let mixed = mix.frame(&ctx, &first, &second, 0.5, mode);
             assert_eq!(mixed.format(), DEEP);
             let read =
                 colour.readback_linear_f32(&ctx, &colour.linearise_video(&ctx, &mixed, None))?;
             for (i, px) in (0..).zip(read.chunks_exact(4)) {
-                let want = expected(code(400, i), code(600, i), &light);
+                let (a, b) = (code(400, i), code(600, i));
+                let want = if matches!(mode, Mode::Blend) {
+                    light((a + b) / 2.0)
+                } else {
+                    (light(a) + light(b)) / 2.0
+                };
                 assert!(
                     (px[0] - want).abs() < 1.0 / 1023.0,
                     "{i}: {} not {want}",

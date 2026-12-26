@@ -45,6 +45,10 @@ fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
     let twenty = 64 * 32 * 4 * 20;
     crate::framecache::clear();
     crate::framecache::set_budget(twenty);
+    state
+        .card_cache
+        .sync(&mut state.renderer, None, std::time::Duration::ZERO, true);
+    assert!(!state.renderer.ram_preview());
     state.renderer.set_frame_texture_budget(twenty);
     let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
     state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 7, 1.0));

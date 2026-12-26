@@ -82,8 +82,9 @@ impl Realiser<'_> {
             return self.linear_resident(texture, colour_space, coverage);
         }
         let ocio = self.input_transform(colour_space);
+        let codes = texture.format() == wgpu::TextureFormat::Rgba16Float;
         self.engine
-            .linearise_premultiplied(&self.ctx, texture, ocio, false)
+            .linearise_premultiplied(&self.ctx, texture, ocio, codes)
     }
 
     pub(super) fn blend_adjustment(
@@ -363,6 +364,7 @@ impl Realiser<'_> {
                 if straight_to_composite(l, camera)
                     && (shadows.2.is_none() || !l.three_d)
                     && coverage.is_none()
+                    && texture.format().is_srgb()
                     && self.input_transform(colour_space).is_none()
                 {
                     texture.clone()

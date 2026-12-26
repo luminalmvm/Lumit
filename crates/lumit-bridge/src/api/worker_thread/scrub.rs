@@ -389,7 +389,11 @@ fn show(
     super::presentation::send_shared(state, frame, prepared, stream);
 }
 
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 fn show(
     state: &mut WorkerState,
     frame: u64,

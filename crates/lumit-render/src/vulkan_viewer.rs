@@ -463,7 +463,11 @@ impl Viewer {
             })
         }
         .ok_or("lost Vulkan queue")?;
+        let before = wgpu::core::FAILED_SUBMISSIONS.get();
         ctx.submit_viewer_release(cmd.finish());
+        if wgpu::core::FAILED_SUBMISSIONS.get() != before {
+            return Err("the card refused the Viewer image".into());
+        }
         mark("submit", self.token, ready, 0);
         self.value = ready;
         let submitted = Arc::clone(&self.timeline);

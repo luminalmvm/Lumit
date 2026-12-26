@@ -7,7 +7,7 @@ use crate::{own_shader::OwnShaders as _, pipeline_cache::DevicePipelines as _};
 struct ViewParamsRaw {
     gain: f32,
     tone_map: u32,
-    _pad: [f32; 2],
+    origin: [u32; 2],
 }
 
 impl DisplayParams {
@@ -37,7 +37,7 @@ impl DisplayParams {
         ViewParamsRaw {
             gain: self.gain,
             tone_map: u32::from(self.tone_map),
-            _pad: [0.0; 2],
+            origin: [0; 2],
         }
     }
 }
@@ -230,7 +230,7 @@ impl ColourEngine {
             wgpu::TextureFormat::Rgba8Unorm,
             wgpu::TextureFormat::Bgra8Unorm,
         ]
-        .map(|format| make(format, "display-byte-snapshot", "fs_copy"));
+        .map(|format| make(format, "display-byte-snapshot", "fs_snapshot"));
         let display = make(SRGB_FORMAT, "display", "fs_copy");
         let display_bgra = make(
             wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -360,6 +360,7 @@ impl ColourEngine {
             view,
             ocio,
             ocio.map(|_| unencoded(src.format())),
+            [0; 2],
         )
     }
 
@@ -379,6 +380,7 @@ impl ColourEngine {
         view: DisplayParams,
         ocio: Option<&OcioArtefact>,
         source_view: Option<wgpu::TextureFormat>,
+        origin: [u32; 2],
     ) -> wgpu::Texture {
         let scaled = size.is_some();
         let size = match size {
@@ -405,12 +407,20 @@ impl ColourEngine {
         // Queue writes are ordered against submissions, so writing here lands
         // before this pass's own submit — and before any other pass batched
         // into it, every one of which carries this same non-neutral view.
-        let view_buf = if view.is_neutral() {
-            &self.neutral_buf
+        let patch;
+        let params = if origin != [0; 2] {
+            let raw = ViewParamsRaw {
+                origin,
+                ..view.raw()
+            };
+            patch = ctx.uniform_bytes("display-region", bytemuck::bytes_of(&raw));
+            patch.binding()
+        } else if view.is_neutral() {
+            self.neutral_buf.as_entire_binding()
         } else {
             ctx.queue
                 .write_buffer(&self.view_buf, 0, bytemuck::bytes_of(&view.raw()));
-            &self.view_buf
+            self.view_buf.as_entire_binding()
         };
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
@@ -435,7 +445,7 @@ impl ColourEngine {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: view_buf.as_entire_binding(),
+                    resource: params,
                 },
             ],
         });
@@ -568,19 +578,30 @@ impl ColourEngine {
     /// The native viewer can keep sampling the original on another queue.
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub fn snapshot_display(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
+        self.snapshot_region(ctx, src, (0, 0, src.width(), src.height()))
+    }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn snapshot_region(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        (x, y, width, height): (u32, u32, u32, u32),
+    ) -> wgpu::Texture {
         let format = unencoded(src.format());
         let bgra = format == wgpu::TextureFormat::Bgra8Unorm;
         self.pass_sized(
             ctx,
             &self.snapshot[usize::from(bgra)],
             src,
-            None,
+            Some((width, height)),
             format,
             wgpu::TextureUsages::COPY_SRC,
             "display-byte-snapshot",
             DisplayParams::NEUTRAL,
             None,
             Some(format),
+            [x, y],
         )
     }
 
@@ -649,6 +670,7 @@ impl ColourEngine {
             view,
             None,
             None,
+            [0; 2],
         )
     }
 
@@ -699,6 +721,7 @@ impl ColourEngine {
             view,
             ocio,
             ocio.map(|_| unencoded(src.format())),
+            [0; 2],
         )
     }
 }
