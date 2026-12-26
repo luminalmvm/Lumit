@@ -46,6 +46,20 @@ void main() {
         jsonDecode(await catalogue().readAsString()), contains(equals(strange)));
   });
 
+  test('a cycle in saved folders cannot hang a move', () async {
+    final first = MediaLibrary.current;
+    await first.add([media('m')]);
+    await catalogue().writeAsString(jsonEncode([
+      media('m'),
+      LibraryAsset('a', 'A', AssetKind.folder, parent: 'b'),
+      LibraryAsset('b', 'B', AssetKind.folder, parent: 'a'),
+    ]));
+    final library = another();
+    await library.move({'m'}, 'a');
+    expect(library.entries['m']!.parent, 'a');
+    expect(library.entries.values.where((item) => item.parent.isEmpty), hasLength(1));
+  });
+
   test('a damaged catalogue falls back to the last good one', () async {
     await MediaLibrary.current.add([media('a')]);
     await MediaLibrary.current.add([media('b')]);
@@ -118,6 +132,23 @@ void main() {
     expect(await at('edits/b.lumt').exists(), isTrue);
     expect(await at('media/m.png').exists(), isTrue,
         reason: 'a project may still use the copy');
+  });
+
+  test('clearing copies only removes the unused files confirmed', () async {
+    final library = MediaLibrary.current;
+    await library.ready;
+    File copy(String id) => File('${library.root}/media/$id.png');
+    for (final id in ['a', 'b', 'c']) {
+      final file = await copy(id).create(recursive: true);
+      await file.setLastModified(DateTime.now().subtract(const Duration(days: 2)));
+    }
+    await another().add([
+      LibraryAsset('b', 'b', AssetKind.media, path: 'media/b.png'),
+    ]);
+    await library.clearUnused({'media/a.png', 'media/b.png'});
+    expect(await copy('a').exists(), isFalse);
+    expect(await copy('b').exists(), isTrue);
+    expect(await copy('c').exists(), isTrue);
   });
 
   test('stopping a job stops the save under way and starts no other', () async {

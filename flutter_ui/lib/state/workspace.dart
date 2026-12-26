@@ -1313,6 +1313,7 @@ class Workspace extends ChangeNotifier {
   /// user changes a binding, which is what makes the shipped defaults the
   /// default rather than a copy of them written out at first launch.
   String? keymapJson;
+  bool earlierShortcuts = false;
 
   /// Where [keymapJson] was last taken from whole: a shipped preset's name,
   /// or a saved set's file name. Null once a binding has changed since.
@@ -1323,6 +1324,7 @@ class Workspace extends ChangeNotifier {
   bool keysByPlace = false;
 
   void setKeymapJson(String json, {String? set}) {
+    earlierShortcuts = false;
     keymapJson = json;
     keymapSet = set;
     save();
@@ -3084,6 +3086,9 @@ class Workspace extends ChangeNotifier {
     lastUpdateCheckMs = j['last_update_check_ms'] as int? ?? 0;
     keymapJson = j['keymap'] is String ? j['keymap'] as String : null;
     keymapSet = j['keymap_set'] is String ? j['keymap_set'] as String : null;
+    earlierShortcuts = keymapJson == null &&
+        j.containsKey('keymap') &&
+        !j.containsKey('start_in_cut');
     keyLayout = j['key_layout'] is String ? j['key_layout'] as String : null;
     keysByPlace = j['keys_by_place'] == true;
     // Absent, or empty from a hand-edited file, means follow the machine —

@@ -407,6 +407,20 @@ void main() {
   /// of their own, which only works if the ids match the engine's. A
   /// typo here would show as a menu row with no shortcut beside it and a chord
   /// that runs nothing — two silent failures rather than one loud one.
+  test('an earlier workspace with untouched shortcuts keeps the razor on C',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final settings = Workspace().toJson()..remove('start_in_cut');
+    final workspace = Workspace()..applyJson(settings);
+    final keys = KeymapState(workspace: workspace);
+    for (var n = 0; n < 250 && workspace.keymapJson == null; n++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(workspace.keymapJson, isNotNull);
+    expect(keys.rawChordFor('cut.tool.razor'), 'C');
+    expect((Workspace()..applyJson(workspace.toJson())).earlierShortcuts, isFalse);
+  }, skip: !engineAvailable);
+
   test('a restart shows the shortcuts it is using', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final map = jsonDecode(keymapToJson()) as Map<String, dynamic>;

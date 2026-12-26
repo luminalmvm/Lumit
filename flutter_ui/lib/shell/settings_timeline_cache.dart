@@ -200,12 +200,13 @@ class _LibraryUsageState extends State<LibraryUsage> {
   }
 
   Future<void> _clear() async {
+    final confirmed = {for (final file in _unused!) file.path};
     if (!await askBefore(
-        context, l10n.libraryUnusedAsk(_unused!.length), l10n.clear)) {
+        context, l10n.libraryUnusedAsk(confirmed.length), l10n.clear)) {
       return;
     }
     try {
-      await _library.clearUnused();
+      await _library.clearUnused(confirmed);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
       return;

@@ -382,7 +382,10 @@ Widget _tabRow(BuildContext context, List<_Tab> tabs, _Browse shown,
           scrollDirection: Axis.horizontal,
           child: Segment(tall: _browserRowHeight(t), children: [
             for (final (:browse, :name, :drop) in tabs)
-              drop(GestureDetector(
+              drop(Semantics(
+                button: true,
+                selected: browse == shown,
+                child: GestureDetector(
                   onTertiaryTapUp: browse.own ? (_) => close(browse) : null,
                   child: SegmentOption(
                       key: ValueKey('asset-tab-${browse._key}'),
@@ -413,7 +416,7 @@ Widget _tabRow(BuildContext context, List<_Tab> tabs, _Browse shown,
                                           colour: Color.lerp(t.textMuted,
                                               t.textPrimary, lit)!)))),
                         ],
-                      ])))),
+                      ]))))),
           ])));
 }
 
@@ -481,6 +484,7 @@ class _Places extends StatelessWidget {
     final row = Semantics(
         button: true,
         selected: on,
+        expanded: place.folds ? !b.shut.contains(place.id) : null,
         child: HoverFill(
             selected: on,
             inset: true,
