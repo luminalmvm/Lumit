@@ -64,7 +64,6 @@ class _SourceMedia {
     if (library == null && item == null) return child;
     final data = library != null
         ? LibraryDragData([library.path], const [], label,
-            seconds: LumitUiState.markedSeconds(stream.trim, facts),
             sourceDrag: stream)
         : FootageDragData([item!], label, sourceDrag: stream);
     return LiftDraggable<Object>(

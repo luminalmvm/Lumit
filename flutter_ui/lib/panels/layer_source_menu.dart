@@ -30,18 +30,19 @@ class ReplaceSourceEntry extends PickListEntry {
   List<MenuEntry> get children => _read ??= _rows();
 }
 
-void replaceLayerSources(LumitState app, CompositionReference? comp,
+bool replaceLayerSources(LumitState app, CompositionReference? comp,
     List<BridgeLayerEntry> targets, ItemReference item, int? revision) {
-  if (comp == null || targets.isEmpty) return;
-  if (targets.every((entry) => entry.info.source == item)) return;
+  if (comp == null || targets.isEmpty) return false;
+  if (targets.every((entry) => entry.info.source == item)) return false;
   final edited = editLayers(app, comp, targets.map((e) => e.layer),
       BridgeLayerEdit.replaceSource(item: item), revision);
-  if (edited == null) return;
+  if (edited == null) return false;
   if (item is ItemReference_Solid &&
       targets.any((entry) => entry.info.retime != null)) {
     app.postNotice(l10n.replaceSourceRetimeRemoved);
   }
   app.notifyDocumentChanged();
+  return true;
 }
 
 Iterable<ItemReference> _sources(List<ItemReference> roots) sync* {

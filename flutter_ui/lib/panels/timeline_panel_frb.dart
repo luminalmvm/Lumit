@@ -39,7 +39,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart'
-    show BridgeMediaInfo, FootageReference;
+    show BridgeMediaInfo;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -62,7 +62,7 @@ import '../state/comp_model.dart';
 import '../state/dock.dart';
 import '../state/copies.dart' show clipHasAuthoredLayer;
 import '../state/drag_payloads.dart';
-import 'media_placement.dart';
+import 'timeline_drop.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
@@ -4692,25 +4692,13 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final fps = ui.model.fps;
     final frames = max(1, ui.model.durationFrames);
     final still = (5 * fps).round();
-    final run = !HardwareKeyboard.instance.isShiftPressed &&
-        data is FootageDragData &&
-        data.footage.length > 1;
-    int footageFrames(FootageReference f) =>
-        ui.footageFramesHere(f, sourceDrag: sourceDragOf(data)) ?? (run ? still : frames);
-
     final (length, label) = switch (data) {
-      FootageDragData(:final footage, :final label) => (
-          run
-              ? footage.fold<int>(0, (n, f) => n + footageFrames(f))
-              : footage.fold<int>(0, (n, f) => max(n, footageFrames(f))),
-          label,
-        ),
+      final FootageDragData drag => (footageDragFrames(ui, drag, fill: frames), drag.label),
       CompDragData(:final comp, :final label) => (
           _dropCompFrames ??= ui.framesHere(comp),
           label,
         ),
       SolidDragData(:final label) => (frames, label),
-      LibraryDragData(:final label,:final seconds)=>(seconds>0?(seconds*fps).round():still,label),
       TemplateDragData(:final label, :final seconds) => (
           seconds > 0 ? (seconds * fps).round() : still,
           label,
@@ -5176,7 +5164,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           // hit one half of it would be a rule with no reason behind it.
           // `Object` with a filter, because a DragTarget accepts exactly one
           // payload type and this drop honestly takes two.
-          child: DragTarget<Object>(
+          child: TimelineDropTarget(
             onWillAcceptWithDetails: (details) => _canInsertAsset(details.data),
             onMove: (details) {
               if (!_canInsertAsset(details.data)) return;
@@ -5243,48 +5231,44 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               final at = _dropIndex(
                   ui, rows, blockHeights, details.offset, t.density);
               final app = context.read<LumitState>();
-              if (!unpackDrop(details.data)) _unpackPreview.clear();
-              if (HardwareKeyboard.instance.isAltPressed) {
-                final row = _rowUnder(rows, blockHeights, details.offset, t.density);
-                final over = row == null ? null : rows[row].entry;
-                if (unpackDrop(details.data)) {
-                  await _unpackPreview.drop(app, ui, comp, details.data, frame, over?.layer.internallayerId);
-                  return;
-                }
-                final item = droppedProjectItems(details.data)?.firstOrNull;
-                if (over != null && item != null) {
-                  final picked = ui.selectedLayerIds
-                      .contains(over.layer.internallayerId);
-                  final state = Provider.of<LumitState>(context, listen: false);
-                  replaceLayerSources(
-                    state,
-                    ui.selectedComp,
-                    (picked ? selectedEntries(ui) : [over])
-                        .where(canReplaceSource)
-                        .toList(),
-                    item,
-                    ui.model.revision,
-                  );
-                  return;
-                }
-              }
-              if(details.data case final LibraryDragData drag){
-                await placeLibraryDrop(app,ui,comp,drag,frame,row:at);
+              final row = HardwareKeyboard.instance.isAltPressed
+                  ? _rowUnder(rows, blockHeights, details.offset, t.density)
+                  : null;
+              final over = row == null ? null : rows[row].entry;
+              if (unpackDrop(details.data)) {
+                await _unpackPreview.drop(app, ui, comp, details.data, frame, over?.layer.internallayerId);
                 return;
               }
+              _unpackPreview.clear();
               if (details.data case TemplateDragData(:final path)) {
                 placeTemplateInTimeline(app, ui, comp, path, row: at, atFrame: frame);
                 return;
               }
-              final items = droppedProjectItems(details.data);
-              if (items == null) return;
-              final inserted = placeItems(app, ui, comp, items, row: at,
-                  sourceDrag: sourceDragOf(details.data),
-                  frame: frame, endToEnd: !HardwareKeyboard.instance.isShiftPressed);
-              if (inserted.isEmpty) return;
-              showDroppedModelSettingsFrb(context, inserted);
-              ui.model.refresh();
-              ui.selectPlacedLayers(inserted);
+              final run = !HardwareKeyboard.instance.isShiftPressed;
+              final targets = over == null ? null :
+                  (ui.selectedLayerIds.contains(over.layer.internallayerId)
+                      ? selectedEntries(ui) : [over]).where(canReplaceSource).toList();
+              bool insert(List<ItemReference> items) {
+                if (items.isEmpty) return false;
+                if (targets != null) {
+                  return replaceLayerSources(app, comp, targets, items.first, comp.documentRevision());
+                }
+                final inserted = placeItems(app, ui, comp, items, row: at,
+                    sourceDrags: timelineSources(details.data), frame: frame, endToEnd: run);
+                if (inserted.isEmpty) return false;
+                showDroppedModelSettingsFrb(context, inserted);
+                ui.model.refresh();
+                ui.selectPlacedLayers(inserted);
+                return true;
+              }
+              if (details.data case final TimelineFiles drag) {
+                await drag.place(context, comp,
+                    (files) => insert(files.map(ItemReference.footage).toList()),
+                    (items) { insert(items); });
+              } else {
+                final items = droppedProjectItems(details.data);
+                if (items != null) insert(items);
+              }
             },
             builder: (context, candidate, _) => DropZone(
               key: _dropArea,

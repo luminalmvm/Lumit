@@ -10,6 +10,7 @@ import 'cache.dart';
 import 'colour.dart';
 import 'composition.dart';
 import 'cut.dart';
+import 'cut/place.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'extensions.dart';
@@ -403,6 +404,10 @@ class ProjectReference {
   PropertyEdit beginPropertyEdit({int? revision}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceBeginPropertyEdit(
           that: this, revision: revision);
+
+  List<FootageReference> beginTimelineDrop({required PendingMedia pending}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceBeginTimelineDrop(
+          that: this, pending: pending);
 
   /// Begin an undo group: everything committed until [`Self::end_undo_group`]
   /// becomes **one** undo step (docs/07 §4.7).

@@ -376,8 +376,10 @@ extension _AssetActions on _LibraryContentsState {
             (source.sourceIn != null || source.sourceOut != null)) {
           ui.placeSource(source, insert: true);
         } else {
-          await placeLibraryDrop(
-              app, ui, comp, LibraryDragData(files, [], item.name), frame);
+          if (mounted) {
+            await placeLibraryDrop(context, app, ui, comp,
+                LibraryDragData(files, [], item.name), frame);
+          }
         }
       } else {
         final imported = await importLibraryFiles(app, files);

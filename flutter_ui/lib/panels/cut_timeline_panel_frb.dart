@@ -44,9 +44,6 @@ import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:desktop_drop/desktop_drop.dart';
-import '../shell/run_script_frb.dart' show isScriptFile;
-import 'project_panel_frb.dart' show importDroppedPaths;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeAudioStreams;
 import 'package:provider/provider.dart';
@@ -69,7 +66,6 @@ import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
     enableClipRetime, freezeAtPlayhead, setRetime,
     RetimeClip, retimeClips, setClipsSpeed;
 import 'clip_curve_clock.dart' show ClipCurve;
-import '../shell/lottie_import_frb.dart' show asOneImport, importLottieFrb;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
 import '../shell/stretch_dialog_frb.dart';
@@ -79,8 +75,8 @@ import '../state/effect_target.dart' show ClipEffects;
 import '../state/copies.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
-import '../state/file_dialogs.dart' show itemsIn;
 import 'media_placement.dart';
+import 'timeline_drop.dart';
 import 'preset_actions.dart';
 import 'preset_library.dart' show PresetKind;
 import '../state/keymap.dart';
@@ -3991,6 +3987,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _ => null,
     };
     final (length, label, picture) = switch (data) {
+      final FootageDragData drag when drag.items.every((item) => item is ItemReference_Footage) =>
+          (footageDragFrames(ui, drag), drag.label, false),
       FootageDragData(:final label) ||
       CompDragData(:final label) ||
       SolidDragData(:final label) => (
@@ -3999,14 +3997,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           label,
           data is! FootageDragData,
         ),
-      LibraryDragData(:final label,:final seconds)=>(seconds>0?(seconds*fps).round():still,label,false),
       TemplateDragData(:final label, :final seconds) => (
           seconds > 0 ? (seconds * fps).round() : still,
           label,
           true,
         ),
-      // Files from outside: where they land, with no length yet.
-      _Files() => (0, '', false),
       _ => (-1, '', false),
     };
     if (length < 0 || cutOverBus(_tracks, _tops, at)) return null;
@@ -4049,76 +4044,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     cutRefuseOnBus(Provider.of<LumitState>(context, listen: false));
     return true;
   }
-
-  bool _filesOver = false;
-
-  Future<void> _dropFiles(
-      CompositionReference comp, List<String> paths, Offset global, CutLanding landing) async {
-    final state = Provider.of<LumitState>(context, listen: false);
-    final project = state.project;
-    final ui = _ui;
-    if (project == null || ui == null) return;
-    final place = _planFootage(ui, landing, global);
-    UuidValue? idOf(ItemReference item) => switch (item) {
-          ItemReference_Footage(:final field0) => field0.internalid,
-          ItemReference_Composition(:final field0) => field0.internalid,
-          _ => null,
-        };
-    final known = itemsIn(project.getItems()).map(idOf).toSet();
-    await asOneImport(state, () async {
-      final rest = await importLottieFrb(context, state,
-          paths.where((path) => !isScriptFile(path)).toList(),
-          front: false);
-      return rest.isNotEmpty &&
-          state.project == project &&
-          await importDroppedPaths(state, rest);
-    });
-    if (!mounted || state.project != project || ui.selectedComp != comp) return;
-    final parts = {
-      for (final item in itemsIn(project.getItems()))
-        if (item is ItemReference_Composition && !known.contains(idOf(item)))
-          '${item.name()} layers',
-    };
-    final fresh = [
-      for (final item in itemsIn(project.getItems(), except: parts))
-        if (idOf(item) case final id? when !known.contains(id) && !item.isUsed())
-          item,
-    ];
-    if (fresh.isNotEmpty) {
-      await _dropItems(comp, fresh, global, landing, place: place);
-    }
-  }
-
-  /// Files from outside Lumit can be let go anywhere on the lanes too.
-  /// Files from outside Lumit have no length until they are read, so they
-  /// are shown as the point they will land at rather than as a clip.
-  Widget _filesTarget(CompositionReference comp, Widget child) => DropTarget(
-        onDragEntered: (_) => setState(() => _filesOver = true),
-        onDragUpdated: (details) {
-          final landing = _landingOf(const _Files(), details.globalPosition);
-          _landing.value = [if (landing != null) landing];
-          _caught.value = landing?.caught;
-        },
-        onDragExited: (_) {
-          setState(() => _filesOver = false);
-          _landingSnap.reset(from: null);
-          _landing.value = const [];
-          _caught.value = null;
-        },
-        onDragDone: (details) {
-          final landing = _landingOf(const _Files(), details.globalPosition);
-          setState(() => _filesOver = false);
-          _landingSnap.reset(from: null);
-          _landing.value = const [];
-          _caught.value = null;
-          if (_busRefuses(details.globalPosition)) return;
-          if (landing != null) {
-            _dropFiles(comp, [for (final f in details.files) f.path],
-                details.globalPosition, landing);
-          }
-        },
-        child: child,
-      );
 
   Future<void> _dropFootage(CompositionReference comp,
       List<FootageReference> footage, _FootagePlan place) async {
@@ -4319,7 +4244,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (t.tokens.roomed) _strip(t, ui)
         else Row(children: [Expanded(child: _strip(t, ui)), Toolbar.modeTabs(context, TimelineMode.layers, rows.setMode)]),
         Expanded(
-          child: _filesTarget(comp, DragTarget<Object>(
+          child: TimelineDropTarget(
             onWillAcceptWithDetails: (details) =>
                 details.data is LibraryDragData || details.data is FootageDragData ||
                 !widget.audio &&
@@ -4344,9 +4269,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     ? null : target?.clip?.id.toString() ?? target?.track.id;
               } else {
                 _dropOn.value = null;
-                final landing = _landingOf(details.data, details.offset);
-                _previewDrop(comp, details.data, landing, details.offset);
-                _caught.value = landing?.caught;
+                _previewDrop(comp, data, details.offset);
               }
             },
             onLeave: (_) {
@@ -4392,16 +4315,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 return;
               }
               switch (details.data) {
-                case final LibraryDragData drag:
-                  if(landing==null)return;
-                  final plan=_planFootage(ui,landing,details.offset,drag.sourceDrag);
-                  final files=await resolveLibraryDrop(context.read<LumitState>(),drag);
-                  if(!mounted||ui.selectedComp!=comp)return;
-                  if(files.isNotEmpty){await _dropFootage(comp,files,plan);}
+                case final TimelineFiles drag:
+                  if (landing == null) return;
+                  final plan = _planFootage(ui, landing, details.offset, drag);
+                  await drag.place(context, comp,
+                      (files) => ui.commitClipEdit(plan(files), revision: comp.documentRevision()),
+                      (items) => _dropItems(comp, items, details.offset, landing, place: plan));
                 case FootageDragData() || CompDragData() || SolidDragData():
                   if (landing != null) {
                     await _dropItems(comp, droppedProjectItems(details.data)!,
-                        details.offset, landing, place: _planFootage(ui, landing, details.offset, sourceDragOf(details.data)));
+                        details.offset, landing, place: _planFootage(ui, landing, details.offset, details.data));
                   }
                 case TemplateDragData(:final path):
                   await _dropTemplate(comp, path, details.offset,
@@ -4418,8 +4341,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               // Footage or a comp lands anywhere on the table, so the table
               // is ringed.
               // An effect lands on one clip, and the clip is.
-              lit: _filesOver ||
-                  candidate.any((data) =>
+              lit: candidate.any((data) =>
                       data is LibraryDragData || data is FootageDragData ||
                       data is CompDragData && data is! NodeGraphDragData ||
                       data is SolidDragData ||
@@ -4491,7 +4413,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 ),
               ),
             ),
-          )),
+          ),
         ),
       ],
     );
@@ -6250,8 +6172,4 @@ class _SeamsPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SeamsPainter old) =>
       old.tops != tops || old.colour != colour || old.scrolled != scrolled;
-}
-
-class _Files {
-  const _Files();
 }

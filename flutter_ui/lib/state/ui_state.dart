@@ -5887,7 +5887,7 @@ class LumitUiState extends ChangeNotifier {
         across: false,
         soundOnly: false,
         insert: insert,
-        sourceDrag: source,
+        sourceDrags: [source],
         linked: cutLinked.value,
         arrival: streamsArrival,
       ), revision: comp.documentRevision());

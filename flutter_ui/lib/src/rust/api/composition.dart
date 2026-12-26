@@ -2319,10 +2319,12 @@ class CompositionReference {
               that: this, effect: effect, param: param);
 
   Future<List<BridgeClipLanding>> footageLandings(
-          {required BridgeSelectionEdit action, required int revision}) =>
+          {required BridgeSelectionEdit action,
+          required int revision,
+          PendingMedia? pending}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceFootageLandings(
-              that: this, action: action, revision: revision);
+              that: this, action: action, revision: revision, pending: pending);
 
   /// This composition's rate as a plain number, for turning frames into
   /// seconds. Falls back to 60 for a comp with a nonsense rate rather than

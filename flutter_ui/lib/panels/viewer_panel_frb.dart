@@ -75,6 +75,7 @@ import 'timeline_extras_frb.dart' show showMenuAt, TimelineAxis, TimelineTicksPa
 import 'timeline_time_selection.dart';
 import 'timeline_snap.dart' show PlayheadSnap, SnapTarget, SnapKind;
 import 'place_items.dart';
+import 'timeline_drop.dart';
 
 // Re-exported: every panel, test and tool that wants a piece of the Viewer
 // imports this file.
@@ -1184,7 +1185,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     final items = droppedProjectItems(data);
     if (items == null) return;
     final placed = placeItems(context.read<LumitState>(), ui, comp, items,
-        row: 0, position: at, sourceDrag: sourceDragOf(data));
+        row: 0, position: at, sourceDrags: timelineSources(data));
     if (placed.isEmpty) return;
     ui.model.refresh();
     ui.selectPlacedLayers(placed);

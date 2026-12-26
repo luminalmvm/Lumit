@@ -12,6 +12,7 @@ import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutOpacityY;
 import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -376,6 +377,49 @@ void main() {
       expect(clips[1].startFrame, clips[0].endFrame);
       p.state.project!.undo();
       expect(layer.getClips(), hasLength(1));
+    });
+
+    testWidgets('a Library drop preserves the Project marks on the same file',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final folder = Directory.systemTemp.createTempSync('lumit-marks');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      for (var i = 1; i <= 6; i++) {
+        File.fromUri(folder.uri.resolve('shot.000$i.png'))
+            .writeAsBytesSync(base64Decode(_still));
+      }
+      final path = File.fromUri(folder.uri.resolve('shot.0001.png')).path;
+      await tester.runAsync(() => p.state.importFootagePaths([path]));
+      final project = p.state.project!;
+      final run = footageIn(project.getItems()).single;
+      run.setTrim(trimIn: const BridgeRational(num: 1, den: 24), trimOut: null);
+      final original = run.trim();
+      await mount(tester, p,
+          beside: Draggable<LibraryDragData>(
+            data: LibraryDragData([path], const [], 'Shot',
+                sourceDrag: const BridgeSourceDrag(
+                    streams: BridgeSourceStreams.video,
+                    trim: BridgeFootageTrim(trimOut: BridgeRational(num: 2, den: 24)))),
+            hitTestBehavior: HitTestBehavior.opaque,
+            feedback: const SizedBox.shrink(),
+            child: const SizedBox(key: ValueKey('held'), width: 40, height: 40),
+          ));
+      final gesture = await tester
+          .startGesture(tester.getCenter(find.byKey(const ValueKey('held'))));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      await gesture.moveTo(clipAt(tester, layer, 10));
+      await tester.pump();
+      await gesture.up();
+      await settleFrb(tester, until: () => layer.getClips().isNotEmpty);
+      final clip = layer.getClips().single;
+      expect(clip.endFrame - clip.startFrame, 2);
+      expect(run.trim(), original);
+      expect(footageIn(project.getItems()), hasLength(1));
+      project.undo();
+      expect(layer.getClips(), isEmpty);
+      expect(footageIn(project.getItems()).single.trim(), original);
     });
 
     testWidgets('sources land one after another past the end, marks clear',

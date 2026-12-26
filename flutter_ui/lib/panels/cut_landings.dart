@@ -4,6 +4,7 @@ typedef _FootagePlan = BridgeSelectionEdit Function(List<FootageReference>);
 
 typedef _DropRequest = ({
   CompositionReference comp, int revision, BridgeSelectionEdit_Place action, String label,
+  PendingMedia? pending,
 });
 
 class _FootagePreview {
@@ -23,7 +24,8 @@ class _FootagePreview {
         final next = _pending!;
         List<BridgeClipLanding> rows;
         try {
-          rows = await next.comp.footageLandings(action: next.action, revision: next.revision);
+          rows = await next.comp.footageLandings(
+              action: next.action, revision: next.revision, pending: next.pending);
         } on BridgeError {
           rows = const [];
         }
@@ -34,7 +36,7 @@ class _FootagePreview {
           break;
         }
         if (latest.comp == next.comp && latest.revision == next.revision &&
-            latest.label == next.label &&
+            latest.label == next.label && latest.pending == next.pending &&
             latest.action == next.action.copyWith(atFrame: latest.action.atFrame)) {
           publish(next, rows);
         }
@@ -134,10 +136,10 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     }
   }
 
-  _FootagePlan _planFootage(LumitUiState ui, CutLanding landing, Offset global, [BridgeSourceDrag? sourceDrag]) {
+  _FootagePlan _planFootage(LumitUiState ui, CutLanding landing, Offset global, [Object? data]) {
     final track = landing.track == null ? null : _tracks[landing.track!];
     final at = _pointOnLanes(global);
-    if (sourceDrag == null && track != null && at != null && HardwareKeyboard.instance.isAltPressed) {
+    if (sourceDragOf(data) == null && track != null && at != null && HardwareKeyboard.instance.isAltPressed) {
       final (on, x) = cutAxisAt(track, _laneAxis, at.dx);
       final clip = cutClipGrabAt(track, on, x)?.clip;
       if (clip != null) return (footage) => BridgeSelectionEdit.takes(clip: clip.id, footage: footage);
@@ -154,7 +156,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       across: across,
       insert: false,
       soundOnly: soundOnly,
-      sourceDrag: sourceDrag,
+      sourceDrags: timelineSources(data),
       linked: linked,
       arrival: arrival,
     );
@@ -163,7 +165,9 @@ extension _CutLandings on _CutTimelinePanelFrbState {
   UuidValue? _unpackTrack(CutLanding landing) => landing.track == null
       ? null : _tracks[landing.track!].entry.layer.internallayerId;
 
-  void _previewDrop(CompositionReference comp, Object data, CutLanding? landing, Offset global) {
+  void _previewDrop(CompositionReference comp, Object data, Offset global) {
+    final landing = _landingOf(data, global);
+    _caught.value = landing?.caught;
     if (landing != null && unpackDrop(data)) {
       _footagePreview.clear();
       _landing.value = const [];
@@ -194,19 +198,21 @@ extension _CutLandings on _CutTimelinePanelFrbState {
     _unpackPreview.clear();
     final ui = _ui;
     final revision = _tracksRevision;
-    if (data is! FootageDragData || ui == null || revision == null || landing == null ||
-        data.items.any((item) => item is! ItemReference_Footage)) {
+    final pending = data is TimelineFiles ? data.media?.pending : null;
+    final project = data is FootageDragData &&
+        data.items.every((item) => item is ItemReference_Footage) ? data : null;
+    if (project == null || data is TimelineFiles && pending == null || ui == null || revision == null || landing == null) {
       _footagePreview.clear();
       _landing.value = [if (landing != null) landing];
       return;
     }
-    final action = _planFootage(ui, landing, global, data.sourceDrag)(data.footage);
+    final action = _planFootage(ui, landing, global, project)(project.footage);
     if (action is! BridgeSelectionEdit_Place) {
       _footagePreview.clear();
       _landing.value = [landing];
       return;
     }
-    final next = (comp: comp, revision: revision, action: action, label: data.label);
+    final next = (comp: comp, revision: revision, action: action, label: landing.label, pending: pending);
     _footagePreview.show(next, (request, rows) {
       if (!mounted || request.revision != _tracksRevision || request.comp != _ui?.selectedComp) return;
       final boxes = <CutLanding>[];

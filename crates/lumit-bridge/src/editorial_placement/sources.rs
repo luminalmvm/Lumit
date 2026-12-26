@@ -25,7 +25,7 @@ impl<'a> Source<'a> {
         if let Some(media) = crate::api::footage::FootageReference::source_at(path, item)
             .and_then(crate::probe::held_or_probed)
         {
-            return Self::probed(item, media);
+            return Self::probed(&item.name, media);
         }
         #[cfg(not(feature = "media"))]
         let _ = path;
@@ -38,7 +38,7 @@ impl<'a> Source<'a> {
     fn drawn(path: Option<&Path>, item: &'a FootageItem) -> Self {
         #[cfg(feature = "media")]
         if let Some(media) = crate::probe::drawn(path, item) {
-            return Self::probed(item, media);
+            return Self::probed(&item.name, media);
         }
         #[cfg(not(feature = "media"))]
         let _ = path;
@@ -49,13 +49,13 @@ impl<'a> Source<'a> {
     }
 
     #[cfg(feature = "media")]
-    fn probed(
-        item: &'a FootageItem,
+    pub(crate) fn probed(
+        name: &'a str,
         media: std::sync::Arc<lumit_media::probe::MediaProbe>,
     ) -> Self {
         Self {
             span: crate::probe::editorial_span(&media),
-            name: &item.name,
+            name,
             rate: media.video.as_ref().and_then(|video| {
                 FrameRate::new(
                     video.fps_num.try_into().ok()?,

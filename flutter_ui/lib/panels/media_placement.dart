@@ -1,10 +1,9 @@
 import '../src/rust/api/folder.dart' show FolderReference;
 import 'dart:io';
-import 'dart:async';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import '../main.dart';
-import '../l10n/strings.dart';
+import 'timeline_drop.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/project.dart';
@@ -48,7 +47,7 @@ String libraryPath(ProjectReference project, FootageReference f) {
 
 Future<List<FootageReference>> importLibraryFiles(
     LumitState app, List<String> files,
-    {FolderReference? parent, bool placing = false}) async {
+    {FolderReference? parent}) async {
   final project = app.project;
   if (project == null) return [];
   final byPath = <String, FootageReference>{};
@@ -78,7 +77,7 @@ Future<List<FootageReference>> importLibraryFiles(
   var changed = false;
   for (final path in files) {
     final item = byPath[key(path)];
-    final part = marks[path] ?? (placing ? const BridgeFootageTrim() : null);
+    final part = marks[path];
     if (item == null || part == null || item.trim() == part) continue;
     item.setTrim(trimIn: part.trimIn, trimOut: part.trimOut);
     changed = true;
@@ -90,32 +89,18 @@ Future<List<FootageReference>> importLibraryFiles(
   ];
 }
 
-Future<List<FootageReference>> resolveLibraryDrop(
-    LumitState app, LibraryDragData drag) async {
-  try {
-    final files = await importLibraryFiles(app, drag.paths, placing: true);
-    if (files.isNotEmpty) _recent(drag);
-    return files;
-  } catch (_) {
-    app.postNotice(l10n.assetsProblem, error: true);
-    return [];
+Future<void> placeLibraryDrop(BuildContext context, LumitState app,
+    LumitUiState ui, CompositionReference comp, LibraryDragData drag, int frame) {
+  final drop = TimelineFiles(drag.paths, library: drag);
+  bool insert(List<ItemReference> items) {
+    final layers = placeItems(app, ui, comp, items,
+        frame: frame, row: 0, endToEnd: true, sourceDrags: timelineSources(drop));
+    if (layers.isEmpty) return false;
+    ui.model.refresh();
+    ui.selectPlacedLayers(layers);
+    return true;
   }
-}
-
-void _recent(LibraryDragData drag) {
-  if (drag.ids.isNotEmpty) {
-    unawaited(MediaLibrary.current.used(drag.ids).catchError((Object _) {}));
-  }
-}
-
-Future<void> placeLibraryDrop(LumitState app, LumitUiState ui,
-    CompositionReference comp, LibraryDragData drag, int frame,
-    {int row = 0}) async {
-  final files = await resolveLibraryDrop(app, drag);
-  if (files.isEmpty || ui.selectedComp != comp) return;
-  final layers = placeItems(
-      app, ui, comp, files.map(ItemReference.footage).toList(),
-      frame: frame, row: row, endToEnd: true, sourceDrag: drag.sourceDrag);
-  ui.model.refresh();
-  if (layers.isNotEmpty) ui.selectPlacedLayers(layers);
+  return drop.place(context, comp,
+      (files) => insert(files.map(ItemReference.footage).toList()),
+      (items) { insert(items); });
 }

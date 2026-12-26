@@ -37,11 +37,18 @@ pub struct BridgeClipLanding {
     pub end_frame: i64,
 }
 
+#[frb(ignore)]
+pub(super) enum PlacementSource<'a> {
+    Project(&'a FootageReference),
+    Prepared(&'a crate::api::place::PendingFile),
+}
+
 impl CompositionReference {
     pub fn footage_landings(
         &self,
         action: BridgeSelectionEdit,
         revision: u64,
+        pending: Option<crate::frb_generated::RustOpaque<crate::api::place::PendingMedia>>,
     ) -> Result<Vec<BridgeClipLanding>, BridgeError> {
         let BridgeSelectionEdit::Place {
             footage,
@@ -50,19 +57,26 @@ impl CompositionReference {
             across,
             sound_only,
             insert,
-            source_drag,
+            source_drags,
             linked,
             arrival,
         } = action
         else {
             return Err(BridgeError::InvalidItem);
         };
+        let sources: Vec<_> = match pending {
+            Some(ref files) if footage.is_empty() => {
+                files.items.iter().map(PlacementSource::Prepared).collect()
+            }
+            Some(_) => return Err(BridgeError::InvalidItem),
+            None => footage.iter().map(PlacementSource::Project).collect(),
+        };
         let plan = Edit::open(self).and_then(|mut edit| {
             if edit.revision != revision {
                 return Err(BridgeCutResult::Stale.into());
             }
             edit.place_selection(
-                &footage,
+                sources.into_iter(),
                 target,
                 at_frame,
                 across,
@@ -70,7 +84,7 @@ impl CompositionReference {
                 insert,
                 linked,
                 arrival,
-                source_drag,
+                source_drags,
             )
         });
         match plan {
@@ -379,9 +393,9 @@ impl Edit<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn place_selection(
+    pub(super) fn place_selection<'s>(
         &mut self,
-        items: &[FootageReference],
+        items: impl ExactSizeIterator<Item = PlacementSource<'s>>,
         target: Option<LayerReference>,
         at_frame: i64,
         across: bool,
@@ -389,17 +403,16 @@ impl Edit<'_> {
         insert: bool,
         linked: bool,
         arrival: BridgeStreamsArrival,
-        source_drag: Option<crate::api::footage::BridgeSourceDrag>,
+        source_drags: Option<Vec<crate::api::footage::BridgeSourceDrag>>,
     ) -> Cut<Vec<BridgeClipLanding>> {
         use crate::api::footage::BridgeSourceStreams;
-        let streams = source_drag.map(|drag| drag.streams);
-        let picture_only = streams == Some(BridgeSourceStreams::Video);
-        if source_drag.is_some() && (items.len() != 1 || picture_only && sound_only) {
+        if source_drags
+            .as_ref()
+            .is_some_and(|drags| drags.len() != items.len())
+        {
             return Err(BridgeCutResult::WrongLayer.into());
         }
-        let sound_only = sound_only || streams == Some(BridgeSourceStreams::Audio);
-        let marks = source_drag.map(|s| s.trim.read()).transpose()?;
-        if items.is_empty() {
+        if items.len() == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         let file = self
@@ -427,13 +440,34 @@ impl Edit<'_> {
             }
         }
         let mut result = Vec::new();
-        for footage in items {
-            let source = self.footage_source(&doc, file.as_deref(), footage)?;
-            let item = footage.id();
-            let trim = marks
-                .as_ref()
-                .or_else(|| doc.footage_trims.get(&item))
-                .filter(|_| !source.still());
+        for (i, input) in items.enumerate() {
+            let drag = source_drags.as_ref().and_then(|drags| drags.get(i));
+            let streams = drag.map(|d| d.streams);
+            let picture_only = streams == Some(BridgeSourceStreams::Video);
+            if picture_only && sound_only {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            let sound_only = sound_only || streams == Some(BridgeSourceStreams::Audio);
+            let marks = drag.map(|d| d.trim.read()).transpose()?;
+            let (item, source, trim) = match input {
+                PlacementSource::Project(footage) => (
+                    footage.id(),
+                    self.footage_source(&doc, file.as_deref(), footage)?,
+                    doc.footage_trims.get(&footage.id()),
+                ),
+                #[cfg(feature = "media")]
+                PlacementSource::Prepared(f) => (
+                    f.item.id,
+                    Source::probed(&f.item.name, f.info.clone()),
+                    None,
+                ),
+                #[cfg(not(feature = "media"))]
+                PlacementSource::Prepared(f) => {
+                    let _ = f;
+                    return Err(BridgeCutResult::MissingStreams.into());
+                }
+            };
+            let trim = marks.as_ref().or(trim).filter(|_| !source.still());
             let source_in = trim.and_then(|t| t.in_point).unwrap_or(Rational::ZERO);
             let source_out = trim
                 .and_then(|t| t.out_point)
@@ -443,11 +477,7 @@ impl Edit<'_> {
             if length <= Rational::ZERO {
                 return Err(BridgeError::InvalidTime.into());
             }
-            let length = if marks.is_some() {
-                self.nearest_frames(length)?
-            } else {
-                length
-            };
+            let length = self.nearest_frames(length)?;
             let source_out = source_in.checked_add(length)?;
             let end = at.checked_add(length)?;
             let seen_end = seen.checked_add(length)?;

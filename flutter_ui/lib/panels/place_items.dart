@@ -19,7 +19,7 @@ List<LayerReference> placeItems(
   (double, double)? position,
   bool endToEnd = false,
   bool audioOnly = false,
-  BridgeSourceDrag? sourceDrag,
+  List<BridgeSourceDrag>? sourceDrags,
 }) {
   try {
     return comp.placeItems(
@@ -32,7 +32,7 @@ List<LayerReference> placeItems(
         lightNames: modelLightNames(),
         endToEnd: endToEnd,
         audioOnly: audioOnly,
-        sourceDrag: sourceDrag,
+        sourceDrags: sourceDrags,
       ),
     );
   } on BridgeError catch (error) {

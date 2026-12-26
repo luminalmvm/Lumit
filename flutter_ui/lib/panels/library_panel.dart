@@ -689,12 +689,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
       return _LibraryTemplate(lib.resolve(first), label, ids,
           seconds: first.seconds, pictureInput: first.input, unpackable: first.kind == AssetKind.composition);
     }
-    return LibraryDragData(items.map(lib.resolve).toList(), ids.toList(), label,
-        seconds: items.fold<double>(0, (total, item) {
-          final path = lib.resolve(item);
-          final span = LumitUiState.markedSeconds(lib.marks[path], facts[path]);
-          return total + (span > 0 ? span : item.seconds);
-        }));
+    return LibraryDragData(items.map(lib.resolve).toList(), ids.toList(), label);
   }
 
   final folderCounts = <String, int>{};

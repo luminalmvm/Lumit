@@ -84,9 +84,8 @@ class LibraryDragData {
   final List<String> paths;
   final List<String> ids;
   final String label;
-  final double seconds;
   final BridgeSourceDrag? sourceDrag;
-  const LibraryDragData(this.paths,this.ids,this.label,{this.seconds=0,this.sourceDrag});
+  const LibraryDragData(this.paths,this.ids,this.label,{this.sourceDrag});
 }
 
 BridgeSourceDrag? sourceDragOf(Object? data) => switch (data) {

@@ -515,7 +515,7 @@ impl ProjectReference {
     }
 
     #[frb(ignore)]
-    fn footage_listed(
+    pub(crate) fn footage_listed(
         path: &str,
         listing: &mut crate::listing::Listing,
     ) -> Result<lumit_core::model::FootageItem, BridgeError> {

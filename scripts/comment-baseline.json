@@ -1884,7 +1884,7 @@
   "flutter_ui/lib/panels/cut_kinds.dart": 4,
   "flutter_ui/lib/panels/cut_multicam.dart": 13,
   "flutter_ui/lib/panels/cut_timeline_lane.dart": 94,
-  "flutter_ui/lib/panels/cut_timeline_panel_frb.dart": 357,
+  "flutter_ui/lib/panels/cut_timeline_panel_frb.dart": 353,
   "flutter_ui/lib/panels/cut_timeline_tracks.dart": 129,
   "flutter_ui/lib/panels/cut_track_mix.dart": 24,
   "flutter_ui/lib/panels/debug_panel.dart": 5,

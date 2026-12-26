@@ -7,6 +7,8 @@ use lumit_core::model::{Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Duration, Rational};
 
+use crate::api::footage::{BridgeSourceDrag, FootageReference};
+use crate::api::project::ProjectReference;
 use crate::api::{
     composition::{insert_row, CompositionReference},
     layer::LayerReference,
@@ -14,6 +16,7 @@ use crate::api::{
     streams::BridgeStreamsArrival,
     BridgeError,
 };
+use crate::frb_generated::RustOpaque;
 
 /// What marks the Key light a first 3D model brought.
 pub(crate) const AUTO_KEY: &str = "auto_key_light";
@@ -34,7 +37,7 @@ pub struct BridgeLayerPlacement {
     pub end_to_end: bool,
     #[frb(default = false)]
     pub audio_only: bool,
-    pub source_drag: Option<crate::api::footage::BridgeSourceDrag>,
+    pub source_drags: Option<Vec<BridgeSourceDrag>>,
 }
 
 impl CompositionReference {
@@ -72,9 +75,12 @@ impl CompositionReference {
             light_names,
             end_to_end,
             audio_only,
-            source_drag,
+            source_drags,
         } = placement;
-        if source_drag.is_some() && !matches!(items.as_slice(), [ItemReference::Footage(_)]) {
+        if source_drags.as_ref().is_some_and(|drags| {
+            drags.len() != items.len()
+                || !items.iter().all(|i| matches!(i, ItemReference::Footage(_)))
+        }) {
             return Err(BridgeError::InvalidItem);
         }
         if position.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
@@ -108,7 +114,7 @@ impl CompositionReference {
             .filter(|item| matches!(item, ItemReference::Footage(_)))
             .count();
         let mut layers = Vec::<Layer>::with_capacity(items.len());
-        for item in items {
+        for (i, item) in items.into_iter().enumerate() {
             match item {
                 ItemReference::Footage(item) => {
                     let (layer, beside) = Self::footage_layers_for_drop(
@@ -118,7 +124,7 @@ impl CompositionReference {
                         item.id(),
                         audio_only,
                         arrival,
-                        source_drag,
+                        source_drags.as_ref().and_then(|d| d.get(i)).copied(),
                     )?;
                     let fills = matches!(&layer.kind, LayerKind::Model { .. })
                         || (!layer.audio_only
@@ -409,4 +415,127 @@ pub(super) fn shift(layer: &mut Layer, by: Duration) -> Result<(), BridgeError> 
     layer.out_point = at(layer.out_point)?;
     layer.start_offset = at(layer.start_offset)?;
     Ok(())
+}
+
+pub struct PendingMedia {
+    pub(crate) items: Vec<PendingFile>,
+}
+
+pub(crate) struct PendingFile {
+    pub(crate) item: lumit_core::model::FootageItem,
+    #[cfg(feature = "media")]
+    pub(crate) info: std::sync::Arc<lumit_media::probe::MediaProbe>,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeTimelineMedia {
+    pub pending: RustOpaque<crate::api::place::PendingMedia>,
+    pub seconds: Vec<f64>,
+    pub sources: Vec<BridgeSourceDrag>,
+}
+
+pub fn prepare_timeline_media(
+    paths: Vec<String>,
+    sources: Vec<BridgeSourceDrag>,
+) -> Result<Option<BridgeTimelineMedia>, BridgeError> {
+    if paths.is_empty() || paths.len() != sources.len() {
+        return Err(BridgeError::InvalidItem);
+    }
+    #[cfg(not(feature = "media"))]
+    return Ok(None);
+    #[cfg(feature = "media")]
+    {
+        let mut files = Vec::new();
+        let mut seconds = Vec::new();
+        let mut inputs = Vec::new();
+        let mut runs = std::collections::HashSet::new();
+        let mut listing = crate::listing::Listing::default();
+        for (path, source) in paths.into_iter().zip(sources) {
+            let item = ProjectReference::footage_listed(&path, &mut listing)?;
+            if item.sequence.is_some() && !runs.insert(item.media.absolute_path.clone()) {
+                continue;
+            }
+            let file =
+                FootageReference::source_file(item.media.absolute_path.clone().into(), &item);
+            let Some(info) = crate::probe::ensure_probed(file) else {
+                return Ok(None);
+            };
+            let marks = source.trim.read()?;
+            let span = crate::probe::editorial_span(&info);
+            let start = marks.in_point.unwrap_or(Rational::ZERO);
+            let length = marks
+                .out_point
+                .or_else(|| span.duration())
+                .map(|end| end.to_f64() - start.to_f64());
+            seconds.push(length.unwrap_or(0.0));
+            files.push(PendingFile { item, info });
+            inputs.push(source);
+        }
+        Ok(Some(BridgeTimelineMedia {
+            pending: RustOpaque::new(PendingMedia { items: files }),
+            seconds,
+            sources: inputs,
+        }))
+    }
+}
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn begin_timeline_drop(
+        &self,
+        pending: RustOpaque<crate::api::place::PendingMedia>,
+    ) -> Result<Vec<FootageReference>, BridgeError> {
+        use lumit_core::model::ProjectItem;
+        let project = self.state()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let mut ops = Vec::new();
+        let mut refs = Vec::new();
+        let key = |p: &std::path::Path| {
+            let s = p.to_string_lossy();
+            if cfg!(windows) {
+                s.replace('/', "\\").to_lowercase()
+            } else {
+                s.into_owned()
+            }
+        };
+        let mut known = std::collections::HashMap::new();
+        for entry in &doc.items {
+            if let ProjectItem::Footage(f) = entry {
+                if f.source_layer.is_none() {
+                    if let Some(path) = FootageReference::stored_path(state.path.as_deref(), f) {
+                        known
+                            .entry((key(&path), f.sequence.is_some()))
+                            .or_insert(f.id);
+                    }
+                }
+            }
+        }
+        for file in &pending.items {
+            let item = &file.item;
+            let id = *known
+                .entry((
+                    key(std::path::Path::new(&item.media.absolute_path)),
+                    item.sequence.is_some(),
+                ))
+                .or_insert_with(|| {
+                    ops.push(Op::AddItem {
+                        index: doc.items.len() + ops.len(),
+                        item: Box::new(ProjectItem::Footage(item.clone())),
+                    });
+                    item.id
+                });
+            refs.push(FootageReference::new(self.id, id));
+        }
+        if !state.store.begin_own_undo_group() {
+            return Err(BridgeError::StaleEdit);
+        }
+        if !ops.is_empty() {
+            if let Err(e) = state.store.commit(Op::Batch { ops }) {
+                state.store.end_undo_group();
+                return Err(BridgeError::OpError(e));
+            }
+        }
+        Ok(refs)
+    }
 }

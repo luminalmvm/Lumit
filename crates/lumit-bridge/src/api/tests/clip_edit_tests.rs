@@ -346,7 +346,7 @@ fn a_drop_and_its_effects_never_leave_a_partial_selection() -> Result<(), Box<dy
         across,
         sound_only: true,
         insert: false,
-        source_drag: None,
+        source_drags: None,
         linked: false,
         arrival: BridgeStreamsArrival::First,
     };
