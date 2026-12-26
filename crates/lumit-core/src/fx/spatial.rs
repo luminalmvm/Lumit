@@ -33,8 +33,14 @@ fn basis(name: &str, id: &str) -> Option<(usize, f64)> {
         ("planar_track", "point2_y") => y(0.56),
         ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_x") => x(0.5),
         ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_y") => y(0.5),
-        ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_x") => x(0.5),
-        ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_y") => y(0.5),
+        (
+            "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
+            "centre_x",
+        ) => x(0.5),
+        (
+            "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
+            "centre_y",
+        ) => y(0.5),
         ("point_control", "point_x") => x(0.5),
         ("point_control", "point_y") => y(0.5),
         ("points_sample", "position_x") => x(0.5),
@@ -73,6 +79,13 @@ fn basis(name: &str, id: &str) -> Option<(usize, f64)> {
         ("bezier_warp", "left_bottom_tangent_y" | "right_bottom_tangent_y") => y(2.0 / 3.0),
         _ => return None,
     })
+}
+fn is_size(name: &str, id: &str) -> bool {
+    match name {
+        "card_wipe" | "tile" => id.ends_with("_width") || id.ends_with("_height"),
+        "correction" => id.ends_with("_w") || id.ends_with("_h"),
+        _ => false,
+    }
 }
 pub(super) fn default_value(name: &str, id: &str, w: f64, h: f64) -> Option<f64> {
     let (axis, fraction) = basis(name, id)?;
@@ -130,6 +143,11 @@ pub(crate) fn map_points(list: &mut [EffectInstance], gain: Size, shift: Size) {
                     (gain.0, shift.0)
                 } else {
                     (gain.1, shift.1)
+                };
+                let offset = if is_size(&fx.effect.match_name, &p.id) {
+                    0.0
+                } else {
+                    offset
                 };
                 if let Some(mapped) = crate::anim::remapped(&value.animation, factor, offset) {
                     value.animation = mapped;
