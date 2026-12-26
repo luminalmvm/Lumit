@@ -23,6 +23,7 @@ pub struct FrameIndex {
     /// Sorted by pts (B-frames arrive reordered; we sort once at build).
     pub entries: std::sync::Arc<[IndexEntry]>,
     pub vfr: bool,
+    pub(crate) vfr_keys: std::sync::Arc<[i64]>,
     pub median_delta: i64,
     pub fingerprint: Fingerprint,
     /// How the source this index was asked for reads its frames. Not part of
@@ -50,14 +51,26 @@ impl FrameIndex {
     /// case either, but it is a well-defined, non-panicking answer; callers
     /// that care should check `frame_count() == 0` first.
     pub fn nearest_keyframe_at_or_before(&self, n: usize) -> usize {
-        if self.entries.is_empty() {
-            return 0;
+        self.seek_anchor(n).map_or(0, |(frame, _)| frame)
+    }
+
+    pub(crate) fn seek_anchor(&self, n: usize) -> Option<(usize, i64)> {
+        let n = n.min(self.entries.len().checked_sub(1)?);
+        if !self.vfr_keys.is_empty() {
+            let at = self
+                .vfr_keys
+                .partition_point(|&pts| pts <= self.entries[n].pts);
+            if let Some(key) = at.checked_sub(1) {
+                let pts = self.vfr_keys[key];
+                let frame = self.entries.partition_point(|entry| entry.pts < pts);
+                return Some((frame, pts));
+            }
         }
-        let n = n.min(self.entries.len() - 1);
-        (0..=n)
+        let frame = (0..=n)
             .rev()
             .find(|&i| self.entries[i].keyframe)
-            .unwrap_or(0)
+            .unwrap_or(0);
+        Some((frame, self.entries[frame].pts))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -73,10 +86,7 @@ impl FrameIndex {
     }
 
     pub fn cache_path(dir: &Path, fp: &Fingerprint) -> PathBuf {
-        // The number is the table's meaning, not its layout: 4 is the first
-        // that measures a rate the file leaves out. An older sidecar is simply
-        // never read again.
-        dir.join(format!("{}.4.kidx", fp.cache_key()))
+        dir.join(format!("{}.5.kidx", fp.cache_key()))
     }
 
     pub fn save_to(&self, dir: &Path) -> Result<PathBuf, MediaError> {
@@ -188,6 +198,7 @@ fn build_frame_index_until(
                 pts: 0,
                 keyframe: true,
             }]),
+            vfr_keys: Default::default(),
             vfr: false,
             median_delta: 0,
             fingerprint,
@@ -219,6 +230,7 @@ fn scan(
             pts: 0,
             keyframe: true,
         }]),
+        vfr_keys: Default::default(),
         vfr: false,
         median_delta: 0,
         fingerprint,
@@ -277,6 +289,7 @@ fn scan(
             timebase_num: timebase.num,
             timebase_den: timebase.den,
             entries,
+            vfr_keys: Default::default(),
             vfr: false,
             median_delta: step,
             fingerprint,
@@ -284,33 +297,60 @@ fn scan(
         });
     }
 
-    let mut entries = match mov::entries(&input, stream_index, src.on_disk()) {
+    let entries = match mov::entries(&input, stream_index, src.on_disk()) {
         Some(entries) => entries,
         None => packet_entries(&mut input, stream_index, stopped)?,
     };
     if stopped() {
         return Err(MediaError::Interrupted);
     }
-    entries.sort_by_key(|e| e.pts);
-    entries.dedup_by_key(|e| e.pts);
-
-    let clock = (timebase.num, timebase.den);
-    let mut rate = (rate.num, rate.den);
-    if rate.0 <= 0 || rate.1 <= 0 {
-        let shown: Vec<i64> = entries.iter().map(|e| e.pts).collect();
-        rate = crate::undated::rate_of(&shown, clock).unwrap_or(rate);
-    }
-    let (entries, vfr, median_delta) = evenly(entries, clock, rate);
-
-    Ok(FrameIndex {
-        timebase_num: timebase.num,
-        timebase_den: timebase.den,
-        entries: entries.into(),
-        vfr,
-        median_delta,
+    Ok(FrameIndex::from_packets(
+        entries,
+        (timebase.num, timebase.den),
+        (rate.num, rate.den),
         fingerprint,
-        interpret: src.interpret,
-    })
+        src.interpret,
+    ))
+}
+
+impl FrameIndex {
+    pub(crate) fn from_packets(
+        mut entries: Vec<IndexEntry>,
+        timebase: (i32, i32),
+        rate: (i32, i32),
+        fingerprint: Fingerprint,
+        interpret: crate::interpret::Interpretation,
+    ) -> Self {
+        entries.sort_by_key(|e| e.pts);
+        entries.dedup_by_key(|e| e.pts);
+        #[cfg(not(target_arch = "wasm32"))]
+        let rate = if rate.0 <= 0 || rate.1 <= 0 {
+            let shown: Vec<i64> = entries.iter().map(|e| e.pts).collect();
+            crate::undated::rate_of(&shown, timebase).unwrap_or(rate)
+        } else {
+            rate
+        };
+        let (laid, vfr, median_delta) = evenly(&entries, timebase, rate);
+        let vfr_keys = if laid.is_some() {
+            entries
+                .iter()
+                .filter(|e| e.keyframe)
+                .map(|e| e.pts)
+                .collect()
+        } else {
+            Default::default()
+        };
+        Self {
+            timebase_num: timebase.0,
+            timebase_den: timebase.1,
+            entries: laid.unwrap_or(entries).into(),
+            vfr_keys,
+            vfr,
+            median_delta,
+            fingerprint,
+            interpret,
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -349,11 +389,11 @@ fn packet_entries(
     Ok(entries)
 }
 
-pub(crate) fn evenly(
-    entries: Vec<IndexEntry>,
+fn evenly(
+    entries: &[IndexEntry],
     timebase: (i32, i32),
     rate: (i32, i32),
-) -> (Vec<IndexEntry>, bool, i64) {
+) -> (Option<Vec<IndexEntry>>, bool, i64) {
     // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
     let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
     deltas.sort_unstable();
@@ -375,8 +415,8 @@ pub(crate) fn evenly(
     // are not evenly spaced is made to be that here, once: frame n is the
     // picture that was on screen n/fps seconds in. Read by count alone it
     // drifts against its own sound wherever the recording ran fast or slow.
-    let laid = vfr.then(|| conformed(&entries, timebase, rate, median_delta));
-    (laid.flatten().unwrap_or(entries), vfr, median_delta)
+    let laid = vfr.then(|| conformed(entries, timebase, rate, median_delta));
+    (laid.flatten(), vfr, median_delta)
 }
 
 /// `entries` laid out at a constant `rate`: for each frame of that rate, the
@@ -442,7 +482,7 @@ pub mod tests_support {
         })
     }
 
-    /// 2 s of 60 fps test pattern, H.264, GOP 30 → 120 frames, keys at 0/30/60/90.
+    /// 2 s of 60 fps test pattern, H.264, GOP 30 â†’ 120 frames, keys at 0/30/60/90.
     pub fn fixture(dir: &Path) -> Option<PathBuf> {
         fixture_as(dir, "yuv420p")
     }
@@ -737,215 +777,4 @@ pub mod tests_support {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::tests_support::fixture;
-    use super::*;
-
-    #[test]
-    fn a_variable_rate_is_conformed_by_time_and_not_by_count() {
-        let entry = |pts: i64| IndexEntry {
-            pts,
-            keyframe: pts == 0,
-        };
-        let read: Vec<IndexEntry> = [0, 1, 2, 6, 7].into_iter().map(entry).collect();
-        let laid = |rate| {
-            let (laid, vfr, median) = evenly(read.clone(), (1, 30), rate);
-            assert_eq!((vfr, median), (true, 1));
-            laid.iter().map(|e| e.pts).collect::<Vec<i64>>()
-        };
-        assert_eq!(laid((30, 1)), [0, 1, 2, 2, 2, 2, 6, 7]);
-        assert_eq!(laid((15, 1)), [0, 2, 2, 6]);
-        assert_eq!(laid((0, 1)), [0, 1, 2, 6, 7], "left as it was read");
-    }
-
-    #[test]
-    fn probe_and_index_agree_with_the_fixture() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available for fixture generation");
-            return;
-        };
-
-        let probe = crate::probe::probe(&file).unwrap();
-        let video = probe.video.as_ref().unwrap();
-        assert_eq!((video.width, video.height), (320, 240));
-        assert!((video.fps() - 60.0).abs() < 0.01, "fps {}", video.fps());
-        assert!((probe.duration_seconds - 2.0).abs() < 0.1);
-
-        let index = build_frame_index(&file).unwrap();
-        assert_eq!(index.frame_count(), 120);
-        assert!(!index.vfr);
-        assert!((index.fps_estimate() - 60.0).abs() < 0.01);
-        for (n, expect) in [(0, 0), (29, 0), (30, 30), (75, 60), (119, 90)] {
-            assert_eq!(index.nearest_keyframe_at_or_before(n), expect, "frame {n}");
-        }
-        assert!(index.entries.windows(2).all(|w| w[0].pts < w[1].pts));
-    }
-
-    #[test]
-    fn one_hole_in_a_recording_leaves_every_other_picture_in_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(bin) = super::tests_support::ffmpeg_bin() else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let file = dir.path().join("hole.mp4");
-        let made = std::process::Command::new(bin)
-            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
-            .arg("testsrc=duration=20:size=64x64:rate=60")
-            .args(["-vf", "select='not(between(t,8,10))'"])
-            .args(["-fps_mode", "passthrough", "-c:v", "libx264"])
-            .arg(&file)
-            .status()
-            .is_ok_and(|status| status.success());
-        if !made {
-            eprintln!("skipping: this ffmpeg cannot write the fixture");
-            return;
-        }
-        let fps = crate::probe::probe(&file).unwrap().video.unwrap().fps();
-        let index = build_frame_index(&file).unwrap();
-        let tick = f64::from(index.timebase_num) / f64::from(index.timebase_den);
-        for second in [2.0, 7.5, 12.0, 19.0] {
-            let shown = index.pts_of_frame((second * fps) as usize).unwrap() as f64 * tick;
-            assert!((shown - second).abs() < 0.04, "{second} s shows {shown}");
-        }
-    }
-
-    #[test]
-    fn nearest_keyframe_on_empty_index_does_not_panic() {
-        let index = FrameIndex {
-            timebase_num: 1,
-            timebase_den: 30,
-            entries: std::sync::Arc::default(),
-            vfr: false,
-            median_delta: 0,
-            fingerprint: Fingerprint {
-                size: 0,
-                mtime_unix: 0,
-                content_hash: String::new(),
-            },
-            interpret: Default::default(),
-        };
-        assert_eq!(index.frame_count(), 0);
-        assert_eq!(index.nearest_keyframe_at_or_before(0), 0);
-        assert_eq!(index.nearest_keyframe_at_or_before(50), 0);
-        assert_eq!(index.pts_of_frame(0), None);
-    }
-
-    // ---- load-or-build: the cache decision on its own -------------------
-    //
-    // These need no media file and no ffmpeg at run time: the build step is
-    // injected, so what is under test is exactly the choice between reading a
-    // sidecar and paying for a packet scan. `frames` in the synthetic index
-    // says which index the caller ended up with.
-
-    fn synthetic_index(src: &MediaSource, frames: usize) -> FrameIndex {
-        let path = src.on_disk();
-        FrameIndex {
-            timebase_num: 1,
-            timebase_den: 60,
-            entries: (0..frames)
-                .map(|n| IndexEntry {
-                    pts: n as i64,
-                    keyframe: n == 0,
-                })
-                .collect(),
-            vfr: false,
-            median_delta: 1,
-            fingerprint: Fingerprint::of(path).unwrap(),
-            interpret: Default::default(),
-        }
-    }
-
-    fn media_file(dir: &Path, bytes: u8, len: usize) -> PathBuf {
-        let path = dir.join("clip.mp4");
-        std::fs::write(&path, vec![bytes; len]).unwrap();
-        path
-    }
-
-    #[test]
-    fn a_matching_sidecar_is_reused_and_nothing_is_scanned() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = media_file(dir.path(), 7, 4096);
-        let cache = dir.path().join("media-index");
-        synthetic_index(&MediaSource::file(&file), 7)
-            .save_to(&cache)
-            .unwrap();
-
-        let scans = std::cell::Cell::new(0);
-        let index = load_or_build_with(&MediaSource::file(&file), Some(&cache), |p| {
-            scans.set(scans.get() + 1);
-            Ok(synthetic_index(p, 99))
-        })
-        .unwrap();
-
-        assert_eq!(scans.get(), 0, "a valid sidecar must not be re-scanned");
-        assert_eq!(index.frame_count(), 7, "the cached index is the one used");
-    }
-
-    #[test]
-    fn a_sidecar_for_different_content_is_rebuilt_and_rewritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = media_file(dir.path(), 7, 4096);
-        let cache = dir.path().join("media-index");
-        synthetic_index(&MediaSource::file(&file), 7)
-            .save_to(&cache)
-            .unwrap();
-
-        std::fs::write(&file, vec![9u8; 8192]).unwrap();
-
-        let scans = std::cell::Cell::new(0);
-        let index = load_or_build_with(&MediaSource::file(&file), Some(&cache), |p| {
-            scans.set(scans.get() + 1);
-            Ok(synthetic_index(p, 3))
-        })
-        .unwrap();
-
-        assert_eq!(scans.get(), 1, "changed content must rebuild");
-        assert_eq!(index.frame_count(), 3);
-
-        let fp = Fingerprint::of(&file).unwrap();
-        assert_eq!(
-            FrameIndex::load_cached(&cache, &fp).expect("the rebuild was written back"),
-            index,
-            "the sidecar must hold exactly the index that was returned"
-        );
-    }
-
-    #[test]
-    fn a_corrupt_sidecar_falls_back_to_a_build() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = media_file(dir.path(), 7, 4096);
-        let cache = dir.path().join("media-index");
-        let fp = Fingerprint::of(&file).unwrap();
-        std::fs::create_dir_all(&cache).unwrap();
-        std::fs::write(FrameIndex::cache_path(&cache, &fp), b"not an index").unwrap();
-
-        let scans = std::cell::Cell::new(0);
-        let index = load_or_build_with(&MediaSource::file(&file), Some(&cache), |p| {
-            scans.set(scans.get() + 1);
-            Ok(synthetic_index(p, 5))
-        })
-        .unwrap();
-
-        assert_eq!(scans.get(), 1, "an unreadable sidecar must rebuild");
-        assert_eq!(index.frame_count(), 5);
-        assert_eq!(
-            FrameIndex::load_cached(&cache, &fp).expect("the good index replaced the bad one"),
-            index
-        );
-    }
-
-    #[test]
-    fn build_frame_index_on_truncated_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available for fixture generation");
-            return;
-        };
-        // Cut well before the moov atom (written at the end by default for
-        // this muxer), so stream info can never be recovered.
-        let truncated = tests_support::truncated_copy(&file, dir.path(), 200);
-        assert!(build_frame_index(&truncated).is_err());
-    }
-}
+mod tests;

@@ -596,7 +596,7 @@ impl VideoDecoder {
             }
             None => {}
         }
-        if self.index.nearest_keyframe_at_or_before(n) != n {
+        if !self.index.entries.get(n).is_some_and(|entry| entry.keyframe) {
             return Ok(());
         }
         // Software that cannot read the frame either leaves nothing to judge.

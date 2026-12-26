@@ -56,6 +56,11 @@ impl VulkanVideoDecoder {
         self.0.decode_exact(n).map(DecodedPicture)
     }
 
+    pub fn sequential_start(&self, n: usize) -> Option<usize> {
+        let next = self.0.next_sequential?;
+        (next < n && self.0.index.nearest_keyframe_at_or_before(n) <= next).then_some(next)
+    }
+
     pub fn frame_until(
         &mut self,
         n: usize,

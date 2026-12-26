@@ -103,18 +103,30 @@ impl VideoDecoder {
         Ok(true)
     }
 
-    pub(super) fn sound_keyframe(&self, n: usize) -> usize {
-        let mut key = self.index.nearest_keyframe_at_or_before(n);
-        while key > 0 && self.damage.unsound.contains(&key) {
-            key = self.index.nearest_keyframe_at_or_before(key - 1);
+    pub(super) fn sound_keyframe(&self, n: usize) -> Result<(usize, i64), MediaError> {
+        let mut at = n;
+        loop {
+            let (frame, pts) = self
+                .index
+                .seek_anchor(at)
+                .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
+            if frame == 0 || !self.damage.unsound.contains(&frame) {
+                return Ok((frame, pts));
+            }
+            at = frame - 1;
         }
-        key
     }
 
-    pub(super) fn missed_keyframe(&mut self, key: usize, walk: &mut Walk, pts: i64) -> bool {
+    pub(super) fn missed_keyframe(
+        &mut self,
+        key: usize,
+        key_pts: i64,
+        walk: &mut Walk,
+        pts: i64,
+    ) -> bool {
         std::mem::take(&mut walk.landing)
             && self.damage.lost > 0
-            && self.index.pts_of_frame(key).is_some_and(|at| pts > at)
+            && pts > key_pts
             && self.distrust(key)
     }
 

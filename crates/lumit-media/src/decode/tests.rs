@@ -571,6 +571,7 @@ fn video_decoder_open_on_truncated_file_errors_not_panics() {
         timebase_num: 1,
         timebase_den: 30,
         entries: std::sync::Arc::default(),
+        vfr_keys: Default::default(),
         vfr: false,
         median_delta: 0,
         fingerprint: crate::Fingerprint {

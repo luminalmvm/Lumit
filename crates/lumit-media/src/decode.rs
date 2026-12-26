@@ -660,7 +660,7 @@ impl VideoDecoder {
 
         #[cfg(windows)]
         self.detach_if_moved()?;
-        let key = self.sound_keyframe(n);
+        let (key, key_pts) = self.sound_keyframe(n)?;
 
         // **Seek only when it actually saves work.** The decoder is already
         // positioned somewhere; a seek costs a backwards jump *and* a
@@ -697,10 +697,6 @@ impl VideoDecoder {
             }
         }
         if need_seek || restart {
-            let key_pts = self
-                .index
-                .pts_of_frame(key)
-                .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
             let target = (key_pts - self.seek_lead).max(key_pts.min(0));
             if !self.seek_to(key, target)? {
                 return Ok(None);
@@ -730,7 +726,7 @@ impl VideoDecoder {
             } else {
                 counted.unwrap_or(frame.best_effort_timestamp)
             };
-            if self.missed_keyframe(key, &mut walk, pts) {
+            if self.missed_keyframe(key, key_pts, &mut walk, pts) {
                 return Ok(None);
             }
             if pts == want_pts {

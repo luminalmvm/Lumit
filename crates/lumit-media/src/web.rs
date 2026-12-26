@@ -57,26 +57,21 @@ pub fn register(path: PathBuf, opened: Opened) {
         mtime_unix: opened.modified,
         content_hash: blake3::hash(&opened.ends).to_hex().to_string(),
     };
-    let mut entries: Vec<IndexEntry> = opened
+    let entries: Vec<IndexEntry> = opened
         .frames
         .iter()
         .map(|&(pts, keyframe)| IndexEntry { pts, keyframe })
         .collect();
-    entries.sort_by_key(|e| e.pts);
-    entries.dedup_by_key(|e| e.pts);
     let ticks = i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX);
     let video = opened.probe.video.as_ref();
     let rate = video.map_or((0, 1), |v| (v.fps_num, v.fps_den));
-    let (entries, vfr, median_delta) = crate::index::evenly(entries, (1, ticks), rate);
-    let index = FrameIndex {
-        timebase_num: 1,
-        timebase_den: ticks,
-        entries: entries.into(),
-        vfr,
-        median_delta,
-        fingerprint: fingerprint.clone(),
-        interpret: Default::default(),
-    };
+    let index = FrameIndex::from_packets(
+        entries,
+        (1, ticks),
+        rate,
+        fingerprint.clone(),
+        Default::default(),
+    );
     let held = Held {
         probe: opened.probe,
         fingerprint,
