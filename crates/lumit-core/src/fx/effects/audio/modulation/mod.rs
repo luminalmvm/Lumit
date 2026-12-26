@@ -23,6 +23,7 @@
 pub mod chorus;
 pub mod gain;
 pub mod phaser;
+pub mod pitch_shift;
 pub mod stereo_width;
 pub mod tremolo;
 pub mod vibrato;

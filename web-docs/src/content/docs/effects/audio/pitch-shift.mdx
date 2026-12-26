@@ -1,0 +1,45 @@
+---
+title: Pitch shift
+description: "Raises or lowers pitch while keeping the same duration."
+---
+
+Pitch shift is an **Audio** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Raise a voice or tune a recording without changing its speed or moving the end of the layer.
+Set **Semitones** to 12 for an octave up or -12 for an octave down.
+To tune 440 Hz to 442 Hz, leave **Semitones** at zero and set **Cents** to 7.85.
+Near an octave, Pitch shift gradually compensates for changes in vocal resonance
+and retains more of the original hiss of consonants. Large shifts can still soften
+attacks and change the character of a voice.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Semitones** | Slider | -12 to 12 | 0 | - |
+| **Cents** | Slider | -100 to 100 | 0 | - |
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Semitones** sets the interval in half steps.
+- **Cents** adds fine tuning. One hundred cents equals one semitone.
+
+## Related
+
+- [Tremolo](/effects/audio/tremolo/)
+- [Chorus](/effects/audio/chorus/)
+- [Audio](/use/audio/)
+- [Audio effects](/effects/#audio)
+- [Effects](/use/effects/)
