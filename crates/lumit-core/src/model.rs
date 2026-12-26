@@ -2557,11 +2557,9 @@ impl Composition {
                 .chain(&layer.styles)
                 .chain(&layer.graph_inputs)
                 .chain(&layer.graph.nodes)
-                .chain(clips.iter().flat_map(|clip| &clip.effects))
-                .chain(clips.iter().flat_map(|clip| &clip.inputs))
+                .chain(clips.iter().flat_map(|clip| clip.stored_effects()))
                 .chain(
-                    (clips.iter().filter_map(|clip| clip.grade_versions.as_ref()))
-                        .chain(&layer.grade_versions)
+                    (layer.grade_versions.iter())
                         .flat_map(|set| &set.versions)
                         .flat_map(|version| &version.effects),
                 )
@@ -2585,7 +2583,12 @@ impl Composition {
                 .chain(&mut layer.styles)
                 .chain(&mut layer.graph_inputs)
                 .chain(&mut layer.graph.nodes)
-                .chain(clips.iter_mut().flat_map(|clip| clip.instances_mut()))
+                .chain(clips.iter_mut().flat_map(|clip| clip.stored_effects_mut()))
+                .chain(
+                    (layer.grade_versions.iter_mut())
+                        .flat_map(|set| &mut set.versions)
+                        .flat_map(|version| &mut version.effects),
+                )
         });
         boxes.chain(headers).chain(layers)
     }
@@ -5408,5 +5411,7 @@ mod tests {
         assert_eq!(X8.samples_for(0, 0), 8, "an empty comp is left alone");
     }
 
+    mod automatic_length;
     mod item_in_use;
+    mod loops;
 }
