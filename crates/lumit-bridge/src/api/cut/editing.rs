@@ -528,12 +528,22 @@ impl<'a> Edit<'a> {
         let mut primary = Vec::new();
         let chosen = self.chosen(&[clip], linked)?;
         let met = self.picture_overlaps(&chosen);
+        let clocks = GroupClocks::new(&self.comp);
+        let on = Some(self.rows[r].id);
         for id in chosen.iter().copied() {
             let (r, c) = self.find(id)?;
             self.rows[r].exclude_from_ripple = false;
             primary.push(r);
             let row = &self.rows[r];
             let old = &row.clips[c];
+            let shift = |at, by: Rational| -> Cut<Rational> {
+                if by.is_zero() || clocks::share_clock(&clocks, on, row.id) {
+                    return Ok(by);
+                }
+                Ok(self.moved_on(&clocks, on, row.id, at, by)?.1)
+            };
+            let by_start = shift(was.place_start, by_start)?;
+            let by_end = shift(was.place_end(), by_end)?;
             self.check_trim(old, by_start, by_end)?;
             let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
 
@@ -601,6 +611,8 @@ impl<'a> Edit<'a> {
 
         let partners = self.chosen(&[left, right], linked)?;
         let met = self.picture_overlaps(&partners);
+        let clocks = GroupClocks::new(&self.comp);
+        let on = Some(self.rows[r].id);
         self.rows[r].clips = sequence::roll(&self.rows[r].clips, left, right, to)
             .ok_or(BridgeCutResult::Limit)?
             .into();
@@ -611,7 +623,11 @@ impl<'a> Edit<'a> {
             .filter(|id| *id != left && *id != right)
         {
             let (r, c) = self.find(id)?;
-            let p = &self.rows[r].clips[c];
+            let row = &self.rows[r];
+            let p = &row.clips[c];
+            let point = self.on_clock(&clocks, on, row.id, point)?;
+            let to = self.on_clock(&clocks, on, row.id, to)?;
+            let delta = to.checked_sub(point)?;
             let next = if p.link == left_link && p.place_end() == point {
                 self.check_trim(p, Rational::ZERO, delta)?;
                 trimmed(p, p.place_start, to)
