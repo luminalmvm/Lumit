@@ -357,31 +357,32 @@ mod tests {
         let split = |doc: &mut Document, id: Uuid| {
             let layers = &doc.comp(comp_id).unwrap().layers;
             let row = layers.iter().position(|l| l.id == id).unwrap();
-            let old = layers.iter().map(|l| l.id).collect::<Vec<_>>();
             assert!(change(doc, comp_id, row, &streams, Change::Split).unwrap());
-            doc.comp(comp_id)
-                .unwrap()
-                .layers
-                .iter()
-                .find(|l| !old.contains(&l.id))
-                .unwrap()
-                .id
         };
-        let one = split(&mut doc, first);
-        let two = split(&mut doc, second);
-        let comp = doc.comp_mut(comp_id).unwrap();
-        let late = comp.layers.iter_mut().find(|l| l.id == one).unwrap();
-        late.out_point = at(5, 2);
+        split(&mut doc, first);
+        split(&mut doc, second);
+        let heard = |doc: &Document| {
+            let layers = &doc.comp(comp_id).unwrap().layers;
+            let mut clips: Vec<lumit_core::sequence::Clip> = layers
+                .iter()
+                .filter(|l| l.id != first && l.id != second)
+                .filter_map(|l| match &l.kind {
+                    LayerKind::Sequence { clips } => Some(clips.to_vec()),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            clips.sort_by_key(|c| c.place_start);
+            clips
+        };
+        let split = heard(&doc);
+        assert_eq!(split.len(), 2);
+        assert!(split.iter().all(|c| c.link.is_some()));
+        assert_ne!(split[0].link, split[1].link);
 
-        let row = comp.layers.iter().position(|l| l.id == second).unwrap();
+        let layers = &doc.comp(comp_id).unwrap().layers;
+        let row = layers.iter().position(|l| l.id == second).unwrap();
         assert!(change(&mut doc, comp_id, row, &streams, Change::Merge).unwrap());
-        let ids: Vec<Uuid> = doc
-            .comp(comp_id)
-            .unwrap()
-            .layers
-            .iter()
-            .map(|l| l.id)
-            .collect();
-        assert!(ids.contains(&one) && !ids.contains(&two));
+        assert_eq!(heard(&doc), split[..1]);
     }
 }

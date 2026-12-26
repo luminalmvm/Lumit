@@ -197,7 +197,11 @@ fn independent_bumper_lifts_animated_words_at_double_speed_without_changing_the_
         let inside = before.transform.position_x.value_at(t);
         let outside = raised.transform.position_x.value_at(t * 0.5);
         let transform = picture.item()?.transform;
-        let shift = transform.position_x.value_at(0.0) - transform.anchor_x.value_at(0.0);
+        let placed = &host_picture.placement.as_ref().ok_or("placed")?.transform;
+        let shift = [&transform, placed]
+            .map(|t| t.position_x.value_at(0.0) - t.anchor_x.value_at(0.0))
+            .iter()
+            .sum::<f64>();
         assert!((outside - inside - shift).abs() < 1e-6);
         let ambient = before.transform.material.ambient.value_at(t);
         let lifted = raised.transform.material.ambient.value_at(t * 0.5);

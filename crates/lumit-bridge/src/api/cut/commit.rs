@@ -72,6 +72,11 @@ impl Edit<'_> {
         place::adjustment::validate(&self.rows)?;
         self.settle_transitions()?;
         let original = doc.comp(self.comp.id).ok_or(BridgeError::InvalidComp)?;
+        let grown = if original.automatic_duration() {
+            None
+        } else {
+            self.grown()?
+        };
         let plan = sequence::edit::Plan {
             comp: self.comp,
             rows: self.rows,
@@ -79,10 +84,23 @@ impl Edit<'_> {
             carried: self.carried,
             gone: self.gone,
         };
-        Ok((
-            plan.batch_with_ripple(original, self.ripple_keys)?,
-            self.divisions,
-        ))
+        let mut op = plan.batch_with_ripple(original, self.ripple_keys)?;
+        // A composition has a fixed length, and a clip past its end would be
+        // out of sight. So it grows to the last clip's end, on to the next
+        // whole frame, in the same batch and so the same undo step. It is
+        // never shortened, and its work area is left as it stands.
+        if let (Some(Op::Batch { ops }), Some(end)) = (&mut op, grown) {
+            ops.push(Op::SetCompSettings {
+                comp: original.id,
+                name: original.name.clone(),
+                width: original.width,
+                height: original.height,
+                frame_rate: original.frame_rate,
+                duration: lumit_core::time::Duration(end),
+                background: original.background,
+            });
+        }
+        Ok((op, self.divisions))
     }
 }
 

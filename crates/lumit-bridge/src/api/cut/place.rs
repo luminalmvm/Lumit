@@ -221,10 +221,21 @@ impl Edit<'_> {
                 row.audio_only == sound && row.ripples() && !reserved.contains(&Some(*index))
             })
         };
+        let going: HashSet<_> = primary
+            .into_iter()
+            .flat_map(|r| &self.rows[r].clips)
+            .filter(|clip| covers(clip, at, end))
+            .filter_map(Clip::component_link)
+            .collect();
         let paired = open().find(|(_, row)| {
-            row.clips
-                .iter()
-                .any(|clip| clip.component_link().is_some_and(|id| links.contains(&id)))
+            let tied = |clip: &Clip, to: &HashSet<Uuid>| {
+                clip.component_link().is_some_and(|id| to.contains(&id))
+            };
+            row.clips.iter().any(|clip| tied(clip, &links))
+                && (insert
+                    || (row.clips.iter())
+                        .filter(|clip| covers(clip, at, end))
+                        .all(|clip| tied(clip, &going)))
         });
         paired
             .or_else(|| {
@@ -299,7 +310,7 @@ impl Edit<'_> {
         let (at, end) = match span {
             Some(span) => span,
             None => {
-                let at = self.time(at_frame.max(0))?;
+                let at = self.time_on(target, at_frame.max(0))?;
                 (at, at.checked_add(source_out.checked_sub(source_in)?)?)
             }
         };
@@ -358,7 +369,9 @@ impl Edit<'_> {
             .path
             .clone();
         let doc = self.base.clone().ok_or(BridgeError::InvalidComp)?;
-        let mut at = self.time(at_frame.max(0))?;
+        let beside = target.as_ref().filter(|_| !across).map(LayerReference::id);
+        let mut at = self.time_on(beside, at_frame.max(0))?;
+        let mut seen = self.time(at_frame.max(0))?;
         let mut picture = None;
         let mut sound = None;
         if let Some(layer) = target.filter(|_| !across) {
@@ -382,7 +395,9 @@ impl Edit<'_> {
                 .and_then(|t| t.out_point)
                 .or_else(|| source.span.duration().filter(|&n| n > Rational::ZERO))
                 .unwrap_or(Rational::new(5, 1)?);
-            let end = at.checked_add(source_out.checked_sub(source_in)?)?;
+            let length = source_out.checked_sub(source_in)?;
+            let end = at.checked_add(length)?;
+            let seen_end = seen.checked_add(length)?;
             let video = !sound_only && source.picture();
             if !video && !source.sound() {
                 return Err(BridgeCutResult::MissingStreams.into());
@@ -432,8 +447,8 @@ impl Edit<'_> {
                     layer: row.id,
                     fresh,
                     audio_only: row.audio_only,
-                    start_frame: self.comp.frame_rate.nearest_frame_at(CompTime(at)),
-                    end_frame: self.comp.frame_rate.nearest_frame_at(CompTime(end)),
+                    start_frame: self.comp.frame_rate.nearest_frame_at(CompTime(seen)),
+                    end_frame: self.comp.frame_rate.nearest_frame_at(CompTime(seen_end)),
                 });
             }
             if across {
@@ -441,6 +456,7 @@ impl Edit<'_> {
             } else {
                 *onto = placed.first().map(|&r| self.rows[r].id);
                 at = end;
+                seen = seen_end;
             }
         }
         Ok(result)
@@ -610,7 +626,7 @@ impl Edit<'_> {
                 None,
             );
         }
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
         let target = match target {
             Some(layer) => Some(self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?),
             None => None,

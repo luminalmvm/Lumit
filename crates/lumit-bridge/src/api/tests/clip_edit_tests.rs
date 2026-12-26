@@ -683,6 +683,7 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
     Ok(())
 }
 
+mod lengths;
 mod ownership;
 #[cfg(feature = "media")]
 mod transfer;
@@ -959,6 +960,7 @@ fn with_sound(
     comp.add_audio_layer(&FootageReference { project, id }, None)
         .expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, leads + length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
@@ -1252,7 +1254,9 @@ fn replacing_a_clip_keeps_the_dissolves_either_side() {
         .map(|o| o.result);
     assert_eq!(done.expect("replaced"), BridgeCutResult::Done);
     assert_eq!(row_frames(&top), joined);
-    assert_ne!(row_clips(&top)[1].id, clips[1].id);
+    let swapped = row_clips(&top)[1].clone();
+    assert_eq!(swapped.id, clips[1].id);
+    assert_eq!(swapped.source_in, lumit_core::time::Rational::ZERO);
 }
 
 #[test]
@@ -1293,4 +1297,66 @@ fn a_clip_dropped_before_a_rows_own_start_lands_there() {
     let clips = row.get_clips().expect("clips");
     let starts: Vec<i64> = clips.iter().map(|c| c.start_frame).collect();
     assert_eq!(starts, [held.start_frame, 6, 3]);
+}
+
+#[test]
+fn a_folded_clip_stays_under_a_title() {
+    let (_project, comp, top, _) = cut_row(2);
+    let row = top.item().expect("row");
+    let layers = comp.composition().expect("comp").layers.clone();
+    let at = layers.iter().position(|l| l.id == row.id).expect("row");
+    comp.add_text_layer(None).expect("title");
+    let title = comp.get_layers().expect("layers").remove(0);
+    top.commit(Op::SetLayerVolume {
+        comp: top.comp_id,
+        layer: top.layer_id,
+        slot: None,
+        animation: lumit_core::anim::Property::fixed(-6.0).animation,
+    })
+    .expect("set");
+    let first = row_clips(&top)[0].id;
+    comp.cut_clips_to_composition(vec![first], false, "Folded".into())
+        .expect("answered")
+        .expect("made");
+    let after = comp.composition().expect("comp").layers.clone();
+    let place = |id: Uuid| after.iter().position(|l| l.id == id).expect("there");
+    let made = &after[place(row.id) - 1];
+    assert!(!layers.iter().any(|l| l.id == made.id));
+    assert!(place(title.layer_id) < place(made.id));
+    assert_eq!(after.len(), layers.len() + 2, "from {at}");
+}
+
+#[test]
+fn a_folded_clips_track_volume_acts_once() {
+    let (_project, comp, top, _) = cut_row(2);
+    let quiet = lumit_core::anim::Property::fixed(-6.0);
+    top.commit(Op::SetLayerVolume {
+        comp: top.comp_id,
+        layer: top.layer_id,
+        slot: None,
+        animation: quiet.animation.clone(),
+    })
+    .expect("set");
+    let first = row_clips(&top)[0].id;
+    let made = comp
+        .cut_clips_to_composition(vec![first], false, "Folded".into())
+        .expect("answered")
+        .expect("made");
+    let volumes = |c: &CompositionReference, holds: Option<Uuid>| {
+        let comp = c.composition().expect("comp");
+        let plays = |l: &&lumit_core::model::Layer| match (&l.kind, holds) {
+            (_, None) => true,
+            (lumit_core::model::LayerKind::Sequence { clips }, Some(id)) => clips
+                .iter()
+                .any(|c| c.source == lumit_core::sequence::ClipSource::Comp(id)),
+            _ => false,
+        };
+        let rows = comp.layers.iter().filter(plays);
+        rows.map(|l| l.volume_db.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(volumes(&made, None), [quiet]);
+    assert_eq!(
+        volumes(&comp, Some(made.id())),
+        [lumit_core::anim::Property::zero()]
+    );
 }

@@ -745,10 +745,13 @@ impl CompositionReference {
                 if rows.is_empty() {
                     return Err(BridgeCutResult::Nothing.into());
                 }
-                let gone = edit.take_span(start, end, &rows, ripple && !audio_only)?;
+                let gone = edit.take_frames(start_frame.max(0), end_frame, &rows)?;
+                let by = start.checked_sub(end)?;
                 if ripple && audio_only {
-                    edit.ripple_sequences(end, start.checked_sub(end)?, true)?;
-                } else if !ripple && gone == 0 {
+                    edit.ripple_sound(end, by)?;
+                } else if ripple {
+                    edit.ripple_from(None, end, by)?;
+                } else if gone == 0 {
                     return Err(BridgeCutResult::Nothing.into());
                 }
                 edit.commit()?;
@@ -778,8 +781,7 @@ impl CompositionReference {
                     .ok_or(BridgeCutResult::Nothing)?;
                 (held.clone(), *length)
             };
-            let at = edit.time(at_frame.max(0))?;
-            edit.insert_clipboard(held, at, target, length, &mut end_frame)
+            edit.insert_clipboard(held, at_frame.max(0), target, length, &mut end_frame)
         })?;
         Ok(BridgeCutPaste { result, end_frame })
     }
