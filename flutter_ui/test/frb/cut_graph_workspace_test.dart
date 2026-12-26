@@ -102,7 +102,7 @@ void main() {
     BridgeKeyframe key(int frame,double value)=>BridgeKeyframe(
       time:comp.timeOfFrame(frame:frame),value:value,
       interpIn:const BridgeSideInterp.linear(),interpOut:const BridgeSideInterp.linear());
-    final lane=BridgeAnimationLane(id:UuidValue.fromString(const Uuid().v4()),name:'',enabled:true,
+    final lane=BridgeAnimationLane(linked:false,id:UuidValue.fromString(const Uuid().v4()),name:'',enabled:true,
       blend:BridgeLaneBlend.additive,value:BridgeScalar.keyframed([key(20,10),key(30,20)]),weight:const BridgeScalar.static_(100));
     final encoded=await tester.runAsync(()=>encodePresetValues(values:[
       BridgeScalar.layered(BridgeScalar.keyframed([key(10,100),key(30,150)]),[lane]),
@@ -166,7 +166,7 @@ void main() {
         time: comp.timeOfFrame(frame: frame), value: value,
         interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear());
     BridgeAnimationLane lane(BridgeLaneBlend mode, double value) =>
-        BridgeAnimationLane(id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
+        BridgeAnimationLane(linked:false,id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
             blend: mode, value: BridgeScalar.static_(value),
             weight: const BridgeScalar.static_(100));
     final add = lane(BridgeLaneBlend.additive, 20);
@@ -203,6 +203,19 @@ void main() {
     project.undo();
     expect(at(80),closeTo(292.5,0.001));
     expect(layer.getTransform().scaleX.lanes.length,3);
+    ui.model.refresh();
+    expect(putExpression(currentGraphChannels(ui, [lanePath(path, add, false)]),
+        'value + 10.0', BridgeExpressionLanguage.javaScript), isTrue);
+    ui.model.refresh();
+    final offset = layer.getTransform().scaleX.lanes.first.value as BridgeScalar_Expression;
+    expect(offset.field2, hasLength(2));
+    expect(at(80), closeTo(307.5, 0.001));
+    expect(putExpression(currentGraphChannels(ui, [lanePath(path, factor, true)]),
+        '50.0', BridgeExpressionLanguage.rhai), isTrue);
+    expect(at(80), closeTo(256.25, 0.001));
+    project.undo();
+    project.undo();
+    expect(at(80), closeTo(292.5, 0.001));
     ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     ui.selectedLayer.value = layer;
     ui.activePane.value = Panel.timeline.pane();
@@ -798,7 +811,7 @@ void main() {
       row.setTransforms(clip: item.clip, props: const [BridgeTransformProp.scaleX],
           values: const [BridgeScalar.static_(123)]);
       final rotation=BridgeScalar.layered(const BridgeScalar.static_(10),[
-        BridgeAnimationLane(id:UuidValue.fromString(const Uuid().v4()),name:'Spin',
+        BridgeAnimationLane(linked:false,id:UuidValue.fromString(const Uuid().v4()),name:'Spin',
           enabled:true,blend:BridgeLaneBlend.additive,
           weight:BridgeScalar.keyframed([
             for(final frame in [12,20,30,51]) BridgeKeyframe(time:comp.timeOfFrame(frame:frame),
@@ -1234,6 +1247,8 @@ void main() {
     await tester.tap(find.text('Additive').last);
     await tester.pumpAndSettle();
     final offset = leftLayer.getTransform().scaleX.lanes.single;
+    expect(leftLayer.getTransform().scaleY.lanes.single.id, offset.id);
+    expect(offset.linked, isTrue);
     final lane = lanePath(property,offset,false);
     final watch = find.byKey(ValueKey('kf-stopwatch-$lane'));
     expect(ui.selectedProperties.value, [lane]);
@@ -1304,8 +1319,11 @@ void main() {
     ui.requestRevealInGraph(lane);
     await tester.pumpAndSettle();
     final added = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
-        .channels.singleWhere((c)=>c.path==lane);
-    expect(added.keys.single.time,comp.timeOfFrame(frame:20));
+        .channels.where((c) => c.path == lane);
+    expect(added, hasLength(2));
+    for (final axis in added) {
+      expect(axis.keys.single.time, comp.timeOfFrame(frame: 20));
+    }
     project.undo();
     project.undo();
     ui.model.refresh();
@@ -1758,7 +1776,7 @@ void main() {
           (fx) => fx.id() != clip && fx.getInfo().name == 'transform');
       final effect = selected().id();
       final path = '${target.path}/effects/$effect/scale_x';
-      final multiply = BridgeAnimationLane(
+      final multiply = BridgeAnimationLane(linked:false,
           id: UuidValue.fromString(const Uuid().v4()), name: '', enabled: true,
           blend: BridgeLaneBlend.multiply, value: const BridgeScalar.static_(100),
           weight: const BridgeScalar.static_(100));

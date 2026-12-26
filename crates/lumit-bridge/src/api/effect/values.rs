@@ -113,7 +113,7 @@ impl BridgeScalar {
                 stack
                     .lanes
                     .iter()
-                    .map(|lane| BridgeAnimationLane::read(lane, property, offset))
+                    .map(|lane| BridgeAnimationLane::read(lane, offset))
                     .collect(),
             ),
             Animation::Static(value) => BridgeScalar::Static(*value),
@@ -202,11 +202,7 @@ impl BridgeScalar {
     #[frb(ignore)]
     pub(crate) fn put(&self, property: &mut Property, animation: Animation, offset: Rational) {
         let was_expression = matches!(property.animation.base(), Animation::Expression(_));
-        let animation = if matches!(self, BridgeScalar::Layered(..)) {
-            animation
-        } else {
-            property.animation.with_base(animation)
-        };
+        let animation = self.over(&property.animation, animation, offset);
         property.set_animation(animation);
         if let BridgeScalar::Expression(_, language, _) = self.base_scalar() {
             property.set_expression_language(language.read());

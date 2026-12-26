@@ -55,7 +55,10 @@ pub(super) fn sample_at(scalar: BridgeScalar, seconds: f64) -> f64 {
         BridgeScalar::Layered(base, lanes) => {
             let v = sample_at(*base, seconds);
             match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes, Rational::ZERO) {
-                Ok(Animation::Layered(s)) => s.apply(v, seconds),
+                Ok(Animation::Layered(s)) => lumit_core::expression::within_steps(
+                    lumit_core::expression::INTERFACE_STEPS,
+                    || s.apply(v, &|p| p.value_at_comp_time(seconds, seconds)),
+                ),
                 _ => v,
             }
         }
@@ -181,9 +184,26 @@ pub(super) fn sample_scalar_with_context(
     let seconds = seconds_of(time);
     match scalar {
         BridgeScalar::Layered(base, lanes) => {
-            let v = sample_scalar_with_context(*base, time, layer, held, row);
+            let v = sample_scalar_with_context(*base, time, layer.clone(), held, row);
             match BridgeScalar::stack_at(&BridgeScalar::Static(v), &lanes, Rational::ZERO) {
-                Ok(Animation::Layered(s)) => s.apply(v, seconds),
+                Ok(Animation::Layered(s)) => {
+                    let context = s.lanes.iter().any(|l| l.enabled &&
+                        (l.value.animation.has_expression() || l.weight.animation.has_expression()))
+                        .then(|| document_for(&layer)).flatten().map(|document| Arc::new(ExpressionContext {
+                            document,
+                            comp: Some(layer.comp_id),
+                            layer: Some(layer.layer_id),
+                            comp_time: seconds,
+                            current_depth: 0,
+                            inputs: None,
+                        }));
+                    lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
+                        s.apply(v, &|p| match &context {
+                            Some(ctx) => p.value_in(seconds, ctx),
+                            None => p.value_at_comp_time(seconds, seconds),
+                        })
+                    })
+                }
                 _ => v,
             }
         }

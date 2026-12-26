@@ -275,6 +275,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// `depth_invert` is set, so it cannot be built from this parameter alone.
   /// Empty is a fair default — the row then simply offers no dropper.
   final Map<String, BridgeEffectValue> siblings;
+  final BridgeEffectInstanceInfo? pairSource;
 
   /// Parameters that ride beside this row's control on the **same row**, in
   /// drawing order, each with its current value (staged drag included): the
@@ -358,6 +359,7 @@ class EffectParamRowFrb extends StatelessWidget {
     this.asTick = false,
     this.twoColumn = false,
     this.siblings = const {},
+    this.pairSource,
     this.enabled = true,
     this.offBecause,
     this.riders = const [],
@@ -487,7 +489,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // last, after everything the row writes.
     // An Angle prints its own degrees, so its rider would repeat them.
     final menu = _menu(context, keyframes is KeyframeControlsFrb ? keyframes : null);
-    final drawn = _control(context, t, id, value, frame);
+    final drawn = _control(context, t, id, _baseValue, frame);
     final noRider = param.kind is BridgeParamKind_Angle;
     final greyed = _greyed(_withReset(context, t, id, _withRiders(t, id,
         noRider ? drawn : withUnitRider(t, param.unit, drawn))));
@@ -697,6 +699,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// expression opens holding the number showing, its keys kept under it, and
   /// is written only when the editor is closed with a change.
   void _altExpression(BuildContext context, List<BridgeScalar> scalars) {
+    scalars = [for (final s in scalars) s.baseCurve];
     final owner = currentLayer;
     final colour = param.kind is BridgeParamKind_Colour;
     if (owner == null || scalars.length != (colour ? 4 : 1)) return;
@@ -728,8 +731,9 @@ class EffectParamRowFrb extends StatelessWidget {
       // A new one is not previewed: a cancel would write it back.
       onLive: fresh ? null : (draft) => _setLive(valueOf(draft)),
       onCommit: (next) => _set(valueOf(next)),
-      onRemove:
-          colour ? () => _set(_colourTakenOff(owner, scalars, time)) : null,
+      onRemove: colour
+          ? () => _set(_colourTakenOff(owner, scalars, time))
+          : !fresh ? () => _removeExpression(ui) : null,
       onConvert: colour
           ? (draft) {
               if (_colourAsKeys(ui, owner, _colourOf(scalars, draft))
@@ -737,7 +741,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 _set(keys);
               }
             }
-          : null,
+          : !fresh ? (draft) => _convertExpression(ui, draft) : null,
     );
   }
 
@@ -826,7 +830,7 @@ class EffectParamRowFrb extends StatelessWidget {
   ParamMenu _menu(BuildContext context, KeyframeControlsFrb? keys) {
     final fallback = defaultEffectValue(param.kind);
     final scalars = _animatableScalarsOf(value);
-    final expression = switch (value) {
+    final expression = switch (_baseValue) {
       BridgeEffectValue_Float(field0: final BridgeScalar_Expression e) => e,
       _ => null,
     };
@@ -913,9 +917,7 @@ class EffectParamRowFrb extends StatelessWidget {
       setExpression: !numeric || _seed || currentLayer == null
           ? null
           : float
-              ? () => _set(BridgeEffectValue.float(BridgeScalar.expression(
-                  read(scalars.first).toString(),
-                  newExpressionLanguage(context))))
+              ? () => _seedNumber(context, playhead.value, scalars.first)
               : colourExpression
                   ? null
                   : () {
@@ -929,8 +931,7 @@ class EffectParamRowFrb extends StatelessWidget {
               : null
           : owner == null
               ? null
-              : () => _set(BridgeEffectValue.float(
-                  expressionTakenOff(expression, worked(expression, owner)))),
+              : () => _removeExpression(ui),
       editExpression: owner == null
           ? null
           : expression == null
@@ -949,6 +950,8 @@ class EffectParamRowFrb extends StatelessWidget {
                 row: BridgeExpressionRow.effect(
                     effect: effectId, param: param.id),
                 decimals: param.kind is BridgeParamKind_Int ? 0 : 2,
+                onRemove: () => _removeExpression(ui),
+                onConvert: (draft) => _convertExpression(ui, draft),
                 onLive: (draft) => _setLive(BridgeEffectValue.float(draft)),
                 onCommit: (next) => _set(BridgeEffectValue.float(next)),
               );
@@ -1085,13 +1088,62 @@ class EffectParamRowFrb extends StatelessWidget {
     return null;
   }
 
+  BridgeEffectValue? get _baseValue => switch (value) {
+    BridgeEffectValue_Float(field0: final BridgeScalar_Layered s) =>
+        BridgeEffectValue.float(s.baseCurve),
+    _ => value,
+  };
+
+  String? get _partner {
+    final info = pairSource;
+    if (info == null || info.linkedPairs.isEmpty || onWritePair == null) return null;
+    for (final pair in cachedListPairs(info.name)) {
+      if (!info.linkedPairs.contains(pair.stem)) continue;
+      if (pair.x == param.id) return pair.y;
+      if (pair.y == param.id) return pair.x;
+    }
+    return null;
+  }
+
+  void _writeAxes(BridgeScalar? Function(String id, BridgeScalar held) next) {
+    final values = <String, BridgeEffectValue>{};
+    for (final id in [param.id, if (_partner case final other?) other]) {
+      final current = id == param.id ? value : siblings[id];
+      if (current is! BridgeEffectValue_Float) return;
+      final scalar = next(id, current.field0.baseCurve);
+      if (scalar == null) return;
+      values[id] = BridgeEffectValue.float(scalar);
+    }
+    if (values.length > 1) return onWritePair!(effectId, values);
+    onWrite(effectId, param.id, values.values.single);
+  }
+
+  void _seedNumber(BuildContext context, int frame, BridgeScalar scalar) {
+    final language = newExpressionLanguage(context);
+    final time = timeOfFrame(comp, frame);
+    if (_partner == null) {
+      return _set(BridgeEffectValue.float(BridgeScalar.expression(
+          sampledScalar(scalar.baseCurve, time).toString(), language)));
+    }
+    _writeAxes((id, held) => BridgeScalar.expression(
+        sampledScalar(held, time).toString(), language));
+  }
+
+  void _removeExpression(LumitUiState ui) {
+    final time = timeOfFrame(comp, (playheadOverride ?? ui.playheadFrame).value);
+    _writeAxes((id, held) => held is BridgeScalar_Expression
+        ? expressionTakenOff(held, sampleScalarWithContext(
+            scalar: held, time: time, layer: currentLayer!,
+            row: BridgeExpressionRow.effect(effect: effectId, param: id)))
+        : held);
+  }
+
   void _convertExpression(LumitUiState ui, BridgeScalar_Expression expression) {
-    final keys = expressionAsKeys(ui,
-        expression: expression,
-        comp: comp,
-        layer: currentLayer!,
-        row: BridgeExpressionRow.effect(effect: effectId, param: param.id));
-    if (keys != null) _set(BridgeEffectValue.float(keys));
+    final first = (_baseValue as BridgeEffectValue_Float).field0;
+    _writeAxes((id, held) => axisAsKeys(held, first, expression,
+        (draft) => expressionAsKeys(ui, expression: draft, held: held,
+            comp: comp, layer: currentLayer!,
+            row: BridgeExpressionRow.effect(effect: effectId, param: id))));
   }
 
   (UuidValue, UuidValue, String) get _linkKey =>
@@ -1182,7 +1234,13 @@ class EffectParamRowFrb extends StatelessWidget {
   /// Write this parameter. The value goes up to the panel rather than being
   /// written into an instance here: the owner of the stack mints fresh handles
   /// for the one call that consumes them.
-  void _set(BridgeEffectValue value) => onWrite(effectId, param.id, value);
+  void _set(BridgeEffectValue value) {
+    if (value case BridgeEffectValue_Float(field0: final BridgeScalar_Expression e)
+        when _partner != null) {
+      return _writeAxes((_, held) => BridgeScalar.expression(e.field0, e.field1));
+    }
+    onWrite(effectId, param.id, value);
+  }
 
   /// Write where the row starts: where a new effect on this layer puts it when
   /// that is not the schema's default, else the default [fallback].
@@ -1209,7 +1267,12 @@ class EffectParamRowFrb extends StatelessWidget {
     }
   }
 
-  void _setLive(BridgeEffectValue value) => onLive(effectId, param.id, value);
+  void _setLive(BridgeEffectValue value) {
+    onLive(effectId, param.id, value);
+    if (_partner case final other? when drivenByExpression(value)) {
+      onLive(effectId, other, value);
+    }
+  }
 
   Widget _control(BuildContext context, LumitTheme t, UuidValue id,
       BridgeEffectValue? value, int frame) {
@@ -1277,6 +1340,8 @@ class EffectParamRowFrb extends StatelessWidget {
         decimals: param.kind is BridgeParamKind_Int ? 0 : 2,
         set: _set,
         setLive: _setLive,
+        onRemove: () => _removeExpression(context.read<LumitUiState>()),
+        onConvert: (draft) => _convertExpression(context.read<LumitUiState>(), draft),
       );
       if (!twoColumn || valueColumn != null) return readout;
       return Container(
@@ -1299,17 +1364,7 @@ class EffectParamRowFrb extends StatelessWidget {
             scalar: field0,
             setExpression: currentLayer == null
                 ? null
-                : () {
-                    // Seed the expression with the value showing now, so
-                    // turning one on does not move the picture until it is
-                    // edited.
-                    final sampled = sampleScalarWithContext(
-                        scalar: field0,
-                        time: timeOfFrame(comp, frame),
-                        layer: currentLayer!);
-                    _set(BridgeEffectValue.float(BridgeScalar.expression(
-                        sampled.toString(), newExpressionLanguage(context))));
-                  },
+                : () => _seedNumber(context, frame, field0),
             frame: frame,
             sliderMin: sliderMin,
             sliderMax: sliderMax,
@@ -2781,7 +2836,7 @@ class EffectPointRowFrb extends StatelessWidget {
           builder:(context,frame,_)=>_build(context,frame));
     if(!twoColumn || !enabled || ownerLayerId==null || x==null || y==null)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? "${effectPath('$ownerLayerId','$effectId')}/${xParam.id}";
-    return effectAnimationRows(context,child,path,comp,[x,if(!linked)y],onSeek,
+    return effectAnimationRows(context,child,path,comp,[x,y],onSeek,
         ()=>context.read<LumitUiState>().model.refreshIfMoved(),
         components:linked? const {}:{path:'X',"${path.substring(0,path.lastIndexOf('/'))}/${yParam.id}":'Y'});
   }
@@ -2986,6 +3041,23 @@ class EffectPointRowFrb extends StatelessWidget {
       if (scaled != null) write(id, other.id, scaled);
     }
 
+    final playhead =
+        rowPlayhead(context);
+    double read(BridgeScalar s) =>
+        sampledScalar(s, timeOfFrame(comp, playhead.value));
+    final fallbacks = (
+      defaultEffectValue(xParam.kind),
+      defaultEffectValue(yParam.kind),
+    );
+    VoidCallback setHalf(BridgeParamInfo param, BridgeScalar scalar) => () {
+          final both = linked && sx != null && sy != null;
+          final value = BridgeEffectValue.float(BridgeScalar.expression(
+              both ? '[${read(sx)}, ${read(sy)}]' : read(scalar).toString(),
+              newExpressionLanguage(context)));
+          if (!both) return onWrite(id, param.id, value);
+          writeBoth(value, value);
+        };
+
     Widget field(BridgeParamInfo param, BridgeScalar? scalar) {
       if (scalar == null) return Text('—', style: t.small);
       final kind = param.kind;
@@ -3025,12 +3097,7 @@ class EffectPointRowFrb extends StatelessWidget {
           onChangeEnd: (v) => writeChannel(param, v.toDouble(), live: false),
           setExpression: !canSetExpression
               ? null
-              : () => onWrite(
-                  id,
-                  param.id,
-                  BridgeEffectValue.float(BridgeScalar.expression(
-                      scalar.field0.toString(),
-                      newExpressionLanguage(context)))),
+              : setHalf(param, scalar),
         ),
       );
     }
@@ -3046,30 +3113,10 @@ class EffectPointRowFrb extends StatelessWidget {
         well(field(xParam, sx)),
         if (onToggleLink != null) ...[
           const SizedBox(width: effectRiderGap),
-          LumitTooltip(
-            message: linked ? l10n.tipUnlinkPair : l10n.tipLinkPair,
-            child: HoverMark(
-              swells: true,
-              builder: (context, lit) => GestureDetector(
-                key: ValueKey<String>('fx-pair-link-$id-${xParam.id}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onToggleLink,
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: Center(
-                    child: ToggleGlyph(
-                      LumitIcons.link,
-                      on: linked,
-                      size: iconSize,
-                      colour: linked
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          AxisLinkButton(
+            key: ValueKey<String>('fx-pair-link-$id-${xParam.id}'),
+            linked: linked,
+            onToggle: onToggleLink!,
           ),
         ],
         const SizedBox(width: effectRiderGap),
@@ -3164,22 +3211,6 @@ class EffectPointRowFrb extends StatelessWidget {
       ],
     );
 
-    final playhead =
-        rowPlayhead(context);
-    double read(BridgeScalar s) =>
-        sampledScalar(s, timeOfFrame(comp, playhead.value));
-    final fallbacks = (
-      defaultEffectValue(xParam.kind),
-      defaultEffectValue(yParam.kind),
-    );
-    VoidCallback setHalf(BridgeParamInfo param, BridgeScalar scalar) => () {
-          final both = linked && param == xParam && sx != null && sy != null;
-          final value = BridgeEffectValue.float(BridgeScalar.expression(
-              both ? '[${read(sx)}, ${read(sy)}]' : read(scalar).toString(),
-              newExpressionLanguage(context)));
-          if (!both) return onWrite(id, param.id, value);
-          writeBoth(value, value);
-        };
     final menu = ParamMenu(
       control: switch (controlRow) {
         final row? => ControlRow(comp, row),
@@ -3215,7 +3246,9 @@ class EffectPointRowFrb extends StatelessWidget {
                 BridgeEffectValue.float(scalarWithValueAt(sy, n[1], comp, at)),
               );
             },
-      axisExpressions: !canSetExpression || sx == null || sy == null
+      setExpression: linked && canSetExpression && sx != null && sy != null
+          ? setHalf(xParam, sx) : null,
+      axisExpressions: linked || !canSetExpression || sx == null || sy == null
           ? const []
           : [
               (axis: axisName(0), set: setHalf(xParam, sx)),
@@ -3277,7 +3310,7 @@ class EffectPointRowFrb extends StatelessWidget {
 /// either half is drawn as two rows and not as an [EffectPointRowFrb], whose
 /// wells hold a number and have no room for a line of code.
 bool drivenByExpression(BridgeEffectValue? value) =>
-    value is BridgeEffectValue_Float && value.field0 is BridgeScalar_Expression;
+    value is BridgeEffectValue_Float && value.field0.baseCurve is BridgeScalar_Expression;
 
 double? scalarValueAt(
         BridgeScalar? scalar, CompositionReference comp, int frame) =>

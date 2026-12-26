@@ -1646,6 +1646,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           _writeParams(key, info, chained(param, value)),
       onLive: (_, param, value) =>
           _liveParams(key, info, chained(param, value)),
+      pairSource: info,
+      onWritePair: (_, values) => _writeParams(key, info, values),
       rowPadding: EdgeInsets.zero,
       compactKeys: true,
       valueColumn: const ValueColumn(graphControlColumn, graphRowInset),

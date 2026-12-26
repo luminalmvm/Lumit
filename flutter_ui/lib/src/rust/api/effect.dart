@@ -480,6 +480,7 @@ class BridgeAnimationLane {
   final UuidValue id;
   final String name;
   final bool enabled;
+  final bool linked;
   final BridgeLaneBlend blend;
   final BridgeScalar value;
   final BridgeScalar weight;
@@ -488,6 +489,7 @@ class BridgeAnimationLane {
     required this.id,
     required this.name,
     required this.enabled,
+    required this.linked,
     required this.blend,
     required this.value,
     required this.weight,
@@ -498,6 +500,7 @@ class BridgeAnimationLane {
       id.hashCode ^
       name.hashCode ^
       enabled.hashCode ^
+      linked.hashCode ^
       blend.hashCode ^
       value.hashCode ^
       weight.hashCode;
@@ -510,6 +513,7 @@ class BridgeAnimationLane {
           id == other.id &&
           name == other.name &&
           enabled == other.enabled &&
+          linked == other.linked &&
           blend == other.blend &&
           value == other.value &&
           weight == other.weight;

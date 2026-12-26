@@ -255,10 +255,10 @@ fn valid_animation(animation: &Animation) -> bool {
     match animation {
         Animation::Layered(stack) => {
             valid_animation(&stack.base)
-                && stack
-                    .lanes
-                    .iter()
-                    .all(|lane| valid_animation(&lane.value) && valid_animation(&lane.weight))
+                && stack.lanes.iter().all(|lane| {
+                    valid_animation(&lane.value.animation)
+                        && valid_animation(&lane.weight.animation)
+                })
         }
         Animation::Static(value) => value.is_finite(),
         Animation::Keyframed(keys) => {

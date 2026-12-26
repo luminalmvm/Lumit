@@ -9,9 +9,7 @@
 //! note's bracketed-Newton method: fast like Newton, and mathematically
 //! incapable of escaping the valid range like plain Newton can.
 
-use std::sync::Arc;
-
-use crate::{expression::ExpressionContext, time::Rational};
+use crate::time::Rational;
 use serde::{Deserialize, Serialize};
 
 pub mod dynamic;
@@ -560,28 +558,6 @@ pub struct Property {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
-impl Animation {
-    pub fn scale_values(&mut self, factor: f64) {
-        match self {
-            Self::Layered(stack) => stack.scale_values(factor),
-            Self::Static(value) => *value *= factor,
-            Self::Keyframed(keys) => {
-                for key in keys {
-                    key.value *= factor;
-                    for side in [&mut key.interp_in, &mut key.interp_out] {
-                        if let SideInterp::Bezier { speed, .. } | SideInterp::Auto { speed, .. } =
-                            side
-                        {
-                            *speed *= factor;
-                        }
-                    }
-                }
-            }
-            Self::Expression(_) => {}
-        }
-    }
-}
-
 impl Property {
     /// serde-default helper for 2.5D fields added after 1.0 projects existed.
     pub fn zero() -> Self {
@@ -593,36 +569,6 @@ impl Property {
             animation: Animation::Static(value),
             extra: serde_json::Map::new(),
         }
-    }
-
-    pub fn value_at(&self, t: f64) -> f64 {
-        self.animation.sample(t, &|expression| {
-            crate::expression::evaluate_property_at(expression, None, &self.extra, t)
-        })
-    }
-
-    pub fn value_at_comp_time(&self, t: f64, comp_time: f64) -> f64 {
-        if !matches!(self.animation, Animation::Expression(_)) {
-            return self.value_at(t);
-        }
-        let mut at = ExpressionContext::detached();
-        at.comp_time = comp_time;
-        self.value_at_with_context(t, Arc::new(at))
-    }
-
-    pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
-        self.value_in(t, &context)
-    }
-
-    pub fn value_in(&self, t: f64, context: &Arc<ExpressionContext>) -> f64 {
-        self.animation.sample(t, &|expression| {
-            crate::expression::evaluate_property_at(
-                expression,
-                Some(context.clone()),
-                &self.extra,
-                t,
-            )
-        })
     }
 
     /// Change what drives this property, and keep the note an expression reads
@@ -1016,8 +962,10 @@ pub fn remapped(animation: &Animation, gain: f64, offset: f64) -> Option<Animati
             next.base = remapped(&next.base, gain, offset)?;
             for lane in &mut next.lanes {
                 match lane.blend {
-                    lanes::Blend::Additive => lane.value.scale_values(gain),
-                    lanes::Blend::Override => lane.value = remapped(&lane.value, gain, offset)?,
+                    lanes::Blend::Additive => lane.value.animation.scale_values(gain),
+                    lanes::Blend::Override => {
+                        lane.value.animation = remapped(&lane.value.animation, gain, offset)?
+                    }
                     lanes::Blend::Multiply => {}
                 }
             }

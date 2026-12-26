@@ -24,7 +24,7 @@ import '../state/timeline_columns.dart' show ValueColumn;
 
 bool changeLanes(LumitUiState ui, String path,
     void Function(List<BridgeAnimationLane>, GraphChannel) update) {
-  final channels = currentGraphChannels(ui, [path]);
+  final channels = currentGraphChannels(ui, [path], laneAxes: true);
   if (channels.isEmpty ||
       channels.any((c) => c.entry.info.switches.locked || c.isPath)) {
     return false;
@@ -119,6 +119,7 @@ class LaneButton extends StatelessWidget {
                         id: id,
                         name: '',
                         enabled: true,
+                        linked: channels.any((axis) => axis.linkedPartner != null || axis.linkedParam != null),
                         blend: mode,
                         value: BridgeScalar.static_(v),
                         weight: const BridgeScalar.static_(100)));
@@ -283,7 +284,18 @@ class AnimationLaneControl extends StatelessWidget {
     ]);
     final fields = <Widget>[
       for (final (i, s) in scalars.indexed) ...[
-        if (i > 0) const SizedBox(width: 4),
+        if (i == 1 && scalars.length <= 3)
+          AxisLinkButton(
+              linked: lane.linked,
+              onToggle: () {
+                if (changeLanes(ui, parent, (lanes, _) {
+                  final index = lanes.indexWhere((v) => v.id == lane.id);
+                  if (index >= 0) lanes[index] = lanes[index].change(linked: !lane.linked);
+                })) {
+                  onChanged();
+                }
+              })
+        else if (i > 0) const SizedBox(width: 4),
         Flexible(
             fit: effectControls ? FlexFit.loose : FlexFit.tight,
             child: ConstrainedBox(
@@ -302,7 +314,12 @@ class AnimationLaneControl extends StatelessWidget {
                         : lane.blend == BridgeLaneBlend.additive
                             ? 0
                             : null,
-                    onWrite: (v) => write([...scalars]..[i] = v))))
+                    onWrite: (v) => write([
+                      for (final (j, other) in scalars.indexed)
+                        if (i == j) v
+                        else if (lane.linked) linkedPartnerScalar(s, other, v)
+                        else other
+                    ]))))
       ],
     ];
     if (effectControls) {

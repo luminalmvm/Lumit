@@ -118,7 +118,7 @@ class GraphChannel {
   final GraphChannel? laneOwner;
   final String? laneId;
   final bool laneWeight;
-  final List<GraphChannel> weightOwners;
+  final List<GraphChannel> laneOwners;
   final BridgeLayerEntry entry;
   final BridgeClip? clip;
   final ({ArtworkEditTarget target, GraphChannel source})? artwork;
@@ -266,7 +266,7 @@ class GraphChannel {
     this.laneOwner,
     this.laneId,
     this.laneWeight=false,
-    this.weightOwners=const [],
+    this.laneOwners=const [],
     required this.entry,
     this.clip,
     this.artwork,
@@ -420,6 +420,7 @@ class GraphChannel {
 List<GraphChannel> currentGraphChannels(
   LumitUiState ui,
   List<String> paths, {
+  bool laneAxes = false,
   bool stillPaths = false,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
 }) {
@@ -430,6 +431,7 @@ List<GraphChannel> currentGraphChannels(
     scope: ui.propertyScope,
     stillPaths: stillPaths,
     selected: paths,
+    laneAxes: laneAxes,
     artworkOf: artworkOf ?? (id) => ui.artworkTargets.heldClip(ui.selectedComp,ui.model,id),
   );
 }
@@ -441,6 +443,7 @@ List<GraphChannel> currentGraphChannels(
 /// red/green pair); a float effect parameter yields one, and so does the
 /// Volume row, off the same `volumeDb` the rubber band draws.
 List<GraphChannel> graphChannels({
+  bool laneAxes = false,
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
@@ -450,24 +453,25 @@ List<GraphChannel> graphChannels({
   PropertyScope? scope,
 }) {
   if(!selected.any((path)=>path.contains('/lane/'))) {
-    return _graphChannels(comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
+    return _graphChannels(laneAxes:laneAxes,comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:selected,artworkOf:artworkOf,scope:scope);
   }
   final out=<GraphChannel>[];
   for(final path in selected) {
     final split=path.lastIndexOf('/lane/');
     final base=split<0?path:path.substring(0,split);
-    final parents=_graphChannels(comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
+    final parents=_graphChannels(laneAxes:split>=0,comp:comp,groups:groups,stillPaths:stillPaths,layers:layers,selected:[base],artworkOf:artworkOf,scope:scope);
     if(split<0){out.addAll(parents);continue;}
     final parts=path.substring(split+6).split('/');
     if(parts.length!=2)continue;
     final id=parts.first;
     final weight=parts.last=='weight';
+    parents.removeWhere((c)=>c.stored.lane(id)==null);
     final rows=rowKeysOf([
       for(final p in parents)
         if(p.stored.lane(id) case final l?) weight ? l.weight : l.value
     ]);
     for(final parent in parents) {
-      final child=laneChannel(parent,id,weight,out.length,rows,weight ? parents : const []);
+      final child=laneChannel(parent,id,weight,out.length,rows,parents);
       if(child==null)continue;
       out.add(child);
       if(weight) break;
@@ -487,10 +491,11 @@ GraphChannel? laneChannel(GraphChannel parent,String id,bool weight,int index,Li
     colourIndex:index,scalar:weight ? lane.weight : lane.value,
     entry:parent.entry,scope:parent.scope,clip:parent.clip,
     artwork:art==null || source==null ? null : (target:art.target,source:source),
-    laneOwner:parent,laneId:id,laneWeight:weight,rowKeys:rowKeys,weightOwners:owners);
+    laneOwner:parent,laneId:id,laneWeight:weight,rowKeys:rowKeys,laneOwners:owners);
 }
 
 List<GraphChannel> _graphChannels({
+  bool laneAxes = false,
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
@@ -507,7 +512,7 @@ List<GraphChannel> _graphChannels({
           target.owner.info.switches.locked || target.info.switches.locked) {
         continue;
       }
-      final native = graphChannels(stillPaths:stillPaths,scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
+      final native = graphChannels(laneAxes:laneAxes,stillPaths:stillPaths,scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
       for (final channel in native) {
         out.add(GraphChannel.forArtwork(target, channel, out.length));
       }
@@ -555,7 +560,9 @@ List<GraphChannel> _graphChannels({
             .firstOrNull?.info.name ?? l10n.audioSends;
     final info = entry.info;
     final properties = [
-      if (path.startsWith('${audioPath(layerId)}/')) ...[
+      if (placement != null && path.startsWith('${audioPath(layerId)}/'))
+        (FoldVolumeRow(scalar: placement.gain, clip: placement.id, depth: 3), l10n.audioGain)
+      else if (path.startsWith('${audioPath(layerId)}/')) ...[
         (FoldVolumeRow(scalar: info.volumeDb, depth: 2), l10n.volume),
         (FoldPanRow(info.pan, depth: 2), l10n.audioPan),
       ],
@@ -644,7 +651,7 @@ List<GraphChannel> _graphChannels({
           for (final axis in group.axes)
             asKeyed(read(transform, axis.prop).baseCurve)
         ]);
-        final linked = group.isLinked &&
+        final linked = !laneAxes && group.isLinked &&
             (rowKeys.isEmpty ||
                 read(transform, group.axes.first.prop).baseCurve
                     is! BridgeScalar_Static);
@@ -766,7 +773,7 @@ List<GraphChannel> _graphChannels({
                 : '$head/$effectId/$leadId';
         if (out.any((c) => c.id == channelId)) continue;
         for (final param in rows) {
-          if (param.id != leadId) continue;
+          if (param.id != leadId && !(laneAxes && param.id == linkedParam?.id)) continue;
           // The kind is the control, not the storage: a Slider, an Int and an
           // Angle all cross the bridge as one Float scalar, and any of them
           // keyed is a curve (docs/08 §1.2). So the test is on the value, not
@@ -821,7 +828,7 @@ List<GraphChannel> _graphChannels({
           out.add(GraphChannel(
             scope: scope,
             path: path,
-            id: channelId,
+            id: laneAxes && param.id != leadId ? '$channelId@${param.id}' : channelId,
             label: '$owner · '
                 '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectName} · '
                 '${param.label}',
@@ -832,7 +839,7 @@ List<GraphChannel> _graphChannels({
             group: group == null ? null : (comp!, group.id),
             effect: fx,
             param: param,
-            linkedParam: linkedParam,
+            linkedParam: laneAxes ? null : linkedParam,
             halfKeys: leadId == paramId
                 ? null
                 : [

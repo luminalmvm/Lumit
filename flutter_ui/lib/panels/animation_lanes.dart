@@ -39,6 +39,7 @@ extension LaneChanges on BridgeAnimationLane {
   BridgeAnimationLane change(
           {String? name,
           bool? enabled,
+          bool? linked,
           BridgeLaneBlend? blend,
           BridgeScalar? value,
           BridgeScalar? weight}) =>
@@ -46,6 +47,7 @@ extension LaneChanges on BridgeAnimationLane {
           id: id,
           name: name ?? this.name,
           enabled: enabled ?? this.enabled,
+          linked: linked ?? this.linked,
           blend: blend ?? this.blend,
           value: value ?? this.value,
           weight: weight ?? this.weight);

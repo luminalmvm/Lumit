@@ -1427,6 +1427,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           onSeek: picked.graph ? ui.seekNodeFrame : (frame) => ui.playheadFrame.value = frame,
           onWrite: _write,
           onLive: _live,
+          onWritePair: _writeAll,
+          pairSource: picked.info,
           twoColumn: true,
           siblings: values,
           driven: _driven[param.id],

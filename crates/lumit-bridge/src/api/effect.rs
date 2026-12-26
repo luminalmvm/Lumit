@@ -674,6 +674,7 @@ pub struct BridgeAnimationLane {
     pub id: Uuid,
     pub name: String,
     pub enabled: bool,
+    pub linked: bool,
     pub blend: BridgeLaneBlend,
     pub value: BridgeScalar,
     pub weight: BridgeScalar,

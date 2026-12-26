@@ -364,6 +364,8 @@ class PlayheadKeyedField extends StatelessWidget {
   final String? suffix;
   final double? resetTo;
   final double scale;
+  final double speed;
+  final String Function(num value)? reading;
 
   final ValueChanged<BridgeScalar> onWrite;
   final ValueListenable<int>? playheadOverride;
@@ -385,6 +387,8 @@ class PlayheadKeyedField extends StatelessWidget {
     this.suffix,
     this.resetTo,
     this.scale = 1,
+    this.speed = 1,
+    this.reading,
   });
 
   @override
@@ -393,6 +397,8 @@ class PlayheadKeyedField extends StatelessWidget {
         builder: (context, frame, _) => KeyedValueField(
           fieldKey: fieldKey,
           value: sampledScalar(scalar, timeOfFrame(comp, frame)) * scale,
+          speed: speed,
+          reading: reading,
           min: min,
           max: max,
           decimals: decimals,

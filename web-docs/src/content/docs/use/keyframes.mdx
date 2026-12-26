@@ -52,7 +52,9 @@ keyframe on a property is linear. With **New keyframes** set to **Linear**, **Be
 a Bezier one as an easy ease, and one added partway along an eased curve changes the curve
 around it. Removing a property's last keyframe leaves it at the value that keyframe held.
 
-Small diamonds on a clip show when its properties have keyframes, including those on animation lanes and their Weight rows. Open the clip to edit them. A diamond can represent several keys at the same time.
+Small diamonds on a clip show when its properties have keyframes, including those on animation lanes and their Weight rows. Open the clip to edit them. Nearby keys can share a diamond. At a cut, the diamond sits just inside the clip. The expanded rows show the exact key times.
+
+You can apply an expression to a lane’s value or Weight. Applying an expression keeps the underlying keys. In JavaScript, use `value` to read their current value.
 
 ## Layer animations on one property
 
@@ -69,6 +71,10 @@ The original row edits the base animation. Once you add a lane, use the arrow be
 Adding a lane or picking its name or keys makes it active. A dot marks the active lane and stays beside the property when you collapse it. Select the property name to work on the base again. A row’s stopwatch and diamond always edit that row. The keyframe shortcuts and Viewer follow the active lane for each property. Select **Weight** to key its influence separately.
 
 When you resize or move something in the Viewer, Lumit works out the lane value that gives you the result you dragged to. For example, with Scale at 150% and a Multiply lane at full weight, dragging to 180% sets the lane to 120%. A disabled lane, a zero weight or a later full Override can prevent a drag from changing the result. You can still edit the lane directly.
+
+On a linked property such as Scale, each new lane has its own axes and link button.
+Unlink the lane to change width and height independently. The base and other lanes keep
+their own link settings. A lane has one Weight for all its axes.
 
 For a pulse during a zoom, animate Scale on the base row. Add a Multiply lane and key it at 100%, 115% and 100%. Moving those three keys changes the pulse without moving the zoom.
 

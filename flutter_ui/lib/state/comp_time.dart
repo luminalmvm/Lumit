@@ -182,7 +182,13 @@ double _secondsOf(BridgeRational time) =>
     time.den == 0 ? 0 : rationalSeconds(time);
 
 bool _engineReads(BridgeScalar scalar, BridgeRational time) =>
-    scalar is BridgeScalar_Expression || dynamicAt(scalar, _secondsOf(time));
+    switch (scalar) {
+      BridgeScalar_Expression() => true,
+      BridgeScalar_Layered(:final field0, :final field1) =>
+        _engineReads(field0, time) || field1.any((l) => l.enabled &&
+            (_engineReads(l.value, time) || _engineReads(l.weight, time))),
+      _ => dynamicAt(scalar, _secondsOf(time)),
+    };
 
 /// What [scalar] reads at [time]: worked out here for a still value or a plain
 /// curve, and otherwise from memory when it is there and from one batched call

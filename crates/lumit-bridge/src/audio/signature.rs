@@ -160,8 +160,12 @@ fn hash_animation(
             hash_animation(h, &stack.base);
             for lane in stack.lanes.iter().filter(|l| l.enabled) {
                 (lane.blend as u8).hash(h);
-                hash_animation(h, &lane.value);
-                hash_animation(h, &lane.weight);
+                for curve in [&lane.value, &lane.weight] {
+                    hash_animation(h, &curve.animation);
+                    if !curve.extra.is_empty() {
+                        format!("{:?}", curve.extra).hash(h);
+                    }
+                }
             }
         }
         lumit_core::anim::Animation::Static(v) => v.to_bits().hash(h),

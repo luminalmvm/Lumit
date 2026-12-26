@@ -1,4 +1,6 @@
-use super::{evaluate, Animation, Rational};
+use super::{evaluate, Animation, Property, Rational, SideInterp};
+use crate::expression::ExpressionContext;
+use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,9 +16,26 @@ pub struct Lane {
     pub id: Uuid,
     pub name: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub linked: bool,
     pub blend: Blend,
-    pub value: Animation,
-    pub weight: Animation,
+    #[serde(deserialize_with = "read_curve")]
+    pub value: Property,
+    #[serde(deserialize_with = "read_curve")]
+    pub weight: Property,
+}
+
+fn read_curve<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Property, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Curve {
+        Property(Property),
+        Animation(Animation),
+    }
+    Ok(match Curve::deserialize(input)? {
+        Curve::Property(p) => p,
+        Curve::Animation(animation) => Property { animation, extra: Default::default() },
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,16 +45,16 @@ pub struct Stack {
 }
 
 impl Stack {
-    pub fn apply(&self, mut current: f64, time: f64) -> f64 {
+    pub fn apply(&self, mut current: f64, sample: &dyn Fn(&Property) -> f64) -> f64 {
         for lane in &self.lanes {
             if !lane.enabled {
                 continue;
             }
-            let weight = lane.weight.sample(time, &|_| 0.0).clamp(0.0, 100.0) / 100.0;
+            let weight = sample(&lane.weight).clamp(0.0, 100.0) / 100.0;
             if weight == 0.0 {
                 continue;
             }
-            let v = lane.value.sample(time, &|_| 0.0);
+            let v = sample(&lane.value);
             let target = match lane.blend {
                 Blend::Additive => current + v,
                 Blend::Multiply => current * (v / 100.0),
@@ -57,13 +76,85 @@ impl Stack {
         self.base.scale_values(factor);
         for lane in &mut self.lanes {
             if lane.blend != Blend::Multiply {
-                lane.value.scale_values(factor);
+                lane.value.animation.scale_values(factor);
             }
         }
     }
 }
 
 impl Animation {
+    pub fn scale_values(&mut self, factor: f64) {
+        match self {
+            Self::Layered(stack) => stack.scale_values(factor),
+            Self::Static(value) => *value *= factor,
+            Self::Keyframed(keys) => {
+                for key in keys {
+                    key.value *= factor;
+                    for side in [&mut key.interp_in, &mut key.interp_out] {
+                        if let SideInterp::Bezier { speed, .. } | SideInterp::Auto { speed, .. } =
+                            side
+                        {
+                            *speed *= factor;
+                        }
+                    }
+                }
+            }
+            Self::Expression(_) => {}
+        }
+    }
+}
+
+impl Property {
+    fn map_clock(&mut self, keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>) -> Option<()> {
+        self.animation.map_clock(keys)?;
+        if let Some(mut kept) = self.keys_under_expression() {
+            keys(&mut kept)?;
+            self.set_keys_under_expression(&kept);
+        }
+        Some(())
+    }
+
+    pub fn value_at(&self, t: f64) -> f64 {
+        self.animation.sample(t, &|expression| {
+            crate::expression::evaluate_property_at(expression, None, &self.extra, t)
+        })
+    }
+
+    pub fn value_at_comp_time(&self, t: f64, comp_time: f64) -> f64 {
+        if !self.animation.has_expression() {
+            return self.value_at(t);
+        }
+        let mut at = ExpressionContext::detached();
+        at.comp_time = comp_time;
+        self.value_at_with_context(t, Arc::new(at))
+    }
+
+    pub fn value_at_with_context(&self, t: f64, context: Arc<ExpressionContext>) -> f64 {
+        self.value_in(t, &context)
+    }
+
+    pub fn value_in(&self, t: f64, context: &Arc<ExpressionContext>) -> f64 {
+        let base = self.animation.base().sample(t, &|expression| {
+            crate::expression::evaluate_property_at(expression, Some(context.clone()), &self.extra, t)
+        });
+        match &self.animation {
+            Animation::Layered(stack) => stack.apply(base, &|p| p.value_in(t, context)),
+            _ => base,
+        }
+    }
+}
+
+impl Animation {
+    pub fn has_expression(&self) -> bool {
+        match self {
+            Self::Expression(_) => true,
+            Self::Layered(s) => s.base.has_expression() || s.lanes.iter().any(|l| {
+                l.enabled && (l.value.animation.has_expression() || l.weight.animation.has_expression())
+            }),
+            _ => false,
+        }
+    }
+
     pub fn map_clock(
         &mut self,
         keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>,
@@ -89,7 +180,7 @@ impl Animation {
     }
 
     pub fn stretched(&self, about: Rational, factor: Rational) -> Option<Self> {
-        if matches!(self.base(), Self::Expression(_)) || factor <= Rational::ZERO {
+        if self.has_expression() || factor <= Rational::ZERO {
             return None;
         }
         let mut next = self.clone();
@@ -105,8 +196,8 @@ impl Animation {
             Self::Layered(s) => {
                 s.base.visit_times(visit);
                 for l in &s.lanes {
-                    l.value.visit_times(visit);
-                    l.weight.visit_times(visit);
+                    l.value.animation.visit_times(visit);
+                    l.weight.animation.visit_times(visit);
                 }
             }
             Self::Keyframed(keys) => keys.iter().for_each(|k| visit(k.time)),
@@ -143,7 +234,7 @@ impl Animation {
             Self::Static(v) => *v,
             Self::Keyframed(keys) => evaluate(keys, time).unwrap_or(0.0),
             Self::Expression(text) => expression(text),
-            Self::Layered(s) => s.apply(s.base.sample(time, expression), time),
+            Self::Layered(s) => s.apply(s.base.sample(time, expression), &|p| p.value_at(time)),
         }
     }
 }

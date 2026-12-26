@@ -42,16 +42,19 @@ bool renameChannelLayer(GraphChannel channel, String name) {
 /// The commit and the preview both go through here, so a drag shows what its
 /// release will write. An expression goes on every axis of the row as it is.
 Map<GraphChannel, BridgeScalar> withLinkedPartners(
-    Map<GraphChannel, BridgeScalar> edits) {
+    Map<GraphChannel, BridgeScalar> edits, {bool expressionsOnly = false}) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
     if (channel.laneId != null) return;
     if (next is BridgeScalar_Expression) {
       for (final half in rowHalvesOf(channel)) {
-        if (!edits.keys.any((c) => c.id == half.id)) out[half] = next;
+        if (!edits.keys.any((c) => c.id == half.id)) {
+          out[half] = BridgeScalar.expression(next.field0, next.field1);
+        }
       }
       return;
     }
+    if (expressionsOnly) return;
     for (final half in linkedHalvesOf(channel)) {
       if (edits.keys.any((c) => c.id == half.id)) continue;
       final follows = linkedPartnerScalar(
@@ -483,18 +486,25 @@ Map<GraphChannel,BridgeScalar> mergedLaneEdits(Map<GraphChannel,BridgeScalar> ed
   final owners=<String,GraphChannel>{};
   final merged=<GraphChannel,BridgeScalar>{};
   edits.forEach((c,value){
-    for(final root in c.weightOwners.isEmpty ? [c.laneOwner ?? c] : c.weightOwners) {
+    final linked = c.laneOwner?.stored.lane(c.laneId ?? '')?.linked ?? false;
+    final siblings = c.laneOwners.where((other) => !edits.keys.any((e) =>
+        e.laneOwner?.id == other.id && e.laneId == c.laneId && !e.laneWeight));
+    for (final root in c.laneWeight ? c.laneOwners :
+        [c.laneOwner ?? c, if (linked) ...siblings]) {
     final owner=owners.putIfAbsent(root.id,()=>root);
     final old=merged[owner] ?? owner.stored;
     if(c.laneId==null){
       merged[owner]=old.replaceBase(replace ? value : keptUnderExpression(old.baseCurve,value));
     }else{
       if(old.lane(c.laneId!)==null) PropertyChanges.refuse();
+      BridgeScalar write(BridgeScalar was, BridgeScalar next) =>
+          replace ? next : keptUnderExpression(was, next);
       merged[owner]=BridgeScalar.layered(old.baseCurve,[
         for(final lane in old.lanes)
           if(lane.id.toString()!=c.laneId)lane
-          else if(c.laneWeight) lane.change(weight:value)
-          else lane.change(value:value)
+          else if(c.laneWeight) lane.change(weight:write(lane.weight, value))
+          else lane.change(value:write(lane.value, root == c.laneOwner ? value :
+              linkedPartnerScalar(c.scalar, lane.value, value)))
       ]);
     }
     }
@@ -523,9 +533,10 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
   final masks = <String, (LayerReference, BridgeMask)>{};
-  final merged=mergedLaneEdits(
-      replace ? withLinkedPartners(edits) : _withRowWrites(edits),
-      replace: replace);
+  final rows = replace
+      ? withLinkedPartners(edits, expressionsOnly: true)
+      : _withRowWrites(edits);
+  final merged = mergedLaneEdits(rows, replace: replace);
   merged.forEach((channel, next) {
     final writer = artworkLayer ?? changes.bind(channel.entry.layer);
     final layerId = writer.internallayerId.toString();
@@ -955,7 +966,7 @@ bool plantKeyOnChannels({
   for (final channel in channels) {
     if (channel.isPath) continue;
     final native = channel.artwork?.source ?? channel;
-    final keys = native.keys;
+    final keys = native.storedKeys;
     if (keys.isEmpty && !(animateStatic && native.isStatic)) continue;
     if (channel.keyedAt(frame, fps)) continue;
     final time = timeOfSubframe(frame, fpsNum, fpsDen, channel.on);
