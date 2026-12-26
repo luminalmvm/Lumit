@@ -93,6 +93,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   final deepWatchers = <String, StreamSubscription<FileSystemEvent>>{};
   StreamSubscription<FileSystemEvent>? watcher;
   Timer? debounce;
+  String query = '';
   bool missing = false;
   int generation = 0, refreshEpoch = 0;
   List<LibraryAsset> current = [];
@@ -107,7 +108,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
     lib = MediaLibrary.current..addListener(_catalogChanged);
     final ui = context.read<LumitUiState>();
     b = widget.browse;
-    search.text = b.query;
+    _roots = _connectedRoots;
+    query = b.query;
+    search.text = query;
     anchor = b.anchor;
     cursor = b.cursor;
     _restoreScroll(scroll, b);
@@ -177,14 +180,31 @@ class _LibraryContentsState extends State<_LibraryContents> {
   void _search() {
     _clear();
     if (scroll.hasClients) scroll.jumpTo(0);
-    _redraw();
+    generation++;
     debounce?.cancel();
     debounce = Timer(const Duration(milliseconds: 150), _scan);
   }
 
+  Map<String, String> _roots = const {};
   Object? _listing;
   int _listingEpoch = 0;
+  Map<String, String> get _connectedRoots => {
+        for (final e in lib.entries.values)
+          if (e.kind == AssetKind.external) e.id: e.path,
+      };
+
   void _catalogChanged() {
+    final roots = _connectedRoots;
+    if (!mapEquals(roots, _roots)) {
+      _forgetFolders();
+      external.removeWhere((id, _) {
+        final root = id.split('|').first;
+        return !roots.containsKey(root) || roots[root] != _roots[root];
+      });
+      _roots = roots;
+      listed = const [];
+      if (!_gone(b.folder)) _watch();
+    }
     _listing = null;
     if (_gone(b.folder)) {
       _enter(b.root, 0);
@@ -227,7 +247,11 @@ class _LibraryContentsState extends State<_LibraryContents> {
     _clear();
     _listing = null;
     search.clear();
+    query = '';
     listed = const [];
+    _forgetFolders();
+    final keep = {for (final (id, _) in _trail) id, ...b.back, ...b.forward};
+    external.removeWhere((id, _) => !keep.contains(id));
     debounce?.cancel();
     _watch();
     _redraw();
@@ -263,6 +287,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   void _refresh() {
+    unawaited(lib.refresh());
     _forgetFolders();
     _watch();
     _redraw();
@@ -289,6 +314,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   Future<void> _scan() async {
     final token = ++generation;
+    final requested = search.text;
     final folder = find(b.folder);
     final connected = folder?.kind == AssetKind.external ? folder : null;
     final found = _searchesDisk
@@ -306,7 +332,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
           ];
     if (!mounted || token != generation) return;
     final gone = connected != null && found.single.gone;
-    if (gone == missing && listEquals(found, listed)) return;
+    if (gone == missing && query == requested && listEquals(found, listed)) return;
+    query = requested;
     missing = gone;
     listed = found;
     final chain = {for (final (id, _) in _trail) id, ...b.back, ...b.forward};
@@ -316,7 +343,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
         for (final list in found)
           for (final item in list.items) item.id: item
       });
-    _catalogChanged();
+    _listing = null;
+    _redraw();
   }
 
   bool _under(LibraryAsset e, String id) {
@@ -421,7 +449,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
         _ => _Kind.other
       };
   List<LibraryAsset> _results() {
-    final needle = search.text.trim().toLowerCase();
+    final needle = query.trim().toLowerCase();
     final deep = needle.isNotEmpty || b.flat;
     bool wanted(LibraryAsset item, String key) {
       if (needle.isNotEmpty && !key.contains(needle)) return false;
@@ -641,8 +669,11 @@ class _LibraryContentsState extends State<_LibraryContents> {
   final facts = <String, BridgeMediaInfo>{};
   final longest = ValueNotifier<double>(0);
   void _learn(String path, BridgeMediaInfo info) {
+    if (facts[path] == info) return;
     facts[path] = info;
-    _measure();
+    if (!info.isStill && _seconds(info) > longest.value) {
+      longest.value = _seconds(info);
+    }
   }
 
   void _measure() {
@@ -962,7 +993,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
           final width = box.maxWidth;
           final height = box.maxHeight;
           final room = height >= 146;
-          final listing = (b.folder, b.tree, b.sort, b.down, search.text);
+          final listing = (b.folder, b.tree, b.sort, b.down, query);
           if (listing != _listing) {
             _listing = listing;
             _listingEpoch++;
