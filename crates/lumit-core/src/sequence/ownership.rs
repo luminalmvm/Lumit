@@ -243,7 +243,72 @@ impl Divisions {
             row.exclude_from_ripple = false;
             row.clips.splice(i..=i, [left, right]);
         }
+        if !self.groups.is_empty() {
+            self.regroup_later(rows);
+        }
+        if !self.links.is_empty() {
+            self.relink_whole(rows, &changes);
+        }
         Some(changes)
+    }
+
+    fn relink_whole(&self, rows: &mut [super::edit::Row], cut: &[Division]) {
+        let parts: HashSet<_> = cut.iter().flat_map(|c| [c.left, c.right]).collect();
+        let mut spans: HashMap<Uuid, Vec<_>> = HashMap::new();
+        for clip in rows.iter().flat_map(|row| &row.clips) {
+            if let Some(link) = clip.link.filter(|_| parts.contains(&clip.id)) {
+                let span = (clip.place_start, clip.place_end());
+                spans.entry(link).or_default().push(span);
+            }
+        }
+        let mut later: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for ((old, _), new) in &self.links {
+            if spans.contains_key(old) && spans.contains_key(new) {
+                later.entry(*old).or_default().push(*new);
+            }
+        }
+        for row in rows.iter_mut().filter(|row| !row.locked) {
+            for i in 0..row.clips.len() {
+                let clip = &row.clips[i];
+                let Some((link, later)) = clip.link.and_then(|l| Some((l, later.get(&l)?))) else {
+                    continue;
+                };
+                if parts.contains(&clip.id) {
+                    continue;
+                }
+                let (start, end) = (clip.place_start.to_f64(), clip.place_end().to_f64());
+                let shared = |link: &Uuid| {
+                    let spans = spans.get(link).into_iter().flatten();
+                    spans
+                        .map(|(a, b)| b.to_f64().min(end) - a.to_f64().max(start))
+                        .fold(0.0, f64::max)
+                };
+                let mut best = (shared(&link), link);
+                for new in later {
+                    let under = shared(new);
+                    if under > best.0 {
+                        best = (under, *new);
+                    }
+                }
+                if best.1 != link {
+                    row.clips[i].link = Some(best.1);
+                }
+            }
+        }
+    }
+
+    fn regroup_later(&self, rows: &mut [super::edit::Row]) {
+        for row in rows.iter_mut().filter(|row| !row.locked) {
+            for i in 0..row.clips.len() {
+                let clip = &row.clips[i];
+                let Some(group) = clip.group else { continue };
+                let until = (group, clip.place_start);
+                let later = self.groups.range(..=until).next_back();
+                if let Some((_, &new)) = later.filter(|((old, _), _)| *old == group) {
+                    row.clips[i].group = Some(new);
+                }
+            }
+        }
     }
 
     pub fn duplicate<'a>(&mut self, clips: impl Iterator<Item = &'a mut Clip>) {
