@@ -37,7 +37,8 @@ impl Edit<'_> {
         }
         let link = linked.then(Uuid::now_v7);
         for row in &mut self.rows {
-            for clip in &mut row.clips {
+            for i in 0..row.clips.len() {
+                let clip = &row.clips[i];
                 let change = if linked {
                     ids.contains(&clip.id)
                 } else {
@@ -47,6 +48,7 @@ impl Edit<'_> {
                     if row.locked {
                         return Err(Stop::Locked(row.id));
                     }
+                    let clip = &mut row.clips[i];
                     clip.link = link;
                     clip.linked_by_user = linked;
                 }

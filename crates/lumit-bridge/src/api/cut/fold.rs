@@ -240,7 +240,7 @@ impl Edit<'_> {
             .rows
             .iter()
             .position(|row| row.audio_only && holds(row));
-        for row in &mut self.rows {
+        for row in self.rows.iter_mut().filter(|r| moving.contains(&r.id)) {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
         let target = first.filter(|r| {
