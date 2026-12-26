@@ -276,13 +276,16 @@ class MediaLibrary extends ChangeNotifier {
     return found;
   }
 
-  Future<void> clearUnused() async {
+  Future<void> clearUnused(Set<String> confirmed) async {
     if (busy) return;
     final done = _pending.then((_) async {
       await ready;
       await _locked(() async {
         _take(await _stored());
-        await _drop([for (final file in await unused()) file.path]);
+        await _drop([
+          for (final file in await unused())
+            if (confirmed.contains(file.path)) file.path,
+        ]);
       });
       notifyListeners();
     });

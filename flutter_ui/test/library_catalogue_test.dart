@@ -120,6 +120,23 @@ void main() {
         reason: 'a project may still use the copy');
   });
 
+  test('clearing copies only removes the unused files confirmed', () async {
+    final library = MediaLibrary.current;
+    await library.ready;
+    File copy(String id) => File('${library.root}/media/$id.png');
+    for (final id in ['a', 'b', 'c']) {
+      final file = await copy(id).create(recursive: true);
+      await file.setLastModified(DateTime.now().subtract(const Duration(days: 2)));
+    }
+    await another().add([
+      LibraryAsset('b', 'b', AssetKind.media, path: 'media/b.png'),
+    ]);
+    await library.clearUnused({'media/a.png', 'media/b.png'});
+    expect(await copy('a').exists(), isFalse);
+    expect(await copy('b').exists(), isTrue);
+    expect(await copy('c').exists(), isTrue);
+  });
+
   test('stopping a job stops the save under way and starts no other', () async {
     final library = MediaLibrary.current;
     await library.ready;
