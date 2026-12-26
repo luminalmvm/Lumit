@@ -256,7 +256,16 @@ fn frames_asked_for_early_follow_an_expression_that_reads_the_comp() {
         lumit_gpu::no_adapter();
         return;
     };
-    let wants = r.prefetch_wants(&doc, comp_id, 3, crate::plan::Quality::default());
+    let quality = crate::plan::Quality::default();
+    let wants = r.prefetch_wants(&doc, comp_id, 3, quality);
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let wants = if wants.is_empty() {
+        assert!(r.video_sources.expects_frame(3, item, 42));
+        r.video_sources = crate::vulkan_sources::VideoSources::unavailable();
+        r.prefetch_wants(&doc, comp_id, 3, quality)
+    } else {
+        wants
+    };
     let frames: Vec<_> = wants.iter().map(|w| w.frame).collect();
     assert!(frames.contains(&42), "read ahead asks for {frames:?}");
 }

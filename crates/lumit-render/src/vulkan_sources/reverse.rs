@@ -305,6 +305,8 @@ impl Stream {
 #[derive(Default)]
 pub(super) struct Forecast {
     requested: Option<u64>,
+    #[cfg(test)]
+    pictures: Vec<(uuid::Uuid, usize)>,
     hints: HashMap<ReaderKey, (uuid::Uuid, usize)>,
     previous: HashMap<ReaderKey, (uuid::Uuid, usize)>,
     pub(super) frames: HashMap<ReaderKey, Plan>,
@@ -315,7 +317,12 @@ impl Forecast {
         if self.requested.replace(at) != Some(at) {
             std::mem::swap(&mut self.previous, &mut self.hints);
             self.hints.clear();
+            #[cfg(test)]
+            self.pictures.clear();
         }
+        #[cfg(test)]
+        self.pictures
+            .extend(super::temporal::frames(job).map(|frame| (job.item, frame)));
         self.hints.insert(reader, (job.item, job.source_frame));
     }
 }
@@ -350,6 +357,11 @@ fn frame_bytes(job: &CompJob, stream: Option<&Stream>) -> u64 {
 }
 
 impl VideoSources {
+    #[cfg(test)]
+    pub(crate) fn expects_frame(&self, at: u64, item: uuid::Uuid, frame: usize) -> bool {
+        self.forecast.requested == Some(at) && self.forecast.pictures.contains(&(item, frame))
+    }
+
     pub(crate) fn reverse_plan<'a>(
         &mut self,
         ctx: &GpuContext,
