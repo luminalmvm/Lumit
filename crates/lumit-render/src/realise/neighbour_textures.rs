@@ -109,6 +109,18 @@ impl super::Realiser<'_> {
                         fields.push((*offset, field));
                     }
                 }
+                if *offset == -1 && fields.iter().any(|(at, _)| at == offset) {
+                    if let crate::draw::DrawSource::Resident {
+                        coverage: Some(mask),
+                        ..
+                    } = &layer.source
+                    {
+                        return (
+                            *offset,
+                            self.resident_picture(raw, colour_space, Some(mask), true),
+                        );
+                    }
+                }
                 let make = || self.resident_picture(raw, colour_space, None, true);
                 let picture = match self.flow.and_then(|f| f.try_borrow_mut().ok()) {
                     Some(mut kept) => kept.neighbours.resident_picture(
