@@ -749,7 +749,7 @@ index fdf1f3e..f2cba16 100644
      pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
          &self.shared.enabled_extensions
      }
-@@ -1169,17 +1189,60 @@ impl crate::Device for super::Device {
+@@ -1169,17 +1189,63 @@ impl crate::Device for super::Device {
          desc: &crate::TextureDescriptor,
      ) -> Result<super::Texture, crate::DeviceError> {
          let image = self.create_image_without_memory(desc, None)?;
@@ -766,11 +766,14 @@ index fdf1f3e..f2cba16 100644
 +        let working = desc.format == wgt::TextureFormat::Rgba16Float
 +            && desc.usage.contains(crate::TextureUses::COPY_SRC | crate::TextureUses::COLOR_TARGET);
 +        let transfer = image.requirements.size >= 32 << 20 && (uploaded || working);
-+        if (target || transfer)
++        let reusable = cfg!(windows)
++            && self.shared.vendor_id == crate::auxil::db::nvidia::VENDOR
++            && image.requirements.size >= 1 << 20;
++        if reusable || ((target || transfer)
 +            && desc.dimension == wgt::TextureDimension::D2
 +            && desc.mip_level_count == 1
 +            && desc.sample_count == 1
-+            && desc.size.depth_or_array_layers == 1
++            && desc.size.depth_or_array_layers == 1)
 +        {
 +            usage |= gpu_alloc::UsageFlags::TRANSIENT;
 +        }
