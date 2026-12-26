@@ -597,7 +597,7 @@ pub(crate) fn save_to_library(
         &pictures,
         &fonts,
         &sources,
-        &mut |_, _| {},
+        &mut |_, _| true,
     )
     .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
     Ok((path, template))
