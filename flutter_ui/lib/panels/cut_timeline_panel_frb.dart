@@ -2741,7 +2741,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final range = _rangePreview.value;
     if (held.moved && !ranging && held.clip != null && held.fade == null &&
         held.grab == BarGrab.move && held.tool == CutTool.select) {
-      final save = libraryTargetAt(event.position, event.viewId);
+      final save = libraryTargetAt(context, event.position);
       if (save != null) {
         clipPreview.finish(commit: false);
         _cancel();

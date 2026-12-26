@@ -522,7 +522,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   void _dropClip(DragEndDetails details) {
     final save = _drag?.grab == BarGrab.move
-        ? libraryTargetAt(details.globalPosition, View.of(context).viewId)
+        ? libraryTargetAt(context, details.globalPosition)
         : null;
     _finishDrag(commit: save == null);
     save?.call();

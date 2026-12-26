@@ -1029,7 +1029,7 @@ class _BarState extends State<Bar> {
                       : (details) {
                           if (!_escape.end()) return;
                           final save = _grab == BarGrab.move
-                              ? libraryTargetAt(details.globalPosition, View.of(context).viewId,
+                              ? libraryTargetAt(context, details.globalPosition,
                                   layer: widget.entry.layer.internallayerId.toString())
                               : null;
                           if (save == null) {

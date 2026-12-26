@@ -24,6 +24,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/tab_wheel.dart';
 import '../widgets/ui_scale.dart';
+import '../widgets/window_drag.dart';
 import 'pop_out.dart';
 import 'window_frame.dart'
     show
@@ -309,7 +310,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
 
   /// Where each of Lumit's views draws on the screen, by view id, as the
   /// runner said when a drag last started.
-  final Map<int, _ViewPlace> _places = {};
+  final Map<int, WindowPlace> _places = {};
+  Future<void>? _pendingPlacement;
 
   /// The last pane the keyboard was in, in each window: 0 for the main one.
   final Map<int, PaneId> _lastActive = {};
@@ -684,20 +686,37 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _placeViews() async {
+  Future<void> _placeViews() =>
+      _pendingPlacement ??= _readPlaces().whenComplete(() => _pendingPlacement = null);
+
+  Future<void> _readPlaces() async {
     final main = _mainView;
     final asked = <int, Future<NativeFrame?>>{
+      for (final w in _frontFirst)
+        if (_hosts[w.id] case final host?)
+          host.window.viewId: NativeWindows.frame(host.window.handle),
       if (main != null) main: NativeWindows.frame(),
-      for (final host in _hosts.values)
-        host.window.viewId: NativeWindows.frame(host.window.handle),
     };
-    _places.clear();
+    final places = <int, WindowPlace>{};
     for (final MapEntry(key: view, value: frame) in asked.entries) {
       final f = await frame;
       if (f != null && f.placed && !f.minimised) {
-        _places[view] = (client: f.client, scale: f.scale);
+        places[view] = (client: f.client, scale: f.scale);
       }
     }
+    if (!mounted) return;
+    _places..clear()..addAll(places);
+  }
+
+  WindowHit? _otherWindow(int source, Offset at) {
+    if (!mounted || _hosts.isEmpty) return null;
+    return WindowDrags.target(_places, source, at, (id) {
+      if (id == _mainView) return Overlay.maybeOf(context);
+      for (final host in _hosts.values) {
+        if (host.window.viewId == id) return host.overlay.currentState;
+      }
+      return null;
+    });
   }
 
   /// Take [pane] out into a window of its own, at [bounds] when a drag let go
@@ -842,7 +861,9 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     _mainView = View.maybeOf(context)?.viewId;
     _syncWindows();
     final t = ThemeScope.of(context).theme;
-    return ViewAnchor(
+    return WindowDrags(
+      locate: _hosts.isEmpty ? null : _otherWindow,
+      child: ViewAnchor(
       view: _hosts.isEmpty
           ? null
           : ViewCollection(views: [
@@ -858,7 +879,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
         dock: this,
         child: _dockArea(context, t, widget.root),
       ),
-    );
+    ));
   }
 
   /// One window's panels: [tree], or the pane in it filling the window when
@@ -872,13 +893,15 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
           final held = identical(tree, widget.root)
               ? mainPanesIn(tree)
               : panesIn(tree);
-          return Container(
+          return Listener(
+            onPointerDown: _hosts.isEmpty ? null : (_) => unawaited(_placeViews()),
+            child: Container(
             color: t.m.ground,
             padding: EdgeInsets.all(t.tokens.windowInset),
             child: maximised != null && held.contains(maximised)
                 ? _maximised(context, t, maximised, edge)
                 : _buildNode(context, tree, edge: edge),
-          );
+          ));
         },
       );
 
@@ -1176,10 +1199,6 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   }
 }
 
-/// Where one of Lumit's views draws on the screen: its drawing area in the
-/// system's units, and how many of those make one logical pixel.
-typedef _ViewPlace = ({Rect client, double scale});
-
 /// The live state of a re-dock drag, shared between the dragged source (a tab
 /// pill), the ghost pill and every pane's drop preview, in every window.
 /// It resolves the hovered pane and drop position by hit-testing the pointer
@@ -1196,7 +1215,7 @@ class _DragController extends ChangeNotifier {
   final Iterable<PaneId> Function() panes;
   final bool Function(PaneId) inGroup;
 
-  final Map<int, _ViewPlace> places;
+  final Map<int, WindowPlace> places;
   final Future<void> Function() onStart;
   final VoidCallback onGhostShow;
   final VoidCallback onGhostHide;
@@ -1320,10 +1339,7 @@ class _DragController extends ChangeNotifier {
 
   /// The pointer on the screen, in the system's units, or null when the
   /// runner has not said where the drag's window is.
-  Offset? get screenPoint {
-    final place = places[view];
-    return place == null ? null : place.client.topLeft + pointer * place.scale;
-  }
+  Offset? get screenPoint => places[view]?.toScreen(pointer);
 
   /// The pointer in [inView]'s logical pixels, or null when where that view
   /// is is not known.
@@ -1332,7 +1348,7 @@ class _DragController extends ChangeNotifier {
     final place = places[inView];
     final screen = screenPoint;
     if (place == null || screen == null) return null;
-    return (screen - place.client.topLeft) / place.scale;
+    return place.fromScreen(screen);
   }
 
   /// Where a window made of the dragged pane goes, in the system's units:

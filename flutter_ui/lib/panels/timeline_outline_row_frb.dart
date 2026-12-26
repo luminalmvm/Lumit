@@ -741,7 +741,7 @@ class _OutlineRowState extends State<OutlineRow> {
                     _scrollToPointer();
                   },
                   onVerticalDragEnd: (details) {
-                    final save = libraryTargetAt(details.globalPosition, View.of(context).viewId,
+                    final save = libraryTargetAt(context, details.globalPosition,
                         layer: layer.internallayerId.toString());
                     if (save == null) {
                       _commitDrag();

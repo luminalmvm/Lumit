@@ -11,6 +11,7 @@ import '../src/rust/api/effect.dart' show BridgeRational;
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/project.dart';
 import '../src/rust/api/project_item.dart';
+import '../widgets/window_drag.dart';
 import '../state/drag_payloads.dart';
 import '../state/media_library.dart' show assetJoin, MediaLibrary;
 import 'place_items.dart';
@@ -33,9 +34,11 @@ class LibraryReceiver {
   final void Function(String? layer) save;
 }
 
-VoidCallback? libraryTargetAt(Offset position, int viewId, {String? layer}) {
+VoidCallback? libraryTargetAt(BuildContext context, Offset position, {String? layer}) {
+  final viewId = View.of(context).viewId;
+  final target = WindowDrags.at(context, viewId, position);
   final hit = HitTestResult();
-  WidgetsBinding.instance.hitTestInView(hit, position, viewId);
+  WidgetsBinding.instance.hitTestInView(hit, target?.point ?? position, target?.view ?? viewId);
   for (final target in hit.path) {
     if (target.target
         case RenderMetaData(metaData: LibraryReceiver(:final save))) {
