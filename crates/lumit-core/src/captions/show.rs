@@ -901,6 +901,16 @@ pub fn unlinked(
     comp: &Composition,
     layer: &Layer,
 ) -> Option<Vec<Cue>> {
+    detach(doc, captions, comp, layer, false)
+}
+
+pub(super) fn detach(
+    doc: &Document,
+    captions: &Captions,
+    comp: &Composition,
+    layer: &Layer,
+    require_all: bool,
+) -> Option<Vec<Cue>> {
     let source = made_from(captions, Some(comp))?;
     let rate = comp.frame_rate;
     let from = layer.in_point.max(source.in_point);
@@ -917,7 +927,20 @@ pub fn unlinked(
         at.checked_sub(shift).ok()
     };
     let runs = runs(&times, to.0.to_f64(), shown, &|| false)?;
-    let cues = runs.into_iter().filter_map(|(shown, start, end)| {
+    if require_all {
+        let mut seen = vec![false; captions.cues.len()];
+        for (shown, _, _) in &runs {
+            let i = shown.cue?;
+            let original = captions.cues.get(i)?;
+            if shown.places.len() == original.words.len() {
+                seen[i] = true;
+            }
+        }
+        if seen.contains(&false) {
+            return None;
+        }
+    }
+    let cues = runs.into_iter().map(|(shown, start, end)| {
         let original = captions.cues.get(shown.cue?)?;
         let places = &shown.places;
         let words = shown.words.iter().zip(places).map(|(at, &i)| {
@@ -944,7 +967,7 @@ pub fn unlinked(
         cue.extra.remove("original_span");
         Some(cue)
     });
-    Some(cues.collect())
+    cues.collect()
 }
 
 #[cfg(test)]

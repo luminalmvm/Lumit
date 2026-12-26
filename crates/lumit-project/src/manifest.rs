@@ -2,7 +2,6 @@ use super::{
     read_manifest, semver_triple, Document, Manifest, ProjectError, ProjectItem, FORMAT,
     MIN_READER, SCHEMA_VERSION,
 };
-use lumit_core::captions::titles;
 use lumit_core::model::{Composition, LayerKind};
 use lumit_core::sequence::effect_stack::is_transform_crop;
 use lumit_core::sequence::geometry::PicturePlacement;
@@ -37,29 +36,54 @@ impl Manifest {
         manifest
     }
 
-    pub(super) fn keep_earlier(&self, doc: &Document, path: &Path) -> Result<(), ProjectError> {
-        let Some(held) = lumit_ingress::files::open(path)
-            .ok()
-            .and_then(|file| ZipArchive::new(file).ok())
-            .and_then(|mut zip| read_manifest(&mut zip, FORMAT).ok())
-        else {
+    pub(super) fn keep_earlier(&self, json: Option<&str>, path: &Path) -> Result<(), ProjectError> {
+        let file = match lumit_ingress::files::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let Ok(mut zip) = ZipArchive::new(file) else {
+            return Ok(());
+        };
+        let Ok(held) = read_manifest(&mut zip, FORMAT) else {
             return Ok(());
         };
         let version = semver_triple(&held.schema_version);
-        let converted = || comps(doc).flat_map(|comp| &comp.layers).any(titles::is_row);
-        if version >= semver_triple(SCHEMA_VERSION)
-            || version >= semver_triple(&self.min_reader) && !converted()
-        {
+        if version >= semver_triple(SCHEMA_VERSION) {
             return Ok(());
         }
+        if let Some(json) = json.filter(|_| version >= semver_triple(&self.min_reader)) {
+            let entry = zip.by_name("project.json")?;
+            if unchanged(entry, json.as_bytes())? {
+                return Ok(());
+            }
+        }
+        drop(zip);
         let beside = beside(path, &held.written_by);
         #[cfg(not(target_arch = "wasm32"))]
         if std::fs::hard_link(path, &beside).is_err() {
-            std::fs::copy(path, &beside)?;
+            let mut output = std::fs::File::create_new(&beside)?;
+            let mut input = std::fs::File::open(path)?;
+            std::io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
         }
         #[cfg(target_arch = "wasm32")]
         lumit_ingress::files::write(&beside, &lumit_ingress::files::read(path)?)?;
         Ok(())
+    }
+}
+
+fn unchanged(mut entry: impl std::io::Read, mut left: &[u8]) -> Result<bool, ProjectError> {
+    let mut buf = [0; 8192];
+    loop {
+        let size = entry.read(&mut buf)?;
+        if size == 0 {
+            return Ok(left.is_empty());
+        }
+        let Some(rest) = left.strip_prefix(&buf[..size]) else {
+            return Ok(false);
+        };
+        left = rest;
     }
 }
 

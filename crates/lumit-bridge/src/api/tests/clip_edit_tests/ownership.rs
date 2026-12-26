@@ -741,6 +741,17 @@ fn a_split_title_and_another_row_publish_once_or_leave_no_copy(
         .ok_or("missing moved title")?;
     assert_eq!(now.clock.source_frame(10)?, 0);
     assert_eq!(now.clock.programme_frame(8, 10), Some(60));
+    let group = edit.group_layers(vec![id], "Slow".into())?;
+    let curve = group_clock_tests::keyed(lumit_core::anim::SideInterp::Linear, [(0, 0.), (10, 5.)]);
+    title.row.commit(Op::SetGroupRetime {
+        comp: edit.id(),
+        group,
+        retime: Some(curve),
+    })?;
+    let slowed = edit.read_artwork(id, clip, None)?.ok_or("no title")?;
+    assert_eq!(slowed.clock.source_frame(120)?, 8);
+    assert_eq!(slowed.clock.programme_frame(8, 120), Some(120));
+    assert_eq!(edit.cut_nested_frame(id, clip, 120)?, 8);
     Ok(())
 }
 

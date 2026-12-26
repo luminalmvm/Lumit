@@ -174,6 +174,17 @@ fn the_first_save_over_an_older_file_keeps_it_beside() {
     let (doc, _) = open(&path).unwrap();
     save(&doc, &path).unwrap();
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+
+    written_before(&holding(text_layer(Some(captions("Removed")))), &path);
+    let prior = fs::read(&path).unwrap();
+    let (mut doc, _) = open(&path).unwrap();
+    doc.items.clear();
+    save(&doc, &path).unwrap();
+    save(&doc, &path).unwrap();
+    let second = dir.path().join("edit (Lumit 0.12.0) 2.lum");
+    assert_eq!(fs::read(second).unwrap(), prior);
+    assert_eq!(fs::read(kept).unwrap(), old);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }
 
 #[test]

@@ -155,3 +155,23 @@ fn captions_with_text_that_moves_stay_on_their_layer() {
     upgrade(&mut opened);
     assert_eq!(opened, *doc);
 }
+
+#[test]
+fn opening_keeps_words_outside_a_followed_layers_trim() {
+    let item = Uuid::now_v7();
+    let mut talk = layer("Talk", LayerKind::Footage { item });
+    talk.out_point = CompTime(s(2000));
+    let row = caption_layer(captions(
+        Some(talk.id),
+        vec![
+            cue(Some(item), vec![word("Here", 1000, 1500)]),
+            cue(Some(item), vec![word("Later", 3000, 3500)]),
+        ],
+    ));
+    for layers in [vec![row.clone(), talk], vec![row]] {
+        let doc = holding(vec![comp("Main", layers)]);
+        let mut opened = Document::clone(&doc);
+        upgrade(&mut opened);
+        assert_eq!(opened, *doc);
+    }
+}

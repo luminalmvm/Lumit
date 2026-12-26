@@ -7,7 +7,7 @@ fn second_at(second: i64) -> Rational {
     Rational::new(second, 1).expect("a time")
 }
 
-fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
+pub(super) fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
     let keys = pairs.map(|(second, value)| Keyframe {
         time: second_at(second),
         value,
@@ -184,6 +184,70 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
             .collect()
     };
     let first = clips[0].id;
+
+    let transition = crate::api::cut::selection::BridgeSelectionEdit::TransitionAt {
+        layers: vec![slow.id(), plain.id()],
+        frame: 2 * length,
+        frames: 10,
+        kind: None,
+        linked: false,
+    };
+    let before = (row_clips(&slow), row_clips(&plain));
+    let edited = comp.edit_selection(transition, None).expect("edit");
+    assert_eq!(edited.result, Done);
+    assert_eq!(row_frames(&slow), [(0, length + 5), (length - 5, 2 * length)]);
+    assert_ne!(row_clips(&plain), before.1);
+    project.undo().expect("undo");
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
+    {
+        let _clipboard = clipboard();
+        let done = comp.cut_edit_region(length, length + 12, false, true, true, true);
+        assert_eq!(done.expect("cut"), Done);
+        let paste = comp.cut_ripple_paste(length, Some(slow.clone()));
+        assert_eq!(paste.expect("pasted").result, Done);
+        assert_eq!(starts(&slow), [0, length / 2, length / 2 + 6, length]);
+        assert_eq!(starts(&plain), [2 * length]);
+        let pasted = row_clips(&slow);
+        let piece = pasted
+            .iter()
+            .find(|c| c.place_start == second_at(1))
+            .expect("pasted piece");
+        assert_eq!(piece.source_in, second_at(2));
+        project.undo().expect("undo paste");
+        project.undo().expect("undo cut");
+        assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+    }
+
+    let tied = Uuid::now_v7();
+    slow.set_clip_group(clips[1].id, Some(tied)).expect("group");
+    plain
+        .set_clip_group(before.1[0].id, Some(tied))
+        .expect("group");
+    let next = clips[1].id;
+    let done = comp.cut_trim(next, length + 6, 2 * length, false, true, false, None);
+    assert_eq!(done.expect("trimmed"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo trim");
+    let done = comp.cut_roll(next, false, length + 6, true);
+    assert_eq!(done.expect("rolled"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo roll");
+
+    let cut = 2 * length + 12;
+    let done = comp.cut_razor(vec![slow.clone()], cut, true);
+    assert_eq!(done.expect("split"), Done);
+    assert_eq!(starts(&slow), [0, length, length + 6]);
+    assert_eq!(starts(&plain), [2 * length, cut]);
+    let tail = row_clips(&slow)[2].group;
+    assert!(tail.is_some() && tail != Some(tied));
+    assert_eq!(row_clips(&plain)[1].group, tail);
+    for _ in 0..3 {
+        project.undo().expect("undo");
+    }
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
 
     let done = comp.cut_trim(first, 0, length - 6, true, false, false, None);
     assert_eq!(done.expect("trimmed"), Done);

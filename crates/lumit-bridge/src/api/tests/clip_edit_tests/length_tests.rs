@@ -30,7 +30,7 @@ fn a_clip_past_a_fixed_compositions_end_lengthens_it() {
 #[cfg(feature = "media")]
 fn a_placed_clip_spares_unrelated_sound_on_the_paired_track() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let Some((_project, comp, footage)) = two_stream_recording(dir.path()) else {
+    let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return;
     };
     let span = |num| BridgeRational { num, den: 1 };
@@ -55,4 +55,24 @@ fn a_placed_clip_spares_unrelated_sound_on_the_paired_track() {
     assert_eq!(row_frames(&top)[1], (2 * second, 3 * second));
     assert_eq!(row_clips(&below)[1], other);
     assert_eq!(comp.get_layers().expect("layers").len(), 3);
+
+    project.undo().expect("undo");
+    let group = comp
+        .group_layers(vec![top.id()], "Slow".into())
+        .expect("grouped");
+    let curve = group_clock_tests::keyed(lumit_core::anim::SideInterp::Linear, [(0, 0.), (10, 5.)]);
+    top.commit(Op::SetGroupRetime {
+        comp: comp.id(),
+        group,
+        retime: Some(curve),
+    })
+    .expect("slowed");
+    let before = row_clips(&below);
+    place(Some(top.clone()), 2 * second);
+    assert_eq!(row_frames(&top)[1], (second, 2 * second));
+    assert_eq!(row_clips(&below), before);
+    assert_eq!(comp.get_layers().expect("layers").len(), 3);
+    project.undo().expect("undo");
+    assert_eq!(row_clips(&below), before);
+    assert_eq!(comp.get_layers().expect("layers").len(), 2);
 }

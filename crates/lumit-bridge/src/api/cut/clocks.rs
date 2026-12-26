@@ -69,19 +69,84 @@ impl Edit<'_> {
         shown.map_or_else(|| self.time(frame), |shown| Ok(shown.0))
     }
 
+    pub(super) fn row_times(&self, from: Option<Uuid>, at: Rational) -> Cut<Vec<Rational>> {
+        let clocks = GroupClocks::new(&self.comp);
+        self.rows
+            .iter()
+            .map(|row| self.on_clock(&clocks, from, row.id, at))
+            .collect()
+    }
+
     pub(super) fn razor_each(
         &mut self,
-        mut rows: Vec<(usize, Rational)>,
+        from: Option<Uuid>,
+        rows: &[usize],
+        at: Rational,
         linked: bool,
     ) -> Cut<usize> {
-        rows.sort_by_key(|(_, at)| *at);
-        let mut made = 0;
-        for rows in rows.chunk_by(|a, b| a.1 == b.1) {
-            let at = rows[0].1;
-            let rows: Vec<usize> = rows.iter().map(|(r, _)| *r).collect();
-            made += self.razor(&rows, at, linked)?;
+        let times = self.row_times(from, at)?;
+        let mut clips = Vec::new();
+        for &r in rows {
+            clips.extend(self.under_razor(&[r], times[r]));
         }
-        Ok(made)
+        let picked: std::collections::HashSet<_> =
+            self.chosen(&clips, linked)?.into_iter().collect();
+        let pieces = self.cut_on(at, &times, |_, c| picked.contains(&c.id))?;
+        Ok(pieces.len())
+    }
+
+    pub(super) fn cut_on(
+        &mut self,
+        at: Rational,
+        times: &[Rational],
+        picks: impl Fn(usize, &Clip) -> bool,
+    ) -> Cut<Vec<sequence::ownership::Division>> {
+        self.divisions
+            .split_on(&mut self.rows, Some((at, times)), |r, c| {
+                picks(r, c).then_some(times[r])
+            })
+            .ok_or(BridgeCutResult::Uncuttable.into())
+    }
+}
+
+pub(super) fn edge_at(
+    comp: &Composition,
+    clocks: &GroupClocks,
+    layer: Uuid,
+    frame: i64,
+) -> impl Fn(Rational) -> bool {
+    let rate = comp.frame_rate;
+    let fps = rate.fps();
+    let groups = clocks.groups(layer);
+    let plain = groups.is_empty();
+    let from = frame as f64;
+    let mut runs = Vec::new();
+    if !plain {
+        let table = clock_table(groups, comp.duration.0.to_f64(), 1.0 / fps);
+        for pair in table.windows(2) {
+            let ([a, x], [b, y]) = (pair[0], pair[1]);
+            if b > a && b * fps >= from && a * fps < from + 1.0 {
+                runs.push((a * fps, b * fps, x * fps, y * fps));
+            }
+        }
+    }
+    move |edge| {
+        let own = rate.frame_at(CompTime(edge));
+        if plain {
+            return own == frame;
+        }
+        let own = own as f64;
+        runs.iter().any(|&(a, b, x, y)| {
+            if (y - x).abs() < 1e-9 {
+                return (own - x).abs() < 1e-3;
+            }
+            if own < x.min(y) - 1e-7 || own > x.max(y) + 1e-7 {
+                return false;
+            }
+            let shown = a + (own - x) * (b - a) / (y - x);
+            let tolerance = (6e-4 * (b - a) / (y - x).abs()).clamp(1e-3, 0.45);
+            (shown + tolerance).floor() == from
+        })
     }
 }
 

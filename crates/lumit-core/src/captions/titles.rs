@@ -504,17 +504,25 @@ pub fn upgrade(doc: &mut Document) {
             let Some(captions) = document.captions.as_ref().filter(|c| !timed(c)) else {
                 continue;
             };
-            if !keeps_layer(c, l, document) {
-                if let Ok((row, items)) = convert(doc, c, l.clone()) {
-                    changes.push((c.id, i, row, items));
-                }
-            } else if captions.source.is_some() {
-                let mut row = l.clone();
+            let mut row = l.clone();
+            let linked = captions.source.is_some();
+            if linked {
+                let Some(cues) = super::show::detach(doc, captions, c, l, true) else {
+                    continue;
+                };
                 if let LayerKind::Text { document } = &mut row.kind {
-                    if let Some(captions) = &mut document.captions {
-                        unlink(doc, c, l, Arc::make_mut(captions));
+                    if let Some(data) = &mut document.captions {
+                        let data = Arc::make_mut(data);
+                        data.cues = cues;
+                        data.source = None;
                     }
                 }
+            }
+            if !keeps_layer(c, l, document) {
+                if let Ok((row, items)) = convert(doc, c, row) {
+                    changes.push((c.id, i, row, items));
+                }
+            } else if linked {
                 changes.push((c.id, i, row, Vec::new()));
             }
         }

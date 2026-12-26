@@ -70,16 +70,43 @@ impl Edit<'_> {
         spans: &[(Rational, Rational)],
         include: impl Fn(&Row) -> bool,
     ) -> Cut<Vec<Held>> {
+        self.hold(spans, include, |_, a, b| Ok((a, b)))
+    }
+
+    pub(in crate::api::cut) fn held_region(
+        &self,
+        start: Rational,
+        end: Rational,
+        include: impl Fn(&Row) -> bool,
+    ) -> Cut<Vec<Held>> {
+        let clocks = GroupClocks::new(&self.comp);
+        self.hold(&[(start, end)], include, |id, a, b| {
+            let a = self.on_clock(&clocks, None, id, a)?;
+            let b = self.on_clock(&clocks, None, id, b)?;
+            Ok((a.min(b), a.max(b)))
+        })
+    }
+
+    fn hold(
+        &self,
+        spans: &[(Rational, Rational)],
+        include: impl Fn(&Row) -> bool,
+        range: impl Fn(Uuid, Rational, Rational) -> Cut<(Rational, Rational)>,
+    ) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
         for (excerpt, (start, end)) in spans.iter().enumerate() {
             for (r, row) in self.rows.iter().enumerate().filter(|(_, row)| include(row)) {
+                let (start, end) = range(row.id, *start, *end)?;
+                if start == end {
+                    continue;
+                }
                 let lane = self.rows[..r]
                     .iter()
                     .filter(|o| o.audio_only == row.audio_only)
                     .count();
-                for clip in row.clips.iter().filter(|c| covers(c, *start, *end)) {
-                    let (a, b) = (clip.place_start.max(*start), clip.place_end().min(*end));
+                for clip in row.clips.iter().filter(|c| covers(c, start, end)) {
+                    let (a, b) = (clip.place_start.max(start), clip.place_end().min(end));
                     let mut piece = trimmed(clip, a, b).ok_or(BridgeCutResult::Uncuttable)?;
                     // A cut edge is not the clip's own end, so it has no fade.
                     if a > clip.place_start {
@@ -88,7 +115,7 @@ impl Edit<'_> {
                     if b < clip.place_end() {
                         piece.fade_out = Default::default();
                     }
-                    piece.place_start = piece.place_start.checked_sub(*start)?.checked_add(at)?;
+                    piece.place_start = piece.place_start.checked_sub(start)?.checked_add(at)?;
                     held.push(Held {
                         excerpt,
                         clip: piece,

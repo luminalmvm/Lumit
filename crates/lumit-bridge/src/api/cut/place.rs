@@ -72,6 +72,7 @@ impl CompositionReference {
 }
 
 struct FootagePlacement {
+    on: Option<Uuid>,
     target: Option<Uuid>,
     sound_target: Option<Uuid>,
     item: Uuid,
@@ -200,18 +201,24 @@ impl Edit<'_> {
         insert: bool,
         reserved: &[Option<usize>],
     ) -> Option<usize> {
-        self.companion_landing(picture, true, at, end, insert, reserved)
+        let on = picture.map(|r| self.rows[r].id);
+        self.companion_landing(picture, true, (on, at, end), insert, reserved)
     }
 
     fn companion_landing(
         &self,
         primary: Option<usize>,
         sound: bool,
-        at: Rational,
-        end: Rational,
+        (on, at, end): (Option<Uuid>, Rational, Rational),
         insert: bool,
         reserved: &[Option<usize>],
     ) -> Option<usize> {
+        let clocks = GroupClocks::new(&self.comp);
+        let length = end.checked_sub(at).ok()?;
+        let span = |row: &Row| {
+            let at = self.on_clock(&clocks, on, row.id, at).ok()?;
+            Some((at, at.checked_add(length).ok()?))
+        };
         let links: HashSet<_> = primary
             .into_iter()
             .flat_map(|r| self.rows[r].clips.iter().filter_map(Clip::component_link))
@@ -223,11 +230,19 @@ impl Edit<'_> {
         };
         let going: HashSet<_> = primary
             .into_iter()
-            .flat_map(|r| &self.rows[r].clips)
-            .filter(|clip| covers(clip, at, end))
+            .flat_map(|r| {
+                let row = &self.rows[r];
+                let range = span(row);
+                row.clips
+                    .iter()
+                    .filter(move |c| range.is_some_and(|(a, b)| covers(c, a, b)))
+            })
             .filter_map(Clip::component_link)
             .collect();
         let paired = open().find(|(_, row)| {
+            let Some((at, end)) = span(row) else {
+                return false;
+            };
             let tied = |clip: &Clip, to: &HashSet<Uuid>| {
                 clip.component_link().is_some_and(|id| to.contains(&id))
             };
@@ -240,6 +255,9 @@ impl Edit<'_> {
         paired
             .or_else(|| {
                 open().find(|(_, row)| {
+                    let Some((at, end)) = span(row) else {
+                        return false;
+                    };
                     !row.clips.iter().any(|clip| {
                         if insert {
                             clip.place_start < at && at < clip.place_end()
@@ -316,6 +334,7 @@ impl Edit<'_> {
         };
         self.land_footage(
             FootagePlacement {
+                on: target,
                 target,
                 sound_target: None,
                 item: footage.id(),
@@ -406,7 +425,7 @@ impl Edit<'_> {
             if video && picture.is_none() {
                 if let Some(r) = sound_target.and_then(|id| self.row_of(id)) {
                     picture = self
-                        .companion_landing(Some(r), false, at, end, false, &[])
+                        .companion_landing(Some(r), false, (beside, at, end), false, &[])
                         .map(|r| self.rows[r].id);
                 }
             }
@@ -422,6 +441,7 @@ impl Edit<'_> {
             }
             let placed = self.land_footage(
                 FootagePlacement {
+                    on: beside,
                     target: *onto,
                     sound_target,
                     item,
@@ -468,6 +488,7 @@ impl Edit<'_> {
         source: &Source<'_>,
     ) -> Cut<Vec<usize>> {
         let FootagePlacement {
+            on,
             target,
             sound_target,
             item,
@@ -490,7 +511,6 @@ impl Edit<'_> {
         let (_, width, height) = source.span_and_size(&self.comp);
         let name = source.name;
         let sounds = arrival.sounds(streams.len());
-        let on = target;
         let target = match target {
             Some(layer) => Some(self.row_of(layer).ok_or(BridgeError::NotSequence)?),
             None => None,
@@ -520,10 +540,10 @@ impl Edit<'_> {
                 });
                 continue;
             }
-            landings.push(self.sound_landing(
+            landings.push(self.companion_landing(
                 if n == 0 { picture_row } else { None },
-                at,
-                end,
+                true,
+                (on, at, end),
                 insert,
                 &landings,
             ));
@@ -561,7 +581,7 @@ impl Edit<'_> {
             for r in &rows {
                 self.rows[*r].exclude_from_ripple = false;
             }
-            self.razor_each(timed.clone(), linked)?;
+            self.razor_each(on, &rows, at, linked)?;
             self.ripple_from(on, at, fills)?;
         }
         let link = (rows.len() > 1).then(Uuid::now_v7);
@@ -668,11 +688,21 @@ impl Edit<'_> {
         {
             return Err(BridgeCutResult::Locked.into());
         }
-        let overlaps = picture
-            .into_iter()
-            .chain(sound)
-            .filter(|r| self.rows[*r].clips.iter().any(|c| covers(c, at, end)))
-            .collect::<Vec<_>>();
+        let mut overlaps = Vec::new();
+        let mut shift = Rational::ZERO;
+        let clocks = GroupClocks::new(&self.comp);
+        for r in picture.into_iter().chain(sound) {
+            let on = target.map(|i| self.rows[i].id);
+            let start = self.on_clock(&clocks, on, self.rows[r].id, at)?;
+            let by = start.checked_sub(at)?;
+            let until = end.checked_add(by)?;
+            if self.rows[r].clips.iter().any(|c| covers(c, start, until)) {
+                overlaps.push(r);
+            }
+            if Some(r) == sound {
+                shift = by;
+            }
+        }
         let canvas = (self.comp.width.into(), self.comp.height.into());
         let mut insert = |row: usize, mut clip: Clip| {
             if Some(row) == picture && (width, height) != canvas && clip.placement.is_none() {
@@ -695,6 +725,7 @@ impl Edit<'_> {
                 clip.link = Some(Uuid::now_v7());
                 let mut mate = clip.clone();
                 mate.renew();
+                mate.place_start = mate.place_start.checked_add(shift)?;
                 insert(audio, mate);
             }
             if let Some(row) = picture.or(sound) {

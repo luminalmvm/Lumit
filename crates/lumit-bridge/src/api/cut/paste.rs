@@ -26,8 +26,12 @@ impl Edit<'_> {
                 .get(lane)
                 .map(|r| LayerReference::new(self.of.project_id(), self.comp.id, self.rows[*r].id))
         });
-        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame)?;
-        self.paste_held(held, at, target, Some(length), end_frame)?;
+        let on = target
+            .as_ref()
+            .map(LayerReference::id)
+            .filter(|_| duration.is_none());
+        let at = self.time_on(on, at_frame)?;
+        self.paste_held(held, at, target, Some((on, length)), end_frame)?;
         *end_frame = end;
         Ok(())
     }
@@ -38,7 +42,7 @@ impl Edit<'_> {
         target: Option<LayerReference>,
         end_frame: &mut i64,
     ) -> Cut {
-        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
+        let at = self.time(at_frame.max(0))?;
         let held = self.copied()?;
         self.paste_held(held, at, target, None, end_frame)
     }
@@ -58,13 +62,11 @@ impl Edit<'_> {
         mut held: Vec<Held>,
         at: Rational,
         target: Option<LayerReference>,
-        insert: Option<Rational>,
+        insert: Option<(Option<Uuid>, Rational)>,
         end_frame: &mut i64,
     ) -> Cut {
-        let on = target.as_ref().map(LayerReference::id);
-        for h in &mut held {
-            h.clip.place_start = h.clip.place_start.checked_add(at)?;
-        }
+        let on = insert.and_then(|(on, _)| on);
+        let mut starts = self.row_times(on, at)?;
         let of_lane = |sound: bool, lane: usize| {
             held.iter()
                 .filter_map(move |h| ((h.sound, h.lane) == (sound, lane)).then_some(&h.clip))
@@ -152,7 +154,13 @@ impl Edit<'_> {
                         let mut mine = of_lane(*sound, *lane);
                         !row.locked
                             && !mine.any(|m| {
-                                let (start, end) = (m.place_start, m.place_end());
+                                let offset = starts[rows[*i]];
+                                let Ok(start) = m.place_start.checked_add(offset) else {
+                                    return true;
+                                };
+                                let Ok(end) = m.place_end().checked_add(offset) else {
+                                    return true;
+                                };
                                 row.clips.iter().any(|c| covers(c, start, end))
                             })
                     };
@@ -193,22 +201,28 @@ impl Edit<'_> {
         }
         let mut lifted = Vec::with_capacity(held.len());
         let mut last = at;
-        for h in held {
+        if starts.len() < self.rows.len() {
+            let clocks = GroupClocks::new(&self.comp);
+            let start = self.on_clock(&clocks, on, self.rows[starts.len()].id, at)?;
+            starts.resize(self.rows.len(), start);
+        }
+        for mut h in held {
             let lane = lanes.iter().find(|(key, ..)| *key == (h.sound, h.lane));
             let Some((.., Some(row))) = lane else {
                 return Err(BridgeCutResult::WrongLayer.into());
             };
-            last = last.max(h.clip.place_end());
+            last = last.max(at.checked_add(h.clip.place_end())?);
+            h.clip.place_start = starts[*row].checked_add(h.clip.place_start)?;
             lifted.push((*row, h.clip));
         }
-        if let Some(length) = insert {
+        if let Some((_, length)) = insert {
             for (r, _) in &lifted {
                 self.rows[*r].exclude_from_ripple = false;
             }
             let open: Vec<_> = (0..self.rows.len())
                 .filter(|r| self.rows[*r].ripples())
                 .collect();
-            self.razor_each(self.on_rows(on, &open, at)?, false)?;
+            self.razor_each(on, &open, at, false)?;
             self.ripple_from(on, at, length)?;
         }
         sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
