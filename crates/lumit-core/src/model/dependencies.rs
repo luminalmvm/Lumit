@@ -97,7 +97,7 @@ pub(crate) fn kind(kind: &LayerKind) -> impl Iterator<Item = Edge> + '_ {
     source.into_iter().chain(clips.iter().flat_map(clip))
 }
 
-fn layer(layer: &Layer) -> impl Iterator<Item = Edge> + '_ {
+pub(crate) fn layer(layer: &Layer) -> impl Iterator<Item = Edge> + '_ {
     kind(&layer.kind)
         .chain(layer.stored_effects().filter_map(applied))
         .chain(pictures(&layer.graph_inputs))
