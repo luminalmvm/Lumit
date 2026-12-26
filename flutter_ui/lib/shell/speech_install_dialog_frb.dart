@@ -236,9 +236,17 @@ BridgeTranscribeOptions? _withInstalled(BridgeTranscribeOptions options) {
           translate: options.translate,
           aligner: aligner) !=
       null;
-  final model = has(options.model) ? options.model : '';
-  final aligner = has(model, options.aligner) ? options.aligner : null;
-  if (!has(model, aligner)) return null;
+  final route = speechRoutes()
+      .where((route) => route.language == options.language)
+      .firstOrNull;
+  final match = [
+    for (final model in {options.model, '', ...?route?.models})
+      for (final timing in {options.aligner ?? '', '', ...?route?.aligners})
+        (model, timing)
+  ].where((pair) => has(pair.$1, pair.$2)).firstOrNull;
+  if (match == null) return null;
+  final (model, timing) = match;
+  final aligner = timing.isEmpty ? null : timing;
   return BridgeTranscribeOptions(
     model: model,
     aligner: aligner,
@@ -277,6 +285,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
 
   final _names = {for (final l in transcriptionLanguages()) l.code: l.name};
   List<BridgeSpeechModel> _models = const [];
+  List<String> _timing = const [];
   Object? _entries;
 
   /// The models to fetch. Filled with the set this transcription does best
@@ -312,8 +321,14 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     final now = (_service.entries, _service.installed);
     if (_entries == now) return;
     _entries = now;
+    final routes = speechRoutes();
+    _timing = routes
+            .where((r) => r.language == widget.options.language)
+            .firstOrNull
+            ?.aligners ??
+        const [];
     final order = {
-      for (final route in speechRoutes()) ...[...route.models, ...route.aligners],
+      for (final route in routes) ...[...route.models, ...route.aligners],
     }.toList();
     int place(BridgeSpeechModel model) {
       final at = order.indexOf(model.id);
@@ -374,14 +389,17 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   /// A model that leaves the timing to another brings one with it.
   void _tickNeeded() {
     for (final model in _models) {
-      if (!_ticked.contains(model.id) ||
-          model.needs.isEmpty ||
-          model.needs.any(_has)) {
+      if (model.needs.isEmpty ||
+          !_ticked.contains(model.id) &&
+              !(model.installed && widget.options.model == model.id)) {
         continue;
       }
-      final offered = model.needs
-          .where((id) => _models.any((m) => m.id == id))
-          .firstOrNull;
+      final needs = model.languages.contains(widget.options.language)
+          ? _timing.where(model.needs.contains)
+          : model.needs;
+      if (needs.any(_has)) continue;
+      final offered =
+          needs.where((id) => _models.any((m) => m.id == id)).firstOrNull;
       if (offered != null) _ticked.add(offered);
     }
   }
@@ -389,7 +407,18 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   /// Whether what is ticked or installed hears the language asked for, and
   /// whether the disk has room for it.
   void _weigh() {
-    _heard = _installed('') || _fits('', _ticked).isNotEmpty;
+    final fits = _fits('', _ticked);
+    _heard = _of(BridgeSpeechGroup.recognition).any((m) =>
+        (fits.contains(m.id) || m.installed && _installed(m.id)) &&
+        (m.needs.isEmpty || _timing.any(_has)));
+    if (!_heard) {
+      _heard = speechPackFor(
+              language: widget.options.language,
+              model: '',
+              aligner: '',
+              translate: widget.options.translate) !=
+          null;
+    }
     _room = _service.hasRoom(_bytes);
   }
 
@@ -410,7 +439,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
 
   /// The runtime first, as every model is run by it.
   List<Addon> get _wanted => [
-        if (_ticked.isNotEmpty && _runtimeMissing)
+        if (_runtimeMissing && (_ticked.isNotEmpty || _heard))
           if (_service.runtimeOffered case final runtime?) runtime,
         for (final entry in _service.entries)
           if (_ticked.contains(entry.id)) entry,
@@ -459,9 +488,9 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
     final coming =
         wanted.where((addon) => addon.id == _service.working).firstOrNull;
     final none = !checking &&
-        (_of(BridgeSpeechGroup.recognition).isEmpty ||
+        (!_heard && _of(BridgeSpeechGroup.recognition).isEmpty ||
             (_runtimeMissing && _service.runtimeOffered == null));
-    final ready = !busy && _heard && _room && wanted.isNotEmpty;
+    final ready = !none && !busy && _heard && _room && wanted.isNotEmpty;
 
     Widget group(String title, BridgeSpeechGroup of) => dialogSection(
         t, title, [for (final model in _of(of)) _row(t, model, busy: busy)]);

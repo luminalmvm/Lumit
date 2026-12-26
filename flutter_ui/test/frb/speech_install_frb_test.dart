@@ -229,6 +229,16 @@ void main() {
     expect(ticked(tester), {'gigaam-v4'});
   });
 
+  testWidgets('a Qwen recording needs timing for its own language',
+      (tester) async {
+    await open(tester, _options(language: 'fa', model: 'qwen3-asr-1-7b'));
+    expect(ticked(tester), {'qwen3-asr-1-7b', 'omni-align-300m'});
+    await tester.tap(tick('nemotron-align-v2'));
+    await tester.tap(tick('omni-align-300m'));
+    await tester.pumpAndSettle();
+    expect(go(tester).onPressed, isNull);
+  });
+
   testWidgets('says when nothing ticked hears the recording', (tester) async {
     await open(tester, _options(language: 'he'));
     expect(ticked(tester), {'whisper-small'});

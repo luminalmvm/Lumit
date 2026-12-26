@@ -127,7 +127,7 @@ class TranscriptionState extends ChangeNotifier {
         speechPackFor(
               language: options.language,
               model: options.model,
-              aligner: options.aligner,
+              aligner: options.aligner ?? '',
               translate: options.translate,
             ) !=
             null;
