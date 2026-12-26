@@ -582,6 +582,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
               container: true,
               button: true,
               selected: picked,
+              value: p.starred(ui.workspace) ? l10n.assetsFavourites : null,
               onTap: () => _pickTile(p, plain: true),
               child: Listener(
               behavior: HitTestBehavior.opaque,

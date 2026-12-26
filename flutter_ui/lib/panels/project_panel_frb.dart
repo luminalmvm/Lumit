@@ -1720,6 +1720,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ? null
             : (title, selected) => _tile(item, id, title, missing, selected),
         missing: missing,
+        favourite: _starred(id),
         undecodable: _undecodable.contains(id),
         missingPictures: [for (final n in _pictures[id] ?? const <String>[]) engineLabel(n)],
         blender: _blender[id],

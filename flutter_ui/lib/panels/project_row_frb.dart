@@ -150,6 +150,7 @@ class ProjectRowFrb extends StatefulWidget {
   final String name;
   final int depth;
   final bool missing;
+  final bool favourite;
 
   final bool undecodable;
 
@@ -284,6 +285,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.name,
     required this.depth,
     required this.missing,
+    this.favourite = false,
     this.undecodable = false,
     this.missingPictures = const [],
     this.blender,
@@ -466,6 +468,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       container: true,
       button: true,
       selected: widget.selected,
+      onTap: () => widget.onSelect(SelectMode.replace),
+      value: [
+        if (widget.preview == null && widget.missing) l10n.projectItemMissing,
+        if (widget.favourite && (widget.preview == null || item is ItemReference_Folder))
+          l10n.assetsFavourites,
+      ].join(', '),
       child: _fill(Listener(
         onPointerDown: _handlePointerDown,
         onPointerMove: _handlePointerMove,

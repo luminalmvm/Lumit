@@ -665,6 +665,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
         container: true,
         button: true,
         selected: pick,
+        value: e.folder && e.favourite ? l10n.assetsFavourites : null,
         child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
