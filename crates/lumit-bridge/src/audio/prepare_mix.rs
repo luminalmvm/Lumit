@@ -255,6 +255,7 @@ fn prepare_once(
     let pending = {
         let mut st = lock();
         if cancelled() {
+            st.bakes = bakes;
             return false;
         }
         let prime = st.prime_at.take_if(|(id, _)| *id == comp);
@@ -276,6 +277,7 @@ fn prepare_once(
     // loaded would leave the transport thinking it can hear something it
     // cannot. Drop the work; the next prepare opens the new device.
     if cancelled() || st.device_gen != generation || (exact && st.loaded_comp != Some(comp)) {
+        st.bakes = bakes;
         return false;
     }
     st.bakes = bakes;
