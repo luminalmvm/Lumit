@@ -210,17 +210,27 @@ pub(super) fn fill_derived(effect: &mut EffectInstance) -> Vec<String> {
     // The ids the instance holds, once: a Mesh warp's grid derives thousands
     // of rows, and asking the list for each one was millions of comparisons
     // on every read of the model.
-    let held: std::collections::HashSet<String> =
-        effect.params.iter().map(|p| p.id.clone()).collect();
+    let held: std::collections::HashMap<String, usize> = effect
+        .params
+        .iter()
+        .enumerate()
+        .map(|(at, p)| (p.id.clone(), at))
+        .collect();
     // `derived` answers `&'static [ParamSchema]` — a session-lived parse cache,
     // not a borrow of the instance — so the read is over before the write.
     for param in def.derived(effect) {
         let Some(value) = lumit_core::fx::builtins::default_param_value(&param.kind) else {
             continue;
         };
-        if !held.contains(param.id) {
-            effect.params.push(EffectParam::new(param.id, value));
-            added.push(param.id.to_owned());
+        match held.get(param.id).map(|at| &mut effect.params[*at].value) {
+            Some(kept) if std::mem::discriminant(kept) != std::mem::discriminant(&value) => {
+                *kept = value;
+            }
+            Some(_) => {}
+            None => {
+                effect.params.push(EffectParam::new(param.id, value));
+                added.push(param.id.to_owned());
+            }
         }
     }
     added
