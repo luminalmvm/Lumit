@@ -55,14 +55,25 @@ impl Composition {
         self.fit_content();
     }
 
+    fn content_length(&self) -> Option<Duration> {
+        let end = self.frame_rate.time_of_frame(self.content_frames().max(1));
+        end.ok().map(|end| Duration(end.0))
+    }
+
+    pub(super) fn current_length(&self) -> Duration {
+        let content = self.automatic_duration().then(|| self.content_length());
+        content.flatten().unwrap_or(self.duration)
+    }
+
     fn fit_content(&mut self) {
-        if let Ok(end) = self.frame_rate.time_of_frame(self.content_frames().max(1)) {
-            self.duration = Duration(end.0);
+        if let Some(length) = self.content_length() {
+            self.duration = length;
+            self.work_area = super::work_area_within(self.work_area, length);
         }
     }
 }
 
-pub(super) fn resolve(doc: &mut Document, op: &Op) {
+pub(super) fn resolve(doc: &mut Document, op: &Op) -> Vec<Op> {
     fn affected(op: &Op, ids: &mut std::collections::BTreeSet<Uuid>) {
         match op {
             Op::Batch { ops } => {
@@ -91,13 +102,22 @@ pub(super) fn resolve(doc: &mut Document, op: &Op) {
     }
     let mut ids = std::collections::BTreeSet::new();
     affected(op, &mut ids);
+    let mut trimmed = Vec::new();
     for id in ids {
         if doc.comp(id).is_some_and(Composition::automatic_duration) {
             if let Some(comp) = doc.comp_mut(id) {
+                let work_area = comp.work_area;
                 comp.fit_content();
+                if comp.work_area != work_area {
+                    trimmed.push(Op::SetWorkArea {
+                        comp: id,
+                        work_area,
+                    });
+                }
             }
         }
     }
+    trimmed
 }
 
 pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
