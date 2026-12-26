@@ -463,8 +463,15 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         (_selection.caret == null ? null : _frameOfCaret(_selection.caret!));
     _shownThreshold = _pauseThreshold;
     _model = _unfiltered.withPauses(_shownThreshold);
-    _layoutBefore = _layout ?? _layoutBefore;
-    _layout = null;
+    if (_layout != null) {
+      _layoutBefore?.dispose();
+      _layoutBefore = _layout;
+      _layout = null;
+    }
+    if (_model.tokens.isEmpty) {
+      _layoutBefore?.dispose();
+      _layoutBefore = null;
+    }
     // The words moved under the selection: each range finds its frames
     // again and keeps only while it starts and ends on the same words, or
     // holds no words either side, and the caret finds its frame, or the
@@ -571,7 +578,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (paragraph == null) return;
     final rects = paragraph.rectsOf(token);
     if (rects.isEmpty) return;
-    final base = _pagePad + layout.topOf(layout.blockOfToken[token]);
+    final base = _pagePad + layout.rows.targetTop(layout.blockOfToken[token]);
     _scroll.reveal(base + rects.first.top, base + rects.last.bottom,
         motion: _playing ? ThemeScope.of(context).motion.makeWay : null);
   }
@@ -778,7 +785,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         ? null
         : layout.blockOfToken[token.clamp(0, layout.blockOfToken.length - 1)];
     if (block == null) return;
-    final top = layout.topOf(block);
+    final top = layout.rows.targetTop(block);
     final bottom = top + layout.heightOf(block);
     final view = _scroll.position.viewportDimension;
     if (top >= _scroll.offset && bottom <= _scroll.offset + view) return;
@@ -2137,7 +2144,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     if (block is! TranscriptParagraph) {
       return (token: block.from, after: false);
     }
-    return block.hit(Offset(at.dx, at.dy - layout.topOf(b)));
+    return block.hit(Offset(at.dx, at.dy - layout.rows.top(b)));
   }
 
   void _onPointerDown(PointerDownEvent e) {
@@ -2721,8 +2728,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                   key: const ValueKey('transcript-page'),
                   controller: _scroll,
                   padding: const EdgeInsets.symmetric(vertical: _pagePad),
-                  itemCount: layout.blocks.length,
-                  top: layout.topOf,
+                  rows: layout.rows,
                   // Inside the list, so Ctrl and the wheel reach the text size
                   // before the list scrolls.
                   itemBuilder: (context, i) => Listener(

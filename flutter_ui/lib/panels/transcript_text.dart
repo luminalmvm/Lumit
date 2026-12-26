@@ -7,6 +7,7 @@
 // size, so a two-hour transcript scrolls at full rate and any word can be
 // jumped to by its block's height.
 
+import '../widgets/measured_list.dart';
 import 'word_search.dart';
 
 import 'dart:math' as math;
@@ -296,11 +297,13 @@ class TranscriptModel {
     final folded = kept.isNotEmpty;
     final term = folded ? kept : query.trim();
     if (term.isEmpty) return const [];
+    final mark = RegExp(r'^\p{P}+$', unicode: true);
+    final phrase = term.contains(' ') && !term.split(' ').any(mark.hasMatch);
     final page = StringBuffer();
     final indices = <int>[], offsets = <int>[], sources = <int>[];
     var gap = false;
     for (final (i, t) in tokens.indexed) {
-      if (!t.isWord) {
+      if (!t.isWord || (phrase && mark.hasMatch(t.text))) {
         gap = true;
         continue;
       }
@@ -428,6 +431,13 @@ class TranscriptStyles {
   static const double lineHeight = 1.55;
 }
 
+typedef _ParagraphText = ({
+  TextPainter painter,
+  List<int> charStart,
+  List<int> charEnd,
+  List<int> placeholderOf,
+});
+
 sealed class TranscriptBlock {
   /// The first token this block holds, and one past its last.
   final int from;
@@ -450,41 +460,31 @@ class TranscriptParagraph extends TranscriptBlock with ChangeNotifier {
   final bool heading;
   final int? speaker;
   final double headingHeight;
-  final TextPainter painter;
+  final TranscriptLayout _page;
+  _ParagraphText? _text;
+  bool _laid = false;
+
+  _ParagraphText get _measured {
+    final text = _text ??= _page._lay(from, to);
+    if (!_laid) {
+      text.painter.layout(maxWidth: _page.width);
+      _laid = true;
+    }
+    return text;
+  }
+
+  TextPainter get painter => _measured.painter;
 
   /// Where each token's text starts and ends in the painter's characters,
   /// by token index less [from].
-  final List<int> charStart;
-  final List<int> charEnd;
+  List<int> get charStart => _measured.charStart;
+  List<int> get charEnd => _measured.charEnd;
 
   /// Which placeholder each pause is, by token index less [from], or -1.
-  final List<int> placeholderOf;
+  List<int> get placeholderOf => _measured.placeholderOf;
 
-  TranscriptParagraph({
-    required int from,
-    required int to,
-    required this.heading,
-    required this.speaker,
-    required this.headingHeight,
-    required this.painter,
-    required this.charStart,
-    required this.charEnd,
-    required this.placeholderOf,
-  }) : super(from, to);
-
-  TranscriptParagraph _moved(int from, int to, bool heading, int? speaker,
-          double headingHeight) =>
-      TranscriptParagraph(
-        from: from,
-        to: to,
-        heading: heading,
-        speaker: speaker,
-        headingHeight: headingHeight,
-        painter: painter,
-        charStart: charStart,
-        charEnd: charEnd,
-        placeholderOf: placeholderOf,
-      );
+  TranscriptParagraph._(this._page, super.from, super.to, this.heading,
+      this.speaker, this.headingHeight, this._text);
 
   @override
   double get height => headingHeight + painter.height;
@@ -651,21 +651,26 @@ class TranscriptLayout {
     required double headingHeight,
     TranscriptLayout? replacing,
   }) {
-    final spare = <String, List<TranscriptParagraph>>{};
+    final reflow = identical(replacing?.model, model);
+    final spare = <Object, List<_ParagraphText>>{};
     if (replacing != null &&
-        replacing._suits(model, styles, width, pauseLabels)) {
+        (reflow || replacing.width == width) &&
+        replacing._suits(model, styles, pauseLabels)) {
       for (final b in replacing.blocks) {
         if (b is! TranscriptParagraph) continue;
-        spare
-            .putIfAbsent(_shown(replacing.model, b.from, b.to), () => [])
-            .add(b);
+        final text = b._text;
+        if (text == null) continue;
+        final key = reflow ? b.from : _shown(replacing.model, b.from, b.to);
+        spare.putIfAbsent(key, () => []).add(text);
+        b._text = null;
       }
-    } else {
-      replacing?.dispose();
     }
+    replacing?.dispose();
     final tokens = model.tokens;
     final blocks = <TranscriptBlock>[];
     final blockOf = List<int>.filled(tokens.length, 0);
+    final page = TranscriptLayout._(
+        model, styles, width, blocks, blockOf, pauseLabels);
     final lineHeight = styles.size * TranscriptStyles.lineHeight;
     // A heading comes back after a minute without one, so a long turn still
     // has a timecode to find a place by.
@@ -702,30 +707,22 @@ class TranscriptLayout {
       if (speaker != null) lastSpeaker = speaker;
       if (heading) lastHeading = at;
       final above = heading ? headingHeight : 0.0;
-      final same = spare.isEmpty ? null : spare[_shown(model, i, j)];
-      final paragraph = same != null && same.isNotEmpty
-          ? same.removeLast()._moved(i, j, heading, speaker, above)
-          : _lay(model, styles, width, i, j, heading, speaker, above,
-              pauseLabels);
+      final same = spare.isEmpty ? null : spare[reflow ? i : _shown(model, i, j)];
+      final paragraph = TranscriptParagraph._(page, i, j, heading, speaker, above,
+          same == null || same.isEmpty ? null : same.removeLast());
       for (var k = i; k < j; k++) {
         blockOf[k] = blocks.length;
       }
       blocks.add(paragraph);
       i = j;
     }
-    for (final left in spare.values) {
-      for (final p in left) {
-        p.painter.dispose();
-        p.dispose();
-      }
+    for (final spareText in spare.values.expand((rows) => rows)) {
+      spareText.painter.dispose();
     }
-    return TranscriptLayout._(
-        model, styles, width, blocks, blockOf, pauseLabels);
+    return page;
   }
 
-  bool _suits(TranscriptModel model, TranscriptStyles styles, double width,
-          bool pauseLabels) =>
-      this.width == width &&
+  bool _suits(TranscriptModel model, TranscriptStyles styles, bool pauseLabels) =>
       this.pauseLabels == pauseLabels &&
       this.model.fpsNum == model.fpsNum &&
       this.model.fpsDen == model.fpsDen &&
@@ -771,17 +768,7 @@ class TranscriptLayout {
 
   static double chipHeight(double size) => (size * 0.55).roundToDouble();
 
-  static TranscriptParagraph _lay(
-    TranscriptModel model,
-    TranscriptStyles styles,
-    double width,
-    int from,
-    int to,
-    bool heading,
-    int? speaker,
-    double headingHeight,
-    bool pauseLabels,
-  ) {
+  _ParagraphText _lay(int from, int to) {
     final tokens = model.tokens;
     final spans = <InlineSpan>[];
     final dims = <PlaceholderDimensions>[];
@@ -842,13 +829,7 @@ class TranscriptLayout {
       textDirection: TextDirection.ltr,
     );
     if (dims.isNotEmpty) painter.setPlaceholderDimensions(dims);
-    painter.layout(maxWidth: width);
-    return TranscriptParagraph(
-      from: from,
-      to: to,
-      heading: heading,
-      speaker: speaker,
-      headingHeight: headingHeight,
+    return (
       painter: painter,
       charStart: charStart,
       charEnd: charEnd,
@@ -861,42 +842,28 @@ class TranscriptLayout {
 
   double heightOf(int block) => blocks[block].height;
 
-  late final List<double> tops = () {
-    final out = List<double>.filled(blocks.length + 1, 0);
-    for (var i = 0; i < blocks.length; i++) {
-      out[i + 1] = out[i] + blocks[i].height;
-    }
-    return out;
-  }();
+  late final rows = MeasuredHeights(blocks.length, _estimate, heightOf);
 
-  double topOf(int block) => tops[block.clamp(0, blocks.length)];
-
-  double get totalHeight => tops.last;
-
-  int? blockAt(double y) {
-    if (blocks.isEmpty || y < 0 || y >= totalHeight) return null;
-    var lo = 0, hi = blocks.length - 1;
-    while (lo < hi) {
-      final mid = (lo + hi + 1) >> 1;
-      if (tops[mid] <= y) {
-        lo = mid;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    return lo;
+  double _estimate(int index) {
+    final block = blocks[index];
+    if (block is! TranscriptParagraph) return block.height;
+    final lines = ((block.to - block.from) * styles.size * 3 / math.max(1.0, width)).ceil();
+    return block.headingHeight + lines * styles.size * TranscriptStyles.lineHeight;
   }
+
+  int? blockAt(double y) =>
+      y < 0 || y >= rows.extent ? null : rows.indexAt(y);
 
   /// The token nearest a point on the page, for a drag that has left the
   /// words: above the page it is the first, below it the last.
   int nearest(double x, double y) {
     if (model.tokens.isEmpty) return 0;
     if (y < 0) return 0;
-    if (y >= totalHeight) return model.tokens.length - 1;
-    final b = blockAt(y)!;
+    final b = blockAt(y);
+    if (b == null) return model.tokens.length - 1;
     final block = blocks[b];
     if (block is! TranscriptParagraph) return block.from;
-    final local = y - tops[b] - block.headingHeight;
+    final local = y - rows.top(b) - block.headingHeight;
     var line = block.lines.length - 1;
     for (var i = 0; i < block.lines.length; i++) {
       final m = block.lines[i];
@@ -957,7 +924,7 @@ class TranscriptLayout {
   void dispose() {
     for (final b in blocks) {
       if (b is TranscriptParagraph) {
-        b.painter.dispose();
+        b._text?.painter.dispose();
         b.dispose();
       }
     }

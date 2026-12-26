@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -36,79 +37,34 @@ class ReadingScrollController extends ScrollController {
   }
 }
 
-class MeasuredList extends ListView {
-  MeasuredList({
-    super.key,
-    super.controller,
-    super.padding,
-    required super.itemBuilder,
-    required int itemCount,
-    required this.top,
-  }) : super.builder(itemCount: itemCount);
-
-  final double Function(int) top;
-
-  @override
-  Widget buildChildLayout(BuildContext context) =>
-      _MeasuredRows(delegate: childrenDelegate, top: top);
-}
-
-class _MeasuredRows extends SliverMultiBoxAdaptorWidget {
-  const _MeasuredRows({required super.delegate, required this.top});
-
-  final double Function(int) top;
-
-  @override
-  _RenderRows createRenderObject(BuildContext context) =>
-      _RenderRows(context as SliverMultiBoxAdaptorElement, top);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderRows renderObject) {
-    renderObject.setTop(top);
-  }
-}
-
-class _RenderRows extends RenderSliverFixedExtentBoxAdaptor {
-  _RenderRows(RenderSliverBoxChildManager manager, this._top)
-      : super(childManager: manager);
-
-  @override
-  double? get itemExtent => null;
-
-  @override
-  ItemExtentBuilder get itemExtentBuilder => _height;
-
-  double Function(int) _top;
-
-  void setTop(double Function(int) top) {
-    _top = top;
-    _known = 0;
-    markNeedsLayout();
-  }
-
-  int get _count => childManager.childCount;
-
-  double? _height(int i, SliverLayoutDimensions _) =>
-      i < _count ? _top(i + 1) - _top(i) : null;
-
-  @override
-  double indexToLayoutOffset(double itemExtent, int index) =>
-      _top(index.clamp(0, _count));
-
-  int _known = 0;
-
-  int _indexAt(double offset) {
-    final count = _count;
-    if (count == 0 || offset <= 0) return 0;
-    var lo = 0;
-    var hi = _known.clamp(1, count);
-    while (hi < count && _top(hi) < offset) {
-      lo = hi++;
+class MeasuredHeights {
+  MeasuredHeights(int count, double Function(int) estimate, this._measure)
+      : _heights = List<double>.filled(count, 0),
+        _tops = List<double>.filled(count + 1, 0) {
+    for (var i = 0; i < count; i++) {
+      _tops[i + 1] = _tops[i] + estimate(i);
     }
-    _known = hi;
+  }
+
+  final double Function(int) _measure;
+  final List<double> _heights;
+  final List<double> _tops;
+  int? _target;
+
+  int get length => _heights.length;
+  double get extent => _tops.last;
+  double top(int i) => _tops[i];
+
+  double targetTop(int i) {
+    _target = i;
+    return top(i);
+  }
+
+  int indexAt(double offset) {
+    var lo = 0, hi = length;
     while (lo + 1 < hi) {
       final mid = (lo + hi) ~/ 2;
-      if (_top(mid) < offset) {
+      if (_tops[mid] <= offset) {
         lo = mid;
       } else {
         hi = mid;
@@ -117,11 +73,127 @@ class _RenderRows extends RenderSliverFixedExtentBoxAdaptor {
     return lo;
   }
 
+  double _resolve(int i) {
+    if (_heights[i] == 0) _heights[i] = _measure(i);
+    return _heights[i];
+  }
+
+  double _prepare(double offset, double start, double end) {
+    if (length == 0) return 0;
+    final target = _target;
+    _target = null;
+    final anchor = offset > 0 &&
+            target != null &&
+            top(target) <= end &&
+            top(target + 1) >= start
+        ? target
+        : indexAt(offset);
+    final origin = top(anchor);
+    var first = anchor;
+    var last = anchor;
+    var y = origin;
+    while (first > 0 && y > start) {
+      y -= _resolve(--first);
+    }
+    y = origin;
+    while (last < length && y <= end) {
+      y += _resolve(last++);
+    }
+    final tail = top(last);
+    for (var i = first; i < last; i++) {
+      _tops[i + 1] = _tops[i] + _heights[i];
+    }
+    final change = top(last) - tail;
+    if (change != 0) {
+      for (var i = last + 1; i <= length; i++) {
+        _tops[i] += change;
+      }
+    }
+    return top(anchor) - origin;
+  }
+}
+
+class MeasuredList extends ListView {
+  MeasuredList({
+    super.key,
+    super.controller,
+    super.padding,
+    required super.itemBuilder,
+    required this.rows,
+  }) : super.builder(itemCount: rows.length);
+
+  final MeasuredHeights rows;
+
+  @override
+  Widget buildChildLayout(BuildContext context) =>
+      _MeasuredRows(delegate: childrenDelegate, rows: rows);
+}
+
+class _MeasuredRows extends SliverMultiBoxAdaptorWidget {
+  const _MeasuredRows({required super.delegate, required this.rows});
+
+  final MeasuredHeights rows;
+
+  @override
+  _RenderRows createRenderObject(BuildContext context) =>
+      _RenderRows(context as SliverMultiBoxAdaptorElement, rows);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderRows renderObject) {
+    renderObject.setRows(rows);
+  }
+}
+
+class _RenderRows extends RenderSliverFixedExtentBoxAdaptor {
+  _RenderRows(RenderSliverBoxChildManager manager, this._rows)
+      : super(childManager: manager);
+
+  MeasuredHeights _rows;
+
+  void setRows(MeasuredHeights rows) {
+    if (identical(_rows, rows)) return;
+    _rows = rows;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final start = constraints.scrollOffset + constraints.cacheOrigin;
+    final shift = _rows._prepare(constraints.scrollOffset, start,
+        start + constraints.remainingCacheExtent);
+    if (shift.abs() > precisionErrorTolerance) {
+      geometry = SliverGeometry(scrollOffsetCorrection: shift);
+      return;
+    }
+    super.performLayout();
+  }
+
+  @override
+  double? get itemExtent => null;
+
+  @override
+  ItemExtentBuilder get itemExtentBuilder => _height;
+
+  double? _height(int i, SliverLayoutDimensions _) =>
+      i < _rows.length ? _rows.top(i + 1) - _rows.top(i) : null;
+
+  @override
+  double indexToLayoutOffset(double itemExtent, int index) =>
+      _rows.top(index.clamp(0, _rows.length));
+
+  @override
+  double estimateMaxScrollOffset(SliverConstraints constraints,
+          {int? firstIndex,
+          int? lastIndex,
+          double? leadingScrollOffset,
+          double? trailingScrollOffset}) =>
+      _rows.extent;
+
   @override
   int getMinChildIndexForScrollOffset(double scrollOffset, double itemExtent) =>
-      _indexAt(scrollOffset);
+      _rows.indexAt(scrollOffset);
 
   @override
   int getMaxChildIndexForScrollOffset(double scrollOffset, double itemExtent) =>
-      _indexAt(scrollOffset);
+      _rows.indexAt(scrollOffset);
 }
