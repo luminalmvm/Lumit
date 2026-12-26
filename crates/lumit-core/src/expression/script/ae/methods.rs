@@ -8,6 +8,7 @@ impl Interp<'_> {
             _ => self.ae.time,
         };
         budget::external();
+        let t = self.ae.on_clock(comp, layer, t);
         let context = self.ae.context;
         let [left, top, right, bottom] = context
             .document
@@ -84,7 +85,10 @@ impl Interp<'_> {
             }
             "key" | "nearestKey" => {
                 let keys = self.ae.keys(prop);
-                let n = self.arg(args, 0)?;
+                let mut n = self.arg(args, 0)?;
+                if name == "nearestKey" {
+                    n = self.ae.own_time(prop, n);
+                }
                 let i = if name == "key" {
                     if n >= 1.0 && n.fract() == 0.0 {
                         Some(n as usize - 1)
@@ -181,7 +185,7 @@ impl Interp<'_> {
             None => 0.0,
         };
         let keys = self.ae.keys(prop);
-        let t = self.ae.time;
+        let t = self.ae.own_time(prop, self.ae.time);
         let (Some(first), Some(last)) = (keys.first().copied(), keys.last().copied()) else {
             return self.prop_value(prop);
         };
@@ -219,16 +223,18 @@ impl Interp<'_> {
             (b - phase, a + phase)
         };
         let numbers = match kind.as_str() {
-            "cycle" => self.ae.read(prop, forwards)?,
+            "cycle" => self.ae.read_on_clock(prop, forwards)?,
             "pingpong" => {
                 let back = (laps as i64) % 2 == 0;
-                self.ae.read(prop, if back { mirrored } else { forwards })?
+                self.ae
+                    .read_on_clock(prop, if back { mirrored } else { forwards })?
             }
             "offset" => {
-                let (start, end) = (self.ae.read(prop, a)?, self.ae.read(prop, b)?);
+                let start = self.ae.read_on_clock(prop, a)?;
+                let end = self.ae.read_on_clock(prop, b)?;
                 let turns = (laps + 1.0) * if out { 1.0 } else { -1.0 };
                 self.ae
-                    .read(prop, forwards)?
+                    .read_on_clock(prop, forwards)?
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
@@ -244,7 +250,8 @@ impl Interp<'_> {
                 } else {
                     (a, a + STEP, t - a)
                 };
-                let (at_edge, near) = (self.ae.read(prop, edge)?, self.ae.read(prop, inside)?);
+                let at_edge = self.ae.read_on_clock(prop, edge)?;
+                let near = self.ae.read_on_clock(prop, inside)?;
                 at_edge
                     .iter()
                     .zip(&near)
