@@ -2154,7 +2154,7 @@ class _StripEntry extends StatelessWidget {
       child: GestureDetector(
         onSecondaryTapUp: (d) => onMenu(context, d.globalPosition),
         child: Stack(children: [
-          button,
+          Semantics(button: true, selected: active, child: button),
           if (moved)
             PositionedDirectional(
               top: 2,
