@@ -746,7 +746,9 @@ impl<'a> Edit<'a> {
         for &r in rows {
             let id = Some(self.rows[r].id);
             let (from, to) = (self.time_on(id, start_frame)?, self.time_on(id, end_frame)?);
-            spans.push((from.min(to), from.max(to), r));
+            if from != to {
+                spans.push((from.min(to), from.max(to), r));
+            }
         }
         spans.sort_unstable();
         let mut gone = 0;

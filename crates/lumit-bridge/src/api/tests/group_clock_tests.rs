@@ -200,6 +200,25 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     project.undo().expect("undo");
     assert_eq!((row_clips(&slow), row_clips(&plain)), before);
 
+    {
+        let _clipboard = clipboard();
+        let done = comp.cut_edit_region(length, length + 12, false, true, true, true);
+        assert_eq!(done.expect("cut"), Done);
+        let paste = comp.cut_ripple_paste(length, Some(slow.clone()));
+        assert_eq!(paste.expect("pasted").result, Done);
+        assert_eq!(starts(&slow), [0, length / 2, length / 2 + 6, length]);
+        assert_eq!(starts(&plain), [2 * length]);
+        let pasted = row_clips(&slow);
+        let piece = pasted
+            .iter()
+            .find(|c| c.place_start == second_at(1))
+            .expect("pasted piece");
+        assert_eq!(piece.source_in, second_at(2));
+        project.undo().expect("undo paste");
+        project.undo().expect("undo cut");
+        assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+    }
+
     let tied = Uuid::now_v7();
     slow.set_clip_group(clips[1].id, Some(tied)).expect("group");
     plain

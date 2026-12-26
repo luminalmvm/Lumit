@@ -736,7 +736,7 @@ impl CompositionReference {
                 (!audio_only || row.audio_only) && !row.locked && (!ripple || row.ripples())
             };
             let held = copy
-                .then(|| edit.held_spans(&[(start, end)], include))
+                .then(|| edit.held_region(start, end, include))
                 .transpose()?;
             if remove {
                 let rows = (0..edit.rows.len())
