@@ -56,169 +56,63 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
 
   void _openLibrary([String? id]) {
     context.read<LumitUiState>().libraryPickRequest.value = id;
-    _show(_tabs[1]);
+    _show(_shelf);
   }
 
-  // The switch at the top: Project, Library, then the folders opened by
-  // themselves.
-
   void _show(_Browse next) {
-    if (next == _shown) return;
+    if (_shown == next) return;
     _searchFocus.unfocus();
-    if (!_shown.library) {
-      if (_vScroll.hasClients) {
-        _browse.offsets[_browse.folder] = _vScroll.offset;
-      }
-      _browse.query = _searchController.text;
+    if (_libraryState case final live?) {
+      live._remember();
+    } else {
+      _rememberProject();
+      _browse.remember(_vScroll);
     }
     _shown = next;
-    if (!next.library) {
-      if (next != _browse) {
-        _browse = next;
-        _labelFilter = null;
-        _search = next.query.trim().toLowerCase();
-        _searchController.text = next.query;
-        _clearPick();
-      }
+    if (!_library) {
       _restoreScroll(_vScroll, next);
       _scheduleUsage();
     }
-    _rememberTabs();
+    _nav.overlay = false;
+    _nav.workspace.assetBrowser['shown'] = next._key;
+    _nav.save();
     _redraw();
   }
 
-  void _openTab(String id, {bool library = false}) {
-    var tab = _tabs.where((b) => b.own && b.root == id).firstOrNull;
-    if (tab == null) {
-      tab = _Browse(_boundUi!.workspace,
-          library: library, root: id, like: _tabs[library ? 1 : 0]);
-      _tabs.add(tab);
-    }
-    _show(tab);
-  }
-
-  void _closeTab(_Browse tab) {
-    final home = _tabs[tab.library ? 1 : 0];
-    if (_browse == tab && _shown != tab) _leaveTab(_tabs.first);
-    if (_shown == tab) _show(home);
-    _tabs.remove(tab);
-    tab
-      ..forget()
-      ..zoom.dispose();
-    _rememberTabs();
-    _redraw();
-  }
-
-  /// Go back to [next] without telling anyone yet: a build may be running.
-  void _leaveTab(_Browse next) {
-    _browse = next;
-    _search = '';
-    _searchController.text = '';
-    _anchorId = _cursorId = null;
-    _selectedIds.clear();
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _publishPicks();
-      _publishSelection();
-    });
-  }
-
-  void _rememberTabs() {
+  void _syncNavigator() {
     final ui = _boundUi!;
-    ui.projectTabs = [
-      for (final b in _tabs)
-        if (b.own && !b.library) b.root
-    ];
-    ui.projectFolder = _tabs.first.smart ? '' : _tabs.first.folder;
-    ui.rememberSession();
-    ui.workspace.assetBrowser
-      ..['library_tabs'] = [
-        for (final b in _tabs)
-          if (b.own && b.library) b.root
-      ]
-      ..['shown'] = _shown._key;
-    ui.workspace.save();
-  }
-
-  /// Bring the switch in line with the project and Library that are open: the
-  /// folders this project had open, and none that have since gone.
-  void _syncTabs() {
-    final ui = _boundUi!;
-    if (_tabsOf != ui.projectSession) {
-      _tabsOf = ui.projectSession;
-      final shown = ui.workspace.assetBrowser['shown'];
-      for (final b in _tabs.where((b) => b.own && !b.library).toList()) {
-        if (_browse == b) _leaveTab(_tabs.first);
-        if (_shown == b) _shown = _tabs.first;
-        _tabs.remove(b);
+    if (_session != ui.projectSession) {
+      if (_session == null &&
+          !kIsWeb &&
+          ui.workspace.assetBrowser['shown'] == 'library') {
+        _shown = _shelf;
       }
-      _tabs.first
+      _session = ui.projectSession;
+      _browse
+        ..kind = null
         ..folder = ui.projectFolder
         ..back.clear()
         ..forward.clear()
-        ..offsets.clear();
-      final saved = ui.workspace.assetBrowser['library_tabs'];
-      final open = {for (final b in _tabs) b.root};
-      for (final (id, library) in [
-        for (final id in ui.projectTabs) (id, false),
-        if (!kIsWeb && saved is List)
-          for (final id in saved.whereType<String>()) (id, true),
-      ]) {
-        if (id.isEmpty || !open.add(id)) continue;
-        _tabs.add(_Browse(ui.workspace,
-            library: library, root: id, like: _tabs[library ? 1 : 0]));
-      }
-      if (!_tabsRead) {
-        _tabsRead = true;
-        _shown = _tabs
-                .where((b) => b._key == shown && (!kIsWeb || !b.library))
-                .firstOrNull ??
-            _shown;
-        if (!_shown.library) _browse = _shown;
-      }
+        ..locations.clear()
+        ..selection.clear();
     }
     final lib = kIsWeb ? null : MediaLibrary.current;
     if (_heardLibrary != lib) {
       if (_heardLibrary != null) {
-        final showingLibrary = _shown.library;
-        final old = _tabs.where((b) => b.library).toList();
-        _tabs.removeWhere((b) => b.library);
-        final home = _Browse(ui.workspace, library: true);
-        _tabs.insert(1, home);
-        if (showingLibrary) _shown = home;
-        final saved = ui.workspace.assetBrowser['library_tabs'];
-        if (saved is List) {
-          for (final id in saved.whereType<String>().toSet()) {
-            if (id.isNotEmpty) {
-              _tabs.add(_Browse(ui.workspace, library: true, root: id, like: home));
-            }
-          }
-        }
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          for (final b in old) {
-            b.zoom.dispose();
-          }
-        });
+        _shelf
+          ..contents = GlobalKey<_LibraryContentsState>()
+          ..folder = ''
+          ..selection.clear()
+          ..external.clear()
+          ..locations.clear()
+          ..back.clear()
+          ..forward.clear()
+          ..shut.clear()
+          ..query = '';
       }
       _heardLibrary?.removeListener(_redraw);
       _heardLibrary = lib;
       lib?.addListener(_redraw);
-    }
-    if (_tabs.length == 2) return;
-    final folders = {for (final f in _folders()) projectItemId(f)};
-    for (final b in _tabs.skip(2).toList()) {
-      if (b.library
-          ? lib != null && (!lib.loaded || lib.entries.containsKey(b.root))
-          : folders.contains(b.root)) {
-        continue;
-      }
-      if (_browse == b) _leaveTab(_tabs.first);
-      if (_shown == b) _shown = _tabs[b.library ? 1 : 0];
-      _tabs.remove(b);
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        b.forget();
-        if (mounted) _rememberTabs();
-      });
     }
   }
 
@@ -234,41 +128,6 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     return found;
   }
 
-  List<_Tab> _tabList() {
-    final lib = _heardLibrary;
-    final folders = _tabs.any((b) => b.own && !b.library)
-        ? {for (final f in _folders()) projectItemId(f): f}
-        : const <String, ItemReference>{};
-    String name(_Browse b) => b.library
-        ? b.own
-            ? lib?.entries[b.root]?.name ?? ''
-            : l10n.assetsLibrary
-        : b.own
-            ? _names[b.root] ??= switch (folders[b.root]) {
-                final folder? => _nameOf(folder),
-                _ => '',
-              }
-            : l10n.panelProject;
-    Widget drop(_Browse b, Widget child) {
-      if (b == _shown) return child;
-      if (b.library) {
-        return _saveTarget(context, b.root, child,
-            onSaved: _shown.library ? null : () => _show(b));
-      }
-      return _shown.library
-          ? _libraryDrop(b.root, child)
-          : _folderDrop(b.root, child);
-    }
-
-    return [
-      for (final b in _tabs)
-        if (!kIsWeb || !b.library)
-          (browse: b, name: name(b), drop: (child) => drop(b, child))
-    ];
-  }
-
-  Widget _switch() => _tabRow(context, _tabList(), _shown, _show, _closeTab);
-
   /// Something from Library let go on Project, or on one of its folders.
   Widget _libraryDrop(String folder, Widget child) => DragTarget<Object>(
       onWillAcceptWithDetails: (d) =>
@@ -282,7 +141,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
             ?.field0;
         try {
           final List<ItemReference> added;
-          if (d.data case LibraryDragData(:final paths, arrangement: false)) {
+          if (d.data case LibraryDragData(:final paths)) {
             added = (await importLibraryFiles(app, paths, parent: parent))
                 .map(ItemReference.footage)
                 .toList();
@@ -300,8 +159,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           app.postNotice(l10n.assetsUnavailable);
         }
       },
-      builder: (_, over, __) =>
-          HoverFill(selected: over.isNotEmpty, child: child));
+      builder: (context, over, _) =>
+          _dropFrame(context, over.isNotEmpty, child));
 
   // Where the panel is.
 
@@ -310,20 +169,39 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         _ => null,
       };
 
+  void _rememberProject() {
+    _browse
+      ..anchor = _anchorId
+      ..cursor = _cursorId
+      ..query = _searchController.text;
+    _browse.selection
+      ..clear()
+      ..addAll(_selectedIds);
+  }
+
   void _enterFolder(String id, int history) {
     if (id.isNotEmpty &&
         !id.startsWith('~') &&
         _itemById[id] is! ItemReference_Folder) {
-      id = _browse.root;
+      id = '';
     }
+    _rememberProject();
     _browse.go(id, _vScroll, history: history);
     for (var at = id; at.isNotEmpty; at = _parents[at] ?? '') {
       _closedFolders.remove(at);
     }
     _labelFilter = null;
-    _searchController.clear();
-    _clearPick();
-    if (!_browse.own && !_browse.smart) {
+    _searchController.text = _browse.query;
+    _anchorId = _browse.anchor;
+    _cursorId = _browse.cursor;
+    _selectedIds
+      ..clear()
+      ..addAll(_browse.selection.where(_itemById.containsKey));
+    _publishPicks();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_library && _browse.folder == id) _publishSelection();
+    });
+    if (!_browse.smart) {
       _boundUi!.projectFolder = _browse.folder;
       _boundUi!.rememberSession();
     }
@@ -331,16 +209,16 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   }
 
   void _toggleMissing() => _enterFolder(
-      _missingOnly ? _browse.back.lastOrNull ?? _browse.root : _lost,
+      _missingOnly ? _browse.back.lastOrNull ?? '' : _lost,
       _missingOnly && _browse.back.isNotEmpty ? -1 : 0);
 
   List<(String, String)> get _trail {
     final b = _browse;
-    final top = (b.root, b.own ? _names[b.root] ?? '' : l10n.panelProject);
+    final top = ('', l10n.panelProject);
     if (b.smart) return [top, (b.folder, _smartName(b.folder))];
     final list = <(String, String)>[];
     var id = b.folder;
-    while (id.isNotEmpty && id != b.root && list.length < 128) {
+    while (id.isNotEmpty && list.length < 128) {
       list.insert(0, (id, _names[id] ?? ''));
       id = _parents[id] ?? '';
     }
@@ -361,7 +239,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         }
       },
       builder: (context, over, _) =>
-          HoverFill(selected: over.isNotEmpty, child: child));
+          _dropFrame(context, over.isNotEmpty, child));
 
   List<_Place> _places() {
     var stars = 0, unused = 0;
@@ -376,6 +254,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           if (!_used.contains(id)) unused++;
           continue;
         }
+        _itemById[id] = item;
         final inside = _childrenOf(item);
         final (below, held) = under(inside, depth + 1);
         rows.add((
@@ -392,7 +271,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       return (rows, count);
     }
 
-    final (folders, all) = under(_roots, 0);
+    final (folders, all) = under(
+        _library ? _rootsOf(context.read<LumitState>().project) : _roots, 0);
     _Place place(String id, String name, String icon, int count) =>
         (id: id, name: name, icon: icon, depth: 0, count: count, folds: false);
     return [
@@ -405,31 +285,18 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     ];
   }
 
-  Widget _tree() => _Places(_browse, _places(),
-      go: (id) => _enterFolder(id, 0),
-      fold: (id) {
-        if (!_browse.shut.remove(id)) _browse.shut.add(id);
-        _redraw();
-      },
-      open: _openTab,
-      menu: (id, at) {
-        if (_itemById[id] case final folder?) _itemMenu(folder, at);
-      },
-      drop: _folderDrop);
-
-  void _resize(double size) => _layout.resize(_browse, size, _vScroll,
-      _visibleIds.indexOf(_cursorId ?? ''), () => _layout);
+  void _resize(double size) {
+    final view = _browse.view;
+    _layout.resize(_browse, size, _vScroll,
+        _visibleIds.indexOf(_cursorId ?? ''), (i) => _visibleIds[i]);
+    if (_browse.view != view) _redraw();
+  }
 
   Widget _tools(LumitTheme t, double width) =>
       _browserHeader(context, _browse, width,
-          tabs: _switch(),
-          tabCount: _tabs.length,
-          search: _searchRow(t),
-          focus: _searchFocus,
+          clearSelection: _clearPick,
           query: _searchController,
-          places: _places,
-          place: _browse.folder.isEmpty ? l10n.assetsAllMedia : _trail.last.$2,
-          go: (id) => _enterFolder(id, 0),
+          search: _searchRow(t),
           sorts: [
             (_Sort.manual, l10n.projectSortOrder),
             (_Sort.name, l10n.assetsByName),
@@ -447,9 +314,9 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
   void _filterRows(List<_TreeRow> rows) {
     final b = _browse;
     if (b.folder.isNotEmpty && !b.smart && !_parents.containsKey(b.folder)) {
-      b.folder = b.root;
+      b.folder = '';
     }
-    final top = b.smart ? b.root : b.folder;
+    final top = b.smart ? '' : b.folder;
     bool inside(String id) {
       if (top.isEmpty) return true;
       var parent = _parents[id] ?? '';
@@ -464,6 +331,9 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
       final id = projectItemId(row.item);
       final folder = row.item is ItemReference_Folder;
       if (!inside(id)) return true;
+      if (b.kind != null && (folder || _kindOf(row.item, id) != b.kind)) {
+        return true;
+      }
       return switch (b.folder) {
         _favourites => !_starred(id),
         _unused => folder || _used.contains(id),
@@ -537,28 +407,14 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     return found;
   }
 
-  _Range? _rangeOf(FootageReference footage, String id, double seconds) {
-    final trim = _trims[id] ??= footage.trim();
-    double? at(BridgeRational? t) =>
-        t == null || t.den == 0 ? null : t.num / t.den;
-    final (from, to) = (at(trim.trimIn), at(trim.trimOut));
-    return from == null && to == null
-        ? null
-        : (from: from ?? 0, to: to ?? seconds);
-  }
-
   /// Mark the part of a clip that placing it brings in, or none of it.
-  void _markPart(List<String> ids, _Range? range) {
+  void _markPart(List<String> ids, BridgeFootageTrim? range) {
     final app = context.read<LumitState>();
     for (final id in ids) {
       final footage = _footageById[id];
       if (footage == null) continue;
       try {
-        if (range == null) {
-          footage.setTrim();
-        } else if (_mediaInfo[id] case final info?) {
-          markFootage(footage, info, range);
-        }
+        footage.setTrim(trimIn: range?.trimIn, trimOut: range?.trimOut);
       } catch (_) {
         continue;
       }
@@ -590,8 +446,10 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     });
   }
 
-  Widget _tile(ItemReference item, String id, Widget title, bool missing,
-      bool selected) {
+  Widget _tile(
+      ItemReference item, String id, Widget title, bool missing, bool selected,
+      {bool strip = false}) {
+    final view = strip ? _View.strips : _browse.view;
     final cells = _cellsFor(item, id, missing);
     final tag = _labels[id] ?? 0;
     final inherited = _rowById[id]?.inherited ?? 0;
@@ -606,11 +464,11 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     if (item is ItemReference_Folder) {
       final pictures = _inside(item);
       return _FolderTile(
-          key: ValueKey((id, _browse.view)),
-          view: _browse.view,
+          key: ValueKey((id, view)),
+          view: view,
           title: title,
           count: int.tryParse(cells.items ?? ''),
-          tint: colour,
+          tint: _folderColour(ThemeScope.of(context).theme, id, tag),
           selected: selected,
           favourite: _starred(id),
           onStar: () => _toggleStars([id]),
@@ -622,21 +480,16 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
     }
     final footage = item is ItemReference_Footage ? item.field0 : null;
     final info = _mediaInfo[id];
-    final seconds = cells.seconds > 0
-        ? cells.seconds
-        : info?.isStill == true
-            ? 0.0
-            : _seconds(info);
     return _AssetTile(
         key: ValueKey((
           id,
-          _browse.view,
+          view,
           _boundUi!.projectPosters[id],
           footage == null ? null : _paths[id],
           missing,
         )),
         version: _versionOf(id),
-        view: _browse.view,
+        view: view,
         title: title,
         icon: switch (type) {
           _Kind.comps => LumitIcons.composition,
@@ -651,10 +504,10 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         tint: colour,
         cells: cells,
         duration: cells.seconds,
-        longest: _longest,
+        longest: strip ? null : _longest,
         info: info,
         used: _ranges[id] ?? const [],
-        range: footage == null ? null : _rangeOf(footage, id, seconds),
+        range: footage == null ? null : (_trims[id] ??= footage.trim()),
         onRange: footage == null ? null : (range) => _markPart([id], range),
         selected: selected,
         missing: missing,

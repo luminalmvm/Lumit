@@ -62,88 +62,116 @@ enum _Sort {
       values.asNameMap()[column?.name] ?? manual;
 }
 
-/// What one of the panel's tabs shows, and how: Project, Library, or a folder
-/// of either opened by itself.
-class _Browse {
+typedef _Location = ({
+  double offset,
+  String query,
+  _Kind? kind,
+  Set<String> ids,
+  String? cursor,
+  String? anchor,
+  double size,
+  bool strips,
+  _Sort sort,
+  bool down
+});
+
+class _Navigation {
   final Workspace workspace;
+  late bool visible;
+  late double width;
+  bool overlay = false;
+  final scroll = ScrollController();
+  _Navigation(this.workspace) {
+    final saved = workspace.assetBrowser;
+    visible = saved['navigator'] != false;
+    width = (saved['navigator_width'] as num?)?.toDouble() ?? 178;
+  }
+  void save() {
+    workspace.assetBrowser
+      ..['navigator'] = visible
+      ..['navigator_width'] = width;
+    workspace.save();
+  }
+}
+
+class _Browse {
+  final _Navigation nav;
+  Workspace get workspace => nav.workspace;
   final bool library;
-
-  /// The folder a tab of its own was opened on. Empty for Project and Library.
-  final String root;
-
-  final contents = GlobalKey<_LibraryContentsState>();
-  final ValueNotifier<double> zoom = ValueNotifier(50);
+  var contents = GlobalKey<_LibraryContentsState>();
+  final zoom = ValueNotifier<double>(54);
   double get size => zoom.value;
-  late _View view;
-  late bool tree, info, down;
-  late double treeWidth;
+  _Kind? kind;
+  bool strips = false;
+  _View get view => strips
+      ? _View.strips
+      : size < _pictureStart
+          ? _View.list
+          : _View.pictures;
+  bool get tree => nav.visible;
+  late bool info, down, strip;
   late _Sort sort;
-
-  ({int index, double offset})? focus;
+  _BrowseAnchor? focus, pending;
   final selection = <String>{};
   final shut = <String>{};
   String query = '';
-  bool searching = false;
   String? anchor, cursor;
   final back = <String>[], forward = <String>[];
-  String folder;
+  String folder = '';
   final external = <String, LibraryAsset>{};
-  final offsets = <String, double>{};
-
-  bool get own => root.isNotEmpty;
+  final locations = <String, _Location>{};
   bool get smart => folder.startsWith('~');
+  bool get flat => smart || tree && folder.isEmpty;
+  String get _key => library ? 'library' : 'project';
 
-  /// Everything at once: the top of the tree beside it already holds the
-  /// folders. Without the tree, the folders are how to reach what is in them.
-  bool get flat => smart || folder.isEmpty && tree;
-
-  String get _key => own
-      ? 'tab.$root'
-      : library
-          ? 'library'
-          : 'project';
-
-  _Browse(this.workspace, {required this.library, this.root = '', _Browse? like})
-      : folder = root {
+  _Browse(this.nav, {required this.library}) {
     final saved = workspace.assetBrowser[_key];
-    final from = saved is Map ? saved : like?._settings ?? const {};
-    double number(String key, double or, double low, double high) =>
-        (from[key] is num ? (from[key] as num).toDouble() : or)
-            .clamp(low, high);
-    view = _View.values.asNameMap()[from['view']] ??
-        (library ? _View.pictures : _View.list);
-    zoom.value = number('size', 50, 0, 100);
-    tree = !own && (from['tree'] is bool ? from['tree'] : library);
-    treeWidth = number('tree_width', 160, 90, 400);
-    info = from['info'] is bool ? from['info'] : !library;
+    final from = saved is Map ? saved : const {};
+    strips = from['strips'] == true || from['view'] == 'strips';
+    zoom.value = ((from['size'] as num?)?.toDouble() ?? 54).clamp(0, 100);
+    info = from['info'] == true;
+    strip = from['selection_strip'] != false;
     sort = _Sort.values.asNameMap()[from['sort']] ??
         (library ? _Sort.name : _Sort.manual);
     down = from['down'] == true;
-    if (library && !own && from['folder'] is String) folder = from['folder'];
+    if (library && from['folder'] is String) folder = from['folder'];
+    if (from['closed'] case final List closed) {
+      shut.addAll(closed.whereType<String>());
+    }
   }
-
-  Map<String, dynamic> get _settings => {
-        'view': view.name,
-        'size': size,
-        'tree': tree,
-        'tree_width': treeWidth,
-        'info': info,
-        'sort': sort.name,
-        'down': down,
-        if (library && !own) 'folder': folder,
-      };
-
   void save() {
-    workspace.assetBrowser[_key] = _settings;
+    workspace.assetBrowser[_key] = {
+      'size': size,
+      'strips': strips,
+      'info': info,
+      'sort': sort.name,
+      'down': down,
+      'selection_strip': strip,
+      'closed': shut.toList(),
+      if (library) 'folder': folder,
+    };
     workspace.save();
   }
 
-  void forget() {
-    if (workspace.assetBrowser.remove(_key) != null) workspace.save();
+  void remember(ScrollController scroll) {
+    final top =
+        scroll.hasClients ? scroll.offset : locations[folder]?.offset ?? 0.0;
+    locations[folder] = (
+      offset: top,
+      query: query,
+      kind: kind,
+      ids: {...selection},
+      cursor: cursor,
+      anchor: anchor,
+      size: size,
+      strips: strips,
+      sort: sort,
+      down: down
+    );
   }
 
-  void go(String dest, ScrollController scroll, {int history = 0}) {
-    if (scroll.hasClients) offsets[folder] = scroll.offset;
+  void go(String dest, ScrollController? scroll, {int history = 0}) {
+    if (scroll != null) remember(scroll);
     if (history == 0) {
       if (folder != dest) back.add(folder);
       forward.clear();
@@ -157,13 +185,21 @@ class _Browse {
       forward.removeLast();
     }
     folder = dest;
-    searching = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients && folder == dest) {
-        scroll.jumpTo(
-            (offsets[dest] ?? 0).clamp(0, scroll.position.maxScrollExtent));
-      }
-    });
+    final saved = locations[dest];
+    selection
+      ..clear()
+      ..addAll(saved?.ids ?? const {});
+    cursor = saved?.cursor;
+    anchor = saved?.anchor;
+    query = saved?.query ?? '';
+    kind = saved?.kind;
+    if (saved != null) {
+      zoom.value = saved.size;
+      strips = saved.strips;
+      sort = saved.sort;
+      down = saved.down;
+    }
+    if (scroll != null) _restoreScroll(scroll, this);
   }
 
   void sortBy(_Sort next) {
@@ -221,43 +257,21 @@ Widget _button(
 void _restoreScroll(ScrollController scroll, _Browse b) {
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (scroll.hasClients) {
-      scroll.jumpTo(
-          (b.offsets[b.folder] ?? 0).clamp(0, scroll.position.maxScrollExtent));
+      scroll.jumpTo((b.locations[b.folder]?.offset ?? 0)
+          .clamp(0, scroll.position.maxScrollExtent));
     }
   });
 }
 
-/// How wide the panel has to be for the tree to stand beside the items rather
-/// than fold into a drop-down.
 const double _treeRoom = 400;
-
-double _browserRowHeight(LumitTheme t) =>
-    math.max(Segment.height, t.density.timelineChromeControl ?? 0.0);
-
-void _focusBrowserSearch(_Browse b, FocusNode focus, VoidCallback redraw) {
-  if (focus.context != null) {
-    focus.requestFocus();
-    return;
-  }
-  b.searching = true;
-  redraw();
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (focus.context?.mounted == true) focus.requestFocus();
-  });
-}
 
 Widget _browserHeader(
   BuildContext context,
   _Browse b,
   double width, {
-  required Widget tabs,
-  required int tabCount,
+  required VoidCallback clearSelection,
   required Widget search,
-  required FocusNode focus,
   required TextEditingController query,
-  required List<_Place> Function() places,
-  required String place,
-  required void Function(String) go,
   required List<(_Sort, String)> sorts,
   required VoidCallback redraw,
 }) {
@@ -268,72 +282,59 @@ Widget _browserHeader(
     redraw();
   }
 
-  final folded = b.tree && width < _treeRoom;
-  final finding = !folded || b.searching || query.text.isNotEmpty;
-  final views = [
-    (_View.list, l10n.assetsList, LumitIcons.list),
-    (_View.pictures, l10n.assetsPictures, LumitIcons.pictures),
-    (_View.strips, l10n.assetsStrips, LumitIcons.filmstrips),
+  final nav = b.nav;
+  final narrow = width < _treeRoom;
+  final treeButton = DragTarget<Object>(
+      onWillAcceptWithDetails: (d) {
+        if ((!b.tree || narrow) && !nav.overlay) {
+          nav.overlay = true;
+          redraw();
+        }
+        return false;
+      },
+      builder: (_, __, ___) =>
+          _button(t, l10n.assetsSidebar, LumitIcons.folders, (_) {
+            if (narrow) {
+              nav.overlay = !nav.overlay;
+            } else {
+              nav.visible = !nav.visible;
+              nav.overlay = false;
+              nav.save();
+            }
+            redraw();
+          },
+              active: nav.overlay || !narrow && b.tree,
+              key: const ValueKey('asset-tree')));
+  final field = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: query,
+      child: search,
+      builder: (_, value, field) => Row(children: [
+            Expanded(child: field!),
+            if (value.text.isNotEmpty)
+              _button(t, l10n.clear, LumitIcons.close, (_) => query.clear())
+          ]));
+  void filter(_Kind? next) {
+    if (next == b.kind) return;
+    clearSelection();
+    b.kind = next;
+    redraw();
+  }
+
+  final types = <_Choice>[
+    (l10n.presetAllTypes, () => filter(null), b.kind == null),
+    for (final kind in _Kind.values.where((e) => e != _Kind.other))
+      (_kindName(kind), () => filter(kind), b.kind == kind),
   ];
-  final field = Expanded(
-      child: ValueListenableBuilder<TextEditingValue>(
-          valueListenable: query,
-          child: search,
-          builder: (_, value, field) => Row(children: [
-                Expanded(child: field!),
-                if (value.text.isNotEmpty || folded)
-                  _button(t, l10n.clear, LumitIcons.close, (_) {
-                    query.clear();
-                    b.searching = false;
-                    redraw();
-                  }),
-              ])));
-  final tools = Row(children: [
-    if (!b.own) ...[
-      _button(t, l10n.assetsSidebar, LumitIcons.folders,
-          (_) => set(() => b.tree = !b.tree),
-          active: b.tree, key: const ValueKey('asset-tree')),
-      const SizedBox(width: 4),
-    ],
-    if (finding)
-      field
-    else ...[
-      Expanded(child: _placeButton(context, b, place, places, go)),
-      _button(t, l10n.assetsSearchTip, LumitIcons.search,
-          (_) => _focusBrowserSearch(b, focus, redraw)),
-    ],
-    const SizedBox(width: 6),
-    if (width >= 250)
-      Segment(tall: _browserRowHeight(t), children: [
-        for (final (view, name, icon) in views)
-          LumitTooltip(
-              message: name,
-              child: SegmentOption(
-                  key: ValueKey('asset-view-${view.name}'),
-                  active: b.view == view,
-                  focusable: true,
-                  horizontalPadding: 6,
-                  onTap: () => set(() => b.view = view),
-                  child: Semantics(
-                      label: name,
-                      button: true,
-                      selected: b.view == view,
-                      child: glyph.LumitIcon(icon,
-                          size: 13,
-                          colour: b.view == view
-                              ? t.textPrimary
-                              : t.textMuted)))),
-      ])
-    else
-      _button(
-          t,
-          l10n.assetsView,
-          views[b.view.index].$3,
-          (at) => _options(context, at, [
-                for (final (view, name, _) in views)
-                  (name, () => set(() => b.view = view), b.view == view)
-              ])),
-    const SizedBox(width: 2),
+  final actions = [
+    _button(t, b.kind == null ? l10n.assetsType : _kindName(b.kind!),
+        LumitIcons.allMedia, (at) => _options(context, at, types),
+        active: b.kind != null, key: const ValueKey('asset-filter')),
+    _button(t, l10n.assetsSelectionStrip, LumitIcons.footage,
+        (_) => set(() => b.strip = !b.strip),
+        active: b.strip, key: const ValueKey('asset-selection-strip')),
+    _button(t, l10n.assetsStrips, LumitIcons.filmstrips,
+        (_) => set(() => b.strips = !b.strips),
+        active: b.strips, key: const ValueKey('asset-view-strips')),
     _button(
         t,
         l10n.projectSortBy,
@@ -343,80 +344,73 @@ Widget _browserHeader(
                 (name, () => set(() => b.sortBy(sort)), b.sort == sort),
               if (b.sort != _Sort.manual) ...[
                 ('', null, null),
-                (l10n.assetsAscending, () => set(() => b.down = false), !b.down),
-                (l10n.assetsDescending, () => set(() => b.down = true), b.down),
-              ],
+                (
+                  l10n.assetsAscending,
+                  () => set(() => b.down = false),
+                  !b.down
+                ),
+                (l10n.assetsDescending, () => set(() => b.down = true), b.down)
+              ]
             ]),
-        key: const ValueKey('asset-sort')),
-  ]);
-  final single = width >= 620 && tabCount == 2;
+        key: const ValueKey('asset-sort'))
+  ];
   return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(
-          projectRowPadding, 6, projectRowPadding, 5),
-      child: single
-          ? Row(children: [
-              tabs,
-              const SizedBox(width: 10),
-              Expanded(child: tools),
-            ])
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [tabs, const SizedBox(height: 5), tools]));
+      padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 6, 5),
+      child: Row(children: [
+        treeButton,
+        const SizedBox(width: 4),
+        Expanded(child: field),
+        if (width >= 288)
+          ...actions
+        else
+          _button(
+              t,
+              l10n.assetsView,
+              LumitIcons.more,
+              (at) => _options(context, at, [
+                    (
+                      l10n.assetsSelectionStrip,
+                      () => set(() => b.strip = !b.strip),
+                      b.strip
+                    ),
+                    (
+                      l10n.assetsStrips,
+                      () => set(() => b.strips = !b.strips),
+                      b.strips
+                    ),
+                    ('', null, null),
+                    ...types,
+                    ('', null, null),
+                    for (final (sort, name) in sorts)
+                      (name, () => set(() => b.sortBy(sort)), b.sort == sort),
+                  ]))
+      ]));
 }
 
-typedef _Tab = ({
-  _Browse browse,
-  String name,
-  Widget Function(Widget child) drop,
-});
+BorderRadius _browserRadius(LumitTheme t) =>
+    BorderRadius.circular(t.m.rowInset > 0 ? t.m.rSm : 0);
 
-/// Project, Library and the folders opened by themselves.
-Widget _tabRow(BuildContext context, List<_Tab> tabs, _Browse shown,
-    ValueChanged<_Browse> show, ValueChanged<_Browse> close) {
+Color _folderColour(LumitTheme t, String id, [int label = 0]) =>
+    t.labelColour(label != 0
+        ? label
+        : 1 + id.codeUnits.fold<int>(0, (n, c) => (n * 31 + c) % 7));
+
+Widget _connectedMark(LumitTheme t) => Padding(
+    padding: const EdgeInsetsDirectional.only(start: 4),
+    child: LumitTooltip(
+        message: l10n.assetsExternal,
+        child:
+            glyph.LumitIcon(LumitIcons.link, size: 12, colour: t.textMuted)));
+
+Widget _dropFrame(BuildContext context, bool over, Widget child) {
   final t = ThemeScope.of(context).theme;
-  return Align(
-      widthFactor: 1,
-      alignment: AlignmentDirectional.centerStart,
-      child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Segment(tall: _browserRowHeight(t), children: [
-            for (final (:browse, :name, :drop) in tabs)
-              drop(Semantics(
-                button: true,
-                selected: browse == shown,
-                child: GestureDetector(
-                  onTertiaryTapUp: browse.own ? (_) => close(browse) : null,
-                  child: SegmentOption(
-                      key: ValueKey('asset-tab-${browse._key}'),
-                      active: browse == shown,
-                      focusable: true,
-                      onTap: () => show(browse),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 140),
-                            child: Text(browse.own ? name : t.kickerCase(name),
-                                style: browse == shown ? t.kickerOn : t.kicker,
-                                maxLines: 1,
-                                textDirection:
-                                    browse.own ? nameDirection(name) : null,
-                                overflow: TextOverflow.ellipsis)),
-                        if (browse.own) ...[
-                          const SizedBox(width: 6),
-                          LumitTooltip(
-                              message: l10n.assetsCloseTab,
-                              child: ControlTap(
-                                  key: ValueKey('asset-close-${browse._key}'),
-                                  onTap: () => close(browse),
-                                  child: HoverMark(
-                                      builder: (_, lit) => glyph.LumitIcon(
-                                          LumitIcons.close,
-                                          size: 10,
-                                          colour: Color.lerp(t.textMuted,
-                                              t.textPrimary, lit)!)))),
-                        ],
-                      ]))))),
-          ])));
+  return Container(
+      foregroundDecoration: over
+          ? BoxDecoration(
+              border: Border.all(color: t.m.drop, width: 1.5),
+              borderRadius: _browserRadius(t))
+          : null,
+      child: child);
 }
 
 typedef _Place = ({
@@ -428,135 +422,26 @@ typedef _Place = ({
   bool folds,
 });
 
-const double _placeHeight = 24;
-
-/// The folders of a tab, drawn beside the items or in the drop-down.
-class _Places extends StatelessWidget {
-  final _Browse b;
-  final List<_Place> places;
-  final void Function(String) go;
-  final void Function(String) fold;
-  final void Function(String)? open;
-  final void Function(String, Offset)? menu;
-  final Widget Function(String, Widget)? drop;
-  const _Places(this.b, this.places,
-      {required this.go,
-      required this.fold,
-      this.open,
-      this.menu,
-      this.drop});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    final shown = <_Place>[];
-    int? under;
-    for (final place in places) {
-      if (under != null && place.depth > under) continue;
-      under = place.folds && b.shut.contains(place.id) ? place.depth : null;
-      shown.add(place);
-    }
-    final firstSmart = shown.indexWhere((p) => p.id.startsWith('~'));
-    return ListView.builder(
-        padding: const EdgeInsets.only(top: 3, bottom: 8),
-        itemExtent: _placeHeight,
-        itemCount: shown.length + (firstSmart < 0 ? 0 : 1),
-        itemBuilder: (context, i) {
-          if (i == firstSmart && firstSmart >= 0) {
-            return Align(
-                alignment: const AlignmentDirectional(-1, .5),
-                child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: Text(t.kickerCase(l10n.assetsSmart),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.kicker)));
-          }
-          final place = shown[firstSmart >= 0 && i > firstSmart ? i - 1 : i];
-          return LayoutBuilder(
-              builder: (context, box) => _row(context, t, place, box.maxWidth));
-        });
-  }
-
-  Widget _row(BuildContext context, LumitTheme t, _Place place, double width) {
-    final on = b.folder == place.id;
-    final folder = place.id.isNotEmpty && !place.id.startsWith('~');
-    final row = Semantics(
-        button: true,
-        selected: on,
-        expanded: place.folds ? !b.shut.contains(place.id) : null,
-        child: HoverFill(
-            selected: on,
-            inset: true,
-            child: ControlTap(
-                key: ValueKey('asset-place-${place.id}'),
-                onTap: () {
-                  final keys = HardwareKeyboard.instance;
-                  if (folder &&
-                      open != null &&
-                      (keys.isControlPressed || keys.isMetaPressed)) {
-                    open!(place.id);
-                  } else {
-                    go(place.id);
-                  }
-                },
-                onTertiaryTapUp:
-                    folder && open != null ? (_) => open!(place.id) : null,
-                onSecondaryTapUp: folder && menu != null
-                    ? (d) => menu!(place.id, d.globalPosition)
-                    : null,
-                child: Padding(
-                    padding: EdgeInsetsDirectional.only(
-                        start: 5 + math.min(place.depth * 12.0,
-                            (width - 104).clamp(0.0, 60.0)), end: 9),
-                    child: Row(children: [
-                      SizedBox(
-                          width: 14,
-                          child: place.folds
-                              ? ControlTap(
-                                  key: ValueKey('asset-fold-${place.id}'),
-                                  onTap: () => fold(place.id),
-                                  child: Center(
-                                      child: Caret(
-                                          colour: t.textMuted,
-                                          direction: !b.shut.contains(place.id)
-                                              ? AxisDirection.down
-                                              : Directionality.of(context) ==
-                                                      TextDirection.rtl
-                                                  ? AxisDirection.left
-                                                  : AxisDirection.right)))
-                              : null),
-                      const SizedBox(width: 3),
-                      glyph.LumitIcon(place.icon,
-                          size: 14,
-                          colour: on ? t.textPrimary : t.textSecondary),
-                      const SizedBox(width: 7),
-                      Expanded(
-                          child: Text(place.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textDirection: nameDirection(place.name),
-                              style: t.body.copyWith(
-                                  color:
-                                      on ? t.textPrimary : t.textSecondary))),
-                      if (place.count case final count?) ...[
-                        const SizedBox(width: 6),
-                        ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: width * .3),
-                            child: Text('$count', style: projectMetaStyle(t),
-                                maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ],
-                    ])))));
-    return drop == null || place.id.startsWith('~')
-        ? row
-        : drop!(place.id, row);
-  }
-}
-
-/// The items with the tree beside them, when there is room for it.
 Widget _besideTree(BuildContext context, _Browse b, double width,
     VoidCallback redraw, Widget Function() places, Widget child) {
-  if (!b.tree || width < _treeRoom) return child;
+  if (!b.tree || width < _treeRoom) {
+    return Stack(fit: StackFit.expand, children: [
+      child,
+      if (b.nav.overlay) ...[
+        GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              b.nav.overlay = false;
+              redraw();
+            }),
+        Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FloatSurface(
+                width: math.min(width, math.max(190, b.nav.width)),
+                child: places())),
+      ]
+    ]);
+  }
   final t = ThemeScope.of(context).theme;
   final rtl = Directionality.of(context) == TextDirection.rtl;
   return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -568,12 +453,12 @@ Widget _besideTree(BuildContext context, _Browse b, double width,
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
             onHorizontalDragUpdate: (d) {
-              b.treeWidth = _treeWidth(b, width) +
+              b.nav.width = _treeWidth(b, width) +
                   (rtl ? -d.primaryDelta! : d.primaryDelta!);
-              b.treeWidth = _treeWidth(b, width);
+              b.nav.width = _treeWidth(b, width);
               redraw();
             },
-            onHorizontalDragEnd: (_) => b.save(),
+            onHorizontalDragEnd: (_) => b.nav.save(),
             child: SizedBox(
                 width: _treeEdge,
                 child: Align(
@@ -588,57 +473,10 @@ Widget _besideTree(BuildContext context, _Browse b, double width,
 
 const double _treeEdge = 5;
 double _treeWidth(_Browse b, double width) =>
-    b.treeWidth.clamp(110, math.max(110, width * .5));
+    b.nav.width.clamp(110, math.max(110, width * .5));
 double _besideWidth(_Browse b, double width) => b.tree && width >= _treeRoom
     ? width - _treeWidth(b, width) - _treeEdge
     : width;
-
-Widget _placeButton(BuildContext context, _Browse b, String name,
-    List<_Place> Function() places, void Function(String) go) {
-  final t = ThemeScope.of(context).theme;
-  return SizedBox(
-      height: _browserRowHeight(t),
-      child: Builder(
-          builder: (context) => HouseButton(
-              key: const ValueKey('asset-where'),
-              dropdown: true,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              onPressed: () {
-                final box = context.findRenderObject() as RenderBox;
-                final rows = places();
-                showLumitPopup<void>(
-                    context: context,
-                    position: box.localToGlobal(Offset(0, box.size.height + 2)),
-                    builder: (close) => FloatSurface(
-                        width: math.max(box.size.width, 210),
-                        child: SizedBox(
-                            height: math.min(
-                                320, (rows.length + 1) * _placeHeight + 12),
-                            child: StatefulBuilder(
-                                builder: (context, set) => _Places(b, rows,
-                                        go: (id) {
-                                      close(null);
-                                      go(id);
-                                    },
-                                        fold: (id) => set(() {
-                                              if (!b.shut.remove(id)) {
-                                                b.shut.add(id);
-                                              }
-                                            }))))));
-              },
-              child: Row(children: [
-                glyph.LumitIcon(LumitIcons.folder,
-                    size: 13, colour: t.textSecondary),
-                const SizedBox(width: 6),
-                Expanded(
-                    child: Text(name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textDirection: nameDirection(name))),
-                const SizedBox(width: 4),
-                Caret(colour: t.textMuted),
-              ]))));
-}
 
 Widget _navigation(
     BuildContext context,
@@ -690,11 +528,8 @@ Widget _navigation(
           ])));
 }
 
-/// Whether the path to the open folder is worth a row: never while the tree or
-/// the drop-down already says where this is.
 bool _navigates(_Browse b) =>
-    !b.tree &&
-    (b.folder != b.root || b.back.isNotEmpty || b.forward.isNotEmpty);
+    b.folder.isNotEmpty || b.back.isNotEmpty || b.forward.isNotEmpty;
 
 Widget _sizeSlider(LumitTheme t, _Browse b, ValueChanged<double> resize) =>
     LumitTooltip(
@@ -703,11 +538,10 @@ Widget _sizeSlider(LumitTheme t, _Browse b, ValueChanged<double> resize) =>
             valueListenable: b.zoom,
             builder: (_, size, __) => HouseSlider(
                   key: const ValueKey('asset-size'),
-                  width: 78,
+                  width: 74,
                   min: 0,
                   max: 100,
                   value: size,
-                  step: 1,
                   showValue: false,
                   onChangeLive: resize,
                   onChangeEnd: () {
@@ -720,3 +554,21 @@ Widget _sizeSlider(LumitTheme t, _Browse b, ValueChanged<double> resize) =>
                     b.save();
                   },
                 )));
+
+Widget _selectionStrip(
+        LumitTheme t, Widget strip, Object? payload, String name) =>
+    Container(
+        key: const ValueKey('asset-selected-strip'),
+        height: 92,
+        padding: const EdgeInsetsDirectional.fromSTEB(8, 7, 8, 2),
+        decoration: BoxDecoration(
+            border: Border(top: BorderSide(width: t.m.edge, color: t.m.line))),
+        child: payload == null
+            ? strip
+            : LiftDraggable<Object>(
+                data: payload,
+                feedback: FloatSurface(
+                    child: Padding(
+                        padding: const EdgeInsets.all(7),
+                        child: Text(name, style: t.body))),
+                child: strip));

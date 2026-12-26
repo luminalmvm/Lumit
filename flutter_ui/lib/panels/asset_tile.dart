@@ -182,8 +182,8 @@ class _AssetTile extends StatefulWidget {
 
   /// The parts compositions show, and the part marked to bring in, in seconds.
   final List<_Range> used;
-  final _Range? range;
-  final ValueChanged<_Range>? onRange;
+  final BridgeFootageTrim? range;
+  final ValueChanged<BridgeFootageTrim?>? onRange;
   final VoidCallback? onStar;
   final void Function(int)? onPosition;
   final void Function(BridgeMediaInfo)? onFacts;
@@ -271,13 +271,11 @@ class _AssetTileState extends State<_AssetTile> {
         if (!mounted) return;
         if (facts case final f?) {
           widget.onFacts?.call(f);
-          if (!f.isStill && f.fpsDen > 0) {
-            count = (_seconds(f) * f.fpsNum / f.fpsDen).round();
+          if (!f.isStill) {
+            count = LumitUiState.framesOf(LumitUiState.sourceClock(f));
           }
         }
-        if (audio) {
-          count = (_seconds(facts) * 30).ceil().clamp(1, 1 << 40);
-        } else if (preview) {
+        if (!audio && preview) {
           _show(await source.still());
         }
       }
@@ -373,88 +371,83 @@ class _AssetTileState extends State<_AssetTile> {
     }
   }
 
-  // Marking a part: a sideways drag along a filmstrip. A drag that starts on
-  // the marked part, or goes upwards, carries the clip instead.
-
-  static const double _grip = 6;
   final _escape = DragEscape();
-  (double, double)? _marking;
+  RegionDrag? _drag;
+  FrameRegion? _marking;
 
-  (double, double)? _shown(double seconds) {
-    if (_marking case (final a, final b)) {
-      return (math.min(a, b), math.max(a, b));
-    }
-    final range = widget.range;
-    if (range == null || seconds <= 0) return null;
-    return (
-      (range.from / seconds).clamp(0.0, 1.0),
-      (range.to / seconds).clamp(0.0, 1.0)
-    );
+  FrameRegion? get _region {
+    if (_marking != null) return _marking;
+    final trim = widget.range;
+    final info = facts;
+    if (trim == null || info == null || count < 2) return null;
+    final bounds =
+        LumitUiState.sourceBounds(LumitUiState.sourceClock(info), trim);
+    if (bounds.start == null && bounds.end == null) return null;
+    final first = (bounds.start ?? 0).clamp(0, count - 1);
+    return (start: first, end: (bounds.end ?? count).clamp(first + 1, count));
   }
 
-  bool _marks(double x, double width, double seconds) {
+  bool _marks(TimelineAxis axis, PointerEvent e) {
     final keys = HardwareKeyboard.instance;
     if (keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed) {
       return false;
     }
-    final now = _shown(seconds);
-    if (now == null) return true;
-    final (from, to) = (now.$1 * width, now.$2 * width);
-    return x < from + _grip || x > to - _grip;
+    final now = _region;
+    final x = e.localPosition.dx;
+    return now == null ||
+        e.buttons == kSecondaryButton ||
+        RegionDrag.edgeAt(axis, x, now) != null ||
+        x < axis.xOf(now.start) ||
+        x > axis.xOf(now.end);
   }
 
-  void _mark(double x, double width) {
-    if (!_escape.running) return;
-    final at = (x / width).clamp(0.0, 1.0);
-    setState(() => _marking = (_marking!.$1, at));
-    seek(at);
+  void _mark(TimelineAxis axis, double x) {
+    final drag = _drag;
+    if (!_escape.running || drag == null) return;
+    final frame = axis.frameAt(x + drag.offset).clamp(0, count);
+    setState(() => _marking = drag.span(frame, count));
+    seek(frame / count);
   }
 
-  Widget _marker(double width, double seconds, Widget child) =>
-      widget.onRange == null || seconds <= 0 || count < 2 || missing
-          ? child
-          : RawGestureDetector(
-              gestures: {
-                _RangeDrag: GestureRecognizerFactoryWithHandlers<_RangeDrag>(
-                    () => _RangeDrag(),
-                    (drag) => drag
-                      ..takes = ((at) => _marks(at.dx, width, seconds))
-                      ..onStart = (d) {
-                        final x = d.localPosition.dx;
-                        final now = _shown(seconds);
-                        final at = (x / width).clamp(0.0, 1.0);
-                        _escape.begin(() => setState(() => _marking = null));
-                        setState(() => _marking = switch (now) {
-                              (final a, final b)
-                                  when (x - a * width).abs() <= _grip =>
-                                (b, a),
-                              (final a, final b)
-                                  when (x - b * width).abs() <= _grip =>
-                                (a, b),
-                              _ => (at, at),
-                            });
-                      }
-                      ..onUpdate = ((d) => _mark(d.localPosition.dx, width))
-                      ..onCancel = _escape.revert
-                      ..onEnd = (_) {
-                        final range = _shown(seconds);
-                        final keep = _escape.end();
-                        setState(() => _marking = null);
-                        if (!keep || range == null) return;
-                        if ((range.$2 - range.$1) * width < 3) return;
-                        widget.onRange!(
-                            (from: range.$1 * seconds, to: range.$2 * seconds));
-                      }),
-              },
-              child: child);
+  Widget _marker(TimelineAxis axis, Widget child) => widget.onRange == null ||
+          facts == null ||
+          count < 2 ||
+          missing
+      ? child
+      : RawGestureDetector(gestures: {
+          _RangeDrag: GestureRecognizerFactoryWithHandlers<_RangeDrag>(
+              () => _RangeDrag(),
+              (drag) => drag
+                ..takes = ((event) => _marks(axis, event))
+                ..onStart = (d) {
+                  final x = d.localPosition.dx;
+                  final now = _region;
+                  final edge =
+                      drag.secondary ? null : RegionDrag.edgeAt(axis, x, now);
+                  _drag = RegionDrag(axis, x, left: edge, region: now);
+                  _escape.begin(() => setState(() => _marking = null));
+                }
+                ..onUpdate = ((d) => _mark(axis, d.localPosition.dx))
+                ..onCancel = _escape.revert
+                ..onEnd = (_) {
+                  final span = _marking;
+                  final keep = _escape.end();
+                  setState(() => _marking = null);
+                  if (!keep || span == null || span.end <= span.start) return;
+                  widget.onRange!(LumitUiState.sourceTrim(
+                      LumitUiState.sourceClock(facts!), span.start, span.end));
+                }),
+        }, child: child);
 
   /// A picture or a strip, with what lies over it.
   Widget _well(LumitTheme t, double seconds, Widget Function(Size) inside) {
     final picture = LayoutBuilder(builder: (context, box) {
       final width = box.maxWidth;
-      final range = _shown(seconds);
+      final range = _region;
+      final axis = TimelineAxis(frames: count, width: width, inset: 0);
       final at = location;
-      final time = at != null && seconds > 0 && width >= 90 ? at * seconds : null;
+      final time =
+          at != null && seconds > 0 && width >= 90 ? at * seconds : null;
       final star = widget.onStar != null && (hover || widget.favourite);
       return MouseRegion(
           onEnter: (_) {
@@ -473,25 +466,20 @@ class _AssetTileState extends State<_AssetTile> {
             seek(null);
           },
           child: _marker(
-              width,
-              seconds,
+              axis,
               ClipRRect(
                   borderRadius: BorderRadius.circular(t.tokens.rSm),
                   child: ColoredBox(
                       color: t.surface0,
                       child: Stack(fit: StackFit.expand, children: [
                         inside(box.biggest),
-                        if (seconds > 0 && (widget.used.isNotEmpty || range != null))
+                        if (seconds > 0 && widget.used.isNotEmpty)
                           IgnorePointer(
                               child: CustomPaint(
-                                  painter: _PartsPainter(
-                                      used: [
-                                for (final part in widget.used)
-                                  (part.from / seconds, part.to / seconds)
-                              ],
-                                      range: range,
-                                      ink: t.textPrimary,
-                                      ground: t.surface0))),
+                                  painter: _PartsPainter(used: [
+                            for (final part in widget.used)
+                              (part.from / seconds, part.to / seconds)
+                          ], ink: t.textPrimary, ground: t.surface0))),
                         if (at != null && (count > 1 || audio))
                           Positioned(
                               left: (width - 1) * at,
@@ -509,12 +497,18 @@ class _AssetTileState extends State<_AssetTile> {
                                       textDirection: TextDirection.ltr,
                                       style: projectMetaStyle(t)
                                           .copyWith(color: t.textPrimary)))),
+                        if (range != null) ...[
+                          RegionShade(axis: axis, region: range),
+                          RegionHandles(axis: axis, region: range),
+                        ],
                         if (star)
                           PositionedDirectional(
                               top: 4,
                               end: 4,
                               child: _backed(
-                                  t, _starButton(t, widget.favourite, widget.onStar),
+                                  t,
+                                  _starButton(
+                                      t, widget.favourite, widget.onStar),
                                   pad: 3)),
                       ])))));
     });
@@ -563,11 +557,12 @@ class _AssetTileState extends State<_AssetTile> {
     final shape = info != null && info.width > 0 && info.height > 0
         ? (info.width / info.height).clamp(.5, 2.4)
         : 16 / 9;
-    final cell = box.height * shape;
-    if (audio || missing || cell <= 0 || count < 2) {
+    final ideal = box.height * shape;
+    if (audio || missing || ideal <= 0 || box.width <= 0 || count < 2) {
       return _still(t, seconds, box);
     }
-    final cells = (box.width / cell).ceil();
+    final cells = math.max(1, (box.width / ideal).round());
+    final cell = box.width / cells;
     _cells = [
       for (var i = 0; i < cells; i++)
         (((i + .5) * cell / box.width).clamp(0.0, 1.0) * _places).round() *
@@ -610,7 +605,7 @@ class _AssetTileState extends State<_AssetTile> {
             ? 0.0
             : _seconds(info);
     final face = switch (widget.view) {
-      _View.list => _skim(_row(t, info, seconds), seconds),
+      _View.list => _row(t, info, seconds),
       _View.pictures => _card(t, seconds),
       _View.strips => _strip(t, seconds),
     };
@@ -625,17 +620,17 @@ class _AssetTileState extends State<_AssetTile> {
             child: face));
   }
 
-  Widget _icon(LumitTheme t) => glyph.LumitIcon(
-      missing ? LumitIcons.missing : widget.icon,
-      size: projectRowIconSize,
-      colour: missing
-          ? t.warning
-          : widget.tint ??
-              switch (widget.type) {
-                _Kind.audio => t.labelColour(6),
-                _Kind.video || _Kind.stills => t.labelColour(1),
-                _ => t.textMuted,
-              });
+  Widget _icon(LumitTheme t) =>
+      glyph.LumitIcon(missing ? LumitIcons.missing : widget.icon,
+          size: projectRowIconSize,
+          colour: missing
+              ? t.warning
+              : widget.tint ??
+                  switch (widget.type) {
+                    _Kind.audio => t.labelColour(6),
+                    _Kind.video || _Kind.stills => t.labelColour(1),
+                    _ => t.textMuted,
+                  });
 
   Widget _card(LumitTheme t, double seconds) =>
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -656,40 +651,55 @@ class _AssetTileState extends State<_AssetTile> {
                     ]))),
       ]);
 
-  Widget _strip(LumitTheme t, double seconds) =>
-      ValueListenableBuilder<double>(
-          valueListenable: widget.longest!,
-          builder: (context, longest, _) =>
-              LayoutBuilder(builder: (context, box) {
-                final high = box.maxHeight - _captionHeight;
-                final least = math.min(high * 16 / 9, box.maxWidth);
-                final wide = longest <= 0 || seconds <= 0
-                    ? least
-                    : (box.maxWidth * seconds / longest)
-                        .clamp(least, box.maxWidth);
-                return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                          width: wide,
-                          height: high,
-                          child: _well(
-                              t, seconds, (box) => _film(t, seconds, box))),
-                      SizedBox(
-                          height: _captionHeight,
-                          child: Row(children: [
-                            _icon(t),
-                            const SizedBox(width: 6),
-                            Flexible(child: widget.title),
-                            if (seconds > 0 && !missing) ...[
-                              const SizedBox(width: 10),
-                              Text(_duration(seconds),
-                                  textDirection: TextDirection.ltr,
-                                  style: projectMetaStyle(t)),
-                            ],
-                          ])),
-                    ]);
-              }));
+  Widget _strip(LumitTheme t, double seconds) {
+    Widget film(double longest) => LayoutBuilder(builder: (context, box) {
+          final high = box.maxHeight - _captionHeight;
+          final marks = widget.longest == null && seconds > 0 ? _region : null;
+          final least = math.min(high * 16 / 9, box.maxWidth);
+          final wide = widget.longest == null
+              ? box.maxWidth
+              : longest <= 0 || seconds <= 0
+                  ? least
+                  : (box.maxWidth * seconds / longest)
+                      .clamp(least, box.maxWidth);
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                    width: wide,
+                    height: high,
+                    child: _well(t, seconds, (box) => _film(t, seconds, box))),
+                SizedBox(
+                    height: _captionHeight,
+                    child: Row(children: [
+                      _icon(t),
+                      const SizedBox(width: 6),
+                      Flexible(child: widget.title),
+                      if (seconds > 0 && !missing) ...[
+                        const SizedBox(width: 10),
+                        if (marks != null && box.maxWidth >= 318)
+                          Text(
+                              '${timecodeOfSecondsMs(marks.start * seconds / count)} – ${timecodeOfSecondsMs(marks.end * seconds / count)}',
+                              textDirection: TextDirection.ltr,
+                              style: projectMetaStyle(t))
+                        else
+                          Text(_duration(seconds),
+                              textDirection: TextDirection.ltr,
+                              style: projectMetaStyle(t)),
+                        if (marks != null && widget.onRange != null)
+                          _button(t, l10n.assetsClearRange, LumitIcons.reset,
+                              (_) => widget.onRange!(null),
+                              key: const ValueKey('asset-clear-range')),
+                      ],
+                    ])),
+              ]);
+        });
+    final longest = widget.longest;
+    return longest == null
+        ? film(seconds)
+        : ValueListenableBuilder<double>(
+            valueListenable: longest, builder: (_, value, __) => film(value));
+  }
 
   Widget _row(LumitTheme t, BridgeMediaInfo? info, double seconds) {
     final meta = projectMetaStyle(t);
@@ -749,10 +759,8 @@ Widget _starButton(LumitTheme t, bool on, VoidCallback? star) => LumitTooltip(
             size: projectRowIconSize,
             colour: on ? t.textPrimary : t.textMuted)));
 
-Widget _ring(LumitTheme t, bool on, Widget child) => Stack(
-    fit: StackFit.expand,
-    clipBehavior: Clip.none,
-    children: [
+Widget _ring(LumitTheme t, bool on, Widget child) =>
+    Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
       child,
       if (on)
         Positioned(
@@ -772,60 +780,42 @@ class _RangeDrag extends HorizontalDragGestureRecognizer {
   _RangeDrag()
       : super(
             supportedDevices: dragDevices,
-            allowedButtonsFilter: (buttons) => buttons == kPrimaryButton) {
+            allowedButtonsFilter: (buttons) =>
+                buttons == kPrimaryButton || buttons == kSecondaryButton) {
     dragStartBehavior = DragStartBehavior.down;
   }
-  bool Function(Offset at)? takes;
+  bool secondary = false;
+  bool Function(PointerEvent)? takes;
   @override
-  bool isPointerAllowed(PointerEvent event) =>
-      (takes?.call(event.localPosition) ?? false) &&
-      super.isPointerAllowed(event);
+  bool isPointerAllowed(PointerEvent event) {
+    secondary = event.buttons == kSecondaryButton;
+    return (takes?.call(event) ?? false) && super.isPointerAllowed(event);
+  }
 }
 
-/// The marked part of a clip, and a line under the parts compositions show.
 class _PartsPainter extends CustomPainter {
   final List<(double, double)> used;
-  final (double, double)? range;
   final Color ink, ground;
   const _PartsPainter(
-      {required this.used,
-      required this.range,
-      required this.ink,
-      required this.ground});
+      {required this.used, required this.ink, required this.ground});
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint();
-    if (range case (final from, final to)) {
-      final box = Rect.fromLTRB(
-          from * size.width, 0, math.max(from * size.width + 2, to * size.width), size.height);
-      paint.color = ground.withValues(alpha: .5);
-      canvas
-        ..drawRect(Rect.fromLTRB(0, 0, box.left, size.height), paint)
-        ..drawRect(Rect.fromLTRB(box.right, 0, size.width, size.height), paint);
-      canvas.drawRect(
-          box.deflate(1),
-          Paint()
-            ..color = ink
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2);
-    }
     for (final (from, to) in used) {
       final line = Rect.fromLTRB(from.clamp(0, 1) * size.width, size.height - 2,
           to.clamp(0, 1) * size.width, size.height);
       if (line.width <= 0) continue;
       canvas
-        ..drawRect(line.translate(0, -1), paint..color = ground.withValues(alpha: .5))
+        ..drawRect(
+            line.translate(0, -1), paint..color = ground.withValues(alpha: .5))
         ..drawRect(line, paint..color = ink.withValues(alpha: .85));
     }
   }
 
   @override
   bool shouldRepaint(_PartsPainter old) =>
-      old.range != range ||
-      old.ink != ink ||
-      old.ground != ground ||
-      !listEquals(old.used, used);
+      old.ink != ink || old.ground != ground || !listEquals(old.used, used);
 }
 
 class _FilmPainter extends CustomPainter {
@@ -852,8 +842,8 @@ class _FilmPainter extends CustomPainter {
       if (sheet case final sheet?) {
         final shown = i == under ? at! : frame / math.max(1, count - 1);
         final wide = sheet.width / 24;
-        final from = Rect.fromLTWH((shown * 23).round() * wide, 0, wide,
-            sheet.height.toDouble());
+        final from = Rect.fromLTWH(
+            (shown * 23).round() * wide, 0, wide, sheet.height.toDouble());
         canvas.drawImageRect(
             sheet, from, box, Paint()..filterQuality = FilterQuality.medium);
         continue;
@@ -879,7 +869,7 @@ class _FolderTile extends StatefulWidget {
   final Widget title;
   final int? count;
   final Color? tint;
-  final String icon;
+  final bool connected;
   final bool selected, favourite;
   final VoidCallback? onStar;
 
@@ -892,7 +882,7 @@ class _FolderTile extends StatefulWidget {
       required this.title,
       required this.pictures,
       required this.stamp,
-      this.icon = LumitIcons.folder,
+      this.connected = false,
       this.count,
       this.tint,
       this.selected = false,
@@ -954,10 +944,13 @@ class _FolderTileState extends State<_FolderTile> {
   }
 
   Widget _name(LumitTheme t) => Row(children: [
-        glyph.LumitIcon(widget.icon,
-            size: projectRowIconSize, colour: widget.tint ?? t.labelColour(0)),
-        const SizedBox(width: 6),
+        if (widget.view != _View.pictures || images.isNotEmpty) ...[
+          glyph.LumitIcon(LumitIcons.folder,
+              size: projectRowIconSize, colour: widget.tint ?? t.textMuted),
+          const SizedBox(width: 6),
+        ],
         Expanded(child: widget.title),
+        if (widget.connected) _connectedMark(t),
         if (widget.onStar != null &&
             widget.view != _View.pictures &&
             (hover || widget.favourite)) ...[
@@ -987,7 +980,8 @@ class _FolderTileState extends State<_FolderTile> {
             ]));
     if (images.isEmpty) {
       return Center(
-          child: glyph.LumitIcon(widget.icon, size: 28, colour: t.textMuted));
+          child: glyph.LumitIcon(LumitIcons.folder,
+              size: 28, colour: widget.tint ?? t.textMuted));
     }
     return Padding(
         padding: const EdgeInsets.all(5),
@@ -1008,11 +1002,13 @@ class _FolderTileState extends State<_FolderTile> {
                 selected: widget.selected,
                 inset: widget.view == _View.list,
                 radius: BorderRadius.circular(t.m.rSm),
-                child: Padding(
-                    padding: EdgeInsets.symmetric(
-                        horizontal:
-                            widget.view == _View.list ? projectRowPadding : 7),
-                    child: _name(t)))
+                child: SizedBox.expand(
+                    child: Padding(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: widget.view == _View.list
+                                ? projectRowPadding
+                                : 7),
+                        child: _name(t))))
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Expanded(
                     child: _ring(
@@ -1043,10 +1039,7 @@ class _AudioSkim extends StatefulWidget {
   final double seconds;
   final Widget child;
   const _AudioSkim(
-      {super.key,
-      required this.path,
-      required this.seconds,
-      required this.child});
+      {required this.path, required this.seconds, required this.child});
   @override
   State<_AudioSkim> createState() => _AudioSkimState();
 }

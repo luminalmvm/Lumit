@@ -1,5 +1,7 @@
 part of 'project_panel_frb.dart';
 
+typedef _BrowseAnchor = ({String id, int index, double offset, double clipped});
+
 typedef _Band = ({
   int first,
   int end,
@@ -10,6 +12,7 @@ typedef _Band = ({
 });
 
 const double _gap = 8, _lineGap = 10;
+const double _pictureStart = 30;
 
 /// The name under a picture or a filmstrip.
 const double _captionHeight = 22;
@@ -22,10 +25,12 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   final double width;
   final bool rtl;
   final _View view;
+  final double listHeight;
   late final double bottom;
   _BrowserLayout(_Browse b, this.width, int count,
       {int folders = 0, this.rtl = false})
-      : view = b.view {
+      : view = b.view,
+        listHeight = projectRowHeight + math.min(b.size, _pictureStart) * .5 {
     var top = view == _View.list ? 0.0 : _gap;
     final available = math.max(1.0, width - 2 * _edge);
     void band(int from, int to, double least, double Function(double) tall,
@@ -33,13 +38,15 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
       final cols = least.isInfinite
           ? 1
           : math.max(1, ((available + _gap) / (least + _gap)).floor());
-      final cell = (available + _gap) / cols - _gap;
+      final cell = view == _View.pictures
+          ? math.min(available, least)
+          : (available + _gap) / cols - _gap;
+      final height = tall(cell);
       for (var i = from; i < to; i += cols) {
         final end = math.min(to, i + cols);
         for (var j = i; j < end; j++) {
           _rows.add(_bands.length);
         }
-        final height = tall(cell);
         _bands.add((
           first: i,
           end: end,
@@ -54,10 +61,13 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
 
     switch (view) {
       case _View.list:
-        band(0, count, double.infinity, (_) => projectRowHeight, 0);
+        band(0, count, double.infinity, (_) => listHeight, 0);
       case _View.pictures:
-        final least = width < 260 ? 76 + b.size * .4 : 96 + b.size * 1.05;
-        band(0, count, least, (cell) => cell * 9 / 16 + _captionHeight,
+        final small = (available * .4).clamp(72.0, 100.0);
+        final large = math.min(available, 320.0);
+        final fraction = (b.size - _pictureStart) / (100 - _pictureStart);
+        final width = small + (large - small) * fraction;
+        band(0, count, width, (cell) => cell * 9 / 16 + _captionHeight,
             _lineGap);
       case _View.strips:
         band(0, folders, 118, (_) => 26, 4);
@@ -151,7 +161,8 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
   }
 
   void resize(_Browse b, double size, ScrollController scroll, int cursor,
-      _BrowserLayout Function() latest) {
+      String Function(int) idAt) {
+    if (size == b.size) return;
     if (scroll.hasClients && _rows.isNotEmpty) {
       final pos = scroll.position;
       final picked =
@@ -159,20 +170,39 @@ class _BrowserLayout extends SliverGridDelegate implements SliverGridLayout {
       final visible = picked != null &&
           picked.top >= pos.pixels &&
           picked.top < pos.pixels + pos.viewportDimension;
-      final index =
-          visible ? cursor : getMinChildIndexForScrollOffset(pos.pixels);
-      final focus = b.focus ??=
-          (index: index, offset: _bands[_rows[index]].top - pos.pixels);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!scroll.hasClients || size != b.size) return;
-        final layout = latest();
-        if (focus.index >= layout._rows.length) return;
-        final y = layout._bands[layout._rows[focus.index]].top - focus.offset;
-        final at = y.clamp(0.0, scroll.position.maxScrollExtent);
-        if (scroll.offset != at) scroll.jumpTo(at);
-      });
+      final index = visible ? cursor : getMinChildIndexForScrollOffset(pos.pixels);
+      final row = _bands[_rows[index]];
+      final offset = row.top - pos.pixels;
+      b.pending = b.focus ??= (
+        id: idAt(index),
+        index: index,
+        offset: math.max(0.0, offset),
+        clipped: math.max(0.0, -offset) / (row.height + row.under),
+      );
     }
     b.zoom.value = size;
+  }
+
+  void anchor(_Browse b, ZoomAnchoredScrollController scroll,
+      String Function(int) idAt) {
+    final focus = b.pending;
+    if (focus == null) return;
+    b.pending = null;
+    if (_rows.isEmpty) return;
+    var index = focus.index;
+    if (index >= _rows.length || idAt(index) != focus.id) {
+      index = -1;
+      for (var i = 0; i < _rows.length; i++) {
+        if (idAt(i) == focus.id) {
+          index = i;
+          break;
+        }
+      }
+      if (index < 0) return;
+    }
+    final row = _bands[_rows[index]];
+    scroll.holdPixels(row.top - focus.offset +
+        focus.clipped * (row.height + row.under));
   }
 
   void reveal(ScrollController scroll, int at) {

@@ -176,7 +176,7 @@ class SavedSession {
 
   /// The folder the Project panel shows, and the folders open beside it.
   final String projectFolder;
-  final List<String> projectTabs;
+  final List<String> projectPins;
 
   const SavedSession({
     this.openComps = const [],
@@ -202,7 +202,7 @@ class SavedSession {
     this.posters = const {},
     this.recentItems = const [],
     this.projectFolder = '',
-    this.projectTabs = const [],
+    this.projectPins = const [],
   });
 
   Map<String, dynamic> toJson() => {
@@ -223,7 +223,7 @@ class SavedSession {
         if (posters.isNotEmpty) 'posters': posters,
         if (recentItems.isNotEmpty) 'recent_items': recentItems,
         if (projectFolder.isNotEmpty) 'project_folder': projectFolder,
-        if (projectTabs.isNotEmpty) 'project_tabs': projectTabs,
+        if (projectPins.isNotEmpty) 'project_tabs': projectPins,
         'viewer_looks': {
           for (final e in viewerLooks.entries)
             e.key: {'stops': e.value.stops, 'tone_map': e.value.toneMap},
@@ -335,7 +335,7 @@ class SavedSession {
         recentItems: _idsFromJson(j['recent_items']),
         projectFolder:
             j['project_folder'] is String ? j['project_folder'] : '',
-        projectTabs: _idsFromJson(j['project_tabs']),
+        projectPins: _idsFromJson(j['project_tabs']),
       );
 
   static List<String> _idsFromJson(Object? raw) =>

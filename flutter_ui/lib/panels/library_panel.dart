@@ -3,7 +3,7 @@ part of 'project_panel_frb.dart';
 class _LibraryTemplate extends TemplateDragData {
   final Set<String> ids;
   _LibraryTemplate(super.path, super.label, this.ids,
-      {super.seconds, super.pictureInput});
+      {super.seconds, super.pictureInput, required super.unpackable});
 }
 
 typedef _Listed = ({List<LibraryAsset> items, List<String> keys, bool gone});
@@ -53,16 +53,12 @@ Future<_Listed> _listFolder(String top, String id, {required bool deep}) =>
 
 class _LibraryContents extends StatefulWidget {
   final _Browse browse;
-  final Widget tabs;
-  final int tabCount;
-  final ValueChanged<String> openTab;
+  final _ProjectPanelFrbState owner;
   final ValueChanged<List<ItemReference>> added;
   const _LibraryContents(
       {super.key,
       required this.browse,
-      required this.tabs,
-      required this.tabCount,
-      required this.openTab,
+      required this.owner,
       required this.added});
   @override
   State<_LibraryContents> createState() => _LibraryContentsState();
@@ -84,7 +80,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   final taps = DoubleTap();
   String? tapped;
   final positions = <String, int>{};
-  final scroll = ScrollController();
+  final scroll = ZoomAnchoredScrollController();
   final search = TextEditingController();
   final focus = ControlFocusNode();
   Map<String, LibraryAsset> get external => b.external;
@@ -106,6 +102,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   void initState() {
     super.initState();
     lib = MediaLibrary.current..addListener(_catalogChanged);
+    lib.markChanges.addListener(_onMarks);
     final ui = context.read<LumitUiState>();
     b = widget.browse;
     _roots = _connectedRoots;
@@ -114,9 +111,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     anchor = b.anchor;
     cursor = b.cursor;
     _restoreScroll(scroll, b);
-    scroll.addListener(() {
-      if (scroll.hasClients) b.offsets[b.folder] = scroll.offset;
-    });
+
     search.addListener(_search);
     ui.panelSearchRequest.addListener(_focusSearch);
     ui.selectAllRequest.addListener(_selectAll);
@@ -141,7 +136,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   late final LumitUiState bound;
   void _reveal() {
     final id = bound.libraryPickRequest.value;
-    if (id == null || b.own) return;
+    if (id == null) return;
     lib.ready.then((_) {
       if (!mounted || id != bound.libraryPickRequest.value) return;
       bound.libraryPickRequest.value = null;
@@ -160,7 +155,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   void _focusSearch() {
     if (bound.searchRequestIsFor(Panel.project)) {
-      _focusBrowserSearch(b, focus, _redraw);
+      focus.requestFocus();
     }
   }
 
@@ -193,6 +188,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
           if (e.kind == AssetKind.external) e.id: e.path,
       };
 
+  void _onMarks() {
+    if (lib.markChanges.value != null) _redraw();
+  }
+
   void _catalogChanged() {
     final roots = _connectedRoots;
     if (!mapEquals(roots, _roots)) {
@@ -207,7 +206,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     }
     _listing = null;
     if (_gone(b.folder)) {
-      _enter(b.root, 0);
+      _enter('', 0);
       return;
     }
     _redraw();
@@ -220,18 +219,24 @@ class _LibraryContentsState extends State<_LibraryContents> {
     if (mounted) setState(() {});
   }
 
+  void _remember() {
+    b
+      ..query = search.text
+      ..anchor = anchor
+      ..cursor = cursor
+      ..remember(scroll);
+  }
+
   @override
   void dispose() {
     generation++;
     bound.panelSearchRequest.removeListener(_focusSearch);
     bound.selectAllRequest.removeListener(_selectAll);
     bound.libraryPickRequest.removeListener(_reveal);
-    b.query = search.text;
-    b.anchor = anchor;
-    b.cursor = cursor;
     watcher?.cancel();
     _forgetFolders();
     debounce?.cancel();
+    lib.markChanges.removeListener(_onMarks);
     lib.removeListener(_catalogChanged);
     search.dispose();
     focus.dispose();
@@ -241,13 +246,20 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   void _enter(String id, int history) {
-    if (_gone(id)) id = b.root;
+    if (_gone(id)) id = '';
+    b
+      ..cursor = cursor
+      ..anchor = anchor
+      ..query = search.text;
     b.go(id, scroll, history: history);
-    if (!b.own) b.save();
-    _clear();
+    b.save();
+    anchor = b.anchor;
+    cursor = b.cursor;
     _listing = null;
-    search.clear();
-    query = '';
+    search.removeListener(_search);
+    search.text = b.query;
+    search.addListener(_search);
+    query = b.query;
     listed = const [];
     _forgetFolders();
     final keep = {for (final (id, _) in _trail) id, ...b.back, ...b.forward};
@@ -332,7 +344,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
           ];
     if (!mounted || token != generation) return;
     final gone = connected != null && found.single.gone;
-    if (gone == missing && query == requested && listEquals(found, listed)) return;
+    if (gone == missing && query == requested && listEquals(found, listed)) {
+      return;
+    }
     query = requested;
     missing = gone;
     listed = found;
@@ -358,83 +372,15 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   List<(String, String)> get _trail {
-    final top = (b.root, b.own ? find(b.root)?.name ?? '' : l10n.assetsLibrary);
+    final top = ('', l10n.assetsLibrary);
     if (b.smart) return [top, (b.folder, _smartName(b.folder))];
     final result = <(String, String)>[];
     var e = find(b.folder);
-    while (e != null && e.id != b.root && result.length < 128) {
+    while (e != null && e.id != '' && result.length < 128) {
       result.insert(0, (e.id, e.name));
       e = find(e.parent);
     }
     return [top, ...result];
-  }
-
-  List<_Place> _places() {
-    final inside = <String, List<LibraryAsset>>{};
-    var all = 0, stars = 0;
-    for (final e in lib.entries.values) {
-      final parent = lib.entries.containsKey(e.parent) ? e.parent : '';
-      if (e.folder) {
-        (inside[parent] ??= []).add(e);
-      } else {
-        all++;
-      }
-      if (e.favourite) stars++;
-    }
-    final open = _trail;
-    List<_Place> under(String id, int depth) {
-      final rows = <_Place>[];
-      for (final e in [
-        ...?inside[id]
-      ]..sort((a, c) => a.name.toLowerCase().compareTo(c.name.toLowerCase()))) {
-        final connected = e.kind == AssetKind.external;
-        var below = depth > 64 ? const <_Place>[] : under(e.id, depth + 1);
-        if (connected) {
-          below = [
-            for (final (i, (id, name))
-                in open.where((v) => v.$1.startsWith('${e.id}|')).indexed)
-              (
-                id: id,
-                name: name,
-                icon: LumitIcons.folder,
-                depth: depth + 1 + i,
-                count: null,
-                folds: false
-              )
-          ];
-        }
-        rows.add((
-          id: e.id,
-          name: e.name,
-          icon: connected ? LumitIcons.link : LumitIcons.folder,
-          depth: depth,
-          count: connected ? null : folderCounts[e.id] ?? 0,
-          folds: below.isNotEmpty
-        ));
-        rows.addAll(below);
-      }
-      return rows;
-    }
-
-    return [
-      (
-        id: '',
-        name: l10n.assetsAllMedia,
-        icon: LumitIcons.allMedia,
-        depth: 0,
-        count: all,
-        folds: false
-      ),
-      ...under('', 0),
-      (
-        id: _favourites,
-        name: _smartName(_favourites),
-        icon: LumitIcons.star,
-        depth: 0,
-        count: stars,
-        folds: false
-      ),
-    ];
   }
 
   List<(String, String)> get _folders => [
@@ -443,7 +389,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
           if (e.folder) (e.id, e.name)
       ];
   _Kind _kind(LibraryAsset e) => switch (e.kind) {
-        AssetKind.composition || AssetKind.arrangement => _Kind.comps,
+        AssetKind.composition => _Kind.comps,
         AssetKind.graph => _Kind.graphs,
         AssetKind.media => _type(e.path, null),
         _ => _Kind.other
@@ -453,6 +399,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final deep = needle.isNotEmpty || b.flat;
     bool wanted(LibraryAsset item, String key) {
       if (needle.isNotEmpty && !key.contains(needle)) return false;
+      if (b.kind != null && _kind(item) != b.kind) return false;
       if (b.smart) return item.favourite;
       return needle.isNotEmpty || !b.flat || item.kind != AssetKind.folder;
     }
@@ -548,10 +495,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   void _deleteSelected() {
     if (selected.isEmpty &&
-        b.folder != b.root &&
+        b.folder != '' &&
         HardwareKeyboard.instance
             .isLogicalKeyPressed(LogicalKeyboardKey.backspace)) {
-      _enter(find(b.folder)?.parent ?? b.root, 0);
+      _enter(find(b.folder)?.parent ?? '', 0);
       return;
     }
     if (selected.isNotEmpty && selected.every(lib.entries.containsKey)) {
@@ -604,7 +551,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
   _Source _sourceOf(LibraryAsset e) =>
       _Source(path: lib.resolve(e), package: e.package, poster: e.poster);
 
-  Widget _tile(LumitTheme t, LibraryAsset e, bool pick) {
+  Widget _tile(LumitTheme t, LibraryAsset e, bool pick, {bool strip = false}) {
+    final view = strip ? _View.strips : b.view;
     final type = _kind(e);
     final saved = lib.entries.containsKey(e.id);
     final title = Directionality(
@@ -615,12 +563,11 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final star = saved ? () => _star(e) : null;
     if (e.folder) {
       return _FolderTile(
-          key: ValueKey((e.id, b.view)),
-          view: b.view,
+          key: ValueKey((e.id, view)),
+          view: view,
           title: title,
-          icon: e.kind == AssetKind.external
-              ? LumitIcons.link
-              : LumitIcons.folder,
+          connected: saved && e.kind == AssetKind.external,
+          tint: _folderColour(t, e.id),
           count: e.kind == AssetKind.external ? null : folderCounts[e.id] ?? 0,
           selected: pick,
           favourite: e.favourite,
@@ -630,39 +577,37 @@ class _LibraryContentsState extends State<_LibraryContents> {
     }
     final path = lib.resolve(e);
     final tile = _AssetTile(
-        key: ValueKey((e.id, path, e.poster, b.view, refreshEpoch)),
-        view: b.view,
+        key: ValueKey((e.id, path, e.poster, view, refreshEpoch)),
+        view: view,
         title: title,
         icon: switch (type) {
           _Kind.audio => LumitIcons.audioFile,
           _Kind.stills => LumitIcons.still,
-          _Kind.comps => e.kind == AssetKind.arrangement
-              ? LumitIcons.layers
-              : LumitIcons.composition,
+          _Kind.comps => LumitIcons.composition,
           _Kind.graphs => LumitIcons.nodes,
           _ => LumitIcons.footage,
         },
         type: type,
         source: _sourceOf(e),
         duration: e.seconds,
-        longest: longest,
+        longest: strip ? null : longest,
         info: facts[path],
         onFacts: (info) => _learn(path, info),
         range: lib.marks[path],
         onRange: e.kind == AssetKind.media
-            ? (range) => setState(() => lib.marks[path] = range)
+            ? (range) => lib.mark(path, range)
             : null,
         detail: switch (e.kind) {
           AssetKind.media => '',
-          AssetKind.arrangement => l10n.assetsArrangement,
           _ => _kindName(type),
         },
         selected: pick,
         favourite: e.favourite,
         onStar: star,
         onPosition: (f) => positions[e.id] = f);
-    return b.view == _View.list
-        ? HoverFill(selected: pick, inset: true, child: tile)
+    return view == _View.list
+        ? HoverFill(
+            selected: pick, inset: true, child: SizedBox.expand(child: tile))
         : tile;
   }
 
@@ -671,6 +616,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
   void _learn(String path, BridgeMediaInfo info) {
     if (facts[path] == info) return;
     facts[path] = info;
+    if (!info.isStill && mounted) _redraw();
     if (!info.isStill && _seconds(info) > longest.value) {
       longest.value = _seconds(info);
     }
@@ -739,38 +685,26 @@ class _LibraryContentsState extends State<_LibraryContents> {
     }
     final label =
         items.length > 1 ? l10n.projectItemCount(items.length) : first.name;
-    if (first.package && first.kind != AssetKind.arrangement) {
+    if (first.package) {
       return _LibraryTemplate(lib.resolve(first), label, ids,
-          seconds: first.seconds, pictureInput: first.input);
+          seconds: first.seconds, pictureInput: first.input, unpackable: first.kind == AssetKind.composition);
     }
     return LibraryDragData(items.map(lib.resolve).toList(), ids.toList(), label,
-        arrangement: first.kind == AssetKind.arrangement,
-        seconds: first.seconds);
+        seconds: items.fold<double>(0, (total, item) {
+          final path = lib.resolve(item);
+          final span = LumitUiState.markedSeconds(lib.marks[path], facts[path]);
+          return total + (span > 0 ? span : item.seconds);
+        }));
   }
 
   final folderCounts = <String, int>{};
 
   void _resize(double size) => layout.resize(
-      b, size, scroll, current.indexWhere((e) => e.id == cursor), () => layout);
+      b, size, scroll, current.indexWhere((e) => e.id == cursor), (i) => current[i].id);
 
-  void _fold(String id) {
-    if (!b.shut.remove(id)) b.shut.add(id);
-    _redraw();
-  }
-
-  Widget _tree() => _Places(b, _places(),
-      go: (id) => _enter(id, 0),
-      fold: _fold,
-      open: widget.openTab,
-      menu: (id, at) {
-        if (lib.entries[id] case final e?) _menu(e, at, only: true);
-      },
-      drop: _drop);
-
+  Widget _tree() => widget.owner._tree(this);
   Widget _tools(LumitTheme t, double width) => _browserHeader(context, b, width,
-      tabs: widget.tabs,
-      tabCount: widget.tabCount,
-      focus: focus,
+      clearSelection: _clear,
       query: search,
       search: SizedBox(
           height: wellHeight,
@@ -783,9 +717,6 @@ class _LibraryContentsState extends State<_LibraryContents> {
               leading: glyph.LumitIcon(LumitIcons.search,
                   size: 12, colour: t.textMuted),
               padding: const EdgeInsets.symmetric(horizontal: 6))),
-      places: _places,
-      place: b.folder.isEmpty ? l10n.assetsAllMedia : _trail.last.$2,
-      go: (id) => _enter(id, 0),
       sorts: [
         (_Sort.name, l10n.assetsByName),
         (_Sort.type, l10n.assetsType),
@@ -821,7 +752,6 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final kind = switch (item.kind) {
       AssetKind.media =>
         item.managed ? l10n.assetsManaged : l10n.assetsReference,
-      AssetKind.arrangement => l10n.assetsArrangement,
       AssetKind.folder => l10n.projectItemCount(folderCounts[item.id] ?? 0),
       AssetKind.external => l10n.assetsExternal,
       _ => _kindName(_kind(item)),
@@ -859,7 +789,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     final item = _picked.firstOrNull;
     final use = canUse && item != null && boundState.project != null;
     final small = width < 320;
-    final sized = b.view != _View.list && width >= (use ? 520 : 330);
+    final sized = width >= (use ? 520 : 210);
     final count = Flexible(
         child: Text(
             selected.length > 1
@@ -888,8 +818,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
           ] else
             _button(t, l10n.assetsRefresh, LumitIcons.loop, (_) => _refresh()),
           if (lib.busy)
-            _button(t, l10n.assetsCancel, LumitIcons.stop,
-                (_) => lib.cancel()),
+            _button(t, l10n.assetsCancel, LumitIcons.stop, (_) => lib.cancel()),
           Expanded(
               child: LayoutBuilder(
                   builder: (_, box) => box.maxWidth < 54
@@ -901,7 +830,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
                                   ? MainAxisAlignment.start
                                   : MainAxisAlignment.end,
                               children: [
-                                if (sized && !use) ...[
+                                if (sized && !use && box.maxWidth >= 104) ...[
                                   _sizeSlider(t, b, _resize),
                                   const SizedBox(width: 12),
                                 ],
@@ -947,7 +876,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
 
   Widget _empty(LumitTheme t) {
     final failed = lib.failed || missing;
-    final filtered = b.smart || search.text.isNotEmpty;
+    final filtered = b.smart || search.text.isNotEmpty || b.kind != null;
     return Center(
         child: SingleChildScrollView(
             child: Wrap(
@@ -993,7 +922,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
           final width = box.maxWidth;
           final height = box.maxHeight;
           final room = height >= 146;
-          final listing = (b.folder, b.tree, b.sort, b.down, query);
+          final listing = (b.folder, b.tree, b.sort, b.down, query, b.kind);
           if (listing != _listing) {
             _listing = listing;
             _listingEpoch++;
@@ -1015,7 +944,8 @@ class _LibraryContentsState extends State<_LibraryContents> {
                 layout = _BrowserLayout(
                     b, _besideWidth(b, width), current.length,
                     folders: current.takeWhile((e) => e.folder).length,
-                    rtl: Directionality.of(context) == TextDirection.rtl);
+                    rtl: Directionality.of(context) == TextDirection.rtl)
+                  ..anchor(b, scroll, (i) => current[i].id);
                 final item = _picked.firstOrNull;
                 final body = GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -1082,11 +1012,23 @@ class _LibraryContentsState extends State<_LibraryContents> {
                                       _navigation(
                                           context, b, _trail, _enter, _drop),
                                     Expanded(child: _drop(b.folder, body)),
+                                    if (b.strip &&
+                                        !b.strips &&
+                                        selected.length == 1 &&
+                                        item != null &&
+                                        !item.folder &&
+                                        height >= 300 &&
+                                        _kind(item) != _Kind.stills)
+                                      _selectionStrip(
+                                          t,
+                                          _tile(t, item, false, strip: true),
+                                          _payload([item]),
+                                          item.name),
                                   ]))),
                       if (b.info &&
+                          height > 360 &&
                           selected.length == 1 &&
-                          item != null &&
-                          height > 245)
+                          item != null)
                         _info(t, item),
                       if (lib.busy && room)
                         ValueListenableBuilder<double>(

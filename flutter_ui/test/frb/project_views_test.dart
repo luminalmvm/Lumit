@@ -81,7 +81,8 @@ void main() {
     LumitUiState uiState,
     FolderReference day,
     FolderReference inner,
-    FootageReference clip
+    FootageReference clip,
+    FootageReference loose
   }) project() {
     final p = freshProject();
     final project = p.state.project!;
@@ -90,56 +91,50 @@ void main() {
     project.newComposition(name: 'Scene');
     final clip = project.importFootage(path: _sound('take.wav'));
     ItemReference_Footage(clip).moveToFolder(folder: inner.internalid);
-    project.importFootage(path: _sound('loose.wav', tenths: 5));
+    final loose = project.importFootage(path: _sound('loose.wav', tenths: 5));
     return (
       state: p.state,
       uiState: p.uiState,
       day: day,
       inner: inner,
-      clip: clip
+      clip: clip,
+      loose: loose
     );
   }
 
-  testWidgets('Project opens as the list and Library as pictures with folders',
+  testWidgets('both roots stay available when switching sources',
       (tester) async {
     final p = project();
     await show(tester, (state: p.state, uiState: p.uiState));
-    expect(_key('project-column-header'), findsOneWidget);
-    expect(_key('asset-place-'), findsNothing);
-
+    expect(find.text('Scene'), findsOneWidget);
     await press(tester, 'asset-tab-library');
-    expect(_key('project-column-header'), findsNothing);
-    expect(_key('asset-place-'), findsOneWidget);
-    expect(find.text(l10n.assetsAllMedia), findsOneWidget);
-
+    expect(_key('library-search'), findsOneWidget);
     await press(tester, 'asset-tab-project');
-    expect(_key('project-column-header'), findsOneWidget);
     expect(find.text('Scene'), findsOneWidget);
   });
 
-  testWidgets('each view keeps its own way of showing things', (tester) async {
+  testWidgets('each folder remembers its preview size and selection',
+      (tester) async {
     final p = project();
     final ui = (state: p.state, uiState: p.uiState);
     await show(tester, ui);
-    await press(tester, 'asset-view-pictures');
+    await press(tester, 'asset-place-${p.inner.internalid}');
+    await tester.drag(_key('asset-size'), const Offset(-85, 0));
+    await settleFrb(tester);
+    expect(_key('project-column-header'), findsOneWidget);
+    await press(tester, 'project-row-${p.clip.internalid}');
     await press(tester, 'asset-tab-library');
-    await press(tester, 'asset-view-list');
-    await press(tester, 'asset-tree');
-
-    await show(tester, ui);
-    expect(_key('library-search'), findsOneWidget,
-        reason: 'the panel opens on the view it was left on');
-    expect(_key('asset-place-'), findsNothing);
     await press(tester, 'asset-tab-project');
     expect(_key('project-column-header'), findsNothing);
-    expect(_key('asset-size'), findsOneWidget);
+    await press(tester, 'asset-place-${p.inner.internalid}');
+    expect(_key('project-column-header'), findsOneWidget);
+    expect(p.uiState.selectedProjectItem.value, isA<ItemReference_Footage>());
   });
 
   testWidgets('the folders beside the items say where everything is',
       (tester) async {
     final p = project();
     await show(tester, (state: p.state, uiState: p.uiState));
-    await press(tester, 'asset-tree');
     expect(find.text('take.wav'), findsOneWidget,
         reason: 'All media holds what is in folders too');
     expect(find.text('loose.wav'), findsOneWidget);
@@ -160,7 +155,7 @@ void main() {
     final p = project();
     p.uiState.activePane.value = Panel.project.pane();
     await show(tester, (state: p.state, uiState: p.uiState));
-    await press(tester, 'asset-view-pictures');
+    await press(tester, 'asset-tree');
     expect(find.text('Day'), findsOneWidget);
     expect(find.text('take.wav'), findsNothing);
 
@@ -179,54 +174,54 @@ void main() {
         reason: 'the arrow keys pick and Enter opens');
   });
 
-  testWidgets('a folder opens by itself, and closes', (tester) async {
+  testWidgets('a pin takes you back to its folder and can be removed',
+      (tester) async {
     final p = project();
     final ui = (state: p.state, uiState: p.uiState);
     await show(tester, ui);
-    await press(tester, 'asset-tree');
     await tester.tap(_key('asset-place-${p.day.internalid}'),
         buttons: kMiddleMouseButton);
     await settleFrb(tester);
-    final tab = 'asset-tab-tab.${p.day.internalid}';
+    final tab = 'asset-pin-project-${p.day.internalid}';
     expect(_key(tab), findsOneWidget);
-    expect(find.text('Inner'), findsOneWidget);
+    await press(tester, tab);
+    expect(find.text('Inner'), findsWidgets);
     expect(find.text('Scene'), findsNothing);
-    expect(p.uiState.projectTabs, ['${p.day.internalid}']);
+    expect(p.uiState.projectPins, ['${p.day.internalid}']);
 
     await press(tester, 'asset-tab-project');
     expect(find.text('Scene'), findsOneWidget);
 
     await show(tester, ui);
-    expect(_key(tab), findsOneWidget, reason: 'it is still open next time');
-    await press(tester, 'asset-close-tab.${p.day.internalid}');
+    expect(_key(tab), findsOneWidget, reason: 'it is still pinned next time');
+    await press(tester, 'asset-unpin-project-${p.day.internalid}');
     expect(_key(tab), findsNothing);
-    expect(p.uiState.projectTabs, isEmpty);
+    expect(p.uiState.projectPins, isEmpty);
   });
 
-  testWidgets('a deleted folder takes its tab with it', (tester) async {
+  testWidgets('a deleted folder takes its pin with it', (tester) async {
     final p = project();
     await show(tester, (state: p.state, uiState: p.uiState));
-    await press(tester, 'asset-tree');
     await tester.tap(_key('asset-place-${p.day.internalid}'),
         buttons: kMiddleMouseButton);
     await settleFrb(tester);
     ItemReference_Folder(p.day).delete();
     p.state.notifyDocumentChanged();
     await settleFrb(tester, minRounds: 8);
-    expect(_key('asset-tab-tab.${p.day.internalid}'), findsNothing);
+    expect(_key('asset-pin-project-${p.day.internalid}'), findsNothing);
     expect(find.text('Scene'), findsOneWidget);
   });
 
   testWidgets('a sideways drag along a filmstrip marks the part to bring in',
       (tester) async {
-    final p = project();
+    final p = freshProject();
     final clip = p.state.project!.importFootage(path: _sound('long.wav'));
     await show(tester, (state: p.state, uiState: p.uiState));
     await press(tester, 'asset-view-strips');
     await settleFrb(tester,
         until: () => find.text('00:01').evaluate().isNotEmpty);
     final row = _key('project-row-${clip.internalid}');
-    final box = tester.getRect(row);
+    var box = tester.getRect(row);
     Future<void> drag(double from, double to) async {
       final pointer = await tester.startGesture(
           Offset(box.left + box.width * from, box.top + 15),
@@ -246,13 +241,46 @@ void main() {
     expect(at(trim.trimIn), closeTo(.25, .03));
     expect(at(trim.trimOut), closeTo(.75, .03));
 
-    await drag(.75, .9);
+    p.uiState.openFootageView(clip);
+    await settleFrb(tester,
+        until: () => p.uiState.sourceView?.sourceOut != null);
+    final source = p.uiState.sourceView!;
+    expect(source.sourceIn, (at(trim.trimIn) * 30).round());
+    expect(source.sourceOut, (at(trim.trimOut) * 30).round() - 1);
+    final frames = source.sourceOut! + 1 - source.sourceIn!;
+    expect(p.uiState.footageFramesHere(clip),
+        (frames * p.uiState.model.fps / 30).round());
+    await drag(at(trim.trimOut), .9);
     trim = clip.trim();
     expect(at(trim.trimIn), closeTo(.25, .03), reason: 'the other end stays');
     expect(at(trim.trimOut), closeTo(.9, .03));
 
+    expect(source.sourceOut, 26);
     p.state.project!.undo();
     expect(at(clip.trim().trimOut), closeTo(.75, .03));
+    await settleFrb(tester);
+    await press(tester, 'asset-view-strips');
+    await press(tester, 'project-row-${clip.internalid}');
+    box = tester.getRect(_key('asset-selected-strip')).deflate(8);
+    await drag(at(clip.trim().trimIn), .1);
+    expect(at(clip.trim().trimIn), closeTo(.1, .03));
+    expect(at(clip.trim().trimOut), closeTo(.75, .03));
+    p.uiState.setSourceRegion(source, start: 9, end: 15);
+    await settleFrb(tester);
+    final handle = tester.getCenter(find.descendant(
+        of: _key('asset-selected-strip'), matching: _key('ctl-region-end')));
+    expect((handle.dx - box.left) / box.width, closeTo(.5, .015));
+    final replace = await tester.startGesture(
+        Offset(box.left + box.width * .4, box.top + 15),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse);
+    await replace.moveBy(Offset(box.width * .4, 0));
+    await replace.up();
+    await settleFrb(tester);
+    expect((source.sourceIn, source.sourceOut), (12, 23));
+    await press(tester, 'asset-clear-range');
+    expect(clip.trim().trimIn, isNull);
+    expect(clip.trim().trimOut, isNull);
   });
 
   testWidgets('a narrow panel puts the folders in a menu', (tester) async {
@@ -260,17 +288,15 @@ void main() {
     await show(tester, (state: p.state, uiState: p.uiState),
         size: const Size(280, 600));
     await press(tester, 'asset-tree');
-    expect(_key('asset-where'), findsOneWidget);
-    await press(tester, 'asset-where');
     await press(tester, 'asset-place-${p.inner.internalid}');
-    expect(find.text('take.wav'), findsOneWidget);
-    expect(find.text('loose.wav'), findsNothing);
+    expect(_key('project-row-${p.clip.internalid}'), findsOneWidget);
+    expect(_key('project-row-${p.loose.internalid}'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('Library sorts, and a marked part goes with the clip',
       (tester) async {
-    final p = project();
+    final p = freshProject();
     final home = Directory.systemTemp.createTempSync('lumit-lib');
     Workspace.libraryHome = home.path;
     addTearDown(() => Workspace.libraryHome = null);
@@ -285,12 +311,32 @@ void main() {
     });
     await show(tester, (state: p.state, uiState: p.uiState));
     await press(tester, 'asset-tab-library');
-    await press(tester, 'asset-view-list');
+    await tester.drag(_key('asset-size'), const Offset(-85, 0));
+    await settleFrb(tester);
     double top(String name) => tester.getTopLeft(find.text(name)).dy;
     expect(top('Alpha'), lessThan(top('Bravo')));
     await press(tester, 'asset-sort');
     await tester.tap(find.text(l10n.assetsDescending));
     await settleFrb(tester);
     expect(top('Alpha'), greaterThan(top('Bravo')));
+    final lib = MediaLibrary.current;
+    await tester.runAsync(
+        () => p.uiState.previewLibraryAsset('Bravo', path, package: false));
+    await settleFrb(tester);
+    final source = p.uiState.sourceView!;
+    final facts = source.library!.facts;
+    lib.mark(path, LumitUiState.sourceTrim(facts, 3, 21));
+    expect((source.sourceIn, source.sourceOut), (3, 20));
+    p.uiState.setSourceRegion(source, start: 5, end: 15);
+    expect(lib.marks[path], LumitUiState.sourceTrim(facts, 5, 15));
+    p.uiState.clearSourceView(source);
+    await tester.runAsync(
+        () => p.uiState.previewLibraryAsset('Bravo', path, package: false));
+    await settleFrb(tester);
+    final reopened = p.uiState.sourceView!;
+    expect((reopened.sourceIn, reopened.sourceOut), (5, 14));
+    p.uiState.clearSourceMarks(reopened);
+    expect(lib.marks.containsKey(path), isFalse);
+    expect(p.state.project!.getItems(), isEmpty);
   });
 }

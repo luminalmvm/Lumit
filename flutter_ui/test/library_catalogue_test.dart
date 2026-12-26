@@ -122,7 +122,7 @@ void main() {
       await at(path).create(recursive: true);
     }
     await library.add([
-      LibraryAsset('bad', 'bad', AssetKind.arrangement,
+      LibraryAsset('bad', 'bad', AssetKind.composition,
           path: 'edits/../outside.lumt'),
     ]);
     await at('outside.lumt').create();

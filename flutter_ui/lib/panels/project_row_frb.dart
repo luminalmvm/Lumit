@@ -224,6 +224,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// rows**). On, every row's glyph slot takes [projectRowThumbWidth], so the
   /// names still stand in one column whatever kind of row is above or below.
   final bool thumbnails;
+  final double rowHeight;
 
   /// This footage item's poster frame, out of the panel's own cache, or null
   /// while it is decoding, for a file with no picture, and for every other
@@ -309,6 +310,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.columns,
     required this.cells,
     this.thumbnails = false,
+    this.rowHeight = projectRowHeight,
     this.thumb,
     required this.loneSelection,
     required this.onSelect,
@@ -496,7 +498,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
           },
           child: widget.preview?.call(_nameAndBadges(t), widget.selected) ??
               Container(
-            height: projectRowHeight,
+            height: widget.rowHeight,
             foregroundDecoration: widget.holders.isEmpty
                 ? null
                 : TheirBar(
@@ -728,9 +730,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
             },
             child: SizedBox(
               width: widget.thumbnails
-                  ? projectRowThumbWidth
+                  ? projectRowThumbWidth * widget.rowHeight / projectRowHeight
                   : projectRowIconSize,
-              height: projectRowHeight,
+              height: widget.rowHeight,
               child: thumb != null
                   // The card's own treatment, at the row's size: the frame
                   // fills its slot and the slot wears the control corner. A

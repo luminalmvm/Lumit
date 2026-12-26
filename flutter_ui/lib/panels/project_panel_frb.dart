@@ -1,11 +1,5 @@
 // The Project panel: what is in this project, and the Library beside it.
 //
-// **In plain terms**: this is the shelf the project's things live on. Top to
-// bottom: the switch between Project, Library and any folder opened by itself,
-// a search well with the ways to look at the list, the folders beside the items,
-// a preview card while one thing is picked, and a bottom bar carrying the
-// new-item controls at the left and a factual count at the right.
-//
 // **Where the panel's parts live.** This file is the panel itself — the walk
 // of the document, the caches that walk fills, the selection, and the
 // commands. The furniture is `project_chrome_frb.dart` (preview card, search
@@ -49,7 +43,8 @@ import '../shell/settings_account.dart' show askBefore;
 import 'asset_preview_frame.dart';
 import 'media_placement.dart';
 import 'media_waveform.dart';
-import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption;
+import 'timeline_extras_frb.dart' show DoubleTap, TimelineAxis;
+import 'timeline_time_selection.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
@@ -58,14 +53,13 @@ import 'dart:ui' as ui;
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb, listEquals, mapEquals, mergeSort, setEquals;
-import 'package:flutter/gestures.dart' show DragStartBehavior, HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, HorizontalDragGestureRecognizer, kBackMouseButton, kForwardMouseButton, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/folder.dart' show FolderReference;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -83,13 +77,14 @@ import '../shell/interpret_footage_frb.dart';
 import '../shell/lottie_import_frb.dart';
 import '../shell/menu_bar_frb.dart' show importFootageFrb, pasteSelectionFrb;
 import '../shell/run_script_frb.dart' show isScriptFile, runDroppedScripts;
-import '../state/drag_payloads.dart' show TemplateDragData, droppedProjectItems, LibraryDragData;
+import '../state/drag_payloads.dart' show FootageDragData, CompDragData, NodeGraphDragData, TemplateDragData, ProjectItemsDragData, droppedProjectItems, LibraryDragData;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../state/timecode.dart';
 import '../state/workspace.dart' show Workspace;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/zoom_anchored_scroll.dart';
 import '../widgets/name_direction.dart';
 import '../widgets/middle_ellipsis.dart';
 import '../widgets/drag_escape.dart';
@@ -107,6 +102,7 @@ export 'project_chrome_frb.dart';
 export 'project_columns_frb.dart';
 export 'project_row_frb.dart';
 part 'asset_browser.dart';
+part 'asset_navigator.dart';
 part 'asset_layout.dart';
 part 'asset_tile.dart';
 part 'library_panel.dart';
@@ -232,20 +228,17 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (mounted) setState(() {});
   }
 
-  /// Project, Library, and after them the folders opened by themselves.
-  final List<_Browse> _tabs = [];
+  late final _Navigation _nav;
+  late final _Browse _browse,_shelf;
   late _Browse _shown;
+  bool get _library=>_shown.library;
+  _LibraryContentsState? get _libraryState=>_shelf.contents.currentState;
+  int? _session;
 
-  /// The project's own side: the one shown, or the one to go back to.
-  late _Browse _browse;
-  bool get _library => _shown.library;
-  _LibraryContentsState? get _libraryState => _shown.contents.currentState;
-  int? _tabsOf;
-  bool _tabsRead = false;
   MediaLibrary? _heardLibrary;
 
   void _toLibrary() {
-    if (_boundUi?.libraryPickRequest.value != null) _show(_tabs[1]);
+    if (_boundUi?.libraryPickRequest.value != null) _show(_shelf);
   }
 
   bool get _inLibrary => _library && _boundUi?.activePanel == Panel.project;
@@ -265,13 +258,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   /// The search field's focus, owned here so `Ctrl+F` can put the cursor in it
   /// (docs/07 §15, "Panels").
-  final FocusNode _searchFocus = FocusNode();
+  final _searchFocus = ControlFocusNode();
 
   /// The sideways scroll the width ladder's last step rides on (§12A.6): below
   /// [projectMinWidth] the tree keeps its width and slides instead of shrinking
   /// any further.
   final ScrollController _hScroll = ScrollController();
-  final ScrollController _vScroll = ScrollController();
+  final _vScroll = ZoomAnchoredScrollController();
 
   /// The shell state this panel is listening to, so the listener can be taken
   /// off the same object it was put on.
@@ -346,10 +339,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // panel is the focused one — the Effects & presets panel answers the same
     // request for its own field.
     _boundUi = Provider.of<LumitUiState>(context, listen: false);
-    _tabs
-      ..add(_Browse(_boundUi!.workspace, library: false))
-      ..add(_Browse(_boundUi!.workspace, library: true));
-    _browse = _shown = _tabs.first;
+    _nav=_Navigation(_boundUi!.workspace);
+    _browse=_Browse(_nav,library:false);
+    _shelf=_Browse(_nav,library:true);
+    _shown=_browse;
     _boundUi!.libraryPickRequest.addListener(_toLibrary);
     _layout=_BrowserLayout(_browse,180,0);
     if (!kIsWeb) unawaited(MediaLibrary.current.ready);
@@ -426,10 +419,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (!_keysAreOurs) return _priorDelete?.call() ?? false;
     final picked = _picked;
     if (picked.isEmpty){
-      if (_browse.folder != _browse.root &&
+      if (_browse.folder != '' &&
           HardwareKeyboard.instance
               .isLogicalKeyPressed(LogicalKeyboardKey.backspace)) {
-        _enterFolder(_parents[_browse.folder] ?? _browse.root, 0);
+        _enterFolder(_parents[_browse.folder] ?? '', 0);
       }
       return true;
     }
@@ -522,7 +515,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   void _showItems(List<ItemReference> items){
     if(items.isEmpty)return;
-    _show(_tabs.first);
+    _show(_browse);
     if (_browse.smart) _browse.go('', _vScroll);
     _searchController.clear();
     _labelFilter=null;
@@ -574,7 +567,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _onSearchRequested() {
     if (!mounted || _library) return;
     if (_boundUi?.searchRequestIsFor(Panel.project) ?? false) {
-      _focusBrowserSearch(_browse, _searchFocus, _redraw);
+      _searchFocus.requestFocus();
     }
   }
 
@@ -619,9 +612,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _rowPicks.dispose();
     _hScroll.dispose();
     _heardLibrary?.removeListener(_redraw);
-    for (final b in _tabs) {
-      b.zoom.dispose();
-    }
+    _nav.scroll.dispose();
+    _browse.zoom.dispose();
+    _shelf.zoom.dispose();
     _longest.dispose();
     _vScroll.dispose();
     _cardItem.dispose();
@@ -844,7 +837,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// held colour. A narrowed tree opens every folder, because what is being
   /// looked for is usually inside one.
   bool get _filtering =>
-      _search.isNotEmpty || _labelFilter != null;
+      _search.isNotEmpty || _labelFilter != null || _browse.kind!=null;
 
   /// Decoded poster frames by footage id, held in RAM for the session so the
   /// preview card never re-decodes for a selection change. A null entry claims
@@ -943,8 +936,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _rowPicks.value = Set<String>.unmodifiable(_selectedIds);
     final id = _selectedIds.length == 1 ? _selectedIds.single : null;
     _cardItem.value=id;
-    if (_browse.info) {
-      _refreshCardUses(id);
+    if (_browse.info || _browse.strip) {
+      if(_browse.info) _refreshCardUses(id);
       if (_itemById[id] case ItemReference_Footage(:final field0)) {
         _refreshMediaInfo(field0);
       }
@@ -1286,21 +1279,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final t = ThemeScope.of(context).theme;
     context.select<LumitState,ProjectReference?>((state)=>state.project);
     if (!kIsWeb) context.select<LumitUiState, String?>((_) => Workspace.libraryHome);
-    _syncTabs();
+    _syncNavigator();
     if (_library) {
       return _LibraryContents(
           key: _shown.contents,
           browse: _shown,
-          tabs: _switch(),
-          tabCount: _tabs.length,
-          openTab: (id) => _openTab(id, library: true),
+          owner: this,
           added: _showItems);
     }
     return _browserPane(_browse,_enterFolder,DragTarget<LibraryDragData>(
       onAcceptWithDetails:(d)async{
         final app=context.read<LumitState>();
-        if(d.data.arrangement){await _bringTemplate(d.data.paths.single);}
-        else{await importLibraryFiles(app,d.data.paths,parent:_bin);}
+        await importLibraryFiles(app,d.data.paths,parent:_bin);
         if(mounted)_documentChanged();
       },
       builder:(context,_,__)=>DropTarget(
@@ -1358,14 +1348,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _thumbnails = context.select<LumitUiState,bool>((ui)=>ui.workspace.interface.projectThumbnails);
 
     if (roots.isEmpty) {
-      _browse.folder = _browse.root;
+      _browse.folder = '';
       _visibleIds.clear();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if(height>120||width>=478&&height>90)_tools(t,width),
           Expanded(
-            child: Stack(fit: StackFit.expand, children: [
+            child: _besideTree(context,_browse,width,_redraw,_tree, Stack(fit: StackFit.expand, children: [
               _importOnDoubleTap(child: const SizedBox.expand()),
               Center(
                 child: Wrap(
@@ -1386,7 +1376,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                   ],
                 ),
               ),
-            ]),
+            ])),
           ),
           _footer(t, items: 0, missing: 0, project: state.project),
         ],
@@ -1399,14 +1389,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // folders beside the list are there to say where it is.
     final missingCount = _missing.values.where((m) => m).length;
     if (_missingOnly && missingCount == 0 && !_browse.tree) {
-      _browse.folder = _browse.root;
+      _browse.folder = '';
     }
     final missingOnly = _missingOnly;
     final list = _browse.view == _View.list;
     final strips = _browse.view == _View.strips;
     // Only the list folds folders shut, and only while nothing is looked for.
     final folds = list && !_filtering && !_browse.smart && !_browse.flat;
-    final deep = !folds || _browse.tree || _browse.own;
+    final deep = !folds || _browse.tree;
 
     final rows = <_TreeRow>[];
     _parents.clear();
@@ -1554,7 +1544,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             path: false,
             panelWidth: inner);
     _layout = _BrowserLayout(_browse, inner, rows.length,
-        folders: folders, rtl: Directionality.of(context) == TextDirection.rtl);
+        folders: folders, rtl: Directionality.of(context) == TextDirection.rtl)
+      ..anchor(_browse, _vScroll, (i) => _visibleIds[i]);
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1648,8 +1639,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                     hitTestBehavior: HitTestBehavior.deferToChild,
                     // A little ground under the last row, so a full list still
                     // has somewhere to right-click.
-                    padding: const EdgeInsets.only(bottom: projectRowHeight * 2),
-                    itemExtent: projectRowHeight,
+                    padding: EdgeInsets.only(bottom: _layout.listHeight * 2),
+                    itemExtent: _layout.listHeight,
                     itemCount: rows.length,
                     itemBuilder: (context, i) =>
                         NoRowMarquee(child: _treeRow(rows[i], cols)),
@@ -1664,6 +1655,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           ),
         ),
         if (list && inner < projectMinWidth) projectScrollStrip(t, _hScroll),
+        if (_browse.strip && !strips && height>=300)
+          ValueListenableBuilder<String?>(valueListenable:_cardItem,builder:(context,id,_){
+            final item=_itemById[id];
+            if(id==null||item==null||item is ItemReference_Folder||_missing[id]==true||_kindOf(item,id)==_Kind.stills||item is ItemReference_Solid)return const SizedBox.shrink();
+            final name=_names[id]??'';
+            final payload=switch(item){
+              ItemReference_Footage(:final field0)=>FootageDragData([field0],name,items:[item]),
+              ItemReference_Composition(:final field0)=>_kindOf(item,id)==_Kind.graphs?NodeGraphDragData(field0,name):CompDragData(field0,name,items:[item]),
+              _=>null,
+            };
+            return _selectionStrip(t,_tile(item,id,MiddleEllipsis(name,style:t.body),false,false,strip:true),payload,name);
+          }),
       ],
     );
     return Column(
@@ -1674,7 +1677,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             child: _besideTree(context, _browse, width, _redraw, _tree, body)),
         // The card describes the one thing picked, so it listens for the
         // selection rather than waiting to be rebuilt with the panel.
-        if (_browse.info&&width >= projectWidthForPreview &&
+        if (height>360&&_browse.info&&width >= projectWidthForPreview &&
             height >= projectHeightForPreview)
           ValueListenableBuilder<String?>(
             valueListenable: _cardItem,
@@ -1757,6 +1760,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         loneSelection: lone,
         columns: cols,
         cells: _cellsFor(item, id, missing),
+        rowHeight: _layout.listHeight,
         thumbnails: _thumbnails,
         thumb: _thumbnails ? _thumbs[id] : null,
         selectedFootage: () => _selectedFootage,
@@ -1792,11 +1796,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             valueListenable: share.roster,
             builder: (context, _, __) => picked())
         : picked();
-    if(_browse.view==_View.list && audio && !missing && item is ItemReference_Footage){
-      final seconds=_seconds(_mediaInfo[id]);
-      final path=_paths[id]??=_pathOf(item.field0);
-      if(path.isNotEmpty && seconds>0) return _AudioSkim(key:ValueKey(id),path:path,seconds:seconds,child:rowWidget);
-    }
     return rowWidget;
   }
 
@@ -1825,7 +1824,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         picks: _rowPicks,
         useProxies: project != null && (_useProxies ??= project.useProxies()),
         missingOnly: _missingOnly,
-        size: _browse.view == _View.list ? null : _sizeSlider(t, _browse, _resize),
+        size: _sizeSlider(t, _browse, _resize),
         onToggleMissing: _toggleMissing,
         onImport: _import,
         onNewFolder: _newFolder,
@@ -1868,7 +1867,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       position: at,
       onFindMissing:
           anyMissing ? () => _enterFolder(_lost, 0) : null,
-      onOpenTab: folder == null || id == _browse.root ? null : () => _openTab(id),
+      pinLabel:_pinLabel(_browse,id),
+      onPinFolder: folder == null ? null : () => _pin(_browse,id),
       onClearPart: targets.any((e) => _marked(projectItemId(e)))
           ? () => _markPart([
                 for (final e in targets)
@@ -1953,7 +1953,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           : null,
       onImport: hasProject ? _import : null,
       onImportFolder: hasProject ? _importFolder : null,
-      onSaveArrangement: kIsWeb ||
+      onSaveSelection: kIsWeb ||
               ui.selectedCutPlacements.isEmpty && ui.selectedLayers.value.isEmpty
           ? null
           : () => _saveSelection(context, ''),

@@ -525,7 +525,7 @@ Widget projectFooter(
                             context, l10n.projectItemCount(items), count)
                     ? const SizedBox.shrink()
                     : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-        if (size != null && box.maxWidth >= 190) ...[
+        if (size != null && box.maxWidth >= 100) ...[
           size,
           const SizedBox(width: _footerGap),
         ],

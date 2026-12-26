@@ -1,7 +1,6 @@
 part of 'project_panel_frb.dart';
 
-Future<void> _assetJob(
-    LumitState app, Future<int> Function(MediaLibrary) task,
+Future<void> _assetJob(LumitState app, Future<int> Function(MediaLibrary) task,
     {String Function()? problem}) async {
   final lib = MediaLibrary.current;
   if (lib.busy) {
@@ -25,7 +24,8 @@ Future<int> _keep(MediaLibrary lib, List<LibraryAsset> made) async {
   return 0;
 }
 
-bool _leavesLinks(LumitUiState ui, List<UuidValue> clips, List<UuidValue> layers) {
+bool _leavesLinks(
+    LumitUiState ui, List<UuidValue> clips, List<UuidValue> layers) {
   final picked = {
     for (final entry in ui.model.layers)
       if (clips.isEmpty
@@ -41,9 +41,10 @@ Future<LibraryAsset?> _package(
     MediaLibrary lib, String parent, CompositionReference comp, String name,
     {List<UuidValue> clips = const [],
     List<UuidValue> layers = const [],
-    bool linked = true}) async {
+    bool linked = true,
+    bool copy = false}) async {
   final id = MediaLibrary.newId();
-  final item = LibraryAsset(id, name, AssetKind.arrangement,
+  final item = LibraryAsset(id, name, AssetKind.composition,
       parent: parent, path: 'edits/$id.lumt');
   final job = LibrarySave();
   final saved = await lib.save(job.cancel, () {
@@ -55,6 +56,7 @@ Future<LibraryAsset?> _package(
         clips: clips,
         layers: layers,
         linked: linked,
+        copyMedia: copy,
         onProgress: progress);
     progress.stream
         .listen((value) => lib.progress.value = value, onError: (_) {});
@@ -62,13 +64,7 @@ Future<LibraryAsset?> _package(
   });
   if (saved == null) return null;
   return LibraryAsset(
-      id,
-      name,
-      clips.isNotEmpty || layers.isNotEmpty
-          ? AssetKind.arrangement
-          : saved.nodeGraph
-              ? AssetKind.graph
-              : AssetKind.composition,
+      id, name, saved.nodeGraph ? AssetKind.graph : AssetKind.composition,
       parent: parent,
       path: item.path,
       seconds: saved.seconds,
@@ -92,7 +88,7 @@ Future<void> _saveSelection(BuildContext context, String folder,
       ? ui.audioLinked.value
       : ui.cutLinked.value;
   final name = await askThemeName(context,
-      title: l10n.assetsSave, suggested: l10n.assetsArrangement);
+      title: l10n.assetsSave, suggested: l10n.projectTypeComposition);
   if (name == null || name.trim().isEmpty || comp != ui.selectedComp) return;
   await _assetJob(app, (lib) async {
     final saved = await _package(lib, folder, comp, name.trim(),
@@ -100,7 +96,7 @@ Future<void> _saveSelection(BuildContext context, String folder,
     return saved == null ? 0 : _keep(lib, [saved]);
   },
       problem: () => _leavesLinks(ui, clips, layers)
-          ? l10n.assetsArrangeMissing
+          ? l10n.assetsSelectionMissing
           : l10n.assetsProblem);
 }
 
@@ -131,7 +127,7 @@ Future<void> _saveItems(
                 parent: dest, path: path));
           }
         case ItemReference_Composition(:final field0):
-          final saved = await _package(lib, dest, field0, name);
+          final saved = await _package(lib, dest, field0, name, copy: copy);
           if (saved != null) entries.add(saved);
         case ItemReference_Solid(:final field0):
           final definition = field0.getDefinition();
@@ -195,7 +191,6 @@ Future<void> _moveLibrary(
 Widget _saveTarget(BuildContext context, String parent, Widget child,
     {VoidCallback? onSaved}) {
   final app = context.read<LumitState>();
-  final t = ThemeScope.of(context).theme;
   return MetaData(
       metaData: LibraryReceiver(
           (layer) => _saveSelection(context, parent, layer: layer)),
@@ -234,13 +229,8 @@ Widget _saveTarget(BuildContext context, String parent, Widget child,
             }
             onSaved?.call();
           },
-          builder: (context, over, _) => Container(
-              foregroundDecoration: over.isEmpty
-                  ? null
-                  : BoxDecoration(
-                      border: Border.all(color: t.m.drop, width: 1.5),
-                      borderRadius: BorderRadius.circular(t.tokens.rSm)),
-              child: child)));
+          builder: (context, over, _) =>
+              _dropFrame(context, over.isNotEmpty, child)));
 }
 
 extension _AssetActions on _LibraryContentsState {
@@ -299,7 +289,7 @@ extension _AssetActions on _LibraryContentsState {
     await _change(() => lib.remove(ids));
     _clear();
     if (_gone(b.folder)) {
-      _enter(b.root, 0);
+      _enter('', 0);
     } else {
       _redraw();
     }
@@ -369,14 +359,7 @@ extension _AssetActions on _LibraryContentsState {
     try {
       if (!await File(path).exists()) throw FileSystemException();
       if (!mounted || app.project != project || ui.selectedComp != comp) return;
-      if (item.kind == AssetKind.arrangement &&
-          place &&
-          comp != null &&
-          !ui.model.isNodeGraph) {
-        await comp.insertArrangement(path: path, frame: frame);
-        app.notifyDocumentChanged();
-        if (ui.selectedComp == comp) ui.model.refresh();
-      } else if (item.package) {
+      if (item.package) {
         if (place) {
           await placeTemplateAtPlayhead(app, ui, path);
         } else {
@@ -451,7 +434,11 @@ extension _AssetActions on _LibraryContentsState {
       if (items.length == 1)
         (e.folder ? l10n.assetsOpen : l10n.assetsPreview, () => _use(e), null),
       if (e.folder && saved && items.length == 1)
-        (l10n.assetsOpenTab, () => widget.openTab(e.id), null),
+        (
+          widget.owner._pinLabel(b, e.id),
+          () => widget.owner._pin(b, e.id),
+          null
+        ),
       if (e.path.isNotEmpty)
         (
           l10n.projectShowInFolder,
@@ -468,9 +455,8 @@ extension _AssetActions on _LibraryContentsState {
             l10n.assetsClearRange,
             () {
               for (final a in items) {
-                lib.marks.remove(lib.resolve(a));
+                lib.mark(lib.resolve(a), null);
               }
-              _redraw();
             },
             null
           ),

@@ -26,25 +26,20 @@ outside a timeline.
 ## Browsing
 
 `Ctrl+0` shows or hides the Project panel. **Project** holds this project's items.
-**Library** holds material you can use in any project. Switch between them at the
-top of the panel. Each keeps its own view, preview size, sort, search and open folder.
+**Library** holds material you can use in any project. Choose either name in the folder tree to see all its media. Click a folder to
+browse it. Returning to a folder restores its selection, scroll position, search, preview
+size and sort order while you work.
 
-| View | What it shows |
-| --- | --- |
-| **List** | A row for each item. In Project the rows have [columns](#columns), and the chevron beside a folder opens it in place. |
-| **Pictures** | A picture for each item, one folder at a time. A folder shows the first pictures inside it. |
-| **Filmstrips** | A strip of frames for each clip, or its waveform. The longest clip on show fills the row and the others are drawn to the same scale. |
+Drag **Preview size** on the bottom bar to resize pictures in Project and Library.
+Pictures wrap onto the next row as they grow. Drag left to switch to a list,
+then further left for shorter rows. The Project list has [columns](#columns). **Filmstrips**
+switches to a strip of frames or a waveform for each clip. The longest clip on
+show fills the row and the others use the same time scale.
 
-**Preview size** on the bottom bar sets how large pictures and filmstrips are.
+**Folders** shows or hides the tree. Drag its edge to change its width. In a narrow
+panel the same button opens the tree over the items. Drag items onto a folder to
+file them. The arrows beside folders expand and collapse their contents.
 
-**Folders** shows every folder beside the items, with how many items each one holds.
-Drag its edge to change its width, and drag items onto a folder to file them. In a
-narrow panel it becomes a menu above the items. Library opens with it showing.
-Use `Tab` to focus a folder, its arrow or a folder tab's close button. Press
-`Enter` or `Space` to use it.
-
-- **All media** shows everything at once, whatever folder it is in. In Library a
-  connected folder is shown as a folder.
 - **Favourites** shows the items you gave a star. The star is on the item's picture, or on
   its menu.
 - **Unused** shows what no composition uses, and **Missing** the footage whose file cannot
@@ -54,20 +49,23 @@ Double-click a folder or select it and press `Enter` to go inside. With **Folder
 the path above the items leads back up. The Back and Forward mouse buttons retrace
 your steps. Importing footage in a project folder files it there.
 
-`Ctrl`-click or middle-click a folder in **Folders**, or choose **Open in new tab** on its
-menu, to keep it open beside Project and Library. Middle-click the tab to close it. The
-folders open in Project are saved with the project.
+Choose **Pin folder** from a folder’s menu to keep a shortcut above both trees.
+You can also middle-click or Ctrl-click a folder in the tree. Use the cross beside a
+pin to remove the shortcut. Each project keeps its own pins. Library pins are available
+across projects.
 
+Use **Type** to narrow the results to video, audio, stills, compositions or node graphs. Choose **All types** to clear the filter.
 The arrows button sorts by name, type, size, date and more, and sets the direction.
 `Ctrl+F` focuses search. Library searches names, tags and paths.
 
 ## Library
 
-Choose **Add** at the bottom of Library to add material or save an arrangement.
+Choose **Add** at the bottom of Library to add material or save a selection as a composition.
 **Add files** keeps references to the original files. **Copy into Library** stores
 a separate copy in your profile. Identical copies with the same extension share disk
 space. **Connect folder** browses a folder on disk and follows changes while you have
-it open. Connecting a folder does not import everything in it into a project.
+it open. A link icon beside the folder name marks the connection. Subfolders use the
+ordinary folder icon. Connecting a folder does not import everything in it into a project.
 
 Drag items from Project onto **Library**, or use **Add to Library** on the item menu.
 You can also drop files and folders from your computer. Create folders inside Library
@@ -79,12 +77,11 @@ Select one item or several media files. **Add to project** brings in the selecti
 and shows it in Project. Dragging the selection onto **Project** does the same.
 **Insert** places it at the playhead. You can also drag it onto the timeline.
 Double-click an item or choose **Preview** to play it in the source view without
-adding it to the project. This works for files, compositions, node graphs and
-arrangements. For a file, mark In and Out in Source and use Insert or Overwrite
+adding it to the project. This works for files, compositions and node graphs. For a file, mark In and Out in Source and use Insert or Overwrite
 to place just that stretch. Lumit reuses an existing project item when possible.
 When only that file is selected, **Insert** in Library also uses the marked range.
-The marks last while the preview is open. A part marked on a
-[filmstrip](#previewing-footage) lasts until Lumit closes.
+The [filmstrip](#previewing-footage) and Source share In and Out marks.
+Library keeps them until you clear them or close Lumit.
 
 To change the source of a project item, select that footage in Project, switch to Library and use **Replace
 footage** on the replacement. This changes every use of the selected footage in
@@ -92,17 +89,22 @@ the project.
 
 ### Saving an edit
 
-Save a composition or node graph from Project to keep it as a unit. To keep the
-individual pieces editable on the destination timeline, select the clips or layers
-and choose **Save arrangement** from **Add** in Library or by right-clicking empty space in Project. You can also drag a selection
-onto Library. Include any parents and mattes the layers need. Linked selection applies
-to clips as it does on the timeline.
+To save part of a timeline, select the clips or layers and choose **Save selection
+as composition** from **Add** in Library or by right-clicking empty space in
+Project. You can also drag a selection onto Library. Include the parents and
+mattes the layers need. Linked selection applies as it does on the timeline.
+The first piece starts at zero in the saved composition.
 
-Lumit saves the edit and its available source files in a `.lumt` package. This can
-take as much space as the original footage, even for a short selection. Inserting an
-arrangement puts its first piece at the drop point and preserves the distances between
-the pieces. Undo removes the insertion in one step. Changes in the destination
-project leave the saved edit alone.
+**Add to Library** keeps a snapshot of the composition and references its original
+footage. Keep those files in place. To include copies of the footage, right-click
+the composition in Project and choose **Copy into Library**. A copy can take as
+much space as the original files, even for a short edit.
+
+Drag a composition from Project or Library onto either timeline to nest it.
+Hold `Alt` as you drop to unpack its layers and clips at the drop point instead.
+Their spacing stays the same. You can edit the pieces independently and undo
+the insertion in one step. See [Decompose in place](/use/cutting/#clips-as-compositions)
+for an instance already on the timeline.
 
 ## Project list
 
@@ -139,20 +141,25 @@ row's first frame in place of its glyph, at the row's height. Off by default.
 
 ## Previewing footage
 
-Click once to select. Move across a picture or a filmstrip to scrub it, then right-click
-and choose **Set poster frame** to keep that frame. Move across an audio waveform, or an
-audio row, to hear the sound at the pointer while playback is stopped.
+Click once to select. **Selection filmstrip** shows a strip below the items for a
+single selected clip when there is room. It always spans the full width, even for
+a short clip. Turn off **Filmstrips** to use it.
 
-Drag sideways along a filmstrip to mark the part you want. Placing the clip brings in that
-part alone. Drag either end of the mark to move it, and drag from inside the mark, or
-upwards, to carry the clip. **Clear In and Out** on the item's menu removes the mark.
+Move across a picture or a filmstrip to scrub it, then right-click
+and choose **Set poster frame** to keep that frame. Move across an audio waveform to hear the
+sound at the pointer while playback is stopped. List rows stay silent.
+
+Drag sideways along a filmstrip to mark the part you want. Drag either handle to
+adjust it, or right-drag to draw a new region. The same marks appear in Source.
+Drag from inside the region to place just that part on the timeline.
+Use **Clear In and Out** beside the marked times or on the item's menu to remove the mark.
 
 A line along the bottom of a picture or a filmstrip shows the parts of the clip that
 compositions use.
 
 Double-click to open the [source view](/use/cutting/#the-source-view). For sound,
 click the waveform to seek or drag to scrub. You can listen before making a
-composition. With the source view active, `Space` plays the source. Click the
+composition. After a double-click, `Space` plays the source. Click the
 timeline to drive the composition again. Selecting a file in Project or Library
 does not take over playback.
 
@@ -221,7 +228,8 @@ With several footage items selected, each of them lands in the new composition a
 
 Footage, composition and solid rows drag onto the Timeline or the Viewer, where a
 composition lands as a Precomp layer and a solid as a Solid layer. With `Alt` held in the
-Timeline, the layer under the pointer takes the item as its source, see
+Timeline, a composition unpacks. Footage and solids replace the source of the layer
+under the pointer. See
 [Layers](/use/layers/#replace-a-layers-source).
 
 **Add to composition** on the row's menu puts the selected items at the top of the open
@@ -338,7 +346,7 @@ table says one row.
 | Command | On | Does |
 | --- | --- | --- |
 | **Open** | Folders | Enters the folder. |
-| **Open in new tab** | Folders | Opens the folder beside Project and Library. |
+| **Pin folder**, **Unpin folder** | Folders | Adds or removes a shortcut at the top of the tree. |
 | **New folder** | Folders | Makes a folder inside this one. |
 | **Make proxies** | Folders | Queues a proxy for every footage item in the folder and in the folders inside it. |
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |
@@ -423,7 +431,7 @@ The bar's controls are marks, named by their tooltips.
 | **Import footage** | Opens the import dialogue. |
 | **New folder** | Makes a folder. |
 | **New composition** | Raises **New composition**. Footage dropped on it fills the dialogue in and lands in the composition. |
-| **Preview size** | How large pictures and filmstrips are. Absent from the list. |
+| **Preview size** | Drag left for a list or right for larger previews. In Filmstrips it sets the strip height. |
 | **Using proxies**, **Using originals** | Whether the project reads proxies at all. Absent from an empty project. |
 | The count | How many items the project holds, how many are missing, and how many are selected. Its tooltip counts the compositions, footage items, solids and folders. Absent from an empty project. |
 

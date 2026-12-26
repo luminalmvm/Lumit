@@ -54,7 +54,7 @@ enum _ProjectMenuAction {
   multicam,
   openInSource,
   openFolder,
-  openTab,
+  pinFolder,
   newFolder,
   copy,
   paste,
@@ -306,7 +306,8 @@ Future<void> showProjectMenuFrb({
   VoidCallback? onPaste,
 
   VoidCallback? onOpenFolder,
-  VoidCallback? onOpenTab,
+  String? pinLabel,
+  VoidCallback? onPinFolder,
   VoidCallback? onClearPart,
 
   VoidCallback? onNewFolder,
@@ -436,9 +437,9 @@ Future<void> showProjectMenuFrb({
               row(_ProjectMenuAction.openFolder,
                   l10n.assetsOpen,
                   key: 'toggle-folder'),
-              if (onOpenTab != null)
-                row(_ProjectMenuAction.openTab, l10n.assetsOpenTab,
-                    key: 'open-tab'),
+              if (onPinFolder != null)
+                row(_ProjectMenuAction.pinFolder, pinLabel??l10n.assetsPinFolder,
+                    key: 'pin-folder'),
               row(_ProjectMenuAction.newFolder, l10n.newFolder,
                   key: 'new-folder'),
               row(_ProjectMenuAction.makeProxy, l10n.makeProxies,
@@ -654,7 +655,7 @@ Future<void> showProjectMenuFrb({
             row(_ProjectMenuAction.paste, l10n.menuPaste,
                 key: 'paste', chord: 'edit.paste', enabled: onPaste != null),
             if(onSaveLibrary!=null)row(_ProjectMenuAction.saveLibrary,l10n.assetsAdd,key:'save-library'),
-            if(onSaveLibrary!=null&&item is ItemReference_Footage)row(_ProjectMenuAction.copyLibrary,l10n.assetsCopy,key:'copy-library'),
+            if(onSaveLibrary!=null&&item is! ItemReference_Solid)row(_ProjectMenuAction.copyLibrary,l10n.assetsCopy,key:'copy-library'),
             if(onRevealLibrary!=null)row(_ProjectMenuAction.revealLibrary,l10n.assetsReveal,key:'reveal-library'),
             if(onFavourite!=null)row(_ProjectMenuAction.favourite,starred?l10n.assetsUnstar:l10n.assetsStar,key:'favourite'),
             if(onPoster!=null)row(_ProjectMenuAction.poster,l10n.assetsPoster,key:'poster'),
@@ -812,8 +813,8 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.openFolder:
       onOpenFolder?.call();
-    case _ProjectMenuAction.openTab:
-      onOpenTab?.call();
+    case _ProjectMenuAction.pinFolder:
+      onPinFolder?.call();
     case _ProjectMenuAction.clearPart:
       onClearPart?.call();
     case _ProjectMenuAction.newFolder:
@@ -1026,7 +1027,7 @@ void showProjectGroundMenu({
   required VoidCallback? onNewFolder,
   required VoidCallback? onImport,
   required VoidCallback? onImportFolder,
-  VoidCallback? onSaveArrangement,
+  VoidCallback? onSaveSelection,
   required VoidCallback? onPaste,
   required VoidCallback? onSelectAll,
   required ProjectColumn? sort,
@@ -1070,7 +1071,7 @@ void showProjectGroundMenu({
             const MenuDivider(),
             row('import', l10n.menuImport, onImport, chord: 'file.import'),
             row('import-folder', l10n.menuImportFolder, onImportFolder),
-            if(onSaveArrangement!=null)row('save-arrangement',l10n.assetsSave,onSaveArrangement),
+            if(onSaveSelection!=null)row('save-selection',l10n.assetsSave,onSaveSelection),
             const MenuDivider(),
             row('paste', l10n.menuPaste, onPaste, chord: 'edit.paste'),
             row('select-all', l10n.menuSelectAll, onSelectAll,
