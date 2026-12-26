@@ -1,6 +1,7 @@
 mod ultra;
 use super::{
     mel::{Mel, FRAMES, WINDOW},
+    recogniser::halfway,
     runtime,
     tokens::Tokens,
     Arch, MlError,
@@ -168,6 +169,24 @@ impl Model {
         language: &str,
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Vec<String>, MlError> {
+        if let Some(words) = self.written(audio, language, cancel)? {
+            return Ok(words);
+        }
+        let Some(at) = halfway(audio) else {
+            return Ok(Vec::new());
+        };
+        let mut words = self.recognise(&audio[..at], language, cancel)?;
+        words.extend(self.recognise(&audio[at..], language, cancel)?);
+        Ok(words)
+    }
+
+    /// The words of `audio`, or `None` when the model never got to the end.
+    fn written(
+        &mut self,
+        audio: &[f32],
+        language: &str,
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Option<Vec<String>>, MlError> {
         let mut prefix = self.prompt.prefix.clone();
         let mut suffix = self.prompt.suffix.clone();
         suffix.extend(
@@ -177,7 +196,7 @@ impl Model {
                 .ok_or(MlError::PackUnreadable)?,
         );
         if audio.iter().all(|v| v.abs() < 1e-6) {
-            return Ok(vec![]);
+            return Ok(Some(vec![]));
         }
         let (encoded, frames) = self.encode(audio)?;
         let mut state = None;
@@ -209,7 +228,7 @@ impl Model {
                 break;
             }
             if tokens.len() >= 512 || token >= 151643 {
-                return Err(MlError::ShapeMismatch);
+                return Ok(None);
             }
             tokens.push(token as u32);
             state = Some((next, len));
@@ -219,7 +238,7 @@ impl Model {
             slot = 0;
         }
         let bytes = self.tokens.bytes(&tokens, 151643);
-        Ok(split(&String::from_utf8_lossy(&bytes), language))
+        Ok(Some(split(&String::from_utf8_lossy(&bytes), language)))
     }
 }
 
