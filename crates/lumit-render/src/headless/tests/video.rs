@@ -128,7 +128,9 @@ const BESIDE_OTHERS: [(&str, usize, Change); 15] = [
         let source = lumit_core::sequence::ClipSource::Footage(item);
         let mut cut = lumit_core::sequence::Clip::new(source, at(0), at(1), at(0), at(1));
         cut.effects.push(effect("invert"));
-        layers(doc, comp)[1].kind = LayerKind::Sequence { clips: vec![cut] };
+        layers(doc, comp)[1].kind = LayerKind::Sequence {
+            clips: vec![cut].into(),
+        };
     }),
     ("another clip with a mask", 1, |doc, comp, [_, other]| {
         let mut under = clip(other);
@@ -217,7 +219,7 @@ fn video_beside_other_layers_matches_rgba() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((dir, file)) = fixtures::footage_fixture() else {
+    let Some((dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -231,7 +233,7 @@ fn video_beside_other_layers_matches_rgba() {
         below.transform.rotation = Property::fixed(7.5);
         layers(&mut doc, comp).push(below);
         let colour = LinearColour([0.8, 0.2, 0.1, 1.0]);
-        let (_, top) = fixtures::matrix_top(&mut doc, comp, colour);
+        let (_, top) = matrix_top(&mut doc, comp, colour);
         assert_eq!(layers(&mut doc, comp)[0].id, top);
         change(&mut doc, comp, items);
         let doc = DocumentStore::new(doc).snapshot();
@@ -263,7 +265,7 @@ fn under_every_effect(quality: Quality) {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((_dir, file)) = fixtures::footage_fixture() else {
+    let Some((_dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
@@ -281,7 +283,7 @@ fn under_every_effect(quality: Quality) {
         below.transform.scale_x = Property::fixed(60.0);
         below.transform.scale_y = Property::fixed(60.0);
         layers(&mut doc, comp).push(below);
-        fixtures::matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
+        matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
         let doc = DocumentStore::new(doc).snapshot();
         let (got, want, made) = both_ways(&mut r, &doc, comp, 5, quality);
         straight += made;
@@ -422,7 +424,7 @@ fn datamosh_keeps_to_the_mask_and_stays_put_after_a_blur() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((_dir, file)) = fixtures::footage_fixture() else {
+    let Some((_dir, file)) = footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };
