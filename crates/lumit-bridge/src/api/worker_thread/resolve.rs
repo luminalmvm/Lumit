@@ -503,13 +503,14 @@ mod tests {
         let (project, comp) = super::super::tests::project_with_solid_of(30);
         let mut state = super::super::tests::worker_state(project.clone()).expect("GPU renderer");
         let (document, _) = presentation::current(&project).expect("document");
+        let bgra = zero_copy_wants_bgra();
         let prepared = prepare_frame(
             &mut state,
             &document,
             comp,
             0,
             still_quality(1.0),
-            true,
+            bgra,
             true,
         )
         .expect("viewer frame");
@@ -517,8 +518,10 @@ mod tests {
             .renderer
             .read_back_prepared(&prepared)
             .expect("viewer pixels");
-        for pixel in expected.chunks_exact_mut(4) {
-            pixel.swap(0, 2);
+        if bgra {
+            for pixel in expected.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
         }
         let hits = state.renderer.frame_texture_hits();
         let (width, height, pixels) =

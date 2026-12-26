@@ -790,3 +790,4 @@ mod scene;
 mod sequence;
 mod sound;
 mod submission;
+mod video;

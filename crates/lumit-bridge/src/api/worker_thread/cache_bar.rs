@@ -319,8 +319,10 @@ pub(super) fn publish_cache_bar(
                 yielded = true;
                 return None;
             }
+            let lookup_only =
+                fingerprint.lookup_only && (frame != anchor || state.playback.is_some());
             (started.elapsed() < BAR_SWEEP_BUDGET).then(|| {
-                if fingerprint.lookup_only
+                if lookup_only
                     && state
                         .names
                         .get(revision, view, comp_id, frame, crate::names::tag(quality))
@@ -337,7 +339,7 @@ pub(super) fn publish_cache_bar(
                     quality,
                     scale,
                     bgra,
-                    fingerprint.lookup_only,
+                    lookup_only,
                 )
             })
         },

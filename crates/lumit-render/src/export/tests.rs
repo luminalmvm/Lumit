@@ -526,6 +526,7 @@ fn the_audio_options_reach_the_written_file() {
     }
 }
 
+mod alpha;
 mod crop;
 
 #[test]

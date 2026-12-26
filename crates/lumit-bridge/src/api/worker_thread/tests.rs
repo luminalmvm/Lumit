@@ -645,7 +645,7 @@ fn a_shed_reads_back_every_frame_it_lets_go_of() {
     let quality = still_quality(1.0);
     let bgra = super::zero_copy_wants_bgra();
     for frame in 0..16 {
-        super::prepare_frame(&mut state, &document, comp, frame, quality, bgra, false)
+        super::prepare_frame(&mut state, &document, comp, frame, quality, bgra, true)
             .expect("a frame");
     }
     let dropped = state.renderer.demotions_dropped();
