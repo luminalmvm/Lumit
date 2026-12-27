@@ -502,11 +502,9 @@ impl Inner {
                 // Too large for the server ever to take, so it can never be
                 // shared, and every edit made after it would wait behind
                 // it. It is taken back.
-                let before = self.store.snapshot();
-                let dropped = crate::local::dropped(&[edits.remove(0).1], &before);
-                let _ = self.store.reject(id);
-                kept::keep_before(&before, 1, &dropped);
-                (self.events)(Event::Dropped(dropped));
+                if crate::local::reject(&self.store, &[id], &self.events).is_err() {
+                    self.hang_up();
+                }
                 return None;
             }
             edits.truncate(edits.len() / 2);

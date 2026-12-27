@@ -155,6 +155,9 @@ fn follow<T: Timed>(
             if now == old {
                 continue;
             }
+            if !now.same_text(old) && !mine.same_text(old) && !mine.same_text(now) {
+                return Err(OpError::BadIndex);
+            }
             let value = |entry: &T| serde_json::to_value(entry).map_err(|_| OpError::BadIndex);
             let merged = merge(Some(&value(old)?), Some(&value(mine)?), Some(&value(now)?))
                 .ok_or(OpError::BadIndex)?;
@@ -266,6 +269,21 @@ mod tests {
             &mut correction,
         );
         assert_eq!(result, Err(OpError::BadIndex));
+    }
+
+    #[test]
+    fn two_different_corrections_cannot_silently_replace_each_other() {
+        let mut correction = [cue("Here.", 5)];
+        assert_eq!(
+            follow(
+                &[cue("Hear.", 5)],
+                &mut 0,
+                1,
+                &[cue("He.", 5)],
+                &mut correction
+            ),
+            Err(OpError::BadIndex)
+        );
     }
 
     #[test]
