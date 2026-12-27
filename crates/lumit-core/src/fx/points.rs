@@ -65,6 +65,7 @@ pub mod raster;
 pub mod schedule;
 pub mod stepped;
 mod stream;
+pub(crate) mod thrown;
 pub mod trails;
 
 /// Max particles' default: the cap a fresh instance declares, and the

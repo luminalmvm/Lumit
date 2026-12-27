@@ -4719,7 +4719,12 @@ impl Thrown {
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale));
         Thrown {
-            candidates: inst.candidates(w, h, px_scale, projection.unwrap_or_default()),
+            candidates: inst.candidates_in(
+                lumit_core::fx::effects::vignette::frame_in(p, w, h),
+                (w, h),
+                px_scale,
+                projection.unwrap_or_default(),
+            ),
             // The override: the matte is *where the points go*, so it arrives
             // as the kernel's own input rather than as a dissolve afterwards.
             // Unset reads this effect's own picture, which is the documented
@@ -4744,7 +4749,12 @@ impl Thrown {
             .and_then(|sched| sched.projection)
             .map(|proj| proj.rescaled(px_scale));
         Thrown {
-            candidates: inst.candidates(w, h, px_scale, projection.unwrap_or_default()),
+            candidates: inst.candidates_in(
+                lumit_core::fx::effects::vignette::frame_in(p, w, h),
+                (w, h),
+                px_scale,
+                projection.unwrap_or_default(),
+            ),
             // The Source layer, or this effect's own picture when the row is
             // unset, which is what `None` means to the generic draw.
             field: aux.layer_input().cloned(),

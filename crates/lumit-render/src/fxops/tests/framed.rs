@@ -166,6 +166,8 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("venetian_blinds", [("completion", 50.0), ("width", 21.0)]),
         ("vegas", [("source", 1.0), ("width", 6.0)]),
         ("light_rays", [("source_x", 30.0), ("shimmer_radius", 10.0)]),
+        ("scatter", [("density", 100.0), ("size", 9.0)]),
+        ("emit_from_image", [("density", 100.0), ("size", 9.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
@@ -183,11 +185,10 @@ fn an_effect_after_a_blur_measures_the_layer() {
             _ if lumit_core::fx::laid::measured_from_the_middle(name) => [40, 16, 40, 16],
             _ => [24, 10, 40, 16],
         };
-        let sweeps = matches!(name, "linear_wipe" | "card_wipe");
-        let spread = (!sweeps).then(|| ("spread", draw(&inst, ROOM, None)));
-        let after = spread
-            .into_iter()
-            .chain([("grown", on(&inst, 0, None, sides))]);
+        let after = [
+            ("spread", draw(&inst, ROOM, None)),
+            ("grown", on(&inst, 0, None, sides)),
+        ];
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,
