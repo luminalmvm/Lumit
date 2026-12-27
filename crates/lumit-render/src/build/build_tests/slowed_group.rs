@@ -131,6 +131,9 @@ fn a_layer_in_a_slowed_group_sees_the_scene_the_frame_shows() {
     light.transform.position_x = by("time * 20.0");
     let card_only = [card.id];
     let plain = crate::build::render_below_at_tests::comp_with(30, vec![camera, light, card]);
+    let mut inside = base(LayerKind::Solid { def: solid.id });
+    inside.switches.three_d = true;
+    let inside = crate::build::render_below_at_tests::comp_with(30, vec![inside]);
     let every: Vec<_> = plain.layers.iter().map(|l| l.id).collect();
     let slowed = |from: &Composition, members: &[Uuid]| {
         let key = |secs: i64, value: f64| Keyframe {
@@ -160,6 +163,8 @@ fn a_layer_in_a_slowed_group_sees_the_scene_the_frame_shows() {
         doc.items.push(ProjectItem::Solid(solid.clone()));
         doc.items
             .push(ProjectItem::Composition(comp.clone().into()));
+        doc.items
+            .push(ProjectItem::Composition(inside.clone().into()));
         let doc = Arc::new(doc);
         let draws = build_comp_draws(&doc, comp, t, &HashMap::new(), &mut vec![comp.id]);
         draws.into_iter().find(|d| d.layer == card_only[0]).unwrap()
@@ -177,14 +182,21 @@ fn a_layer_in_a_slowed_group_sees_the_scene_the_frame_shows() {
 
     let mut echoed = plain.clone();
     echoed.layers[2].effects = vec![lumit_core::fx::builtins::instantiate("echo").unwrap()];
-    let ghosts = |comp: &Composition| {
-        let ghosts = card(comp, 4.0).flow_below;
+    let ghosts = |comp: &Composition, t: f64| {
+        let ghosts = card(comp, t).flow_below;
         let lit = ghosts.into_iter().map(|(offset, draws, ..)| {
             let at = draws.iter().flat_map(|d| &d.lights).map(|l| l.corners[0]);
             (offset, at.collect::<Vec<_>>())
         });
         lit.collect::<Vec<_>>()
     };
-    assert!(ghosts(&echoed).iter().any(|(_, lit)| !lit.is_empty()));
-    assert_eq!(ghosts(&slowed(&echoed, &card_only)), ghosts(&echoed));
+    let mut nested = echoed.clone();
+    nested.layers[2].kind = LayerKind::Precomp { comp: inside.id };
+    nested.layers[2].switches.collapse = true;
+    for plain in [&echoed, &nested] {
+        let lit = ghosts(plain, 4.0);
+        assert!(lit.iter().any(|(_, lit)| !lit.is_empty()));
+        assert_eq!(ghosts(&slowed(plain, &card_only), 4.0), lit);
+        assert_eq!(ghosts(&slowed(plain, &every), 4.0), ghosts(plain, 2.0));
+    }
 }
