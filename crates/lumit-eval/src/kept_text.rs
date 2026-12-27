@@ -9,7 +9,6 @@ type Lists = HashMap<usize, Arc<[u8]>>;
 
 #[derive(Default)]
 struct Kept {
-    generation: u64,
     comps: HashMap<usize, (Weak<Composition>, Lists)>,
     bytes: usize,
 }
@@ -55,30 +54,6 @@ impl Kept {
     }
 }
 
-pub fn clear() {
-    if let Ok(mut kept) = KEPT.lock() {
-        *kept = Kept {
-            generation: kept.generation.wrapping_add(1),
-            ..Kept::default()
-        };
-    }
-}
-
-pub fn forget_document(doc: &Document) {
-    let ids: std::collections::HashSet<_> = doc
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ProjectItem::Composition(comp) => Some(comp.id),
-            _ => None,
-        })
-        .collect();
-    if let Ok(mut kept) = KEPT.lock() {
-        kept.generation = kept.generation.wrapping_add(1);
-        kept.only(|_, owner| owner.upgrade().is_some_and(|comp| !ids.contains(&comp.id)));
-    }
-}
-
 fn stored<'a, T>(
     (doc, comp, layer): (&'a Document, &Composition, &Layer),
     list: fn(&Layer) -> &[T],
@@ -106,23 +81,17 @@ pub(crate) fn feed<T>(
     write: impl FnOnce(&mut Vec<u8>) -> serde_json::Result<()>,
 ) {
     let own = stored(of, list);
-    let cached = own.and_then(|(comp, at)| {
-        let kept = KEPT.lock().ok()?;
-        Some((kept.generation, kept.get(comp, at)))
-    });
-    if let Some((_, Some(text))) = cached {
+    if let Some(text) = own.and_then(|(comp, at)| KEPT.lock().ok()?.get(comp, at)) {
         h.update(&text);
         return;
     }
     let mut text = Vec::new();
     let _ = write(&mut text);
     h.update(&text);
-    if let (Some((comp, at)), Some((generation, _))) = (own, cached) {
+    if let Some((comp, at)) = own {
         let text: Arc<[u8]> = text.into();
         if let Ok(mut kept) = KEPT.lock() {
-            if kept.generation == generation {
-                kept.keep(comp, at, text);
-            }
+            kept.keep(comp, at, text);
         }
     }
 }

@@ -516,7 +516,12 @@ pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
 }
 
 pub fn clear() {
-    discard(|_| true);
+    if let Ok(mut held) = runs().write() {
+        held.clear();
+    }
+    if let Ok(mut held) = jobs().lock() {
+        held.progress.clear();
+    }
 }
 
 /// Forget the runs and readings stored under `ids`, and no others. What closing
@@ -525,24 +530,16 @@ pub fn clear() {
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
-    discard(|id| ids.contains(id));
-}
-
-fn discard(closing: impl Fn(&Uuid) -> bool) {
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.retain(|id, _| !closing(id));
-    }
-    crate::retained::PLANES.close(closing, retain);
-}
-
-pub(crate) fn retain(keep: &dyn Fn(&Uuid) -> bool) {
     if let Ok(mut held) = runs().write() {
-        held.retain(|id, _| keep(id));
+        held.retain(|id, _| !ids.contains(id));
+    }
+    if let Ok(mut held) = jobs().lock() {
+        held.progress.retain(|id, _| !ids.contains(id));
     }
 }
 
 /// Every id a document's planes are stored under: its planes-tier effect
-/// instances, on a layer, on a clip or in a node graph, enabled or not.
+/// instances, on a layer or in a node graph, enabled or not.
 #[must_use]
 pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     let mut ids = Vec::new();
@@ -550,8 +547,19 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
+        let boxes = comp
+            .graph
+            .iter()
+            .flat_map(|g| &g.nodes)
+            .filter_map(|n| match n {
+                lumit_core::comp_graph::GraphNode::Fx(inst) => Some(inst),
+                _ => None,
+            });
         ids.extend(
-            comp.effects()
+            comp.layers
+                .iter()
+                .flat_map(|layer| &layer.effects)
+                .chain(boxes)
                 .filter(|e| lumit_core::planes::task_of(e).is_some())
                 .map(|e| e.id),
         );
@@ -903,7 +911,6 @@ pub fn warm(jobs: Vec<PlaneJob>) {
     if jobs.is_empty() {
         return;
     }
-    crate::retained::PLANES.reopen(jobs.iter().map(|job| job.instance));
     let _ = std::thread::Builder::new()
         .name("lumit-planes-warm".into())
         .spawn(move || {

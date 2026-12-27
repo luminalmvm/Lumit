@@ -361,34 +361,6 @@ mod tests {
             model: "whisper 1".into(),
             extra: serde_json::Map::new(),
         };
-        let mut changed = doc.clone();
-        apply(
-            &mut changed,
-            id,
-            &TranscriptEdit::Set(Some(Arc::new(transcript.clone()))),
-        )
-        .unwrap();
-        let correction = Op::EditTranscript {
-            item: id,
-            edit: Box::new(TranscriptEdit::Words {
-                at: 1,
-                remove: 1,
-                words: vec![word("world.", 450, 900)],
-            }),
-        };
-        let was = crate::ops::apply(&mut changed.clone(), &correction).unwrap();
-        apply(
-            &mut changed,
-            id,
-            &TranscriptEdit::Words {
-                at: 1,
-                remove: 1,
-                words: vec![word("wrold.", 500, 880)],
-            },
-        )
-        .unwrap();
-        crate::shared::land(&mut changed, &correction, Some(&was)).unwrap();
-        assert_eq!(changed.transcripts[&id].words[1], word("world.", 500, 880));
         let empty = doc.clone();
 
         let mut undo = Vec::new();

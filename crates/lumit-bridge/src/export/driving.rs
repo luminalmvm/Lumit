@@ -1,9 +1,8 @@
 use super::{err_json, to_export_spec, with_format_extension, BridgeExportSpec};
 use lumit_render::export::{ExportEvent, ExportHandle};
-use lumit_render::retained::ExportAnalyses;
 use serde_json::json;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
 enum State {
@@ -39,7 +38,6 @@ struct Item {
     id: u32,
     comp_name: String,
     source: Source,
-    waiting: Option<Arc<ExportAnalyses>>,
     comp: Uuid,
     /// The dialogue's fields as they stood when this was queued — the
     /// *when done* ticks included, which is why the queue can honour them
@@ -84,7 +82,6 @@ pub(super) enum ItemState {
 struct Run {
     state: State,
     handle: Option<ExportHandle>,
-    analyses: Option<ExportAnalyses>,
     child: Option<super::child::Child>,
     queue: Vec<Item>,
     groups: Vec<(u32, String, bool)>,
@@ -117,7 +114,6 @@ fn slot() -> &'static Mutex<Run> {
         Mutex::new(Run {
             state: State::Idle,
             handle: None,
-            analyses: None,
             child: None,
             queue: Vec::new(),
             groups: Vec::new(),
@@ -198,7 +194,6 @@ fn launch(
     // the defaults instead: it draws nothing, so it takes no picture
     // settings. The exporter asks the same question of the same spec and
     // applies the same overrides again, a no-op the second time.
-    let analyses = ExportAnalyses::new(doc);
     let delivery = lumit_render::export::apply_render_overrides(doc, &spec.render_options());
     let doc = delivery.as_ref().unwrap_or(doc);
     let inputs =
@@ -224,7 +219,6 @@ fn launch(
         encoder: None,
     };
     run.handle = Some(handle);
-    run.analyses = Some(analyses);
     Ok(())
 }
 
@@ -331,19 +325,8 @@ fn add(
         Source::Document(doc) => crate::relink::under_way(doc.id),
         Source::Job { .. } => Vec::new(),
     };
-    let waiting = match &source {
-        Source::Document(doc) => {
-            let shared = guard.queue.last().and_then(|item| match &item.source {
-                Source::Document(other) if Arc::ptr_eq(doc, other) => item.waiting.clone(),
-                _ => None,
-            });
-            Some(shared.unwrap_or_else(|| Arc::new(ExportAnalyses::new(doc))))
-        }
-        Source::Job { .. } => None,
-    };
     guard.queue.push(Item {
         id,
-        waiting,
         comp_name,
         source,
         comp,
@@ -623,7 +606,6 @@ pub(super) fn queue_document_for_test(
 pub(super) fn queue_done_for_test(id: u32) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     for item in guard.queue.iter_mut().filter(|item| item.id == id) {
-        item.waiting = None;
         item.state = ItemState::Done {
             seconds: 0,
             bytes: 0,
@@ -665,7 +647,6 @@ fn pump(run: &mut Run) {
                 };
             }),
         };
-        run.queue[index].waiting = None;
         match launched {
             Ok(()) => {
                 run.queue[index].state = ItemState::Running;
@@ -750,7 +731,6 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
     let again = Item {
         id: new,
         comp_name: was.comp_name.clone(),
-        waiting: Some(Arc::new(ExportAnalyses::new(&doc))),
         source: Source::Document(doc),
         comp: was.comp,
         spec: was.spec.clone(),
@@ -906,7 +886,6 @@ fn hear(run: &mut Run) {
         }
         run.state = state;
         run.handle = None;
-        run.analyses = None;
         run.child = None;
         keep_awake(run);
     }

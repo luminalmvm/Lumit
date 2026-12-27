@@ -56,14 +56,3 @@ impl Journal {
         self.group.take()
     }
 }
-
-impl DocumentStore {
-    #[must_use]
-    pub fn pending_edit(&self, id: u64) -> Option<Op> {
-        let journal = self.journal.lock();
-        let Link::Guest { pending } = &journal.shared.as_ref()?.link else {
-            return None;
-        };
-        pending.iter().find(|p| p.id == id).map(|p| p.op.clone())
-    }
-}
