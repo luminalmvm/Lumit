@@ -655,7 +655,7 @@ class BackupState extends ChangeNotifier {
       String to, String path, ProjectReference project) async {
     final facts = _facts;
     try {
-      final (_, hash, shape) = await _measureShape(path);
+      final (_, hash, shape) = await backupSnapshot(path);
       BackupProject? there;
       var reached = true;
       try {
