@@ -348,7 +348,7 @@ impl Realiser<'_> {
     ) -> crate::fxops::LayerInput {
         use crate::fxops::LayerInput;
         let moment = |slot: &LayerInputDraw| match slot {
-            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), || {
+            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), of, || {
                 self.render_layer_inputs(std::slice::from_ref(slot), w, h, of, below)
                     .pop()
                     .unwrap_or(LayerInput::Absent)

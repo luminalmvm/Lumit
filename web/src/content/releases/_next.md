@@ -200,3 +200,6 @@ section below, and when the release note is written the lines move into it.
 - A 3D shape, a model and extruded text in a retimed layer group play at the speed of the group, where they kept to their own while the layer moved with the group.
 - A Smoke or Cloud layer that moves in a retimed layer group stays where the layer is, where the speed of the group was counted twice.
 - Particles and smoke hit, follow and are pushed by a layer in a retimed layer group where it is drawn. They read it at its own speed.
+- Time loop and Jolt's time hits show a Text or Shape layer at its own size and place while its letters move or its art changes size, where they stretched it.
+- Time loop's **Source layer**, and a Clone to points copy with its own time, stay where the source is in the composition when the layer they are on moves.
+- Depth points on text keeps the letters in place when one moves past the left or top edge, where the whole line moved the other way.

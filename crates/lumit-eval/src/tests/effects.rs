@@ -503,7 +503,7 @@ fn trail_keys_the_earlier_moments_it_reads_its_stream_at() {
     );
 
     let mut late = tapped.clone();
-    late.layers[1].start_offset = CompTime(rat(1, 1));
+    late.layers[1].start_offset = secs(1.0);
     let mut edited = late.clone();
     set(&mut edited.layers[1].effects[0], "position_x", slide(20.0));
     assert_ne!(
