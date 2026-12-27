@@ -835,6 +835,7 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
     let (listener, secret) = live::open(&file).unwrap();
     let host = Bare(DocumentStore::new(Document::new()));
     let (stop, leave) = (AtomicBool::new(false), AtomicBool::new(false));
+    let working = AtomicBool::new(false);
 
     // Stops the endpoint however the checks end, or a failed one would
     // leave the scope waiting on it for ever.
@@ -853,7 +854,14 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
                 &stop,
                 &leave,
                 &mut |_| {},
-                &mut |line| lumit_script::mcp::answer(line, &host),
+                &mut |line| {
+                    if line == "slow" {
+                        working.store(true, Ordering::Relaxed);
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        return None;
+                    }
+                    lumit_script::mcp::answer(line, &host)
+                },
             );
         });
         let _stop = Stop(&stop);
@@ -866,15 +874,37 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
         assert_eq!(live::connect(&wrong).err(), Some(live::Unreached::Denied));
 
         let mut link = live::connect(&file).unwrap();
-        writeln!(
-            link.to,
-            r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18","capabilities":{{}},"clientInfo":{{"name":"test","version":"1"}}}}}}"#
-        )
-        .unwrap();
+        let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#;
+        let named = |reply: &str| {
+            let reply: Value = serde_json::from_str(reply).unwrap();
+            assert_eq!(reply["result"]["serverInfo"]["name"], json!("lumit"));
+        };
+        writeln!(link.to, "{hello}").unwrap();
         let mut reply = String::new();
         link.from.read_line(&mut reply).unwrap();
-        let reply: Value = serde_json::from_str(&reply).unwrap();
-        assert_eq!(reply["result"]["serverInfo"]["name"], json!("lumit"));
+        named(&reply);
+
+        let (heard, hears) = std::sync::mpsc::channel();
+        let live::Link { mut from, mut to } = link;
+        s.spawn(move || {
+            let mut reply = String::new();
+            let _ = from.read_line(&mut reply);
+            let _ = heard.send(reply);
+        });
+        let quiet = hears.recv_timeout(std::time::Duration::from_millis(300));
+        assert!(quiet.is_err(), "a quiet program was let go: {quiet:?}");
+        assert_eq!(live::connect(&file).err(), Some(live::Unreached::Busy));
+        writeln!(to, "{hello}").unwrap();
+        named(&hears.recv().unwrap());
+
+        writeln!(to, "slow").unwrap();
+        while !working.load(Ordering::Relaxed) {
+            std::thread::yield_now();
+        }
+        drop(to);
+        for _ in 0..20 {
+            drop(live::connect(&file).unwrap());
+        }
     });
     let _ = std::fs::remove_dir_all(&dir);
 }

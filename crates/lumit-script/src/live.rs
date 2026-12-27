@@ -219,8 +219,9 @@ pub fn serve(
     attached: &mut dyn FnMut(bool),
     answer: &mut dyn FnMut(&str) -> Option<String>,
 ) {
+    let mut next = None;
     while !stop.load(Ordering::Relaxed) {
-        match listener.accept() {
+        match next.take().map_or_else(|| listener.accept(), Ok) {
             Ok(stream) => {
                 leave.store(false, Ordering::Relaxed);
                 let gone = || stop.load(Ordering::Relaxed) || leave.load(Ordering::Relaxed);
@@ -228,9 +229,9 @@ pub fn serve(
                     stream,
                     got: Vec::new(),
                 };
-                if handshake(listener, &mut wire, secret, &gone).is_ok() {
+                if handshake(listener, &mut wire, secret, &gone, &mut next).is_ok() {
                     attached(true);
-                    let _ = attend(listener, &mut wire, &gone, answer);
+                    let _ = attend(listener, &mut wire, &gone, answer, &mut next);
                     attached(false);
                 }
             }
@@ -244,6 +245,7 @@ fn handshake(
     wire: &mut Wire,
     secret: &Secret,
     gone: &dyn Fn() -> bool,
+    next: &mut Option<Stream>,
 ) -> io::Result<()> {
     let ours = Nonce::generate().map_err(io::Error::other)?;
     wire.send(&json_line(&Opening { nonce: ours })?, gone)?;
@@ -252,10 +254,8 @@ fn handshake(
         if gone() || Instant::now() > deadline {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        refuse_others(listener);
-        match wire.line()? {
-            Some(line) => break line,
-            None => std::thread::sleep(TICK),
+        if let Some(line) = line_or_refuse(listener, wire, next)? {
+            break line;
         }
     };
     let hello: Hello = serde_json::from_str(&line).map_err(io::Error::other)?;
@@ -271,33 +271,49 @@ fn attend(
     wire: &mut Wire,
     gone: &dyn Fn() -> bool,
     answer: &mut dyn FnMut(&str) -> Option<String>,
+    next: &mut Option<Stream>,
 ) -> io::Result<()> {
     while !gone() {
-        refuse_others(listener);
-        match wire.line()? {
-            Some(line) if line.is_empty() => {}
-            Some(line) => {
-                if let Some(reply) = answer(&line) {
-                    wire.send(&reply, gone)?;
-                }
-            }
-            None => std::thread::sleep(TICK),
+        let Some(line) = line_or_refuse(listener, wire, next)? else {
+            continue;
+        };
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(reply) = answer(&line) {
+            wire.send(&reply, gone)?;
         }
     }
     Ok(())
 }
 
-fn refuse_others(listener: &Listener) {
-    while let Ok(stream) = listener.accept() {
-        let mut wire = Wire {
-            stream,
-            got: Vec::new(),
-        };
-        if let Ok(line) = json_line(&Refused {
-            refused: "busy".into(),
-        }) {
-            let _ = wire.send(&line, &|| false);
+fn line_or_refuse(
+    listener: &Listener,
+    wire: &mut Wire,
+    next: &mut Option<Stream>,
+) -> io::Result<Option<String>> {
+    if next.is_none() {
+        *next = listener.accept().ok();
+    }
+    let line = wire.line()?;
+    if line.is_none() {
+        match next.take() {
+            Some(other) => refuse(other),
+            None => std::thread::sleep(TICK),
         }
+    }
+    Ok(line)
+}
+
+fn refuse(stream: Stream) {
+    let mut wire = Wire {
+        stream,
+        got: Vec::new(),
+    };
+    if let Ok(line) = json_line(&Refused {
+        refused: "busy".into(),
+    }) {
+        let _ = wire.send(&line, &|| false);
     }
 }
 
