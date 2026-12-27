@@ -50,6 +50,24 @@ const List<String> _adjustRows = [
   'midtone_detail',
 ];
 
+const List<String> _overWheels = [
+  'exposure',
+  'temperature',
+  'tint',
+  'contrast',
+  'pivot',
+  'midtone_detail',
+];
+
+const List<String> _underWheels = [
+  'colour_boost',
+  'shadows',
+  'highlights',
+  'saturation',
+  'hue',
+  'lum_mix',
+];
+
 const List<String> _mixerRows = [
   'mixer_red',
   'mixer_green',
@@ -80,86 +98,96 @@ mixin _GradePrimaries on _GradeModel {
         _ => const ['lift', 'gamma', 'gain', 'offset'],
       };
 
-  Widget _wheelsPage(LumitTheme t, bool enabled) {
+  Widget _wheelsPage(LumitTheme t, bool enabled) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 4),
+            child: _modePick(t, enabled),
+          ),
+          if (_wheelMode == GradeWheelMode.hdr)
+            _hdrBody(t, enabled)
+          else ...[
+            _wheelGrid(t, enabled, _wheelMax),
+            const SizedBox(height: 6),
+            _strip(t, enabled),
+          ],
+        ],
+      );
+
+  Widget _modePick(LumitTheme t, bool enabled) => SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Segment(children: [
+          for (final m in GradeWheelMode.values)
+            SegmentOption(
+              key: ValueKey<String>('grade-wheel-mode-${m.name}'),
+              active: m == _wheelMode,
+              onTap: () => ui.grade.wheelMode.value = m,
+              child: gradeDotted(
+                t,
+                Text(
+                  switch (m) {
+                    GradeWheelMode.wheels => l10n.gradeWheels,
+                    GradeWheelMode.bars => l10n.gradeBars,
+                    GradeWheelMode.log => l10n.gradeLog,
+                    GradeWheelMode.hdr => l10n.gradeHdr,
+                  },
+                  style: t.small.copyWith(
+                      color:
+                          m == _wheelMode ? t.textPrimary : t.textSecondary),
+                ),
+                enabled && _anyChanged(_modeRows(m)),
+              ),
+            ),
+        ]),
+      );
+
+  Widget _wheelGrid(
+      LumitTheme t, bool enabled, double Function(int rows) most) {
     final ids = switch (_wheelMode) {
       GradeWheelMode.log => const ['shadow', 'midtone', 'highlight', 'offset'],
       _ => const ['lift', 'gamma', 'gain', 'offset'],
     };
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 4),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Segment(children: [
-              for (final m in GradeWheelMode.values)
-                SegmentOption(
-                  key: ValueKey<String>('grade-wheel-mode-${m.name}'),
-                  active: m == _wheelMode,
-                  onTap: () => ui.grade.wheelMode.value = m,
-                  child: gradeDotted(
-                    t,
-                    Text(
-                      switch (m) {
-                        GradeWheelMode.wheels => l10n.gradeWheels,
-                        GradeWheelMode.bars => l10n.gradeBars,
-                        GradeWheelMode.log => l10n.gradeLog,
-                        GradeWheelMode.hdr => l10n.gradeHdr,
-                      },
-                      style: t.small.copyWith(
-                          color: m == _wheelMode
-                              ? t.textPrimary
-                              : t.textSecondary),
-                    ),
-                    enabled && _anyChanged(_modeRows(m)),
-                  ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: gradeInset),
+      child: LayoutBuilder(builder: (context, box) {
+        const gap = 8.0;
+        final least = _cellMin(t);
+        final across = [4, 2, 1].firstWhere(
+            (n) => (box.maxWidth - gap * (n - 1)) / n >= least,
+            orElse: () => 1);
+        final cell = (box.maxWidth - gap * (across - 1)) / across;
+        final size = math.max(
+            _wheelLeast, math.min(cell - 16, most(ids.length ~/ across)));
+        return Wrap(
+          spacing: gap,
+          runSpacing: 10,
+          children: [
+            for (final id in ids)
+              SizedBox(
+                width: cell,
+                child: Center(
+                  child: _wheelMode == GradeWheelMode.bars
+                      ? _barCell(t, id, size, enabled)
+                      : _wheelCell(t, id, size, enabled),
                 ),
-            ]),
-          ),
-        ),
-        if (_wheelMode == GradeWheelMode.hdr)
-          _hdrBody(t, enabled)
-        else
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: gradeInset),
-            child: LayoutBuilder(builder: (context, box) {
-              final cells = [
-                for (final id in ids)
-                  _wheelMode == GradeWheelMode.bars
-                      ? _barCell(t, id, enabled)
-                      : (double size) => _wheelCell(t, id, size, enabled),
-              ];
-              const gap = 8.0;
-              final least = _cellMin(t);
-              final across = [4, 2, 1].firstWhere(
-                  (n) => (box.maxWidth - gap * (n - 1)) / n >= least,
-                  orElse: () => 1);
-              final cell = (box.maxWidth - gap * (across - 1)) / across;
-              final size = (cell - 16).clamp(56.0, _wheelMax).toDouble();
-              return Wrap(
-                spacing: gap,
-                runSpacing: 10,
-                children: [
-                  for (final c in cells)
-                    SizedBox(width: cell, child: Center(child: c(size))),
-                ],
-              );
-            }),
-          ),
-        // HDR has no strip: Adjust is a page of its own beside it.
-        if (_wheelMode != GradeWheelMode.hdr) ...[
-          const SizedBox(height: 6),
-          _strip(t, enabled),
-        ],
-      ],
+              ),
+          ],
+        );
+      }),
     );
   }
 
-  double get _wheelMax {
+  static const double _wheelLeast = 48, _wheelMost = 220;
+
+  static const double _cellRest = 62;
+
+  double _wheelMax(int rows) {
     final room = _room;
     if (room == null) return 96;
-    return (room.height - 130).clamp(56.0, 96.0).toDouble();
+    final kept = (room.height - 148).clamp(56.0, 96.0).toDouble();
+    final fits = (room.height - 86 - 10 * (rows - 1)) / rows - _cellRest;
+    return fits.clamp(kept, _wheelMost).toDouble();
   }
 
   static double _numbersWidth(LumitTheme t) =>
@@ -168,13 +196,92 @@ mixin _GradePrimaries on _GradeModel {
 
   static double _cellMin(LumitTheme t) => math.max(112, _numbersWidth(t));
 
-  double _wheelsWidth(LumitTheme t) {
-    final log = _wheelMode == GradeWheelMode.log;
-    final strip = _stripRows.length + (log ? 2 : 0);
-    return math.max(4 * math.max(_wheelMax + 16, _cellMin(t)) + 3 * 8,
-            strip * (_stripField + 6) - 6) +
-        2 * gradeInset;
-  }
+  double _lineNeed(LumitTheme t, List<String> ids) => ids.fold(
+      -_lineGap, (sum, id) => sum + _lineGap + _besideWidth(t, id));
+
+  static const double _lineGap = 10;
+
+  double _besideWidth(LumitTheme t, String id) =>
+      _GradePanelFrbState._textWidth(t, _rowLabel(id)).ceil() +
+      7 +
+      _wellWidth(t) +
+      (id == 'temperature' ? 24 : 0);
+
+  static double _wellWidth(LumitTheme t) =>
+      monoSlotWidth(t.mono.copyWith(fontSize: wellTextSize), 6) + 14;
+
+  String _rowLabel(String id) =>
+      id == 'exposure' ? l10n.fxExposure : _label(id);
+
+  List<String> _lineRows({required bool over}) => [
+        ...over ? _overWheels : _underWheels,
+        if (_wheelMode == GradeWheelMode.log) over ? 'low_range' : 'high_range',
+      ];
+
+  bool _besideFits(LumitTheme t, double width) =>
+      width - 2 * gradeInset >=
+      math.max(_lineNeed(t, _lineRows(over: true)),
+          _lineNeed(t, _lineRows(over: false)));
+
+  Widget _line(LumitTheme t, List<String> ids, bool enabled,
+          {required bool beside}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: gradeInset),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (final (i, id) in ids.indexed) ...[
+              if (i > 0) const SizedBox(width: _lineGap),
+              Flexible(
+                flex: beside ? _besideWidth(t, id).ceil() : 1,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Flexible(
+                      child: _namedField(t, id, enabled,
+                          label: _rowLabel(id),
+                          beside: beside,
+                          width: math.max(
+                              _GradePanelFrbState._textWidth(t, _rowLabel(id))
+                                      .ceil() +
+                                  1,
+                              _wellWidth(t)),
+                          decimals: id.endsWith('_range') ? 3 : null),
+                    ),
+                    if (id == 'temperature') _neutralDropper(enabled),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+  Widget _wheelsSide(LumitTheme t, bool enabled, double most,
+          {required bool beside}) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          _line(t, _lineRows(over: true), enabled, beside: beside),
+          const SizedBox(height: 4),
+          _wheelGrid(t, enabled, (_) => most),
+          const SizedBox(height: 6),
+          _line(t, _lineRows(over: false), enabled, beside: beside),
+        ],
+      );
+
+  static double _sideWheel(double height) =>
+      (height - 68 - _cellRest).clamp(_wheelLeast, _wheelMost).toDouble();
+
+  double _wheelsSideWidth(LumitTheme t, double wheel) => [
+        4 * math.max(wheel + 16, _cellMin(t)) + 3 * 8,
+        _lineNeed(t, _lineRows(over: true)),
+        _lineNeed(t, _lineRows(over: false)),
+      ].reduce(math.max) +
+      2 * gradeInset;
 
   static const double _stripField = 62;
 
@@ -229,6 +336,7 @@ mixin _GradePrimaries on _GradeModel {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          _cellHead(t, _label(id), [id], enabled),
           GradeWheel(
             key: ValueKey<String>('grade-wheel-$id'),
             rgb: rgb,
@@ -243,95 +351,115 @@ mixin _GradePrimaries on _GradeModel {
             onCancel: _touchCancel,
           ),
           const SizedBox(height: 4),
-          _liveNumbers(t, id, enabled, keyed),
+          _liveNumbers(id, enabled, keyed),
         ],
       ),
     );
   }
 
-  Widget Function(double) _barCell(LumitTheme t, String id, bool enabled) =>
-      (size) {
-        final rgb = _colour(id);
-        final keyed = _keyed(id);
-        final (lo, hi) = _colourRange(id);
-        final neutral = _defaultColour(id)[0];
-        final span = _wheelRanges[id]!;
-        return GradeMenu(
-          rows: (close) => _menuFor(close, rows: [id], param: id),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              GradeBars(
-                key: ValueKey<String>('grade-bars-$id'),
-                rgb: rgb,
-                neutral: neutral,
-                span: span,
-                min: lo,
-                max: hi,
-                height: size,
-                enabled: enabled,
-                keyed: keyed,
-                colours: [
-                  t.textSecondary,
-                  for (final c in _channels)
-                    curveChannelColour(c) ?? t.textSecondary,
-                ],
-                onStart: _touchStart,
-                onLive: (c) => _live(id, _colourFor(id, c)),
-                onCommit: (c) => _write(id, (on) => _colourFor(id, c, on)),
-                onCancel: _touchCancel,
-              ),
-              const SizedBox(height: 4),
-              _liveNumbers(t, id, enabled, keyed),
+  Widget _barCell(LumitTheme t, String id, double size, bool enabled) {
+    final rgb = _colour(id);
+    final keyed = _keyed(id);
+    final (lo, hi) = _colourRange(id);
+    final neutral = _defaultColour(id)[0];
+    final span = _wheelRanges[id]!;
+    return GradeMenu(
+      rows: (close) => _menuFor(close, rows: [id], param: id),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _cellHead(t, _label(id), [id], enabled),
+          GradeBars(
+            key: ValueKey<String>('grade-bars-$id'),
+            rgb: rgb,
+            neutral: neutral,
+            span: span,
+            min: lo,
+            max: hi,
+            height: size,
+            enabled: enabled,
+            keyed: keyed,
+            colours: [
+              t.textSecondary,
+              for (final c in _channels)
+                curveChannelColour(c) ?? t.textSecondary,
             ],
+            onStart: _touchStart,
+            onLive: (c) => _live(id, _colourFor(id, c)),
+            onCommit: (c) => _write(id, (on) => _colourFor(id, c, on)),
+            onCancel: _touchCancel,
           ),
-        );
-      };
+          const SizedBox(height: 4),
+          _liveNumbers(id, enabled, keyed),
+        ],
+      ),
+    );
+  }
+
+  Widget _cellHead(
+      LumitTheme t, String name, List<String> rows, bool enabled) {
+    final changed = enabled && _anyChanged(rows);
+    return GradeMenu(
+      rows: (close) => _menuFor(close, rows: rows),
+      child: SizedBox(
+        height: 18,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: 22),
+            Flexible(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.small.copyWith(
+                  color: rows.any(_keyed)
+                      ? t.animated
+                      : !enabled
+                          ? t.textDisabled
+                          : changed
+                              ? t.textSecondary
+                              : t.textMuted,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 22,
+              child: changed
+                  ? GradeIconButton(
+                      key: ValueKey<String>('grade-reset-${rows.first}'),
+                      glyph: LumitIcons.reset,
+                      tip: l10n.reset,
+                      onPressed: () => _reset(rows),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// A wheel's numbers, counting with a drag of the wheel or its bars as
   /// Adjust's do, rather than on release.
-  Widget _liveNumbers(LumitTheme t, String id, bool enabled, bool keyed) =>
+  Widget _liveNumbers(String id, bool enabled, bool keyed) =>
       ValueListenableBuilder(
         valueListenable: EffectStackEditor.staging,
         builder: (context, _, __) =>
-            _wheelNumbers(t, id, _colour(id), enabled, keyed),
+            _wheelNumbers(id, _colour(id), enabled, keyed),
       );
 
   Widget _wheelNumbers(
-      LumitTheme t, String id, List<double> rgb, bool enabled, bool keyed) {
-    final changed = _changed(id);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          _label(id),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: t.small.copyWith(
-            color: keyed
-                ? t.animated
-                : !enabled
-                    ? t.textDisabled
-                    : changed
-                        ? t.textSecondary
-                        : t.textMuted,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final c in const [null, 0, 1, 2]) ...[
-                if (c != null) const SizedBox(width: 2),
-                Flexible(child: _wheelNumber(id, rgb, c, enabled, keyed)),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+          String id, List<double> rgb, bool enabled, bool keyed) =>
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final c in const [null, 0, 1, 2]) ...[
+            if (c != null) const SizedBox(width: 2),
+            Flexible(child: _wheelNumber(id, rgb, c, enabled, keyed)),
+          ],
+        ],
+      );
 
   /// One of a wheel's numbers: a channel, or with [channel] null the master,
   /// which moves the three together as the bar does. Typed or dragged, it
@@ -405,62 +533,73 @@ mixin _GradePrimaries on _GradeModel {
       );
 
   Widget _namedField(LumitTheme t, String id, bool enabled,
-      {double width = _stripField, String? label, int? decimals}) {
+      {double width = _stripField,
+      String? label,
+      int? decimals,
+      bool beside = false}) {
     final keyed = _keyed(id);
     final changed = _changed(id);
     final live = enabled && !_locked(id);
     final (lo, hi) = _hardRange(id);
     final (min, max) = _range(id);
     final neutral = _defaultFloat(id);
-    return GradeMenu(
-      rows: (close) => _menuFor(close, rows: [id], param: id),
-      child: SizedBox(
-        width: width,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label ?? _label(id),
-              style: t.small.copyWith(
-                  color: keyed
-                      ? t.animated
-                      : !live
-                          ? t.textDisabled
-                          : changed
-                              ? t.textSecondary
-                              : t.textMuted),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            Inert(
-              inert: !live,
-              child: Opacity(
-                opacity: live ? 1 : 0.5,
-                child: DragValueField(
-                  key: ValueKey<String>('grade-field-$id'),
-                  value: _float(id),
-                  min: lo,
-                  max: hi,
-                  speed: (max - min) / 200,
-                  decimals: decimals ?? _decimals(id),
-                  signed: neutral == 0 && min < 0,
-                  resetTo: neutral,
-                  onChangeStart: _touchStart,
-                  stageLive: false,
-                  onChangeLive: (v) => _liveFloat(id, v.toDouble()),
-                  onChangeEnd: (v) => _writeFloat(id, v.toDouble()),
-                  onDragCancel: _touchCancel,
-                  onChanged: (v) {
-                    _touchStart();
-                    _writeFloat(id, v.toDouble());
-                  },
-                ),
-              ),
-            ),
-          ],
+    final name = Text(
+      label ?? _label(id),
+      style: t.small.copyWith(
+          color: keyed
+              ? t.animated
+              : !live
+                  ? t.textDisabled
+                  : changed
+                      ? t.textSecondary
+                      : t.textMuted),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final field = Inert(
+      inert: !live,
+      child: Opacity(
+        opacity: live ? 1 : 0.5,
+        child: DragValueField(
+          key: ValueKey<String>('grade-field-$id'),
+          value: _float(id),
+          min: lo,
+          max: hi,
+          speed: (max - min) / 200,
+          decimals: decimals ?? _decimals(id),
+          signed: neutral == 0 && min < 0,
+          resetTo: neutral,
+          onChangeStart: _touchStart,
+          stageLive: false,
+          onChangeLive: (v) => _liveFloat(id, v.toDouble()),
+          onChangeEnd: (v) => _writeFloat(id, v.toDouble()),
+          onDragCancel: _touchCancel,
+          onChanged: (v) {
+            _touchStart();
+            _writeFloat(id, v.toDouble());
+          },
         ),
       ),
+    );
+    return GradeMenu(
+      rows: (close) => _menuFor(close, rows: [id], param: id),
+      child: beside
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: name),
+                const SizedBox(width: 6),
+                SizedBox(width: _wellWidth(t), child: field),
+              ],
+            )
+          : SizedBox(
+              width: width,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [name, field],
+              ),
+            ),
     );
   }
 
@@ -574,13 +713,26 @@ mixin _GradePrimaries on _GradeModel {
                 onReset: () => _reset(_mixerRows),
               ),
             ),
-            _mixer(t, enabled),
-            _toggle(t, 'mixer_keep_luma', enabled),
+            ..._mixerBody(t, enabled),
           ],
         ),
       ),
     );
   }
+
+  List<Widget> _mixerBody(LumitTheme t, bool enabled) =>
+      [_mixer(t, enabled), _toggle(t, 'mixer_keep_luma', enabled)];
+
+  Widget _mixerPage(LumitTheme t, bool enabled) => Align(
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: _columnMax),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [const SizedBox(height: 6), ..._mixerBody(t, enabled)],
+          ),
+        ),
+      );
 
   Widget _mixer(LumitTheme t, bool enabled) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: gradeInset),
