@@ -314,7 +314,10 @@ pub(super) fn walk(
             | LayerKind::Mesh { .. }
             | LayerKind::Adjustment
             | LayerKind::Null => {}
-            LayerKind::Sequence { clips } => {
+            LayerKind::Sequence { clips: own_clips } => {
+                let LayerKind::Sequence { clips } = &comp.layers[idx].kind else {
+                    continue;
+                };
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
                 let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
@@ -440,7 +443,11 @@ pub(super) fn walk(
                     }
                 };
                 let shown_at = |lt| lumit_core::sequence::shown_at(clips, lt);
-                let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
+                let clip_job = |clips: &lumit_core::sequence::list::Clips,
+                                lt: f64,
+                                pick: Option<&Interpolation>| {
+                    shown_job(lumit_core::sequence::shown_at(clips, lt), lt, pick)
+                };
                 let whole = Some(&Interpolation::Nearest);
                 let mixed = Some(&Interpolation::Blend);
                 let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
@@ -533,7 +540,7 @@ pub(super) fn walk(
                 // moment is filed as a gap, so the builder draws no footage here.
                 let stand_in = || {
                     let mut moments = moments.iter().filter(|_| in_gap);
-                    moments.find_map(|&(_, at, pick)| clip_job(at, pick))
+                    moments.find_map(|&(_, at, pick)| clip_job(clips, at, pick))
                 };
                 let Some(mut job) = live.or_else(stand_in) else {
                     continue;
@@ -563,7 +570,7 @@ pub(super) fn walk(
                     );
                     for o in window.into_iter().filter(|&o| o != 0) {
                         let at = lumit_core::time::frames_on(lt, o, comp_dt);
-                        match clip_job(at, whole) {
+                        match clip_job(own_clips, at, whole) {
                             Some(n) if n.item == job.item && n.cuts.is_empty() && !other(at) => {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -579,7 +586,8 @@ pub(super) fn walk(
                     let bits = offset.to_bits();
                     let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == bits);
                     if offset != 0.0 && !job.cuts.iter().any(filed) {
-                        job.cuts.push(Cut::Moment(offset, clip_job(at, pick)));
+                        job.cuts
+                            .push(Cut::Moment(offset, clip_job(clips, at, pick)));
                     }
                 }
                 puppet_reference::clip_frame(&mut job, shown, layer, comp_dt, |clip, at| {

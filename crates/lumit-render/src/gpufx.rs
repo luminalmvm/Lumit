@@ -4180,6 +4180,7 @@ fn path_draw_op(
         wiggle_amp: built.wiggle_amp,
         wiggle_freq: built.wiggle_freq,
         wiggle_tick: built.wiggle_tick,
+        origin: built.origin,
         seed: built.seed,
         colour: built.colour,
         opacity: built.opacity,
@@ -4213,7 +4214,8 @@ impl GpuEffect for Scribble {
         // kernel is handed the strokes (docs/08 §3.78, §3.74's decision).
         use lumit_core::fx::effects::scribble::Scribble as S;
         let (px_scale, tick) = S::derived_of(p);
-        let built = S::read(p).packed(&path_of(aux), px_scale, tick);
+        let mut built = S::read(p).packed(&path_of(aux), px_scale, tick);
+        built.origin = lumit_core::fx::schema::frame_origin(p).map(|v| v as f32);
         fx.path_draw(ctx, tex, w, h, aux.matte(), &path_draw_op(&built))
     }
 }

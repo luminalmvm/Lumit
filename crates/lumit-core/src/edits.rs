@@ -641,6 +641,7 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> identity::Rema
 }
 
 pub mod identity;
+pub(crate) use identity::twin_id;
 pub fn layer_copies(layers: &[Layer]) -> Option<Vec<Layer>> {
     Some(identity::layers(&layers.iter().collect::<Vec<_>>()))
 }

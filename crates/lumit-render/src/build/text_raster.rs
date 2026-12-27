@@ -229,7 +229,7 @@ pub(super) fn text(
     context: &Arc<ExpressionContext>,
     seen: &Seen,
 ) -> Lifted {
-    let (line, spoken, _) = lumit_core::captions::show::spoken(document, context.clone());
+    let (line, spoken, moved) = lumit_core::captions::show::spoken(document, context.clone());
     let spine = document
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
@@ -267,7 +267,8 @@ pub(super) fn text(
     let whole = box_around(&words, spine.as_ref());
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let [left, top, ..] = words[0].grow;
-    let shift = (left as f32 + miss, top as f32);
+    let [aside, down] = moved.map(|by| by as f32);
+    let shift = (left as f32 + miss - aside, top as f32 - down);
     let sight = region::seen_part((comp, layer), t_comp, context, seen, (natural, shift));
     let framed = region::reach((comp, layer), lt, context, seen)
         .and_then(|reach| region::frame(&sight, natural, &reach));

@@ -1,5 +1,6 @@
 use super::*;
 use crate::anim::{Animation, Keyframe, Property, SideInterp};
+use crate::fx::effects::shatter_burst::ShatterBurst;
 use crate::time::Rational;
 
 #[test]
@@ -15,6 +16,7 @@ fn a_driver_whose_speed_slows_to_nothing_comes_to_rest() {
         ("oscillator", "frequency", "value"),
         ("value_noise", "frequency", "value"),
         ("random", "rate", "value"),
+        ("time", "speed", "value"),
     ] {
         let mut node = inst(name);
         let p = node.params.iter_mut().find(|p| p.id == row).unwrap();
@@ -63,6 +65,8 @@ fn wiggled_letters_and_scrambled_labels_come_to_rest_too() {
         ("label_points", "scramble_rate"),
         ("vary_points", "noise_speed"),
         ("pick_points", "noise_speed"),
+        ("shatter_burst", "tumble"),
+        ("shatter_burst", "spin"),
     ] {
         let mut node = inst(name);
         for p in &mut node.params {
@@ -82,7 +86,12 @@ fn wiggled_letters_and_scrambled_labels_come_to_rest_too() {
                 std::sync::Arc::new(crate::expression::ExpressionContext::detached()),
             );
             let p = ops.iter().next().unwrap().params;
-            f64::from(super::super::pace::pace(p, -1.0)) * t
+            let own = match row {
+                "tumble" => p.float(ShatterBurst::DERIVED_TUMBLE, -1.0),
+                "spin" => p.float(ShatterBurst::DERIVED_SPIN, -1.0),
+                _ => super::super::pace::pace(p, -1.0),
+            };
+            f64::from(own) * t
         };
         assert!((far(4.0) - 10.6).abs() < 1e-3, "{name}: {}", far(4.0));
         assert!((far(31.0) - 10.6).abs() < 1e-3, "{name}: {}", far(31.0));

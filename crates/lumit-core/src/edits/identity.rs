@@ -10,22 +10,34 @@ mod connections;
 
 pub type Remap = HashMap<Uuid, Uuid>;
 
+type Renamed = fn(Uuid) -> Uuid;
+
 enum Pass<'a> {
-    Assign(&'a mut Remap),
+    Assign(&'a mut Remap, Renamed),
     Connect(&'a Remap),
 }
 
-fn renew(mut visit: impl FnMut(&mut Pass<'_>)) -> Remap {
+fn other_id(_: Uuid) -> Uuid {
+    Uuid::now_v7()
+}
+
+pub(crate) fn twin_id(id: Uuid) -> Uuid {
+    let new = Uuid::now_v7().as_u128();
+    let half = (new ^ (new >> 64)) & 0x3fff_ffff_ffff_0fff;
+    Uuid::from_u128(id.as_u128() ^ half ^ (half << 64))
+}
+
+fn renew(renamed: Renamed, mut visit: impl FnMut(&mut Pass<'_>)) -> Remap {
     let mut ids = Remap::new();
-    visit(&mut Pass::Assign(&mut ids));
+    visit(&mut Pass::Assign(&mut ids, renamed));
     visit(&mut Pass::Connect(&ids));
     ids
 }
 
 impl Pass<'_> {
     fn own(&mut self, id: &mut Uuid) {
-        if let Self::Assign(ids) = self {
-            *id = *ids.entry(*id).or_insert_with(Uuid::now_v7);
+        if let Self::Assign(ids, renamed) = self {
+            *id = *ids.entry(*id).or_insert_with(|| renamed(*id));
         }
     }
 
@@ -51,7 +63,7 @@ impl Pass<'_> {
 
     fn effect(&mut self, fx: &mut EffectInstance) {
         match self {
-            Self::Assign(_) => {
+            Self::Assign(..) => {
                 self.own(&mut fx.id);
                 if let Some(roto) = &mut fx.roto {
                     for stroke in &mut roto.strokes {
@@ -95,7 +107,7 @@ impl Pass<'_> {
     fn clip(&mut self, clip: &mut ClipData) {
         let old = clip.id;
         self.own(&mut clip.id);
-        if let Self::Assign(ids) = self {
+        if let Self::Assign(ids, _) = self {
             if matches!(clip.source, crate::sequence::ClipSource::Comp(_)) {
                 use crate::fx::effects::template::offered_id;
                 ids.insert(offered_id(old), offered_id(clip.id));
@@ -129,9 +141,9 @@ impl Pass<'_> {
     }
 
     fn layer(&mut self, layer: &mut Layer) {
-        if let Self::Assign(ids) = self {
+        if let Self::Assign(ids, renamed) = self {
             let old = layer.id;
-            let copy = *ids.entry(old).or_insert_with(Uuid::now_v7);
+            let copy = *ids.entry(old).or_insert_with(|| renamed(old));
             derived(layer, copy, ids);
             layer.id = copy;
             for marker in &mut layer.markers {
@@ -172,7 +184,7 @@ impl Pass<'_> {
                     }
                 }
             }
-            LayerKind::Shape { contents } if matches!(self, Self::Assign(_)) => {
+            LayerKind::Shape { contents } if matches!(self, Self::Assign(..)) => {
                 self.shapes(contents);
             }
             LayerKind::Camera { solve_link, .. } => self.reference(solve_link),
@@ -271,7 +283,7 @@ fn derived(layer: &Layer, copy: Uuid, ids: &mut Remap) {
 }
 
 pub(crate) fn renew_clip_contents(clip: &mut ClipData) {
-    renew(|pass| pass.clip_contents(clip));
+    renew(twin_id, |pass| pass.clip_contents(clip));
 }
 
 pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {
@@ -287,7 +299,7 @@ pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {
         return Remap::new();
     }
     let old = clip.id;
-    let mut ids = renew(|pass| pass.clip(clip));
+    let mut ids = renew(twin_id, |pass| pass.clip(clip));
     ids.remove(&old);
     ids
 }
@@ -297,7 +309,7 @@ pub(crate) fn connect_clip(clip: &mut ClipData, ids: &Remap) {
 }
 
 pub(super) fn compositions(comps: &mut [Composition]) -> Remap {
-    renew(|pass| {
+    renew(twin_id, |pass| {
         for comp in &mut *comps {
             pass.composition(comp);
         }
@@ -309,17 +321,25 @@ pub fn renew_layer(layer: &mut Layer) {
 }
 
 pub(super) fn renew_keeping(layer: &mut Layer, effect: Option<Uuid>) {
-    let mut ids = Remap::new();
+    let mut ids = Remap::from([(layer.id, Uuid::now_v7())]);
     if let Some(id) = effect {
         ids.insert(id, id);
     }
-    Pass::Assign(&mut ids).layer(layer);
+    Pass::Assign(&mut ids, twin_id).layer(layer);
     Pass::Connect(&ids).layer(layer);
 }
 
 pub fn layers(originals: &[&Layer]) -> Vec<Layer> {
+    copied(originals, other_id)
+}
+
+pub(super) fn twins(originals: &[&Layer]) -> Vec<Layer> {
+    copied(originals, twin_id)
+}
+
+fn copied(originals: &[&Layer], renamed: Renamed) -> Vec<Layer> {
     let mut copies: Vec<_> = originals.iter().copied().cloned().collect();
-    renew(|pass| {
+    renew(renamed, |pass| {
         for layer in &mut copies {
             pass.layer(layer);
         }
@@ -328,7 +348,7 @@ pub fn layers(originals: &[&Layer]) -> Vec<Layer> {
 }
 
 pub(crate) fn renew_group(layers: &mut [Layer], groups: &mut [crate::group::LayerGroup]) {
-    renew(|pass| {
+    renew(other_id, |pass| {
         for layer in &mut *layers {
             pass.layer(layer);
         }

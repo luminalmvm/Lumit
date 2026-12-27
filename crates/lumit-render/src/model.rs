@@ -197,7 +197,9 @@ pub(crate) fn draw(
     context: &Arc<ExpressionContext>,
     pictures: Pictures<'_>,
 ) -> Option<ModelDraw> {
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let own = |t: f64| clocks.comp_time(layer.id, t);
+    let lt = clocks.local_time(layer, t_comp);
     let plates = crate::projection::Plates::new(comp, lt, pictures);
     let picture = |rows: &lumit_core::model::EffectInstance, row: &str| plates.fetch(rows, row);
     let mut tinted = None;
@@ -243,7 +245,7 @@ pub(crate) fn draw(
     {
         shutter_scenes = (offsets.iter())
             .filter_map(|off| {
-                let t = t_comp + off * dt;
+                let t = own(t_comp + off * dt);
                 let context = Arc::new(ExpressionContext {
                     comp_time: t,
                     ..(**context).clone()
@@ -262,7 +264,7 @@ pub(crate) fn draw(
         LayerKind::Model { settings, .. } => Some(settings),
         _ => None,
     };
-    let pose_at = |t| crate::model_motion::pose_at(comp, layer, settings?, &scene, t, context);
+    let pose_at = |t| crate::model_motion::pose_at(comp, layer, settings?, &scene, own(t), context);
     let frame_pose = pose_at(t_comp);
     let mut poses: Vec<_> = match frame_pose.is_some() {
         true => (offsets.iter())

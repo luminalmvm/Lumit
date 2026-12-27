@@ -601,7 +601,7 @@ enum Probe<'a> {
     Own {
         owner: uuid::Uuid,
         upto: uuid::Uuid,
-        found: Option<DofInputDraw>,
+        found: Option<(DofInputDraw, Option<room::Seat>)>,
     },
     Clones {
         owner: uuid::Uuid,
@@ -701,6 +701,7 @@ fn comp_walk(
         chain: None,
         through: None,
         on: None,
+        host: None,
         ..with
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
@@ -1881,13 +1882,31 @@ fn comp_walk(
     // the comp however either is moved, scaled or parented. An adjustment
     // layer and a group header run their stacks on the comp itself.
     let current_room = std::cell::Cell::new(None::<(usize, room::Room)>);
+    let current_raster = std::cell::Cell::new(None::<room::Raster>);
     // Whether the stack is a matte's, whose layer is not built at other moments.
     let gating = std::cell::Cell::new(false);
+    let picture_place = |l: &lumit_core::model::Layer| {
+        let (lt, context) = (clocks.local_time(l, t_comp), context_of(l.id));
+        let placed = kept_raster::lifted(drawn(l, lt, &context), origin_of(l.id, lt));
+        room::raster(placed, parent_world_placement(comp, l, t_comp, context))
+    };
+    let host_of = |e: &lumit_core::model::EffectInstance| {
+        let owner = || comp.layers.iter().find(|l| groups::holds(l, e.id));
+        room::Host {
+            wrap: on_comp.get(),
+            room: current_room.get().and_then(|(index, room)| {
+                let host = comp.layers.get(index)?;
+                groups::holds(host, e.id).then_some(room)
+            }),
+            raster: owner()
+                .filter(|l| !l.is_adjustment() && !backdrop_fx(l) && on_comp.get().is_none())
+                .map(picture_place),
+        }
+    };
     let map_place = |e: &lumit_core::model::EffectInstance,
                      param: &str,
                      size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
-        use lumit_core::fx::builtins::MapPlacement;
         // Mid-grey is no push at all, whichever channel steers it, so the
         // frame round a placed map stays still.
         let ground = if matches!(
@@ -1898,52 +1917,12 @@ fn comp_walk(
         } else {
             [0.0; 4]
         };
-        let roomed = current_room.get().and_then(|(index, room)| {
-            let host = comp.layers.get(index)?;
-            groups::holds(host, e.id).then_some(room)
-        });
-        let placed = match lumit_core::fx::builtins::map_placement(e, param, roomed.is_some()) {
-            MapPlacement::Stretch => Some(match roomed {
-                Some(room) => room.stretched(size),
-                None => on_comp.get()??.stretched(size),
-            }),
-            MapPlacement::Centre => on_comp.get().flatten().map(|place| place.centred(size)),
-            MapPlacement::AsPlaced => {
-                let src = comp
-                    .layers
-                    .iter()
-                    .find(|l| Some(l.id) == e.layer_ref(param))?;
-                let context = context_of(src.id);
-                if let Some(r) = &roomed {
-                    let lt = clocks.local_time(src, t_comp);
-                    let placed =
-                        kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
-                    let pre = parent_world_placement(comp, src, t_comp, context);
-                    return Some(Box::new(crate::draw::MapPlace {
-                        part: false,
-                        placed: Some(r.as_placed(room::raster(placed, pre))?),
-                        ground,
-                    }));
-                }
-                let to_comp = world_placement(comp, src, t_comp, context.clone());
-                let owner = comp
-                    .layers
-                    .iter()
-                    .find(|l| groups::holds(l, e.id))
-                    .filter(|l| !l.is_adjustment() && !backdrop_fx(l) && on_comp.get().is_none());
-                Some(match owner {
-                    // A layer scaled to nothing shows nothing, so any answer
-                    // will do.
-                    Some(owner) => lumit_gpu::composite::invert_place(world_placement(
-                        comp, owner, t_comp, context,
-                    ))
-                    .map_or(to_comp, |from_comp| {
-                        lumit_gpu::composite::concat_place(from_comp, to_comp)
-                    }),
-                    None => to_comp,
-                })
-            }
-        };
+        let host = with.host.unwrap_or_else(|| host_of(e));
+        let how = lumit_core::fx::builtins::map_placement(e, param, host.room.is_some());
+        let placed = host.placed(how, size, || {
+            let named = |l: &&lumit_core::model::Layer| Some(l.id) == e.layer_ref(param);
+            comp.layers.iter().find(named).map(picture_place)
+        })?;
         Some(Box::new(crate::draw::MapPlace {
             part: false,
             placed,
@@ -2012,13 +1991,6 @@ fn comp_walk(
         let src = seen.as_deref().unwrap_or(src);
         let last = upto.map(|id| moments::index_of(id, src, stored));
         let context = context_of(src.id);
-        let place = upto.is_none().then(|| {
-            Box::new(crate::draw::MapPlace {
-                part: false,
-                placed: Some(world_placement(comp, src, t_comp, context.clone())),
-                ground: [0.0; 4],
-            })
-        });
         let mut input = match (
             below,
             nested_input_for(
@@ -2034,7 +2006,13 @@ fn comp_walk(
             (None, Some(nested)) => nested,
             (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
         };
-        input.place = place;
+        input.place = upto.is_none().then(|| {
+            Box::new(crate::draw::MapPlace {
+                placed: Some(picture_place(src)),
+                ground: [0.0; 4],
+                part: false,
+            })
+        });
         input.moment = upto.is_some();
         if src.switches.fx {
             let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
@@ -2175,6 +2153,7 @@ fn comp_walk(
                         (&visited_path, rebuild_keys),
                         moments::For {
                             clone: p.clone.unwrap_or(clone_number),
+                            host: Some(host_of(e)),
                             ..by
                         },
                         (e, p.row),
@@ -2223,6 +2202,7 @@ fn comp_walk(
                                 shifted: true,
                                 seen_through: None,
                                 on: at.on.or(with.on),
+                                host: Some(host_of(e)),
                                 ..inner
                             },
                             Some(&mut probe),
@@ -2242,7 +2222,24 @@ fn comp_walk(
             return Vec::new();
         }
         Some(Probe::Own { owner, upto, found }) => {
-            *found = own_picture(*owner, Some(*upto));
+            *found = own_picture(*owner, Some(*upto)).map(|mut d| {
+                let seat = comp.layers.iter().find(|l| l.id == *owner).and_then(|l| {
+                    if l.is_adjustment() || matches!(l.kind, LayerKind::Sequence { .. }) {
+                        return None;
+                    }
+                    let (at, size) = (picture_place(l), (d.tex_w, d.tex_h));
+                    let art = matches!(l.kind, LayerKind::Shape { .. } | LayerKind::Text { .. });
+                    let natural = (d.natural[0], d.natural[1]);
+                    let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
+                    if let Some(room) = room.filter(|_| art) {
+                        d.fx.set_room(room.texels);
+                    }
+                    let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
+                    let to_comp = at;
+                    Some(room::Seat { origin, to_comp })
+                });
+                (d, seat)
+            });
             return Vec::new();
         }
         Some(Probe::Clones {
@@ -2307,7 +2304,9 @@ fn comp_walk(
                             frame_pixels,
                             (&visited_path, rebuild_keys),
                             by,
-                            (owner, e),
+                            (owner, e, &|d, at| {
+                                at.put(d, on_comp.get().is_some(), current_raster.get());
+                            }),
                         );
                     }
                     // A backdrop effect on a layer with a picture takes that
@@ -3704,6 +3703,11 @@ fn comp_walk(
                     (natural.0 as f32, natural.1 as f32),
                 )
             }
+            LayerKind::Sequence { clips }
+                if lumit_core::sequence::active_clip(clips, shown_lt).is_none() =>
+            {
+                continue;
+            }
             _ if let Some(lp) = decoded::resident(pixels_by_layer, layer.id) => {
                 decoded::masked_picture(
                     lp,
@@ -3848,7 +3852,9 @@ fn comp_walk(
         let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
         let placed = lift(drawn(layer, lt, &context));
         let pre = parent_world_placement(comp, layer, t_comp, context.clone());
-        let effect_room = room::of(comp, layer, &source, natural, placed, pre);
+        let texels = room::texels(&source);
+        let effect_room =
+            texels.and_then(|at| room::of(comp, layer, at, natural, room::raster(placed, pre)));
         if let Some(r) = &effect_room {
             fx.set_room(r.texels);
         }
@@ -3874,6 +3880,13 @@ fn comp_walk(
         };
 
         current_room.set(effect_room.map(|r| (idx, r)));
+        let origin = origin_of(layer.id, lt).unwrap_or_default();
+        current_raster.set(texels.map(|(size, _)| room::Raster {
+            size,
+            natural,
+            origin,
+            room: effect_room,
+        }));
         let mut draw = CompLayerDraw {
             layer: layer.id,
             source,
@@ -3990,6 +4003,7 @@ fn comp_walk(
                 layer,
                 t_comp,
                 source_frame,
+                origin,
                 || motion_blur::swept(comp, layer, t_comp, &context, &clocks, with.through),
             ),
         };
@@ -3998,6 +4012,7 @@ fn comp_walk(
         }
         draws.push(crate::trails::with_sprites(draw));
         current_room.set(None);
+        current_raster.set(None);
     }
     // A live span reaching the top of the stack closes with the walk itself.
     while let Some((_, group, mark)) = open_units.pop() {

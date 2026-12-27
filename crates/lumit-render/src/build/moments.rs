@@ -86,6 +86,7 @@ pub(super) struct For {
     pub(super) sampled: bool,
     pub(super) on: Option<On>,
     pub(super) magnified: f32,
+    pub(super) host: Option<super::room::Host>,
 }
 
 impl For {
@@ -96,6 +97,7 @@ impl For {
             sampled: walk.sampled,
             on: walk.on,
             magnified: walk.magnified,
+            host: None,
         }
     }
 
@@ -108,6 +110,7 @@ impl For {
             on: at.on.or(self.on),
             magnified: self.magnified,
             apart: true,
+            host: self.host,
             ..Walk::PLAIN
         }
     }
@@ -287,6 +290,8 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
+type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
+
 pub(super) fn own_picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -295,7 +300,7 @@ pub(super) fn own_picture_at(
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, upto, reach): (Uuid, Uuid, bool),
-) -> Option<DofInputDraw> {
+) -> Option<(DofInputDraw, Option<super::room::Seat>)> {
     let mut probe = Probe::Own {
         owner,
         upto,
@@ -333,7 +338,7 @@ pub(super) fn own_moments_pictures(
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
-    (owner, e): (Uuid, &EffectInstance),
+    (owner, e, seat): (Uuid, &EffectInstance, Seating<'_>),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
@@ -373,7 +378,12 @@ pub(super) fn own_moments_pictures(
             by,
             (owner, e.id, true),
         )
-        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
+        .map_or(LayerInputDraw::Absent, |(mut d, at)| {
+            if let Some(at) = at {
+                seat(&mut d, at);
+            }
+            LayerInputDraw::Layer(d)
+        })
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
 }

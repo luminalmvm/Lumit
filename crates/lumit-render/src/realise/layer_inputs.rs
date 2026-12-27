@@ -207,7 +207,7 @@ impl Realiser<'_> {
                 .as_ref()
                 .is_some_and(crate::draw::ResidentInput::premultiplied);
         let past = match &d.place {
-            Some(_) => d.rgba.margin(),
+            Some(_) => d.room(),
             None => [0; 2],
         };
         let (natural, place) = d.past_edges(past);
@@ -281,7 +281,7 @@ impl Realiser<'_> {
             // at that size, its distances scaled to match.
             let mut fx = d.fx.clone();
             fx.rescale_spatial(lw as f32 / d.tex_w.max(1) as f32);
-            fx.set_room(d.rgba.margin());
+            fx.set_room(d.room());
             let key = auxiliary_cache::key(
                 &fx,
                 raster,
