@@ -53,6 +53,15 @@ pub struct BridgeReaction {
     pub steps: Option<f64>,
     pub base: Option<f64>,
     pub retime: bool,
+    pub colours: Vec<BridgeListedColour>,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BridgeListedColour {
+    pub r: f64,
+    pub g: f64,
+    pub b: f64,
 }
 
 #[frb(non_opaque)]
@@ -63,6 +72,50 @@ pub struct BridgeReacting {
     pub reaction: Option<String>,
     pub room: bool,
     pub adds: bool,
+    pub band: Option<BridgeBand>,
+    pub decay: f64,
+    pub amount: Option<f64>,
+    pub speed: Option<f64>,
+    pub steps: Option<f64>,
+    pub base: Option<f64>,
+    pub colours: Vec<BridgeListedColour>,
+}
+
+impl BridgeReacting {
+    #[frb(ignore)]
+    fn of(graph: &LayerGraph, effect: uuid::Uuid, now: live::Live) -> Self {
+        let node = graph.node(now.band);
+        Self {
+            effect,
+            params: now.rows,
+            reaction: now.reaction.map(|r| r.id().to_owned()),
+            room: false,
+            adds: true,
+            band: node.filter(|n| still(graph, n)).map(|n| band_at(n, 0.0)),
+            decay: node.and_then(|n| n.float_at("decay", 0.0)).unwrap_or(0.0),
+            amount: now.amount,
+            speed: now.speed,
+            steps: now.steps,
+            base: now.base,
+            colours: painted(&now.colours),
+        }
+    }
+}
+
+fn painted(colours: &[[f64; 4]]) -> Vec<BridgeListedColour> {
+    let listed = colours.iter();
+    listed
+        .map(|[r, g, b, _]| BridgeListedColour {
+            r: *r,
+            g: *g,
+            b: *b,
+        })
+        .collect()
+}
+
+fn still(graph: &LayerGraph, node: &EffectInstance) -> bool {
+    let mut rows = BAND_ROWS.iter().chain(&["decay"]);
+    rows.all(|row| held_still(graph, node, row))
 }
 
 #[frb(ignore)]
@@ -85,14 +138,9 @@ fn listed(
 ) -> Vec<BridgeReacting> {
     let mut found: Vec<BridgeReacting> = Vec::new();
     let recipe = map.and_then(Recipe::read);
-    if let Some(now) = recipe.and_then(|r| live::live(&r.graph, retime::SUBJECT, retime::SPEED)) {
-        found.push(BridgeReacting {
-            effect: retime::SUBJECT,
-            params: now.rows,
-            reaction: now.reaction.map(|r| r.id().to_owned()),
-            room: false,
-            adds: true,
-        });
+    if let Some(r) = recipe {
+        let now = live::live(&r.graph, retime::SUBJECT, retime::SPEED);
+        found.extend(now.map(|now| BridgeReacting::of(&r.graph, retime::SUBJECT, now)));
     }
     for edge in &graph.edges {
         let InputRef::Param {
@@ -117,11 +165,9 @@ fn listed(
         };
         if let Some(now) = live::live(graph, *effect, port) {
             found.push(BridgeReacting {
-                effect: *effect,
-                params: now.rows,
-                reaction: now.reaction.map(|r| r.id().to_owned()),
                 room: reactions::keeps_room(target),
                 adds: tail.is_some_and(live::adds),
+                ..BridgeReacting::of(graph, *effect, now)
             });
         }
     }
@@ -266,10 +312,8 @@ impl LayerReference {
                 .then(|| node.layer_ref("audio"))
                 .flatten(),
             hears_clip: source == lumit_core::fx::drivers::audio_level::SOURCE_CLIP,
-            keyed: BAND_ROWS
-                .iter()
-                .chain(&["decay"])
-                .any(|row| !held_still(&graph, node, row)),
+            keyed: !still(&graph, node),
+            colours: painted(&now.colours),
             shared: now.shared,
             params: now.rows,
             amount: now.amount,
@@ -291,6 +335,20 @@ impl LayerReference {
         let layer = self.graph_subject()?;
         let comp = self.composition()?;
         let graph = live::tune(&comp, &layer.graph, effect, &param, dial_of(dial), value)
+            .map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn paint_reaction(
+        &self,
+        effect: uuid::Uuid,
+        param: String,
+        colours: Vec<BridgeListedColour>,
+    ) -> Result<(), BridgeError> {
+        let colours: Vec<[f64; 3]> = colours.iter().map(|c| [c.r, c.g, c.b]).collect();
+        let graph = self.graph_subject()?.graph;
+        let graph = reactions::colours::paint(&graph, effect, &param, &colours)
             .map_err(|_| BridgeError::InvalidItem)?;
         self.commit_graph(graph, None)
     }

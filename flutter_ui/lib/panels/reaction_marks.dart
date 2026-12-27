@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
@@ -13,8 +14,9 @@ import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show cachedListParameters, effectLabelOf;
+import 'fx_section.dart';
+import 'reaction_dials.dart';
 import 'reaction_window.dart';
-import 'timeline_extras_frb.dart' show showMenuAt;
 
 const String retimeSpeed = 'speed';
 
@@ -104,13 +106,26 @@ class ReactionMark extends StatelessWidget {
   }
 }
 
-class ReactionsButton extends StatelessWidget {
-  final LayerReference layer;
-  const ReactionsButton(this.layer, {super.key});
+Future<void> _baking = Future.value();
 
-  static String _row(BridgeLayerInfo info, BridgeReacting r) {
+class ReactionsBox extends StatelessWidget {
+  final LayerReference layer;
+  final List<BridgeEffectInstanceInfo> effects;
+  final List<BridgeReacting> reactions;
+  final bool open;
+  final VoidCallback onToggle;
+
+  const ReactionsBox(
+      {super.key,
+      required this.layer,
+      required this.effects,
+      required this.reactions,
+      required this.open,
+      required this.onToggle});
+
+  String _rows(BridgeReacting r) {
     if (r.effect == retimeSubject()) return l10n.retime;
-    final fx = info.effects.where((fx) => fx.id == r.effect).firstOrNull;
+    final fx = effects.where((fx) => fx.id == r.effect).firstOrNull;
     if (fx == null) return l10n.reactionMenu;
     final names = {
       for (final p in [...cachedListParameters(fx.name), ...fx.derivedParams])
@@ -121,60 +136,196 @@ class ReactionsButton extends StatelessWidget {
     return '${fx.customName ?? effectLabelOf(fx.name)} · $rows';
   }
 
-  @override
-  Widget build(BuildContext context) {
+  void _write(BuildContext context, void Function() write) {
+    try {
+      write();
+    } catch (_) {
+      sayDriveRefused(context);
+      return;
+    }
+    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+    Provider.of<LumitUiState>(context, listen: false).model.refresh();
+  }
+
+  void _bake(BuildContext context, BridgeRetimeChange change) {
+    final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    return ListenableBuilder(
-      listenable: ui.model,
-      builder: (context, _) {
-        final info = ui.model.byId(layer.internallayerId)?.info;
-        if (info == null || info.reactions.isEmpty) {
-          return const SizedBox.shrink();
-        }
-        final t = ThemeScope.of(context).theme;
-        return LumitTooltip(
-          message: l10n.reactionList,
-          child: Builder(
-            builder: (button) => HouseButton(
-              key: const ValueKey('fx-reactions'),
+    app.postNotice(l10n.reactionWriting);
+    _baking = _baking.then((_) async {
+      try {
+        await layer.reactRetime(
+            change: change, linked: carriesSound(ui, layer));
+      } catch (_) {
+        app.postNotice(l10n.driveNotBuilt, error: true);
+      }
+      app.notifyDocumentChanged();
+      ui.model.refresh();
+    });
+  }
+
+  List<Widget> _of(BuildContext context, BridgeReacting r) {
+    final t = ThemeScope.of(context).theme;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final retime = r.effect == retimeSubject();
+    final param = r.params.first;
+    final name = '${r.effect}-$param';
+    final band = r.band;
+    final loose = levelledReactions.contains(r.reaction) || r.reaction == null;
+    void open() => showReactionWindow(context,
+        layer: layer, effect: r.effect, param: param);
+    void shape(double decay, double threshold) {
+      final to = BridgeBand(
+          id: band!.id,
+          from: band.from,
+          to: band.to,
+          floor: band.floor,
+          ceiling: band.ceiling,
+          threshold: threshold);
+      if (retime) {
+        _bake(context, BridgeRetimeChange.shape(band: to, decay: decay));
+        return;
+      }
+      _write(
+          context,
+          () => layer.shapeBand(
+              band: to, decay: decay, frame: ui.playheadFrame.value));
+    }
+
+    Widget row(String label, Widget control, {bool grows = false}) =>
+        fxTwoColumnRow(
+          context: context,
+          grows: grows,
+          name: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10),
+            child: Text(t.propertyCase(label),
+                style: t.body, overflow: TextOverflow.ellipsis),
+          ),
+          control: control,
+        );
+    return [
+      SizedBox(
+        height: fxRowHeight(t),
+        child: Row(children: [
+          Expanded(
+            child: LumitTooltip(
+              message: l10n.reactionEdit,
+              child: HoverMark(
+                onPressed: open,
+                builder: (context, lit) => GestureDetector(
+                  key: ValueKey<String>('fx-reaction-$name'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: open,
+                  child: Row(children: [
+                    SizedBox(
+                      width: fxKeyColumnWidth,
+                      child: glyph.LumitIcon(LumitIcons.audio,
+                          size: 12,
+                          colour: Color.lerp(t.accent, t.textPrimary, lit)!),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text('${_rows(r)} · ${reactionName(r.reaction)}',
+                          style: t.body.copyWith(color: t.textPrimary),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          LumitTooltip(
+            message: l10n.reactionRemove,
+            child: HouseButton(
+              key: ValueKey<String>('fx-reaction-remove-$name'),
               small: true,
               frameless: true,
               padding: const EdgeInsets.all(1),
-              onPressed: () {
-                final box = button.findRenderObject();
-                if (box is! RenderBox) return;
-                showMenuAt<void>(
-                  context: context,
-                  position: box.localToGlobal(Offset(0, box.size.height + 4)),
-                  width: 260,
-                  rows: (close) => [
-                    for (final r in info.reactions)
-                      MenuRow(
-                        key: ValueKey<String>(
-                            'fx-reactions-${r.effect}-${r.params.first}'),
-                        onPressed: () {
-                          close(null);
-                          showReactionWindow(context,
-                              layer: layer,
-                              effect: r.effect,
-                              param: r.params.first);
-                        },
-                        child: Row(children: [
-                          Expanded(child: MenuLabel(_row(info, r))),
-                          const SizedBox(width: 8),
-                          Text(reactionName(r.reaction),
-                              style: t.small.copyWith(color: t.textMuted)),
-                        ]),
-                      ),
-                  ],
-                );
-              },
-              child: glyph.LumitIcon(LumitIcons.audio,
-                  size: 16, colour: t.accent),
+              onPressed: () => _write(
+                  context,
+                  () => retime
+                      ? layer.removeRetimeReaction(
+                          linked: carriesSound(ui, layer))
+                      : layer.removeReaction(effect: r.effect, param: param)),
+              child: glyph.LumitIcon(LumitIcons.close,
+                  size: 12, colour: t.textMuted),
             ),
           ),
-        );
-      },
-    );
+        ]),
+      ),
+      for (final dial in reactionDials(
+          reaction: r.reaction,
+          retime: retime,
+          amount: r.amount,
+          base: r.base,
+          speed: r.speed,
+          steps: r.steps))
+        row(
+            dial.label,
+            ReactionNumber(dial, keyPrefix: 'fx-reaction-$name',
+                onChanged: (v) {
+              if (retime) {
+                _bake(
+                    context, BridgeRetimeChange.tune(dial: dial.dial, value: v));
+                return;
+              }
+              _write(
+                  context,
+                  () => layer.tuneReaction(
+                      effect: r.effect,
+                      param: param,
+                      dial: dial.dial,
+                      value: v));
+            })),
+      if (r.colours.isNotEmpty)
+        row(
+            l10n.reactionColours,
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: ReactionColours(
+                colours: r.colours,
+                one: r.reaction == 'gate',
+                keyPrefix: 'fx-reaction-$name',
+                onChanged: (to) => _write(
+                    context,
+                    () => layer.paintReaction(
+                        effect: r.effect, param: param, colours: to)),
+              ),
+            ),
+            grows: true),
+      if (band != null && loose)
+        row(
+            l10n.reactionSmooth,
+            DragValueField(
+              key: ValueKey<String>('fx-reaction-$name-decay'),
+              value: r.decay,
+              min: 0,
+              max: 2,
+              speed: 0.01,
+              decimals: 2,
+              suffix: ' s',
+              onChanged: (v) => shape(v.toDouble(), band.threshold),
+            )),
+      if (band != null && !levelledReactions.contains(r.reaction))
+        row(
+            l10n.reactionThreshold,
+            DragValueField(
+              key: ValueKey<String>('fx-reaction-$name-threshold'),
+              value: band.threshold,
+              min: 0,
+              max: 100,
+              speed: 0.5,
+              decimals: 0,
+              suffix: '%',
+              onChanged: (v) => shape(r.decay, v.toDouble()),
+            )),
+    ];
   }
+
+  @override
+  Widget build(BuildContext context) => FxSection(
+        title: l10n.reactionsBox,
+        open: open,
+        onToggle: onToggle,
+        rows: [for (final r in reactions) ..._of(context, r)],
+      );
 }

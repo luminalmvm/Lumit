@@ -3,11 +3,13 @@ use std::sync::Arc;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{react, set_number, wire, Ask, Hearing, Reaction, ReactionError, Row};
+use super::{colours, react, set_number, wire, Ask, Hearing, Reaction, ReactionError, Row};
 use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::audio_level::{SOURCE_LAYER, SOURCE_THIS_COMP};
+use crate::fx::drivers::colour_steps::START;
 use crate::fx::drivers::frequency_band;
+use crate::fx::params::Value;
 use crate::graph::{InputRef, LayerGraph, NodeRef, OutputRef};
 use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
 
@@ -33,6 +35,7 @@ pub struct Live {
     pub base: Option<f64>,
     pub rows: Vec<String>,
     pub shared: bool,
+    pub colours: Vec<[f64; 4]>,
 }
 
 pub(super) fn mark(node: &mut EffectInstance, reaction: Reaction, part: &str) {
@@ -42,7 +45,7 @@ pub(super) fn mark(node: &mut EffectInstance, reaction: Reaction, part: &str) {
 
 #[must_use]
 pub fn adds(node: &EffectInstance) -> bool {
-    marked(node).is_some_and(|(_, part)| part == super::OWN)
+    marked(node).is_some_and(|(_, part)| part == super::OWN || part == colours::PART)
 }
 
 #[must_use]
@@ -52,7 +55,7 @@ pub fn own(
     context: &Arc<ExpressionContext>,
     adder: &EffectInstance,
     t: f64,
-) -> Option<f32> {
+) -> Option<(&'static str, Value)> {
     if !adds(adder) {
         return None;
     }
@@ -66,13 +69,18 @@ pub fn own(
         ) if *node == adder.id => Some((*effect, port)),
         _ => None,
     })?;
-    let value = |e: &EffectInstance| e.float_at_with_context(port, t, Arc::clone(context));
+    let value = |e: &EffectInstance| match e.param(port)? {
+        EffectValue::Colour(_) => {
+            let own = e.colour_in(port, t, context)?;
+            Some((START, Value::Colour(own.map(|v| v as f32))))
+        }
+        _ => {
+            let own = e.float_at_with_context(port, t, Arc::clone(context))?;
+            Some(("b", Value::Float(own as f32)))
+        }
+    };
     if let Some(boxes) = stack {
-        return boxes
-            .iter()
-            .find(|e| e.id == effect)
-            .and_then(value)
-            .map(|v| v as f32);
+        return boxes.iter().find(|e| e.id == effect).and_then(value);
     }
     let comp = context.document.comp(context.comp?)?;
     let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
@@ -82,9 +90,7 @@ pub fn own(
     };
     let clips = clips.iter().flat_map(|c| &c.effects);
     let mut all = layer.effects.iter().chain(clips);
-    all.find(|e| e.id == effect)
-        .and_then(value)
-        .map(|v| v as f32)
+    all.find(|e| e.id == effect).and_then(value)
 }
 
 fn marked(node: &EffectInstance) -> Option<(Reaction, &str)> {
@@ -111,7 +117,7 @@ fn knobs(part: &str, dial: Dial) -> &'static [(&'static str, f64)] {
     }
 }
 
-fn into(node: NodeRef, port: &str) -> InputRef {
+pub(super) fn into(node: NodeRef, port: &str) -> InputRef {
     let port = port.to_owned();
     InputRef::Param { node, port }
 }
@@ -243,6 +249,16 @@ fn find(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Found> {
     })
 }
 
+fn painter<'a>(graph: &'a LayerGraph, chain: &[Uuid]) -> Option<&'a EffectInstance> {
+    let mut nodes = chain.iter().filter_map(|id| graph.node(*id));
+    nodes.find(|n| marked(n).is_some_and(|(_, part)| part == colours::PART))
+}
+
+pub(super) fn steps_of(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Uuid> {
+    let found = find(graph, effect, port)?;
+    painter(graph, &found.chain).map(|n| n.id)
+}
+
 #[must_use]
 pub fn live(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Live> {
     let found = find(graph, effect, port)?;
@@ -262,6 +278,7 @@ pub fn live(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Live> {
         steps: of(Dial::Steps),
         base: of(Dial::Base).filter(|_| one_tail),
         shared,
+        colours: painter(graph, &found.chain).map_or_else(Vec::new, colours::listed),
         rows: found.rows.into_iter().map(|(row, _)| row).collect(),
     })
 }
@@ -343,6 +360,9 @@ pub fn swap(
     at: f64,
 ) -> Result<LayerGraph, ReactionError> {
     let found = find(graph, effect, port).ok_or(ReactionError::NoBand)?;
+    if let Some(steps) = painter(graph, &found.chain) {
+        return colours::swap(graph, steps.id, found.band, reaction);
+    }
     let amount = found
         .reaction
         .and_then(|_| read(graph, &found.chain, Dial::Amount));

@@ -62060,6 +62060,227 @@
       "matte_role": "none"
     },
     {
+      "slug": "colour-steps",
+      "match_name": "colour_steps",
+      "label": "Colour steps",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "position",
+          "label": "Position",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 12.0
+        },
+        {
+          "id": "mixes",
+          "label": "Blend",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "start",
+          "label": "Start",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "count",
+          "label": "Colours",
+          "kind": "int",
+          "unit": "raw",
+          "default": 3,
+          "slider_min": 1.0,
+          "slider_max": 12.0,
+          "hard_min": 1.0,
+          "hard_max": 12.0
+        },
+        {
+          "id": "colour_1",
+          "label": "Colour 1",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.03,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_2",
+          "label": "Colour 2",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.25,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_3",
+          "label": "Colour 3",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.7,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_4",
+          "label": "Colour 4",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.05,
+            0.9,
+            0.15,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_5",
+          "label": "Colour 5",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.6,
+            0.05,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_6",
+          "label": "Colour 6",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_7",
+          "label": "Colour 7",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.3,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_8",
+          "label": "Colour 8",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            0.08,
+            0.45,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_9",
+          "label": "Colour 9",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.5,
+            1.0,
+            0.05,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_10",
+          "label": "Colour 10",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.15,
+            0.08,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_11",
+          "label": "Colour 11",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        },
+        {
+          "id": "colour_12",
+          "label": "Colour 12",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            0.02,
+            0.02,
+            0.02,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 1.0
+        }
+      ],
+      "groups": [],
+      "matte_role": "none"
+    },
+    {
       "slug": "stagger",
       "match_name": "stagger",
       "label": "Stagger",

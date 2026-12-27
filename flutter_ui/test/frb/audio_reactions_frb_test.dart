@@ -13,7 +13,6 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -382,7 +381,7 @@ void main() {
     final fx = p.layer.getEffects().single.id();
     expect(find.byKey(ValueKey<String>('fx-reacts-$fx-radius')), findsOneWidget);
     expect(find.byKey(ValueKey<String>('fx-driven-$fx-radius')), findsNothing);
-    await choose(tester, ['fx-reactions', 'fx-reactions-$fx-radius']);
+    await choose(tester, ['fx-reaction-$fx-radius']);
     expect(find.byType(ReactionWindow), findsOneWidget);
   });
 
@@ -405,8 +404,8 @@ void main() {
         .first);
     await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
-    await choose(tester, ['reaction-close', 'fx-reactions']);
-    expect(find.text('Pulse'), findsOneWidget);
+    await choose(tester, ['reaction-close']);
+    expect(find.byType(ReactionsBox), findsOneWidget);
   });
 
   testWidgets('the window changes the reaction, its numbers, and removes it',
@@ -494,6 +493,85 @@ void main() {
     await choose(tester, ['reaction-remove']);
     expect(clip.getRetimeProperty(), isNull);
     expect(find.byType(ReactionWindow), findsNothing);
+  });
+
+  testWidgets('a colour steps through a list kept in the Reactions box',
+      (tester) async {
+    final p = scene();
+    p.layer.addEffect(name: 'glow');
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    final glow = p.layer.getEffects().single.id();
+    BridgeReaction? now() =>
+        p.layer.reactionOn(effect: glow, param: 'tint', frame: 0);
+    final row = find.byWidgetPredicate(
+        (w) => w is EffectParamRowFrb && w.param.id == 'tint');
+    await tester.ensureVisible(row);
+    await tester.tapAt(tester.getTopLeft(row) + const Offset(60, 8),
+        buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await choose(tester, ['param-menu-drive', 'param-menu-react-tint']);
+    expect(find.byKey(const ValueKey('param-menu-react-tint-bounce')),
+        findsNothing);
+    await choose(tester, [
+      'param-menu-react-tint-step',
+      'param-menu-react-tint-step-comp',
+    ]);
+    expect(find.byType(ReactionWindow), findsOneWidget);
+    await choose(tester, ['reaction-close']);
+    final first = now()!.colours;
+    expect(first, hasLength(3));
+
+    final box = 'fx-reaction-$glow-tint';
+    await choose(tester, ['$box-colour-add']);
+    expect(now()!.colours, hasLength(4));
+    final chip = find.byKey(ValueKey<String>('$box-colour-0'));
+    final onto =
+        tester.getCenter(find.byKey(ValueKey<String>('$box-colour-1')));
+    final hand = await tester.startGesture(tester.getCenter(chip));
+    await hand.moveBy(const Offset(20, 0));
+    await tester.pump();
+    await hand.moveTo(onto);
+    await tester.pump();
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(now()!.colours.take(2), [first[1], first[0]]);
+    await tester.tapAt(tester.getCenter(chip), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await choose(tester, ['$box-colour-remove']);
+    expect(now()!.colours, hasLength(3));
+    expect(now()!.colours.first, first[0]);
+
+    await choose(tester, ['fx-reaction-remove-$glow-tint']);
+    expect(now(), isNull);
+    expect(find.byType(ReactionsBox), findsNothing);
+  });
+
+  testWidgets('the Reactions box changes a number without the window',
+      (tester) async {
+    final p = scene();
+    p.layer.addEffect(name: 'blur');
+    final blur = p.layer.getEffects().single.id();
+    p.layer.react(
+        effect: blur,
+        params: ['radius'],
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    void type(String dial, double v) => tester
+        .widget<DragValueField>(
+            find.byKey(ValueKey<String>('fx-reaction-$blur-radius-$dial')))
+        .onChanged(v);
+    type('amount', 33);
+    await tester.pumpAndSettle();
+    type('decay', 0.5);
+    await tester.pumpAndSettle();
+    final now = p.layer.reactionOn(effect: blur, param: 'radius', frame: 0)!;
+    expect((now.amount, now.decay), (33, 0.5));
+    await choose(tester, ['fx-reaction-$blur-radius']);
+    expect(find.byType(ReactionWindow), findsOneWidget);
   });
 
   testWidgets('a clip in a Sequence layer takes a Retime reaction and gives it up',

@@ -4652,6 +4652,13 @@ class LayerReference {
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
 
+  void paintReaction(
+          {required UuidValue effect,
+          required String param,
+          required List<BridgeListedColour> colours}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePaintReaction(
+          that: this, effect: effect, param: param, colours: colours);
+
   List<BridgeEffectInstance> particlePresetSystems(
           {required String text, required int atFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceParticlePresetSystems(

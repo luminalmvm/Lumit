@@ -83,7 +83,7 @@ Right-click a parameter and choose **Drive with** to wire a driver onto it:
 | --- | --- |
 | **Wiggle** | A [Wiggle](/effects/drivers/wiggle/), on a number or a seed. On a transform row it writes an expression. |
 | **Audio level ▸**, **Beat trigger ▸** | An [Audio level](/effects/drivers/audio-level/) or a [Beat trigger](/effects/drivers/beat-trigger/), on a number or a seed, listening to **Whole composition** or to one layer that carries sound. |
-| **Audio reaction ▸** | A [reaction to the sound](#audio-reactions), on a number, an angle or a transform row. |
+| **Audio reaction ▸** | A [reaction to the sound](#audio-reactions), on a number, an angle, a colour or a transform row. |
 | **Colour cycle** | A [Colour cycle](/effects/drivers/colour-cycle/), on a colour. |
 | **Expression…** | An [Expression](/effects/drivers/expression/) box, and opens its text. |
 | **Remove driver** | Takes the wire and its boxes away. Listed while a wire feeds the row. |
@@ -114,9 +114,24 @@ move several rows.
 | **Bounce** | Bounces and settles on each hit. |
 
 Each adds to the row's own number, so its keyframes still play and stay editable. A sound icon
-beside the row's name marks it, on Transform rows too. The same icon at the top of Effect
-controls lists every reaction on the layer. [Retime](/use/retime/#retime-to-the-sound) reacts
-as well.
+beside the row's name marks it, on Transform rows too. [Retime](/use/retime/#retime-to-the-sound)
+reacts as well.
+
+**Reactions**, at the top of Effect controls, holds everything on the layer or clip that reacts,
+with its numbers beside it. Click a name to open its window, or the cross to remove it.
+
+#### Colours
+
+A colour takes three reactions, and its own colour is where each one starts:
+
+| Reaction | What the colour does |
+| --- | --- |
+| **Pulse** | Goes to the listed colour as the range gets loud, and back. With several listed, a louder sound reaches further along. |
+| **Gate** | Is the listed colour while the range is over the **Threshold**. |
+| **Step** | Goes to the next listed colour on each hit, then back to its own. |
+
+**Colours** holds the list, up to 12. Click a colour to change it, drag it to move it along the
+list, and right-click it to remove it. The plus adds one.
 
 For a visualiser that already reacts, apply one of the
 [Visualisers](/use/presets/#visualisers) presets.

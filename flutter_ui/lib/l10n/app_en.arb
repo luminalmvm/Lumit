@@ -3898,6 +3898,34 @@
   "@fxBeatTrigger": {
     "description": "Driver name in the Graph panel — turns beats or loud moments in the audio into events other effects react to."
   },
+  "fxColourSteps": "Colour steps",
+  "@fxColourSteps": {
+    "description": "Effect name in the Drivers list: a colour that goes through a list of colours."
+  },
+  "fxColour7": "Colour 7",
+  "@fxColour7": {
+    "description": "Row of the Colour steps driver: the colour in place 7 on its list."
+  },
+  "fxColour8": "Colour 8",
+  "@fxColour8": {
+    "description": "Row of the Colour steps driver: the colour in place 8 on its list."
+  },
+  "fxColour9": "Colour 9",
+  "@fxColour9": {
+    "description": "Row of the Colour steps driver: the colour in place 9 on its list."
+  },
+  "fxColour10": "Colour 10",
+  "@fxColour10": {
+    "description": "Row of the Colour steps driver: the colour in place 10 on its list."
+  },
+  "fxColour11": "Colour 11",
+  "@fxColour11": {
+    "description": "Row of the Colour steps driver: the colour in place 11 on its list."
+  },
+  "fxColour12": "Colour 12",
+  "@fxColour12": {
+    "description": "Row of the Colour steps driver: the colour in place 12 on its list."
+  },
   "fxFrequencyBand": "Frequency band",
   "@fxFrequencyBand": {
     "description": "Driver name in the Graph panel: turns one range of frequencies in the sound into a level, a running total and a count of hits."
@@ -25430,9 +25458,21 @@
   "@reactionUpdateWhen": {
     "description": "Tooltip of the Update button in the audio reaction window, shown for a reaction on Retime."
   },
-  "reactionList": "Audio reactions on this layer",
-  "@reactionList": {
-    "description": "Tooltip of the sound button at the top of the Effect controls panel: it lists every row of the layer that reacts to the sound."
+  "reactionsBox": "Reactions",
+  "@reactionsBox": {
+    "description": "Heading in the Effect controls panel over everything on the layer that reacts to the sound."
+  },
+  "reactionColours": "Colours",
+  "@reactionColours": {
+    "description": "The audio reaction window and the Reactions heading in Effect controls: the list of colours a reaction goes through."
+  },
+  "reactionColourAdd": "Add colour",
+  "@reactionColourAdd": {
+    "description": "Tooltip of the button at the end of a reaction's list of colours."
+  },
+  "reactionColourRemove": "Remove",
+  "@reactionColourRemove": {
+    "description": "Right-click menu of one colour in a reaction's list: takes it off the list."
   },
   "bandCopyRange": "Copy range",
   "@bandCopyRange": {

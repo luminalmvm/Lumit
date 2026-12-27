@@ -534,11 +534,13 @@ List<Widget> _driveRows(
                   DriveKind.audioLevel, dismiss),
               listening('beat', engineLabel('Beat trigger'),
                   DriveKind.beatTrigger, dismiss),
-              reactionsSubmenu(context, drive.layer, l10n.reactionMenu, dismiss,
-                  effect: drive.instance,
-                  params: [drive.port],
-                  changed: changed),
             ],
+            if (drive.instance case final instance?)
+              reactionsSubmenu(context, drive.layer, l10n.reactionMenu, dismiss,
+                  effect: instance,
+                  params: [drive.port],
+                  colour: drive.colour,
+                  changed: changed),
             if (drive.colour)
               _row('param-menu-drive-cycle', engineLabel('Colour cycle'), () {
                 dismiss();
@@ -572,6 +574,7 @@ Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label
     VoidCallback close,
     {required UuidValue? effect,
     required List<String> params,
+    bool colour = false,
     required VoidCallback changed}) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final frame = ui.playheadFrame.value;
@@ -653,7 +656,8 @@ Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label
             const MenuDivider(),
           ],
           for (final (reaction, name) in reactions)
-            heard(reaction, name, dismiss),
+            if (!colour || colourReactions.contains(reaction))
+              heard(reaction, name, dismiss),
         ],
       ),
     ),

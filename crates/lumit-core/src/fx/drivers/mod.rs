@@ -58,6 +58,7 @@ pub mod audio_level;
 pub mod beat_trigger;
 pub mod clone_index;
 pub mod colour_cycle;
+pub mod colour_steps;
 pub mod combine;
 pub mod expression;
 pub mod frequency_band;
@@ -717,8 +718,8 @@ impl Eval<'_> {
             }
         }
         let own = crate::reactions::live::own(self.graph, self.stack, &self.context, inst, t);
-        if let Some(v) = own {
-            subs.push((NodeRef::Driver(node), ParamId::new("b"), Value::Float(v)));
+        if let Some((socket, v)) = own {
+            subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
         }
         subs.sort_by_key(|s| (s.0, s.1));
         let wired = ResolvedDrivers {

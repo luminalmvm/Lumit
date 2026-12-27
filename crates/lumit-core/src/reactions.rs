@@ -1,5 +1,6 @@
 use uuid::Uuid;
 
+pub mod colours;
 pub mod live;
 pub mod retime;
 
@@ -356,6 +357,12 @@ pub(crate) fn react_at_rate(
     ports: &[&str],
     ask: Ask,
 ) -> Result<LayerGraph, ReactionError> {
+    if let [port] = ports {
+        if let Some(own) = effect.colour_at(port, ask.at) {
+            let target = NodeRef::Effect(effect.id);
+            return colours::react(graph, target, (*port, own), ask);
+        }
+    }
     let rows: Vec<Row> = ports
         .iter()
         .map(|port| row_of(effect, port, ask.at).ok_or(ReactionError::NoControl))

@@ -2166,6 +2166,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLinkState dco_decode_bridge_link_state(dynamic raw);
 
   @protected
+  BridgeListedColour dco_decode_bridge_listed_colour(dynamic raw);
+
+  @protected
   BridgeLiveEvent dco_decode_bridge_live_event(dynamic raw);
 
   @protected
@@ -3475,6 +3478,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  List<BridgeListedColour> dco_decode_list_bridge_listed_colour(dynamic raw);
+
+  @protected
   List<BridgeMarker> dco_decode_list_bridge_marker(dynamic raw);
 
   @protected
@@ -3966,6 +3972,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAudioPeaks? dco_decode_opt_box_autoadd_bridge_audio_peaks(dynamic raw);
+
+  @protected
+  BridgeBand? dco_decode_opt_box_autoadd_bridge_band(dynamic raw);
 
   @protected
   BridgeBeatGrid? dco_decode_opt_box_autoadd_bridge_beat_grid(dynamic raw);
@@ -6834,6 +6843,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLinkState sse_decode_bridge_link_state(SseDeserializer deserializer);
 
   @protected
+  BridgeListedColour sse_decode_bridge_listed_colour(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLiveEvent sse_decode_bridge_live_event(SseDeserializer deserializer);
 
   @protected
@@ -8389,6 +8402,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeListedColour> sse_decode_list_bridge_listed_colour(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeMarker> sse_decode_list_bridge_marker(
       SseDeserializer deserializer);
 
@@ -8986,6 +9003,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAudioPeaks? sse_decode_opt_box_autoadd_bridge_audio_peaks(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeBand? sse_decode_opt_box_autoadd_bridge_band(
       SseDeserializer deserializer);
 
   @protected
@@ -12039,6 +12060,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLinkState self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_listed_colour(
+      BridgeListedColour self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_live_event(
       BridgeLiveEvent self, SseSerializer serializer);
 
@@ -13720,6 +13745,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeLibraryTemplate> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_listed_colour(
+      List<BridgeListedColour> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_marker(
       List<BridgeMarker> self, SseSerializer serializer);
 
@@ -14325,6 +14354,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_audio_peaks(
       BridgeAudioPeaks? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_band(
+      BridgeBand? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_beat_grid(

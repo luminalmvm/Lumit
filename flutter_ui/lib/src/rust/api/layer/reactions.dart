@@ -9,8 +9,8 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'reactions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shaped`, `source_of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shaped`, `source_of`, `still`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeBand {
   final UuidValue id;
@@ -100,12 +100,43 @@ sealed class BridgeHearing with _$BridgeHearing {
   ) = BridgeHearing_Band;
 }
 
+class BridgeListedColour {
+  final double r;
+  final double g;
+  final double b;
+
+  const BridgeListedColour({
+    required this.r,
+    required this.g,
+    required this.b,
+  });
+
+  @override
+  int get hashCode => r.hashCode ^ g.hashCode ^ b.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeListedColour &&
+          runtimeType == other.runtimeType &&
+          r == other.r &&
+          g == other.g &&
+          b == other.b;
+}
+
 class BridgeReacting {
   final UuidValue effect;
   final List<String> params;
   final String? reaction;
   final bool room;
   final bool adds;
+  final BridgeBand? band;
+  final double decay;
+  final double? amount;
+  final double? speed;
+  final double? steps;
+  final double? base;
+  final List<BridgeListedColour> colours;
 
   const BridgeReacting({
     required this.effect,
@@ -113,6 +144,13 @@ class BridgeReacting {
     this.reaction,
     required this.room,
     required this.adds,
+    this.band,
+    required this.decay,
+    this.amount,
+    this.speed,
+    this.steps,
+    this.base,
+    required this.colours,
   });
 
   @override
@@ -121,7 +159,14 @@ class BridgeReacting {
       params.hashCode ^
       reaction.hashCode ^
       room.hashCode ^
-      adds.hashCode;
+      adds.hashCode ^
+      band.hashCode ^
+      decay.hashCode ^
+      amount.hashCode ^
+      speed.hashCode ^
+      steps.hashCode ^
+      base.hashCode ^
+      colours.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -132,7 +177,14 @@ class BridgeReacting {
           params == other.params &&
           reaction == other.reaction &&
           room == other.room &&
-          adds == other.adds;
+          adds == other.adds &&
+          band == other.band &&
+          decay == other.decay &&
+          amount == other.amount &&
+          speed == other.speed &&
+          steps == other.steps &&
+          base == other.base &&
+          colours == other.colours;
 }
 
 class BridgeReaction {
@@ -150,6 +202,7 @@ class BridgeReaction {
   final double? steps;
   final double? base;
   final bool retime;
+  final List<BridgeListedColour> colours;
 
   const BridgeReaction({
     required this.effect,
@@ -166,6 +219,7 @@ class BridgeReaction {
     this.steps,
     this.base,
     required this.retime,
+    required this.colours,
   });
 
   @override
@@ -183,7 +237,8 @@ class BridgeReaction {
       speed.hashCode ^
       steps.hashCode ^
       base.hashCode ^
-      retime.hashCode;
+      retime.hashCode ^
+      colours.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -203,5 +258,6 @@ class BridgeReaction {
           speed == other.speed &&
           steps == other.steps &&
           base == other.base &&
-          retime == other.retime;
+          retime == other.retime &&
+          colours == other.colours;
 }

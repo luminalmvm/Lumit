@@ -313,6 +313,8 @@ List<(String, String)> get reactions => [
       ('bounce', l10n.reactionBounce),
     ];
 
+const Set<String> colourReactions = {'pulse', 'gate', 'step'};
+
 String bandName(BridgeBand band) =>
     l10n.reactionBand(band.from.round(), band.to.round());
 

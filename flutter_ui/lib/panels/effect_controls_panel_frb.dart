@@ -75,7 +75,7 @@ import 'properties_panel_frb.dart' show LayerPropertySections, hasAuthoredProper
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
-import 'reaction_marks.dart' show ReactionsButton;
+import 'reaction_marks.dart' show ReactionsBox;
 import 'node_panel.dart' show NodePanelFrb;
 import 'camera_track_display_frb.dart';
 import 'denoise_display_frb.dart';
@@ -1355,6 +1355,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
+                        if (clip.reactions.isNotEmpty && _filter.needle.isEmpty)
+                          ReactionsBox(
+                            key: const ValueKey('fx-reactions'),
+                            layer: layer.forGraph(clipId),
+                            effects: stack,
+                            reactions: clip.reactions,
+                            open: _isOpen('reactions'),
+                            onToggle: () => _toggle('reactions'),
+                          ),
                         if (entry.info.kind == BridgeLayerKind.audio)
                           AudioControls(comp: comp, entry: entry, clip: clip,
                               filter: _filter.needle, onChanged: changed),
@@ -1878,7 +1887,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           reading: [_builds, layer, shownLayerName(info)],
           card: () => _Header(
           layerName: shownLayerName(info),
-          layer: layer,
           onAdd: addToLayer,
           onMenu: stackMenu,
           onFilter: _filter.show,
@@ -1948,6 +1956,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             context, ui, comp, copies, ui.model.refresh);
                       },
                     ),
+                    if (info.reactions.isNotEmpty && _filter.needle.isEmpty)
+                      ReactionsBox(
+                        key: const ValueKey('fx-reactions'),
+                        layer: layer,
+                        effects: info.effects,
+                        reactions: info.reactions,
+                        open: _isOpen('reactions'),
+                        onToggle: () => _toggle('reactions'),
+                      ),
                     // Source (a text layer's words, a solid's colour) and Retime
                     // ride with Transform behind the same choice: all three are
                     // the *layer*, and this panel is about the effects on it.
@@ -2777,10 +2794,8 @@ class _Header extends StatelessWidget {
   final Widget? filter;
 
   final VoidCallback? onFilter;
-  final LayerReference? layer;
   const _Header({
     required this.layerName,
-    this.layer,
     this.clipOn,
     this.mark,
     this.onAdd,
@@ -2836,7 +2851,6 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        if (layer case final layer?) ReactionsButton(layer),
         if (onFilter case final show? when filter == null)
           rowFilterMark(context, show, key: const ValueKey('fx-filter-mark')),
         const FxKeyStripToggle(),

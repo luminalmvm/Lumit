@@ -22,6 +22,7 @@ import '../state/dock.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_dials.dart';
 import 'reaction_marks.dart' show carriesSound;
 import 'viewer_strips.dart' show ViewerSpeedPicker;
 
@@ -35,7 +36,7 @@ const double _lowest = 20, _highest = 20000;
 const double _quietest = -72;
 const int _points = 160;
 
-const _levelled = {
+const levelledReactions = {
   'pulse',
   'pulse_running',
   'oscillate',
@@ -289,7 +290,7 @@ class _ReactionWindowState extends State<ReactionWindow> {
   double _y(double db) => db / _quietest * _tall;
   double _db(double y) => y / _tall * _quietest;
 
-  bool get _uses => !_levelled.contains(_now?.reaction);
+  bool get _uses => !levelledReactions.contains(_now?.reaction);
 
   Set<_Hold> _holdAt(Offset at) {
     final band = _band;
@@ -521,19 +522,6 @@ class _ReactionWindowState extends State<ReactionWindow> {
         ),
       );
 
-  Widget _number(BridgeDial dial, double value,
-          {String? suffix, double speed = 0.1, int decimals = 1, double min = -1e6}) =>
-      DragValueField(
-        key: ValueKey<String>('reaction-${dial.name}'),
-        value: value,
-        min: min,
-        max: 1e6,
-        speed: speed,
-        decimals: decimals,
-        suffix: suffix,
-        onChanged: (v) => _tune(dial, v),
-      );
-
   Widget _slider(String key, double value, double max,
           {String? suffix,
           int decimals = 0,
@@ -615,7 +603,8 @@ class _ReactionWindowState extends State<ReactionWindow> {
   Widget _kind(LumitTheme t, BridgeReaction now) {
     final names = {
       if (now.reaction == null) '': l10n.reactionCustom,
-      for (final (id, name) in reactions) id: name,
+      for (final (id, name) in reactions)
+        if (now.colours.isEmpty || colourReactions.contains(id)) id: name,
     };
     return dialogDropdown<String>(t,
         id: 'reaction-kind',
@@ -642,7 +631,6 @@ class _ReactionWindowState extends State<ReactionWindow> {
     final now = _now;
     final band = _band;
     if (now == null || band == null) return const SizedBox.shrink();
-    final adds = const {'pulse_running', 'rise'}.contains(now.reaction);
     Widget row(String label, Widget control) =>
         dialogRow(t, label, Align(
             alignment: AlignmentDirectional.centerStart, child: control),
@@ -655,7 +643,6 @@ class _ReactionWindowState extends State<ReactionWindow> {
       _ when now.shared => (l10n.reactionShared, false),
       _ => ('', false),
     };
-    final percent = now.retime ? l10n.unitSymbolPercent : null;
     return DialogFrame(
       children: [
         dialogTitleBar(t,
@@ -723,24 +710,31 @@ class _ReactionWindowState extends State<ReactionWindow> {
               ),
               row(l10n.reactionKind, _kind(t, now)),
               row(l10n.reactionSound, _sound(t, now)),
-              if (now.amount case final v?)
-                row(l10n.reactionAmount,
-                    _number(BridgeDial.amount, v,
-                        suffix: adds
-                            ? '${percent ?? ''}${l10n.reactionPerSecond}'
-                            : percent,
-                        speed: math.max(v.abs() / 100, 0.01),
-                        decimals: 2)),
-              if (now.base case final v?)
-                row(l10n.reactionStartsAt,
-                    _number(BridgeDial.base, v, suffix: percent, decimals: 2)),
-              if (now.speed case final v?)
-                row(l10n.reactionSpeed,
-                    _number(BridgeDial.speed, v,
-                        suffix: l10n.reactionPerSecond, min: 0)),
-              if (now.steps case final v?)
-                row(l10n.reactionSteps,
-                    _number(BridgeDial.steps, v, decimals: 0, min: 2)),
+              for (final dial in reactionDials(
+                  reaction: now.reaction,
+                  retime: now.retime,
+                  amount: now.amount,
+                  base: now.base,
+                  speed: now.speed,
+                  steps: now.steps))
+                row(
+                    dial.label,
+                    ReactionNumber(dial,
+                        keyPrefix: 'reaction',
+                        onChanged: (v) => _tune(dial.dial, v))),
+              if (now.colours.isNotEmpty)
+                row(
+                    l10n.reactionColours,
+                    ReactionColours(
+                      colours: now.colours,
+                      one: now.reaction == 'gate',
+                      keyPrefix: 'reaction',
+                      onChanged: (to) => _write(() => widget.layer
+                          .paintReaction(
+                              effect: now.effect,
+                              param: widget.param,
+                              colours: to)),
+                    )),
               if (!_uses || now.reaction == null)
                 row(l10n.reactionSmooth,
                     IgnorePointer(
