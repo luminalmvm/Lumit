@@ -1727,6 +1727,8 @@ Map<String, String> get _built => {
       "Space": l10n.fxSpace,
       "Comp": l10n.fxComp,
       "Beat trigger": l10n.fxBeatTrigger,
+      "Frequency band": l10n.fxFrequencyBand,
+      "Total": l10n.fxTotal,
       "Events": l10n.fxEvents,
       "Beat markers": l10n.fxBeatMarkers,
       "Detected beats": l10n.fxDetectedBeats,

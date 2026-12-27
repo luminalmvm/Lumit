@@ -3,11 +3,14 @@
 use lumit_core::anim::Property;
 use lumit_core::edits::{new_comp_ops, CompSettings};
 use lumit_core::mask::{BezierPath, Vertex};
-use lumit_core::model::{Document, EffectValue, LayerKind, LinearColour, TransformGroup};
+use lumit_core::model::{
+    Document, EffectValue, LayerKind, LinearColour, ProjectItem, SolidDef, TransformGroup,
+};
 use lumit_core::ops::{apply, Op};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
+use uuid::Uuid;
 
 const SIZE: u32 = 320;
 
@@ -31,6 +34,43 @@ fn square() -> Vec<ShapeEntry> {
         path,
         LinearColour([1.0, 1.0, 1.0, 1.0]),
     ))]
+}
+
+fn solid_scene() -> (Document, Uuid) {
+    let mut doc = Document::new();
+    let settings = CompSettings {
+        width: SIZE,
+        height: SIZE,
+        ..CompSettings::default()
+    };
+    let (comp, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let duration = doc.comp(comp).unwrap().duration.0;
+    let def = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: def,
+        name: "Solid".into(),
+        colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        width: 80,
+        height: 80,
+        extra: serde_json::Map::new(),
+    }));
+    let layer = lumit_core::edits::base_layer(
+        "Solid".into(),
+        LayerKind::Solid { def },
+        duration,
+        TransformGroup {
+            position_x: Property::fixed(160.0),
+            position_y: Property::fixed(160.0),
+            anchor_x: Property::fixed(40.0),
+            anchor_y: Property::fixed(40.0),
+            ..TransformGroup::default()
+        },
+    );
+    doc.comp_mut(comp).unwrap().layers.insert(0, layer);
+    (doc, comp)
 }
 
 enum Effect<'a> {
@@ -111,6 +151,10 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
         },
     )
     .unwrap();
+    lit(doc, comp)
+}
+
+fn lit(doc: Document, comp: Uuid) -> Option<(u32, u32, u32, u32)> {
     let mut shared = HeadlessRenderer::shared().unwrap();
     let (rgba, ..) = shared.render_rgba(&Arc::new(doc), comp, 0, 1.0).unwrap();
     let mut found = None;
@@ -159,4 +203,36 @@ fn effect_room_keeps_what_an_effect_moves_past_the_art() {
     }
     assert_eq!(ink(false, Effect::SourceRed), Some((120, 120, 199, 199)));
     assert_eq!(ink(true, Effect::SourceRed), Some((160, 120, 199, 199)));
+}
+
+#[test]
+fn a_reactions_transform_keeps_a_solid_past_its_edges() {
+    if HeadlessRenderer::shared().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let grown = |marked: bool| {
+        let (mut doc, comp) = solid_scene();
+        let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+        let mut transform = lumit_core::fx::builtins::instantiate("transform").unwrap();
+        for p in &mut transform.params {
+            let value = match p.id.as_str() {
+                "anchor_x" | "anchor_y" | "position_x" | "position_y" => 40.0,
+                "scale_x" | "scale_y" => 150.0,
+                _ => continue,
+            };
+            p.value = EffectValue::Float(Property::fixed(value));
+        }
+        if marked {
+            let key = lumit_core::reactions::ROOM_KEY.to_owned();
+            transform.extra.insert(key, true.into());
+        }
+        layer.effects = vec![transform];
+        lit(doc, comp).unwrap()
+    };
+    assert_eq!(grown(false), (120, 120, 199, 199));
+    let (left, top, right, bottom) = grown(true);
+    for (edge, at) in [(left, 100), (top, 100), (right, 219), (bottom, 219)] {
+        assert!(edge.abs_diff(at) <= 1, "{left} {top} {right} {bottom}");
+    }
 }

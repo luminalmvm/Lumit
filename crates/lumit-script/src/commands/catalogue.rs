@@ -514,6 +514,17 @@ pub(super) const ALL: &[Command] = &[
         ),
     },
     Command {
+        name: "layer.react",
+        summary: "Make a control react to the sound, as Drive with ▸ Audio reaction does: a Frequency band and the boxes the reaction needs, wired as one undo step. Without an effect it moves the layer itself, through a Transform effect",
+        schema: concat!(
+            r#"{"type":"object","properties":{"comp":"#,
+            comp!(),
+            r#","layer":"#,
+            layer!(),
+            r#","effect":{"description":"The effect's id or name, or its place in the stack, 0 the top. The layer's own Transform when left out","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"param":{"description":"The control's id or name, or a list of them moved together. On the Transform: position_x, position_y, scale_x, scale_y, rotation or opacity","oneOf":[{"type":"string"},{"type":"array","items":{"type":"string"},"minItems":1}]},"reaction":{"type":"string","enum":["pulse","pulse_running","oscillate","oscillate_running","wiggle","strobe","gate","step","step_back","rise","bounce"]},"listen":{"type":"string","description":"The layer whose sound it hears, by id or name. The whole comp when left out"},"band":{"type":"string","description":"The id of a Frequency band already on the layer, to share it"},"amount":{"type":"number","description":"How far the control moves"},"settings":{"type":"object","description":"The new Frequency band's own controls, by id or name, to their values: from, to, floor, ceiling, threshold, decay and offset"}},"required":["comp","layer","param","reaction"],"additionalProperties":false}"#
+        ),
+    },
+    Command {
         name: "grade.get",
         summary: "A shot's grade versions, which one is showing, and the grade group it is in",
         schema: concat!(

@@ -83,6 +83,7 @@ Right-click a parameter and choose **Drive with** to wire a driver onto it:
 | --- | --- |
 | **Wiggle** | A [Wiggle](/effects/drivers/wiggle/), on a number or a seed. On a transform row it writes an expression. |
 | **Audio level ▸**, **Beat trigger ▸** | An [Audio level](/effects/drivers/audio-level/) or a [Beat trigger](/effects/drivers/beat-trigger/), on a number or a seed, listening to **Whole composition** or to one layer that carries sound. |
+| **Audio reaction ▸** | A [reaction to the sound](#audio-reactions), on a number, an angle or a transform row. |
 | **Colour cycle** | A [Colour cycle](/effects/drivers/colour-cycle/), on a colour. |
 | **Expression…** | An [Expression](/effects/drivers/expression/) box, and opens its text. |
 | **Remove driver** | Takes the wire and its boxes away. Listed while a wire feeds the row. |
@@ -90,6 +91,36 @@ Right-click a parameter and choose **Drive with** to wire a driver onto it:
 Each is one undo step. The row then reads **driven**, and a click on that word opens the
 driver in the Node panel. A driver that cannot be wired says so in a notice. An
 effect on a clip or a group header has no **Drive with**.
+
+### Audio reactions
+
+**Drive with ▸ Audio reaction** makes a row react to the sound. Pick a reaction, then what
+it listens to: a [Frequency band](/effects/drivers/frequency-band/) already on the layer, one
+layer that carries sound, or **Whole composition**. Picking a band shares it, so one kick can
+move several rows.
+
+| Reaction | What the row does |
+| --- | --- |
+| **Pulse** | Follows how loud the range is. |
+| **Pulse, adding up** | Moves on while the range is loud, and holds when it stops. |
+| **Oscillate** | Swings in a wave as tall as the range is loud. |
+| **Oscillate, adding up** | Moves along a wave while the range is loud, and holds when it stops. |
+| **Wiggle** | Wanders at random, further when the range is loud. |
+| **Strobe** | Flickers between two values while the range is loud, two frames each. |
+| **Gate** | Is on while the range is over the band's **Threshold**. |
+| **Step** | Moves one step per hit, and starts again after the last. |
+| **Step, back and forth** | Moves one step per hit, up and then back down. |
+| **Rise** | Grows until the next hit, then starts again. |
+| **Bounce** | Bounces and settles on each hit. |
+
+Each starts from the number the row shows and is built from ordinary boxes, so how far and
+how fast it moves is changed on them in the Node panel. The wire takes the place of the
+row's keyframes.
+
+On **Position**, **Scale**, **Rotation** and **Opacity** the reaction goes through a
+[Transform](/effects/utility/transform/) effect it adds to the end of the stack, turning about
+the layer's anchor, so the layer's own keyframes still count. This Transform keeps what it
+moves past the layer's edges.
 
 ### Points on the picture
 

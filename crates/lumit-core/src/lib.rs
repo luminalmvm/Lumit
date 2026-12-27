@@ -56,6 +56,7 @@ pub mod precomp_flow;
 pub mod preset;
 pub mod preset_parts;
 pub mod puppet;
+pub mod reactions;
 pub mod read_json;
 pub mod retime;
 pub mod roto;

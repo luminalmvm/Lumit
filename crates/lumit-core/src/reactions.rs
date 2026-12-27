@@ -1,0 +1,392 @@
+use uuid::Uuid;
+
+use crate::anim::Property;
+use crate::fx::builtins;
+use crate::fx::drivers::{audio_level::SOURCE_LAYER, expression, frequency_band};
+use crate::fx::schema::ParamKind;
+use crate::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
+
+pub const ROOM_KEY: &str = "reaction_room";
+
+const STEPS: f64 = 4.0;
+const SPEED: f64 = 2.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reaction {
+    Pulse,
+    PulseRunning,
+    Oscillate,
+    OscillateRunning,
+    Wiggle,
+    Strobe,
+    Gate,
+    Step,
+    StepBack,
+    Rise,
+    Bounce,
+}
+
+impl Reaction {
+    pub const ALL: [(&'static str, Reaction); 11] = [
+        ("pulse", Reaction::Pulse),
+        ("pulse_running", Reaction::PulseRunning),
+        ("oscillate", Reaction::Oscillate),
+        ("oscillate_running", Reaction::OscillateRunning),
+        ("wiggle", Reaction::Wiggle),
+        ("strobe", Reaction::Strobe),
+        ("gate", Reaction::Gate),
+        ("step", Reaction::Step),
+        ("step_back", Reaction::StepBack),
+        ("rise", Reaction::Rise),
+        ("bounce", Reaction::Bounce),
+    ];
+
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(n, _)| *n == id).map(|(_, r)| *r)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hearing {
+    Comp,
+    Layer(Uuid),
+    Band(Uuid),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ask {
+    pub reaction: Reaction,
+    pub hearing: Hearing,
+    pub amount: Option<f64>,
+    pub at: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReactionError {
+    #[error("The effect has no control that takes a number by that name.")]
+    NoControl,
+    #[error("Only a layer with a picture of its own can move with the sound.")]
+    NoPicture,
+    #[error("That frequency band is not on this layer.")]
+    NoBand,
+    #[error("Lumit could not build the reaction.")]
+    NotBuilt,
+}
+
+enum Head {
+    Unit(OutputRef),
+    Moved(OutputRef),
+}
+
+struct Chain {
+    nodes: Vec<EffectInstance>,
+    edges: Vec<Edge>,
+}
+
+impl Chain {
+    fn mint(&mut self, name: &str, rows: &[(&str, f64)]) -> Result<Uuid, ReactionError> {
+        let mut node = builtins::instantiate(name).ok_or(ReactionError::NotBuilt)?;
+        for (id, value) in rows {
+            set_number(&mut node, id, *value)?;
+        }
+        let id = node.id;
+        self.nodes.push(node);
+        Ok(id)
+    }
+
+    fn wire(&mut self, from: OutputRef, node: Uuid, port: &str) {
+        let node = NodeRef::Driver(node);
+        let port = port.to_owned();
+        self.edges.push(Edge {
+            from,
+            to: InputRef::Param { node, port },
+        });
+    }
+
+    fn math(&mut self, op: u32, a: OutputRef, b: f64) -> Result<OutputRef, ReactionError> {
+        let node = self.mint("math", &[("operation", f64::from(op)), ("b", b)])?;
+        self.wire(a, node, "a");
+        Ok(value_of(node))
+    }
+
+    fn written(
+        &mut self,
+        text: &str,
+        inputs: &[Result<OutputRef, f64>],
+    ) -> Result<OutputRef, ReactionError> {
+        let id = self.mint("expression", &[])?;
+        let node = self.nodes.last_mut().ok_or(ReactionError::NotBuilt)?;
+        expression::set_source(node, text);
+        let mut wires = Vec::new();
+        for input in inputs {
+            let port = expression::add_input(node).ok_or(ReactionError::NotBuilt)?;
+            match input {
+                Ok(from) => wires.push((from.clone(), port)),
+                Err(value) => match node.params.iter_mut().find(|p| p.id == port) {
+                    Some(row) => row.value = EffectValue::Float(Property::fixed(*value)),
+                    None => node.params.push(crate::model::EffectParam::new(
+                        port,
+                        EffectValue::Float(Property::fixed(*value)),
+                    )),
+                },
+            }
+        }
+        for (from, port) in wires {
+            self.wire(from, id, port);
+        }
+        Ok(value_of(id))
+    }
+}
+
+fn set_number(node: &mut EffectInstance, id: &str, value: f64) -> Result<(), ReactionError> {
+    let row = node
+        .params
+        .iter_mut()
+        .find(|p| p.id == id)
+        .ok_or(ReactionError::NotBuilt)?;
+    row.value = match &row.value {
+        EffectValue::Float(_) => EffectValue::Float(Property::fixed(value)),
+        EffectValue::Choice(_) => EffectValue::Choice(value as u32),
+        EffectValue::Bool(_) => EffectValue::Bool(value != 0.0),
+        _ => return Err(ReactionError::NotBuilt),
+    };
+    Ok(())
+}
+
+fn out(node: Uuid, port: &str) -> OutputRef {
+    let port = port.to_owned();
+    OutputRef::Driver { node, port }
+}
+
+fn value_of(node: Uuid) -> OutputRef {
+    out(node, "value")
+}
+
+struct Row {
+    port: String,
+    base: f64,
+    amount: f64,
+}
+
+fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
+    let def = builtins::def(&effect.effect.match_name)?;
+    let mut rows = def.schema().params.iter().chain(def.derived(effect));
+    let row = rows.find(|p| p.id == port)?;
+    let (low, high, hard) = match &row.kind {
+        ParamKind::Float { slider, hard, .. } => (slider.0, slider.1, hard.0.zip(hard.1)),
+        ParamKind::Slider { range, .. } => (range.0, range.1, Some(*range)),
+        ParamKind::Int { slider, hard, .. } => (
+            slider.0 as f64,
+            slider.1 as f64,
+            hard.0.zip(hard.1).map(|(a, b)| (a as f64, b as f64)),
+        ),
+        ParamKind::Angle { .. } => (0.0, 360.0, None),
+        _ => return None,
+    };
+    let base = effect.float_at(port, at)?;
+    let span = (high - low).abs().max(1e-3);
+    let amount = match hard {
+        Some((floor, top)) => {
+            let reach = (top - floor) * 0.5;
+            if base + reach <= top {
+                reach
+            } else if base - reach >= floor {
+                -reach
+            } else {
+                top - base
+            }
+        }
+        None => span * 0.1,
+    };
+    Some(Row {
+        port: port.to_owned(),
+        base,
+        amount,
+    })
+}
+
+fn band(graph: &LayerGraph, chain: &mut Chain, hearing: Hearing) -> Result<Uuid, ReactionError> {
+    if let Hearing::Band(id) = hearing {
+        return graph
+            .nodes
+            .iter()
+            .find(|n| n.id == id && n.effect.match_name == frequency_band::MATCH_NAME)
+            .map(|n| n.id)
+            .ok_or(ReactionError::NoBand);
+    }
+    let id = chain.mint(frequency_band::MATCH_NAME, &[])?;
+    if let Hearing::Layer(layer) = hearing {
+        let node = chain.nodes.last_mut().ok_or(ReactionError::NotBuilt)?;
+        set_number(node, "source", f64::from(SOURCE_LAYER))?;
+        for row in node.params.iter_mut().filter(|p| p.id == "audio") {
+            row.value = EffectValue::Layer(Some(layer));
+        }
+    }
+    Ok(id)
+}
+
+const STEP_BACK: &str = "(max(input_2 - 1.0, 1.0) \
+    - abs(input_1 % (2.0 * max(input_2 - 1.0, 1.0)) - max(input_2 - 1.0, 1.0))) * input_3";
+const RISE: &str = "min(input_2, 1.0) * input_1 * input_3";
+const BOUNCE: &str =
+    "min(input_2, 1.0) * input_3 * exp(-4.0 * input_1) * cos(6.0 * 3.14159265 * input_1)";
+
+fn head(
+    chain: &mut Chain,
+    ear: Uuid,
+    reaction: Reaction,
+    amount: f64,
+    fps: f64,
+) -> Result<Head, ReactionError> {
+    let level = out(ear, "level");
+    let total = out(ear, "total");
+    let count = out(ear, "count");
+    let since = out(ear, "since");
+    let wave = |shape: u32, low: f64, frequency: f64| {
+        [
+            ("shape", f64::from(shape)),
+            ("minimum", low),
+            ("maximum", amount),
+            ("frequency", frequency),
+        ]
+    };
+    Ok(match reaction {
+        Reaction::Pulse => Head::Unit(level),
+        Reaction::PulseRunning => Head::Unit(total),
+        Reaction::Gate => Head::Unit(out(ear, "gate")),
+        Reaction::Oscillate | Reaction::Strobe => {
+            let rows = match reaction {
+                Reaction::Strobe => wave(2, 0.0, fps / 4.0),
+                _ => wave(0, -amount, SPEED),
+            };
+            let oscillator = chain.mint("oscillator", &rows)?;
+            let scaled = chain.math(2, value_of(oscillator), 0.0)?;
+            let node = chain
+                .nodes
+                .last()
+                .map(|n| n.id)
+                .ok_or(ReactionError::NotBuilt)?;
+            chain.wire(level, node, "b");
+            Head::Moved(scaled)
+        }
+        Reaction::OscillateRunning => {
+            let phase = chain.math(2, total, 360.0 * SPEED)?;
+            let oscillator = chain.mint("oscillator", &wave(0, -amount, 0.0))?;
+            chain.wire(phase, oscillator, "phase");
+            Head::Moved(value_of(oscillator))
+        }
+        Reaction::Wiggle => {
+            let size = chain.math(2, level, amount)?;
+            let wiggle = chain.mint("wiggle", &[("frequency", 4.0)])?;
+            chain.wire(size, wiggle, "amount");
+            Head::Moved(value_of(wiggle))
+        }
+        Reaction::Step => {
+            let step = chain.math(6, count, STEPS)?;
+            Head::Moved(chain.math(2, step, amount / STEPS)?)
+        }
+        Reaction::StepBack => {
+            Head::Moved(chain.written(STEP_BACK, &[Ok(count), Err(STEPS), Err(amount / STEPS)])?)
+        }
+        Reaction::Rise => Head::Moved(chain.written(RISE, &[Ok(since), Ok(count), Err(amount)])?),
+        Reaction::Bounce => {
+            Head::Moved(chain.written(BOUNCE, &[Ok(since), Ok(count), Err(amount)])?)
+        }
+    })
+}
+
+pub fn react(
+    comp: &Composition,
+    graph: &LayerGraph,
+    effect: &EffectInstance,
+    ports: &[&str],
+    ask: Ask,
+) -> Result<LayerGraph, ReactionError> {
+    let rows: Vec<Row> = ports
+        .iter()
+        .map(|port| row_of(effect, port, ask.at).ok_or(ReactionError::NoControl))
+        .collect::<Result<_, _>>()?;
+    let amount = ask
+        .amount
+        .or_else(|| rows.first().map(|r| r.amount))
+        .ok_or(ReactionError::NoControl)?;
+    let mut chain = Chain {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    let ear = band(graph, &mut chain, ask.hearing)?;
+    let fps = comp.frame_rate.fps();
+    let head = head(&mut chain, ear, ask.reaction, amount, fps)?;
+    let mut tails: Vec<(u64, OutputRef)> = Vec::new();
+    let mut graph = graph.clone();
+    for row in rows {
+        let made = tails.iter().find(|(base, _)| *base == row.base.to_bits());
+        let from = match (made, &head) {
+            (Some((_, from)), _) => from.clone(),
+            (None, Head::Moved(from)) => chain.math(0, from.clone(), row.base)?,
+            (None, Head::Unit(from)) => {
+                let ends = [
+                    ("clamp", 0.0),
+                    ("out_low", row.base),
+                    ("out_high", row.base + amount),
+                ];
+                let remap = chain.mint("remap", &ends)?;
+                chain.wire(from.clone(), remap, "value");
+                value_of(remap)
+            }
+        };
+        tails.push((row.base.to_bits(), from.clone()));
+        let to = InputRef::Param {
+            node: NodeRef::Effect(effect.id),
+            port: row.port,
+        };
+        graph.edges.retain(|e| e.to != to);
+        chain.edges.push(Edge { from, to });
+    }
+    graph.nodes.extend(chain.nodes);
+    graph.edges.extend(chain.edges);
+    Ok(graph)
+}
+
+#[must_use]
+pub fn keeps_room(e: &EffectInstance) -> bool {
+    e.effect.match_name == "transform" && e.extra.contains_key(ROOM_KEY)
+}
+
+pub fn react_transform(
+    comp: &Composition,
+    layer: &Layer,
+    ports: &[&str],
+    ask: Ask,
+) -> Result<(Vec<EffectInstance>, LayerGraph), ReactionError> {
+    let no_picture = matches!(
+        layer.kind,
+        LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Null
+    );
+    if layer.audio_only || no_picture {
+        return Err(ReactionError::NoPicture);
+    }
+    let mut effects = layer.effects.clone();
+    if !effects.iter().any(|e| e.enabled && keeps_room(e)) {
+        let mut made = builtins::instantiate("transform").ok_or(ReactionError::NotBuilt)?;
+        let anchor =
+            [&layer.transform.anchor_x, &layer.transform.anchor_y].map(|p| p.value_at(ask.at));
+        for (axis, at) in ["x", "y"].iter().zip(anchor) {
+            set_number(&mut made, &format!("anchor_{axis}"), at)?;
+            set_number(&mut made, &format!("position_{axis}"), at)?;
+        }
+        made.extra.insert(ROOM_KEY.to_owned(), true.into());
+        effects.push(made);
+    }
+    let moved = effects
+        .iter()
+        .rfind(|e| e.enabled && keeps_room(e))
+        .ok_or(ReactionError::NotBuilt)?;
+    let graph = react(comp, &layer.graph, moved, ports, ask)?;
+    Ok((effects, graph))
+}
+
+#[cfg(test)]
+mod tests;

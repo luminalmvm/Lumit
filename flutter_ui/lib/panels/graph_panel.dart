@@ -59,6 +59,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import 'drive_chain.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
@@ -2404,9 +2405,17 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       'node_graph' => l10n.fxOpenGraph,
       _ => null,
     };
+    final bands = {
+      for (final k in picked)
+        if (_node(k) case final n? when n.matchName == 'frequency_band')
+          if (_driverIdOf(n.node) case final id?) id,
+    };
     showGraphBoxMenu(
       context,
       at,
+      onCopyRange: node.matchName != 'frequency_band' ? null : () => _copyRange(node),
+      onPasteRange: bands.isEmpty ? null : () => _pasteRange(bands.toList()),
+      canPasteRange: copiedBand != null,
       // The effect's own menu while only effects are picked. A pick with a
       // driver or an end in it keeps the box rows, which act on all of it.
       effect: picked.every((k) => k.startsWith('effect:'))
@@ -2485,6 +2494,27 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       locked: ui.model.byId(_layer!.internallayerId)?.info.switches.locked ??
           false,
     );
+  }
+
+  void _copyRange(BridgeGraphNode node) {
+    final id = _driverIdOf(node.node);
+    copiedBand = bandsOf(_layer!, _ui!.playheadFrame.value)
+        .where((b) => b.id == id)
+        .firstOrNull;
+  }
+
+  void _pasteRange(List<UuidValue> onto) {
+    final band = copiedBand;
+    if (band == null) return;
+    try {
+      _layer!.pasteBand(band: band, onto: onto);
+    } catch (_) {
+      sayDriveRefused(context);
+      return;
+    }
+    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+    _ui?.model.refresh();
+    _reload();
   }
 
   EffectCommands? _effectCommands(String key) {

@@ -11,6 +11,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -297,3 +298,51 @@ void editDriveExpression(
 void sayDriveRefused(BuildContext context) =>
     Provider.of<LumitState>(context, listen: false)
         .postNotice(l10n.driveNotBuilt, error: true);
+
+List<(String, String)> get reactions => [
+      ('pulse', l10n.reactionPulse),
+      ('pulse_running', l10n.reactionPulseRunning),
+      ('oscillate', l10n.reactionOscillate),
+      ('oscillate_running', l10n.reactionOscillateRunning),
+      ('wiggle', l10n.reactionWiggle),
+      ('strobe', l10n.reactionStrobe),
+      ('gate', l10n.reactionGate),
+      ('step', l10n.reactionStep),
+      ('step_back', l10n.reactionStepBack),
+      ('rise', l10n.reactionRise),
+      ('bounce', l10n.reactionBounce),
+    ];
+
+String bandName(BridgeBand band) =>
+    l10n.reactionBand(band.from.round(), band.to.round());
+
+BridgeBand? copiedBand;
+
+List<BridgeBand> bandsOf(LayerReference layer, int frame) {
+  try {
+    return layer.frequencyBands(frame: frame);
+  } catch (_) {
+    return const [];
+  }
+}
+
+bool stageReaction({
+  required LayerReference layer,
+  required UuidValue? effect,
+  required List<String> params,
+  required String reaction,
+  required BridgeHearing hearing,
+  required int frame,
+}) {
+  try {
+    layer.react(
+        effect: effect,
+        params: params,
+        reaction: reaction,
+        hearing: hearing,
+        frame: frame);
+  } catch (_) {
+    return false;
+  }
+  return true;
+}

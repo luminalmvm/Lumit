@@ -3898,6 +3898,14 @@
   "@fxBeatTrigger": {
     "description": "Driver name in the Graph panel — turns beats or loud moments in the audio into events other effects react to."
   },
+  "fxFrequencyBand": "Frequency band",
+  "@fxFrequencyBand": {
+    "description": "Driver name in the Graph panel: turns one range of frequencies in the sound into a level, a running total and a count of hits."
+  },
+  "fxTotal": "Total",
+  "@fxTotal": {
+    "description": "Node graph: an output of the Frequency band driver, the level added up since the sound began."
+  },
   "fxEvents": "Events",
   "@fxEvents": {
     "description": "Effect controls — a dropdown on the Beat trigger driver: what counts as an event."
@@ -25238,6 +25246,77 @@
   "driveWholeComposition": "Whole composition",
   "@driveWholeComposition": {
     "description": "Drive with ▸ Audio level or Beat trigger: the first entry of the list of what to listen to, the mix of every layer, followed by one entry per layer."
+  },
+  "reactionMenu": "Audio reaction",
+  "@reactionMenu": {
+    "description": "Right-click menu on a property row, inside Drive with: the submenu of ready-made ways for the row to react to the sound."
+  },
+  "reactionMenuAxis": "Audio reaction, {axis}",
+  "@reactionMenuAxis": {
+    "description": "The same submenu for one axis of Position. axis is X or Y.",
+    "placeholders": {
+      "axis": { "type": "String" }
+    }
+  },
+  "reactionPulse": "Pulse",
+  "@reactionPulse": {
+    "description": "An entry of Drive with, Audio reaction: the row follows how loud the chosen frequencies are."
+  },
+  "reactionPulseRunning": "Pulse, adding up",
+  "@reactionPulseRunning": {
+    "description": "An entry of Drive with, Audio reaction: the row moves on while the sound is loud and holds when it stops."
+  },
+  "reactionOscillate": "Oscillate",
+  "@reactionOscillate": {
+    "description": "An entry of Drive with, Audio reaction: a wave whose height follows the sound."
+  },
+  "reactionOscillateRunning": "Oscillate, adding up",
+  "@reactionOscillateRunning": {
+    "description": "An entry of Drive with, Audio reaction: a wave that moves along while the sound is loud and holds when it stops."
+  },
+  "reactionWiggle": "Wiggle",
+  "@reactionWiggle": {
+    "description": "An entry of Drive with, Audio reaction: random movement whose size follows the sound."
+  },
+  "reactionStrobe": "Strobe",
+  "@reactionStrobe": {
+    "description": "An entry of Drive with, Audio reaction: fast alternation between two values while the sound is loud."
+  },
+  "reactionGate": "Gate",
+  "@reactionGate": {
+    "description": "An entry of Drive with, Audio reaction: on while the sound is over the threshold, off otherwise."
+  },
+  "reactionStep": "Step",
+  "@reactionStep": {
+    "description": "An entry of Drive with, Audio reaction: one step per hit, starting again after the last."
+  },
+  "reactionStepBack": "Step, back and forth",
+  "@reactionStepBack": {
+    "description": "An entry of Drive with, Audio reaction: one step per hit, up and then back down."
+  },
+  "reactionRise": "Rise",
+  "@reactionRise": {
+    "description": "An entry of Drive with, Audio reaction: grows until the next hit, then starts again."
+  },
+  "reactionBounce": "Bounce",
+  "@reactionBounce": {
+    "description": "An entry of Drive with, Audio reaction: a decaying bounce on each hit."
+  },
+  "reactionBand": "{from} to {to} Hz",
+  "@reactionBand": {
+    "description": "A Frequency band already on the layer, by the range it listens to, in hertz. Listed under a reaction as something to share.",
+    "placeholders": {
+      "from": { "type": "int" },
+      "to": { "type": "int" }
+    }
+  },
+  "bandCopyRange": "Copy range",
+  "@bandCopyRange": {
+    "description": "Right-click menu of a Frequency band box in the node graph: copies its From, To, Floor, Ceiling and Threshold."
+  },
+  "bandPasteRange": "Paste range",
+  "@bandPasteRange": {
+    "description": "Right-click menu of a Frequency band box in the node graph: gives the copied range to every selected Frequency band."
   },
   "driveRemove": "Remove driver",
   "@driveRemove": {

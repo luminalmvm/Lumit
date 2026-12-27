@@ -26,6 +26,7 @@ import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
 import 'layer/puppet.dart';
+import 'layer/reactions.dart';
 import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
@@ -3901,6 +3902,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceFreezeAtPlayhead(
           that: this, frame: frame, holdFrames: holdFrames);
 
+  List<BridgeBand> frequencyBands({required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceFrequencyBands(that: this, frame: frame);
+
   /// This layer's blend mode, as an index into [`list_blend_modes`].
   int getBlend() => BridgeLib.instance.api.crateApiLayerLayerReferenceGetBlend(
         that: this,
@@ -4640,6 +4645,10 @@ class LayerReference {
           count: count,
           wide: wide);
 
+  void pasteBand({required BridgeBand band, required List<UuidValue> onto}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePasteBand(
+          that: this, band: band, onto: onto);
+
   /// Lay a copied stack or a preset onto this layer, **timed to the playhead**:
   /// whatever its earliest keyframe was, it lands at `at_frame` and the rest
   /// keep their spacing, across the effects, the transform keys and the text
@@ -4748,6 +4757,20 @@ class LayerReference {
   void raiseCues({required List<int> cues, required bool raised}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceRaiseCues(
           that: this, cues: cues, raised: raised);
+
+  void react(
+          {UuidValue? effect,
+          required List<String> params,
+          required String reaction,
+          required BridgeHearing hearing,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceReact(
+          that: this,
+          effect: effect,
+          params: params,
+          reaction: reaction,
+          hearing: hearing,
+          frame: frame);
 
   /// Delete these captions.
   void removeCues({required List<int> cues}) => BridgeLib.instance.api

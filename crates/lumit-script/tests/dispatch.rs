@@ -1189,3 +1189,55 @@ fn a_clip_can_be_trimmed_to_before_or_after_where_it_was() {
         (&clip["at"], &clip["duration"])
     );
 }
+
+#[test]
+fn a_reaction_reaches_an_effect_or_the_layers_own_transform_in_one_step() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let call = |name: &str, args: Value| dispatch(&host, name, args).unwrap();
+    let comp = call("comp.new", json!({ "name": "Main" }));
+    let at = json!({ "comp": comp["id"], "layer": "Box" });
+    let with = |more: Value| {
+        let mut all = at.clone();
+        let more = more.as_object().unwrap().clone();
+        all.as_object_mut().unwrap().extend(more);
+        all
+    };
+    call(
+        "layer.add",
+        json!({ "comp": comp["id"], "kind": "solid", "name": "Box" }),
+    );
+    let moved = call(
+        "layer.react",
+        with(
+            json!({ "param": ["scale_x", "scale_y"], "reaction": "pulse", "settings": { "from": 30, "to": 90 } }),
+        ),
+    );
+    let read = || {
+        let doc = host.0.snapshot();
+        let id = comp["id"].as_str().unwrap().parse().unwrap();
+        doc.comp(id).unwrap().layers[0].clone()
+    };
+    let layer = read();
+    assert_eq!(layer.effects.len(), 1);
+    let band = &layer.graph.nodes[0];
+    assert_eq!(band.float_at("from", 0.0), Some(30.0));
+    assert_eq!(moved["drivers"][0], json!(band.id));
+    let again = with(json!({ "param": "rotation", "reaction": "bounce", "band": band.id }));
+    call("layer.react", again);
+    let layer = read();
+    assert_eq!(layer.effects.len(), 1, "the Transform is reused");
+    let bands = layer.graph.nodes.iter();
+    let bands = bands.filter(|n| n.effect.match_name == "frequency_band");
+    assert_eq!(bands.count(), 1, "and so is the band");
+    host.0.undo().unwrap();
+    host.0.undo().unwrap();
+    let layer = read();
+    assert!(layer.effects.is_empty() && layer.graph.nodes.is_empty());
+    call(
+        "layer.add",
+        json!({ "comp": comp["id"], "kind": "null", "name": "Rig" }),
+    );
+    let rig =
+        json!({ "comp": comp["id"], "layer": "Rig", "param": "rotation", "reaction": "pulse" });
+    assert!(dispatch(&host, "layer.react", rig).is_err());
+}

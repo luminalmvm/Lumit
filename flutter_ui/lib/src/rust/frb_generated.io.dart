@@ -73,6 +73,7 @@ import 'api/layer/clip_transform.dart';
 import 'api/layer/editorial_clips.dart';
 import 'api/layer/property_edit.dart';
 import 'api/layer/puppet.dart';
+import 'api/layer/reactions.dart';
 import 'api/layer_source.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
@@ -721,6 +722,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeAutoSide dco_decode_box_autoadd_bridge_auto_side(dynamic raw);
 
   @protected
+  BridgeBand dco_decode_box_autoadd_bridge_band(dynamic raw);
+
+  @protected
   BridgeBeatGrid dco_decode_box_autoadd_bridge_beat_grid(dynamic raw);
 
   @protected
@@ -874,6 +878,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeGraphWiring dco_decode_box_autoadd_bridge_graph_wiring(dynamic raw);
+
+  @protected
+  BridgeHearing dco_decode_box_autoadd_bridge_hearing(dynamic raw);
 
   @protected
   BridgeImportedProject dco_decode_box_autoadd_bridge_imported_project(
@@ -1472,6 +1479,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeAxisSpacing dco_decode_bridge_axis_spacing(dynamic raw);
 
   @protected
+  BridgeBand dco_decode_bridge_band(dynamic raw);
+
+  @protected
   BridgeBeatGrid dco_decode_bridge_beat_grid(dynamic raw);
 
   @protected
@@ -1977,6 +1987,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeHandleModifier dco_decode_bridge_handle_modifier(dynamic raw);
+
+  @protected
+  BridgeHearing dco_decode_bridge_hearing(dynamic raw);
 
   @protected
   BridgeHistory dco_decode_bridge_history(dynamic raw);
@@ -3185,6 +3198,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeAutosave> dco_decode_list_bridge_autosave(dynamic raw);
+
+  @protected
+  List<BridgeBand> dco_decode_list_bridge_band(dynamic raw);
 
   @protected
   List<BridgeClip> dco_decode_list_bridge_clip(dynamic raw);
@@ -5081,6 +5097,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeBand sse_decode_box_autoadd_bridge_band(SseDeserializer deserializer);
+
+  @protected
   BridgeBeatGrid sse_decode_box_autoadd_bridge_beat_grid(
       SseDeserializer deserializer);
 
@@ -5267,6 +5286,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeGraphWiring sse_decode_box_autoadd_bridge_graph_wiring(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeHearing sse_decode_box_autoadd_bridge_hearing(
       SseDeserializer deserializer);
 
   @protected
@@ -5987,6 +6010,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeBand sse_decode_bridge_band(SseDeserializer deserializer);
+
+  @protected
   BridgeBeatGrid sse_decode_bridge_beat_grid(SseDeserializer deserializer);
 
   @protected
@@ -6577,6 +6603,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeHandleModifier sse_decode_bridge_handle_modifier(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeHearing sse_decode_bridge_hearing(SseDeserializer deserializer);
 
   @protected
   BridgeHistory sse_decode_bridge_history(SseDeserializer deserializer);
@@ -7987,6 +8016,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   List<BridgeAutosave> sse_decode_list_bridge_autosave(
       SseDeserializer deserializer);
+
+  @protected
+  List<BridgeBand> sse_decode_list_bridge_band(SseDeserializer deserializer);
 
   @protected
   List<BridgeClip> sse_decode_list_bridge_clip(SseDeserializer deserializer);
@@ -10129,6 +10161,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeAutoSide self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_band(
+      BridgeBand self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_beat_grid(
       BridgeBeatGrid self, SseSerializer serializer);
 
@@ -10319,6 +10355,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_graph_wiring(
       BridgeGraphWiring self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_hearing(
+      BridgeHearing self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_imported_project(
@@ -11052,6 +11092,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeAxisSpacing self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_band(BridgeBand self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_beat_grid(
       BridgeBeatGrid self, SseSerializer serializer);
 
@@ -11708,6 +11751,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_handle_modifier(
       BridgeHandleModifier self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_hearing(BridgeHearing self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_history(BridgeHistory self, SseSerializer serializer);
@@ -13264,6 +13310,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_autosave(
       List<BridgeAutosave> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_band(
+      List<BridgeBand> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_clip(

@@ -27,6 +27,7 @@ pub mod editorial_clips;
 pub mod picture_tools;
 pub mod property_edit;
 pub mod puppet;
+pub mod reactions;
 pub(crate) mod read;
 mod stack_graph;
 pub mod timing;

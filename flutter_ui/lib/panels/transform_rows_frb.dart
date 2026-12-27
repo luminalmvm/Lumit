@@ -1822,11 +1822,12 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       // every axis of the row, as one op. A tenth of a turn for a rotation, a
       // tenth of the row's own range otherwise.
       drive: widget.artwork != null || widget.placement != null ||
-          group.colour || expression.isNotEmpty
+          group.colour
           ? null
           : DriveRow(
               layer: widget.layer,
-              wiggle: () {
+              moves: _drawsItself(context) ? _reactionRows(props) : const [],
+              wiggle: expression.isNotEmpty ? null : () {
                 final language = newExpressionLanguage(context);
                 final amount = _turnsIn3d(group) ||
                         props.first == BridgeTransformProp.rotation
@@ -1849,6 +1850,39 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             ),
     );
   }
+
+  bool _drawsItself(BuildContext context) {
+    final entry = Provider.of<LumitUiState>(context, listen: false)
+        .model
+        .byId(widget.layer.internallayerId);
+    return entry != null &&
+        !const {
+          BridgeLayerKind.camera,
+          BridgeLayerKind.light,
+          BridgeLayerKind.nullLayer,
+          BridgeLayerKind.audio,
+          BridgeLayerKind.bus,
+        }.contains(entry.info.kind);
+  }
+
+  static List<(String, List<String>)> _reactionRows(
+          List<BridgeTransformProp> props) =>
+      switch (props) {
+        [BridgeTransformProp.positionX] => [('', ['position_x'])],
+        [BridgeTransformProp.positionY] => [('', ['position_y'])],
+        [BridgeTransformProp.positionX, BridgeTransformProp.positionY, ...] => [
+            (axisName(0), ['position_x']),
+            (axisName(1), ['position_y']),
+          ],
+        [BridgeTransformProp.scaleX] => [('', ['scale_x'])],
+        [BridgeTransformProp.scaleY] => [('', ['scale_y'])],
+        [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY, ...] => [
+            ('', ['scale_x', 'scale_y']),
+          ],
+        [BridgeTransformProp.rotation, ...] => [('', ['rotation'])],
+        [BridgeTransformProp.opacity] => [('', ['opacity'])],
+        _ => const [],
+      };
 
   /// What [prop] goes back to, where there is one value for every layer: the
   /// rest depend on the layer's source.

@@ -10,6 +10,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -122,8 +123,8 @@ class ParamMenu {
 /// and port it is, whether it takes a colour, and the number it shows with
 /// its range, so a drive starts from the value that was there.
 ///
-/// A transform row has no socket, so it leaves [instance] null and gives
-/// [wiggle], which writes the wobble as an expression instead.
+/// A transform row has no socket, so it leaves [instance] null, gives
+/// [wiggle], and in [moves] the rows of a Transform effect that stand for it.
 class DriveRow {
   final LayerReference layer;
   final UuidValue? instance;
@@ -135,6 +136,7 @@ class DriveRow {
   final double low;
   final double high;
   final VoidCallback? wiggle;
+  final List<(String, List<String>)> moves;
 
   const DriveRow({
     required this.layer,
@@ -145,6 +147,7 @@ class DriveRow {
     this.low = 0,
     this.high = 100,
     this.wiggle,
+    this.moves = const [],
   });
 }
 
@@ -413,7 +416,10 @@ List<Widget> _driveRows(
 
   if (drive.instance == null) {
     final wiggle = drive.wiggle;
-    if (wiggle == null) return const [];
+    if (wiggle == null && drive.moves.isEmpty) return const [];
+    Widget moving(List<String> params, String label, VoidCallback close) =>
+        _reactions(context, drive.layer, label, close,
+            effect: null, params: params, changed: changed);
     return [
       SubmenuRow(
         key: const ValueKey<String>('param-menu-drive'),
@@ -424,10 +430,18 @@ List<Widget> _driveRows(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _row('param-menu-drive-wiggle', engineLabel('Wiggle'), () {
-                dismiss();
-                wiggle();
-              }),
+              if (wiggle != null)
+                _row('param-menu-drive-wiggle', engineLabel('Wiggle'), () {
+                  dismiss();
+                  wiggle();
+                }),
+              for (final (axis, params) in drive.moves)
+                moving(
+                    params,
+                    axis.isEmpty
+                        ? l10n.reactionMenu
+                        : l10n.reactionMenuAxis(axis),
+                    dismiss),
             ],
           ),
         ),
@@ -469,17 +483,7 @@ List<Widget> _driveRows(
     }
   }
 
-  final sources = [
-    for (final e in ui.model.heldLayers)
-      if (const {
-        BridgeLayerKind.footage,
-        BridgeLayerKind.audio,
-        BridgeLayerKind.sequence,
-        BridgeLayerKind.precomp,
-        BridgeLayerKind.bus,
-      }.contains(e.info.kind))
-        (e.info.name, e.layer.internallayerId),
-  ];
+  final sources = _soundLayers(ui);
   Widget listening(String key, String label, DriveKind kind, VoidCallback close) =>
       SubmenuRow(
         key: ValueKey<String>('param-menu-drive-$key'),
@@ -525,6 +529,10 @@ List<Widget> _driveRows(
                   DriveKind.audioLevel, dismiss),
               listening('beat', engineLabel('Beat trigger'),
                   DriveKind.beatTrigger, dismiss),
+              _reactions(context, drive.layer, l10n.reactionMenu, dismiss,
+                  effect: drive.instance,
+                  params: [drive.port],
+                  changed: changed),
             ],
             if (drive.colour)
               _row('param-menu-drive-cycle', engineLabel('Colour cycle'), () {
@@ -553,6 +561,93 @@ List<Widget> _driveRows(
       child: MenuLabel(l10n.paramMenuDriveWith),
     ),
   ];
+}
+
+List<(String, UuidValue)> _soundLayers(LumitUiState ui) => [
+      for (final e in ui.model.heldLayers)
+        if (const {
+          BridgeLayerKind.footage,
+          BridgeLayerKind.audio,
+          BridgeLayerKind.sequence,
+          BridgeLayerKind.precomp,
+          BridgeLayerKind.bus,
+        }.contains(e.info.kind))
+          (e.info.name, e.layer.internallayerId),
+    ];
+
+Widget _reactions(BuildContext context, LayerReference layer, String label,
+    VoidCallback close,
+    {required UuidValue? effect,
+    required List<String> params,
+    required VoidCallback changed}) {
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final frame = ui.playheadFrame.value;
+  final id = params.join('-');
+  Widget heard(String reaction, String name, VoidCallback shut) {
+    void stage(BridgeHearing hearing) {
+      if (stageReaction(
+          layer: layer,
+          effect: effect,
+          params: params,
+          reaction: reaction,
+          hearing: hearing,
+          frame: frame)) {
+        changed();
+      } else {
+        sayDriveRefused(context);
+      }
+    }
+
+    final key = 'param-menu-react-$id-$reaction';
+    return SubmenuRow(
+      key: ValueKey<String>(key),
+      closeParent: shut,
+      submenu: (dismiss) {
+        final bands = bandsOf(layer, frame);
+        final sources = _soundLayers(ui);
+        Widget pick(String at, String name, BridgeHearing hearing) =>
+            _row('$key-$at', name, () {
+              dismiss();
+              stage(hearing);
+            });
+        return FloatSurface(
+          width: 180,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final b in bands)
+                pick('${b.id}', bandName(b), BridgeHearing.band(b.id)),
+              if (bands.isNotEmpty) const MenuDivider(),
+              for (final (name, source) in sources)
+                pick('$source', name, BridgeHearing.layer(source)),
+              if (sources.isNotEmpty) const MenuDivider(),
+              pick('comp', l10n.driveWholeComposition,
+                  const BridgeHearing.comp()),
+            ],
+          ),
+        );
+      },
+      child: MenuLabel(name),
+    );
+  }
+
+  return SubmenuRow(
+    key: ValueKey<String>('param-menu-react-$id'),
+    closeParent: close,
+    submenu: (dismiss) => FloatSurface(
+      width: 190,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (reaction, name) in reactions)
+            heard(reaction, name, dismiss),
+        ],
+      ),
+    ),
+    child: MenuLabel(label),
+  );
 }
 
 /// Paste link: the copied row, written as this row's expression and opened
