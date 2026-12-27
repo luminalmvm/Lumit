@@ -42,6 +42,7 @@ use interprocess::local_socket::Listener;
 use lumit_peer::Secret;
 
 const HANDSHAKE: Duration = Duration::from_secs(5);
+const GRACE_AFTER_ANSWER: Duration = Duration::from_secs(1);
 const TICK: Duration = Duration::from_millis(10);
 /// The longest line taken, room for a long script. Anything longer ends the
 /// connection, so a program cannot make Lumit hold more than this.
@@ -228,6 +229,7 @@ pub fn serve(
                 let mut wire = Wire {
                     stream,
                     got: Vec::new(),
+                    answered: Instant::now(),
                 };
                 if handshake(listener, &mut wire, secret, &gone, &mut next).is_ok() {
                     attached(true);
@@ -283,6 +285,7 @@ fn attend(
         if let Some(reply) = answer(&line) {
             wire.send(&reply, gone)?;
         }
+        wire.answered = Instant::now();
     }
     Ok(())
 }
@@ -297,7 +300,7 @@ fn line_or_refuse(
     }
     let line = wire.line()?;
     if line.is_none() {
-        match next.take() {
+        match next.take_if(|_| wire.answered.elapsed() > GRACE_AFTER_ANSWER) {
             Some(other) => refuse(other),
             None => std::thread::sleep(TICK),
         }
@@ -309,6 +312,7 @@ fn refuse(stream: Stream) {
     let mut wire = Wire {
         stream,
         got: Vec::new(),
+        answered: Instant::now(),
     };
     if let Ok(line) = json_line(&Refused {
         refused: "busy".into(),
@@ -324,6 +328,7 @@ fn json_line(message: &impl Serialize) -> io::Result<String> {
 struct Wire {
     stream: Stream,
     got: Vec<u8>,
+    answered: Instant,
 }
 
 impl Wire {

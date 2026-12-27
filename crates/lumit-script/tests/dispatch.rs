@@ -901,7 +901,10 @@ fn the_live_endpoint_answers_only_a_program_holding_the_secret() {
         while !working.load(Ordering::Relaxed) {
             std::thread::yield_now();
         }
+        let restarted = s.spawn(|| live::connect(&file).err());
+        std::thread::sleep(std::time::Duration::from_millis(400));
         drop(to);
+        assert_eq!(restarted.join().unwrap(), None);
         for _ in 0..20 {
             drop(live::connect(&file).unwrap());
         }
