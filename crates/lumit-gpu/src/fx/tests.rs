@@ -6822,7 +6822,7 @@ fn wgsl_shadows_match_the_cpu_oracle() {
     let squares = [false, true].map(|encoded| {
         (
             cpu_casters(encoded),
-            fx.shadow_casters(&ctx, &gpu_planes, &[size; 4], encoded, (SPREAD, &[]))
+            fx.shadow_casters(&ctx, &gpu_planes, size, encoded, (SPREAD, None))
                 .unwrap(),
         )
     });

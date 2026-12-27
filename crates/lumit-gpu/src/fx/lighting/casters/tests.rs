@@ -9,6 +9,7 @@ use lumit_core::model::{LightFalloff, ShadowMode};
 
 const MANY: usize = 40;
 const SPREAD: f32 = 60.0;
+const SIDE: u32 = 64;
 
 fn light(kind: LightingKind, at: [f32; 3], axis: [f32; 3], soft: f32) -> LightingLight {
     LightingLight {
@@ -53,7 +54,6 @@ struct Cards {
     planes: Vec<CasterPlane>,
     pictures: Vec<Vec<f32>>,
     textures: Vec<wgpu::Texture>,
-    sides: Vec<u32>,
 }
 
 impl Cards {
@@ -90,12 +90,10 @@ impl Cards {
             .iter()
             .map(|p| upload_linear_f32(ctx, p, 8, 8))
             .collect();
-        let sides = (0..MANY).map(|i| [64, 128, 64, 32][i % 4]).collect();
         Self {
             planes,
             pictures,
             textures,
-            sides,
         }
     }
 
@@ -112,14 +110,14 @@ impl Cards {
             .zip(&self.planes)
             .map(|(t, p)| (t, *p))
             .collect();
-        fx.shadow_casters(ctx, &with, &self.sides, encoded, (SPREAD, lights))
+        fx.shadow_casters(ctx, &with, SIDE, encoded, (SPREAD, Some(lights)))
             .unwrap()
     }
 
     fn in_core(&self, encoded: bool) -> Vec<ShadowCaster> {
         (0..MANY)
             .map(|i| {
-                let (p, size) = (self.planes[i], self.sides[i]);
+                let (p, size) = (self.planes[i], SIDE);
                 let place = oracle::caster_box(size, len(p.u), len(p.v), SPREAD);
                 let picture = &self.pictures[i];
                 ShadowCaster {
@@ -317,11 +315,25 @@ fn lights_past_the_bins_still_reach_every_caster() {
         transmission: 0.0,
         opacity: 1.0,
     };
-    let casters = vec![(stacked, [0.0, 0.0, 1.0, 1.0], 64); 3000];
+    let casters = vec![(stacked, [0.0, 0.0, 1.0, 1.0]); 3000];
     let sun = |x| light(LightingKind::Parallel, [0.0; 3], [x, 0.0, 1.0], 0.0);
     let mut lights = vec![sun(0.0), sun(0.1)];
-    let bins = binned(&casters, &mut lights);
+    let bins = binned(&casters, 64, &mut lights);
     assert_eq!(lights, [sun(0.0)]);
     assert!(bins.len() <= MOST_BINNED);
     assert!((0..3000).all(|i| bins[i] == i as u32));
+}
+
+#[test]
+fn a_sheet_holds_every_square_and_stays_near_their_size() {
+    for side in [64, 512, 1024, 2048] {
+        for cells in [1, 2, 5, 17, 68, 300, 4000] {
+            let (page, pages) = sheet(cells, side);
+            let held = (page / side).pow(2) * pages;
+            assert!(page <= WIDEST_PAGE && page >= side);
+            assert!(held as usize >= cells);
+            assert!(held as usize - cells < (page / side).pow(2) as usize);
+        }
+    }
+    assert_eq!(many_bytes(272, 0, 1024), 68 * 1024 * 1024 * 16 / 3);
 }

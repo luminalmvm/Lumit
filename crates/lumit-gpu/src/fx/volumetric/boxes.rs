@@ -134,7 +134,8 @@ pub(super) struct BoxFx {
     pub(super) march_layout: wgpu::BindGroupLayout,
     work_layout: wgpu::BindGroupLayout,
     noise_wrap: wgpu::Sampler,
-    pipes: [std::sync::OnceLock<BoxPipelines>; 2],
+    plain: std::sync::OnceLock<BoxPipelines>,
+    shaded: [std::sync::OnceLock<ShadedPipelines>; 2],
 }
 
 pub(super) struct BoxPipelines {
@@ -143,6 +144,9 @@ pub(super) struct BoxPipelines {
     even: wgpu::ComputePipeline,
     shrink: wgpu::ComputePipeline,
     widen: wgpu::ComputePipeline,
+}
+
+pub(super) struct ShadedPipelines {
     lit: wgpu::ComputePipeline,
     pub(super) march: wgpu::ComputePipeline,
 }
@@ -238,7 +242,8 @@ impl BoxFx {
                 mipmap_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
             }),
-            pipes: Default::default(),
+            plain: Default::default(),
+            shaded: Default::default(),
         }
     }
 
@@ -248,36 +253,49 @@ impl BoxFx {
         module: &wgpu::ShaderModule,
         wide: &wgpu::BindGroupLayout,
         many: bool,
-    ) -> &BoxPipelines {
-        self.pipes[usize::from(many)].get_or_init(|| {
-            let [work, last] = [&self.work_layout, &self.march_layout]
-                .map(|group| ctx.effect_layout("fx-haze-boxes", &[wide, group]));
-            let [rooms, soft, even, shrink, widen, lit, march] = crate::compiling::kernels(
-                ctx,
-                &wgpu::PipelineCompilationOptions {
-                    constants: &variant(many),
-                    ..Default::default()
-                },
-                [
-                    ("smoke_rooms", module, &work),
-                    ("box_soft", module, &work),
-                    ("box_even", module, &work),
-                    ("box_shrink", module, &work),
-                    ("box_widen", module, &work),
-                    ("smoke_lit", module, &work),
-                    ("boxes_march", module, &last),
-                ],
-            );
-            BoxPipelines {
-                rooms,
-                soft,
-                even,
-                shrink,
-                widen,
-                lit,
-                march,
-            }
-        })
+    ) -> (&BoxPipelines, &ShadedPipelines) {
+        let work = || ctx.effect_layout("fx-haze-boxes", &[wide, &self.work_layout]);
+        let plain = || {
+            self.plain.get_or_init(|| {
+                let work = work();
+                let [rooms, soft, even, shrink, widen] = crate::compiling::kernels(
+                    ctx,
+                    &Default::default(),
+                    [
+                        ("smoke_rooms", module, &work),
+                        ("box_soft", module, &work),
+                        ("box_even", module, &work),
+                        ("box_shrink", module, &work),
+                        ("box_widen", module, &work),
+                    ],
+                );
+                BoxPipelines {
+                    rooms,
+                    soft,
+                    even,
+                    shrink,
+                    widen,
+                }
+            })
+        };
+        let shaded = || {
+            self.shaded[usize::from(many)].get_or_init(|| {
+                let last = ctx.effect_layout("fx-haze-boxes", &[wide, &self.march_layout]);
+                let [lit, march] = crate::compiling::kernels(
+                    ctx,
+                    &wgpu::PipelineCompilationOptions {
+                        constants: &variant(many),
+                        ..Default::default()
+                    },
+                    [
+                        ("smoke_lit", module, &work()),
+                        ("boxes_march", module, &last),
+                    ],
+                );
+                ShadedPipelines { lit, march }
+            })
+        };
+        rayon::join(plain, shaded)
     }
 }
 
@@ -580,7 +598,7 @@ impl Boxes {
     pub(super) fn prepare(
         &self,
         enc: &mut wgpu::CommandEncoder,
-        pipes: &BoxPipelines,
+        (pipes, shaded): (&BoxPipelines, &ShadedPipelines),
         scene: &wgpu::BindGroup,
         volumes: &[VolumeOp],
     ) {
@@ -604,7 +622,7 @@ impl Boxes {
                 Kind::Even => &pipes.even,
                 Kind::Shrink => &pipes.shrink,
                 Kind::Widen => &pipes.widen,
-                Kind::Lit => &pipes.lit,
+                Kind::Lit => &shaded.lit,
             });
             pass.set_bind_group(1, bind, &[]);
             pass.dispatch_workgroups(*x, *y, *z);

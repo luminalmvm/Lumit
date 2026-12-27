@@ -193,6 +193,7 @@ pub fn shading_material(
         encoded,
         accepts_shadows: shadows(m.accepts_shadows),
         casts_shadows: shadows(m.casts_shadows),
+        shadow_sides: None,
         transmission: pct(&m.light_transmission).min(1.0),
         unlit: !layer.switches.accepts_lights,
         reflection: pct(&m.reflection).min(1.0),

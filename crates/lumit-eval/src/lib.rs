@@ -406,6 +406,12 @@ fn feed_comp(
         h.update(&comp.motion_blur.limit.to_le_bytes());
     }
     lights::feed_lights(h, doc, comp, t, quality, stamper, visited)?;
+    if let Some(sides) = lumit_core::shadow_size::sides(doc, comp) {
+        h.update(b"shadow-sides");
+        for side in sides {
+            h.update(&side.to_le_bytes());
+        }
+    }
     // **A node graph composition** (docs/impl/node-graph-comp.md §2.5). The
     // walk forks here, so every byte a layer comp feeds is unchanged and no
     // key ever made moves: a comp with no graph never reaches this line, and a

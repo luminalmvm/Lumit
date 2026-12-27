@@ -8,15 +8,13 @@
 
 use std::sync::Arc;
 
-use lumit_gpu::fx::lighting::casters::{caster_sides, CasterPlane, Landing, FEW_CASTERS};
+use lumit_gpu::fx::lighting::casters::CasterPlane;
 use lumit_gpu::fx::lighting::{LightingLight, LightingShadows};
 use lumit_gpu::fx::volumetric::Haze;
 
 use crate::build::shading::{caster_plane, lighting_light};
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::realise::Realiser;
-
-const HAZE_BUDGET: u64 = 128 << 20;
 
 /// What a haze draw shows: the comp's lights, each with its haze, and its boxes
 /// of smoke. A light that only lights the smoke has a Volumetric of nought.
@@ -312,24 +310,18 @@ impl Realiser<'_> {
                 );
             }
         }
-        let size = (longest.saturating_mul(4) / 3)
-            .next_power_of_two()
-            .clamp(64, 1024);
         let only: Vec<LightingLight> = lights.iter().map(|(l, _)| *l).collect();
-        let sides = if casting.len() > FEW_CASTERS {
-            let lands = Landing {
-                lights: &only,
-                points: &points,
-                pitch: 1.0 / self.render_scale.max(1e-3),
-                spread,
-            };
-            caster_sides(&casting, &lands, size, HAZE_BUDGET)
-        } else {
-            vec![size; casting.len()]
-        };
+        let many = crate::realise::shadows::many_side(layers, casting.iter().map(|(_, p)| p), true);
+        let (size, binned) = many.map_or_else(
+            || {
+                let full = (longest.saturating_mul(4) / 3).next_power_of_two();
+                (full.clamp(64, 1024), None)
+            },
+            |side| (side, Some(&only[..])),
+        );
         let casters = self
             .fx
-            .shadow_casters(&self.ctx, &casting, &sides, false, (spread, &only));
+            .shadow_casters(&self.ctx, &casting, size, false, (spread, binned));
         let (w, h) = (width as f32, height as f32);
         if points.is_empty() {
             points.push([w * 0.5, h * 0.5, 0.0]);

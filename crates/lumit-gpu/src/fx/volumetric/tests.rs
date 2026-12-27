@@ -224,7 +224,7 @@ fn haze_matches_the_oracle_and_a_caster_cuts_the_beam() {
     let card = [0.5, 0.5, 0.5, 1.0].repeat(16);
     let size = 64;
     let tex = upload_linear_f32(&ctx, &card, 4, 4);
-    let squares = fx.shadow_casters(&ctx, &[(&tex, plane)], &[size], false, (0.0, &[]));
+    let squares = fx.shadow_casters(&ctx, &[(&tex, plane)], size, false, (0.0, None));
     let place = caster_box(size, 40.0, 80.0, 0.0);
     let cpu_casters = [ShadowCaster {
         origin: plane.origin,

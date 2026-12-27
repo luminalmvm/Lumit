@@ -1,0 +1,197 @@
+use uuid::Uuid;
+
+use crate::anim::Animation;
+use crate::fx::effects::{cloud, particulate::rows::is_scene, smoke};
+use crate::group::{header_live, retime::GroupClocks};
+use crate::model::{
+    any_picture_solo, collapse_state, CollapseState, Composition, Document, Layer, LayerKind,
+    ShadowMode,
+};
+
+pub const FEW_CASTERS: usize = 16;
+pub const LAYERS_ROOM: u64 = 384 << 20;
+pub const HAZE_ROOM: u64 = 128 << 20;
+pub const LARGEST: u32 = 1024;
+const SMALLEST: u32 = 64;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Load {
+    opaque: usize,
+    see_through: usize,
+    flat: usize,
+    longest: u32,
+}
+
+impl Load {
+    fn with(self, o: Self) -> Self {
+        Self {
+            opaque: self.opaque + o.opaque,
+            see_through: self.see_through + o.see_through,
+            flat: self.flat + o.flat,
+            longest: self.longest.max(o.longest),
+        }
+    }
+
+    fn without(self, o: Self) -> Self {
+        Self {
+            opaque: self.opaque - o.opaque,
+            see_through: self.see_through - o.see_through,
+            flat: self.flat - o.flat,
+            longest: self.longest,
+        }
+    }
+
+    fn or(self, o: Self) -> Self {
+        Self {
+            opaque: self.opaque.max(o.opaque),
+            see_through: self.see_through.max(o.see_through),
+            flat: self.flat.max(o.flat),
+            longest: self.longest.max(o.longest),
+        }
+    }
+}
+
+#[must_use]
+pub fn sides(doc: &Document, comp: &Composition) -> Option<[u32; 2]> {
+    let comp = doc.comp(comp.id).unwrap_or(comp);
+    let most = busiest(doc, comp, &mut vec![comp.id]);
+    if most.opaque + most.see_through <= FEW_CASTERS {
+        return None;
+    }
+    let full = (most.longest.min(LARGEST) * 4 / 3)
+        .next_power_of_two()
+        .clamp(SMALLEST, LARGEST);
+    let frame = comp.width.max(comp.height).max(SMALLEST);
+    let runs = most.opaque.min(most.flat + 1);
+    let split = most.see_through + (most.opaque + 3 * runs) / 4;
+    let whole = most.see_through + most.opaque.div_ceil(4);
+    let layers = full.min(frame.checked_next_power_of_two().unwrap_or(LARGEST));
+    Some([
+        fitted(layers, split, LAYERS_ROOM),
+        fitted(full, whole, HAZE_ROOM),
+    ])
+}
+
+#[must_use]
+pub fn fitted(mut side: u32, squares: usize, room: u64) -> u32 {
+    while side > SMALLEST && u64::from(side).pow(2) * 16 / 3 * squares as u64 > room {
+        side /= 2;
+    }
+    side
+}
+
+fn busiest(doc: &Document, comp: &Composition, path: &mut Vec<Uuid>) -> Load {
+    let solo = any_picture_solo(comp);
+    let clocks = GroupClocks::new(comp);
+    let headers = comp.groups.iter().filter(|g| header_live(g));
+    let shared = headers.clone().any(|g| g.pass_through);
+    let mut now = Load {
+        flat: headers.count(),
+        ..Load::default()
+    };
+    let mut edges: Vec<(f64, bool, Load)> = Vec::new();
+    for layer in &comp.layers {
+        if layer.audio_only
+            || !layer.switches.visible
+            || layer.graph.out_unwired
+            || (solo && !layer.switches.solo)
+        {
+            continue;
+        }
+        let load = load(doc, comp, layer, shared, path);
+        let (from, to) = (layer.in_point.0.to_f64(), layer.out_point.0.to_f64());
+        if !clocks.groups(layer.id).is_empty() {
+            now = now.with(load);
+        } else if load != Load::default() && from < to {
+            edges.extend([(from, true, load), (to, false, load)]);
+        }
+    }
+    edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut most = now;
+    for (_, arrives, load) in edges {
+        now = if arrives {
+            now.with(load)
+        } else {
+            now.without(load)
+        };
+        most = most.or(now);
+    }
+    most
+}
+
+fn load(
+    doc: &Document,
+    comp: &Composition,
+    layer: &Layer,
+    shared: bool,
+    path: &mut Vec<Uuid>,
+) -> Load {
+    let own = own_load(doc, layer, shared);
+    let LayerKind::Precomp { comp: id } = layer.kind else {
+        return own;
+    };
+    let keyed = matches!(layer.transform.opacity.animation, Animation::Keyframed(_));
+    let spliced = collapse_state(doc, comp, layer, 0.0) == CollapseState::Active;
+    let Some(nested) = doc
+        .comp(id)
+        .filter(|_| spliced || (keyed && layer.switches.collapse))
+        .filter(|_| !path.contains(&id))
+    else {
+        return own;
+    };
+    path.push(id);
+    let inside = busiest(doc, nested, path);
+    path.pop();
+    if keyed {
+        inside.or(own)
+    } else {
+        inside
+    }
+}
+
+fn own_load(doc: &Document, layer: &Layer, shared: bool) -> Load {
+    let pictured = !matches!(
+        layer.kind,
+        LayerKind::Light { .. } | LayerKind::Camera { .. } | LayerKind::Null
+    );
+    if !layer.switches.three_d {
+        return Load {
+            flat: usize::from(pictured),
+            ..Load::default()
+        };
+    }
+    let m = &layer.transform.material;
+    if m.casts_shadows == ShadowMode::Off
+        || !pictured
+        || layer.is_adjustment()
+        || crate::extrude::draws_mesh(layer)
+        || layer.effects.iter().any(is_scene)
+        || smoke::on_layer(layer).is_some()
+        || cloud::on_layer(layer).is_some()
+    {
+        return Load::default();
+    }
+    let clear = !crate::paint::is_static_zero(&m.light_transmission);
+    Load {
+        opaque: usize::from(!clear),
+        see_through: usize::from(clear),
+        flat: 0,
+        longest: longest(doc, layer, shared),
+    }
+}
+
+fn longest(doc: &Document, layer: &Layer, shared: bool) -> u32 {
+    let grows = shared
+        || layer.puppet.is_some()
+        || (layer.effects.iter().chain(&layer.styles)).any(|e| e.enabled);
+    match layer.kind {
+        LayerKind::Solid { def } if !grows => {
+            doc.solid(def).map_or(LARGEST, |s| s.width.max(s.height))
+        }
+        _ => LARGEST,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

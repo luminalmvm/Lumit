@@ -127,6 +127,7 @@ pub struct LightingMaterial {
     /// light passing through takes its colour, 0..1. Read by the realiser,
     /// which gathers the casters.
     pub casts_shadows: LightingShadows,
+    pub shadow_sides: Option<[u32; 2]>,
     pub transmission: f32,
     /// Accepts lights off: the lights leave it as it is, but their shadows
     /// still darken it.
@@ -149,6 +150,7 @@ impl Default for LightingMaterial {
             encoded: false,
             accepts_shadows: LightingShadows::Off,
             casts_shadows: LightingShadows::Off,
+            shadow_sides: None,
             transmission: 0.0,
             unlit: false,
             reflection: 0.0,

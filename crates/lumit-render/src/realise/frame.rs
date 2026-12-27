@@ -100,6 +100,7 @@ impl Realiser<'_> {
             .unwrap_or(0);
         one.saturating_mul(FRAME_PEAK_TEXTURES.saturating_add(staged))
             .saturating_add(deepest)
+            .saturating_add(super::shadows::many_need(layers))
     }
 
     pub(crate) fn frame_need(&self, width: u32, height: u32, layers: &[CompLayerDraw]) -> u64 {

@@ -209,6 +209,24 @@ fn soloing_an_audio_layer_does_not_blank_the_picture() {
 }
 
 #[test]
+fn a_frame_is_renamed_when_later_casters_change_its_shadow_size() {
+    let doc = Document::new();
+    let with = |later: usize| {
+        let early = (0..12).map(|_| text_layer("card", 0.0, 6.0, 0.0));
+        let later = (0..later).map(|_| text_layer("card", 5.0, 9.0, 0.0));
+        let mut layers: Vec<Layer> = early.chain(later).collect();
+        for l in &mut layers {
+            l.switches.three_d = true;
+            l.transform.material.casts_shadows = lumit_core::model::ShadowMode::On;
+        }
+        key(&doc, &comp_with(layers), 1.0)
+    };
+    assert_eq!(with(0), with(4));
+    assert_ne!(with(4), with(5));
+    assert_eq!(with(5), with(20));
+}
+
+#[test]
 fn unknown_footage_makes_the_frame_unkeyable() {
     let doc = Document::new();
     let mut l = text_layer("", 0.0, 5.0, 0.0);

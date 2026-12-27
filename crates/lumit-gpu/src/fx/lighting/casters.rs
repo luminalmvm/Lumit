@@ -23,6 +23,8 @@ pub struct CasterPlane {
 pub struct ShadowCasters {
     pub(crate) texture: wgpu::Texture,
     planes: Vec<CasterPlane>,
+    many: bool,
+    side: u32,
     page: u32,
     list: wgpu::Buffer,
     bins: wgpu::Buffer,
@@ -35,7 +37,12 @@ pub(crate) fn variant(many: bool) -> std::collections::HashMap<String, f64> {
 
 impl ShadowCasters {
     pub(crate) fn many(casters: Option<&Self>) -> bool {
-        casters.is_some_and(|c| c.planes.len() > FEW_CASTERS)
+        casters.is_some_and(|c| c.many)
+    }
+
+    #[must_use]
+    pub fn side(&self) -> u32 {
+        self.side
     }
 
     pub(crate) fn head(casters: Option<&Self>) -> [f32; 2] {
@@ -51,7 +58,7 @@ impl ShadowCasters {
         l: &LightingLight,
         shades: impl Fn(usize, &CasterPlane) -> bool,
     ) -> u32 {
-        if self.planes.len() > FEW_CASTERS {
+        if self.many {
             return (self.lights.iter())
                 .position(|k| k == l)
                 .map_or(0, |i| i as u32 + 1);
@@ -149,130 +156,33 @@ fn caster_box(size: u32, u_len: f32, v_len: f32, spread: f32) -> [u32; 4] {
     [(size - w) / 2, (size - h) / 2, w, h]
 }
 
-pub struct Landing<'a> {
-    pub lights: &'a [LightingLight],
-    pub points: &'a [[f32; 3]],
-    pub pitch: f32,
-    pub spread: f32,
-}
-
 #[must_use]
-pub fn caster_sides(
-    casters: &[(&wgpu::Texture, CasterPlane)],
-    lands: &Landing<'_>,
-    most: u32,
-    room: u64,
-) -> Vec<u32> {
-    let lights: Vec<([f32; 3], f32)> = lands
-        .lights
-        .iter()
-        .filter(|l| casts(l) && l.kind != LightingKind::Parallel)
-        .map(|l| {
-            let c = centre(l);
-            let far = lands.points.iter().map(|p| len(sub3(*p, c)));
-            (c, far.fold(0.0, f32::max))
-        })
-        .collect();
-    let wanted = |(t, p): &(&wgpu::Texture, CasterPlane)| {
-        let long = len(p.u).max(len(p.v)).max(1e-6);
-        let half = len(sub3(at(p, 1.0, 1.0), p.origin)) * 0.5;
-        let thrown = lights
-            .iter()
-            .map(|(c, far)| far / (len(sub3(at(p, 0.5, 0.5), *c)) - half).max(long * 0.05))
-            .fold(1.0, f32::max);
-        let texels = (t.width().max(t.height()) as f32).max(long * thrown / lands.pitch.max(1e-3));
-        ((texels / fill(long, lands.spread)).min(most as f32).ceil() as u32)
-            .next_power_of_two()
-            .clamp(64.min(most), most)
-    };
-    let mut sides: Vec<u32> = casters.iter().map(wanted).collect();
-    let mut most = most;
-    while most > 64 && page_bytes(casters, &sides) > room {
-        most /= 2;
-        for s in &mut sides {
-            *s = (*s).min(most);
-        }
-    }
-    sides
+pub fn many_bytes(opaque: usize, see_through: usize, side: u32) -> u64 {
+    let (page, pages) = sheet(opaque.div_ceil(4) + see_through, side);
+    u64::from(page).pow(2) * u64::from(pages) * 16 / 3
 }
 
-fn page_bytes(casters: &[(&wgpu::Texture, CasterPlane)], sides: &[u32]) -> u64 {
-    let cells = laid(casters, sides);
-    let texels: u64 = cells.iter().map(|c| u64::from(c.side).pow(2)).sum();
-    texels * 4 * 4 / 3
+fn sheet(cells: usize, side: u32) -> (u32, u32) {
+    let across = (cells as f64).sqrt().ceil() as u32;
+    let page = (side * across.next_power_of_two()).min(WIDEST_PAGE.max(side));
+    let held = (page / side).pow(2);
+    (page, (cells as u32).div_ceil(held))
 }
 
 struct Cell {
-    side: u32,
     page: u32,
     corner: [u32; 2],
     held: Vec<usize>,
     packed: bool,
 }
 
-fn laid(casters: &[(&wgpu::Texture, CasterPlane)], sides: &[u32]) -> Vec<Cell> {
-    let cell = |side, i, packed| Cell {
-        side,
-        page: 0,
-        corner: [0; 2],
-        held: vec![i],
-        packed,
-    };
-    if casters.len() <= FEW_CASTERS {
-        let side = sides.iter().copied().max().unwrap_or(0);
-        return (0..casters.len())
-            .map(|i| Cell {
-                page: i as u32,
-                ..cell(side, i, false)
-            })
-            .collect();
-    }
-    let mut order: Vec<usize> = (0..casters.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(sides[i]));
-    let mut cells: Vec<Cell> = Vec::new();
-    let mut open: Option<usize> = None;
-    for i in order {
-        let packed = casters[i].1.transmission <= 0.0;
-        let room = open
-            .filter(|_| packed)
-            .and_then(|k| cells.get_mut(k))
-            .filter(|c| c.side == sides[i] && c.held.len() < 4);
-        if let Some(c) = room {
-            c.held.push(i);
-            continue;
-        }
-        if packed {
-            open = Some(cells.len());
-        }
-        cells.push(cell(sides[i], i, packed));
-    }
-    cells
-}
-
-fn paged(cells: &mut [Cell], few: bool) -> (u32, u32) {
-    let widest = cells.iter().map(|c| c.side).max().unwrap_or(1);
-    if few {
-        return (widest, cells.len() as u32);
-    }
-    let area: u64 = cells.iter().map(|c| u64::from(c.side).pow(2)).sum();
-    let page = ((area as f64).sqrt().ceil() as u32)
-        .next_power_of_two()
-        .clamp(widest, WIDEST_PAGE.max(widest));
-    let whole = u64::from(page).pow(2);
-    let mut next = 0u64;
-    for c in cells.iter_mut() {
-        let own = u64::from(c.side).pow(2);
-        let mut code = next % whole / own;
-        (c.page, c.corner) = ((next / whole) as u32, [0; 2]);
-        let mut step = c.side;
-        while code > 0 {
-            c.corner[0] += step * (code & 1) as u32;
-            c.corner[1] += step * (code >> 1 & 1) as u32;
-            (code, step) = (code >> 2, step * 2);
-        }
-        next += own;
-    }
-    (page, next.div_ceil(whole) as u32)
+fn laid(casters: &[(&wgpu::Texture, CasterPlane)], many: bool) -> Vec<(Vec<usize>, bool)> {
+    let packs = |i: &usize| many && casters[*i].1.transmission <= 0.0;
+    let (opaque, alone): (Vec<usize>, Vec<usize>) = (0..casters.len()).partition(packs);
+    let packed = opaque.chunks(4).map(|held| (held.to_vec(), true));
+    packed
+        .chain(alone.into_iter().map(|i| (vec![i], false)))
+        .collect()
 }
 
 type Rect = [[f32; 2]; 2];
@@ -365,7 +275,11 @@ fn reach(p: &CasterPlane, place: [f32; 4], side: u32, spread: f32) -> Option<[[f
     ])
 }
 
-fn binned(casters: &[(CasterPlane, [f32; 4], u32)], lights: &mut Vec<LightingLight>) -> Vec<u32> {
+fn binned(
+    casters: &[(CasterPlane, [f32; 4])],
+    side: u32,
+    lights: &mut Vec<LightingLight>,
+) -> Vec<u32> {
     let n = casters.len();
     let mut out: Vec<u32> = (0..n as u32).collect();
     out.resize(n + lights.len() * 6 * FACE_WORDS, 0);
@@ -374,7 +288,7 @@ fn binned(casters: &[(CasterPlane, [f32; 4], u32)], lights: &mut Vec<LightingLig
         let before = out.len();
         let spread = l.shadow_diffusion * DIFFUSION_SPREAD;
         let quads: Vec<_> = (casters.iter())
-            .map(|(p, place, side)| reach(p, *place, *side, spread))
+            .map(|(p, place)| reach(p, *place, side, spread))
             .collect();
         for face in 0..6 {
             let from = centre(l);
@@ -489,19 +403,30 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         casters: &[(&wgpu::Texture, CasterPlane)],
-        sides: &[u32],
+        side: u32,
         encoded: bool,
-        (spread, lights): (f32, &[LightingLight]),
+        (spread, lights): (f32, Option<&[LightingLight]>),
     ) -> Option<ShadowCasters> {
-        let least = sides.iter().copied().min().unwrap_or(0);
-        if casters.is_empty() || casters.len() != sides.len() || least < 8 {
+        let many = lights.is_some();
+        if casters.is_empty() || side < 8 || (!many && casters.len() > FEW_CASTERS) {
             return None;
         }
         let (fx, device) = (&self.lighting, &ctx.device);
-        let few = casters.len() <= FEW_CASTERS;
-        let mut cells = laid(casters, sides);
-        let (page, pages) = paged(&mut cells, few);
-        let last = last_level(cells.iter().map(|c| c.side).max().unwrap_or(page));
+        let held = laid(casters, many);
+        let (page, pages) = if many {
+            sheet(held.len(), side)
+        } else {
+            (side, held.len() as u32)
+        };
+        let across = (page / side) as usize;
+        let cell = |(k, (held, packed)): (usize, (Vec<usize>, bool))| Cell {
+            page: (k / (across * across)) as u32,
+            corner: [k % across, k / across % across].map(|n| n as u32 * side),
+            held,
+            packed,
+        };
+        let cells: Vec<Cell> = held.into_iter().enumerate().map(cell).collect();
+        let last = last_level(side);
         let bytes: u64 = (0..=last)
             .map(|k| crate::texture_bytes(SQUARE_FORMAT, page >> k, page >> k))
             .sum();
@@ -533,7 +458,7 @@ impl FxEngine {
         };
         let blank = fx.empty.create_view(&Default::default());
         let mut list = vec![GpuCaster::default(); casters.len()];
-        let mut placed: Vec<_> = casters.iter().map(|c| (c.1, [0.0; 4], 0)).collect();
+        let mut placed: Vec<_> = casters.iter().map(|c| (c.1, [0.0; 4])).collect();
         let mut enc = ctx.encoder("fx-shadow-casters");
         let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("fx-shadow-square"),
@@ -546,31 +471,31 @@ impl FxEngine {
                 places: [[0; 4]; 4],
                 opacities: [0.0; 4],
                 corner: c.corner,
-                side: c.side,
+                side,
                 flags: u32::from(encoded) | u32::from(c.packed) << 1,
             };
             let mut from = [const { None }; 4];
             for (k, &i) in c.held.iter().enumerate() {
                 let (src, plane) = casters[i];
-                let place = caster_box(c.side, len(plane.u), len(plane.v), spread);
+                let place = caster_box(side, len(plane.u), len(plane.v), spread);
                 (p.places[k], p.opacities[k]) = (place, plane.opacity.clamp(0.0, 1.0));
                 from[k] = Some(src.create_view(&Default::default()));
                 let share = |t: u32| t as f32 / page as f32;
-                let place = place.map(|t| t as f32 / c.side as f32);
+                let place = place.map(|t| t as f32 / side as f32);
                 let channel = if c.packed { k as f32 + 1.0 } else { 0.0 };
                 list[i] = GpuCaster {
                     origin: super::v4(plane.origin, plane.transmission),
                     u: super::v4(plane.u, channel),
-                    v: super::v4(plane.v, last_level(c.side) as f32),
+                    v: super::v4(plane.v, last as f32),
                     place,
                     cell: [
                         c.page as f32,
                         share(c.corner[0]),
                         share(c.corner[1]),
-                        share(c.side),
+                        share(side),
                     ],
                 };
-                placed[i] = (plane, place, c.side);
+                placed[i] = (plane, place);
             }
             let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("fx-shadow-square-params"),
@@ -580,7 +505,7 @@ impl FxEngine {
             let from = from.each_ref().map(|v| v.as_ref().unwrap_or(&blank));
             let group = fx.square_group(device, &ubuf, from, &view(c.page, 0));
             pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(c.side.div_ceil(8), c.side.div_ceil(8), 1);
+            pass.dispatch_workgroups(side.div_ceil(8), side.div_ceil(8), 1);
             params = Some(ubuf);
         }
         pass.set_pipeline(&fx.halve);
@@ -595,15 +520,15 @@ impl FxEngine {
         drop(pass);
         drop(enc);
         let mut kept: Vec<LightingLight> = Vec::new();
-        for l in lights.iter().filter(|l| !few && casts(l)) {
+        for l in lights.unwrap_or_default().iter().filter(|l| casts(l)) {
             if !kept.contains(l) {
                 kept.push(*l);
             }
         }
-        let bins = if few {
-            vec![0]
+        let bins = if many {
+            binned(&placed, side, &mut kept)
         } else {
-            binned(&placed, &mut kept)
+            vec![0]
         };
         let storage = |label, contents: &[u8]| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -615,6 +540,8 @@ impl FxEngine {
         Some(ShadowCasters {
             texture,
             planes: casters.iter().map(|(_, p)| *p).collect(),
+            many,
+            side,
             page,
             list: storage("fx-shadow-list", bytemuck::cast_slice(&list)),
             bins: storage("fx-shadow-bins", bytemuck::cast_slice(&bins)),
