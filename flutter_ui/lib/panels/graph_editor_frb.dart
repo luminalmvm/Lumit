@@ -4099,22 +4099,33 @@ class _GraphPainter extends CustomPainter {
                 (at, i),
       ]..sort((a, b) => a.$1.compareTo(b.$1));
       var next = 0;
-      for (var x = from; x <= to; x += step) {
-        for (; next < turns.length && turns[next].$1 <= x; next++) {
-          if (first) continue;
-          final (at, i) = turns[next];
-          final backwards = secondsAt(at + 0.5) < secondsAt(at - 0.5);
-          double y(bool isOut) => _yOf(
+      void turn() {
+        final (at, i) = turns[next++];
+        final backwards = secondsAt(at + 0.5) < secondsAt(at - 0.5);
+        double y(bool isOut) {
+          final end = envelope && (i == 0 || i == keys.length - 1);
+          final side = end ? i == 0 : isOut;
+          return _yOf(
               chLens == GraphLens.acceleration
-                  ? sideAccelerationAtKey(keys, i, isOut: isOut)
-                  : sideSpeedAtKey(keys, i, isOut: isOut) *
+                  ? sideAccelerationAtKey(keys, i, isOut: side)
+                  : sideSpeedAtKey(keys, i, isOut: side) *
                       (envelope ? 100 : 1),
               range,
               size);
-          final (into, out) = (y(backwards), y(!backwards));
-          dashed[c] ? path.moveTo(at, into) : path.lineTo(at, into);
-          path.lineTo(at, out);
         }
+
+        first || dashed[c]
+            ? path.moveTo(at, y(backwards))
+            : path.lineTo(at, y(backwards));
+        path.lineTo(at, y(!backwards));
+        first = false;
+      }
+
+      for (var x = from; x <= to; x += step) {
+        while (next < turns.length && turns[next].$1 <= x + 1e-3) {
+          turn();
+        }
+        if (next > 0 && x - turns[next - 1].$1 < 1e-3) continue;
         final seconds = secondsAt(x);
         if (envelope &&
             clock != null &&
@@ -4131,6 +4142,9 @@ class _GraphPainter extends CustomPainter {
         } else {
           path.lineTo(x, point.dy);
         }
+      }
+      while (!first && next < turns.length) {
+        turn();
       }
       canvas.drawPath(path, paint);
 

@@ -11,6 +11,8 @@ import 'package:lumit_flutter/panels/graph_curve_list.dart'
     show GraphCurveList, curveListFolded;
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
+    show TimelineAxis;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -31,6 +33,21 @@ Future<void> pressStrip(WidgetTester tester, String key, String label) async {
   await tester.tap(find.byKey(const ValueKey('tl-lane-bar-overflow')));
   await tester.pumpAndSettle();
   await tester.tap(find.text(label).last);
+}
+
+class _Drawn implements Canvas {
+  _Drawn(this.clip);
+  final Rect clip;
+  final paths = <Path>[];
+
+  @override
+  Rect getLocalClipBounds() => clip;
+
+  @override
+  void drawPath(Path path, Paint paint) => paths.add(path);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 void main() {
@@ -1235,6 +1252,66 @@ void main() {
       expect([
         for (final k in after) p.comp.frameAtTime(time: k.time)
       ], timesBefore, reason: 'no keyframe moved in time: beats stay synced');
+    });
+
+    testWidgets('a curve is drawn once through a point, wherever it is sampled',
+        (tester) async {
+      List<Offset> drawn(double Function(TimelineAxis axis) point, double off) {
+        final paint = tester.widget<CustomPaint>(find.byWidgetPredicate((w) =>
+            w is CustomPaint && '${w.painter.runtimeType}' == '_GraphPainter'));
+        final size = tester.getSize(find.byWidget(paint));
+        final at = point((paint.painter as dynamic).axis as TimelineAxis);
+        final canvas = _Drawn(
+            Rect.fromLTRB(at - 20 - off, 0, at + 20, size.height));
+        paint.painter!.paint(canvas, size);
+        return [
+          for (final part in canvas.paths.last.computeMetrics())
+            for (var d = 0.0; d <= part.length; d += 0.25)
+              part.getTangentForOffset(d)!.position,
+        ];
+      }
+
+      final p = withLayer();
+      const frames = [157, 463, 787, 1103, 1427];
+      p.layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (i, f) in frames.indexed)
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: i.isOdd ? 90 : 0,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      for (final f in frames) {
+        for (final off in [0.0, 1.1]) {
+          final line = drawn((axis) => axis.xOf(f), off);
+          var climbed = 0.0;
+          for (var i = 1; i < line.length; i++) {
+            climbed += (line[i].dy - line[i - 1].dy).abs();
+          }
+          final jump = (line.last.dy - line.first.dy).abs();
+          expect(jump, greaterThan(20));
+          expect(climbed, closeTo(jump, 1), reason: 'key $f, $off before it');
+        }
+      }
+
+      await tester.pumpWidget(const SizedBox());
+      final r = withLayer();
+      await openRetime(tester, r, vegas: true);
+      final last = keysOf(r.layer.getRetimeProperty() as BridgeScalar).last;
+      for (final off in [0.0, 1.1]) {
+        final line = drawn(
+            (axis) => axis.xOf(r.comp.frameAtTime(time: last.time)), off);
+        expect({for (final at in line) at.dy.round()}, hasLength(1),
+            reason: 'the speed holds to the last point');
+        expect(line.last.dx - line.first.dx, closeTo(20 + off, 0.3));
+      }
     });
 
     testWidgets('a speed point\'s handle eases the speed beside it',
