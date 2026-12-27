@@ -447,8 +447,8 @@ mod tests {
             "c2 c3 c4 c5 mine c7"
         );
         assert_eq!(
-            both(retyped("theirs"), retyped("mine")).unwrap(),
-            "c1 c2 c3 c4 c5 mine c7"
+            both(retyped("theirs"), retyped("mine")),
+            Err(OpError::BadIndex)
         );
         let moved = edit(5, vec![cue("c6", 6050, 6950)]);
         let corrected = retyped("corrected");

@@ -856,3 +856,71 @@ fn a_guest_hears_about_an_edit_that_can_no_longer_land() {
     assert_eq!(copies, kept::before_returns(copy));
     kept::forget_before_return(copy);
 }
+
+#[test]
+fn opening_my_copy_restores_the_correction_from_before_a_remote_deletion() {
+    use lumit_core::model::{FootageItem, MediaRef};
+    use lumit_core::time::{Rational, SourceTime};
+    use lumit_core::transcript::{Transcript, TranscriptEdit, Word};
+    let item = Uuid::now_v7();
+    let mut doc = Document::new();
+    let copy = doc.id;
+    doc.items.push(ProjectItem::Footage(FootageItem {
+        id: item,
+        name: "Talk".into(),
+        media: MediaRef {
+            relative_path: "Talk.mp4".into(),
+            absolute_path: String::new(),
+            fingerprint: None,
+            extra: Default::default(),
+        },
+        colour_space: None,
+        sequence: None,
+        source_layer: None,
+        interpretation: Default::default(),
+        extra: Default::default(),
+    }));
+    let word = |text: &str| {
+        Word::new(
+            text,
+            SourceTime(Rational::ZERO),
+            SourceTime(Rational::new(1, 1).unwrap()),
+            1.0,
+        )
+    };
+    doc.transcripts.insert(
+        item,
+        Arc::new(Transcript {
+            language: "en".into(),
+            stream: 0,
+            words: vec![word("heard")],
+            speakers: vec![],
+            model: String::new(),
+            extra: Default::default(),
+        }),
+    );
+    let store = Arc::new(DocumentStore::new(doc));
+    let (events, heard) = hearing();
+    let seat = Seat::new(Invite::online([1; 32], None), None, "B", token(), None);
+    let inner = Inner::new(store.clone(), events, seat, copy);
+    inner.seal.set([2; 32]).unwrap();
+    store.share(true, inner.tap());
+    let replace = |words| Op::EditTranscript {
+        item,
+        edit: Box::new(TranscriptEdit::Words {
+            at: 0,
+            remove: 1,
+            words,
+        }),
+    };
+    store.commit(replace(vec![word("herd")])).unwrap();
+    store
+        .commit_remote(&replace(vec![]), None, RemoteTag { peer: 2, id: 1 })
+        .unwrap();
+    assert!(inner.batch(0).is_none());
+    assert!(matches!(&heard.lock()[..], [Event::Dropped(what)] if what.len() == 1));
+    let copies = kept::before_returns(copy);
+    let (mine, _) = lumit_project::open(&copies[0].path).unwrap();
+    assert_eq!(mine.transcripts[&item].words, [word("herd")]);
+    kept::forget_before_return(copy);
+}
