@@ -245,9 +245,8 @@ impl Realiser<'_> {
         .flatten()
     }
 
-    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32)) -> Option<u128> {
-        let plain = d.place.is_none()
-            && d.graph_fx.is_empty()
+    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32), of: (f32, f32)) -> Option<u128> {
+        let plain = d.graph_fx.is_empty()
             && d.roto_mattes.iter().all(Option::is_none)
             && d.planes.iter().all(Option::is_none)
             && d.flare_lens_files.iter().all(Option::is_none);
@@ -264,7 +263,7 @@ impl Realiser<'_> {
                 |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
             n.key.map(named).or_else(below)?
         } else {
-            let size = (d.tex_w, d.tex_h);
+            let size = d.rgba.size((d.tex_w, d.tex_h));
             let stacked = !d.fx.is_empty();
             let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
             self.kept_name(&picture)?
@@ -292,8 +291,11 @@ impl Realiser<'_> {
             .flatten()?
         };
         let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
+        let place = d.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let lie = format!("{:?}", (place, d.natural, d.room(), of));
         let working = format!("{:?}", self.ctx.working());
         let made = crate::cache::folded(b"moment/", made, &sizes);
+        let made = crate::cache::folded(b"place/", made, lie.as_bytes());
         Some(crate::cache::folded(b"working/", made, working.as_bytes()))
     }
 
@@ -301,9 +303,10 @@ impl Realiser<'_> {
         &self,
         d: &DofInputDraw,
         size: (u32, u32),
+        of: (f32, f32),
         make: impl FnOnce() -> LayerInput,
     ) -> LayerInput {
-        let named = (!self.timing()).then(|| self.moment_name(d, size));
+        let named = (!self.timing()).then(|| self.moment_name(d, size, of));
         let Some(name) = named.flatten() else {
             return make();
         };

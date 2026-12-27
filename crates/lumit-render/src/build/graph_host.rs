@@ -161,6 +161,7 @@ impl Host<'_> {
             None => {
                 let who = (self.layer, e.id, !at.bounded);
                 moments::own_picture_at(doc, comp, times, self.frame_pixels, self.from, by, who)
+                    .map(|(d, _)| d)
             }
         };
         found.map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)

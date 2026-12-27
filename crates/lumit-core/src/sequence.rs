@@ -1170,7 +1170,7 @@ pub(crate) fn respawn(effects: &[EffectInstance]) -> Vec<EffectInstance> {
     effects
         .iter()
         .map(|e| EffectInstance {
-            id: Uuid::now_v7(),
+            id: crate::edits::twin_id(e.id),
             ..e.clone()
         })
         .collect()
@@ -1507,6 +1507,16 @@ pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64, mixed: bool
         return None;
     }
     let mut worn = layer.clone();
+    if shares.len() == 1 && transition::keeps_to_itself(doc, layer, lead) {
+        let mut alone = lead.clone();
+        if joined_at_start(clips, lead) {
+            alone.fade_in.seconds = Rational::ZERO;
+        }
+        if joined_at_end(clips, lead) {
+            alone.fade_out.seconds = Rational::ZERO;
+        }
+        worn.kind = LayerKind::Sequence { clips: vec![alone] };
+    }
     let mut effects = Vec::new();
     for (clip, share) in shares {
         if !stacked(clip) {
@@ -1549,6 +1559,18 @@ fn opacity(shape: FadeShape, u: f64) -> f64 {
     shape.gain(u).clamp(0.0, 1.0)
 }
 
+fn joined_at_start(clips: &[Clip], clip: &Clip) -> bool {
+    let start = clip.place_start;
+    let joined = |o: &Clip| o.id != clip.id && o.place_start <= start && start < o.place_end();
+    clips.iter().any(joined)
+}
+
+fn joined_at_end(clips: &[Clip], clip: &Clip) -> bool {
+    let end = clip.place_end();
+    let joined = |o: &Clip| o.id != clip.id && o.place_start < end && end <= o.place_end();
+    clips.iter().any(joined)
+}
+
 /// How opaque `clip` is at `lt` where it is the only clip there: its own two
 /// fades, each read only at an end no other clip overlaps. Exactly 1 outside
 /// both, whatever the shape, so a moment no fade touches is a plain one.
@@ -1560,19 +1582,13 @@ fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
     let mut gain = 1.0;
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
-    if since < head {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start <= start && start < o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_in.shape, since / head);
-        }
+    if since < head && !joined_at_start(clips, clip) {
+        gain *= opacity(clip.fade_in.shape, since / head);
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
-    if left < tail {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start < end && end <= o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_out.shape, left / tail);
-        }
+    if left < tail && !joined_at_end(clips, clip) {
+        gain *= opacity(clip.fade_out.shape, left / tail);
     }
     gain
 }

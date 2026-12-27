@@ -201,7 +201,7 @@ pub(super) fn propagate(
 
     let dir = cache_dir();
     let lend = match (job.key, dir.as_deref()) {
-        (Some(key), Some(d)) if !rereads => lendable(d, key),
+        (Some(key), Some(d)) if !rereads => lendable(d, key, (width, height)),
         _ => HashMap::new(),
     };
 

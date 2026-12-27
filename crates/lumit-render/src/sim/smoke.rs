@@ -15,7 +15,7 @@ use lumit_core::fx::effects::smoke::numbers::{self, Physics};
 use lumit_core::fx::effects::smoke::{self, Grid, Smoke};
 use lumit_core::fx::points::stepped::sim::Ledger;
 use lumit_core::fx::registry::EffectMetadata;
-use lumit_core::model::{Document, Layer, LayerKind};
+use lumit_core::model::{Composition, Document, Layer, LayerKind};
 use lumit_gpu::fx::smoke::{
     EmitKind, SmokeEmit, SmokeParts, SmokeSolid, SmokeStep, SmokeWork, EMBERS,
 };
@@ -101,9 +101,9 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Smoke> {
 }
 
 /// The box's nought to one to comp pixels at comp time `tc`.
-pub(crate) fn box_place(src: &Source<'_>, tc: f64) -> Mat4 {
-    let size = smoke::box_size(src.doc, src.comp, src.layer);
-    let world = crate::placement::world_placement(src.comp, src.layer, tc, context(src, tc));
+pub(crate) fn box_place(src: &Source<'_>, comp: &Composition, tc: f64) -> Mat4 {
+    let size = smoke::box_size(src.doc, comp, src.layer);
+    let world = crate::placement::world_placement(comp, src.layer, tc, context(src, tc));
     Mat4::from_cols_array_2d(&world)
         * Mat4::from_translation(Vec3::new(0.0, 0.0, -size[2] * 0.5))
         * Mat4::from_scale(Vec3::from(size))
@@ -135,10 +135,11 @@ pub(crate) fn volumes(
         .filter_map(|l| {
             let inst = smoke::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
+            let place = box_place(&src, comp, t);
+            let tc = t;
             let t = clocks.comp_time(l.id, t);
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
-            let place = box_place(&src, t);
             let size = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().length());
             let longest = size[0].max(size[1]).max(size[2]);
             let opacity = l
@@ -158,7 +159,7 @@ pub(crate) fn volumes(
                 layer: l.id,
                 effect: inst.id,
                 t: l.source_time_at(lt),
-                tc: t,
+                tc,
                 longest,
                 look: VolumeLook {
                     from_box: [
@@ -365,7 +366,7 @@ fn accepted(effect: Uuid) {
 /// The air's cells to comp pixels at comp time `tc`.
 fn cells_place(src: &Source<'_>, live: &Live, tc: f64) -> Mat4 {
     let cells = Vec3::from(live.work.air.map(|c| c as f32));
-    box_place(src, tc) * Mat4::from_scale(Vec3::ONE / cells.max(Vec3::ONE))
+    box_place(src, &src.on_own_clock(), tc) * Mat4::from_scale(Vec3::ONE / cells.max(Vec3::ONE))
 }
 
 /// A model's cells of distances to comp pixels at comp time `tc`.
@@ -375,7 +376,7 @@ fn model_place(src: &Source<'_>, layer: &Layer, d: &distances::Distances, tc: f6
         layer: Some(layer.id),
         ..(*context(src, tc)).clone()
     });
-    let world = crate::placement::world_placement(src.comp, layer, tc, own);
+    let world = crate::placement::world_placement(&src.on_own_clock(), layer, tc, own);
     Some(Mat4::from_cols_array_2d(&world) * place * d.cell_to_model)
 }
 
@@ -409,7 +410,8 @@ fn prepare_emit(
                 return Some(());
             }
             let room = space(from);
-            let world = crate::placement::world_placement(src.comp, room, tc, context(from, tc));
+            let world =
+                crate::placement::world_placement(&src.on_own_clock(), room, tc, context(from, tc));
             let to_cells = cells_to_comp.inverse() * Mat4::from_cols_array_2d(&world);
             for (k, system) in systems.iter().enumerate() {
                 let walked = super::phys::walked_at(ctx, system, lt, None)?;
@@ -465,8 +467,9 @@ fn solids_at(
                     1,
                 )
             } else {
+                let comp = src.on_own_clock();
                 let at = |t: f64| {
-                    let w = crate::placement::world_placement(src.comp, l, t, context(src, t));
+                    let w = crate::placement::world_placement(&comp, l, t, context(src, t));
                     Mat4::from_cols_array_2d(&w)
                 };
                 let c = Collider::of_in_3d(src.doc, src.comp, src.layer, l, tc, &context(src, tc));

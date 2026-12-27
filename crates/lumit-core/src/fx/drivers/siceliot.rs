@@ -637,16 +637,23 @@ impl EffectDef for TimeNodeDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "speed", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
+        let mut p = TimeNode::read(cx.params);
+        p.speed = super::pace::pace(cx.params, p.speed);
         let ctx = cx.context;
         let fps = ctx
             .comp
             .and_then(|id| ctx.document.comp(id))
             .map_or(0.0, |c| c.frame_rate.fps());
-        push(
-            VALUE_PORT,
-            Value::Float(time_value(&TimeNode::read(cx.params), cx.lt, fps)),
-        );
+        push(VALUE_PORT, Value::Float(time_value(&p, cx.lt, fps)));
     }
 }
 

@@ -185,7 +185,11 @@ pub(super) fn read_sidecar(dir: &Path, key: RotoKey) -> Option<RotoRun> {
 /// prefix reuse: a frame whose contributing strokes did not change keeps its
 /// chain hash, and a matte filed under that hash is that frame's answer
 /// whichever run made it.
-pub(super) fn lendable(dir: &Path, key: RotoKey) -> HashMap<[u8; 32], (FrameRecord, Arc<str>)> {
+pub(super) fn lendable(
+    dir: &Path,
+    key: RotoKey,
+    size: (u32, u32),
+) -> HashMap<[u8; 32], (FrameRecord, Arc<str>)> {
     let mut out = HashMap::new();
     let prefix = key.prefix();
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -217,6 +221,9 @@ pub(super) fn lendable(dir: &Path, key: RotoKey) -> HashMap<[u8; 32], (FrameReco
         let Some(record) = decode(&bytes, None) else {
             continue;
         };
+        if (record.width, record.height) != size {
+            continue;
+        }
         // The file's provenance rides with every frame it lends, because a run
         // that lends its base frame never opens a model and so has nothing else
         // to say what seeded it (docs/impl/addons.md §7).

@@ -19,6 +19,7 @@ impl PathDrawParams {
             wiggle_amp: 0.0,
             wiggle_freq: 0.0,
             wiggle_tick: 0.0,
+            origin: [0.0; 2],
             seed: 0,
             colour: [0.0; 3],
             opacity: 0.0,
@@ -43,5 +44,15 @@ mod tests {
         }
         assert!(mean[0].abs() < 1.0 && mean[1].abs() < 1.0, "{mean:?}");
         assert!((5.0..=10.01).contains(&most), "{most}");
+    }
+
+    #[test]
+    fn a_waver_stays_with_the_frame() {
+        let mut p = super::PathDrawParams::blank();
+        (p.wiggle_amp, p.wiggle_freq, p.seed) = (10.0, 0.05, 7);
+        let (x, y) = super::path_draw_warp(24.0, 40.0, &p);
+        p.origin = [32.0, 16.0];
+        let (mx, my) = super::path_draw_warp(56.0, 56.0, &p);
+        assert!((mx - 32.0 - x).abs() < 1e-3 && (my - 16.0 - y).abs() < 1e-3);
     }
 }

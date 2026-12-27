@@ -30,7 +30,6 @@ use crate::fx::{
 };
 use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
-use std::sync::Arc;
 
 pub const MATCH_NAME: &str = "beat_trigger";
 
@@ -255,7 +254,7 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
             return f64::from(or);
         }
         cx.inst
-            .float_at_with_context(id, local(comp_t), Arc::clone(cx.context))
+            .float_at_moment(id, local(comp_t), (lt, cx.context))
             .unwrap_or(f64::from(or))
     };
     let mut found = Vec::new();

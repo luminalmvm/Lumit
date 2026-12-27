@@ -328,10 +328,11 @@ pub(super) fn wrap(
         follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
+                let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
                 (
                     offset,
                     then(tau, false, false, None),
-                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
+                    Some(crate::track::camera_pose(doc, &seen, at)),
                     measure.into_iter().collect(),
                 )
             })
@@ -384,15 +385,15 @@ pub(super) fn wrap(
                 .into_iter()
                 .enumerate()
                 .map(|(i, tau)| {
-                    let at = tau.beside(frame_t);
-                    let camera = Some(crate::track::camera_pose(doc, comp, at));
+                    let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
+                    let camera = Some(crate::track::camera_pose(doc, &seen, at));
                     let draws = then(tau, true, false, None);
                     if i == nearer {
-                        placed = placed_in(&draws, layer.id, comp, camera);
+                        placed = placed_in(&draws, layer.id, &seen, camera);
                     }
                     LayerInputDraw::Layer(crate::draw::DofInputDraw {
                         moment: true,
-                        ..picture_of(comp, draws, camera, at)
+                        ..picture_of(&seen, draws, camera, at)
                     })
                 })
                 .collect(),
@@ -430,11 +431,9 @@ pub(super) fn wrap(
                 on,
             };
             let draws = then(tau, !at.bounded, at.sample, at.forced);
-            let beside = tau.beside(frame_t);
-            let camera = Some(crate::track::camera_pose(doc, comp, beside));
-            Some(LayerInputDraw::Layer(picture_of(
-                comp, draws, camera, beside,
-            )))
+            let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
+            let camera = Some(crate::track::camera_pose(doc, &seen, at));
+            Some(LayerInputDraw::Layer(picture_of(&seen, draws, camera, at)))
         });
     }
     let (w, h) = (comp.width as f32, comp.height as f32);
