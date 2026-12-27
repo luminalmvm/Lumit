@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 #[test]
 fn a_collider_turned_in_3d_is_a_surface() {
-    use super::Collider;
+    use super::collider::Collider;
     use crate::anim::Property;
     use crate::model::*;
     use crate::time::{Duration, FrameRate, Rational};

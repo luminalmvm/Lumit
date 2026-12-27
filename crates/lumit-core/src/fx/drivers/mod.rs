@@ -28,8 +28,7 @@
 //! **Driver evaluation is parameter evaluation.** It happens where a keyframe
 //! would have been read, before an effect's numbers are packed for the GPU, so
 //! nothing downstream learns anything new: the kernels see numbers, exactly as
-//! they see keyframed numbers today, and the compiled evaluation graph
-//! is untouched in shape. Drivers never become pixel nodes.
+//! they see keyframed numbers today. Drivers never become pixel nodes.
 //!
 //! **The walk is demand-driven.** Asking what an effect's socket is carrying
 //! asks the driver feeding it, which asks whatever feeds *its* sockets, and so
@@ -1051,15 +1050,6 @@ impl Eval<'_> {
         // not the same arithmetic.
         if !super::points::wants_schedule(def.signature()) {
             return None;
-        }
-
-        if let Some(layer) = layer.filter(|_| points::stepped::wanted(comp, inst)) {
-            let target = points::stepped::target(comp, inst);
-            let mut stream = self.stepped(effect, inst, def, layer, target, t, depth)?;
-            stream.projection = self.projection;
-            let stream = Rc::new(stream);
-            self.keep(effect, t, &stream);
-            return Some(stream);
         }
 
         let wired = self.wires_into(effect, t, depth);

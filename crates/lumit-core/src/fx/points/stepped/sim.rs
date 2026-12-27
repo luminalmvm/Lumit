@@ -3,8 +3,7 @@
 //! The rows, births and what is hit are read here on the host, a frame at a
 //! time, and the particles themselves only ever live on the card
 //! (`lumit-render`'s `sim` and `fx_particulate_sim.wgsl`). A frame is the walk
-//! from the layer's in point, as in [`super::stepped`]: kept states only make
-//! it faster.
+//! from the layer's in point: kept states only make it faster.
 
 use super::burst_at;
 use crate::fx::effects::particulate::{rows::STAY_BEHIND, stays, Particulate};
