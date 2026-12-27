@@ -3940,6 +3940,7 @@ fn comp_walk(
                             let lp = lp?;
                             return Some((
                                 DrawSource::Pixels {
+                                    associated: false,
                                     rgba: Arc::clone(&lp.rgba),
                                     tex_w: lp.width,
                                     tex_h: lp.height,
@@ -3963,6 +3964,7 @@ fn comp_walk(
                             let (tw, th) = if plain { (8, 8) } else { (sd.width, sd.height) };
                             return Some((
                                 DrawSource::Pixels {
+                                    associated: false,
                                     rgba: Arc::new(px_tile(&solid_rgba(sd.colour), tw, th)),
                                     tex_w: tw,
                                     tex_h: th,
@@ -4768,6 +4770,7 @@ fn comp_walk(
                 };
                 (
                     DrawSource::Pixels {
+                        associated: crate::source::associated_layer(doc, &layer.kind),
                         rgba,
                         tex_w: w,
                         tex_h: h,
@@ -6018,6 +6021,7 @@ impl GraphLower<'_> {
                 };
                 (
                     DrawSource::Pixels {
+                        associated: crate::source::associated_layer(self.doc, &layer.kind),
                         rgba,
                         tex_w,
                         tex_h,

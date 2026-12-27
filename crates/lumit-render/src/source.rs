@@ -173,6 +173,10 @@ pub fn interpretation(
         alpha: match it.alpha {
             AlphaMode::Straight => lumit_media::interpret::Alpha::Straight,
             AlphaMode::Ignore => lumit_media::interpret::Alpha::Ignore,
+            // Leave the associated samples intact for the GPU sampler.
+            AlphaMode::Premultiplied { .. } if associated_movie(f) => {
+                lumit_media::interpret::Alpha::Straight
+            }
             AlphaMode::Premultiplied { matte } => {
                 lumit_media::interpret::Alpha::Premultiplied(matte)
             }
@@ -362,6 +366,32 @@ impl SourceProbes
     fn proxy_probe(&self, item: Uuid) -> SourceProbe {
         self.1.probe(item)
     }
+}
+
+// Lumit encodes associated linear RGB through the display transfer curve.
+// Dividing those bytes by alpha before decoding the curve clips highlights.
+// Explicit curve overrides retain the conventional file-space matte removal.
+pub(crate) fn associated_movie(f: &lumit_core::model::FootageItem) -> bool {
+    use lumit_core::interpretation::{AlphaMode, LinearLight};
+    let it = &f.interpretation;
+    it.alpha == (AlphaMode::Premultiplied { matte: [0; 3] })
+        && !it.invert_alpha
+        && !it.preserve_rgb
+        && it.linear_light == LinearLight::Auto
+        && f.colour_space.is_none()
+        && f.sequence.is_none()
+        && f.media
+            .relative_path
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mov"))
+}
+
+pub(crate) fn associated_layer(
+    doc: &lumit_core::model::Document,
+    kind: &lumit_core::model::LayerKind,
+) -> bool {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    matches!(kind, LayerKind::Footage { item } if matches!(doc.item(*item), Some(ProjectItem::Footage(f)) if associated_movie(f)))
 }
 
 #[cfg(test)]

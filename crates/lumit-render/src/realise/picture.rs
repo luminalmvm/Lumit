@@ -177,6 +177,7 @@ impl Realiser<'_> {
                 tex_h,
                 format,
                 colour_space,
+                ..
             } if straight_to_composite(l, camera)
                 && (shadows.2.is_none() || !l.three_d)
                 && matches!(format, lumit_media::decode::PixelFormat::Srgb8)
@@ -197,6 +198,7 @@ impl Realiser<'_> {
                 tex_h,
                 format,
                 colour_space,
+                ..
             } => {
                 let upload =
                     |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space);

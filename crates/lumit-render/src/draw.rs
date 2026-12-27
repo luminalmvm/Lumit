@@ -442,6 +442,7 @@ pub struct NestedFlow {
 
 pub enum DrawSource {
     Pixels {
+        associated: bool,
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
         /// why this is a handle (`build`'s `own_shutter_average`).
@@ -877,10 +878,16 @@ impl CompLayerDraw {
 }
 
 impl CompLayerDraw {
-    /// Whether its picture's colour already has its alpha in it: all but a
-    /// source's own pixels, which come with theirs apart.
+    /// Whether its picture's colour already has its alpha in it: including footage
+    /// encoded with linear-light premultiplication.
     pub(crate) fn premultiplied(&self) -> bool {
-        !matches!(self.source, DrawSource::Pixels { .. })
+        !matches!(
+            self.source,
+            DrawSource::Pixels {
+                associated: false,
+                ..
+            }
+        )
     }
 
     pub(crate) fn picture_premultiplied(&self, in_space: bool) -> bool {

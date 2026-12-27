@@ -269,6 +269,8 @@ impl Stamper<'_> {
                 // as it is, and every name from before this existed stands.
                 if f.interpretation.is_default() {
                     String::new()
+                } else if crate::source::associated_movie(f) {
+                    format!("#associated{:?}", f.interpretation)
                 } else {
                     format!("#i{:?}", f.interpretation)
                 },
@@ -577,6 +579,33 @@ mod tests {
     };
     use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
     use std::collections::HashMap;
+
+    #[test]
+    fn only_black_premultiplied_auto_movies_keep_linear_glow() {
+        use crate::source::{associated_movie, interpretation};
+        use lumit_core::interpretation::{AlphaMode, LinearLight};
+        use lumit_media::interpret::Alpha;
+        let (mut doc, _, _) = footage_comp();
+        let ProjectItem::Footage(f) = &mut std::sync::Arc::make_mut(&mut doc).items[0] else {
+            panic!()
+        };
+        f.media.relative_path = "clip.MOV".into();
+        assert!(!associated_movie(f));
+        f.interpretation.alpha = AlphaMode::Premultiplied { matte: [0; 3] };
+        assert!(associated_movie(f));
+        assert_eq!(interpretation(f).alpha, Alpha::Straight);
+        f.interpretation.linear_light = LinearLight::Off;
+        assert_eq!(interpretation(f).alpha, Alpha::Premultiplied([0; 3]));
+        f.interpretation.linear_light = LinearLight::Auto;
+        f.interpretation.invert_alpha = true;
+        assert!(!associated_movie(f));
+        f.interpretation.invert_alpha = false;
+        f.media.relative_path = "still.png".into();
+        assert!(!associated_movie(f));
+        f.media.relative_path = "clip.mov".into();
+        f.interpretation.alpha = AlphaMode::Premultiplied { matte: [255; 3] };
+        assert!(!associated_movie(f));
+    }
 
     fn footage_comp() -> (std::sync::Arc<Document>, Composition, Uuid) {
         let mut doc = Document::new();

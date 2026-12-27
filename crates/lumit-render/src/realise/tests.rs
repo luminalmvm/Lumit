@@ -19,6 +19,7 @@ fn draw(rgba: &std::sync::Arc<Vec<u8>>) -> CompLayerDraw {
     CompLayerDraw {
         layer: uuid::Uuid::now_v7(),
         source: DrawSource::Pixels {
+            associated: false,
             rgba: rgba.clone(),
             tex_w: W,
             tex_h: H,
@@ -343,4 +344,15 @@ fn a_stack_on_a_layers_own_pixels_is_multiplied_out_once() {
             "a blurred edge is multiplied by its alpha once: {p:?}"
         );
     }
+}
+
+#[test]
+fn associated_glow_does_not_receive_alpha_twice() {
+    let mut layer = draw(&plate());
+    assert!(!layer.premultiplied());
+    if let DrawSource::Pixels { associated, .. } = &mut layer.source {
+        *associated = true;
+    }
+    assert!(layer.premultiplied());
+    assert!(layer.picture_premultiplied(false));
 }
