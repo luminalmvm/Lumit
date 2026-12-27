@@ -49,7 +49,7 @@ pub struct Crop {
 pub struct CropParams {
     /// Left, top, right and bottom, each 0..1 from its own side.
     pub edges: [f32; 4],
-    /// The feather's width in raster pixels, floored above zero.
+    /// The edge's width in raster pixels, one or more.
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
@@ -66,8 +66,8 @@ impl Crop {
                 edge(self.right),
                 edge(self.bottom),
             ],
-            // Floored so a hard edge is a step rather than a divide by zero.
-            band: self.feather.max(0.0).max(1e-3),
+            // One pixel is the finest edge: a slanted or moving one is still smooth.
+            band: self.feather.max(1.0),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }

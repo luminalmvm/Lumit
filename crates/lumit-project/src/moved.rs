@@ -13,7 +13,7 @@ pub fn resolve_among(
     moved: &mut MovedFiles,
 ) -> Resolved {
     let rel = project_dir.join(&media.relative_path);
-    if lumit_ingress::files::is_file(&rel) {
+    if !media.by_name_only() && lumit_ingress::files::is_file(&rel) {
         return Resolved::Found {
             path: rel,
             how: ResolveStep::RelativePath,

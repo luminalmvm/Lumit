@@ -31,7 +31,11 @@ impl Realiser<'_> {
     ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
         let mut neighbours = Vec::with_capacity(l.flow_below.len());
         let mut fields = Vec::with_capacity(l.flow_below.len());
-        for (offset, draws, camera, measure) in &l.flow_below {
+        let drawn = l
+            .flow_below
+            .iter()
+            .filter(|(_, draws, ..)| !draws.is_empty());
+        for (offset, draws, camera, measure) in drawn {
             let then = self.realise_moment(*camera, (width, height), background, draws);
             // Only an offset a flow consumer asked for is measured. An Echo
             // or a plugin reads the neighbour picture and nothing more. A

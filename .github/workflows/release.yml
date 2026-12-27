@@ -65,6 +65,7 @@ env:
 # Only the publish job writes to the repository, so only it gets a token
 # that can.
 permissions:
+  actions: read
   contents: read
 
 jobs:

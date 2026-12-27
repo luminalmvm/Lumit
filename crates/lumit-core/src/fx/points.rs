@@ -713,7 +713,7 @@ pub fn layer_path(
     for i in 0..points.len() {
         let step = match i {
             0 => 0.0,
-            _ if line.arc[i] <= line.arc[i - 1] => 0.0,
+            _ if line.starts_path(i) => 0.0,
             _ => {
                 let (a, b) = (points[i - 1], points[i]);
                 (b[0] - a[0]).hypot(b[1] - a[1])

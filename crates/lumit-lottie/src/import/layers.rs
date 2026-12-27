@@ -304,6 +304,7 @@ fn layer(
     layer.in_point = CompTime(in_point);
     layer.start_offset = CompTime(start);
     layer.masks = masks;
+    lumit_core::held_masks::hold_to_a_fixed_point(&mut layer, cx.clock.rate);
     layer.effects = effects;
     layer.blend = blend(num(v.get("bm")).unwrap_or(0.0) as i64);
     layer.switches.visible = !on(v.get("hd")) && !matte;

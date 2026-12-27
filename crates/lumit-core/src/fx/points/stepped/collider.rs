@@ -112,7 +112,7 @@ impl Collider {
         let mut edges = Vec::new();
         let mut push = |a: [f32; 2], b: [f32; 2]| {
             let edge = [place(a), place(b)];
-            if edge.iter().flatten().all(|v| v.is_finite()) {
+            if a != b && edge.iter().flatten().all(|v| v.is_finite()) {
                 edges.push(edge);
             }
         };
@@ -122,7 +122,7 @@ impl Collider {
                 // Two paths of one run are joined by a step with no length,
                 // which is a jump between them and not an edge. A surface is
                 // filled, so there each path closes.
-                if line.arc[i + 1] <= line.arc[i] {
+                if line.starts_path(i + 1) {
                     if surface {
                         push(line.points[i], line.points[start]);
                     }

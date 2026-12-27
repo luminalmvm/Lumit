@@ -1,6 +1,7 @@
 use lumit_core::comp_graph::demands::{self, Docs, HostMoment, Visit};
 use lumit_core::comp_graph::time::{measures_motion, At, Clock};
 use lumit_core::comp_graph::{read_layer, CompGraph, GraphNode};
+use lumit_core::fx::moments::own_moments_at;
 use lumit_core::fx::temporal::{effect_time_on, shutter::Open};
 use lumit_core::group::retime::{GroupClocks, Moment};
 use lumit_core::group::LayerGroup;
@@ -357,6 +358,14 @@ pub(super) fn under_adjustments(
         let at = times.iter().copied().map(Moment::plain);
         let hosted = hosted(ctx, comp, clocks, layer, (at, t));
         between.extend(hosted.between);
+        let graphs = |e: &EffectInstance| lumit_core::comp_graph::time::applied(ctx.doc, e);
+        if !layer.is_adjustment() && layer.effects.iter().any(|e| graphs(e).is_some()) {
+            for at in times.iter().copied().map(Moment::plain) {
+                own_moments_at(ctx.doc, comp, clocks, layer, &at, t)
+                    .into_iter()
+                    .for_each(|moment| add(idx, moment));
+            }
+        }
         let shows = match layer.is_adjustment() {
             true => idx + 1..comp.layers.len(),
             false => idx..idx + 1,

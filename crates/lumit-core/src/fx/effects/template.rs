@@ -361,7 +361,7 @@ fn picture(inst: &EffectInstance, id: &str) -> Option<Picture> {
     })
 }
 
-pub(crate) fn pictures(inst: &EffectInstance) -> impl Iterator<Item = (&str, Uuid)> {
+pub fn pictures(inst: &EffectInstance) -> impl Iterator<Item = (&str, Uuid)> {
     let rows = if inst.effect.match_name == MATCH_NAME {
         inst.params.as_slice()
     } else {
