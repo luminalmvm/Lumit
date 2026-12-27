@@ -96,7 +96,7 @@ pub struct AuxSlot<'a> {
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
-    corner: [u32; 2],
+    pub(crate) corner: [u32; 2],
 }
 
 /// The borrowed slot itself, as [`crate::fxops::run_ops`] resolved it.
@@ -1429,7 +1429,8 @@ impl GpuEffect for Gradient {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let g = effects::gradient::Gradient::read(p).packed();
-        let g = g.in_display(effects::gradient::in_display(p));
+        let mut g = g.in_display(effects::gradient::in_display(p));
+        g.origin = lumit_core::fx::schema::frame_origin(p);
         fx.gradient(ctx, tex, w, h, &gradient_op(&g))
     }
 }
@@ -1455,6 +1456,7 @@ fn gradient_op(
         mids: p.mids,
         mid: p.mid,
         mid_alpha: p.mid_alpha,
+        origin: p.origin,
         display: p.display,
         blend: p.blend,
     }
@@ -1490,6 +1492,7 @@ impl GpuEffect for Noise {
                 seed,
                 tick,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -2916,7 +2919,7 @@ impl GpuEffect for LinearWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let l = effects::linear_wipe::LinearWipe::read(p).packed();
+        let l = effects::linear_wipe::LinearWipe::packed_in(p);
         fx.linear_wipe(
             ctx,
             tex,
@@ -2928,6 +2931,7 @@ impl GpuEffect for LinearWipe {
                 completion: l.completion,
                 band: l.band,
                 mix: l.mix,
+                region: l.region,
             },
         )
     }
@@ -3051,7 +3055,7 @@ impl GpuEffect for CardWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let c = effects::card_wipe::CardWipe::read(p).packed(w as f32, h as f32);
+        let c = effects::card_wipe::CardWipe::packed_in(p, w, h);
         fx.card_wipe(
             ctx,
             tex,
@@ -3071,6 +3075,7 @@ impl GpuEffect for CardWipe {
                 randomness: c.randomness,
                 seed: c.seed,
                 mix: c.mix,
+                region: c.region,
             },
         )
     }
@@ -3230,7 +3235,7 @@ impl GpuEffect for Shake {
                         taps,
                         count: count as u32,
                         edge,
-                        crop: Shaken::crop_px(crop, w, h),
+                        crop: Shaken::crop_px(crop, p, w, h),
                         mix,
                     },
                 )
@@ -3400,6 +3405,7 @@ impl GpuEffect for BlockGlitch {
                 chan_px,
                 slice_frac,
                 mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -3873,6 +3879,7 @@ impl GpuEffect for PixelSort {
                 offset_scale: s.offset_scale,
                 seed: s.seed,
                 mix: s.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }
@@ -5246,7 +5253,7 @@ impl GpuEffect for LabelPoints {
         aux: AuxSlot<'_>,
     ) -> Tex {
         use lumit_core::fx::effects::label_points::LabelPoints as L;
-        let inst = L::read(p);
+        let inst = L::paced(p);
         let px_scale = L::px_scale_of(p);
         let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
         let sched = aux.schedule();
@@ -5440,6 +5447,7 @@ impl GpuEffect for AddGrain {
                 seed: g.seed,
                 tick: g.tick,
                 mix: g.mix,
+                origin: lumit_core::fx::schema::frame_origin(p),
             },
         )
     }

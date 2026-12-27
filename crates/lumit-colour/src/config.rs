@@ -233,6 +233,7 @@ fn parse_node(
             let mut weight = Weight::leaf(0);
             let entries = budget.nested(|budget| {
                 let mut entries: Vec<(String, Tagged)> = Vec::new();
+                let mut merged: Vec<(String, Tagged)> = Vec::new();
                 loop {
                     let (peeked, _) = parser
                         .peek()
@@ -256,7 +257,6 @@ fn parse_node(
                             Node::Seq(items) => items.iter().collect(),
                             _ => vec![&value],
                         };
-                        let mut merged: Vec<(String, Tagged)> = Vec::new();
                         for source in sources {
                             for (k, v) in source.entries() {
                                 if entries.iter().any(|(existing, _)| existing == k)
@@ -272,13 +272,14 @@ fn parse_node(
                                 merged.push((k.clone(), v.clone()));
                             }
                         }
-                        entries.extend(merged);
                         continue;
                     }
                     weight.bytes = weight.bytes.saturating_add(text_bytes(&key));
                     weight = weight.with_child(value_weight);
                     entries.push((key, value));
                 }
+                merged.retain(|(k, _)| entries.iter().all(|(stated, _)| stated != k));
+                entries.extend(merged);
                 Ok::<_, ColourError>(entries)
             })?;
             let node = Tagged {
@@ -1132,10 +1133,11 @@ colorspaces:
   - !<ColorSpace>
     <<: *defaults
     name: merged
+    family: its own
 "#;
         let config = Config::parse(Path::new("."), text).expect("parses");
         let space = config.spaces.get("merged").expect("a merged space");
-        assert_eq!(space.family, "shared");
+        assert_eq!(space.family, "its own");
         assert!(space.is_data);
     }
 

@@ -287,12 +287,9 @@ fn averaged(values: &[f64], reach: usize, closed: bool) -> Vec<f64> {
     }
 }
 
-/// How many straight steps a round join is drawn in, per quarter turn.
-///
-/// Four is smooth at the sizes an offset outline is drawn at, and a count taken
-/// from the angle rather than the size keeps the answer identical on every
-/// machine (docs/14 §determinism).
-const JOIN_STEPS_PER_QUARTER: f64 = 4.0;
+/// The widest straight step a round join is drawn in. A wider join takes finer
+/// ones, as a round end does.
+const WIDEST_JOIN_STEP: f64 = std::f64::consts::FRAC_PI_8;
 
 /// `points` pushed `amount` layer pixels **out** of itself, corners rounded —
 /// After Effects' Offset Paths.
@@ -338,6 +335,7 @@ pub(super) fn offset_polyline(points: &[(f64, f64)], amount: f64, closed: bool) 
         1.0
     };
     let d = amount * sign;
+    let join_step = super::ends::arc_step(d.abs()).min(WIDEST_JOIN_STEP);
 
     let normal = |i: usize| -> Option<(f64, f64)> {
         let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
@@ -366,9 +364,7 @@ pub(super) fn offset_polyline(points: &[(f64, f64)], amount: f64, closed: bool) 
                 let cross = n0.0 * n1.1 - n0.1 * n1.0;
                 if cross * d > 0.0 {
                     let angle = (n0.0 * n1.0 + n0.1 * n1.1).clamp(-1.0, 1.0).acos();
-                    let steps =
-                        (angle / std::f64::consts::FRAC_PI_2 * JOIN_STEPS_PER_QUARTER).ceil();
-                    let steps = steps.max(1.0) as usize;
+                    let steps = (angle / join_step).ceil().max(1.0) as usize;
                     for step in 1..steps {
                         let a = angle * (step as f64 / steps as f64) * cross.signum();
                         let (sin, cos) = a.sin_cos();
@@ -406,4 +402,26 @@ pub(super) fn repeat_step(
         anchor.0 - (a * anchor.0 + c * anchor.1) + position.0,
         anchor.1 - (b * anchor.0 + d * anchor.1) + position.1,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_wide_offset_turns_its_corners_in_a_true_arc() {
+        let square = [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+            (0.0, 0.0),
+        ];
+        let out = super::offset_polyline(&square, 200.0, true);
+        let flat = out
+            .windows(2)
+            .map(|p| ((p[0].0 + p[1].0) / 2.0, (p[0].1 + p[1].1) / 2.0))
+            .filter(|p| p.0 < 0.0 && p.1 < 0.0)
+            .map(|p| 200.0 - p.0.hypot(p.1))
+            .fold(0.0, f64::max);
+        assert!(flat > 0.0 && flat <= 0.1, "{flat}");
+    }
 }

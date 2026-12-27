@@ -103,7 +103,9 @@ Future<void> showPrecomposeDialogFrb({
         }
         if (group == null) {
           workspace.setPrecomposeSettings(
-            moveAttributes: moveAttributes,
+            moveAttributes: layers.length == 1
+                ? moveAttributes
+                : workspace.precomposeMoveAttributes,
             adjustDuration: adjustDuration,
             openNewComp: openNewComp,
           );

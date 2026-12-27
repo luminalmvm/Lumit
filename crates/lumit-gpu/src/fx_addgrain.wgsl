@@ -30,6 +30,8 @@ struct Params {
     tick: i32,             // the frame's draw; 0 when Animate is off
     monochrome: u32,       // 1 reads one lane for all three channels
     matte_on: f32,         // 1 = the matte scales Intensity per pixel
+    origin: vec2<i32>,
+    _pad: vec2<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -73,7 +75,7 @@ fn cell(c: vec2<i32>) -> vec3<f32> {
 }
 
 fn place(xy: vec2<i32>) -> vec2<f32> {
-    return (vec2<f32>(xy) + 0.5) * p.inv_size;
+    return (vec2<f32>(xy - p.origin) + 0.5) * p.inv_size;
 }
 
 @compute @workgroup_size(8, 8)

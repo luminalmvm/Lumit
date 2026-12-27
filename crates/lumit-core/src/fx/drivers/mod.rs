@@ -64,7 +64,7 @@ pub mod layer_points;
 pub mod math;
 pub mod measure;
 pub mod memo;
-mod pace;
+pub(crate) mod pace;
 pub mod per_copy;
 pub mod points_sample;
 pub mod remap;
@@ -267,6 +267,7 @@ fn resolved(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -351,6 +352,7 @@ pub fn driven_volume_db(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -384,6 +386,7 @@ pub fn driven_source_params(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -433,6 +436,7 @@ pub fn driven_param(
         graph,
         context,
         audio,
+        frame_t: lt,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -593,6 +597,7 @@ struct Eval<'a> {
     graph: &'a LayerGraph,
     context: Arc<ExpressionContext>,
     audio: Option<&'a dyn AudioTap>,
+    frame_t: f64,
     /// Where the composition's camera puts a particle off the layer's plane, in
     /// **px@comp** — the units a driver reads a stream in. Flat on a 2D layer,
     /// and flat for every caller that does not place layers.
@@ -723,6 +728,7 @@ impl Eval<'_> {
                 context: &self.context,
                 params: fx.params,
                 audio: self.audio,
+                from_frame: t - self.frame_t,
                 sample_input: &sample,
                 points_input: &points,
                 clone: self.clone,
@@ -813,6 +819,7 @@ impl Eval<'_> {
                 context: &self.context,
                 params: fx.params,
                 audio: self.audio,
+                from_frame: t - self.frame_t,
                 sample_input: &|_, _| None,
                 points_input: &|_| None,
                 clone: self.clone,
@@ -931,6 +938,13 @@ impl Eval<'_> {
         // applied. The camera stays this layer's: the consumer draws into its
         // own rectangle, and where the composition's camera puts that rectangle
         // is the consumer's own placement, never the producer's.
+        let own = comp
+            .layers
+            .iter()
+            .find(|l| Some(l.id) == self.context.layer);
+        let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
+        let there = |t: f64| crate::time::layer_time(t + offset, layer.start_offset.0);
+        let far_t = there(t);
         let far = Eval {
             graph: &layer.graph,
             context: Arc::new(ExpressionContext {
@@ -938,6 +952,7 @@ impl Eval<'_> {
                 ..(*self.context).clone()
             }),
             audio: self.audio,
+            frame_t: there(self.frame_t),
             projection: self.projection,
             budget: Cell::new(self.budget.get()),
             streams: RefCell::new(Vec::new()),
@@ -949,12 +964,6 @@ impl Eval<'_> {
             point: None,
             cloud: None,
         };
-        let own = comp
-            .layers
-            .iter()
-            .find(|l| Some(l.id) == self.context.layer);
-        let t_comp = t + own.map_or(0.0, |l| l.start_offset.0.to_f64());
-        let far_t = crate::time::layer_time(t_comp, layer.start_offset.0);
         let stream = far.stream(tapped, far_t, 0);
         self.budget.set(far.budget.get());
         let stream = stream?;
@@ -1393,6 +1402,7 @@ mod tests {
                 &self,
                 _layer: Option<Uuid>,
                 _clip: Option<Uuid>,
+                _by: f64,
                 half: f64,
                 out: &mut Vec<f32>,
             ) -> Option<f64> {
@@ -1497,6 +1507,7 @@ mod tests {
             &self,
             layer: Option<Uuid>,
             clip: Option<Uuid>,
+            _by: f64,
             half: f64,
             out: &mut Vec<f32>,
         ) -> Option<f64> {
@@ -2092,6 +2103,7 @@ mod tests {
             graph: &wired,
             context,
             audio: None,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2177,6 +2189,7 @@ mod tests {
             graph: &looped,
             context: context.clone(),
             audio: None,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2603,6 +2616,7 @@ mod tests {
             graph: &graph,
             context,
             audio,
+            frame_t: 0.0,
             projection: points::Projection::FLAT,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(Vec::new()),
@@ -2709,6 +2723,7 @@ mod tests {
             [1.0, 2.0, 1.0]
         );
         assert_eq!([read("pulse", 2.5), read("since", 2.5)], [0.0, 0.5]);
+        assert_eq!(read("pulse", 121.0 / 60.0), 0.0);
         assert!((read("envelope", 2.5) - (-1.0f32).exp()).abs() < 1e-6);
         assert_eq!([read("count", 0.5), read("envelope", 0.5)], [0.0, 0.0]);
 

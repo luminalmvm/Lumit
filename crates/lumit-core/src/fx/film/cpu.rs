@@ -146,13 +146,14 @@ pub fn normal(seed: u32, lane: u32, x: i32, y: i32, tick: i32) -> f32 {
 pub fn grain_noise(w: u32, h: u32, k: &FilmKernel) -> Vec<f32> {
     let mut out = vec![0.0f32; (w * h * 4) as usize];
     let (own, shared) = (k.grain_colour.sqrt(), (1.0 - k.grain_colour).sqrt());
+    let [left, top] = k.origin;
     for y in 0..h as i32 {
         for x in 0..w as i32 {
             let i = (y as usize * w as usize + x as usize) * 4;
-            let gx = (x as f32 * k.grain_x).floor() as i32;
-            let common = normal(k.seed, 3, gx, y, k.tick);
+            let (gx, gy) = (((x - left) as f32 * k.grain_x).floor() as i32, y - top);
+            let common = normal(k.seed, 3, gx, gy, k.tick);
             for c in 0..3 {
-                out[i + c] = own * normal(k.seed, c as u32, gx, y, k.tick) + shared * common;
+                out[i + c] = own * normal(k.seed, c as u32, gx, gy, k.tick) + shared * common;
             }
             out[i + 3] = 1.0;
         }

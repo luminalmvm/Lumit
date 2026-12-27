@@ -137,6 +137,9 @@ fn settle_letters(held: &mut Vec<TextAnimator>, read: &dyn Fn(&Property) -> Prop
     let from = held.clone();
     settle(held, read);
     for (now, from) in held.iter_mut().zip(&from) {
+        if from.has_box() && !now.has_box() {
+            now.box_opacity = Property::fixed(f64::MIN_POSITIVE);
+        }
         let rows = std::iter::once(&mut now.selector).chain(&mut now.selectors);
         for (now, from) in rows.zip(from.all_selectors()) {
             if from.kind == SelectorKind::Stagger {
@@ -328,6 +331,17 @@ mod tests {
         want.layers.pop();
         assert_eq!(*settled(&doc, &seen, 5.0), want);
         assert_eq!(*settled(&doc, comp, 6.0), at(6.0));
+    }
+
+    #[test]
+    fn a_text_box_keeps_its_room_while_an_expression_hides_it() {
+        let mut animator = TextAnimator::new("A");
+        let hidden = Animation::Expression("0.0".into());
+        animator.box_opacity.set_animation(hidden);
+        let mut held = vec![animator];
+        settle_letters(&mut held, &|_| Property::fixed(0.0));
+        assert!(held[0].has_box());
+        assert_eq!(held[0].box_opacity.value_at(0.0) as f32, 0.0);
     }
 
     #[test]

@@ -24,6 +24,7 @@ struct Params {
     mid: array<vec4<f32>, 3>, // rgb, w = place along the ramp
     shape_k: vec4<f32>,     // x = where an angle ramp begins, radians; yzw = focal point
     mid_alpha: vec4<f32>,   // xyz = each colour in between's alpha; w = 1 display, 2 OKLab, 3 OKLCh
+    origin: vec4<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -138,7 +139,7 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         t = (dx * p.start_axis.z + dy * p.start_axis.w) * p.inv_len2;
     }
     if (p.scatter > 0.0) {
-        t = t + (hash01(0u, xy.x, xy.y, 0) - 0.5) * p.scatter;
+        t = t + (hash01(0u, xy.x - p.origin.x, xy.y - p.origin.y, 0) - 0.5) * p.scatter;
     }
     let tc = clamp(t, 0.0, 1.0);
     // Clipped to alpha (== cpu::gradient): `ramp · a` is the

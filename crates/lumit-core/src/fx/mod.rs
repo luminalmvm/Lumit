@@ -18,6 +18,7 @@ pub mod film;
 pub mod flare;
 pub mod follow;
 pub mod labels;
+pub mod laid;
 pub mod lens;
 pub mod lens_blur;
 pub mod lens_fan;
