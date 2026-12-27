@@ -89,6 +89,9 @@ impl PluginPrefs {
         }
         let text =
             serde_json::to_string_pretty(self).map_err(|e| format!("plugin preferences: {e}"))?;
+        if std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+            return Ok(());
+        }
         lumit_ingress::files::write_whole(path, text.as_bytes())
             .map_err(|e| format!("plugin preferences: {e}"))
     }
@@ -139,6 +142,10 @@ mod tests {
         prefs.set_enabled("com.vendor.crashes", false);
         prefs.save(&path).unwrap();
         std::fs::hard_link(&path, &old).unwrap();
+        prefs.save(&path).unwrap();
+        let marker = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(marker).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), marker);
         let before = prefs.clone();
         prefs.set_enabled("com.vendor.nagware", false);
         prefs.save(&path).unwrap();
