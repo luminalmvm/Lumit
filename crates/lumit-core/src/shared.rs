@@ -42,6 +42,18 @@ pub fn any_overlap<'a>(
         .any(|x| b.clone().into_iter().any(|y| overlaps(x, y)))
 }
 
+fn shared_proxy(proxy: Option<&ProxyRef>) -> serde_json::Result<Value> {
+    let mut value = serde_json::to_value(proxy)?;
+    if let Some(media) = value.get_mut("media").and_then(Value::as_object_mut) {
+        media.remove(MediaRef::SENT_BY_NAME);
+        if let Some(Value::String(path)) = media.get_mut("relative_path") {
+            let name = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+            *path = name.to_owned();
+        }
+    }
+    Ok(value)
+}
+
 /// The parts of the document that differ between `before` and `after`.
 ///
 /// Worked out from the two documents rather than from the op that made the
@@ -85,17 +97,6 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         )+};
     }
     by_item!(footage_trims, footage_markers, transcripts);
-    let shared_proxy = |proxy: Option<&ProxyRef>| {
-        let mut value = serde_json::to_value(proxy)?;
-        if let Some(media) = value.get_mut("media").and_then(Value::as_object_mut) {
-            media.remove(MediaRef::SENT_BY_NAME);
-            if let Some(Value::String(path)) = media.get_mut("relative_path") {
-                let name = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
-                *path = name.to_owned();
-            }
-        }
-        Ok::<_, serde_json::Error>(value)
-    };
     for id in before.proxies.keys().chain(
         after
             .proxies
@@ -482,8 +483,15 @@ fn merged_op(was: &Op, mine: &Op, now: &Op) -> Option<Op> {
         },
     ) = (was, mine, now)
     {
-        let switched =
-            |p: &ProxyRef| p.media == old.media && p.extra == old.extra && p.enabled != old.enabled;
+        let old_value = shared_proxy(Some(old)).ok()?;
+        let switched = |p: &ProxyRef| {
+            if p.enabled == old.enabled {
+                return false;
+            }
+            let mut unchanged = p.clone();
+            unchanged.enabled = old.enabled;
+            shared_proxy(Some(&unchanged)).is_ok_and(|value| value == old_value)
+        };
         let (file, switch) = if switched(edit) {
             (here, edit)
         } else if switched(here) {

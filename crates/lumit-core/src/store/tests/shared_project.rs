@@ -325,6 +325,25 @@ fn a_proxy_attached_while_away_is_still_there_after_the_return() {
     let result = elsewhere.proxy(id).unwrap();
     assert!(!result.enabled);
     assert_eq!(result.media.on_disk(), "/home/different.mov");
+
+    let mut host = Document::clone(&back);
+    let current = host.proxies.get_mut(&id).unwrap();
+    current.media.relative_path = "media/capture_proxy.mov".into();
+    current.enabled = false;
+    let mut sent = proxy("");
+    sent.media
+        .extra
+        .insert(MediaRef::SENT_BY_NAME.into(), true.into());
+    let set = |proxy| Op::SetItemProxy {
+        id,
+        proxy: Some(Box::new(proxy)),
+    };
+    let mut replacement = proxy("/local/replacement.mov");
+    replacement.media.relative_path = "replacement.mov".into();
+    land(&mut host, &set(replacement.clone()), Some(&set(sent))).unwrap();
+    let replaced = host.proxy(id).unwrap();
+    assert!(!replaced.enabled);
+    assert_eq!(replaced.media, replacement.media);
 }
 
 /// An edit made on top of a held one is held with it. Deleting an item
