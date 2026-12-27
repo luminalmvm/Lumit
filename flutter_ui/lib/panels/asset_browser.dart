@@ -109,7 +109,8 @@ class _Browse {
           ? _View.list
           : _View.pictures;
   bool get tree => nav.visible;
-  late bool info, down, strip;
+  late bool info, down, strip, byType;
+  bool get stillInfo => info || byType;
   late _Sort sort;
   _BrowseAnchor? focus, pending;
   final selection = <String>{};
@@ -131,6 +132,7 @@ class _Browse {
     zoom.value = ((from['size'] as num?)?.toDouble() ?? 54).clamp(0, 100);
     info = from['info'] == true;
     strip = from['selection_strip'] != false;
+    byType = strip && (from['selection_by_type'] ?? !info) == true;
     sort = _Sort.values.asNameMap()[from['sort']] ??
         (library ? _Sort.name : _Sort.manual);
     down = from['down'] == true;
@@ -147,6 +149,7 @@ class _Browse {
       'sort': sort.name,
       'down': down,
       'selection_strip': strip,
+      'selection_by_type': byType,
       'closed': shut.toList(),
       if (library) 'folder': folder,
     };
@@ -269,6 +272,7 @@ Widget _browserHeader(
   BuildContext context,
   _Browse b,
   double width, {
+  required _ProjectPanelFrbState owner,
   required VoidCallback clearSelection,
   required Widget search,
   required TextEditingController query,
@@ -310,7 +314,7 @@ Widget _browserHeader(
       child: search,
       builder: (_, value, field) => Row(children: [
             Expanded(child: field!),
-            if (value.text.isNotEmpty)
+            if (value.text.isNotEmpty && width >= 224)
               _button(t, l10n.clear, LumitIcons.close, (_) => query.clear())
           ]));
   void filter(_Kind? next) {
@@ -325,65 +329,80 @@ Widget _browserHeader(
     for (final kind in _Kind.values.where((e) => e != _Kind.other))
       (_kindName(kind), () => filter(kind), b.kind == kind),
   ];
-  final actions = [
-    _button(t, b.kind == null ? l10n.assetsType : _kindName(b.kind!),
-        LumitIcons.allMedia, (at) => _options(context, at, types),
-        active: b.kind != null, key: const ValueKey('asset-filter')),
-    _button(t, l10n.assetsSelectionStrip, LumitIcons.footage,
-        (_) => set(() => b.strip = !b.strip),
-        active: b.strip, key: const ValueKey('asset-selection-strip')),
-    _button(t, l10n.assetsStrips, LumitIcons.filmstrips,
-        (_) => set(() => b.strips = !b.strips),
-        active: b.strips, key: const ValueKey('asset-view-strips')),
-    _button(
-        t,
-        l10n.projectSortBy,
-        LumitIcons.sort,
-        (at) => _options(context, at, [
-              for (final (sort, name) in sorts)
-                (name, () => set(() => b.sortBy(sort)), b.sort == sort),
-              if (b.sort != _Sort.manual) ...[
-                ('', null, null),
-                (
-                  l10n.assetsAscending,
-                  () => set(() => b.down = false),
-                  !b.down
-                ),
-                (l10n.assetsDescending, () => set(() => b.down = true), b.down)
-              ]
-            ]),
-        key: const ValueKey('asset-sort'))
+  final sortOptions = <_Choice>[
+    for (final (sort, name) in sorts)
+      (name, () => set(() => b.sortBy(sort)), b.sort == sort),
+    if (b.sort != _Sort.manual) ...[
+      ('', null, null),
+      (l10n.assetsAscending, () => set(() => b.down = false), !b.down),
+      (l10n.assetsDescending, () => set(() => b.down = true), b.down)
+    ],
   ];
+  void preview({bool info = false, bool strip = false, bool byType = false}) {
+    set(() {
+      b.info = info;
+      b.strip = strip || byType;
+      b.byType = byType;
+    });
+    if (!b.library) owner._publishPicks();
+  }
+
+  final showStrip = width >= 300;
+  final showSort = width >= 265;
+  final showTree = width >= 188;
+  void toggleStrips() => set(() => b.strips = !b.strips);
   return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 6, 5),
       child: Row(children: [
-        treeButton,
-        const SizedBox(width: 4),
+        if (!kIsWeb) ...[
+          owner._switcher(t, width),
+          const SizedBox(width: 4),
+        ],
+        if (showTree) ...[treeButton, const SizedBox(width: 4)],
         Expanded(child: field),
-        if (width >= 288)
-          ...actions
-        else
-          _button(
-              t,
-              l10n.assetsView,
-              LumitIcons.more,
-              (at) => _options(context, at, [
+        if (showStrip)
+          _button(t, l10n.assetsStrips, LumitIcons.filmstrips,
+              (_) => toggleStrips(),
+              active: b.strips, key: const ValueKey('asset-view-strips')),
+        if (showSort)
+          _button(t, l10n.projectSortBy, LumitIcons.sort,
+              (at) => _options(context, at, sortOptions),
+              key: const ValueKey('asset-sort')),
+        _button(
+            t,
+            l10n.assetsView,
+            LumitIcons.more,
+            (at) => _options(context, at, [
+                  if (!showTree)
                     (
-                      l10n.assetsSelectionStrip,
-                      () => set(() => b.strip = !b.strip),
-                      b.strip
+                      l10n.assetsSidebar,
+                      () {
+                        nav.overlay = !nav.overlay;
+                        redraw();
+                      },
+                      nav.overlay
                     ),
-                    (
-                      l10n.assetsStrips,
-                      () => set(() => b.strips = !b.strips),
-                      b.strips
-                    ),
-                    ('', null, null),
-                    ...types,
-                    ('', null, null),
-                    for (final (sort, name) in sorts)
-                      (name, () => set(() => b.sortBy(sort)), b.sort == sort),
-                  ]))
+                  if (!showStrip) (l10n.assetsStrips, toggleStrips, b.strips),
+                  if (!showStrip) ('', null, null),
+                  ...types,
+                  ('', null, null),
+                  (l10n.assetsPreview, null, null),
+                  (
+                    l10n.assetsPreviewByType,
+                    () => preview(byType: true),
+                    b.byType
+                  ),
+                  (l10n.assetsInfo, () => preview(info: true), b.info),
+                  (
+                    l10n.assetsSelectionStrip,
+                    () => preview(strip: true),
+                    b.strip && !b.byType
+                  ),
+                  (l10n.off, () => preview(), !b.strip && !b.info),
+                  if (!showSort) ...[('', null, null), ...sortOptions],
+                ]),
+            active: b.kind != null,
+            key: const ValueKey('asset-filter')),
       ]));
 }
 
@@ -417,9 +436,8 @@ typedef _Place = ({
   String id,
   String name,
   String icon,
-  int depth,
+  String? parent,
   int? count,
-  bool folds,
 });
 
 Widget _besideTree(BuildContext context, _Browse b, double width,

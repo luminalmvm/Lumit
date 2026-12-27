@@ -43,7 +43,7 @@ import '../shell/settings_account.dart' show askBefore;
 import 'asset_preview_frame.dart';
 import 'media_placement.dart';
 import 'media_waveform.dart';
-import 'timeline_extras_frb.dart' show DoubleTap, TimelineAxis;
+import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, TimelineAxis;
 import 'timeline_time_selection.dart';
 import 'dart:async';
 import 'dart:io';
@@ -937,9 +937,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final id = _selectedIds.length == 1 ? _selectedIds.single : null;
     _cardItem.value=id;
     if (_browse.info || _browse.strip) {
-      if(_browse.info) _refreshCardUses(id);
+      if (_showInfoFor(id)) _refreshCardUses(id);
       if (_itemById[id] case ItemReference_Footage(:final field0)) {
         _refreshMediaInfo(field0);
+        if (!_browse.strips && _showInfoFor(id)) _refreshThumb(field0);
       }
     }
     Provider.of<LumitUiState>(context, listen: false)
@@ -1677,7 +1678,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             child: _besideTree(context, _browse, width, _redraw, _tree, body)),
         // The card describes the one thing picked, so it listens for the
         // selection rather than waiting to be rebuilt with the panel.
-        if (height>360&&_browse.info&&width >= projectWidthForPreview &&
+        if (height>360&&_browse.stillInfo&&width >= projectWidthForPreview &&
             height >= projectHeightForPreview)
           ValueListenableBuilder<String?>(
             valueListenable: _cardItem,
@@ -1685,8 +1686,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
               valueListenable: _cardUses,
               builder: (context, uses, _) {
                 final item = _itemById[id];
-                if (id==null || item == null) return const SizedBox.shrink();
-                return projectInfo(t, item, _names[id]??'',_missing[id]??false,_mediaInfo[id],uses,(at)=>_revealUses(item,at),_thumbs[id]);
+                if (id == null || item == null || !_showInfoFor(id)) return const SizedBox.shrink();
+                return projectInfo(t, item, _names[id]??'',_missing[id]??false,_mediaInfo[id],uses,(at)=>_revealUses(item,at),strips ? null : _thumbs[id]);
               },
             ),
           ),
@@ -1990,6 +1991,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// sits where without walking the tree again. Rebuilt with the rows.
   final Map<String, _TreeRow> _rowById = {};
 
+  bool _showInfoFor(String? id) {
+    if (_browse.info) return true;
+    final item = _itemById[id];
+    return _browse.byType && id != null && item is ItemReference_Footage &&
+        _kindOf(item, id) == _Kind.stills;
+  }
+
   void _refreshCardUses(String? id) {
     final item = _itemById[id];
     _cardUses.value =
@@ -1997,7 +2005,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   }
 
   void _scheduleCardUses() {
-    if (!_browse.info || _library || _cardUsesQueued || _cardItem.value == null) return;
+    if (_library || _cardUsesQueued || _cardItem.value == null || !_showInfoFor(_cardItem.value)) return;
     _cardUsesQueued = true;
     WidgetsBinding.instance.scheduleFrameCallback((_) {
       _cardUsesQueued = false;

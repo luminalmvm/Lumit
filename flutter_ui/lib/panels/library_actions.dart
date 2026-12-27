@@ -71,6 +71,25 @@ Future<LibraryAsset?> _package(
       input: saved.pictureInput);
 }
 
+Future<({String name, bool copy})?> _askSelection(
+    BuildContext context, String suggested, bool copy) async {
+  final name = await askThemeName(
+    context,
+    title: l10n.assetsSaveTitle,
+    suggested: suggested,
+    label: l10n.name,
+    belowField: StatefulBuilder(
+      builder: (context, set) => HouseCheckbox(
+        key: const ValueKey('save-selection-copy'),
+        value: copy,
+        label: l10n.assetsCopyFootage,
+        onChanged: (on) => set(() => copy = on),
+      ),
+    ),
+  );
+  return name == null ? null : (name: name, copy: copy);
+}
+
 Future<void> _saveSelection(BuildContext context, String folder,
     {String? layer}) async {
   final ui = context.read<LumitUiState>();
@@ -87,13 +106,23 @@ Future<void> _saveSelection(BuildContext context, String folder,
   final linked = ui.workspace.activePreset == WorkspacePreset.audio
       ? ui.audioLinked.value
       : ui.cutLinked.value;
-  final name = await askThemeName(context,
-      title: l10n.assetsSave, suggested: l10n.projectTypeComposition);
-  if (name == null || name.trim().isEmpty || comp != ui.selectedComp) return;
+  final workspace = ui.workspace;
+  const preference = 'copy_selection_media';
+  final previous = workspace.assetBrowser[preference] == true;
+  final choice = await _askSelection(
+      context, l10n.cutSelectionCompName(comp.getSettings().name), previous);
+  if (choice == null || comp != ui.selectedComp) return;
+  final (:name, :copy) = choice;
   await _assetJob(app, (lib) async {
-    final saved = await _package(lib, folder, comp, name.trim(),
-        clips: clips, layers: layers, linked: linked);
-    return saved == null ? 0 : _keep(lib, [saved]);
+    final saved = await _package(lib, folder, comp, name,
+        clips: clips, layers: layers, linked: linked, copy: copy);
+    if (saved == null) return 0;
+    final added = await _keep(lib, [saved]);
+    if (added > 0 && !lib.cancelled && copy != previous) {
+      workspace.assetBrowser[preference] = copy;
+      workspace.save();
+    }
+    return added;
   },
       problem: () => _leavesLinks(ui, clips, layers)
           ? l10n.assetsSelectionMissing

@@ -41328,6 +41328,14 @@
   "@assetsSmart": {
     "description": "Project and Library browser: heading above Favourites, Unused and Missing, which fill themselves."
   },
+  "assetsFilters": "Filters",
+  "@assetsFilters": {
+    "description": "Heading for the automatic filters above the user's folders in Project and Library."
+  },
+  "assetsPreviewByType": "By type",
+  "@assetsPreviewByType": {
+    "description": "Selection preview that shows details for stills, a waveform for audio and a filmstrip for video."
+  },
   "assetsAllMedia": "All media",
   "@assetsAllMedia": {
     "description": "Project and Library browser: the top of the folder tree, which shows everything at once."
@@ -41424,9 +41432,17 @@
   "@assetsConnect": {
     "description": "Project and Library browser. Connect folder."
   },
-  "assetsSave": "Save selection as composition…",
+  "assetsSave": "Save selection to Library…",
   "@assetsSave": {
-    "description": "Project and Library browser. Save selection as composition."
+    "description": "Project and Library menus: keeps the selected clips or layers in Library as a composition. Opens a dialog."
+  },
+  "assetsSaveTitle": "Save to Library",
+  "@assetsSaveTitle": {
+    "description": "Title of the dialog that Save selection to Library opens."
+  },
+  "assetsCopyFootage": "Copy footage to Library",
+  "@assetsCopyFootage": {
+    "description": "Tick box in Save to Library. Ticked, the footage files are copied into Library too. Unticked, the saved composition uses them where they are."
   },
   "assetsNew": "New folder",
   "@assetsNew": {

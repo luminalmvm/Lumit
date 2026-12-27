@@ -411,7 +411,7 @@ abstract final class LumitIcons {
   static const String pictures =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>';
   static const String filmstrips =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="4" rx="1"/><path d="M6 2.75v4M10 2.75v4"/><rect x="1.75" y="9.25" width="8.5" height="4" rx="1"/><path d="M6 9.25v4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(8 8) scale(.6667)"><path d="M-9.5-7.5h19v3.5h-19zM-9.5 4h19v3.5h-19zM-5.2-4v8M5.2-4v8M-4.75-7.5V-4M0-7.5V-4M4.75-7.5V-4M-4.75 4v3.5M0 4v3.5M4.75 4v3.5"/></g></svg>';
   static const String sort =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v10M2.75 10.75 5 13l2.25-2.25M11 13V3M8.75 5.25 11 3l2.25 2.25"/></svg>';
   static const String allMedia =

@@ -242,39 +242,33 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
           _dropFrame(context, over.isNotEmpty, child));
 
   List<_Place> _places() {
-    var stars = 0, unused = 0;
-    (List<_Place>, int) under(List<ItemReference> items, int depth) {
-      final rows = <_Place>[];
-      var count = 0;
+    var all = 0, stars = 0, unused = 0;
+    final folders = <_Place>[];
+    void collect(List<ItemReference> items, String parent) {
       for (final item in items) {
         final id = projectItemId(item);
         if (_starred(id)) stars++;
         if (item is! ItemReference_Folder) {
-          count++;
+          all++;
           if (!_used.contains(id)) unused++;
           continue;
         }
         _itemById[id] = item;
         final inside = _childrenOf(item);
-        final (below, held) = under(inside, depth + 1);
-        rows.add((
+        folders.add((
           id: id,
           name: _names[id] ??= _nameOf(item),
           icon: LumitIcons.folder,
-          depth: depth,
-          count: inside.length,
-          folds: below.isNotEmpty
+          parent: parent,
+          count: inside.length
         ));
-        rows.addAll(below);
-        count += held;
+        collect(inside, id);
       }
-      return (rows, count);
     }
 
-    final (folders, all) = under(
-        _library ? _rootsOf(context.read<LumitState>().project) : _roots, 0);
+    collect(_roots, '');
     _Place place(String id, String name, String icon, int count) =>
-        (id: id, name: name, icon: icon, depth: 0, count: count, folds: false);
+        (id: id, name: name, icon: icon, parent: null, count: count);
     return [
       place('', l10n.assetsAllMedia, LumitIcons.allMedia, all),
       ...folders,
@@ -294,6 +288,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
 
   Widget _tools(LumitTheme t, double width) =>
       _browserHeader(context, _browse, width,
+          owner: this,
           clearSelection: _clearPick,
           query: _searchController,
           search: _searchRow(t),

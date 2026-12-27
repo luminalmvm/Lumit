@@ -2,75 +2,51 @@ part of 'project_panel_frb.dart';
 
 List<_Place> _libraryPlaces(MediaLibrary lib, List<(String, String)> open) {
   final folderCounts = <String, int>{};
-  final inside = <String, List<LibraryAsset>>{};
+  final folders = <LibraryAsset>[];
   var all = 0, stars = 0;
   for (final e in lib.entries.values) {
-    final parent = lib.entries.containsKey(e.parent) ? e.parent : '';
-    folderCounts.update(parent, (n) => n + 1, ifAbsent: () => 1);
-    if (e.folder) {
-      (inside[parent] ??= []).add(e);
-      if (e.kind == AssetKind.external) all++;
-    } else {
-      all++;
-    }
+    folderCounts.update(e.parent, (n) => n + 1, ifAbsent: () => 1);
+    if (e.folder) folders.add(e);
+    if (!e.folder || e.kind == AssetKind.external) all++;
     if (e.favourite) stars++;
   }
-
-  List<_Place> under(String id, int depth) {
-    final rows = <_Place>[];
-    for (final e in [...?inside[id]]
-      ..sort((a, c) => a.name.toLowerCase().compareTo(c.name.toLowerCase()))) {
-      final connected = e.kind == AssetKind.external;
-      var below = depth > 64 ? const <_Place>[] : under(e.id, depth + 1);
-      if (connected) {
-        below = [
-          for (final (i, (id, name))
-              in open.where((v) => v.$1.startsWith('${e.id}|')).indexed)
-            (
-              id: id,
-              name: name,
-              icon: LumitIcons.folder,
-              depth: depth + 1 + i,
-              count: null,
-              folds: false
-            )
-        ];
-      }
-      rows.add((
-        id: e.id,
-        name: e.name,
-        icon: LumitIcons.folder,
-        depth: depth,
-        count: connected ? null : folderCounts[e.id] ?? 0,
-        folds: below.isNotEmpty
-      ));
-      rows.addAll(below);
-    }
-    return rows;
-  }
-
+  folders.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   return [
     (
       id: '',
       name: l10n.assetsAllMedia,
       icon: LumitIcons.allMedia,
-      depth: 0,
-      count: all,
-      folds: false
+      parent: null,
+      count: all
     ),
-    ...under('', 0),
     (
       id: _favourites,
       name: _smartName(_favourites),
       icon: LumitIcons.star,
-      depth: 0,
-      count: stars,
-      folds: false
+      parent: null,
+      count: stars
     ),
+    for (final folder in folders)
+      (
+        id: folder.id,
+        name: folder.name,
+        icon: LumitIcons.folder,
+        parent: lib.entries.containsKey(folder.parent) ? folder.parent : '',
+        count: folder.kind == AssetKind.external
+            ? null
+            : folderCounts[folder.id] ?? 0
+      ),
+    for (final (i, (id, name)) in open.indexed)
+      if (i > 0 && id.contains('|'))
+        (
+          id: id,
+          name: name,
+          icon: LumitIcons.folder,
+          parent: open[i - 1].$1,
+          count: null
+        )
   ];
 }
-
-typedef _Node = ({_Browse scope, _Place place, bool pin});
 
 extension _AssetNavigator on _ProjectPanelFrbState {
   List<String> _pins(_Browse b) {
@@ -94,101 +70,139 @@ extension _AssetNavigator on _ProjectPanelFrbState {
     _redraw();
   }
 
-  void _visit(_Browse b, String id) {
-    _nav.overlay = false;
-    if (id != b.folder) {
-      if (!b.library) {
-        _enterFolder(id, 0);
-      } else if (_libraryState case final live?) {
-        live._enter(id, 0);
-      } else {
-        b.go(id, null);
-        b.save();
-      }
+  Widget _switcher(LumitTheme t, double width) {
+    final icons = width < 252;
+    Widget option(_Browse b, String title, String icon) {
+      final on = b == _shown;
+      return LumitTooltip(
+          message: title,
+          child: Semantics(
+              button: true,
+              selected: on,
+              label: icons ? title : null,
+              child: SegmentOption(
+                  key: ValueKey('asset-tab-${b._key}'),
+                  active: on,
+                  focusable: true,
+                  horizontalPadding: icons
+                      ? 5
+                      : width < 360
+                          ? 6
+                          : 9,
+                  onTap: () => _show(b),
+                  child: icons
+                      ? glyph.LumitIcon(icon,
+                          size: 13, colour: on ? t.textPrimary : t.textMuted)
+                      : ConstrainedBox(
+                          constraints:
+                              BoxConstraints(maxWidth: width < 360 ? 45 : 75),
+                          child: Text(t.kickerCase(title),
+                              style: on ? t.kickerOn : t.kicker,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis)))));
     }
-    if (_shown != b) {
-      _show(b);
-    } else {
-      _redraw();
-    }
+
+    return Segment(
+        tall: math.max(Segment.height, t.density.timelineChromeControl ?? 0.0),
+        children: [
+          _libraryDrop(
+              '', option(_browse, l10n.panelProject, LumitIcons.allMedia)),
+          _saveTarget(context, '',
+              option(_shelf, l10n.assetsLibrary, LumitIcons.folders)),
+        ]);
   }
 
   Widget _tree([_LibraryContentsState? live]) {
     final t = ThemeScope.of(context).theme;
-    final pinned = <_Node>[], rows = <_Node>[];
-    void section(_Browse b, List<_Place> places) {
-      final pins = _pins(b).toSet();
-      final title = b.library ? l10n.assetsLibrary : l10n.panelProject;
-      final root = (
-        id: '',
-        name: title,
-        depth: 0,
-        icon: b.library ? LumitIcons.folders : LumitIcons.allMedia,
-        folds: true,
-        count: places.first.count
-      );
-      rows.add((scope: b, place: root, pin: false));
-      int? under = b.shut.contains('') ? -1 : null;
-      for (final p in [
-        ...places.where((v) => v.id.startsWith('~')),
-        ...places.skip(1).where((v) => !v.id.startsWith('~'))
-      ]) {
-        if (pins.contains(p.id)) pinned.add((scope: b, place: p, pin: true));
-        if (under != null && p.depth > under) continue;
-        under = p.folds && b.shut.contains(p.id) ? p.depth : null;
-        rows.add((scope: b, place: p, pin: false));
+    final scope = _shown;
+    final places =
+        live == null ? _places() : _libraryPlaces(live.lib, live._trail);
+    final pins = _pins(scope).toSet();
+    final filters = <_Place>[];
+    final pinned = <_Place>[];
+    final children = <String, List<_Place>>{};
+    for (final place in places) {
+      final parent = place.parent;
+      if (parent == null) {
+        filters.add(place);
+      } else if (pins.contains(place.id)) {
+        pinned.add(place);
+      } else {
+        (children[parent] ??= []).add(place);
+      }
+    }
+    final folders = <(_Place, int)>[];
+    void add(_Place place, int depth) {
+      folders.add((place, depth));
+      if (depth >= 128 || scope.shut.contains(place.id)) return;
+      for (final child in children[place.id] ?? const <_Place>[]) {
+        add(child, depth + 1);
       }
     }
 
-    section(_browse, _places());
-    if (_heardLibrary case final lib?) {
-      section(_shelf, _libraryPlaces(lib, live?._trail ?? const []));
+    for (final folder in [...pinned, ...?children['']]) {
+      add(folder, 0);
     }
-    final entries = [...pinned, ...rows];
     final height = math.max(
         t.tokens.roomed ? 29.0 : 25.0, t.density.timelineChromeControl ?? 0.0);
     return EdgeFade(
         axis: Axis.vertical,
         reach: 16,
         child: ListView.builder(
+            key: PageStorageKey('asset-navigation-${scope._key}'),
             controller: _nav.scroll,
             padding: const EdgeInsetsDirectional.fromSTEB(5, 5, 5, 8),
             itemExtent: height,
-            itemCount: entries.length + (pinned.isEmpty ? 0 : 1),
+            itemCount: filters.length + folders.length + 2,
             itemBuilder: (context, index) {
-              if (pinned.isNotEmpty && index == 0) {
-                return Align(
+              final folderStart = filters.length + 2;
+              if (index == 0 || index == folderStart - 1) {
+                return Container(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 7),
-                        child: Text(t.kickerCase(l10n.fxPinned),
-                            style: t.kicker)));
+                    padding: const EdgeInsetsDirectional.only(start: 7),
+                    decoration: index == 0
+                        ? null
+                        : BoxDecoration(
+                            border: Border(
+                                top: BorderSide(
+                                    width: t.m.edge, color: t.m.line))),
+                    child: Text(
+                        t.kickerCase(index == 0
+                            ? l10n.assetsFilters
+                            : l10n.assetsSidebar),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.kicker));
               }
-              final node = entries[index - (pinned.isEmpty ? 0 : 1)];
+              final (place, depth) = index < folderStart
+                  ? (filters[index - 1], 0)
+                  : folders[index - folderStart];
               return Padding(
                   padding:
                       EdgeInsets.symmetric(vertical: t.tokens.roomed ? 1 : 0),
                   child: LayoutBuilder(
-                      builder: (context, box) =>
-                          _navRow(t, node, box.maxWidth, live)));
+                      builder: (context, box) => _navRow(
+                          t, scope, place, box.maxWidth, live,
+                          depth: depth,
+                          pin: pins.contains(place.id),
+                          fold: children.containsKey(place.id))));
             }));
   }
 
-  Widget _navRow(
-      LumitTheme t, _Node node, double width, _LibraryContentsState? live) {
-    final (:scope, :place, :pin) = node;
+  Widget _navRow(LumitTheme t, _Browse scope, _Place place, double width,
+      _LibraryContentsState? live,
+      {required int depth, required bool pin, required bool fold}) {
     final id = place.id,
         root = id.isEmpty,
         folder = id.isNotEmpty && !id.startsWith('~');
-    final active = scope == _shown && scope.folder == id;
+    final active = scope.folder == id;
     final canPin = folder && !id.contains('|');
-    final fold = !pin && place.folds;
     final closed = scope.shut.contains(id);
     final label = scope.library ? 0 : _labels[id] ?? 0;
     final icon = folder ? _folderColour(t, id, label) : t.textMuted;
     final entry = scope.library ? _heardLibrary?.entries[id] : null;
     final key = root
-        ? 'asset-tab-${scope._key}'
+        ? 'asset-all-${scope._key}'
         : pin
             ? 'asset-pin-${scope._key}-$id'
             : 'asset-place-${scope.library ? "library-" : ""}$id';
@@ -224,21 +238,26 @@ extension _AssetNavigator on _ProjectPanelFrbState {
               if (canPin && (keys.isControlPressed || keys.isMetaPressed)) {
                 _pin(scope, id);
               } else {
-                _visit(scope, id);
+                _nav.overlay = false;
+                if (id == scope.folder) {
+                  _redraw();
+                } else if (live != null) {
+                  live._enter(id, 0);
+                } else {
+                  _enterFolder(id, 0);
+                }
               }
             },
             onTertiaryTapUp: canPin ? (_) => _pin(scope, id) : null,
             onSecondaryTapUp: folder ? (d) => menu(d.globalPosition) : null,
             child: Padding(
                 padding: EdgeInsetsDirectional.only(
-                    start: pin
-                        ? 7
-                        : root
-                            ? 3
-                            : math.min(10 + place.depth * 12.0, width * .32),
-                    end: pin ? 3 : 8),
+                    start: folder
+                        ? math.min(3 + depth * 12.0, math.max(3.0, width - 110))
+                        : 7,
+                    end: canPin ? 3 : 8),
                 child: Row(children: [
-                  if (!pin)
+                  if (folder)
                     SizedBox(
                         width: 16,
                         child: fold
@@ -261,23 +280,26 @@ extension _AssetNavigator on _ProjectPanelFrbState {
                   Expanded(
                       child: Text(place.name,
                           style: t.body.copyWith(
-                              color: active || root
-                                  ? t.textPrimary
-                                  : t.textSecondary,
-                              fontWeight: root ? FontWeight.w600 : null),
+                              color: active ? t.textPrimary : t.textSecondary,
+                              fontWeight: active ? FontWeight.w500 : null),
                           textDirection: nameDirection(place.name),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis)),
                   if (entry?.kind == AssetKind.external) _connectedMark(t),
-                  if (pin)
-                    _button(t, l10n.assetsUnpinFolder, LumitIcons.close,
-                        (_) => _pin(scope, id),
-                        key: ValueKey('asset-unpin-${scope._key}-$id'))
-                  else if (root && width >= 120)
+                  if (place.count != null && width >= (folder ? 145 : 112))
                     Padding(
                         padding: const EdgeInsetsDirectional.only(start: 4),
-                        child: Text('${place.count ?? 0}',
-                            style: projectMetaStyle(t)))
+                        child:
+                            Text('${place.count}', style: projectMetaStyle(t))),
+                  if (canPin)
+                    _button(
+                        t,
+                        pin ? l10n.assetsUnpinFolder : l10n.assetsPinFolder,
+                        pin ? LumitIcons.puppetPinOn : LumitIcons.puppetPin,
+                        (_) => _pin(scope, id),
+                        active: pin,
+                        key: ValueKey(
+                            'asset-${pin ? "unpin" : "pin-button"}-${scope._key}-$id'))
                 ]))));
     if (!folder && !root) return row;
     Widget result = row;
