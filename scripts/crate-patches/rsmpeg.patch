@@ -1,5 +1,5 @@
 diff --git a/src/avcodec/codec.rs b/src/avcodec/codec.rs
-index 4868ea1df..0015157ee 100644
+index 4868ea1df..d13eb068c 100644
 --- a/src/avcodec/codec.rs
 +++ b/src/avcodec/codec.rs
 @@ -86,6 +86,48 @@ impl Iterator for AVCodecIter {
@@ -51,6 +51,32 @@ index 4868ea1df..0015157ee 100644
  impl<'codec> AVCodec {
      /// Return supported framerates of this [`AVCodec`].
      pub fn supported_framerates(&'codec self) -> Option<&'codec [AVRational]> {
+@@ -161,17 +203,12 @@ impl AVCodecContext {
+     pub fn open(&mut self, dict: Option<AVDictionary>) -> Result<Option<AVDictionary>> {
+-        if let Some(mut dict) = dict {
+-            let dict_ptr = {
+-                // Doesn't use into_raw or we will drop the dict when error occurs.
+-                let mut dict_ptr = dict.as_mut_ptr();
+-                unsafe {
+-                    ffi::avcodec_open2(self.as_mut_ptr(), ptr::null_mut(), &mut dict_ptr as *mut _)
+-                }
+-                .upgrade()?;
+-                dict_ptr
++        if let Some(dict) = dict {
++            let mut dict_ptr = dict.into_raw().as_ptr();
++            let result = unsafe {
++                ffi::avcodec_open2(self.as_mut_ptr(), ptr::null_mut(), &mut dict_ptr)
+             };
+-            // If no error, dict's inner pointer is dangling, here we manually drop it by using into_raw().
+-            let _ = dict.into_raw();
+-            Ok(dict_ptr
++            let unused = dict_ptr
+                 .upgrade()
+-                .map(|dict_ptr| unsafe { AVDictionary::from_raw(dict_ptr) }))
++                .map(|ptr| unsafe { AVDictionary::from_raw(ptr) });
++            result.upgrade()?;
++            Ok(unused)
+         } else {
 diff --git a/src/avcodec/parser.rs b/src/avcodec/parser.rs
 index 1367bab7f..d6c0d0781 100644
 --- a/src/avcodec/parser.rs
