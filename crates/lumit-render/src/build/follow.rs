@@ -390,7 +390,10 @@ pub(super) fn wrap(
                     if i == nearer {
                         placed = placed_in(&draws, layer.id, comp, camera);
                     }
-                    LayerInputDraw::Layer(picture_of(comp, draws, camera, at))
+                    LayerInputDraw::Layer(crate::draw::DofInputDraw {
+                        moment: true,
+                        ..picture_of(comp, draws, camera, at)
+                    })
                 })
                 .collect(),
         )
@@ -448,6 +451,7 @@ pub(super) fn wrap(
             paint_time: t,
             flow: None,
             scale: 1.0,
+            held: how == Follow::Hold,
         },
         natural_size: (w, h),
         position: (w * 0.5, h * 0.5),

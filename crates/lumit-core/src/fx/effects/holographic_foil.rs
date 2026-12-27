@@ -52,19 +52,15 @@ pub const BLOCKS: usize = table::ROWS;
 
 const SPECTRUM_OPTIONS: &[&str] = &["Equal", "Daylight", "Tungsten", "LED", "Fluorescent"];
 
-/// The Material choice that draws cracked shards.
+// Material choices, by index.
 pub(super) const SHATTER: u32 = 1;
 
-/// The Material choice that draws flakes in a binder.
 pub(super) const GLITTER: u32 = 2;
 
-/// The Material choice that draws dots on matte metal.
 pub(super) const SPARKLE: u32 = 3;
 
-/// The Material choice that draws a vortex.
 pub(super) const VORTEX: u32 = 4;
 
-/// Holographic foil's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "holographic_foil",
@@ -524,7 +520,6 @@ pub struct HolographicFoil {
     #[slider(min = -180.0, max = 180.0, default = 0.0, unit = Degrees)]
     pub rig_rotation: f32,
 
-    /// Spot A lights the sheet.
     #[toggle(label = "On", default = true)]
     pub spot_a_on: bool,
 
@@ -540,7 +535,6 @@ pub struct HolographicFoil {
     #[slider(label = "Size", min = 0.2, max = 10.0, default = 1.5, hard_min = 0.05, hard_max = 45.0, unit = Degrees)]
     pub spot_a_size: f32,
 
-    /// How bright spot A is.
     #[slider(label = "Intensity", min = 0.0, max = 5000.0, default = 970.0, hard_min = 0.0, unit = Raw)]
     pub spot_a_intensity: f32,
 
@@ -548,11 +542,9 @@ pub struct HolographicFoil {
     #[slider(label = "Distance (m)", min = 0.3, max = 3.0, default = 1.0, hard_min = 0.05, unit = Raw)]
     pub spot_a_distance: f32,
 
-    /// The colour of spot A's light.
     #[choice(label = "Spectrum", options = *SPECTRUM_OPTIONS, default = 0)]
     pub spot_a_spectrum: u32,
 
-    /// Spot B lights the sheet.
     #[toggle(label = "On", default = true)]
     pub spot_b_on: bool,
 
@@ -568,7 +560,6 @@ pub struct HolographicFoil {
     #[slider(label = "Size", min = 0.2, max = 10.0, default = 2.5, hard_min = 0.05, hard_max = 45.0, unit = Degrees)]
     pub spot_b_size: f32,
 
-    /// How bright spot B is.
     #[slider(label = "Intensity", min = 0.0, max = 5000.0, default = 485.0, hard_min = 0.0, unit = Raw)]
     pub spot_b_intensity: f32,
 
@@ -576,11 +567,9 @@ pub struct HolographicFoil {
     #[slider(label = "Distance (m)", min = 0.3, max = 3.0, default = 1.2, hard_min = 0.05, unit = Raw)]
     pub spot_b_distance: f32,
 
-    /// The colour of spot B's light.
     #[choice(label = "Spectrum", options = *SPECTRUM_OPTIONS, default = 0)]
     pub spot_b_spectrum: u32,
 
-    /// Spot C lights the sheet.
     #[toggle(label = "On", default = true)]
     pub spot_c_on: bool,
 
@@ -596,7 +585,6 @@ pub struct HolographicFoil {
     #[slider(label = "Size", min = 0.2, max = 10.0, default = 1.0, hard_min = 0.05, hard_max = 45.0, unit = Degrees)]
     pub spot_c_size: f32,
 
-    /// How bright spot C is.
     #[slider(label = "Intensity", min = 0.0, max = 5000.0, default = 970.0, hard_min = 0.0, unit = Raw)]
     pub spot_c_intensity: f32,
 
@@ -604,11 +592,9 @@ pub struct HolographicFoil {
     #[slider(label = "Distance (m)", min = 0.3, max = 3.0, default = 1.0, hard_min = 0.05, unit = Raw)]
     pub spot_c_distance: f32,
 
-    /// The colour of spot C's light.
     #[choice(label = "Spectrum", options = *SPECTRUM_OPTIONS, default = 0)]
     pub spot_c_spectrum: u32,
 
-    /// The panel lights the sheet.
     #[toggle(label = "On", default = true)]
     pub panel_on: bool,
 
@@ -629,7 +615,6 @@ pub struct HolographicFoil {
     #[slider(label = "Length", min = 1.0, max = 90.0, default = 50.0, hard_min = 0.5, hard_max = 120.0, unit = Degrees)]
     pub panel_length: f32,
 
-    /// How bright the panel is.
     #[slider(label = "Intensity", min = 0.0, max = 50.0, default = 1.6, hard_min = 0.0, unit = Raw)]
     pub panel_intensity: f32,
 
@@ -637,7 +622,6 @@ pub struct HolographicFoil {
     #[slider(label = "Distance (m)", min = 0.3, max = 3.0, default = 0.9, hard_min = 0.05, unit = Raw)]
     pub panel_distance: f32,
 
-    /// The colour of the panel's light.
     #[choice(label = "Spectrum", options = *SPECTRUM_OPTIONS, default = 0)]
     pub panel_spectrum: u32,
 
@@ -853,7 +837,6 @@ pub struct HolographicFoilParams {
 }
 
 impl HolographicFoilParams {
-    /// Mix 0: the picture goes through untouched.
     #[must_use]
     pub fn is_identity(&self) -> bool {
         self.mix <= 0.0
@@ -880,7 +863,6 @@ impl HolographicFoil {
     }
 }
 
-/// Holographic foil's behaviour.
 pub struct HolographicFoilDef;
 
 impl EffectDef for HolographicFoilDef {

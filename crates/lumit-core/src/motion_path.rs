@@ -24,7 +24,6 @@ pub enum MotionPath {
 }
 
 impl MotionPath {
-    /// For serde.
     #[must_use]
     #[allow(clippy::trivially_copy_pass_by_ref)] // serde hands a reference
     pub fn is_straight(&self) -> bool {
@@ -223,8 +222,7 @@ fn segment(at: &impl Fn(usize) -> Point, i: usize, last: usize) -> [Point; 4] {
 /// Where a key's handle on one side sits: along the line from the key before
 /// to the key after, reaching a third of the way to the neighbour on that
 /// side, and further the more the path turns there. That reach is the one a
-/// circle's arc needs, so keys spaced round a circle draw a circle. An end
-/// key gets its own handle in [`curved`].
+/// circle's arc needs, so keys spaced round a circle draw a circle.
 fn handle(before: Option<Point>, key: Point, after: Option<Point>, out: bool) -> Point {
     let (Some(p), Some(n)) = (before, after) else {
         return key;

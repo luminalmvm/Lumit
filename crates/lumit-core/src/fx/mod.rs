@@ -48,9 +48,6 @@ pub mod schema;
 pub mod settle;
 pub mod shader;
 pub mod shape_points;
-/// The layer styles (docs/impl/layer-styles.md): nine named slots a
-/// layer wears, in one pinned order — a second, order-locked list beside the
-/// effect stack rather than entries in the catalogue.
 pub mod styles;
 pub mod temporal;
 

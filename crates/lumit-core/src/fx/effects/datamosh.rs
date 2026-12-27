@@ -9,18 +9,10 @@
 //! out of the decoded window. Either missing (a non-footage layer, or a dropped
 //! decode) is a passthrough, never a fault.
 //!
-//! Two of the numbers are not controls either. The melt ramps from a clean frame
-//! just after each simulated I-frame up to full by the next, which is a function
-//! of the clock; and an older project stores its reach under the old
-//! `streak_length` id. Both are worked out at resolve time through the one hook
-//! that sees the clock and the stored instance ([`EffectDef::resolve_derived`]),
-//! exactly as the hand-written resolve arm worked them out.
-//!
 //! There is no CPU reference through the single-buffer dispatcher, which carries
-//! neither the neighbour nor the field, so `apply_cpu` keeps its identity default
-//! — the passthrough the old `Resolved::Datamosh` arm of `cpu::apply` was. The
-//! §1.6 oracle is [`crate::fx::cpu::datamosh`], exercised directly from the
-//! lumit-gpu test, which can upload both.
+//! neither the neighbour nor the field, so `apply_cpu` keeps its identity
+//! default. The §1.6 oracle is [`crate::fx::cpu::datamosh`], exercised directly
+//! from the lumit-gpu test, which can upload both.
 
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
@@ -115,14 +107,10 @@ impl Datamosh {
         )
     }
 
-    /// What the kernel wants (docs/impl/effect-registry.md §2.4):
-    /// `(intensity, displacement, bloom, steps, mix)`, derived exactly as the old
-    /// resolve arm derived them. The ramp scales the intensity and the reach
-    /// together, so a frame just after a reset is nearly clean; the step count
-    /// tracks the reach because each step advances about one frame of flow, and
-    /// is clamped to the same 2..=64 Motion blur's streak loops (or 1 at a
-    /// sub-frame reach, where a single tap is exact). Both render paths read this
-    /// one method, so the CPU reference and the WGSL kernel cannot drift apart.
+    /// `(intensity, displacement, bloom, steps, mix)`. The step count tracks the
+    /// reach because each step advances about one frame of flow, and is clamped
+    /// to the same 2..=64 Motion blur's streak loops (or 1 at a sub-frame reach,
+    /// where a single tap is exact).
     pub fn packed(self, ramp: f32, displacement: f32) -> (f32, f32, f32, i32, f32) {
         let eff_displacement = (displacement * ramp).max(0.0);
         let steps = if eff_displacement < 1.0 {
@@ -140,9 +128,6 @@ impl Datamosh {
     }
 }
 
-/// Datamosh's behaviour: no CPU reference through the single-buffer dispatcher
-/// (the neighbour and the flow field are textures), so `apply_cpu` keeps its
-/// identity default — the passthrough the old `Resolved::Datamosh` arm was.
 pub struct DatamoshDef;
 
 impl EffectDef for DatamoshDef {
@@ -150,17 +135,10 @@ impl EffectDef for DatamoshDef {
         &<Datamosh as EffectMetadata>::SCHEMA
     }
 
-    /// The melt's ramp and the migrated reach — the whole of what the old resolve
-    /// arm did beyond reading its rows, moved unchanged.
-    ///
     /// The ramp is `(lt ÷ interval) mod 1`, in `f64` and `rem_euclid` so a
     /// negative layer time still lands inside the period rather than reflecting;
     /// a zero or negative interval turns the periodic reset off and the ramp is
     /// exactly 1, which multiplies through as the identity.
-    ///
-    /// The reach reads `displacement`, falling back to the older `streak_length`
-    /// when the newer row is absent — floored at one frame in `f64` before the
-    /// cast, exactly as the arm ordered it.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         let (e, lt) = (cx.inst, cx.lt);
         let fl = |id: &str| e.float_at_with_context(id, lt, cx.context.clone());

@@ -23,8 +23,6 @@ use lumit_fx_macros::Effect;
     // §2.2: an affine grade does not commute with premultiplied alpha,
     // exactly as Contrast's `− pivot` does not.
     premultiplied = false,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "pulls Brightness toward 0 and Contrast toward 0 per pixel: white \
@@ -56,10 +54,7 @@ pub struct Brightness {
 }
 
 impl Brightness {
-    /// The offset, the contrast factor and the mix
-    /// (docs/impl/effect-registry.md §2.4). Both scalars are worked out here,
-    /// once, so the CPU reference and the WGSL kernel multiply by identical
-    /// numbers.
+    /// The offset, the contrast factor and the mix.
     #[must_use]
     pub fn packed(self) -> (f32, f32, f32) {
         (

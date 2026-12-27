@@ -59,30 +59,22 @@ pub struct LensFlareParams {
     pub scale: f32,
     /// Where the light comes from: 0 Manual (the light point above),
     /// 1 Matte (bright sources detected in a referenced layer), 2 Lights
-    /// (prepared for light layers; resolves as Manual until they land).
+    /// (the comp's own Light layers; with none, nothing flares).
     pub source: u32,
     /// Manual mode: the half-width and half-height of the emitting area, in
-    /// raster pixels (px@comp). Zero — the default — is the point source the
-    /// effect has always had; anything larger is an AREA source, whose
-    /// emitting rectangle every ray integrates a different point of, so its
-    /// ghosts take the shape of the source rather than of a point and cost no
-    /// extra rays. Matte mode measures this from the detected source instead
-    /// and ignores the dial.
+    /// raster pixels (px@comp). Zero — the default — is a point source;
+    /// anything larger is an AREA source. Matte mode measures this from the
+    /// detected source instead and ignores the dial.
     pub source_size: [f32; 2],
     /// **Lights mode** (`source == 2`): the comp's own Light layers,
-    /// resolved at this frame and already in raster fractions. Filled by the
-    /// draw builder, which is the only place that can see the rest of the
-    /// composition; empty in every other mode, and an empty list in Lights
-    /// mode is the labelled no-op — a comp with no lights flares with nothing
-    /// rather than falling back to the Manual point, which would put a flare
-    /// somewhere nobody asked for.
+    /// resolved at this frame, in raster pixels.
     ///
     /// A fixed array rather than a `Vec` so these params stay `Copy`, which
     /// the bake cache and the frame-key hash both rely on.
     pub lights: [FlareLight; MAX_SOURCES],
     pub light_count: u32,
-    /// Matte mode: linear luma at/above which a detected source flares fully
-    /// (open above; a soft gate, see `threshold_softness`).
+    /// Matte mode: linear luma above which a detected source flares
+    /// (a soft gate, see `threshold_softness`).
     pub threshold: f32,
     pub threshold_softness: f32,
     /// Scene-linear RGB multiplying every light's colour, in every source
@@ -111,10 +103,8 @@ pub struct LensFlareParams {
     /// Frame-time — never rebakes.
     pub detail: f32,
     /// How the flare element combines with the layer under it — an index
-    /// into [`BLEND_OPTIONS`] (replacing the old Transparent/Black
-    /// Background choice). Default [`BLEND_ADD`], the old Transparent
-    /// behaviour exactly; [`BLEND_NORMAL`] shows the flare alone on its own
-    /// opaque black background, which is what the old Black option was for.
+    /// into [`BLEND_OPTIONS`]. Default [`BLEND_ADD`]; [`BLEND_NORMAL`] shows
+    /// the flare alone on its own opaque black background.
     /// Applies only while the effect is live: the Intensity-0 / Mix-0
     /// passthroughs stay bit-exact whatever this holds.
     pub blend: u32,
@@ -205,9 +195,8 @@ pub fn hood_transmission(pos: [f32; 2], w: u32, h: u32, hood: f32) -> f32 {
 /// ill-defined on a premultiplied light overlay, so they are not listed).
 ///
 /// [`BLEND_NORMAL`] heads the list because it is the odd one out: the flare
-/// element *replaces* the layer, black background and all, which is exactly
-/// the "flare over black" the old Background = Black option existed to
-/// export. Everything from Add down leaves the layer visible.
+/// element *replaces* the layer, black background and all. Everything from
+/// Add down leaves the layer visible.
 pub const BLEND_OPTIONS: &[&str] = &[
     "Normal",
     "Add",
@@ -249,16 +238,13 @@ pub fn flare_blend(mode: u32, d: [f32; 4], e: [f32; 4]) -> [f32; 4] {
     match mode {
         BLEND_NORMAL => [e[0], e[1], e[2], 1.0],
         // 1..: the light-combine table Echo's combine shares, the
-        // layer as backdrop. Index 1 (Add) is bit-identical to the pre-menu
-        // behaviour, so a project that never touched this renders the same.
+        // layer as backdrop.
         m => crate::fx::cpu::light_blend(m - 1, d, e),
     }
 }
 
 /// Per-quality pupil grid side, traced wavelength count, and flare-buffer
-/// scale divisor (docs/08 §3.27's Quality ladder). The pupil grid is the
-/// Halton candidate count's square root — the accepted sample count is a
-/// little under `side²` after the aperture mask.
+/// scale divisor (docs/08 §3.27's Quality ladder).
 pub fn quality_ladder(quality: u32) -> (u32, u32, u32) {
     match quality {
         0 => (32, 3, 2),
@@ -320,11 +306,6 @@ pub const STARBURST_FIELDS: usize = 8;
 /// number: one source is one light, whatever its size. 16 because area
 /// sources anchor on one slot each, and eight anchors starved scenes with
 /// several practicals plus an area source.
-///
-/// An earlier version briefly split this into a separate `MAX_LIGHTS` of 64,
-/// because an area source was then rendered by REPLICATING itself into up to
-/// 5×5 point lights. A light carries its own shape now, so the replication is gone, and with it the four-times-larger
-/// slot table that existed only to hold the copies.
 pub const MAX_SOURCES: usize = 16;
 
 /// Detection tile side, raster pixels (impl note §6). Sixteen, so each edge

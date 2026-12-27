@@ -9,30 +9,11 @@
 //! pin** puts a Corner pin on whichever layer you name, with its four corners
 //! keyframed to sit exactly where the surface is on every frame.
 //!
-//! **The same four corners are also a transform.** Where their centre went is a
-//! position, how far they turned is a rotation, how much they grew is a scale —
-//! so **Create transform keys** writes that movement onto the named layer's own
-//! Position, Rotation and Scale instead, added to whatever it already had.
-//!
-//! **And not everything worth following is flat.** A light on a car, a badge on
-//! a shoulder, two marks on opposite walls of a room: [`Follow`](PlanarTrack::follow)
-//! turns the effect to **one point** or **two points**, each a small box
-//! followed on its own. One box gives a position; two give a position, a turn
-//! and a growth from the line between them — and being separate boxes, they need
-//! no relation to each other at all.
-//!
-//! **Why it is not a mode on Camera track.** The two effects share their first
-//! step and nothing after it. A Camera track answers *where the camera was* —
-//! one answer for a whole clip, keyed to the media file, read by a Camera
-//! layer through a link, with a point cloud and a focal length. A Planar track
-//! answers *where this surface is*, which is a property of the quad the user
-//! drew and not of the file: two of them on one shot are two different
-//! answers, and the second would overwrite the first if they shared a store
-//! entry. Folding the two together would make every row of both conditional on
-//! a mode, and every reading downstream a union that has to be unwrapped
-//! before it can be drawn. docs/08 §4's Tracker row already frames planar
-//! tracking as its own thing — "producing keyframed transforms and corner-pin
-//! data" — beside, not inside, the camera solve. Two effects; one substrate.
+//! **Why it is not a mode on Camera track.** A Camera track gives one answer
+//! for a whole clip, keyed to the media file. A Planar track answers *where
+//! this surface is*, which is a property of the quad the user drew and not of
+//! the file: two of them on one shot are two different answers, and the second
+//! would overwrite the first if they shared a store entry.
 //!
 //! **What is not here.** The status readout is not a parameter, for the reason
 //! the Camera track's is not: "tracking, frame 214 of 900" is live job state,
@@ -46,11 +27,7 @@ use super::camera_track::{DENSITY_DEFAULT, DENSITY_OPTIONS};
 /// The **Follow** row's option labels, in index order: what the analysis is
 /// asked to follow, and therefore what shape of answer it can give.
 ///
-/// *Surface* is a homography over the quad — eight numbers, and the only one of
-/// the three that can produce a real Corner pin. *One point* is one small box,
-/// followed as a slide. *Two points* is two boxes, each followed on its own,
-/// read together as a slide, a turn and a growth. Neither point option assumes
-/// the boxes are on one plane, or on one object.
+/// *Surface* is the only one of the three that can produce a real Corner pin.
 pub const FOLLOW_OPTIONS: &[&str] = &["Surface", "One point", "Two points"];
 
 pub const FOLLOW_DEFAULT: u32 = 0;
@@ -92,9 +69,7 @@ pub struct PlanarTrack {
     /// corner rows below; the two point options read
     /// [`point1_x`](Self::point1_x), [`point2_x`](Self::point2_x) and
     /// [`region`](Self::region) instead, and the corner rows are left alone
-    /// rather than repurposed — the two geometries mean different things and a
-    /// row that changed its meaning under a dropdown is the kind of control
-    /// nobody trusts twice.
+    /// rather than repurposed: the two geometries mean different things.
     #[choice(options = FOLLOW_OPTIONS, default = FOLLOW_DEFAULT, label = "Follow")]
     pub follow: u32,
 
@@ -164,11 +139,6 @@ pub struct PlanarTrack {
     /// One row for both gestures rather than two: it names the layer the track
     /// is being spent on, and a second row would be a second place for the same
     /// answer to be wrong.
-    ///
-    /// The resolved field is a `bool` — whether the row names a layer at all —
-    /// exactly as every other `#[layer]` row's is. The *identity* is read off
-    /// the stored [`EffectValue::Layer`](crate::model::EffectValue::Layer),
-    /// which is what the corner-pin gesture asks for.
     #[layer(label = "Pin layer", self_default = false)]
     pub pin_layer: bool,
 

@@ -1,14 +1,8 @@
 //! Transform points moves, scales and turns a whole stream about an anchor.
 //!
 //! Every point is scaled away from the anchor, turned round it, then placed.
-//! Place says how: moved by Position, moved so the anchor lands on a share
-//! of the composition, or pinned so the anchor lands Position away from one
-//! of the composition's corners, edges or its centre. The anchor is a place
-//! in the frame, in px or as a share of the composition, or a place on the
-//! box round the points. The points' own sizes and rotations stay as they
-//! came unless the two switches say otherwise. The changed stream goes out
-//! on the Points socket, and is drawn as discs unless Mix is 0. Nothing
-//! wired draws nothing.
+//! The points' own sizes and rotations stay as they came unless the two
+//! switches say otherwise.
 
 use crate::fx::effects::vary_points::{
     APPLY_GROUP_WHEN, APPLY_THRESHOLD_WHEN, POINTS_IN, POINTS_OUT,
@@ -125,7 +119,6 @@ pub struct TransformPoints {
     #[slider(min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub anchor_x: f32,
 
-    /// px@comp. See [`anchor_x`](Self::anchor_x).
     #[slider(min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub anchor_y: f32,
 
@@ -140,8 +133,7 @@ pub struct TransformPoints {
     )]
     pub anchor_frame_x: f32,
 
-    /// Per cent, down, from the top edge. See
-    /// [`anchor_frame_x`](Self::anchor_frame_x).
+    /// Per cent, down, from the top edge.
     #[slider(
         label = "Anchor y",
         min = 0.0,
@@ -162,8 +154,7 @@ pub struct TransformPoints {
     )]
     pub anchor_points_x: f32,
 
-    /// Per cent, down, from the top edge. See
-    /// [`anchor_points_x`](Self::anchor_points_x).
+    /// Per cent, down, from the top edge.
     #[slider(
         label = "Anchor on points y",
         min = 0.0,
@@ -231,7 +222,6 @@ pub struct TransformPoints {
     #[slider(min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub position_x: f32,
 
-    /// px@comp, down. See [`position_x`](Self::position_x).
     #[slider(min = -2000.0, max = 2000.0, default = 0.0, unit = Px)]
     pub position_y: f32,
 
@@ -245,7 +235,6 @@ pub struct TransformPoints {
     #[slider(label = "Scale x %", min = 0.0, max = 400.0, default = 100.0, unit = Percent)]
     pub scale_x: f32,
 
-    /// Per cent, down. See [`scale_x`](Self::scale_x).
     #[slider(label = "Scale y %", min = 0.0, max = 400.0, default = 100.0, unit = Percent)]
     pub scale_y: f32,
 

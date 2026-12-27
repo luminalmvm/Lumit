@@ -66,9 +66,7 @@ pub struct Median {
 }
 
 impl Median {
-    /// The hard cap on the raster radius (§3.64 decision 2). The cost is
-    /// `(2r+1)⁴ ÷ 2` compare-exchanges a pixel; this is where that stops being
-    /// a frame time and starts being a coffee break.
+    /// The hard cap on the raster radius (§3.64 decision 2).
     pub const MAX_RADIUS: i32 = 3;
 
     /// The longest sorted run either path carries: `⌈(2R+1)² ÷ 2⌉` at the cap,

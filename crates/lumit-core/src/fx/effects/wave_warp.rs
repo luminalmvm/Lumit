@@ -1,13 +1,5 @@
 //! Wave warp (docs/08 §3.54): a travelling wave across the frame — AE's Wave
 //! Warp.
-//!
-//! **In plain terms.** A wave runs across the picture in the direction you set,
-//! and the picture slides sideways to it — the transverse wave, which is the one
-//! a flag makes. Wave width is the distance between crests, Wave height how far
-//! the picture slides, Phase where along the wave the frame is caught. Wave
-//! speed moves Phase on with layer time, so a fresh wave travels without a key.
-//! Pinning nails chosen edges of the frame down so the wave dies away before it
-//! reaches them.
 
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -31,8 +23,6 @@ use lumit_fx_macros::Effect;
     // Wave speed moves it with layer time under constant controls, so the
     // frame key takes the time.
     seeded = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Wave height per pixel: white slides the full height, grey less, \
@@ -133,10 +123,6 @@ impl WaveWarp {
     /// Turns the wave has travelled by this frame, Wave speed × layer time.
     pub const DERIVED_TRAVEL: ParamId = ParamId::new("derived.travel");
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// direction's sine and cosine are spent here, the wave width becomes a
-    /// reciprocal, Phase becomes turns and the Pinning choice becomes four
-    /// per-edge flags — so the kernel runs no trigonometry and no division.
     /// `travel` is [`Self::DERIVED_TRAVEL`] out of the bag.
     #[must_use]
     pub fn packed(self, travel: f32) -> cpu::WaveWarpParams {

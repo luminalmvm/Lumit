@@ -336,17 +336,8 @@ impl PointsStream {
     /// The same stream in a raster `px_scale` times the size it was evaluated
     /// at.
     ///
-    /// **Why a consumer needs this and a producer does not.** A producer's
-    /// distances arrive already rescaled, because they are rows in its bag and
-    /// the resolve step scales a `Px` row generically (docs/08 §2.3). A stream
-    /// read off a *wire* is not in anybody's bag: it is evaluated once, in
-    /// px@comp, because that is the unit a consumer reads it as data in.
-    /// Turning it into the pixels a frame is being drawn at is therefore one
-    /// multiplication per length — the three position axes, the three speed
-    /// axes, the diameter — and the camera taking the same factor it takes
-    /// for Particulate ([`Projection::rescaled`]). At full resolution
-    /// `px_scale` is 1 and every number is the bits it already was, which is
-    /// what makes preview and export identical by construction.
+    /// A stream read off a *wire* is evaluated once, in px@comp, because that is
+    /// the unit a consumer reads it as data in.
     #[must_use]
     pub fn rescaled(&self, px_scale: f32) -> PointsStream {
         let s = px_scale.max(1e-6);

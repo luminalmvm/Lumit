@@ -2,19 +2,11 @@
 //! size, so a preview can decode it no bigger (Settings → Performance →
 //! Decode footage at shown size).
 //!
-//! # In plain terms
-//!
-//! A 4K clip scaled to 30% in a 1080p composition shows about 1150 pixels
-//! across, yet it was decoded at 3840 and shrunk on the card every frame. The
-//! decode, the upload and the cache all paid for pixels nobody saw. This
-//! answers how small the clip can be decoded and still look the same.
-//!
 //! The idea follows Venturi's "Decode at the size media show at"
 //! (github.com/VenturiVideo/Venturi pull 108, GPL-3.0-or-later): the largest
 //! scale a clip reaches, keys included, rounded up in steps of √2 so a scale
 //! being animated does not drop the cache at every frame. No code is taken from
-//! it; Lumit already decodes to a width for its preview resolutions, so only
-//! the width had to be worked out.
+//! it.
 //!
 //! **Only where nothing else reads the pixels at their own size.** A layer
 //! with a parent, in 3D, with masks, paint, a puppet, effects, styles or a

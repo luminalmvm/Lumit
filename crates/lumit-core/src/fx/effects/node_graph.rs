@@ -301,9 +301,6 @@ impl EffectDef for NodeGraphDef {
 
     /// The rows this instance's own Inputs copy declares (§1.5), cached per
     /// distinct list - so this is a hash and a map lookup on the render path.
-    ///
-    /// They are **offered**, not adopted: what the document stores is still the
-    /// document's, and the stored values are what render.
     fn derived(&self, inst: &EffectInstance) -> &'static [ParamSchema] {
         input_rows(&inputs_of(inst))
     }

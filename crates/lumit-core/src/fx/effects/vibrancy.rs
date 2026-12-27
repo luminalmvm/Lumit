@@ -13,8 +13,6 @@ use lumit_fx_macros::Effect;
     roi = Exact,
     // §2.2: grading premultiplied shifts matte edges.
     premultiplied = false,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Amount per pixel: white applies the full Amount, grey a \
@@ -40,10 +38,6 @@ pub struct Vibrancy {
 }
 
 impl Vibrancy {
-    /// The numbers the kernel multiplies by (docs/impl/effect-registry.md
-    /// §2.4). Both render paths read this one method, so the CPU reference and
-    /// the WGSL kernel cannot drift apart.
-    ///
     /// Floored at 0 (neutral), open above: the per-pixel factor
     /// extrapolates cleanly, so no upper clamp.
     pub fn packed(self) -> (f32, f32) {

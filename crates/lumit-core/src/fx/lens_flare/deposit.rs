@@ -11,8 +11,7 @@ pub const MIN_AREA_FRAC: f32 = 3e-3;
 /// Shortest half-axis a splat's footprint may have, px: the anti-alias floor.
 /// A ray whose local footprint collapses below a pixel still deposits over
 /// roughly one, so a caustic line is a line and not a row of dropped
-/// sub-pixel points — the job [`MIN_QUAD_PX`]'s inflation used to do, without
-/// the sliver cases that came with connecting rays.
+/// sub-pixel points.
 pub const MIN_SPLAT_AXIS_PX: f32 = 0.75;
 
 /// One traced corner: landing px, geometric weight (housing feather × iris
@@ -28,8 +27,8 @@ pub(crate) type Corner = ([f32; 2], f32, [f32; 3]);
 /// ("use the grid to speed things up then smooth it"). Spelled in
 /// `fx_lens_flare_deposit.wgsl` too, pinned by test.
 ///
-/// It was 48, then 16. Each step down about halves the pixels a wide splat
-/// touches, and the finest level still draws every edge.
+/// Halving it about halves the pixels a wide splat touches, and the finest
+/// level still draws every edge.
 pub const DEPOSIT_SPAN_PX: f32 = 8.0;
 
 /// Past [`DEPOSIT_SPAN_PX`] a splat only moves down a level while it stays
@@ -216,12 +215,9 @@ pub(crate) fn rim_steps(
 /// parallelogram `centre ± a1 ± a2` tiles the grid exactly once.
 ///
 /// **The LONGER of the two one-sided differences, not their average**. On a
-/// smooth map the two sides agree and this is the central difference it
-/// always was. Under an area source they do not: the source offsets hop by
-/// design, and wherever the two neighbours happened to land on the same side
-/// their average cancelled toward zero — a collapsed splat
-/// sitting between two wide gaps, quasi-periodically across the whole
-/// ghost, which is exactly the woven mesh the owner photographed. Taking
+/// smooth map the two sides agree. Under an area source they do not, and
+/// wherever the two neighbours land on the same side their average cancels
+/// toward zero — a collapsed splat sitting between two wide gaps. Taking
 /// the longer side makes under-coverage impossible; the cost is overlap,
 /// and overlap is only blur.
 pub(crate) fn ray_axes(
@@ -304,15 +300,8 @@ pub(crate) fn band_drift(bands: &[Vec<Option<Corner>>], band: usize, at: usize) 
 /// unity, like the tent — but unlike the tent it is **C¹**: no kink where one
 /// cell meets the next.
 ///
-/// That difference is the whole reason it is here. A tent reconstructs a
-/// surface with a crease along every cell boundary, and the eye finds creases
-/// even when they are tiny — it is the same Mach-band sensitivity that makes a
-/// polygon silhouette visible in smooth shading. Measured on a real frame, the
-/// residual against a local mean falls from 2.42% to 1.91%, and the character
-/// of what is left changes from a lattice to ordinary image detail.
-///
-/// It is the standard answer in the simulation literature for exactly this
-/// symptom, where it goes by "grid imprinting" or "cell-crossing noise".
+/// A tent reconstructs a surface with a crease along every cell boundary, and
+/// the eye finds creases even when they are tiny.
 #[inline]
 fn bspline_q(t: f32) -> f32 {
     let a = t.abs();
@@ -324,38 +313,17 @@ fn bspline_q(t: f32) -> f32 {
     }
 }
 
-/// Deposit one ray's flux over its footprint: a separable tent centred on the
-/// ray, reaching **one full grid step** in each direction, so the tents of
-/// neighbouring rays overlap and sum to one. Flux is conserved exactly —
-/// except at a caustic, where the density cap (see [`MIN_AREA_FRAC`])
-/// deliberately sheds the divergence. The WGSL splat quad and fragment mirror
-/// this arithmetic op for op.
-///
-/// # Why the kernel reaches past its own cell
+/// Deposit one ray's flux over its footprint: a separable quadratic B-spline
+/// centred on the ray, reaching **one and a half grid steps** in each
+/// direction, so the kernels of neighbouring rays overlap and sum to one. Flux
+/// is conserved exactly — except at a caustic, where the density cap (see
+/// [`MIN_AREA_FRAC`]) deliberately sheds the divergence. The WGSL splat quad
+/// and fragment mirror this arithmetic op for op.
 ///
 /// `a1` and `a2` are **half**-axes: a full step between neighbouring rays is
-/// `2·a1`. The tent used to have a support of `±a1`, half a step — so
-/// two neighbouring tents met exactly at the point where both had fallen to
-/// zero. That is not a partition of unity; it is a lattice of separate
-/// pyramids with a seam of zero along every cell boundary. Summed over the
-/// grid it reconstructs a **woven grid of dark lines at the ray spacing**,
-/// with brighter ridges along the two pupil axes through each ghost's centre,
-/// and stepped rims where the seams cross a silhouette. Energy was still
-/// conserved, which is why every flux test passed and the artefact was
-/// visible on screen anyway.
-///
-/// A linear B-spline partitions unity when its support is **twice** the sample
-/// spacing — tents at spacing `h` reaching `±h`. Here the spacing is `2·a1`,
-/// so the reach is `±2·a1`, which is what the kernel below evaluates. The
-/// integral grows by 4 with it, so the peak is divided by 4 and the deposited
-/// flux is unchanged; `area` and the density cap keep their meaning in
-/// half-axis units, untouched.
-///
-/// The kernel widened again, to the quadratic B-spline's one and a half
-/// steps, because a tent is only C⁰ and the crease at each cell boundary is
-/// itself visible. Nine cells a splat against the original one, and that is
-/// the price of a reconstruction that does not print its own sampling grid on
-/// the picture.
+/// `2·a1`. A support of only `±a1` leaves a seam of zero along every cell
+/// boundary, a **woven grid of dark lines at the ray spacing** that every flux
+/// test passes.
 ///
 /// A span cap limits what one splat may COST: a splat whose kernel span
 /// exceeds [`DEPOSIT_SPAN_PX`] deposits into a coarser level of the pyramid
@@ -460,9 +428,7 @@ pub(crate) fn splat_ray(
     // The density cap: the divisor never drops below the launch cell's
     // capped fraction. A soft light's spread counts towards the area.
     let divisor = det.abs().max(1e-6).max(MIN_AREA_FRAC * cap_area_px * grown);
-    // Divided by four beside the reach doubling above: the tent over ±2 in
-    // each axis integrates to 4x the parallelogram's area, so the flux the
-    // ray deposits is exactly what it was.
+    // Divided by four: the B-spline integrates to 4 in half-axis units.
     let peak = [
         flux_rgb[0] / (4.0 * divisor),
         flux_rgb[1] / (4.0 * divisor),

@@ -11,9 +11,7 @@
 //! every consumer of it, and pretending otherwise would be pretending.
 //!
 //! **What is not here.** The model itself, which is an addon the user installs
-//! from Settings and Lumit never ships (docs/impl/addons.md). Without it the
-//! effect wears a calm badge saying which pack is missing, renders identity,
-//! and keeps every value it holds.
+//! from Settings and Lumit never ships (docs/impl/addons.md).
 //!
 //! **What is not here either.** The progress. "Frame 214 of 900" is live job
 //! state, and a string row pretending to be a parameter would put a progress
@@ -108,15 +106,8 @@ pub struct Depth {
     pub folder: Option<u32>,
 }
 
-/// The Depth effect's behaviour: draw the plane the analysis filed for this
-/// source frame, where it stands in the stack.
-///
-/// An **image operation**, like the Roto brush and unlike the two tracking
-/// handles: those hold a job whose answer another layer reads, and this one
-/// holds a job whose answer is a picture drawn right here - which is also what
-/// lets another layer read it, through the ordinary matte and layer-input
-/// carriages. Outside the analysed span it is a passthrough with an honest span
-/// reading, never a held neighbouring plane.
+/// Outside the analysed span this is a passthrough, never a held neighbouring
+/// plane.
 pub struct DepthDef;
 
 impl EffectDef for DepthDef {

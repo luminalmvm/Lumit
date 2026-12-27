@@ -1,11 +1,6 @@
 //! Venetian blinds (docs/08 §3.70): the frame closed by a rank of slats — AE's
 //! Venetian Blinds.
 //!
-//! **In plain terms.** The picture is cut into stripes, and each stripe opens
-//! from its own middle until nothing is left — a window blind being closed.
-//! Completion says how far it has got, Direction which way the slats run, Width
-//! how wide one slat is, and Feather how soft its edges are.
-//!
 //! It is [`super::linear_wipe`] with one line added: the distance across the
 //! frame is folded into a single slat before it is thresholded, so one edge
 //! becomes a rank of them.
@@ -26,8 +21,6 @@ use lumit_fx_macros::Effect;
     // The picture is scaled by a coverage, which is the premultiplied form of
     // "less of this pixel" (§3.46's reasoning).
     premultiplied = true,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Completion per pixel: the slats stand further open where the \
@@ -73,8 +66,6 @@ pub struct VenetianBlinds {
 }
 
 impl VenetianBlinds {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// one trigonometric pair is taken here, host-side, for §1.6's reason;
     /// `(sin θ, −cos θ)` is "from straight up, clockwise" on a raster whose y
     /// grows downward. The slats' anchor is *not* here — they sit on the frame's
     /// own middle, which the kernel knows and the host does not (§3.46's

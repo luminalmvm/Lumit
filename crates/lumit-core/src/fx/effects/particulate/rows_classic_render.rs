@@ -6,10 +6,6 @@ use lumit_fx_macros::Rows;
 pub struct ClassicRender {
     /// What a particle is drawn as. All three are the same instanced quad with
     /// a different coverage inside it ([`points::RenderMode`]).
-    ///
-    /// The option list is [`points::RenderMode::OPTIONS`] rather than a second
-    /// copy of the words, so the labels and `RenderMode::from_code` cannot come
-    /// to disagree about which index means what.
     #[choice(label = "Mode", options = *points::RenderMode::OPTIONS, default = 0)]
     pub mode: u32,
 

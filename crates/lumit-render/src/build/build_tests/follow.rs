@@ -468,6 +468,28 @@ fn echo_time_spaces_the_echoes() {
 }
 
 #[test]
+fn echoes_a_whole_number_of_frames_apart_land_on_those_frames() {
+    let echo = [effect_with("echo", &[("echoes", 16.0)])];
+    let at = |fps: f64, frame: f64| {
+        let (t, dt) = (lumit_core::time::on_grid(frame / fps), 1.0 / fps);
+        lumit_core::fx::follow::neighbour_times(&echo, t, t, dt)
+            .into_iter()
+            .map(|(offset, at, _)| (frame - at * fps, -offset, at))
+            .collect::<Vec<_>>()
+    };
+    for (fps, step) in [(30.0, 1), (30000.0 / 1001.0, 1), (60.0, 2)] {
+        for (back, k, seen) in at(fps, 40.0) {
+            assert!((back - f64::from(k * step)).abs() < 1e-5, "{fps}: {back}");
+            let next = at(fps, 40.0 + f64::from(step));
+            let again = next.iter().find(|(_, other, _)| *other == k + 1);
+            assert!(k == 16 || again.is_some_and(|n| n.2.to_bits() == seen.to_bits()));
+        }
+    }
+    let between = at(24.0, 40.0).iter().find(|e| e.1 == 1).unwrap().0;
+    assert!((between - 0.7992).abs() < 1e-3, "{between}");
+}
+
+#[test]
 fn an_expression_on_a_time_effect_reads_its_own_layer_and_the_comps_time() {
     use lumit_core::model::{EffectValue, FootageItem, MediaRef, ProjectItem};
     let mut warp = effect_with("timewarp", &[]);

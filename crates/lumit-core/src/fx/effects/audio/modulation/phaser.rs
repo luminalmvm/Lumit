@@ -1,5 +1,4 @@
-//! Phaser: a chain of all-passes swept by an oscillator
-//! (docs/impl/audio-effects.md §4).
+//! Phaser: a chain of all-passes swept by an oscillator.
 //!
 //! # In plain terms
 //!
@@ -20,8 +19,6 @@
 //! note asks for first order and because a first-order section turns a
 //! quarter cycle at its own frequency, which is what puts one notch per pair
 //! of stages.
-//!
-//! Latency and tail are both nought, so neither is overridden.
 
 use std::f64::consts::PI;
 use std::sync::{Arc, Mutex};
@@ -176,8 +173,6 @@ struct PhaserState {
 
 struct PhaserAudio {
     rate: f64,
-    /// Behind a mutex because `process` takes `&self`; uncontended by
-    /// construction, since one instance is driven by one bake.
     state: Mutex<PhaserState>,
 }
 

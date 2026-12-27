@@ -457,3 +457,37 @@ fn a_combined_outline_starts_in_one_place_at_every_size() {
         }
     }
 }
+
+#[test]
+fn a_combined_outline_starts_in_one_place_on_a_curve_too() {
+    let k = 0.552_284_749_8 * 100.0;
+    let round = |x: f64, y: f64| BezierPath {
+        vertices: [
+            ((x + 100.0, y), (0.0, -k), (0.0, k)),
+            ((x, y + 100.0), (k, 0.0), (-k, 0.0)),
+            ((x - 100.0, y), (0.0, k), (0.0, -k)),
+            ((x, y - 100.0), (-k, 0.0), (k, 0.0)),
+        ]
+        .map(|(pos, tan_in, tan_out)| Vertex {
+            pos,
+            tan_in,
+            tan_out,
+        })
+        .to_vec(),
+        closed: true,
+    };
+    let mut second = item(round(260.0, 217.0));
+    second.combine = 1;
+    let contents = entries(vec![item(round(200.0, 200.0)), second]);
+    let items = modifier::lowered(&contents);
+    let start = |px: Option<f64>| {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        art.placed(&Affine::IDENTITY)[0].vertices[0].pos
+    };
+    let fine = start(Some(50.0));
+    for px in [None, Some(0.25), Some(0.5), Some(1.0), Some(2.0), Some(7.0)] {
+        let got = start(px);
+        let off = (got.0 - fine.0).hypot(got.1 - fine.1);
+        assert!(off < 0.05, "{got:?} at {px:?}, {fine:?} when fine");
+    }
+}

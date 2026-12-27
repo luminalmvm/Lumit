@@ -1,10 +1,5 @@
 //! Vegas (docs/08 §3.76): marching lights along the picture's contours — AE's
-//! Vegas, its Image Contours half.
-//!
-//! **In plain terms.** The effect finds a contour in the picture — the line
-//! where its brightness (or its alpha) crosses a level you choose — and runs a
-//! dashed stroke along it. Turn Rotation and the dashes march, which is the
-//! chasing-lights look the effect is named for.
+//! Vegas.
 //!
 //! Two things are worth knowing about how it works, because they are what make
 //! the controls mean what they say. The contour is a **level set**, not an edge
@@ -13,12 +8,6 @@
 //! along the contour's own direction, because an effect that never traces a path
 //! has no arc length to count segments around — §3.76's second decision, and
 //! where AE's Segments becomes Lumit's Segment length.
-//!
-//! **AE's Mask/Path source is carried too**: pick Mask/Path and the
-//! dashes march round a mask you have drawn instead of round a contour the
-//! effect found. That half is a different kernel — the shared path drawing
-//! §3.78 and §3.79 also use — and on it Segment length means what AE's Segments
-//! means, because there is a real arc length to count round.
 
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
@@ -39,8 +28,6 @@ use lumit_fx_macros::Effect;
     roi = PaddedPx(1.0),
     premultiplied = true,
     enabled_when = VEGAS_ENABLED_WHEN,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Opacity per pixel: white draws the stroke in full, grey faintly, black nothing at all",
@@ -160,9 +147,6 @@ pub const VEGAS_ENABLED_WHEN: &[crate::fx::schema::EnabledWhen] = &[
 ];
 
 impl Vegas {
-    /// The [`source`](Self::source) option that reads a mask instead of the
-    /// picture. Named because three places test for it and a bare 2
-    /// in any of them would be the one that went stale.
     pub const SOURCE_MASK_PATH: u32 = 2;
 
     /// Raster pixels per comp pixel (§2.3), pushed at resolve because the seam
@@ -179,12 +163,6 @@ impl Vegas {
         self.source == Self::SOURCE_MASK_PATH
     }
 
-    /// The Mask/Path half's bundle: the same stroke, laid on a mask's own line.
-    /// Shares every control with the contour half — Width, Hardness, Segment
-    /// length, Length, Rotation, Colour, Opacity — because it is the same
-    /// stroke, and drops only Threshold, which has no meaning without a picture
-    /// to take a level of.
-    ///
     /// **Segment length is AE's Segments here.** The dashes are spaced by
     /// measured distance *round the path*, so they stay evenly spaced however
     /// hard it curves — the price §3.76's third decision pays on a contour, and
@@ -215,8 +193,7 @@ impl Vegas {
         p
     }
 
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// one reciprocal and the soft band are taken here and floored, so neither
+    /// The one reciprocal and the soft band are taken here and floored, so neither
     /// path divides by a zero-width stroke or a zero-length segment (docs/14 §4).
     #[must_use]
     pub fn packed(self) -> cpu::VegasParams {

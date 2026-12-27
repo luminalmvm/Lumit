@@ -52,8 +52,6 @@ const RANGE_DB: f64 = -60.0;
     category = Audio,
     cost = Trivial,
     roi = Exact,
-    // Sound, and no picture at all: no matte row, and nothing to draw
-    // (docs/impl/audio-effects.md §2).
     matte = false,
 )]
 pub struct AudioGate {
@@ -83,7 +81,6 @@ pub struct AudioGate {
     pub range: f32,
 }
 
-/// The Gate's behaviour: one live instance per bake.
 pub struct AudioGateDef;
 
 impl EffectDef for AudioGateDef {
