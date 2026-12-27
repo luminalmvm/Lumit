@@ -90,6 +90,7 @@ pub fn kernels<const N: usize>(
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+#[allow(clippy::expect_used)]
 mod tests {
     use super::Compiling;
 
