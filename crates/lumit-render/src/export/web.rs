@@ -29,6 +29,7 @@ const IN_FLIGHT: usize = 2;
 const WAIT: Duration = Duration::from_millis(4);
 
 pub struct WebExport {
+    analyses: Arc<crate::retained::ExportAnalyses>,
     doc: Arc<Document>,
     comp: Uuid,
     spec: ExportSpec,
@@ -124,6 +125,7 @@ pub fn start(
         total: span.total,
     });
     let export = WebExport {
+        analyses: crate::retained::ExportAnalyses::current(&doc),
         pack,
         channels: usize::from(spec.audio_layout.channels()),
         doc,
@@ -151,7 +153,8 @@ impl WebExport {
     /// One step: how long to leave it before the next, or `None` once the
     /// export has ended and said how.
     pub fn step(&mut self) -> Option<Duration> {
-        match self.advance() {
+        let analyses = self.analyses.clone();
+        match analyses.with(|| self.advance()) {
             Ok(Some(wait)) => Some(wait),
             Ok(None) => {
                 for (path, text) in &self.captions {

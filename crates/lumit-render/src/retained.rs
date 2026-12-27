@@ -1,0 +1,91 @@
+use crate::{planes, roto, track};
+use lumit_core::analysis::{Points, View};
+use lumit_core::model::{Document, ProjectItem};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct ExportAnalyses {
+    pub(crate) planes: HashMap<Uuid, Arc<planes::PlaneRun>>,
+    pub(crate) mattes: HashMap<Uuid, Arc<roto::RotoRun>>,
+    pub(crate) cameras: HashMap<Uuid, Vec<Arc<track::Solved>>>,
+    pub(crate) planar: HashMap<Uuid, Arc<track::PlanarSolved>>,
+    points: Arc<Points>,
+}
+
+thread_local! {
+    static CAPTURED: RefCell<Option<Arc<ExportAnalyses>>> = const { RefCell::new(None) };
+}
+
+pub(crate) static EXPORT: View<ExportAnalyses> = View(&CAPTURED);
+
+impl ExportAnalyses {
+    #[must_use]
+    pub fn new(doc: &Document) -> Arc<Self> {
+        let mut results = Self::default();
+        let mut points = Points::default();
+        for item in &doc.items {
+            match item {
+                ProjectItem::Footage(f) => track::solves::capture(f.id, &mut results.cameras),
+                ProjectItem::Composition(comp) => {
+                    track::solves::capture(comp.id, &mut results.cameras);
+                    for fx in comp.effects() {
+                        let id = fx.id;
+                        if let Some(run) = planes::analysed(id) {
+                            results.planes.insert(id, run);
+                        }
+                        if let Some(run) = roto::propagated(id) {
+                            results.mattes.insert(id, run);
+                        }
+                        if let Some(track) = track::planar(id) {
+                            results.planar.insert(id, track);
+                        }
+                        points.capture(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        results.points = Arc::new(points);
+        Arc::new(results)
+    }
+
+    pub(crate) fn current(doc: &Document) -> Arc<Self> {
+        CAPTURED
+            .with_borrow(Clone::clone)
+            .unwrap_or_else(|| Self::new(doc))
+    }
+
+    pub fn with<R>(self: &Arc<Self>, read: impl FnOnce() -> R) -> R {
+        EXPORT.with(self.clone(), || self.points.with(read))
+    }
+}
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Weak;
+
+#[derive(Default)]
+pub(crate) struct Warming(HashMap<Uuid, Weak<AtomicBool>>);
+
+impl Warming {
+    pub(crate) fn register(&mut self, id: Uuid) -> Arc<AtomicBool> {
+        let flag = self.0.get(&id).and_then(Weak::upgrade).unwrap_or_default();
+        self.0.insert(id, Arc::downgrade(&flag));
+        flag
+    }
+
+    pub(crate) fn forget(&mut self, closing: impl Fn(&Uuid) -> bool) {
+        self.0.retain(|id, weak| {
+            let Some(flag) = weak.upgrade() else {
+                return false;
+            };
+            if closing(id) {
+                flag.store(true, Ordering::Relaxed);
+                return false;
+            }
+            true
+        });
+    }
+}

@@ -303,3 +303,172 @@ fn a_file_name_says_which_preset_it_came_from() {
     assert_eq!(named("", both), "Intro export.mp4");
     assert_eq!(named("Client: rough", None), "export.mp4");
 }
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn file_new_keeps_the_exported_depth_camera_and_cut_out() {
+    use crate::api::composition::BridgeCompSettings;
+    use crate::api::effect::BridgeRational;
+    use crate::api::state::LumitBridgeState;
+    use lumit_core::fx::builtins::instantiate;
+    use lumit_core::roto::{RotoBlock, RotoPrompt, ROTO_BRUSH};
+    use lumit_media::encode::{sequence_frame_path, ImageFormat};
+    use lumit_render::export::{start, ExportEvent, ExportSpec};
+    use lumit_render::{planes, roto, track};
+    use lumit_track::solve::{CameraSolve, PoseSource, SolveSegment, SolvedPose};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use uuid::Uuid;
+
+    let _store = crate::api::tests::track_store_test();
+    let _queue = crate::api::tests::export_queue_test();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let settings = BridgeCompSettings {
+        name: "Shot".into(),
+        width: 64,
+        height: 48,
+        fps_num: 25,
+        fps_den: 1,
+        duration: BridgeRational { num: 1, den: 1 },
+        background: [0.0, 0.0, 0.0, 1.0],
+        shutter_angle: 180.0,
+        motion_blur_samples: 16,
+        motion_blur_limit: 128,
+    };
+    let comp = project
+        .new_composition("Shot".into(), Some(settings))
+        .unwrap();
+    let footage = project.import_footage("tracked.mov".into()).unwrap();
+    comp.add_footage_layer(&footage, false, None, None).unwrap();
+    let shot = comp.get_layers().unwrap()[0];
+    shot.add_effect(lumit_core::track::CAMERA_TRACK.to_owned())
+        .unwrap();
+    crate::api::track::add_solved_camera(shot).unwrap();
+    let solid = comp.add_solid_layer(None).unwrap();
+    let store = project.state().unwrap().read().unwrap().store.clone();
+    let mut doc = store.snapshot();
+    let scene = Arc::make_mut(&mut doc).comp_mut(comp.id()).unwrap();
+    scene
+        .layers
+        .iter_mut()
+        .find(|l| l.id == shot.id())
+        .unwrap()
+        .switches
+        .visible = false;
+    let layer = scene
+        .layers
+        .iter_mut()
+        .find(|l| l.id == solid.id())
+        .unwrap();
+    layer.switches.three_d = true;
+    let depth = instantiate(lumit_core::planes::DEPTH).unwrap();
+    let mut brush = instantiate(ROTO_BRUSH).unwrap();
+    brush.roto = Some(RotoBlock {
+        base_frame: Some(0),
+        prompts: vec![RotoPrompt {
+            id: Uuid::now_v7(),
+            frame: 0,
+            points: vec![(12.0, 12.0)],
+            labels: vec![1],
+        }],
+        ..RotoBlock::default()
+    });
+    let (depth_id, brush_id) = (depth.id, brush.id);
+    layer.effects = vec![depth, brush];
+    store.replace_document((*doc).clone());
+
+    let plane = planes::PlaneOut {
+        width: 64,
+        height: 48,
+        kind: planes::PlaneKind::Depth,
+        data: (0..64 * 48)
+            .flat_map(|i| ((i % 64 * 1000) as u16).to_le_bytes())
+            .collect(),
+    };
+    let depth_frames: Vec<_> = (0..6).map(|frame| (frame, plane.clone())).collect();
+    planes::publish(
+        depth_id,
+        planes::run_from_planes(25.0, 6, "test", &depth_frames).unwrap(),
+    );
+    let matte: Vec<u8> = (0..64 * 48)
+        .map(|i| if i % 64 < 32 { 255 } else { 0 })
+        .collect();
+    let mattes: Vec<_> = (0..6)
+        .map(|frame| (frame, [1; 32], matte.clone()))
+        .collect();
+    roto::publish(
+        brush_id,
+        roto::run_from_planes(64, 48, 25.0, 6, &mattes).unwrap(),
+    );
+    let solve = CameraSolve {
+        poses: (0..6)
+            .map(|frame| SolvedPose {
+                frame,
+                rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                position: [32.0 + frame as f64, 24.0, -64.0],
+                segment: 0,
+                focal_px: 64.0,
+                mean_reprojection_px: 0.0,
+                source: PoseSource::Keyframe,
+            })
+            .collect(),
+        segments: vec![SolveSegment {
+            first_frame: 0,
+            last_frame: 5,
+            focal_px: 64.0,
+            ramp: false,
+        }],
+        points: vec![],
+        keyframes: vec![0, 5],
+        mean_reprojection_px: 0.0,
+        notes: vec![],
+    };
+    track::publish(footage.id(), 25.0, 6, solve);
+    let dir = tempfile::tempdir().unwrap();
+    let render = |name: &str, close: bool| {
+        let path = dir.path().join(name);
+        let spec = ExportSpec {
+            format: lumit_render::export::format::ExportFormat::Images(ImageFormat::Png),
+            range: Some((0, 6)),
+            include_audio: false,
+            ..ExportSpec::default()
+        };
+        let handle = start(doc.clone(), comp.id(), Vec::new(), path.clone(), spec);
+        if close {
+            handle.hold(true);
+        }
+        loop {
+            match handle.events.recv_timeout(Duration::from_secs(90)).unwrap() {
+                ExportEvent::Progress { frame: 0, .. } if close => {
+                    project.close().unwrap();
+                    let new = LumitBridgeState::new_project(None).unwrap();
+                    handle.hold(false);
+                    assert!(planes::analysed(depth_id).is_none());
+                    assert!(track::solved(footage.id(), 0).is_none());
+                    assert!(roto::propagated(brush_id).is_none());
+                    new.close().unwrap();
+                }
+                ExportEvent::Done(_) => break,
+                ExportEvent::Failed(error) if error.starts_with("export renderer:") => {
+                    lumit_gpu::no_adapter();
+                    return None;
+                }
+                ExportEvent::Failed(error) => panic!("{error}"),
+                _ => {}
+            }
+        }
+        Some(
+            (1..=6)
+                .map(|n| std::fs::read(sequence_frame_path(&path, n)).unwrap())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let Some(before) = render("before.png", false) else {
+        project.close().unwrap();
+        return;
+    };
+    let after = render("after.png", true).unwrap();
+    for (a, b) in before.iter().zip(&after) {
+        assert!(a == b, "a frame changed on File > New");
+    }
+}
