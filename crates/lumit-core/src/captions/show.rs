@@ -260,7 +260,7 @@ pub(crate) fn interval(
         let Source { layer, clock } = source;
         let edge = |s: f64| {
             clock
-                .placed(t, |t| place(doc, &layer, heard.item, s, t, 0))
+                .placed(t, |t| place(doc, layer, heard.item, s, t, 0))
                 .map(|(at, _)| at)
                 .or_else(|| {
                     (heard.speed.abs() > 1e-6).then(|| t + (s - heard.source) / heard.speed)

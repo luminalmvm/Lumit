@@ -788,7 +788,7 @@ pub(super) fn feed_effect_stack(
                                 let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
                                 feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
                                 if !src.paint.is_empty() {
-                                    crate::paint_key::feed(h, &src.paint, slt);
+                                    crate::paint_key::feed(h, doc, comp, src, slt);
                                 }
                                 let comp_time = clocks.comp_time(src.id, t);
                                 feed_placement(h, doc, comp, src, slt, comp_time);
@@ -803,7 +803,7 @@ pub(super) fn feed_effect_stack(
                                 let mode = e.layer_source(&p.id);
                                 h.update(&[mode.key_byte()]);
                                 if mode.applies_masks() && !src.masks.is_empty() {
-                                    matte::feed_masks(h, src, slt);
+                                    matte::feed_masks(h, doc, comp, src, slt);
                                 }
                                 puppet_key::feed_puppet(h, src, slt);
                                 // Effects-and-masks input: the referenced layer is

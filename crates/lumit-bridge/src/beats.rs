@@ -71,9 +71,9 @@ pub(crate) struct Detected {
 const RATE: u32 = 48_000;
 
 /// How much of a detection the mixdown is. It decodes every audible source,
-/// which is where the seconds go (docs/impl/beat-detection.md §4); the FFTs
-/// over the mixed samples are the rest. The marking at the end is the caller's
-/// and closes the bar at one.
+/// which is where the seconds go (docs/impl/beat-detection.md §4), and each
+/// step of it is listened to as it is mixed. Picking the beats out of that is
+/// the rest. The marking at the end is the caller's and closes the bar at one.
 const MIX_SHARE: f64 = 0.85;
 
 /// How many analyses may be waiting for the worker. Past this the caller does
@@ -193,7 +193,8 @@ fn analyse(
 
     // The mix before the master, with the row asked for heard as if soloed:
     // the engine decides how far through it is.
-    let samples = lumit_render::mix::mixdown::mixdown(
+    let mut finder = lumit_audio::beat::BeatFinder::new(RATE);
+    lumit_render::mix::mixdown::mixdown_in_steps(
         document,
         composition,
         jobs,
@@ -201,11 +202,14 @@ fn analyse(
         duration_seconds,
         false,
         listen,
-        &mut |done| on_progress(MIX_SHARE * done),
+        &mut |step, done| {
+            finder.hear(step);
+            on_progress(MIX_SHARE * done);
+        },
     );
     let delta =
         lumit_audio::beat::delta_from_sensitivity(options.sensitivity_percent.clamp(0, 100) as u8);
-    let analysis = lumit_audio::beat::analyse_stereo(&samples, RATE, delta);
+    let analysis = finder.finish(delta);
 
     let held = composition.beat_grid.filter(|g| g.by_hand);
     let bpm = if let Some(grid) = held {

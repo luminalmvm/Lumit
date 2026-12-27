@@ -1645,7 +1645,7 @@
   "crates/lumit-render/src/plan/moments.rs": 16,
   "crates/lumit-render/src/plan/synthesis_key.rs": 6,
   "crates/lumit-render/src/plan/tests.rs": 23,
-  "crates/lumit-render/src/planes.rs": 362,
+  "crates/lumit-render/src/planes.rs": 270,
   "crates/lumit-render/src/planes/blend.rs": 6,
   "crates/lumit-render/src/planes/folder.rs": 11,
   "crates/lumit-render/src/planes/lazy.rs": 4,
