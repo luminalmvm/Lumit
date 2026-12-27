@@ -53,7 +53,9 @@ pub(super) fn places_moved(
     lumit_core::fx::params::ParamId,
     lumit_core::fx::params::Value,
 )> {
-    use lumit_core::fx::effects::{lens_flare::LensFlare, sprite_flare::SpriteFlare};
+    use lumit_core::fx::effects::{
+        energy_line::EnergyLine, lens_flare::LensFlare, sprite_flare::SpriteFlare,
+    };
     use lumit_core::fx::{params::ParamId, params::Value};
     let schema = def.schema();
     let name = schema.match_name;
@@ -77,6 +79,14 @@ pub(super) fn places_moved(
                 {
                     let (x, y) = (x + by[0] as f32 / scale, y + by[1] as f32 / scale);
                     (id, Value::Vec4([x, y, gain, size]))
+                }
+                (Value::Vec4(line), _)
+                    if name == "energy_line" && EnergyLine::DERIVED_SAMPLE_LINE.contains(&id) =>
+                {
+                    let [x, y] = by.map(|n| n as f32 / scale);
+                    let [from_x, from_y, to_x, to_y] = line;
+                    let line = [from_x + x, from_y + y, to_x + x, to_y + y];
+                    (id, Value::Vec4(line))
                 }
                 (Value::Colour([x, y, across, down]), _)
                     if name == "lens_flare" && LensFlare::DERIVED_LIGHT_GEOMETRY.contains(&id) =>
