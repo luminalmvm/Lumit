@@ -5620,15 +5620,17 @@ mod tests {
             doc.items.push(ProjectItem::Composition(comp.into()));
         }
 
-        let started = std::time::Instant::now();
-        let used = doc
-            .items
-            .iter()
-            .filter(|i| doc.item_is_used(i.id()))
-            .count();
-        let elapsed = started.elapsed();
-
-        assert_eq!(used, 1_000, "every footage item is placed; no comp is");
+        let sweep = || {
+            let started = std::time::Instant::now();
+            let used = doc.items.iter().filter(|i| doc.item_is_used(i.id()));
+            assert_eq!(
+                used.count(),
+                1_000,
+                "every footage item is placed; no comp is"
+            );
+            started.elapsed()
+        };
+        let elapsed = (0..5).map(|_| sweep()).min().unwrap_or_default();
         // Generous against a loaded CI machine; the point is the order of
         // magnitude, not the number.
         assert!(
