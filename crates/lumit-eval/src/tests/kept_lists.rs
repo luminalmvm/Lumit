@@ -61,7 +61,12 @@ fn masks_and_paint_are_named_as_they_always_were() {
             h.finalize().to_hex().to_string()
         })
     };
-    let expected = names(&copy);
+    let expected = [
+        "f7ce65d846c0db57a9cc25a7e375ee34bea110de53368f6abf2c9a12aa797e0b",
+        "d1881122f01a20f2f28971affbd615950d68392299bfe5d5a20ab81d64d8ac98",
+        "d837f7aff430507fb452a9a60fef9d7f77419cdcdecbec004cda53422c34f720",
+    ];
+    assert_eq!(names(&copy), expected);
     assert_eq!(names(comp), expected);
     assert_eq!(names(comp), expected, "read back");
 }
