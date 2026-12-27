@@ -722,11 +722,13 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std:
         .iter_mut()
         .find(|p| p.id == "colour_over_life")
         .ok_or("colour over life")?;
-    colour.value = crate::model::EffectValue::Gradient(vec![crate::shape::GradientStop {
+    let stops = vec![crate::shape::GradientStop {
         position: ramp(1.),
         colour: std::array::from_fn(|_| ramp(0.025)),
         opacity: ramp(2.),
-    }]);
+        midpoint: 50.,
+    }];
+    colour.value = crate::model::EffectValue::Gradient(stops.into());
     c.inputs = Some(inputs);
     let trimmed = c.trim_start(rat(2, 1)).expect("trimmed");
     let restored = trimmed.extend_start(rat(0, 1)).expect("extended");
@@ -734,12 +736,12 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std:
     assert_eq!(restored.inputs, c.inputs);
     let (left, right) = c.cut(rat(2, 1)).expect("a cut inside the clip");
 
-    let Some(crate::model::EffectValue::Gradient(stops)) =
+    let Some(crate::model::EffectValue::Gradient(held)) =
         right.effects[0].param("colour_over_life")
     else {
         return Err("gradient lost".into());
     };
-    let at_cut = stops.first().ok_or("missing stop")?;
+    let at_cut = held.stops.first().ok_or("missing stop")?;
     assert_eq!(at_cut.position.value_at(0.), 20.);
     assert_eq!(at_cut.opacity.value_at(0.), 40.);
     assert!(at_cut

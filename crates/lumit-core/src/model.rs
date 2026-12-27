@@ -11,6 +11,7 @@ mod axis_modes;
 mod blend_mode;
 pub mod blending;
 pub(crate) mod dependencies;
+mod kept_param;
 mod light;
 mod light_file;
 mod material;
@@ -1470,21 +1471,20 @@ pub enum EffectValue {
     /// the box the rows beside it place. Static, and straightened on read
     /// ([`crate::fx::shape_points::ShapePoints::sanitised`]) as a curve is.
     Shape(Vec<[f32; 2]>),
-    /// A Gradient row's stops between its two colour rows, a shape gradient's
-    /// own stops. Static, and read through
-    /// [`crate::fx::colour_stops::ColourStops::sanitised`].
-    Gradient(Vec<crate::shape::GradientStop>),
+    /// A Gradient row's ramp between its two colour rows, with a shape
+    /// gradient's own stops. Static, and read through
+    /// [`crate::fx::colour_stops::ColourStops::of`].
+    Gradient(crate::fx::colour_stops::ColourRamp),
 }
 
 /// One named parameter on an effect instance. `id` is the stable snake_case
 /// identifier (expressions address it; the UI shows the declared label).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "kept_param::Read")]
 pub struct EffectParam {
     pub id: String,
     pub value: EffectValue,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_keys: Option<Property>,
-    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
