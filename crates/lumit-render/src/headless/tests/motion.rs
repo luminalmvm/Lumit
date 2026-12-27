@@ -434,3 +434,45 @@ fn a_retimed_group_slows_the_words_inside_it() {
         assert_ne!(frame(false, 20), frame(false, 10), "counts: {counts}");
     }
 }
+
+#[test]
+fn motion_blur_reads_an_expression_at_the_time_of_its_group() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let mut frame = |turn: Property| {
+        let (mut doc, comp_id, _) = matrix_base(64, 64, LinearColour([0.1, 0.1, 0.1, 1.0]));
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.motion_blur.enabled = true;
+        let layer = &mut comp.layers[0];
+        layer.switches.motion_blur = true;
+        layer.transform.position_x = turn;
+        let group = lumit_core::group::LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Fast".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(ramp(0.0, 3.0, 1)),
+            members: vec![layer.id],
+            effects: Vec::new(),
+        };
+        comp.groups.push(group);
+        let doc = DocumentStore::new(doc).snapshot();
+        r.render_rgba(&doc, comp_id, 10, 1.0).unwrap().0
+    };
+    let mut driven = Property::fixed(0.0);
+    driven.animation = lumit_core::anim::Animation::Expression("time * 40.0".into());
+    let keyed = frame(ramp(0.0, 120.0, 3));
+    assert_ne!(keyed, frame(Property::fixed(40.0)));
+    let off = keyed
+        .iter()
+        .zip(&frame(driven))
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(off < Some(3), "{off:?}");
+}

@@ -125,7 +125,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"effect-room");
     }
 
-    super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
+    super::motion_blur::feed(h, doc, comp, layer, t, clocks, stamper);
 
     // The effect stack (docs/08): each live effect's identity, version and
     // evaluated parameters are content — the version bump is what retires

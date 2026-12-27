@@ -208,3 +208,4 @@ section below, and when the release note is written the lines move into it.
 - Motion blur keeps its blur on a layer's last frame, where that frame came out sharp.
 - Depth points with **Density** below 100 keep their cover in an export smaller than the composition, where they thinned out.
 - The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.
+- Motion blur on a layer placed by an expression inside a retimed layer group follows the speed of the group, where it was drawn somewhere else.
