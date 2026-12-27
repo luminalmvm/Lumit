@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/gradient_stops_popover.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -112,11 +113,24 @@ void main() {
   double still(BridgeScalar s) => (s as BridgeScalar_Static).field0;
 
   Future<bool> press(
-      WidgetTester tester, LumitUiState ui, LogicalKeyboardKey key) async {
-    final took = ui.penKeys.any((takes) => takes(KeyDownEvent(
-        physicalKey: PhysicalKeyboardKey.keyA,
-        logicalKey: key,
-        timeStamp: Duration.zero)));
+      WidgetTester tester, LumitUiState ui, LogicalKeyboardKey key,
+      {int repeats = 0}) async {
+    var took = false;
+    bool shell(KeyEvent event) {
+      if (event is! KeyUpEvent &&
+          FocusManager.instance.primaryFocus is! ControlFocusNode) {
+        took = ui.penKeys.any((takes) => takes(event)) || took;
+      }
+      return took;
+    }
+
+    HardwareKeyboard.instance.addHandler(shell);
+    await tester.sendKeyDownEvent(key);
+    for (var i = 0; i < repeats; i++) {
+      await tester.sendKeyRepeatEvent(key);
+    }
+    await tester.sendKeyUpEvent(key);
+    HardwareKeyboard.instance.removeHandler(shell);
     await tester.pumpAndSettle();
     return took;
   }
@@ -137,12 +151,25 @@ void main() {
     p.state.notifyDocumentChanged();
     await tester.pumpAndSettle();
     expect(still(p.item().gradientStops.single.position), closeTo(51, 0.01));
+    await press(tester, p.ui, LogicalKeyboardKey.arrowRight, repeats: 8);
+    expect(still(p.item().gradientStops.single.position), closeTo(60, 0.01));
+    p.state.project!.undo();
+    p.state.notifyDocumentChanged();
+    await tester.pumpAndSettle();
+    expect(still(p.item().gradientStops.single.position), closeTo(51, 0.01));
 
     await press(tester, p.ui, LogicalKeyboardKey.arrowDown);
     await press(tester, p.ui, LogicalKeyboardKey.arrowLeft);
     expect(still(p.item().gradientEndPosition), 99);
     await press(tester, p.ui, LogicalKeyboardKey.arrowUp);
-    await press(tester, p.ui, LogicalKeyboardKey.delete);
+    final bar = tester.getRect(find.byKey(const ValueKey<String>('grad-ramp')));
+    final hand = await tester
+        .startGesture(Offset(bar.left + 14 + (bar.width - 28) * 0.51, bar.top + 50));
+    expect(await press(tester, p.ui, LogicalKeyboardKey.delete), isTrue);
+    await hand.up();
+    expect(p.item().gradientStops, hasLength(1),
+        reason: 'a stop in hand stays, and the layer is not deleted');
+    await press(tester, p.ui, LogicalKeyboardKey.delete, repeats: 3);
     expect(p.item().gradientStops, isEmpty);
 
     expect(await press(tester, p.ui, LogicalKeyboardKey.space), isFalse);
@@ -187,6 +214,25 @@ void main() {
     p.state.project!.undo();
     expect(p.item().gradientStops, hasLength(1));
     expect(p.item().fill, _colour(1, 0, 0));
+  });
+
+  testWidgets('opened from the keyboard, the keys are the editor\'s',
+      (tester) async {
+    final p = await open(tester);
+    closeLumitPopups();
+    await tester.pumpAndSettle();
+    Focus.of(tester.element(find.descendant(
+            of: find.byType(RampChip), matching: find.byType(CustomPaint))))
+        .requestFocus();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, isA<ControlFocusNode>());
+    await press(tester, p.ui, LogicalKeyboardKey.enter);
+    expect(find.byKey(const ValueKey<String>('grad-editor')), findsOneWidget);
+    expect(await press(tester, p.ui, LogicalKeyboardKey.enter), isTrue);
+    expect(p.item().gradientStops, hasLength(1));
+    closeLumitPopups();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, isA<ControlFocusNode>());
   });
 
   testWidgets('a midpoint dragged is one step, and Escape writes nothing',
@@ -281,8 +327,10 @@ void main() {
         'fx-gradient-${layer.getEffects().single.id()}-colour_over_life')));
     await tester.pumpAndSettle();
     await press(tester, p.uiState, LogicalKeyboardKey.enter);
-    await tester.tap(find.byKey(const ValueKey<String>('grad-reverse')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const ValueKey<String>('grad-reverse')));
+      await tester.pumpAndSettle();
+    }
     final after = values();
     BridgeColour colour(Map<String, BridgeEffectValue> of, String id) =>
         (of[id]! as BridgeEffectValue_Colour).field0;
@@ -292,8 +340,10 @@ void main() {
 
     p.state.project!.undo();
     expect(colour(values(), 'colour'), colour(before, 'colour'));
+    p.state.project!.undo();
+    p.state.project!.undo();
     expect(values()['colour_over_life'], isNot(before['colour_over_life']),
-        reason: 'only the reverse is undone');
+        reason: 'only the reverses are undone');
     p.state.project!.undo();
     expect(values()['colour_over_life'], before['colour_over_life']);
   });

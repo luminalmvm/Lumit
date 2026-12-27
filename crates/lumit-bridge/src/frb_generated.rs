@@ -46935,9 +46935,11 @@ impl SseDecode for crate::api::effect::BridgeParamKind {
             15 => {
                 let mut var_from = <String>::sse_decode(deserializer);
                 let mut var_to = <String>::sse_decode(deserializer);
+                let mut var_max = <f64>::sse_decode(deserializer);
                 return crate::api::effect::BridgeParamKind::Gradient {
                     from: var_from,
                     to: var_to,
+                    max: var_max,
                 };
             }
             16 => {
@@ -65427,10 +65429,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeParamKind {
                 [13.into_dart(), default.into_into_dart().into_dart()].into_dart()
             }
             crate::api::effect::BridgeParamKind::Shape => [14.into_dart()].into_dart(),
-            crate::api::effect::BridgeParamKind::Gradient { from, to } => [
+            crate::api::effect::BridgeParamKind::Gradient { from, to, max } => [
                 15.into_dart(),
                 from.into_into_dart().into_dart(),
                 to.into_into_dart().into_dart(),
+                max.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::effect::BridgeParamKind::Slider {
@@ -76199,10 +76202,11 @@ impl SseEncode for crate::api::effect::BridgeParamKind {
             crate::api::effect::BridgeParamKind::Shape => {
                 <i32>::sse_encode(14, serializer);
             }
-            crate::api::effect::BridgeParamKind::Gradient { from, to } => {
+            crate::api::effect::BridgeParamKind::Gradient { from, to, max } => {
                 <i32>::sse_encode(15, serializer);
                 <String>::sse_encode(from, serializer);
                 <String>::sse_encode(to, serializer);
+                <f64>::sse_encode(max, serializer);
             }
             crate::api::effect::BridgeParamKind::Slider {
                 default,

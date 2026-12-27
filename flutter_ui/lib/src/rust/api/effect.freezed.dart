@@ -2709,7 +2709,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult Function(BridgeUnsetMask unset)? maskPath,
     TResult Function(List<Float32List> default_)? curve,
     TResult Function()? shape,
-    TResult Function(String from, String to)? gradient,
+    TResult Function(String from, String to, double max)? gradient,
     TResult Function(double default_, double min, double max, bool log)? slider,
     TResult Function()? action,
     required TResult orElse(),
@@ -2749,7 +2749,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Shape() when shape != null:
         return shape();
       case BridgeParamKind_Gradient() when gradient != null:
-        return gradient(_that.from, _that.to);
+        return gradient(_that.from, _that.to, _that.max);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action() when action != null:
@@ -2796,7 +2796,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     required TResult Function(BridgeUnsetMask unset) maskPath,
     required TResult Function(List<Float32List> default_) curve,
     required TResult Function() shape,
-    required TResult Function(String from, String to) gradient,
+    required TResult Function(String from, String to, double max) gradient,
     required TResult Function(double default_, double min, double max, bool log)
         slider,
     required TResult Function() action,
@@ -2836,7 +2836,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Shape():
         return shape();
       case BridgeParamKind_Gradient():
-        return gradient(_that.from, _that.to);
+        return gradient(_that.from, _that.to, _that.max);
       case BridgeParamKind_Slider():
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action():
@@ -2879,7 +2879,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
     TResult? Function(BridgeUnsetMask unset)? maskPath,
     TResult? Function(List<Float32List> default_)? curve,
     TResult? Function()? shape,
-    TResult? Function(String from, String to)? gradient,
+    TResult? Function(String from, String to, double max)? gradient,
     TResult? Function(double default_, double min, double max, bool log)?
         slider,
     TResult? Function()? action,
@@ -2919,7 +2919,7 @@ extension BridgeParamKindPatterns on BridgeParamKind {
       case BridgeParamKind_Shape() when shape != null:
         return shape();
       case BridgeParamKind_Gradient() when gradient != null:
-        return gradient(_that.from, _that.to);
+        return gradient(_that.from, _that.to, _that.max);
       case BridgeParamKind_Slider() when slider != null:
         return slider(_that.default_, _that.min, _that.max, _that.log);
       case BridgeParamKind_Action() when action != null:
@@ -3915,11 +3915,13 @@ class BridgeParamKind_Shape extends BridgeParamKind {
 /// @nodoc
 
 class BridgeParamKind_Gradient extends BridgeParamKind {
-  const BridgeParamKind_Gradient({required this.from, required this.to})
+  const BridgeParamKind_Gradient(
+      {required this.from, required this.to, required this.max})
       : super._();
 
   final String from;
   final String to;
+  final double max;
 
   /// Create a copy of BridgeParamKind
   /// with the given fields replaced by the non-null parameter values.
@@ -3935,15 +3937,16 @@ class BridgeParamKind_Gradient extends BridgeParamKind {
         (other.runtimeType == runtimeType &&
             other is BridgeParamKind_Gradient &&
             (identical(other.from, from) || other.from == from) &&
-            (identical(other.to, to) || other.to == to));
+            (identical(other.to, to) || other.to == to) &&
+            (identical(other.max, max) || other.max == max));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, from, to);
+  int get hashCode => Object.hash(runtimeType, from, to, max);
 
   @override
   String toString() {
-    return 'BridgeParamKind.gradient(from: $from, to: $to)';
+    return 'BridgeParamKind.gradient(from: $from, to: $to, max: $max)';
   }
 }
 
@@ -3954,7 +3957,7 @@ abstract mixin class $BridgeParamKind_GradientCopyWith<$Res>
           $Res Function(BridgeParamKind_Gradient) _then) =
       _$BridgeParamKind_GradientCopyWithImpl;
   @useResult
-  $Res call({String from, String to});
+  $Res call({String from, String to, double max});
 }
 
 /// @nodoc
@@ -3971,6 +3974,7 @@ class _$BridgeParamKind_GradientCopyWithImpl<$Res>
   $Res call({
     Object? from = null,
     Object? to = null,
+    Object? max = null,
   }) {
     return _then(BridgeParamKind_Gradient(
       from: null == from
@@ -3981,6 +3985,10 @@ class _$BridgeParamKind_GradientCopyWithImpl<$Res>
           ? _self.to
           : to // ignore: cast_nullable_to_non_nullable
               as String,
+      max: null == max
+          ? _self.max
+          : max // ignore: cast_nullable_to_non_nullable
+              as double,
     ));
   }
 }

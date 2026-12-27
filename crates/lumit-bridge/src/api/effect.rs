@@ -1483,6 +1483,7 @@ pub enum BridgeParamKind {
     Gradient {
         from: String,
         to: String,
+        max: f64,
     },
     /// A closed range, drawn as a track and thumb with the value
     /// beside it. `min`/`max` are the travel *and* the hard bound — that is
@@ -1544,7 +1545,28 @@ pub fn list_parameters(effect: String) -> Vec<BridgeParamInfo> {
         return Vec::new();
     };
 
-    schema.params.iter().map(bridge_param).collect()
+    bridge_params(schema.params)
+}
+
+fn bridge_params(params: &[lumit_core::fx::schema::ParamSchema]) -> Vec<BridgeParamInfo> {
+    use lumit_core::fx::schema::ParamKind;
+
+    let ceiling = |id: &str| {
+        params.iter().find_map(|p| match p.kind {
+            ParamKind::Colour { range, .. } if p.id == id => Some(range.1),
+            _ => None,
+        })
+    };
+    params
+        .iter()
+        .map(|param| {
+            let mut info = bridge_param(param);
+            if let BridgeParamKind::Gradient { from, max, .. } = &mut info.kind {
+                *max = ceiling(from).unwrap_or(1.0);
+            }
+            info
+        })
+        .collect()
 }
 
 /// One declared row, as the panel reads it.
@@ -1657,6 +1679,7 @@ pub(crate) fn bridge_param(param: &lumit_core::fx::schema::ParamSchema) -> Bridg
         ParamKind::Gradient { from, to } => BridgeParamKind::Gradient {
             from: from.to_owned(),
             to: to.to_owned(),
+            max: 1.0,
         },
         // A button. The row crosses so the panel can draw one;
         // the *value* never does, because there is none — the press
@@ -3361,10 +3384,8 @@ impl BridgeEffectInstance {
         else {
             return Vec::new();
         };
-        def.schema()
-            .params
-            .iter()
-            .map(bridge_param)
+        bridge_params(def.schema().params)
+            .into_iter()
             .chain(def.derived(&self.effect).iter().map(bridge_derived_param))
             .collect()
     }

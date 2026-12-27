@@ -387,6 +387,21 @@ class EffectParamRowFrb extends StatelessWidget {
             })) {
       return false;
     }
+    if ((param.kind, value)
+        case (
+          BridgeParamKind_Gradient(:final from, :final to),
+          BridgeEffectValue_Gradient(:final stops)
+        )) {
+      return [
+        for (final row in [from, to])
+          if (siblings[row] case BridgeEffectValue_Colour(:final field0)) ...[
+            field0.r,
+            field0.g,
+            field0.b,
+          ],
+        for (final s in stops) ...scalarsOf(s),
+      ].every((s) => s is BridgeScalar_Static);
+    }
     final scalars = _animatableScalarsOf(value);
     return scalars == null || scalars.every((s) => s is BridgeScalar_Static);
   }
@@ -1430,7 +1445,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
       // The ramp, from one colour row to the other through the stops this
       // row holds. A click opens it to edit the stops.
-      case BridgeParamKind_Gradient(:final from, :final to):
+      case BridgeParamKind_Gradient(:final from, :final to, :final max):
         if (value
             case BridgeEffectValue_Gradient(
               :final start,
@@ -1469,66 +1484,71 @@ class EffectParamRowFrb extends StatelessWidget {
             BridgeEffectValue_Choice(:final field0) => field0.toInt(),
             _ => null,
           };
-          double middle(int side) => midpoints.elementAtOrNull(side) ?? 50;
+          final owner = currentLayer;
+          final shared = owner == null
+              ? null
+              : rampMixing(
+                  Provider.of<LumitUiState>(context, listen: false), owner);
+          RampStop side(String row, int i, double place) {
+            final colour = edge(row);
+            final midpoint = midpoints.elementAtOrNull(i) ?? 50.0;
+            return RampStop(
+              position: place,
+              colour: colour,
+              midpoint: midpoint,
+              stored: BridgeGradientStop(
+                position: BridgeScalar.static_(place),
+                colour: switch (siblings[row]) {
+                  BridgeEffectValue_Colour(:final field0) => field0,
+                  _ => stillColour(colour),
+                },
+                opacity: const BridgeScalar.static_(100),
+                midpoint: midpoint,
+              ),
+            );
+          }
+
           final ramp = GradientRamp(
-            start: RampStop(
-                position: start, colour: edge(from), midpoint: middle(0)),
-            end: RampStop(position: end, colour: edge(to), midpoint: middle(1)),
+            start: side(from, 0, start),
+            end: side(to, 1, end),
             between: [
               for (final s in held)
                 RampStop(
+                    stored: s,
                     position: at(s.position),
                     colour: stopColour(s.colour),
                     opacity: at(s.opacity),
                     midpoint: s.midpoint),
             ],
             choice: mixing ?? 0,
-            project: switch (currentLayer) {
-              final owner? when (mixing ?? 0) == 0 =>
-                ProjectReference(internalid: owner.internalprojectId)
-                    .colourMixing(),
-              _ => oklabMixing,
-            },
+            project: shared?.project ?? oklabMixing,
           );
-          Map<String, BridgeEffectValue> written(GradientRamp r) => {
-                param.id: BridgeEffectValue.gradient(
-                  start: r.start.position,
-                  end: r.end.position,
-                  midpoints: Float64List.fromList(
-                      [r.start.midpoint, r.end.midpoint]),
-                  stops: [
-                    for (final s in r.between)
-                      BridgeGradientStop(
-                        position: BridgeScalar.static_(s.position),
-                        colour: stillColour(s.colour),
-                        opacity: BridgeScalar.static_(s.opacity),
-                        midpoint: s.midpoint,
-                      ),
-                  ],
-                ),
-                for (final (row, now, was) in [
-                  (from, r.start.colour, ramp.start.colour),
-                  (to, r.end.colour, ramp.end.colour),
-                ])
-                  if (siblings[row]
-                      case BridgeEffectValue_Colour(:final field0)
-                      when now != was &&
-                          ![field0.r, field0.g, field0.b].any(_bareExpression))
-                    row: BridgeEffectValue.colour(BridgeColour(
-                      r: scalarWithValueAt(field0.r, now.r, comp, frame),
-                      g: scalarWithValueAt(field0.g, now.g, comp, frame),
-                      b: scalarWithValueAt(field0.b, now.b, comp, frame),
-                      a: field0.a,
-                    )),
-                if (mixing != null && r.choice != mixing)
-                  'colour_mixing': BridgeEffectValue.choice(r.choice),
-              };
+          Map<String, BridgeEffectValue> written(GradientRamp r) {
+            BridgeScalar key(BridgeScalar was, double to) =>
+                scalarWithValueAt(was, to, comp, frame);
+            return {
+              param.id: BridgeEffectValue.gradient(
+                start: r.start.position,
+                end: r.end.position,
+                midpoints:
+                    Float64List.fromList([r.start.midpoint, r.end.midpoint]),
+                stops: [for (final s in r.between) s.written(key)],
+              ),
+              for (final (row, stop) in [(from, r.start), (to, r.end)])
+                if (siblings.containsKey(row))
+                  row: BridgeEffectValue.colour(stop.written(key).colour),
+              if (mixing != null)
+                'colour_mixing': BridgeEffectValue.choice(r.choice),
+            };
+          }
+
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
             solidEnds: true,
             rowMenu: true,
-            edits: () => RampEdits(
+            max: max,
+            edits: RampEdits(
               onPreview: (r) => written(r)
                   .forEach((row, value) => onLive(effectId, row, value)),
               onCommit: (r) {

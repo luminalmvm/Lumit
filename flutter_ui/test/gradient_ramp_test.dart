@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 
 BridgeColourRgba _rgb(double r, double g, double b) =>
     BridgeColourRgba(r: r, g: g, b: b, a: 1);
@@ -72,6 +74,65 @@ void main() {
     expect(ramp.removed(1)!.end.position, 70);
     expect(ramp.removed(2)!.between.single.position, 30);
     expect(_ramp().removed(0), isNull);
+    final crossed = _ramp(between: [
+      RampStop(position: 40, colour: _rgb(0, 1, 0)),
+      RampStop(position: 60, colour: _rgb(1, 1, 0)),
+    ]).withStop(0, RampStop(position: 80, colour: _rgb(1, 0, 0)));
+    expect(crossed.removed(0)!.start.position, 60);
+  });
+
+  test('stops past an end keep the engine\'s order', () {
+    final ramp = _ramp(between: [
+      RampStop(position: 180, colour: _rgb(1, 1, 0)),
+      RampStop(position: 120, colour: _rgb(0, 1, 0)),
+      RampStop(position: 40, colour: _rgb(1, 1, 1)),
+    ], choice: 3);
+    expect(ramp.order, [0, 4, 3, 2, 1]);
+    expect(_of(ramp.at(70)), _near([0.5, 1, 0.5]));
+    expect(_of(ramp.at(100)), [0, 0, 1]);
+  });
+
+  test('keys and expressions go with the colour that holds them', () {
+    BridgeScalar still(double v) => BridgeScalar.static_(v);
+    BridgeKeyframe at(int second, double value, double speed) => BridgeKeyframe(
+        time: BridgeRational(num: second, den: 1),
+        value: value,
+        interpIn: BridgeSideInterp.bezier(
+            BridgeBezierSide(speed: speed, influence: 30)),
+        interpOut: const BridgeSideInterp.linear());
+    final script =
+        BridgeScalar.expression('time', BridgeExpressionLanguage.values.first);
+    RampStop stop(double position, BridgeScalar red, BridgeScalar place) =>
+        RampStop(
+          position: position,
+          colour: _rgb(0.2, 0, 0),
+          stored: BridgeGradientStop(
+              position: place,
+              colour:
+                  BridgeColour(r: red, g: still(0), b: still(0), a: still(1)),
+              opacity: still(100),
+              midpoint: 50),
+        );
+    final ramp = GradientRamp(
+      start: stop(0, script, still(0)),
+      end: stop(100, still(0.2), still(100)),
+      between: [
+        stop(20, still(0.2), BridgeScalar.keyframed([at(0, 20, 8), at(1, 40, 8)]))
+      ],
+    ).held;
+    BridgeScalar key(BridgeScalar was, double to) => still(-1);
+
+    final back = ramp.reversed;
+    expect(back.end.written(key).colour.r, script);
+    expect(back.start.written(key).colour.r, still(0.2));
+    expect(back.between.single.written(key).position,
+        BridgeScalar.keyframed([at(0, 80, -8), at(1, 60, -8)]));
+    expect(back.reversed.between.single.written(key).position,
+        ramp.between.single.stored!.position);
+    final moved = ramp.between.single.copyWith(position: 30);
+    expect(moved.written(key).position, still(-1));
+    expect(ramp.removed(0)!.start.written(key).position,
+        ramp.between.single.stored!.position);
   });
 
   test('a gradient goes to CSS and back', () {
@@ -105,6 +166,13 @@ void main() {
     expect(places('#264653'), isNull);
     expect(places('some words'), isNull);
     expect(places('linear-gradient('), isNull);
+    expect(places('linear-gradient(red, #fff 50%, #00f)'), isNull);
+    expect(places('radial-gradient(circle at 50% 50%, #fff, #00f)'), [0, 100]);
+    expect(places('#fff ${'word ' * 4000}'), isNull);
+    final named = GradientRamp.fromText(
+        'linear-gradient(hsl(120, 100%, 50%), oklch(62.8% 0.2577 29.23))')!;
+    expect(_of(named.start), _near([0, 1, 0]));
+    expect(_of(named.end), _near([1, 0, 0]));
     expect(places(''), isNull);
   });
 }

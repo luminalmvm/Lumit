@@ -43442,6 +43442,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return BridgeParamKind_Gradient(
           from: dco_decode_String(raw[1]),
           to: dco_decode_String(raw[2]),
+          max: dco_decode_f_64(raw[3]),
         );
       case 16:
         return BridgeParamKind_Slider(
@@ -55189,7 +55190,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 15:
         var var_from = sse_decode_String(deserializer);
         var var_to = sse_decode_String(deserializer);
-        return BridgeParamKind_Gradient(from: var_from, to: var_to);
+        var var_max = sse_decode_f_64(deserializer);
+        return BridgeParamKind_Gradient(
+            from: var_from, to: var_to, max: var_max);
       case 16:
         var var_default_ = sse_decode_f_64(deserializer);
         var var_min = sse_decode_f_64(deserializer);
@@ -67857,10 +67860,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_list_list_prim_f_32_strict(default_, serializer);
       case BridgeParamKind_Shape():
         sse_encode_i_32(14, serializer);
-      case BridgeParamKind_Gradient(from: final from, to: final to):
+      case BridgeParamKind_Gradient(
+          from: final from,
+          to: final to,
+          max: final max
+        ):
         sse_encode_i_32(15, serializer);
         sse_encode_String(from, serializer);
         sse_encode_String(to, serializer);
+        sse_encode_f_64(max, serializer);
       case BridgeParamKind_Slider(
           default_: final default_,
           min: final min,

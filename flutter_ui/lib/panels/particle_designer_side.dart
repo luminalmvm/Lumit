@@ -113,7 +113,7 @@ extension _Side on _ParticleDesignerState {
       onWritePair: (e, values) => _edit(() {
         _dragging = false;
         _values[e]?.addAll(values);
-      }, joined: _dragging && (_coalesce?.startsWith('$e/') ?? false)),
+      }, joined: _joins(e)),
       onTogglePair: _togglePair,
       onSwapColours: _swapColours,
       isGroupOpen: _groupOpen,
@@ -342,8 +342,9 @@ extension _Side on _ParticleDesignerState {
         BridgeEffectValue_Choice(:final field0) => field0.toInt(),
         _ => 0,
       },
-      project: ProjectReference(internalid: widget.layer.internalprojectId)
-          .colourMixing(),
+      project: rampMixing(
+              Provider.of<LumitUiState>(context, listen: false), widget.layer)
+          .project,
     );
     const bar = 16.0;
     const handle = 12.0;

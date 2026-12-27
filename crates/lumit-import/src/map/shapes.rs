@@ -19,6 +19,7 @@ use lumit_core::model::LinearColour;
 use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::geometry::Affine;
+use lumit_core::shape::gradient::toward;
 use lumit_core::shape::modifier::{
     ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
@@ -1165,13 +1166,18 @@ fn kept_still(conv: &mut Conv<'_>, path: &ItemPath) {
 /// A gradient as the reader hands it over: its colour stops and its opacity
 /// stops, each at positions of their own from 0 to 1.
 struct Ramp {
-    colours: Vec<(f64, Vec<f64>)>,
-    alphas: Vec<(f64, Vec<f64>)>,
+    colours: Track,
+    alphas: Track,
+}
+
+#[derive(Default)]
+struct Track {
+    stops: Vec<(f64, Vec<f64>)>,
     middles: Vec<(f64, Vec<f64>)>,
 }
 
-impl Ramp {
-    fn of(value: &serde_json::Value) -> Option<Self> {
+impl Track {
+    fn of(value: &serde_json::Value, stops: &str, middles: &str) -> Self {
         let list = |key: &str| -> Vec<(f64, Vec<f64>)> {
             value
                 .get(key)
@@ -1192,42 +1198,92 @@ impl Ramp {
                 })
                 .unwrap_or_default()
         };
-        let mut ramp = Ramp {
-            colours: list("colours"),
-            alphas: list("alphas"),
-            middles: list("middles"),
+        let mut track = Track {
+            stops: list(stops),
+            middles: list(middles),
         };
-        ramp.colours.sort_by(|a, b| a.0.total_cmp(&b.0));
-        ramp.alphas.sort_by(|a, b| a.0.total_cmp(&b.0));
-        (!ramp.colours.is_empty()).then_some(ramp)
+        track.stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        track
     }
 
-    fn white_to_black() -> Self {
-        Ramp {
-            colours: vec![(0.0, vec![1.0, 1.0, 1.0]), (1.0, vec![0.0, 0.0, 0.0])],
-            alphas: Vec::new(),
-            middles: Vec::new(),
-        }
-    }
-
-    fn middle(&self, from: f64, to: f64) -> f64 {
-        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
-        let next = self.colours.iter().find(|(at, _)| *at > from + 1e-6);
+    fn middle_after(&self, at: f64) -> f64 {
         self.middles
             .iter()
-            .find(|(at, _)| near(*at, from))
-            .filter(|_| next.is_some_and(|(at, _)| near(*at, to)))
+            .find(|(from, _)| (from - at).abs() < 1e-6)
             .and_then(|(_, middle)| middle.first().copied())
             .unwrap_or(0.5)
     }
 
+    fn value_at(&self, at: f64, none: &[f64]) -> Vec<f64> {
+        let (Some(first), Some(last)) = (self.stops.first(), self.stops.last()) else {
+            return none.to_vec();
+        };
+        if at <= first.0 {
+            return first.1.clone();
+        }
+        for pair in self.stops.windows(2) {
+            let [(a, from), (b, to)] = pair else { continue };
+            if at <= *b {
+                let u = if b > a { (at - a) / (b - a) } else { 1.0 };
+                let u = toward(u, self.middle_after(*a));
+                return from.iter().zip(to).map(|(x, y)| x + (y - x) * u).collect();
+            }
+        }
+        last.1.clone()
+    }
+
+    fn middle(&self, from: f64, to: f64) -> Option<f64> {
+        let pair = self
+            .stops
+            .windows(2)
+            .find(|pair| pair[0].0 <= from + 1e-6 && pair[1].0 >= to - 1e-6)?;
+        let (a, b) = (pair[0].0, pair[1].0);
+        if pair[0].1 == pair[1].1 || to <= from {
+            return None;
+        }
+        let mid = self.middle_after(a);
+        if mid == 0.5 {
+            return Some(mid);
+        }
+        let (u, w) = ((from - a) / (b - a), (to - a) / (b - a));
+        let half = f64::midpoint(toward(u, mid), toward(w, mid));
+        Some(((toward(half, 1.0 - mid) - u) / (w - u)).clamp(0.0, 1.0))
+    }
+}
+
+impl Ramp {
+    fn of(value: &serde_json::Value) -> Option<Self> {
+        let ramp = Ramp {
+            colours: Track::of(value, "colours", "middles"),
+            alphas: Track::of(value, "alphas", "alpha_middles"),
+        };
+        (!ramp.colours.stops.is_empty()).then_some(ramp)
+    }
+
+    fn white_to_black() -> Self {
+        Ramp {
+            colours: Track {
+                stops: vec![(0.0, vec![1.0, 1.0, 1.0]), (1.0, vec![0.0, 0.0, 0.0])],
+                middles: Vec::new(),
+            },
+            alphas: Track::default(),
+        }
+    }
+
+    fn middle(&self, from: f64, to: f64) -> f64 {
+        self.colours
+            .middle(from, to)
+            .or_else(|| self.alphas.middle(from, to))
+            .unwrap_or(0.5)
+    }
+
     fn colour_at(&self, at: f64) -> LinearColour {
-        let c = between(&self.colours, at, &[1.0, 1.0, 1.0]);
-        linear_colour(Some(&c))
+        linear_colour(Some(&self.colours.value_at(at, &[1.0, 1.0, 1.0])))
     }
 
     fn alpha_at(&self, at: f64) -> f64 {
-        between(&self.alphas, at, &[1.0])
+        self.alphas
+            .value_at(at, &[1.0])
             .first()
             .copied()
             .unwrap_or(1.0)
@@ -1236,37 +1292,64 @@ impl Ramp {
     /// Every place strictly between the two ends where either list has a
     /// stop, as many as Lumit's gradient holds.
     fn inner(&self) -> Vec<f64> {
+        const MOST: usize = lumit_core::shape::MAX_GRADIENT_STOPS;
         let mut at: Vec<f64> = self
             .colours
+            .stops
             .iter()
-            .chain(&self.alphas)
+            .chain(&self.alphas.stops)
             .map(|(at, _)| *at)
             .filter(|at| *at > 0.0 && *at < 1.0)
             .collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-        at.truncate(lumit_core::shape::MAX_GRADIENT_STOPS);
+        at.truncate(MOST);
+        let edges: Vec<f64> = [0.0].into_iter().chain(at.clone()).chain([1.0]).collect();
+        for span in edges.windows(2) {
+            let (from, to) = (span[0], span[1]);
+            let apart = self
+                .colours
+                .middle(from, to)
+                .zip(self.alphas.middle(from, to))
+                .is_some_and(|(a, b)| (a - b).abs() > 1e-3);
+            if apart && at.len() + 3 <= MOST {
+                at.extend([0.25, 0.5, 0.75].map(|u| from + (to - from) * u));
+            }
+        }
+        at.sort_by(f64::total_cmp);
         at
     }
 }
 
-/// The stops' values at `at`, straight between the two either side and held
-/// past the first and the last.
-fn between(stops: &[(f64, Vec<f64>)], at: f64, none: &[f64]) -> Vec<f64> {
-    let Some(first) = stops.first() else {
-        return none.to_vec();
-    };
-    if at <= first.0 {
-        return first.1.clone();
-    }
-    for pair in stops.windows(2) {
-        let [(a, from), (b, to)] = pair else { continue };
-        if at <= *b {
-            let u = if b > a { (at - a) / (b - a) } else { 1.0 };
-            return from.iter().zip(to).map(|(x, y)| x + (y - x) * u).collect();
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::{toward, Ramp};
+
+    #[test]
+    fn colours_and_opacities_each_keep_their_midpoints() {
+        for (middles, alpha_middles) in [(0.25, 0.5), (0.5, 0.8), (0.3, 0.7)] {
+            let ramp = Ramp::of(&serde_json::json!({
+                "colours": [[0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]],
+                "middles": [[0.0, middles]],
+                "alphas": [[0.0, 1.0], [0.4, 1.0], [0.6, 0.0], [1.0, 1.0]],
+                "alpha_middles": [[0.6, alpha_middles]],
+            }))
+            .unwrap();
+            let places: Vec<f64> = [0.0].into_iter().chain(ramp.inner()).chain([1.0]).collect();
+            for k in 0..=50 {
+                let at = f64::from(k) / 50.0;
+                let i = places
+                    .partition_point(|p| *p <= at)
+                    .clamp(1, places.len() - 1);
+                let (from, to) = (places[i - 1], places[i]);
+                let u = toward((at - from) / (to - from), ramp.middle(from, to));
+                let mix = |a: f64, b: f64| a + (b - a) * u;
+                let colour = |at| ramp.colours.value_at(at, &[])[0];
+                assert!((mix(colour(from), colour(to)) - colour(at)).abs() < 1e-9);
+                let faded = mix(ramp.alpha_at(from), ramp.alpha_at(to));
+                assert!((faded - ramp.alpha_at(at)).abs() < 0.1, "{at} {faded}");
+            }
         }
     }
-    stops
-        .last()
-        .map_or_else(|| none.to_vec(), |last| last.1.clone())
 }

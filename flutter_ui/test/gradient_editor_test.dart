@@ -35,7 +35,7 @@ class _HostState extends State<_Host> {
         child: RampChip(
           ramp: shown,
           solidEnds: widget.solidEnds,
-          edits: () => RampEdits(
+          edits: RampEdits(
             onPreview: (ramp) => setState(() => shown = ramp),
             onCommit: (ramp) => setState(() {
               shown = kept = ramp;
@@ -169,6 +169,57 @@ void main() {
     expect(find.byKey(_strip), findsOneWidget);
   });
 
+  testWidgets('a drag the system cancels, or a second finger, writes nothing',
+      (tester) async {
+    final host = await _open(tester, _two.split(40).split(70));
+    final hand = await tester.startGesture(_at(tester, 40));
+    await hand.moveBy(const Offset(40, 0));
+    final other = await tester.startGesture(_at(tester, 70), pointer: 9);
+    await other.moveBy(const Offset(40, 0));
+    await other.up();
+    await tester.pump();
+    expect(host.shown.between.last.position, 70);
+    await hand.cancel();
+    await tester.pumpAndSettle();
+    expect(host.shown.between.first.position, 40);
+    expect(host.writes, 0);
+  });
+
+  testWidgets('Escape in the picker puts its drag back', (tester) async {
+    final host = await _open(tester, _two);
+    final square = find.byKey(const Key('colour-picker-square'));
+    final hand = await tester.startGesture(tester.getCenter(square));
+    await hand.moveBy(const Offset(30, 10));
+    await hand.moveBy(const Offset(30, 10));
+    await tester.pump();
+    expect(host.shown.start.colour, isNot(_rgb(1, 0, 0)));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await hand.moveBy(const Offset(5, 5));
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(host.shown.start.colour, _rgb(1, 0, 0));
+    expect(host.writes, 0);
+    expect(square, findsOneWidget);
+    await tester.tapAt(tester.getTopLeft(square) + const Offset(1, 1));
+    await tester.pumpAndSettle();
+    expect(host.kept.start.colour.g, closeTo(1, 0.03));
+    expect(host.writes, 1);
+  });
+
+  testWidgets('a colour over one keeps its room', (tester) async {
+    final host = await _open(
+        tester, _two.withStop(0, RampStop(position: 0, colour: _rgb(3, 1, 1))));
+    final red = find.byKey(const Key('colour-picker-R'));
+    for (final typed in ['1.1', '2.5']) {
+      await tester.tap(red);
+      await tester.pumpAndSettle();
+      await tester.enterText(red, typed);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+    expect(host.kept.start.colour.r, closeTo(2.5, 0.01));
+  });
+
   testWidgets('the picker and the list work on the chosen stop',
       (tester) async {
     final host = await _open(tester, _two.split(40));
@@ -208,6 +259,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.kept.start.colour.g, closeTo(1, 1e-3));
     expect(host.kept.end.colour, _rgb(0, 0, 1));
+    await tester.tap(hex);
+    await tester.enterText(hex, 'ffffff');
+    await tester.pump();
+    final hand = await tester.startGesture(_at(tester, 30, dy: 28));
+    await tester.pump();
+    expect(host.kept.end.colour, _rgb(1, 1, 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(host.shown.between, isEmpty);
+    expect(host.writes, 2);
   });
 
   testWidgets('the ends of a pair of colours stay opaque', (tester) async {

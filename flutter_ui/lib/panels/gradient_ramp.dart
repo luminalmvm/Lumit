@@ -5,10 +5,12 @@ import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeGradientStop;
 
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
+import 'layer_fold_frb.dart' show stillColour;
 
 const int maxGradientStops = 16;
 
@@ -16,6 +18,37 @@ const int oklabMixing = 0;
 const int oklchMixing = 1;
 const int rgbMixing = 2;
 const int displayMixing = 3;
+
+typedef KeyWriter = BridgeScalar Function(BridgeScalar was, double to);
+
+BridgeScalar mirroredScalar(BridgeScalar at) {
+  BridgeSideInterp turned(BridgeSideInterp side) => switch (side) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: -field0.speed, influence: field0.influence)),
+        BridgeSideInterp_Auto(:final field0) => BridgeSideInterp.auto(
+            BridgeAutoSide(
+                clamped: field0.clamped,
+                speed: -field0.speed,
+                influence: field0.influence)),
+        _ => side,
+      };
+  return switch (at) {
+    BridgeScalar_Static(:final field0) => BridgeScalar.static_(100 - field0),
+    BridgeScalar_Keyframed(:final field0) => BridgeScalar.keyframed([
+        for (final k in field0)
+          BridgeKeyframe(
+              time: k.time,
+              value: 100 - k.value,
+              interpIn: turned(k.interpIn),
+              interpOut: turned(k.interpOut)),
+      ]),
+    _ => at,
+  };
+}
+
+List<BridgeScalar> scalarsOf(BridgeGradientStop s) =>
+    [s.position, s.colour.r, s.colour.g, s.colour.b, s.opacity];
 
 class RampStop {
   final double position;
@@ -72,6 +105,55 @@ class RampStop {
         midpoint: other.midpoint,
       );
 
+  RampStop get mirrored => RampStop(
+        position: 100 - position,
+        colour: colour,
+        opacity: opacity,
+        midpoint: midpoint,
+        stored: switch (stored) {
+          final s? => BridgeGradientStop(
+              position: mirroredScalar(s.position),
+              colour: s.colour,
+              opacity: s.opacity,
+              midpoint: s.midpoint),
+          null => null,
+        },
+        was: was?.mirrored,
+      );
+
+  BridgeGradientStop written(KeyWriter key) {
+    final held = stored, from = was ?? this;
+    if (held == null) {
+      return BridgeGradientStop(
+        position: BridgeScalar.static_(position),
+        colour: stillColour(colour),
+        opacity: BridgeScalar.static_(opacity),
+        midpoint: midpoint,
+      );
+    }
+    BridgeScalar at(BridgeScalar scalar, double was, double to,
+            [double within = 0.05]) =>
+        switch (scalar) {
+          BridgeScalar_Static() => BridgeScalar.static_(to),
+          BridgeScalar_Keyframed() when (was - to).abs() >= within =>
+            key(scalar, to),
+          _ => scalar,
+        };
+    return BridgeGradientStop(
+      position: at(held.position, from.position, position),
+      colour: BridgeColour(
+        r: at(held.colour.r, from.colour.r, colour.r, 1e-4),
+        g: at(held.colour.g, from.colour.g, colour.g, 1e-4),
+        b: at(held.colour.b, from.colour.b, colour.b, 1e-4),
+        a: held.colour.a,
+      ),
+      opacity: at(held.opacity, from.opacity, opacity),
+      midpoint: midpoint,
+    );
+  }
+
+  double get place => position.isFinite ? position.clamp(0.0, 100.0) : 0;
+
   double get alpha =>
       colour.a.clamp(0.0, 1.0) * opacity.clamp(0.0, 100.0) / 100;
 
@@ -125,8 +207,8 @@ Triple mixedColour(Triple from, Triple to, double k, int mixing) {
   Triple through(Triple c, double Function(double) f) =>
       (f(c.$1), f(c.$2), f(c.$3));
   if (mixing == displayMixing) {
-    return through(
-        each(through(from, screenOf), through(to, screenOf)), linearOf);
+    double shown(double v) => screenOf(v.clamp(0.0, 1.0));
+    return through(each(through(from, shown), through(to, shown)), linearOf);
   }
   if (mixing == rgbMixing) return each(from, to);
   if (k <= 0) return from;
@@ -147,7 +229,7 @@ RampStop _between(RampStop a, RampStop b, double k, int mixing) {
   final (r, g, bl) = mixedColour((a.colour.r, a.colour.g, a.colour.b),
       (b.colour.r, b.colour.g, b.colour.b), k, mixing);
   return RampStop(
-    position: a.position + (b.position - a.position) * k,
+    position: a.place + (b.place - a.place) * k,
     colour: BridgeColourRgba(r: r, g: g, b: bl, a: 1),
     opacity: (a.alpha + (b.alpha - a.alpha) * k) * 100,
   );
@@ -200,9 +282,11 @@ class GradientRamp {
 
   List<int> get order {
     final all = stops;
-    final order = [0, for (var i = 2; i < all.length; i++) i, 1];
-    mergeSort(order,
+    final inner = [for (var i = 2; i < all.length; i++) i];
+    mergeSort(inner,
         compare: (a, b) => all[a].position.compareTo(all[b].position));
+    final order = [0, ...inner, 1];
+    mergeSort(order, compare: (a, b) => all[a].place.compareTo(all[b].place));
     return order;
   }
 
@@ -219,24 +303,24 @@ class GradientRamp {
 
   RampStop at(double position) {
     final all = ordered;
-    final i = all.lastIndexWhere((s) => s.position <= position);
+    final i = all.lastIndexWhere((s) => s.place <= position);
     if (i < 0 || i == all.length - 1) {
       return all[math.max(i, 0)].fresh.copyWith(position: position);
     }
     final a = all[i], b = all[i + 1];
-    final u = (position - a.position) / (b.position - a.position);
+    final u = (position - a.place) / (b.place - a.place);
     return _between(a, b, towardNext(u, a.midpoint), mixing)
         .copyWith(position: position);
   }
 
   GradientRamp split(double position) {
     final order = this.order, all = stops, stop = at(position);
-    final k = order.lastIndexWhere((i) => all[i].position <= position);
+    final k = order.lastIndexWhere((i) => all[i].place <= position);
     if (k < 0 || k == order.length - 1) return added(stop);
     final from = all[order[k]], to = all[order[k + 1]];
     final mid = from.midpoint;
     if (mid <= 0 || mid >= 100) return added(stop.copyWith(midpoint: mid));
-    final u = (position - from.position) / (to.position - from.position);
+    final u = (position - from.place) / (to.place - from.place);
     final v = towardNext(u, mid);
     double reach(double v) => towardNext(v, 100 - mid);
     all[order[k]] = from.copyWith(
@@ -250,8 +334,11 @@ class GradientRamp {
   GradientRamp? removed(int index) {
     if (index >= 2) return withStops(stops..removeAt(index));
     if (between.isEmpty) return null;
-    final inner = order.where((i) => i >= 2);
-    final next = index == 0 ? inner.first : inner.last;
+    final order = this.order, here = order.indexOf(index);
+    int away(int i) => (order.indexOf(i) - here).abs();
+    final next = order
+        .where((i) => i >= 2)
+        .reduce((a, b) => away(b) < away(a) ? b : a);
     final all = stops;
     all[index] = all[next];
     return withStops(all..removeAt(next));
@@ -261,8 +348,7 @@ class GradientRamp {
     final all = stops, order = this.order;
     final turned = [...all];
     for (final (k, i) in order.indexed) {
-      turned[i] = all[i].copyWith(
-        position: 100 - all[i].position,
+      turned[i] = all[i].mirrored.copyWith(
         midpoint: k == 0 ? 50 : 100 - all[order[k - 1]].midpoint,
       );
     }
@@ -291,22 +377,27 @@ class GradientRamp {
 
   List<(double, Color)> get drawn {
     final all = ordered, mixing = this.mixing;
-    final out = [(all.first.position, all.first.shown)];
+    final out = [(all.first.place, all.first.shown)];
     for (var i = 0; i + 1 < all.length; i++) {
       final a = all[i], b = all[i + 1];
-      if (a.midpoint >= 100) out.add((b.position, a.shown));
-      if (a.midpoint <= 0) out.add((a.position, b.shown));
-      if (a.midpoint > 0 && a.midpoint < 100 && b.position > a.position) {
+      if (a.midpoint >= 100) out.add((b.place, a.shown));
+      if (a.midpoint <= 0) out.add((a.place, b.shown));
+      if (a.midpoint > 0 && a.midpoint < 100 && b.place > a.place) {
         const steps = 24;
-        for (var k = 1; k < steps; k++) {
-          final u = k / steps;
+        final places = [
+          for (var k = 1; k < steps; k++) ...[
+            k / steps,
+            if (a.midpoint != 50) towardNext(k / steps, 100 - a.midpoint),
+          ],
+        ]..sort();
+        for (final u in places) {
           out.add((
-            a.position + (b.position - a.position) * u,
+            a.place + (b.place - a.place) * u,
             _between(a, b, towardNext(u, a.midpoint), mixing).shown,
           ));
         }
       }
-      out.add((b.position, b.shown));
+      out.add((b.place, b.shown));
     }
     return out;
   }
@@ -389,15 +480,15 @@ class GradientRamp {
       },
       for (final (i, s) in all.indexed) ...[
         '#${formatHex(s.solid)}'
-            '${s.alpha < 1 ? _byte(s.alpha) : ''} ${per(s.position)}',
+            '${s.alpha < 1 ? _byte(s.alpha) : ''} ${per(s.place)}',
         if (i + 1 < all.length && s.midpoint != 50)
-          per(s.position +
-              (all[i + 1].position - s.position) * s.midpoint / 100),
+          per(s.place + (all[i + 1].place - s.place) * s.midpoint / 100),
       ],
     ].join(', ')})';
   }
 
   static GradientRamp? fromText(String text, {int choice = 0}) {
+    if (text.length > 4096) return null;
     final open =
         RegExp(r'(?:linear|radial|conic)-gradient\(', caseSensitive: false)
             .firstMatch(text);
@@ -414,7 +505,9 @@ class GradientRamp {
           double.tryParse(m.group(1)!)?.clamp(0.0, 100.0),
       ];
       if (item == null || colour == null && (word != null || places.isEmpty)) {
-        if (open == null || i > 0) return null;
+        if (open == null || i > 0 || !_prelude.hasMatch(part.trim())) {
+          return null;
+        }
         choice = switch (RegExp(r'\bin ([a-z-]+)').firstMatch(part)?.group(1)) {
           'oklab' => oklabMixing + 1,
           'oklch' => oklchMixing + 1,
@@ -483,8 +576,11 @@ String _byte(double v) => (v * 255)
     .padLeft(2, '0')
     .toUpperCase();
 
+final RegExp _prelude = RegExp(
+    r'^(?:(?:to|in|from|at|circle|ellipse|closest-\w+|farthest-\w+)\b|-?[\d.]+[a-z%]+)');
+
 final RegExp _item = RegExp(
-    r'^(#[0-9a-fA-F]+|[0-9a-fA-F]{6}|rgba?\([^)]*\)|[a-z]+)?\s*((?:-?[\d.]+%\s*)*)$');
+    r'^(#[0-9a-fA-F]+|[0-9a-fA-F]{6}|(?:rgba?|hsla?|oklab|oklch)\([^)]*\)|[a-z]+)?\s*((?:-?[\d.]+%\s*)*)$');
 
 List<String> _arguments(String text) {
   final out = <String>[];
@@ -510,12 +606,31 @@ List<double>? _cssColour(String word) {
     case 'transparent':
       return const [0, 0, 0, 0];
   }
-  if (word.startsWith('rgb')) {
+  if (word.endsWith(')')) {
     final n = [
-      for (final m in RegExp(r'([\d.]+)(%?)').allMatches(word))
+      for (final m in RegExp(r'(-?[\d.]+)(%?)').allMatches(word))
         (double.tryParse(m.group(1)!) ?? 0, m.group(2) == '%'),
     ];
     if (n.length < 3 || n.length > 4) return null;
+    double part(int i, double whole) =>
+        n[i].$2 ? n[i].$1 / 100 * whole : n[i].$1;
+    final alpha = n.length == 3 ? 1.0 : part(3, 1).clamp(0.0, 1.0);
+    if (word.startsWith('hsl')) {
+      final c = HSLColor.fromAHSL(1, n[0].$1 % 360,
+              (n[1].$1 / 100).clamp(0.0, 1.0), (n[2].$1 / 100).clamp(0.0, 1.0))
+          .toColor();
+      return [c.r, c.g, c.b, alpha];
+    }
+    if (word.startsWith('okl')) {
+      final turn = n[2].$1 * math.pi / 180, chroma = part(1, 0.4);
+      final (r, g, b) = linearOfOklab(word.startsWith('oklch')
+          ? (part(0, 1), chroma * math.cos(turn), chroma * math.sin(turn))
+          : (part(0, 1), chroma, part(2, 0.4)));
+      return [
+        for (final v in [r, g, b]) screenOf(v.clamp(0.0, 1.0)),
+        alpha,
+      ];
+    }
     return [
       for (final (i, (v, share)) in n.indexed)
         (share ? v / 100 : i == 3 ? v : v / 255).clamp(0.0, 1.0),
