@@ -96,7 +96,12 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         }
         Ok::<_, serde_json::Error>(value)
     };
-    for id in before.proxies.keys().chain(after.proxies.keys().filter(|id| !before.proxies.contains_key(*id))) {
+    for id in before.proxies.keys().chain(
+        after
+            .proxies
+            .keys()
+            .filter(|id| !before.proxies.contains_key(*id)),
+    ) {
         let (was, now) = (before.proxies.get(id), after.proxies.get(id));
         if was != now {
             match (shared_proxy(was), shared_proxy(now)) {
@@ -465,11 +470,20 @@ fn merged_op(was: &Op, mine: &Op, now: &Op) -> Option<Op> {
         return merged;
     }
     if let (
-        Op::SetItemProxy { proxy: Some(old), .. },
-        Op::SetItemProxy { id, proxy: Some(edit) },
-        Op::SetItemProxy { proxy: Some(here), .. },
-    ) = (was, mine, now) {
-        let switched = |p: &ProxyRef| p.media == old.media && p.extra == old.extra && p.enabled != old.enabled;
+        Op::SetItemProxy {
+            proxy: Some(old), ..
+        },
+        Op::SetItemProxy {
+            id,
+            proxy: Some(edit),
+        },
+        Op::SetItemProxy {
+            proxy: Some(here), ..
+        },
+    ) = (was, mine, now)
+    {
+        let switched =
+            |p: &ProxyRef| p.media == old.media && p.extra == old.extra && p.enabled != old.enabled;
         let (file, switch) = if switched(edit) {
             (here, edit)
         } else if switched(here) {
@@ -479,7 +493,10 @@ fn merged_op(was: &Op, mine: &Op, now: &Op) -> Option<Op> {
         };
         let mut proxy = file.clone();
         proxy.enabled = switch.enabled;
-        return Some(Op::SetItemProxy { id: *id, proxy: Some(proxy) });
+        return Some(Op::SetItemProxy {
+            id: *id,
+            proxy: Some(proxy),
+        });
     }
     let value = |op| serde_json::to_value(op).ok();
     let (was, mine, now) = (value(was)?, value(mine)?, value(now)?);

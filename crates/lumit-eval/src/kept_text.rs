@@ -55,10 +55,14 @@ impl Kept {
 }
 
 pub fn forget_document(doc: &Document) {
-    let ids: std::collections::HashSet<_> = doc.items.iter().filter_map(|item| match item {
-        ProjectItem::Composition(comp) => Some(comp.id),
-        _ => None,
-    }).collect();
+    let ids: std::collections::HashSet<_> = doc
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ProjectItem::Composition(comp) => Some(comp.id),
+            _ => None,
+        })
+        .collect();
     if let Ok(mut kept) = KEPT.lock() {
         kept.only(|_, owner| owner.upgrade().is_some_and(|comp| !ids.contains(&comp.id)));
     }

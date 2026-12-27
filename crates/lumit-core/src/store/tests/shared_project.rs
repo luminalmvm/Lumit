@@ -301,7 +301,10 @@ fn a_proxy_attached_while_away_is_still_there_after_the_return() {
         .insert(id, proxy("/home/capture_proxy.mov"));
     let there = elsewhere.proxies.get_mut(&id).unwrap();
     there.media.relative_path = "media/capture_proxy.mov".into();
-    there.media.extra.insert(MediaRef::SENT_BY_NAME.into(), true.into());
+    there
+        .media
+        .extra
+        .insert(MediaRef::SENT_BY_NAME.into(), true.into());
     let differs = crate::shared::footprint(&back, &elsewhere);
     assert!(
         differs.is_empty(),
