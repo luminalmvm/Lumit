@@ -371,13 +371,27 @@ pub fn with_held_frames(comp: &Composition, mut times: Vec<f64>, t: f64) -> Vec<
     if all.is_empty() {
         return times;
     }
+    let named = |id: Uuid, e: &EffectInstance| {
+        let rows = e.params.iter();
+        rows.filter(|p| p.value == EffectValue::Layer(Some(id)))
+            .count()
+    };
     let reads = |id: Uuid, l: &Layer| {
         let matte = usize::from(l.matte.as_ref().is_some_and(|m| m.layer == id));
-        let rows = and_effects(l).flat_map(|e| &e.params);
+        let clips = match &l.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let worn = clips.iter().flat_map(|c| &c.effects);
         matte
-            + rows
-                .filter(|p| p.value == EffectValue::Layer(Some(id)))
-                .count()
+            + and_effects(l)
+                .chain(worn)
+                .map(|e| named(id, e))
+                .sum::<usize>()
+    };
+    let headers = |id: Uuid| {
+        let worn = comp.groups.iter().flat_map(|g| &g.effects);
+        worn.map(|e| named(id, e)).sum::<usize>()
     };
     for (slot, l) in times.iter_mut().zip(&comp.layers) {
         let mut these = all.iter().filter(|(id, _)| *id == l.id).map(|(_, at)| *at);
@@ -385,7 +399,8 @@ pub fn with_held_frames(comp: &Composition, mut times: Vec<f64>, t: f64) -> Vec<
             continue;
         };
         let count = 1 + these.clone().count();
-        let alone = comp.layers.iter().map(|o| reads(l.id, o)).sum::<usize>() == count;
+        let read = comp.layers.iter().map(|o| reads(l.id, o)).sum::<usize>();
+        let alone = read + headers(l.id) == count;
         if alone && these.all(|other| other.to_bits() == at.to_bits()) {
             *slot = at;
         }

@@ -284,6 +284,10 @@ pub(super) fn walk(
             }
         }
     }
+    let headers = comp.groups.iter();
+    for group in headers.filter(|g| lumit_core::group::header_live(g)) {
+        wanted.extend(group.effects.iter().filter(|e| e.enabled).flat_map(read_by));
+    }
     // A layer read only as another effect's picture or as a matte is not
     // drawn, so the walk above passed over its stack. Its Node graph effects
     // still run when it is read, and the footage their graphs read is planned
