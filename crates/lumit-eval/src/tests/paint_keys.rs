@@ -26,7 +26,9 @@ fn a_keyed_stroke_names_each_frame_it_draws_and_a_plain_one_keeps_its_name() {
     assert_ne!(key(&doc, &comp, 0.5), key(&doc, &comp, 1.0));
 
     let mut fed = blake3::Hasher::new();
-    crate::paint_key::feed(&mut fed, &plain, 1.0);
     let stored = serde_json::to_vec(&plain).unwrap();
+    let mut layer = text_layer("", 0.0, 10.0, 0.0);
+    layer.paint = plain;
+    crate::paint_key::feed(&mut fed, &doc, &comp, &layer, 1.0);
     assert_eq!(fed.finalize(), blake3::hash(&stored));
 }

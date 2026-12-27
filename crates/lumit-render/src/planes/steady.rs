@@ -3,9 +3,7 @@
 //! frame gets a scale and offset that put it back on the frames before it, worked
 //! out in order over the whole run, so it reads the same scrubbed or played.
 
-use super::{expand, runs, FrameRecord, PlaneKind, PlaneRun};
-use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use super::{expand, runs, FrameRecord, PlaneKind};
 use uuid::Uuid;
 
 const GRID: (usize, usize) = (48, 27);
@@ -16,28 +14,12 @@ const MEMORY: f32 = 0.8;
 /// the rest of the run would lock to a squashed scale.
 const NEW_SHOT: f32 = 0.07;
 
-type Fits = HashMap<Uuid, (u64, Vec<[f32; 2]>)>;
-
-fn fits() -> &'static RwLock<Fits> {
-    static FITS: OnceLock<RwLock<Fits>> = OnceLock::new();
-    FITS.get_or_init(Default::default)
-}
-
-pub(super) fn hold(instance: Uuid, run: &PlaneRun) {
-    let fit = fit(&run.records);
-    if let Ok(mut held) = fits().write() {
-        held.insert(instance, (run.content, fit));
-    }
-}
-
 #[must_use]
 pub fn of(instance: Uuid, frame: i64) -> [f32; 2] {
     let found = || {
-        let (runs, fits) = (runs().read().ok()?, fits().read().ok()?);
-        let (run, (content, fit)) = (runs.get(&instance)?, fits.get(&instance)?);
-        fit.get(run.index(frame)?)
-            .copied()
-            .filter(|_| *content == run.content)
+        let held = runs().read().ok()?;
+        let run = held.get(&instance)?;
+        run.fit.get()?.get(run.index(frame)?).copied()
     };
     found().unwrap_or([1.0, 0.0])
 }
