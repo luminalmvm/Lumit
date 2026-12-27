@@ -560,7 +560,7 @@
   "@settingsGroupPrivacy": {
     "description": "Settings window: heading over a group of rows."
   },
-  "usageNotice": "Lumit now collects anonymous telemetry to help improve your experience. This can be disabled in settings.",
+  "usageNotice": "Lumit collects anonymous telemetry to help improve your experience. This can be disabled in settings.",
   "@usageNotice": {
     "description": "Popup shown once after an update, telling the person that anonymous telemetry is collected and where to turn it off."
   },
