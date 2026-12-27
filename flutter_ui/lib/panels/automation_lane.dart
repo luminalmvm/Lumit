@@ -253,7 +253,7 @@ class AutomationLaneOutline extends StatefulWidget {
 }
 
 class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
-  static const _valueColumn = ValueColumn(90, outlineRowTrailing);
+  static const _valueColumn = ValueColumn(valueCellWidth, outlineRowTrailing);
 
   /// The value under the pointer during a drag. Sound is not redrawn, so a
   /// tick only holds the number and the release commits it.

@@ -151,7 +151,7 @@ class SoundMixOutlineRow extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 72,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('tl-sound-mix-db'),
               value: masterDb,

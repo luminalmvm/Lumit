@@ -38,10 +38,6 @@ import 'text_animator_tools.dart';
 
 export 'text_animator_tools.dart';
 
-/// Matches the Effect controls panel's own cell width, so the values line up
-/// down the panel.
-const double _cellWidth = 78;
-
 class TextAnimatorRowsFrb extends StatefulWidget {
   final LayerReference layer;
   final VoidCallback onChanged;
@@ -738,7 +734,7 @@ class _AnimatorSection extends StatelessWidget {
               if (i > 0) const SizedBox(width: 6),
               Flexible(
                 child: SizedBox(
-                  width: _cellWidth,
+                  width: valueCellWidth,
                   child: scalars[i] is BridgeScalar_Expression
                       ? contentExpressionField(
                           scalars[i] as BridgeScalar_Expression,
@@ -800,7 +796,7 @@ class _AnimatorSection extends StatelessWidget {
         child: Text(t.propertyCase(label),
             style: t.body, overflow: TextOverflow.ellipsis),
       ),
-      control: SizedBox(width: _cellWidth + 60, child: control),
+      control: SizedBox(width: choiceCellWidth, child: control),
     );
   }
 }

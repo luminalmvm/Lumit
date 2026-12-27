@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -1766,8 +1768,7 @@ class _FlowRow extends StatelessWidget {
         _choice('flow-fallback', flowFallbackOptions, p.fallback, (v) {
           write(flowParamsWith(p, fallback: v));
         }),
-      FlowRowKind.smoothness => SizedBox(
-          width: valueColumn.width,
+      FlowRowKind.smoothness => ValueCell(
           child: DragValueField(
             key: const ValueKey('flow-smoothness'),
             value: p.smoothness,
@@ -1806,6 +1807,10 @@ class _FlowRow extends StatelessWidget {
               onChanged();
             },
           );
+    final room = valueColumn.width + valueColumn.rightInset;
+    final wide = row.kind == FlowRowKind.inputRate
+        ? math.min(2 * valueCellWidth + 4, room)
+        : valueColumn.width;
     final line = Row(
       children: [
         keys ?? const SizedBox(width: fxKeyframeGutter + 6),
@@ -1827,7 +1832,12 @@ class _FlowRow extends StatelessWidget {
           ),
         ),
         if (keys?.trailingNavigator case final nav?) nav,
-        SizedBox(width: valueColumn.width, child: control),
+        SizedBox(
+          width: wide,
+          child: Align(
+              alignment: AlignmentDirectional.centerStart, child: control),
+        ),
+        SizedBox(width: room - wide),
       ],
     );
     return keys == null
@@ -1842,7 +1852,7 @@ class _FlowRow extends StatelessWidget {
     ValueChanged<int> onChanged,
   ) =>
       SizedBox(
-        width: valueColumn.width,
+        width: choiceCellWidth,
         child: FlowChoice(
           keyName: keyName,
           options: options,
@@ -1875,7 +1885,6 @@ class _FlowRow extends StatelessWidget {
     };
     return FlowRateControl(
       shown: shown,
-      fieldWidth: (valueColumn.width * 0.45).clamp(48, 90),
       gap: 4,
       onRate: (fps) {
         layer.setFlowInputRate(
@@ -2012,7 +2021,7 @@ class _VolumeRowState extends State<_VolumeRow> {
                           _write(next);
                           widget.onChanged();
                         })
-                    : animated
+                    : ValueCell(child: animated
                     ? KeyedValueField(
                         fieldKey: ValueKey('${widget.rowKey}-db'),
                         value: value,
@@ -2038,7 +2047,7 @@ class _VolumeRowState extends State<_VolumeRow> {
                             setState(() => _staged = v.toDouble()),
                         onChangeEnd: (v) => _commitAt(scalar, v, frame),
                         onDragCancel: () => setState(() => _staged = null),
-                      ),
+                      )),
               ),
               SizedBox(width: widget.valueColumn.rightInset),
             ],
@@ -2104,7 +2113,7 @@ class _GainRowState extends State<_GainRow> {
                 style: t.body.copyWith(color: t.textMuted))),
         SizedBox(
           width: widget.valueColumn.width,
-          child: DragValueField(
+          child: ValueCell(child: DragValueField(
             key: const ValueKey('tl-gain-db'),
             value: _staged ?? widget.db,
             min: -24,
@@ -2117,7 +2126,7 @@ class _GainRowState extends State<_GainRow> {
             onChangeLive: (v) => setState(() => _staged = v.toDouble()),
             onChangeEnd: _commit,
             onDragCancel: () => setState(() => _staged = null),
-          ),
+          )),
         ),
         SizedBox(width: widget.valueColumn.rightInset),
       ],
