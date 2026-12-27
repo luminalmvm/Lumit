@@ -537,7 +537,7 @@ fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<F
     let on = |id: &str, default: bool| cx.inst.bool_of(id).unwrap_or(default);
     let at = |id: &str| {
         cx.inst
-            .float_at_with_context(id, cx.lt + d, ctx.clone())
+            .float_at_moment(id, cx.lt + d, (cx.lt, ctx))
             .unwrap_or(0.0)
     };
     let t = ctx.comp_time + d;

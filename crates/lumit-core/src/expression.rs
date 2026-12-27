@@ -91,6 +91,17 @@ impl ExpressionContext {
         }
     }
 
+    #[must_use]
+    pub fn moved(self: &Arc<Self>, by: f64) -> Arc<Self> {
+        if by == 0.0 {
+            return Arc::clone(self);
+        }
+        Arc::new(ExpressionContext {
+            comp_time: self.comp_time + by,
+            ..(**self).clone()
+        })
+    }
+
     /// The context an expression is running under, read back off the engine
     /// inside a `layer(…)` or `comp(…)` helper.
     ///

@@ -1628,6 +1628,21 @@ impl EffectInstance {
         }
     }
 
+    pub fn float_at_moment(
+        &self,
+        id: &str,
+        lt: f64,
+        (now, context): (f64, &Arc<ExpressionContext>),
+    ) -> Option<f64> {
+        match self.param(id)? {
+            EffectValue::Float(p) if matches!(p.animation, Animation::Expression(_)) => {
+                Some(p.value_in(lt, &context.moved(lt - now)))
+            }
+            EffectValue::Float(p) => Some(p.value_at(lt)),
+            _ => None,
+        }
+    }
+
     pub fn float_at_with_context(
         &self,
         id: &str,

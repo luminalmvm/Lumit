@@ -290,7 +290,7 @@ fn frame_at(
             &layer.graph,
             effect,
             id,
-            lt,
+            (lt, lt),
             Arc::clone(&context),
             Some(&audio),
         )
