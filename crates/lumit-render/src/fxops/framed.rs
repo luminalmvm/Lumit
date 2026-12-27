@@ -119,6 +119,7 @@ pub(super) fn frame_of(
             | "bezier_warp"
             | "clone_deformer"
             | "energy_line"
+            | "scribble"
     ) {
         moved
     } else {
