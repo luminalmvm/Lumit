@@ -150,15 +150,7 @@ fn inside(
             child.switches.motion_blur && comp.motion_blur.enabled && comp.motion_blur.samples >= 2;
         if own {
             for &time in &times {
-                placement(
-                    h,
-                    doc,
-                    comp,
-                    child,
-                    time,
-                    clocks.local_time(child, time),
-                    stamper,
-                );
+                placement(h, doc, comp, child, time, &clocks, stamper);
             }
         }
         let lt = clocks.local_time(child, frame);

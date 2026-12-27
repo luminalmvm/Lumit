@@ -624,9 +624,9 @@ fn density_covers_as_much_at_half_size() {
     let doc = Arc::new(doc);
     let mut lit = |scale: f32| {
         let shot = r.render_rgba(&doc, s.comp, 0, scale).expect("a frame").0;
-        let on = shot.chunks_exact(4).filter(|p| p[0] > 20).count();
-        on as f64 * 4.0 / shot.len() as f64
+        let light = |p: &[u8]| (f64::from(p[0]) / 255.0).powf(2.2);
+        shot.chunks_exact(4).map(light).sum::<f64>() * 4.0 / shot.len() as f64
     };
     let (full, half) = (lit(1.0), lit(0.5));
-    assert!((full - half).abs() < 0.3 * full, "{full} {half}");
+    assert!((full - half).abs() < 0.15 * full, "{full} {half}");
 }

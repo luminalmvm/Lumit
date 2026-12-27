@@ -128,6 +128,8 @@ pub(crate) fn draw<'a>(
     // the gap between its neighbours. Its size arrives in raster pixels.
     let scale = across.cross(down).length().sqrt();
     let half = 0.5 * f64::from(p.point_size).max(1.0) * scale;
+    let raster = f64::from(p.point_size);
+    let overlap = ((raster / s).max(1.0) / raster.max(1.0)).powi(2).max(1.0) as f32;
     let (cw, ch) = frame.comp;
     let rows = lumit_core::camera::projection(&frame.camera, f64::from(cw), f64::from(ch));
     let seen =
@@ -164,7 +166,7 @@ pub(crate) fn draw<'a>(
             render_scale: r,
             half: half as f32,
             amount: p.amount / 100.0,
-            density: (p.density / 100.0 / (s * s).min(1.0) as f32).min(1.0),
+            density: 1.0 - (1.0 - p.density / 100.0).max(0.0).powf(overlap),
             invert: p.invert,
             steady,
             lens,
