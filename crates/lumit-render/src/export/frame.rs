@@ -153,9 +153,11 @@ pub(super) fn cut(
     // so sound and picture end together whatever rate was chosen.
     let start = audio_samples_through(span.first, span.fps, rate);
     let expect = audio_samples_through(span.total, span.out_fps, rate);
-    let keep = start..start + expect;
+    let keep = start..start.checked_add(expect)?;
     let mut cut = render_range(Arc::new(plan), rate, limit, keep, cancel, on_progress)?;
-    cut.resize(expect * 2, 0.0);
+    let samples = expect.checked_mul(2)?;
+    cut.try_reserve_exact(samples - cut.len()).ok()?;
+    cut.resize(samples, 0.0);
     // The mix is stereo throughout — playback's own mix, so preview and
     // export cannot disagree — and folds down once, at the very end,
     // where nothing else reads it.

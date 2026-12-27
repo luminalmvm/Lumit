@@ -109,7 +109,11 @@ pub fn render_range(
     on_progress: &mut dyn FnMut(f64),
 ) -> Option<Vec<f32>> {
     let end = keep.end.min(plan.total_frames);
-    let mut out = Vec::with_capacity(keep.len() * 2);
+    if keep.start > keep.end || stop.load(Ordering::Relaxed) {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(end.saturating_sub(keep.start).checked_mul(2)?).ok()?;
     each_step(plan, rate, limit, &mut |at, step| {
         let done = at + step.len() / 2;
         let within = |frame: usize| (frame.clamp(at, done) - at) * 2;

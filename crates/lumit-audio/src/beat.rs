@@ -452,6 +452,7 @@ pub fn analyse_mono(mono: &[f32], rate: u32, sensitivity: f32) -> BeatAnalysis {
 }
 
 pub struct BeatFinder {
+    left: Option<f32>,
     rate: u32,
     pass: SpectralPass,
 }
@@ -462,12 +463,23 @@ impl BeatFinder {
         let (window, hop) = window_hop(rate);
         Self {
             rate,
+            left: None,
             pass: SpectralPass::new(window, hop, 0),
         }
     }
 
     pub fn hear(&mut self, interleaved: &[f32]) {
-        self.pass.push(mono_of(interleaved));
+        if interleaved.is_empty() {
+            return;
+        }
+        let rest = if let Some(left) = self.left.take() {
+            self.pass.push(std::iter::once(0.5 * (left + interleaved[0])));
+            &interleaved[1..]
+        } else {
+            interleaved
+        };
+        self.left = rest.chunks_exact(2).remainder().first().copied();
+        self.pass.push(mono_of(rest));
     }
 
     #[must_use]
@@ -567,14 +579,14 @@ mod tests {
             .collect();
         let whole = analyse_mono(&downmix_stereo(&stereo), rate, 1.5);
         assert!(whole.onsets.len() >= beats.len() - 1);
-        for frames in [1, 511, 2_048, 65_536] {
+        for samples in [1, 511, 2_048, 65_536] {
             let mut finder = BeatFinder::new(rate);
-            for piece in stereo.chunks(frames * 2) {
+            for piece in stereo.chunks(samples) {
                 finder.hear(piece);
             }
             let pieces = finder.finish(1.5);
-            assert_eq!(pieces.onsets, whole.onsets, "{frames} at a time");
-            assert_eq!(pieces.bpm, whole.bpm, "{frames} at a time");
+            assert_eq!(pieces.onsets, whole.onsets, "{samples} at a time");
+            assert_eq!(pieces.bpm, whole.bpm, "{samples} at a time");
         }
     }
 
