@@ -37,6 +37,7 @@
 #![allow(non_upper_case_globals)]
 #![allow(non_snake_case)]
 
+mod clap_ports;
 pub mod vst3;
 
 use std::ffi::{c_char, c_void, CStr};
@@ -47,10 +48,7 @@ use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::{
     clap_event_param_value, clap_input_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
 };
-use clap_sys::ext::audio_ports::{
-    clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
-    CLAP_PORT_STEREO,
-};
+use clap_sys::ext::audio_ports::CLAP_EXT_AUDIO_PORTS;
 use clap_sys::ext::latency::{clap_plugin_latency, CLAP_EXT_LATENCY};
 use clap_sys::ext::params::{
     clap_param_info, clap_plugin_params, CLAP_EXT_PARAMS, CLAP_PARAM_IS_AUTOMATABLE,
@@ -60,7 +58,7 @@ use clap_sys::ext::render::{clap_plugin_render, CLAP_EXT_RENDER, CLAP_RENDER_OFF
 use clap_sys::ext::state::{clap_plugin_state, CLAP_EXT_STATE};
 use clap_sys::factory::plugin_factory::{clap_plugin_factory, CLAP_PLUGIN_FACTORY_ID};
 use clap_sys::host::clap_host;
-use clap_sys::id::{clap_id, CLAP_INVALID_ID};
+use clap_sys::id::clap_id;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::{clap_process, clap_process_status, CLAP_PROCESS_CONTINUE};
 use clap_sys::stream::{clap_istream, clap_ostream};
@@ -176,8 +174,12 @@ impl Kind {
     }
 
     #[must_use]
-    pub(crate) const fn has_input(self) -> bool {
-        !matches!(self, Kind::Instrument)
+    pub(crate) const fn inputs(self) -> u32 {
+        match self {
+            Kind::Gain => 2,
+            Kind::Instrument => 0,
+            _ => 1,
+        }
     }
 }
 
@@ -191,6 +193,17 @@ pub(crate) struct ParamDecl {
     pub(crate) flags: u32,
 }
 
+impl ParamDecl {
+    pub(crate) fn start(&self) -> f64 {
+        if self.id == PARAM_SWEEP {
+            SWEEP_START
+        } else {
+            self.default
+        }
+    }
+}
+
+pub const SWEEP_START: f64 = 0.75;
 pub const PARAM_GAIN: clap_id = 1;
 pub const PARAM_KNOB: clap_id = 5;
 /// [`Kind::ParamEcho`]'s automatable parameter — the one that gets a row.
@@ -410,6 +423,7 @@ unsafe extern "C" fn factory_create(
         loaded: false,
         block: 0,
         activated: false,
+        ready: kind != Kind::Gain,
     });
     plug.vtable.desc = &descriptors()[index];
     plug.vtable.plugin_data = std::ptr::from_mut(plug.as_mut()).cast();
@@ -429,6 +443,7 @@ struct Plug {
     loaded: bool,
     block: u32,
     activated: bool,
+    ready: bool,
 }
 
 static VTABLE: clap_plugin = clap_plugin {
@@ -470,6 +485,12 @@ unsafe extern "C" fn plugin_init(plugin: *const clap_plugin) -> bool {
         return false;
     };
     note(this.kind, "init");
+    // SAFETY: the host outlives every plugin it was given to.
+    let call = unsafe { this.host.as_ref() }.and_then(|host| host.request_callback);
+    if let Some(call) = call.filter(|_| !this.ready) {
+        // SAFETY: the host's own function, called with the host.
+        unsafe { call(this.host) };
+    }
     if this.kind == Kind::Crash {
         dawdle();
     }
@@ -543,7 +564,12 @@ unsafe extern "C" fn plugin_reset(plugin: *const clap_plugin) {
     }
 }
 
-unsafe extern "C" fn plugin_on_main_thread(_plugin: *const clap_plugin) {}
+unsafe extern "C" fn plugin_on_main_thread(plugin: *const clap_plugin) {
+    // SAFETY: as `plugin_init`.
+    if let Some(this) = unsafe { plug(plugin) } {
+        this.ready = true;
+    }
+}
 
 unsafe extern "C" fn plugin_process(
     plugin: *const clap_plugin,
@@ -559,6 +585,9 @@ unsafe extern "C" fn plugin_process(
     }
     // SAFETY: CLAP guarantees a live `clap_process` for the call's duration.
     let p = unsafe { &*process };
+    if !this.ready || p.audio_inputs_count != this.kind.inputs() {
+        return clap_sys::process::CLAP_PROCESS_ERROR;
+    }
     let block = this.block;
     this.block = this.block.saturating_add(1);
 
@@ -686,11 +715,14 @@ impl Plug {
                 let plane = unsafe { *buffer.data32.add(channel) };
                 (!plane.is_null()).then_some(plane)
             });
+            // SAFETY: `plugin_process` refuses any other count of inputs.
+            let side = unsafe { clap_ports::side(self.kind, p, channel) };
             for frame in 0..frames {
-                // SAFETY: both planes are `frames_count` long by contract.
+                // SAFETY: every plane is `frames_count` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    *dst.add(frame) = value * gain;
+                    let side = side.map_or(0.0, |plane| *plane.add(frame));
+                    *dst.add(frame) = value * gain + side;
                 }
             }
         }
@@ -711,7 +743,7 @@ unsafe extern "C" fn plugin_get_extension(
     // SAFETY: CLAP guarantees a nul-terminated string here.
     let asked = unsafe { CStr::from_ptr(id) };
     if asked == CLAP_EXT_AUDIO_PORTS {
-        return std::ptr::addr_of!(AUDIO_PORTS).cast();
+        return std::ptr::addr_of!(clap_ports::AUDIO_PORTS).cast();
     }
     if asked == CLAP_EXT_PARAMS && !this.kind.params().is_empty() {
         return std::ptr::addr_of!(PARAMS).cast();
@@ -728,48 +760,6 @@ unsafe extern "C" fn plugin_get_extension(
         return std::ptr::addr_of!(RENDER).cast();
     }
     std::ptr::null()
-}
-
-static AUDIO_PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports {
-    count: Some(ports_count),
-    get: Some(ports_get),
-};
-
-unsafe extern "C" fn ports_count(plugin: *const clap_plugin, is_input: bool) -> u32 {
-    // SAFETY: as `plugin_init`.
-    let Some(this) = (unsafe { plug(plugin) }) else {
-        return 0;
-    };
-    note(this.kind, "audio_ports.count");
-    u32::from(!is_input || this.kind.has_input())
-}
-
-unsafe extern "C" fn ports_get(
-    plugin: *const clap_plugin,
-    index: u32,
-    is_input: bool,
-    info: *mut clap_audio_port_info,
-) -> bool {
-    // SAFETY: as `plugin_init`.
-    let Some(this) = (unsafe { plug(plugin) }) else {
-        return false;
-    };
-    note(this.kind, "audio_ports.get");
-    if index != 0 || info.is_null() || (is_input && !this.kind.has_input()) {
-        return false;
-    }
-    let mut filled = clap_audio_port_info {
-        id: 0,
-        name: [0; 256],
-        flags: CLAP_AUDIO_PORT_IS_MAIN,
-        channel_count: 2,
-        port_type: CLAP_PORT_STEREO.as_ptr(),
-        in_place_pair: CLAP_INVALID_ID,
-    };
-    fill(&mut filled.name, if is_input { b"In" } else { b"Out" });
-    // SAFETY: the host gave a writable `clap_audio_port_info`.
-    unsafe { *info = filled };
-    true
 }
 
 static PARAMS: clap_plugin_params = clap_plugin_params {
@@ -831,11 +821,21 @@ unsafe extern "C" fn params_get_value(
     let Some(this) = (unsafe { plug(plugin) }) else {
         return false;
     };
-    if out.is_null() || id != PARAM_GAIN {
+    let Some(decl) = this.kind.params().iter().find(|decl| decl.id == id) else {
+        return false;
+    };
+    if out.is_null() {
         return false;
     }
+    let held = if id == PARAM_GAIN {
+        this.gain
+    } else if this.activated {
+        decl.start()
+    } else {
+        decl.default
+    };
     // SAFETY: the host gave a writable double.
-    unsafe { *out = this.gain };
+    unsafe { *out = held };
     true
 }
 

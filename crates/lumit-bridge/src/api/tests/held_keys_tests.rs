@@ -134,3 +134,27 @@ fn an_expression_keeps_its_language_when_the_rest_is_edited() {
     assert_eq!(after.feather.expression_language(), Language::JavaScript);
     assert_eq!(after.opacity.keys_under_expression(), None);
 }
+
+#[test]
+fn an_expression_on_a_shapes_stroke_leaves_its_art_where_it_is() {
+    use crate::api::effect::BridgeExpressionLanguage::Rhai;
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let mut item = shape_item("Rectangle", 50.0, 40.0, 30.0);
+    item.stroke = item.fill.clone();
+    item.stroke_width = BridgeScalar::Static(4.0);
+    let anchor = |width: BridgeScalar| {
+        let shape = comp
+            .add_shape_layer("Art".into(), vec![item.clone()])
+            .expect("a shape layer");
+        let contents = shape.get_shape_contents().expect("contents");
+        let contents = with_first_item(contents, |item| item.stroke_width = width);
+        shape.set_shape_contents(contents, None).expect("set");
+        let tf = shape.get_transform().expect("transform");
+        (tf.anchor_x, tf.anchor_y)
+    };
+    let still = anchor(BridgeScalar::Static(20.0));
+    let driven = anchor(BridgeScalar::Expression("time + 20.0".into(), Rhai, None));
+    assert_eq!(driven, still);
+    assert_eq!(still.0, BridgeScalar::Static(8.0));
+}

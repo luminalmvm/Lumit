@@ -210,6 +210,92 @@ fn a_truncated_or_empty_sidecar_is_read_as_none() {
 }
 
 #[test]
+fn an_export_waits_for_a_stabilise_read_through_a_graph_a_group_or_a_clip() {
+    use crate::build::render_below_at_tests::{comp_with, text_layer};
+    use lumit_core::comp_graph::CompGraph;
+    use lumit_core::fx::builtins::instantiate;
+    use lumit_core::time::Rational;
+
+    let mut doc = Document::new();
+    let mut add = |comp: lumit_core::model::Composition| {
+        let id = comp.id;
+        doc.items.push(ProjectItem::Composition(comp.into()));
+        id
+    };
+    let steadied = || {
+        let mut layer = text_layer(0.0);
+        layer.effects = vec![instantiate(MATCH_NAME).unwrap()];
+        layer
+    };
+    let inner = comp_with(10, vec![steadied()]);
+    let wanted = (inner.id, inner.layers[0].id);
+    let inner = add(inner);
+
+    let mut graph = comp_with(10, Vec::new());
+    let wired = CompGraph {
+        notes: Vec::new(),
+        ties: Vec::new(),
+        looks: Default::default(),
+        nodes: vec![GraphNode::Read {
+            id: Uuid::now_v7(),
+            item: inner,
+            custom_name: None,
+        }],
+        edges: Vec::new(),
+        layout: Vec::new(),
+        widths: Vec::new(),
+        exposed: Vec::new(),
+        groups: Vec::new(),
+    };
+    graph.graph = Some(wired.clone());
+    let graph = add(graph);
+    let mut applied = instantiate("node_graph").unwrap();
+    node_graph::bind(&mut applied, graph, &wired);
+
+    let mut on_a_layer = text_layer(0.0);
+    on_a_layer.effects = vec![applied.clone()];
+    let on_a_layer = add(comp_with(10, vec![on_a_layer]));
+    let mut on_a_group = comp_with(10, vec![text_layer(0.0)]);
+    on_a_group.groups = vec![lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Group".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
+        members: vec![on_a_group.layers[0].id],
+        effects: vec![applied],
+    }];
+    let on_a_group = add(on_a_group);
+
+    let mut hidden = steadied();
+    hidden.switches.visible = false;
+    let read = hidden.id;
+    let mut clip = lumit_core::sequence::Clip::new(
+        ClipSource::Solid(Uuid::now_v7()),
+        Rational::ZERO,
+        Rational::new(1, 1).unwrap(),
+        Rational::ZERO,
+        Rational::new(1, 1).unwrap(),
+    );
+    let mut matte = instantiate("set_matte").unwrap();
+    for p in &mut matte.params {
+        if matches!(p.value, EffectValue::Layer(_)) {
+            p.value = EffectValue::Layer(Some(read));
+        }
+    }
+    clip.effects = vec![matte];
+    let mut row = text_layer(0.0);
+    row.kind = LayerKind::Sequence { clips: vec![clip] };
+    let in_a_clip = add(comp_with(10, vec![row, hidden]));
+
+    for comp in [graph, on_a_layer, on_a_group] {
+        assert_eq!(drawn(&doc, Some(comp)), [wanted]);
+    }
+    assert_eq!(drawn(&doc, Some(in_a_clip)), [(in_a_clip, read)]);
+}
+
+#[test]
 fn an_export_waits_for_an_analysis_that_is_out_of_date() {
     let (job, _) = job(12);
     let effect = job.effect;

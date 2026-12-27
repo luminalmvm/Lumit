@@ -203,16 +203,17 @@ pub(super) fn read_retimed(
         .ok()
         .filter(|f| *f > 0)?;
     let step = lumit_audio::speed::STEP;
-    let mut table: Vec<f64> = (0..=frames / step + 1)
-        .map(|c| {
-            let t = (start_frame as f64 + (c * step) as f64) / r;
-            let s = retimed.source_at(t);
-            match retimed.held {
-                Some((lo, hi)) if s < lo || s > hi => f64::NAN,
-                _ => s * r + zero,
-            }
-        })
-        .collect();
+    let at = |frame: usize| {
+        let s = retimed.source_at((start_frame as f64 + frame as f64) / r);
+        match retimed.held {
+            Some((lo, hi)) if s < lo || s > hi => f64::NAN,
+            _ => s * r + zero,
+        }
+    };
+    let mut table: Vec<f64> = (0..=frames / step).map(|c| at(c * step)).collect();
+    if let (Some(from), rest @ 1..) = (table.last().copied(), frames % step) {
+        table.push(from + (at(frames) - from) * step as f64 / rest as f64);
+    }
     let (lo, hi) = table
         .iter()
         .filter(|p| p.is_finite())

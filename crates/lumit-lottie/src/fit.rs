@@ -39,43 +39,7 @@ pub fn linear(samples: &[(f64, Vec<f64>)], tolerance: &[f64]) -> Track {
         return track;
     }
 
-    let last = samples.len() - 1;
-    let mut keep = vec![false; samples.len()];
-    keep[0] = true;
-    keep[last] = true;
-    let mut stack = vec![(0usize, last)];
-    while let Some((i, j)) = stack.pop() {
-        if j <= i + 1 {
-            continue;
-        }
-        let (Some((ti, vi)), Some((tj, vj))) = (samples.get(i), samples.get(j)) else {
-            continue;
-        };
-        // The sample furthest outside the tolerance, in units of it.
-        let mut worst = (0usize, 1.0f64);
-        for (k, (tk, vk)) in samples.iter().enumerate().take(j).skip(i + 1) {
-            let s = if tj > ti { (tk - ti) / (tj - ti) } else { 0.0 };
-            for d in 0..dims {
-                let (a, b, v) = (
-                    vi.get(d).copied().unwrap_or(0.0),
-                    vj.get(d).copied().unwrap_or(0.0),
-                    vk.get(d).copied().unwrap_or(0.0),
-                );
-                let line = a + (b - a) * s;
-                let tol = tolerance.get(d).copied().unwrap_or(0.0).max(1e-12);
-                let off = (v - line).abs() / tol;
-                if off > worst.1 {
-                    worst = (k, off);
-                }
-            }
-        }
-        if worst.0 > i {
-            keep[worst.0] = true;
-            stack.push((i, worst.0));
-            stack.push((worst.0, j));
-        }
-    }
-
+    let keep = lumit_core::fit::fewest(samples, tolerance);
     let kept: Vec<&(f64, Vec<f64>)> = samples
         .iter()
         .zip(&keep)

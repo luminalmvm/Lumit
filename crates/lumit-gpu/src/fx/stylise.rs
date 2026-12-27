@@ -781,9 +781,8 @@ impl FxEngine {
 pub struct MedianOp {
     /// Half the window's width, whole raster pixels, `0..=3`.
     pub radius: i32,
-    /// `⌈(2r+1)² ÷ 2⌉`: how many of the smallest the selection network carries,
-    /// and therefore the 1-based rank of the median.
-    pub keep: i32,
+    /// How far on to the next whole radius, 0 to 1.
+    pub part: f32,
     /// 1 to median the coverage with the colour, 0 to leave it.
     pub alpha_on: f32,
     /// 0..1, blended against the unprocessed input.
@@ -793,15 +792,11 @@ pub struct MedianOp {
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct MedianParams {
-    radius: i32,
-    keep: i32,
+    radius: f32,
     alpha_on: f32,
     mix_amt: f32,
     /// 1 = the matte scales Radius per pixel.
     matte_on: f32,
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -943,26 +938,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &MedianOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-median-out");
-        let nets = self
-            .median_net
-            .get_or_init(|| MedianNet::new(ctx, &self.layout));
-        let net = match matte {
-            None => nets.of(ctx, op.radius, self.stands_in()),
-            Some(_) => None,
+        let whole = |radius: i32| match radius {
+            0 => Some(src.clone()),
+            _ => self.whole_median(ctx, src, w, h, radius, op),
         };
-        if let Some(net) = net {
-            let groups = [w.div_ceil(16), h.div_ceil(16)];
-            let p = NetParams {
-                alpha_on: op.alpha_on,
-                mix_amt: op.mix,
-                _pad: [0.0; 2],
-            };
-            let bytes = bytemuck::bytes_of(&p);
-            ctx.fills(&out, w, h, &[src]);
-            self.dispatch_groups(ctx, net, src, src, None, &out, groups, bytes);
-            return out;
+        let near = matte.is_none().then(|| whole(op.radius)).flatten();
+        if let Some(near) = near {
+            if op.part <= 0.0 {
+                return near;
+            }
+            if let Some(far) = whole(op.radius + 1) {
+                return self.blend_mix(ctx, &near, &far, w, h, 0, op.part);
+            }
         }
+        let out = work_texture(ctx, w, h, "fx-median-out");
         self.dispatch_matted(
             ctx,
             &self.median,
@@ -973,17 +962,39 @@ impl FxEngine {
             w,
             h,
             bytemuck::bytes_of(&MedianParams {
-                radius: op.radius,
-                keep: op.keep.max(1),
+                radius: op.radius as f32 + op.part,
                 alpha_on: op.alpha_on,
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad0: 0.0,
-                _pad1: 0.0,
-                _pad2: 0.0,
             }),
         );
         out
+    }
+
+    fn whole_median(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        radius: i32,
+        op: &MedianOp,
+    ) -> Option<wgpu::Texture> {
+        let nets = self
+            .median_net
+            .get_or_init(|| MedianNet::new(ctx, &self.layout));
+        let net = nets.of(ctx, radius, self.stands_in())?;
+        let out = work_texture(ctx, w, h, "fx-median-out");
+        let groups = [w.div_ceil(16), h.div_ceil(16)];
+        let p = NetParams {
+            alpha_on: op.alpha_on,
+            mix_amt: op.mix,
+            _pad: [0.0; 2],
+        };
+        let bytes = bytemuck::bytes_of(&p);
+        ctx.fills(&out, w, h, &[src]);
+        self.dispatch_groups(ctx, net, src, src, None, &out, groups, bytes);
+        Some(out)
     }
 
     /// Apply one Find edges (docs/08 §3.66).

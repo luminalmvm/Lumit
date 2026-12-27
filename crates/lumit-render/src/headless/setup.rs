@@ -310,6 +310,10 @@ impl HeadlessRenderer {
         Some(crate::colour::tables(&artefact))
     }
 
+    pub(crate) fn shows_through_a_config(&self) -> bool {
+        self.display_tables().is_some()
+    }
+
     /// Leave the fronted comp's background colour out of the composite, so
     /// pixels nothing covers stay transparent and the Viewer's transparency
     /// grid shows through them. An export asks for it where its file

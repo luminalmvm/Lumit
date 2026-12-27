@@ -1,4 +1,6 @@
-use crate::draw::{CompLayerDraw, LayerInputDraw, NestedInputDraw, PlaneDraw, RotoMatteDraw};
+use crate::draw::{
+    CompLayerDraw, DrawSource, LayerInputDraw, NestedInputDraw, PlaneDraw, RotoMatteDraw,
+};
 
 pub struct GraphDraw {
     pub width: u32,
@@ -7,6 +9,27 @@ pub struct GraphDraw {
     pub room: u32,
     pub output: Option<usize>,
     pub elsewhen: Vec<Elsewhen>,
+}
+
+impl GraphDraw {
+    pub(crate) fn shows_nothing(&self, step: Option<usize>) -> bool {
+        let Some(at) = step else {
+            return true;
+        };
+        match self.steps.get(at) {
+            Some(GraphStep::Picture(LayerInputDraw::Absent)) => true,
+            Some(GraphStep::Picture(LayerInputDraw::Layer(d))) => {
+                d.nested.as_ref().is_some_and(|n| n.draws.is_empty())
+            }
+            Some(GraphStep::Read(d)) => {
+                matches!(&d.source, DrawSource::Nested { draws, .. } if draws.is_empty())
+            }
+            Some(GraphStep::Fx {
+                input: Some(input), ..
+            }) if *input < at => self.shows_nothing(Some(*input)),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

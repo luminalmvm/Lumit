@@ -95,10 +95,11 @@ pub fn core_at(x: u32, y: u32, look: &Look, p: &Pieces, b: &Bins) -> [f32; 3] {
         if r <= 0.0 {
             continue;
         }
-        let band = (look.softness * r).max(0.5);
-        let c = ((r - dist) / band + 0.5).clamp(0.0, 1.0) * u[3];
+        let band = (look.softness * r).max(1.0);
+        let whole = ((r.max(0.5) - dist) / band + 0.5).clamp(0.0, 1.0);
+        let c = whole * (2.0 * r).min(1.0) * u[3];
         m[0] = m[0].max(c);
-        m[1] = m[1].max((1.0 - dist / r).clamp(0.0, 1.0) * c);
+        m[1] = m[1].max((1.0 - dist / r.max(1.0)).clamp(0.0, 1.0) * c);
         m[2] = m[2].max(halo_at((dist - r).max(0.0), r) * u[3]);
     }
     let n = look.samples.clamp(1, super::MAX_SAMPLES as u32) as usize;

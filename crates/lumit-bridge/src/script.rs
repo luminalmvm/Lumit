@@ -828,7 +828,7 @@ impl Host for AppHost<'_> {
         scale: f32,
         out: &Path,
     ) -> Result<(u32, u32), ScriptError> {
-        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out)
+        crate::render::save_frame(&self.store.snapshot(), comp, frame, scale, out, &self.stop)
             .map_err(ScriptError::Failed)
     }
 

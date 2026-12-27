@@ -858,6 +858,11 @@ impl DocumentStore {
         }
     }
 
+    #[must_use]
+    pub fn is_shared(&self) -> bool {
+        self.journal.lock().shared.is_some()
+    }
+
     /// Stop sharing. The document stays as it is, unanswered edits included.
     pub fn unshare(&self) {
         self.journal.lock().shared = None;

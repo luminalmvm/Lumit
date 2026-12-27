@@ -5,7 +5,7 @@ use crate::ipc::pipe;
 use crate::ipc::proto::{BrokerMessage, HostMessage, PROTOCOL_VERSION};
 use crate::ipc::shm::Ring;
 use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
-use lumit_tether::work::Work;
+use lumit_tether::{start, work::Work};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc, Weak};
@@ -223,8 +223,8 @@ impl Broker {
         let (tx, rx) = mpsc::sync_channel(super::MAX_NOTES);
         std::thread::spawn(move || read_loop(listener, &tx));
 
-        let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
-            Ok(Incoming::Connected(sender)) => sender,
+        let sender = match start::first_word(&mut child, &rx, start::PATIENCE) {
+            Some(Incoming::Connected(sender)) => sender,
             _ => {
                 self.end_probe_job(child.id());
                 drop(job);

@@ -51,6 +51,9 @@ section below, and when the release note is written the lines move into it.
 - Flow points follows its field in finer steps when it moves many points, so they can land in slightly different places.
 - Holographic foil's Glitter and Sparkle colours are more accurate, so those foils can change slightly.
 - Minimax with a **Radius** over 64 stops at that Radius along its **Angle**, where it reached further, so its long streaks get shorter.
+- Sharpen, Median and Minimax change smoothly while **Radius** is animated, where they jumped a pixel at a time, so a Radius that isn't a whole number looks different.
+- Crop, Linear wipe, Radial wipe, Iris wipe and Venetian blinds have smooth edges at **Feather** 0, where slanted ones were stepped and moving ones jumped a pixel at a time.
+- Vegas, Stroke and Scribble, and thin lines in Radio waves, Lightning and Energy line, have smooth edges, where they were jagged. Energy line's soft core fades out fully with **Halo** at 0, where it could be cut off in steps. A core thinner than a pixel is fainter, and so is its glow.
 - JavaScript expressions now read a light's options, a camera's Focus distance, Aperture and Blur level, and a Model layer's part rows. An expression that asked for one of these failed and kept the property's own value, so it can now give a different value.
 - A Stroke layer style no longer leaves a faint line at the layer's edge, runs along the edge of a layer that fills its picture when set to Inside or Centre, and keeps a partly transparent layer's transparency inside it, so stroked layers can look different.
 - A track matte now includes its matte layer's layer styles and what its effects and styles draw past the layer's edge, and a Precomp matte layer's own effects and styles, so those mattes can change. A layer named in an effect's Matte row is read with its layer styles too.
@@ -82,24 +85,28 @@ section below, and when the release note is written the lines move into it.
 - Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
 - Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
 - Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Echo in a collapsed Precomp layer shows no echoes from before its layer starts or after it ends, as it does on its own.
 - Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
 - A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
 - Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Datamosh on a Precomp or adjustment layer shows the composition's first frame, which was blank.
 - Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
 - An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
+- The dashes, a Trim or a taper on a combined outline start by the first path's own start, where they could start at another corner as the preview size or the layer's size changed. Existing dashes can move along the outline.
 - An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
 - Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
 - Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
+- A layer with its own Posterize time steps below Posterize time, Accumulation motion blur or Echo on an adjustment layer as it does without them, where its movement, and some video, played on. Timewarp on a layer with a node graph shows the right frames there too.
 - Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
 - Scribble's lines waver evenly to both sides, where they leaned to one.
 - Water drop starts with its first drop, where rings from an earlier one could show.
 - Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
 - Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
-- Scene pass set to **Normal** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
+- Scene pass set to **Normals** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
 - One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
 - A look that a colour config describes only in reverse is applied the right way round.
 - A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
@@ -110,6 +117,49 @@ section below, and when the release note is written the lines move into it.
 - Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
 - A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
 - Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
+- ProRes and JPEG 2000 clips in an MXF, and Ogg Theora videos, play, where they came in as a single still. Replace or import a clip again to pick it up.
+- MPEG-1 and MPEG-2 files such as .mpg and .vob show the right frame after a jump, where they could be one behind, and play to their last frame.
+- A clip whose picture starts later than its file does no longer ends in a freeze.
+- An AVI copied from an MP4 plays at its own speed, where some played far too fast and then froze.
+- An animated AVIF plays, and a PFM picture shows, where it came in black.
+- A clip or photo stored mirrored, as some front cameras write them, is shown the right way up.
+- A PNG, TIFF or WebP picture that says which way up it goes is shown that way, as a JPEG is.
+- VST3 plugins whose controls are a separate part, as most made with JUCE are, show their settings, where they came in with none.
+- An audio plugin added to a layer starts with the settings it opens with, where some came in with settings that left the sound unchanged.
+- An audio or OpenFX plugin that is slow to start is waited for, where an export on a busy computer could leave it out.
+- A CLAP plugin with a sidechain, or one that finishes loading a moment after it opens, works, where it could crash, give an error or stay silent.
+- A VST3 plugin gives its memory back when it is closed.
+- An audio plugin that applies a change through the system's message queue, as many made with JUCE do, applies it, where it was kept waiting.
+- A plugin reverb or echo on one clip rings on past the clip's end, where it was cut off. An export of part of a composition also hears what was still ringing at its start.
+- A copy of a template with your own clip in it has a mute switch, a Volume and Detach audio when that clip has sound, and soloing it silences the rest.
+- A clip that starts between keyframes, as a cut from a TV recording or a stream does, opens on its first whole picture, and one whose last frame can't be read holds the one before. Both failed to draw there.
+- An Ogg Theora clip keeps its colours in every frame, where patches of a frame could now and then show the colours of an earlier one.
+- A frame saved by a script, and the pictures made from a template's data rows, wait for Stabilise to finish analysing, where they went out unsteadied.
+- A slowed clip under Posterize time stays slowed all through Accumulation motion blur above its composition, where part of the blur could show it at full speed. A layer with its own Accumulation motion blur keeps it under Echo and Posterize time.
+- Custom shader never makes a pixel more than fully opaque. With the starter shader's **Gain** above 1, the layers underneath were taken away from the picture.
+- An export waits for a Stabilise inside a node graph, a group or a clip's effects to finish analysing, where its first frames could go out unsteadied.
+- An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
+- See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
+- An export with transparency keeps the colour of soft edges and part-clear areas, where **Straight** came out too bright and **Premultiplied** left a pale fringe. EXR files were already right. A new export looks different from an older one at its soft edges, glows and shadows.
+- An export with **Stems** works when a bus has a very long name, where it stopped with an error.
+- A WAV export over 4 GB says how long it is, where other programs could read only part of it.
+- An imported Lottie keeps the keyframes on a gradient's colours, a hard edge where two colours meet, an off-centre highlight and a gradient outline, and its keyframed colours change as a Lottie player shows them. Import the file again to pick this up.
+- A mask on a Shape layer from After Effects or a Lottie stays in place while the shape under it changes size, where it moved with the shape. Import the file again to pick this up.
+- **Expansion** on an inverted mask grows the hole in an SVG export, as it does in the Viewer, where it shrank it.
+- In an SVG export, a value whose easing passes its limit, such as **Opacity** past 100%, keeps its timing.
+- An outline with two points almost touching stays whole in an SVG export and in effects that follow it, such as Contour points and Energy line, where it could be split and its fill lose wedges.
+- Chorus, Vibrato, Phaser, Wah, Distortion and the repair effects finish their sound on a clip or inside a nested composition, where they stopped dead at its end and could tick.
+- A clip or layer with a new speed plays its sound in step with its picture. It came early on slowed clips, by 60 milliseconds at 25%, and late on fast ones. Playing the Viewer slowly had the same fault.
+- Cutting a clip with a new speed no longer puts a click in its sound at the cut.
+- The first frame of a clip on **Flow** is the footage's own frame at 100% speed or faster, where Flow could make one up. The same goes for the frame where a speed ramp turns.
+- An expression on a shape's size, position or stroke width no longer moves the shape out of place when it is typed in, or when it comes in from After Effects reading another layer.
+- A freeze frame is silent, where a clip that keeps its pitch buzzed for as long as it was frozen.
+- Letters that slide off the end of a path in an SVG export move until they go, where they stood still at the start.
+- Text animators are kept in an SVG export whatever the font, kerning, alignment or number of lines. The letters stood still in almost all text.
+- An expression on the Amount of a Stagger selector moves the letters one after another, where they all moved at once.
+- A reversed clip that keeps its pitch sounds reversed, where it played short forward pieces in reverse order.
+- A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
+- A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
 - Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.
@@ -118,6 +168,7 @@ section below, and when the release note is written the lines move into it.
 - Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
 - A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
 - Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- Letters that a text animator moves past the layer's left or top edge are drawn whole in a layer shown very large, where they could be cut off.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.

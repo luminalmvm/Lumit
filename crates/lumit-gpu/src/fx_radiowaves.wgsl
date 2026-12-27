@@ -100,7 +100,7 @@ fn radio_waves(@builtin(global_invocation_id) gid: vec3<u32>) {
         let a = abs(turned - period * floor(turned / period + 0.5));
         let d = vec2<f32>(r * cos(a), r * sin(a)) - rad * p.centre_vertex.zw;
         let dist = abs(dot(d, p.normal_period_rot.xy));
-        let cov = clamp((half_w + 0.5 - dist) / max(half_w, 0.5), 0.0, 1.0);
+        let cov = clamp((max(half_w, 0.5) + 0.5 - dist) / max(half_w, 1.0), 0.0, 1.0);
         let u = age / lifespan;
         let fade = min(clamp(u / fade_in, 0.0, 1.0), clamp((1.0 - u) / fade_out, 0.0, 1.0));
         acc = max(acc, cov * fade);
