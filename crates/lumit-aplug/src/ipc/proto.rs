@@ -18,15 +18,57 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::describe::{PluginDescriptor, Refusal};
+use crate::describe::ScanReport;
 use crate::process::ParamEvent;
 use crate::transport::Transport;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
-///
-/// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 14;
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct EditorPlacement {
+    pub owner: u64,
+    pub origin: Option<[i32; 2]>,
+    pub chrome: Option<EditorChrome>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct EditorChrome {
+    pub surface: u32,
+    pub text: u32,
+    pub border: u32,
+    pub pressed: u32,
+    pub close_label: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct EditorPoint {
+    pub param: u32,
+    pub value: f64,
+    pub age_ns: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct EditorGesture {
+    pub serial: u64,
+    pub points: Vec<EditorPoint>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct EditorStatus {
+    pub reported: super::stamp::Stamp,
+    pub visible: bool,
+    pub edits: Vec<EditorGesture>,
+    pub state: Option<Vec<u8>>,
+    pub origin: Option<[i32; 2]>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PortSetup {
+    pub mono: bool,
+    pub sidechain: bool,
+}
 
 /// Which instance a message is about — the bits of a
 /// [`Handle`](crate::ipc::handles::Handle), which the host mints and the broker
@@ -60,6 +102,7 @@ pub struct Bring {
     /// filter an octave wrong.
     pub rate: u32,
     pub offline: bool,
+    pub ports: PortSetup,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -92,6 +135,7 @@ pub enum HostMessage {
     Process {
         instance: InstanceId,
         input: Slot,
+        sidechain: Option<Slot>,
         output: Slot,
         /// The parameter values for this block. Need not be sorted — the
         /// boundary sorts, because CLAP calls an unsorted list undefined.
@@ -105,6 +149,25 @@ pub enum HostMessage {
         instance: InstanceId,
     },
     Shutdown,
+    AcceptEditor {
+        instance: InstanceId,
+        through: u64,
+    },
+    Editor {
+        request: u64,
+        instance: InstanceId,
+        command: EditorCommand,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum EditorCommand {
+    Show {
+        title: String,
+        placement: EditorPlacement,
+    },
+    Poll,
+    Close,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -129,10 +192,7 @@ pub enum BrokerMessage {
     /// acknowledgement that is never coming; the ring's file is left where it
     /// is, since the host may yet try again through it.
     RingRefused,
-    Described {
-        plugins: Vec<PluginDescriptor>,
-        rejected: Vec<Refusal>,
-    },
+    Described(ScanReport),
     Created {
         /// What it reports now that it is active — the number a describe could
         /// not honestly ask for (docs/impl/audio-plugins.md §4).
@@ -153,5 +213,12 @@ pub enum BrokerMessage {
     Failed {
         action: String,
         message: String,
+    },
+    EditorReady {
+        instance: InstanceId,
+    },
+    Editor {
+        request: u64,
+        result: Result<EditorStatus, String>,
     },
 }

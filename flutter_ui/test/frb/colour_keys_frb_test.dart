@@ -60,6 +60,7 @@ void main() {
 
     expect(
         moveLaneKeys(
+          writeClips: p.uiState.writeClipCurves,
             entry: entry(),
             row: row(),
             times: {1: const BridgeRational(num: 2, den: 1)}),

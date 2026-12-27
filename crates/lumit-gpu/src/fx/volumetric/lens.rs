@@ -1,5 +1,6 @@
 use super::{march_step, view_entry, HazeOp, MAX_VOLUMES};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::GpuContext;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HazeLens {

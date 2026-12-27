@@ -167,7 +167,7 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     let comp = doc.comp(id)?;
     Some(match clip.angle {
         Some(angle) => Cow::Owned(seen_through(comp, angle)),
-        None => Cow::Borrowed(comp),
+        None => crate::sequence::nested::placed(clip, comp),
     })
 }
 
@@ -239,7 +239,7 @@ pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
                 streams: inner.audio_streams.clone(),
             })
         }
-        ClipSource::Solid(_) => None,
+        ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
 }
 
@@ -567,27 +567,25 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         } else {
             None
         };
-        piece = Clip {
-            id: Uuid::now_v7(),
-            angle: None,
-            effects,
-            fx: true,
-            gain_db: clip_gain::joined(
-                &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
-                &own_gain,
-            ),
-            opacity: clip.opacity * a.opacity,
-            fade_in,
-            fade_out,
-            link: clip.link,
-            group: clip.group,
-            label: clip.label,
-            blend: clip.blend.or(a.blend),
-            audible: clip.audible,
-            takes: Vec::new(),
-            transition,
-            ..piece
-        };
+        piece.id = Uuid::now_v7();
+        piece.angle = None;
+        piece.effects = effects;
+        piece.fx = true;
+        piece.gain_db = clip_gain::joined(
+            &clip_gain::shifted(&clip.gain_db, clip.place_start.checked_sub(at).ok()?),
+            &own_gain,
+        );
+        piece.opacity = clip.opacity * a.opacity;
+        piece.fade_in = fade_in;
+        piece.fade_out = fade_out;
+        piece.link = clip.link;
+        piece.linked_by_user = clip.linked_by_user;
+        piece.group = clip.group;
+        piece.label = clip.label;
+        piece.blend = clip.blend.or(a.blend);
+        piece.audible = clip.audible;
+        piece.takes.clear();
+        piece.transition = transition;
         out.push(piece);
     }
     Some(out)

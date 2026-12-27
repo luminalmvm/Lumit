@@ -1,7 +1,7 @@
 import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutMatesOf;
+import 'package:lumit_flutter/state/timeline_update.dart' show ClipLinks;
 
 void main() {
   test('a clip brings its link, its group and the links of its group', () {
@@ -19,13 +19,21 @@ void main() {
           (direct[id] ??= {}).addAll(tie);
         }
       }
-      expect({
-        for (final MapEntry(:key, :value) in cutMatesOf(ties.values).entries)
-          key: value.toList(),
-      }, {
-        for (final MapEntry(:key, :value) in direct.entries)
-          key: {for (final near in value) ...direct[near]!}.toList(),
+      final links = ClipLinks();
+      ties.forEach((key, peers) {
+        for (final id in peers) {
+          links.add(id, key);
+        }
       });
+      for (final id in direct.keys) {
+        final expected = {id};
+        while (true) {
+          final next = {for (final peer in expected) ...direct[peer]!};
+          if (next.length == expected.length) break;
+          expected.addAll(next);
+        }
+        expect(links.expand([id]), expected);
+      }
     }
   });
 }

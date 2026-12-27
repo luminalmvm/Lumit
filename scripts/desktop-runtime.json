@@ -1,0 +1,48 @@
+{
+  "flutter": {
+    "sdk": "3.47.1",
+    "revision": "6655482ec06e547f90abf8ae7590466f4415978d",
+    "engine": "5d531788691ec3404cac0cee66ead4007b177363",
+    "depot": "5e62d28ce5da547b656f808783a17a1741be4e8d"
+  },
+  "vulkan": {
+    "version": "1.4.363.1",
+    "windows": "c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a",
+    "linux": "b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8"
+  },
+  "media": {
+    "ffmpeg": "n9.1-7-gb19b76de55",
+    "avutil": "61.19.100",
+    "patch": "crates/lumit-media/src/decode/vulkan/ffmpeg-9.1-video-formats.patch",
+    "archives": {
+      "windows": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip",
+        "sha256": "65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4"
+      },
+      "linux": {
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-gpl-shared-9.1.tar.xz",
+        "sha256": "85073619134aceab23f39b27e60fc7fed27a59e15b40ad12555b172bf4b595a5"
+      },
+      "source": {
+        "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/b19b76de55",
+        "sha256": "b30715de98b108997445a9b8e44c86150b5f41234b160bd529ea6cceb9494845"
+      },
+      "nvidia": {
+        "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.0.19.1/nv-codec-headers-13.0.19.1.tar.gz",
+        "sha256": "eab9d02d461035a4baded23d4f2e2834e5b17934820b79cea45baaf0c85383eb"
+      }
+    },
+    "abi": {
+      "avcodec": 63,
+      "avdevice": 63,
+      "avfilter": 12,
+      "avformat": 63,
+      "swresample": 7,
+      "swscale": 10
+    },
+    "builders": {
+      "windows": "ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-shared-9.1:latest",
+      "linux": "ghcr.io/ffmpeg-builds/ffmpeg-builds/linux64-gpl-shared-9.1:latest"
+    }
+  }
+}

@@ -53,11 +53,12 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     let now = Instant::now();
     let gave_way = {
         let mut real = REAL.lock().unwrap_or_else(|p| p.into_inner());
-        if real.last.is_some_and(|at| now.duration_since(at) < EVERY) {
+        let yields = renderer.frames_yielded();
+        if real.yields == yields && real.last.is_some_and(|at| now.duration_since(at) < EVERY) {
             return;
         }
         real.last = Some(now);
-        std::mem::replace(&mut real.yields, renderer.frames_yielded()) != real.yields
+        std::mem::replace(&mut real.yields, yields) != yields
     };
     let private = private_bytes();
     if private == 0 {
@@ -272,8 +273,10 @@ pub(crate) fn card_usage() -> Option<((u64, u64), (u64, u64))> {
 mod tests {
     #[test]
     fn the_process_and_card_figures_read() {
+        let _cache = crate::framecache::test_guard();
         assert!(super::private_bytes() > 0);
         let _ = super::card_usage();
+        super::ADAPTER.take();
         let _ = super::os_short(1 << 30, 0);
     }
 }

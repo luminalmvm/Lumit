@@ -152,7 +152,7 @@ fn feather(conv: &mut Conv<'_>, here: &ItemPath, props: &[Property], uniform: f6
                 }
             }
         }
-        Animation::Expression(_) => {}
+        Animation::Layered(_) | Animation::Expression(_) => {}
     }
     across
 }

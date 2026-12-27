@@ -32,10 +32,11 @@ fn world(doc: &Arc<Document>, comp: &Composition, layer: &Layer, t: f64) -> (Pla
         current_depth: 0,
         inputs: None,
     };
-    let read = space::reader(&context, comp.id, |_| t);
+    let at = space::clock(comp, Some(layer.id), t);
+    let read = space::reader(&context, comp.id, &at);
     let tr = &layer.transform;
     let anchor = [&tr.anchor_x, &tr.anchor_y, &tr.anchor_z].map(|p| read(layer, p));
-    (space::space(doc, comp, layer, &|_| t, &read).world, anchor)
+    (space::space(doc, comp, layer, &at, &read).world, anchor)
 }
 
 #[must_use]

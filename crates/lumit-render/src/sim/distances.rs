@@ -63,9 +63,15 @@ pub(super) fn solid(
     if !lumit_core::extrude::draws_mesh(layer) {
         return None;
     }
+    let tc = lumit_core::group::retime::GroupClocks::new(comp).comp_time_from(
+        context.layer,
+        layer.id,
+        tc,
+    );
     let lt = lumit_core::time::layer_time(tc, layer.start_offset.0);
     let own = Arc::new(ExpressionContext {
         layer: Some(layer.id),
+        comp_time: tc,
         ..(**context).clone()
     });
     let changing = crate::extrude::may_change(layer, lt, &own);

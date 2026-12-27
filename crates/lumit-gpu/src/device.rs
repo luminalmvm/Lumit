@@ -35,20 +35,13 @@ pub(crate) fn engine_adapter() -> Result<wgpu::Adapter, GpuError> {
 fn pick(instance: &wgpu::Instance, power: wgpu::PowerPreference) -> Option<wgpu::Adapter> {
     let low = power == wgpu::PowerPreference::LowPower;
     let mut adapters = instance.enumerate_adapters(wgpu::Backends::VULKAN);
-    adapters.sort_by_key(|adapter| {
-        let kind = match adapter.get_info().device_type {
-            wgpu::DeviceType::IntegratedGpu if low => 0,
-            wgpu::DeviceType::DiscreteGpu if !low => 0,
-            wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu => 1,
-            wgpu::DeviceType::Other => 2,
-            wgpu::DeviceType::VirtualGpu => 3,
-            wgpu::DeviceType::Cpu => 4,
-        };
-        #[cfg(feature = "shared-texture")]
-        let elsewhere = !crate::shared::shown_on(adapter);
-        #[cfg(not(feature = "shared-texture"))]
-        let elsewhere = false;
-        (kind, elsewhere)
+    adapters.sort_by_key(|adapter| match adapter.get_info().device_type {
+        wgpu::DeviceType::IntegratedGpu if low => 0,
+        wgpu::DeviceType::DiscreteGpu if !low => 0,
+        wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::DiscreteGpu => 1,
+        wgpu::DeviceType::Other => 2,
+        wgpu::DeviceType::VirtualGpu => 3,
+        wgpu::DeviceType::Cpu => 4,
     });
     adapters.into_iter().next()
 }
@@ -98,45 +91,39 @@ fn said_once(why: &str) {
     });
 }
 
-#[cfg(windows)]
-pub(crate) fn windows_device() -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), GpuError> {
-    fn request(
-        adapter: &wgpu::Adapter,
-        desc: &wgpu::DeviceDescriptor<'_>,
-    ) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
-        #[cfg(feature = "vulkan-video")]
-        if let Some(opened) = (!plain())
-            .then(|| crate::video::open(adapter, desc))
-            .flatten()
-        {
-            return Ok(opened);
-        }
-        pollster::block_on(adapter.request_device(desc, None))
-            .map_err(|e| GpuError::Device(e.to_string()))
-    }
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn request(
+    adapter: &wgpu::Adapter,
+    desc: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), GpuError> {
+    pollster::block_on(adapter.request_device(desc, None))
+        .map_err(|e| GpuError::Device(e.to_string()))
+}
 
-    let adapter = engine_adapter()?;
-    let desc = descriptor(&adapter);
-    let (device, queue) = request(&adapter, &desc)
-        .or_else(|err| {
-            note!("lumit-gpu: the card refused the usual limits ({err}), asking for its own");
-            request(
-                &adapter,
-                &wgpu::DeviceDescriptor {
-                    required_limits: adapter.limits(),
-                    ..desc.clone()
-                },
-            )
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open<T>(
+    adapter: &wgpu::Adapter,
+    request: impl Fn(&wgpu::DeviceDescriptor<'_>) -> Result<T, GpuError>,
+) -> Result<T, GpuError> {
+    let desc = descriptor(adapter);
+    let opened = request(&desc).or_else(|err| {
+        note!("lumit-gpu: the card refused the usual limits ({err}), asking for its own");
+        request(&wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..desc.clone()
         })
-        .map_err(|err| {
-            said_once(&format!(
-                "{} would not open: {err}",
-                adapter.get_info().name
-            ));
-            err
-        })?;
-    OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    Ok((adapter, device, queue))
+    });
+    #[cfg(windows)]
+    match &opened {
+        Ok(_) => {
+            OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        Err(err) => said_once(&format!(
+            "{} would not open: {err}",
+            adapter.get_info().name
+        )),
+    }
+    opened
 }
 
 #[cfg(windows)]
@@ -184,7 +171,6 @@ pub fn guard_startup_with(dir: std::path::PathBuf) {
             TOLD.store(start as u8, std::sync::atomic::Ordering::Relaxed);
             ONE_OFF.store(start == Start::Once, std::sync::atomic::Ordering::Relaxed);
             PLAIN.store(true, std::sync::atomic::Ordering::Relaxed);
-            wgpu::hal::vulkan::KEEP_MEMORY.store(false, std::sync::atomic::Ordering::Relaxed);
             std::env::set_var("VK_LOADER_LAYERS_DISABLE", "~implicit~");
             crate::diagnose(&format!(
                 "lumit-gpu: {}: no other program's Vulkan layers, no saved pipelines, no kept card memory, no Vulkan Video, the Viewer through memory",
@@ -424,35 +410,30 @@ pub fn first_viewer_frame() -> Option<Opening> {
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn hardware(adapter: &wgpu::Adapter) -> bool {
-    !matches!(
-        adapter.get_info().device_type,
-        wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
-    )
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[must_use]
-pub fn hardware_adapter_ready() -> bool {
-    engine_adapter().is_ok_and(|adapter| hardware(&adapter))
-}
-
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
-    let mut wanted = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
+    let mut features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-        | wgpu::Features::FLOAT32_FILTERABLE
-        | wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32
-        | wgpu::Features::PIPELINE_CACHE;
+        | wgpu::Features::FLOAT32_FILTERABLE;
     if !adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba32Float)
         .flags
         .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
     {
-        wanted -= wgpu::Features::FLOAT32_FILTERABLE;
+        features -= wgpu::Features::FLOAT32_FILTERABLE;
     }
+    let clocks = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    let features = if adapter.features().contains(clocks) {
+        features | clocks
+    } else {
+        features
+    };
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let features =
+        features | wgpu::Features::PIPELINE_CACHE | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS;
+    #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
+    let features = features | crate::gpu_trace::native::features();
     wgpu::DeviceDescriptor {
-        required_features: adapter.features() & wanted,
+        required_features: adapter.features() & features,
         required_limits: widest_texture(adapter),
         memory_hints: memory_hints(adapter),
         ..Default::default()
@@ -460,32 +441,30 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
 }
 
 fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
+    const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
-    let kind = adapter.get_info().device_type;
-    let shared = kind == wgpu::DeviceType::IntegratedGpu;
-    #[cfg(windows)]
-    let block = Some(if shared { 256 << 20 } else { SMALL_BLOCK });
-    #[cfg(not(windows))]
-    let block = {
-        const SMALL_CARD_BUDGET: u64 = 4 << 30;
-        const SHARED_BLOCK: u64 = 64 << 20;
-        let small = |budget: u64| budget > 0 && budget < SMALL_CARD_BUDGET;
-        let (vram, ram) = lumit_budget::machine();
-        let discrete = kind == wgpu::DeviceType::DiscreteGpu;
-        let budgets = lumit_budget::process::process_budgets().or_else(|| {
-            (vram > 0 && ram > 0).then(|| lumit_budget::budgets_for(vram, ram, shared))
-        });
-        match budgets {
-            Some((card, _)) if (discrete || shared) && small(card) => Some(SMALL_BLOCK),
-            Some((_, host)) if shared && small(host) => Some(SHARED_BLOCK),
-            Some(_) => None,
-            None => (discrete && vram > 0 && small(lumit_budget::vram_budget_for(vram)))
-                .then_some(SMALL_BLOCK),
-        }
+    const SHARED_BLOCK: u64 = 64 << 20;
+    const PADDED_4K_BLOCK: u64 = (4096 * 4096 * 8) + (4 << 20);
+    let small = |budget: u64| budget > 0 && budget < SMALL_CARD_BUDGET;
+    let (vram, ram) = lumit_budget::machine();
+    let info = adapter.get_info();
+    let discrete = info.device_type == wgpu::DeviceType::DiscreteGpu;
+    let shared = info.device_type == wgpu::DeviceType::IntegratedGpu;
+    let budgets = lumit_budget::process::process_budgets()
+        .or_else(|| (vram > 0 && ram > 0).then(|| lumit_budget::budgets_for(vram, ram, shared)));
+    let block = match budgets {
+        Some((card, _)) if (discrete || shared) && small(card) => Some(SMALL_BLOCK),
+        Some((_, host)) if shared && small(host) => Some(SHARED_BLOCK),
+        Some(_) => None,
+        None => (discrete && vram > 0 && small(lumit_budget::vram_budget_for(vram)))
+            .then_some(SMALL_BLOCK),
     };
     match block {
         Some(size) => wgpu::MemoryHints::Manual {
             suballocated_device_memory_block_size: size..size,
+        },
+        None if discrete && info.backend == wgpu::Backend::Vulkan => wgpu::MemoryHints::Manual {
+            suballocated_device_memory_block_size: SMALL_BLOCK..PADDED_4K_BLOCK,
         },
         None => wgpu::MemoryHints::Performance,
     }
@@ -832,4 +811,25 @@ fn leave_for_the_page(view: u32, bitmap: wasm_bindgen::JsValue) {
         }
     }
     let _ = js_sys::Reflect::set(&shelf, &slot, &bitmap);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn hardware_adapter_ready() -> bool {
+    engine_adapter().is_ok_and(|adapter| {
+        !matches!(
+            adapter.get_info().device_type,
+            wgpu::DeviceType::Cpu | wgpu::DeviceType::Other
+        )
+    })
+}
+
+impl crate::GpuContext {
+    pub fn readable(&self) -> Result<(), crate::GpuError> {
+        if self.device_lost() {
+            return Err(crate::GpuError::Readback(
+                "the graphics device was lost".into(),
+            ));
+        }
+        Ok(())
+    }
 }

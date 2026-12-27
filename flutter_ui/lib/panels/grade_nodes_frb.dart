@@ -1210,6 +1210,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
                                   ),
                         for (final tile in l.tiles)
                           Positioned.fromRect(
+                            key: ValueKey(tile.info.id),
                             rect: tile.rect,
                             child: _tile(t, tile, tile.info.id == current,
                                 nodes.indexWhere((e) => e.id == tile.info.id),
@@ -1437,54 +1438,65 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     final renaming = _renaming == e.id;
     return CustomPaint(
       foregroundPainter: off ? _SlashPainter(t.textDisabled) : null,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
-        decoration: t.m.nodeBox(context),
-        foregroundDecoration: t.m
-            .pickRing(selected: current, radius: t.m.nodeRadius(context)),
-        child: Opacity(
-          opacity: off ? 0.45 : 1,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  if (tile.number case final n?)
-                    Text('$n',
+      child: SelectionFrame(
+        selected: current,
+        radius: t.m.nodeRadius(context),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
+          decoration: t.m.nodeBox(context),
+          child: Opacity(
+            opacity: off ? 0.45 : 1,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (tile.number case final n?)
+                      Text(
+                        '$n',
                         style: t.small.copyWith(
-                            color: current ? t.textPrimary : t.textSecondary)),
+                          color: current ? t.textPrimary : t.textSecondary,
+                        ),
+                      ),
+                    const Spacer(),
+                    if (shared != null)
+                      LumitIcon(
+                        LumitIcons.link,
+                        size: 11,
+                        colour: t.textSecondary,
+                      ),
+                    for (final g in _uses(e))
+                      Padding(
+                        padding: const EdgeInsets.only(left: 2),
+                        child: LumitIcon(g, size: 10, colour: t.textMuted),
+                      ),
+                  ],
+                ),
+                if (_thumbnails)
+                  Expanded(child: _picture(t, e))
+                else
                   const Spacer(),
-                  if (shared != null)
-                    LumitIcon(LumitIcons.link,
-                        size: 11, colour: t.textSecondary),
-                  for (final g in _uses(e))
-                    Padding(
-                      padding: const EdgeInsets.only(left: 2),
-                      child: LumitIcon(g, size: 10, colour: t.textMuted),
+                if (renaming)
+                  SizedBox(
+                    height: 20,
+                    child: GraphNameField(
+                      key: ValueKey<String>('grade-nodes-rename-${e.id}'),
+                      initial: shared?.name ?? e.customName ?? '',
+                      onDone: (name) => _rename(e.id, name),
+                      onCancel: () => setState(() => _renaming = null),
                     ),
-                ],
-              ),
-              if (_thumbnails)
-                Expanded(child: _picture(t, e))
-              else
-                const Spacer(),
-              if (renaming)
-                SizedBox(
-                  height: 20,
-                  child: GraphNameField(
-                    key: ValueKey<String>('grade-nodes-rename-${e.id}'),
-                    initial: shared?.name ?? e.customName ?? '',
-                    onDone: (name) => _rename(e.id, name),
-                    onCancel: () => setState(() => _renaming = null),
-                  ),
-                )
-              else
-                Text(label,
+                  )
+                else
+                  Text(
+                    label,
                     style: t.small.copyWith(
-                        color: current ? t.textPrimary : t.textSecondary),
+                      color: current ? t.textPrimary : t.textSecondary,
+                    ),
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-            ],
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
           ),
         ),
       ),

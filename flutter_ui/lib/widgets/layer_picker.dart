@@ -1,4 +1,3 @@
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:uuid/uuid.dart';
@@ -47,6 +46,19 @@ class LayerPicker extends StatelessWidget {
   /// a Timeline row.
   final bool dense;
 
+  final bool Function(BridgeLayerEntry)? clips;
+
+  String? _clipLabel() {
+    if (clips == null || value == null) return null;
+    for (final layer in layers) {
+      for (final clip in layer.info.clips) {
+        if (clip.id == value) {
+          return '${clip.sourceName} \u00b7 ${clip.startFrame}';
+        }
+      }
+    }
+    return null;
+  }
   final bool dim;
 
   const LayerPicker({
@@ -59,6 +71,7 @@ class LayerPicker extends StatelessWidget {
     required this.onChanged,
     this.name,
     this.dense = false,
+    this.clips,
     this.dim = false,
   });
 
@@ -71,8 +84,27 @@ class LayerPicker extends StatelessWidget {
     final label = value == null
         ? empty
         : number == null
-            ? missing
+            ? _clipLabel() ?? missing
             : _name(layers[number - 1]);
+    if (clips case final include?) {
+      return BareLazyDropdown<UuidValue?>(
+        value: value,
+        label: label,
+        dense: dense,
+        dim: dim,
+        options: () => [
+          (null, empty),
+          for (final layer in layers)
+            if (offered(layer)) ...[
+              (layer.layer.internallayerId, _name(layer)),
+              if (include(layer))
+                for (final clip in layer.info.clips)
+                  (clip.id, '    ${clip.sourceName} \u00b7 ${clip.startFrame}'),
+            ],
+        ],
+        onChanged: onChanged,
+      );
+    }
     return dropdownButton(
       t: t,
       dense: dense,

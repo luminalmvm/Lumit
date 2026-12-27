@@ -1,4 +1,3 @@
-use lumit_core::group::{order::GroupOrder, GroupPosition};
 use lumit_core::model::{Layer, LayerKind, ProjectItem};
 use lumit_core::ops::{AutoFolderKind, Op, OpError};
 use lumit_core::time::{CompTime, Rational};
@@ -6,41 +5,13 @@ use uuid::Uuid;
 
 use super::{
     base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
-    precompose_group::GroupPack, repoint_effects, solo_on_arrival, LinkCopies, Precompose,
+    precompose_group::{GroupPack, Nested},
+    repoint_effects, solo_on_arrival, LinkCopies, Precompose,
 };
 
 fn local(layer: &Layer, t: CompTime) -> Result<Rational, OpError> {
     let local = t.0.checked_sub(layer.start_offset.0);
     local.map_err(|_| OpError::InvalidSpan)
-}
-
-fn in_its_group(
-    comp: &lumit_core::model::Composition,
-    packed: &[Layer],
-    precomp: Uuid,
-    copies: &[Layer],
-) -> Result<Option<Op>, OpError> {
-    let mut order = GroupOrder::read(comp)?;
-    let first = packed.first().ok_or(OpError::UnknownLayer)?;
-    let Some(at) = order.position(first.id).filter(|at| at.parent.is_some()) else {
-        return Ok(None);
-    };
-    for layer in packed {
-        order.remove(layer.id)?;
-    }
-    order.insert(at, &[precomp])?;
-    for copy in copies {
-        let index = order.siblings(None).map_or(0, <[_]>::len);
-        let end = GroupPosition {
-            parent: None,
-            index,
-        };
-        order.insert(end, &[copy.id])?;
-    }
-    Ok(Some(Op::SetGroupOrder {
-        comp: comp.id,
-        order: Box::new(order),
-    }))
 }
 
 fn shared<T: PartialEq>(packed: &[Layer], of: impl Fn(&Layer) -> T) -> Option<T> {
@@ -109,7 +80,6 @@ pub(super) fn precompose_ops(
         None => (Vec::new(), None),
     };
     let leave_attributes = leave_attributes && group.is_none();
-    let adjust_duration = adjust_duration && group.is_none();
 
     // Read in stack order, not selection order, so the packed comp holds
     // the layers the way the timeline showed them. What is actually packed
@@ -137,6 +107,13 @@ pub(super) fn precompose_ops(
         return Err(OpError::UnknownLayer);
     }
 
+    let mut nested = match group.is_none() && !comp.groups.is_empty() {
+        true => Some(Nested::new(comp, &packed)?),
+        false => None,
+    };
+    let adjust_duration =
+        adjust_duration && group.is_none() && !nested.as_ref().is_some_and(Nested::keyed);
+
     // Every packed layer sits at or below this index, so the slot is still
     // a valid one once the batch's removals have run.
     let index = comp
@@ -148,6 +125,7 @@ pub(super) fn precompose_ops(
     // The selection's own span, and the shift that brings it back to zero
     // inside the new comp. Without `adjust_duration` the shift is nothing
     // and the span is the whole comp, which is what leaves timing alone.
+    let output = super::routing::boundary(comp, &packed, leave_attributes)?;
     let min_in = packed
         .iter()
         .map(|l| l.in_point)
@@ -275,6 +253,7 @@ pub(super) fn precompose_ops(
             layer.out_point = shift_back(src.out_point)?;
             layer.start_offset = shift_back(src.start_offset)?;
         }
+        super::routing::inside(&mut layer, &packed, leave_attributes);
         inner_layers.push(layer);
     }
 
@@ -321,7 +300,7 @@ pub(super) fn precompose_ops(
         inner_layers.push(copy);
     }
 
-    let inner = Composition {
+    let mut inner = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -376,6 +355,9 @@ pub(super) fn precompose_ops(
         },
         extra: serde_json::Map::new(),
     };
+    if let Some(nested) = &nested {
+        nested.fill(&mut inner, &copies.inside)?;
+    }
     let inner_id = inner.id;
 
     // Comps auto-file into the Compositions folder, however they are made —
@@ -394,6 +376,9 @@ pub(super) fn precompose_ops(
 
     if let Some(pack) = &mut group {
         pack.dissolve(comp.id, &mut ops)?;
+    }
+    if let Some(nested) = &mut nested {
+        nested.dissolve(comp.id, &mut ops)?;
     }
     for layer in &packed {
         ops.push(Op::RemoveLayer {
@@ -423,12 +408,15 @@ pub(super) fn precompose_ops(
     // trimmed comp needs the offset to line the two up; an untrimmed one
     // starts at zero and needs none.
     layer.start_offset = shift;
+    layer.audio_routes = output;
     if leave_attributes {
         let src = &packed[0];
         layer.effects = src.effects.clone();
         layer.styles = src.styles.clone();
         layer.grade_versions = src.grade_versions.clone();
+        layer.markers = src.markers.clone();
         layer.graph = src.graph.clone();
+        layer.audio_gain_db = src.audio_gain_db;
         layer.masks = src.masks.clone();
         layer.paint = src.paint.clone();
         layer.puppet = src.puppet.clone();
@@ -458,6 +446,8 @@ pub(super) fn precompose_ops(
             }
             layer.retime = Some(map);
         }
+        crate::sequence::transfer::Clock::keep_attribute_times(&mut layer, src.start_offset)
+            .ok_or(OpError::InvalidSpan)?;
     }
     // Asked of the layers that are staying: the soloed ones being packed
     // away are about to leave, and a Precomp layer soloed on their account
@@ -489,9 +479,10 @@ pub(super) fn precompose_ops(
     // The copies left behind go to the bottom of the stack, and what
     // pointed at a packed layer points at its copy.
     let bottom = comp.layers.len() - packed.len() + 1;
-    let group_order = match group {
-        Some(pack) => Some(pack.finish(comp.id, layer_id, &copies.outside)?),
-        None => in_its_group(comp, &packed, layer_id, &copies.outside)?,
+    let group_order = match (group, nested) {
+        (Some(pack), _) => Some(pack.finish(comp.id, layer_id, &copies.outside)?),
+        (None, Some(nested)) => Some(nested.finish(comp.id, layer_id, &copies.outside)?),
+        (None, None) => None,
     };
     for (n, copy) in copies.outside.into_iter().enumerate() {
         ops.push(Op::AddLayer {
@@ -587,11 +578,12 @@ pub(super) fn precompose_ops(
                 }),
             });
         }
-        // Captions made from a packed layer now hear it through the Precomp.
         own.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
         ));
-        ops.extend(lumit_core::ops::through_lock(comp.id, layer, own));
+        ops.extend(crate::edits::comp_settings::through_lock(
+            comp.id, layer, own,
+        ));
     }
     ops.extend(group_order);
     Ok((ops, layer_id))

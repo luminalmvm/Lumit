@@ -76,6 +76,7 @@ pub(super) const PROPERTIES: &[(&str, &[TransformProp])] = &[
 /// comp's clock, or an expression.
 pub(super) fn animation_json(property: &Property, offset: Rational) -> Value {
     match &property.animation {
+        Animation::Layered(stack) => json!({"stack": stack, "offset": exact(offset)}),
         Animation::Static(value) => json!(value),
         Animation::Keyframed(keys) => keys
             .iter()
@@ -110,6 +111,7 @@ fn side_json(side: SideInterp) -> Value {
             "direction": ease.direction,
             "amplitude": ease.amplitude,
             "period": ease.period,
+            "damping": ease.damping,
         }),
     }
 }
@@ -174,6 +176,7 @@ pub(super) struct Dynamic {
     direction: EaseDirection,
     amplitude: Option<f64>,
     period: Option<f64>,
+    damping: Option<f64>,
 }
 
 impl Side {
@@ -197,6 +200,7 @@ impl Side {
                 SideInterp::Dynamic(DynamicEase {
                     amplitude: d.amplitude.unwrap_or(ease.amplitude),
                     period: d.period.unwrap_or(ease.period),
+                    damping: d.damping.unwrap_or(ease.damping),
                     ..ease
                 })
             }

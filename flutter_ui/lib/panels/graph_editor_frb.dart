@@ -28,18 +28,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/state/comp_model.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/state/property_changes.dart';
 import 'package:lumit_flutter/state/staged_edit.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/os_keys.dart';
 import '../state/keymap.dart';
-import '../state/comp_time.dart' show holdSample;
 import '../state/group_clock.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -48,9 +47,11 @@ import '../widgets/marquee.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/swipe_zoom.dart';
 import 'graph_maths.dart';
+import '../state/comp_time.dart' show holdSample;
 import 'key_block.dart';
 import 'key_warp.dart';
 import 'layer_fold_frb.dart';
+import 'transform_rows_frb.dart' show placementDefault;
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
@@ -58,6 +59,7 @@ import 'timeline_snap.dart';
 import 'viewer_snap.dart' show snapViewerDrag;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
 import 'graph_channels.dart';
+import 'graph_samples.dart';
 import 'graph_clipboard.dart';
 import 'graph_edits.dart';
 import 'graph_key_fields.dart';
@@ -169,7 +171,6 @@ class GraphEditorFrb extends StatefulWidget {
   final Set<String>? picked;
   final ValueChanged<String>? onPick;
   final VoidCallback onSelectionChanged;
-  final VoidCallback onChanged;
 
   /// `Ctrl`/`Shift` wheels go to the panel: time zoom about the pointer and
   /// horizontal scroll are the Timeline's own, shared with the lane view.
@@ -230,7 +231,6 @@ class GraphEditorFrb extends StatefulWidget {
     this.picked,
     this.onPick,
     required this.onSelectionChanged,
-    required this.onChanged,
     required this.onWheelTime,
     required this.onSwipeStart,
     required this.onSwipeZoom,
@@ -286,6 +286,12 @@ class _KeyDrag {
   double rawDy = 0;
 
   _KeyDrag(this.grabbedId);
+  final snap = PlayheadSnap();
+  final movingFrames = <double>{};
+  final occupied = <(List<double>, Set<int>)>[];
+
+  bool collides(double travel) => occupied.any((row) =>
+      row.$1.any((at) => row.$2.contains(((at + travel) * 1e6).round())));
 
   /// Which way a `Shift`-constrained drag is going: whichever axis the
   /// pointer has travelled further along **in pixels**.
@@ -485,7 +491,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   final _keyTap = DoubleTap();
   String? _keyTapId;
 
-  final StagedEdit _preview = StagedEdit();
+  final _preview = PropertyPreview();
+  final _groupPreview = StagedEdit();
+  late final _samples = GraphSamples(() {
+    if (mounted) setState(() {});
+  });
 
   @override
   void initState() {
@@ -493,7 +503,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     _ui = Provider.of<LumitUiState>(context, listen: false);
     rowValueDrag.addListener(_rowDragChanged);
     hiddenCurves.addListener(_rowDragChanged);
-    _probeRates();
     widget.hScroll?.addListener(_scrolled);
   }
 
@@ -505,6 +514,64 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (oldWidget.hScroll != widget.hScroll) {
       oldWidget.hScroll?.removeListener(_scrolled);
       widget.hScroll?.addListener(_scrolled);
+    }
+  }
+
+  (double, double)? _keyWindow;
+
+  bool get _needsLayout {
+    if (!mounted) return false;
+    final visible = _visibleSeconds;
+    final held = _keyWindow;
+    if (visible != null &&
+        (held == null || visible.$1 < held.$1 || visible.$2 > held.$2)) {
+      return true;
+    }
+    return _fitIsStale;
+  }
+
+  void _coverKeys(double width) {
+    if (widget.hScroll == null) {
+      _keyWindow = null;
+      return;
+    }
+    final left = _viewportLeft;
+    final span = _scrollLaidOut
+        ? _viewportWidth(width)
+        : math.min(MediaQuery.sizeOf(context).width, width);
+    final pad = math.max(_keyGrab, span * .25);
+    _keyWindow = (widget.axis.frameAtExact(left - pad)/widget.fps, widget.axis.frameAtExact(left + span + pad)/widget.fps);
+  }
+
+  Iterable<int> _keyIndices(GraphChannel channel) sync* {
+    final keys = channel.keys;
+    if (keys.isEmpty) return;
+    final window = clockIn(channel.on) == null ? _keyWindow : null;
+    final first =
+        window == null ? 0 : math.max(0, keyIndexAt(keys, window.$1) - 1);
+    final end = window == null
+        ? keys.length
+        : math.min(keys.length, keyIndexAt(keys, window.$2, after: true) + 1);
+    for (var i = first; i < end; i++) {
+      yield i;
+    }
+    if (first == 0 && end == keys.length) return;
+    if (_keyDrag != null || _boxDrag != null) {
+      final prefix = '${channel.id}#';
+      for (final id in widget.selectedKeys) {
+        if (!id.startsWith(prefix)) continue;
+        final i = int.tryParse(id.substring(prefix.length));
+        if (i != null && (i < first || i >= end) && i >= 0 && i < keys.length) {
+          yield i;
+        }
+      }
+    }
+    final drag = _handleDrag;
+    if (drag != null &&
+        drag.channel.id == channel.id &&
+        drag.index < keys.length &&
+        (drag.index < first || drag.index >= end)) {
+      yield drag.index;
     }
   }
 
@@ -523,7 +590,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         SchedulerPhase.persistentCallbacks) {
       return _refitAfterFrame();
     }
-    if (_fitIsStale) setState(() {});
+    if (_needsLayout) setState(() {});
   }
 
   bool _refitQueued = false;
@@ -532,11 +599,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// during layout, after this pane has framed itself on where it was, so a
   /// build can't see the view it is about to be shown in.
   void _refitAfterFrame() {
-    if (_refitQueued || !widget.autoFit) return;
+    if (_refitQueued || (!widget.autoFit && widget.hScroll == null)) return;
     _refitQueued = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _refitQueued = false;
-      if (_fitIsStale) setState(() {});
+      if (_needsLayout) setState(() {});
     });
   }
 
@@ -579,7 +646,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// Where [channel]'s every-frame guide stands, in per cent, or null when it
   /// draws none: not an envelope, or footage no faster than the comp.
   double? _guideOf(GraphChannel channel) =>
-      switch ((isEnvelope(channel) && channel.groupRetime == null, channel.entry.info.source)) {
+      (isEnvelope(channel) ? channel.clip?.everyFrameSpeed : null) ?? switch ((isEnvelope(channel) && channel.groupRetime == null, channel.entry.info.source)) {
         (true, ItemReference_Footage(:final field0)) =>
           _everyFrame[field0.internalid.toString()],
         _ => null,
@@ -625,8 +692,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     hiddenCurves.removeListener(_rowDragChanged);
     _nearCurveList.dispose();
     widget.hScroll?.removeListener(_scrolled);
-    _preview.cancel();
+    _endPreview();
     _escape.dispose();
+    _samples.clear();
     if (_publishedLive) {
       final live = _ui.liveTransforms;
       WidgetsBinding.instance
@@ -855,28 +923,50 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           final keys = channel.keys;
           if (keys.isEmpty) return keys;
           final on = channel.on;
-          final (from, to) = (t0 * widget.fps, t1 * widget.fps);
-          final shown = [
-            for (final k in keys)
-              if (channel
-                  .placesOf(k, widget.fps)
-                  .any((p) => p.until >= from && p.frame <= to))
-                k,
-          ];
-          return [
-            ...shown,
-            for (final f in [
-              from,
-              to,
-              for (final run in clockIn(on)?.runs ?? const <ShownSpan>[])
-                if (run.from > from && run.from < to) run.from,
-            ])
-              BridgeKeyframe(
-                time: timeOfSubframe(f, widget.fpsNum, widget.fpsDen, on),
-                value: evaluateKeys(keys, channel.secondsAt(f, widget.fps)),
+          if (clockIn(on) case final clock?) {
+            final (from, to) = (t0 * widget.fps, t1 * widget.fps);
+            final shown = [
+              for (final k in keys)
+                if (channel
+                    .placesOf(k, widget.fps)
+                    .any((p) => p.until >= from && p.frame <= to))
+                  k,
+            ];
+            if (channel.followsRetime || channel.needsSamples) return shown;
+            return [
+              ...shown,
+              for (final f in [
+                from,
+                to,
+                for (final run in clock.runs)
+                  if (run.from > from && run.from < to) run.from,
+              ])
+                BridgeKeyframe(
+                  time: timeOfSubframe(f, widget.fpsNum, widget.fpsDen, on),
+                  value: evaluateKeys(keys, channel.secondsAt(f, widget.fps)),
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear(),
+                ),
+            ]..sort((a, b) =>
+                rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
+          }
+          final first = keyIndexAt(keys, t0);
+          final end = keyIndexAt(keys, t1, after: true);
+          final shown = keys.sublist(first, end);
+          if (channel.followsRetime || channel.needsSamples) return shown;
+          BridgeKeyframe edge(double t) => BridgeKeyframe(
+                time: timeOfSubframe(
+                    t * widget.fps, widget.fpsNum, widget.fpsDen),
+                value: evaluateKeys(keys, t),
                 interpIn: const BridgeSideInterp.linear(),
                 interpOut: const BridgeSideInterp.linear(),
-              ),
+              );
+          return [
+            if (shown.isEmpty || rationalSeconds(shown.first.time) > t0)
+              edge(t0),
+            ...shown,
+            if (shown.isEmpty || rationalSeconds(shown.last.time) < t1)
+              edge(t1),
           ];
         }(),
     ];
@@ -910,32 +1000,37 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       !(widget.picked?.contains(channel.path) ?? true);
 
   (double, double) _fitRange([(double, double)? window]) {
-    final shown = window ?? _visibleSeconds;
-    final keys = _channelKeysWithin(shown);
+    window ??= _visibleSeconds;
+    final keys = _channelKeysWithin(window);
+    (double, double)? within(GraphChannel channel) => window == null
+        ? null
+        : ownSecondsOf(channel, window.$1, window.$2, widget.fps);
+    Iterable<double> samples() => _channels.expand((channel) =>
+        _samples.values(channel, lensOf(channel), within(channel)));
+    (double, double)? own;
+    for (final channel in _channels) {
+      if (within(channel) case (final from, final to)) {
+        own = own == null
+            ? (from, to)
+            : (math.min(own.$1, from), math.max(own.$2, to));
+      }
+    }
     // Only shapes on screen means only speeds on screen.
-    final allPaths = _channels.isNotEmpty &&
-        _channels.every((c) => c.isPath);
+    final allPaths = _channels.isNotEmpty && _channels.every((c) => c.isPath);
     if (widget.lens == GraphLens.value && !allPaths) {
       return fitValueRange(
         keys,
         [
           for (final c in _channels)
             if (c.isStatic) c.staticValue,
-          if (shown case (final from, final to))
-            for (final c in _channels)
-              if (c.keys case final own when own.length > 1)
-                for (var i = 0; i <= 64; i++)
-                  c.drawnValueAt(
-                      own,
-                      c.secondsAt((from + (to - from) * i / 64) * widget.fps,
-                          widget.fps)),
+          ...samples(),
         ],
       );
     }
     if (widget.lens == GraphLens.acceleration) {
-      return fitAccelerationRange(_channelKeys, window ?? _visibleSeconds);
+      return fitAccelerationRange(_channelKeys, samples: samples(), window: own);
     }
-    if (!_anyEnvelope) return fitSpeedRange(keys);
+    if (!_anyEnvelope) return fitSpeedRange(keys, samples: samples(), window: own);
     // An envelope brings its own floor and ceiling (100% down to −25%), which
     // the ordinary speed fit has no business inventing. Any other channel
     // selected alongside is framed as before and the two ranges are unioned —
@@ -975,9 +1070,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// How wide that viewport is. Falls back to the pane's own width for a test
   /// that builds the pane with no scroll view around it — where the canvas
   /// *is* the viewport.
-  double _viewportWidth(double paneWidth) => _scrollLaidOut
-      ? widget.hScroll!.position.viewportDimension
-      : paneWidth;
+  double _viewportWidth(double paneWidth) =>
+      _scrollLaidOut ? widget.hScroll!.position.viewportDimension : paneWidth;
 
   (double, double) _range() {
     final frozen = _frozen;
@@ -1004,18 +1098,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// envelope point — its playback speed in per cent.
   double _keyY(
       GraphChannel channel, int index, (double, double) range, double height,
-      {required bool isOut}) {
+      {required bool isOut, List<BridgeKeyframe>? preview}) {
     // Through [_shownKeys], never the document's keys, in every lens: the
     // drag previews — a row drag's published value, a handle's provisional
     // sides — live in the shown list, and the diamond has to sit on the curve
     // that is actually being drawn.
-    final shown = _shownKeys(channel);
+    final shown = preview ?? _shownKeys(channel);
     if (index >= shown.length) return 0;
     if (lensOf(channel) == GraphLens.value) {
       return _yOf(shown[index].value, range, height);
     }
     if (isEnvelope(channel)) {
-      return _yOf(envelopeSpeeds(shown)[index], range, height);
+      return _yOf(envelopeSpeedAtKey(shown, index), range, height);
     }
     if (widget.lens == GraphLens.acceleration) {
       return _yOf(
@@ -1195,29 +1289,22 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.onSelectionChanged();
   }
 
-  /// [additive] is read by the marquee at the drag's *start* —
-  /// the modifier decides the gesture when it begins, not when it ends.
-  void _applyMarquee(
-      Rect rect, (double, double) range, double height, bool additive) {
-    if (!additive) widget.selectedKeys.clear();
-    _near = widget.axis.frameAtExact(rect.center.dx);
+  Iterable<String> _keysIn(Rect rect, (double, double) range, double height) sync* {
     for (final channel in _channels) {
       final keys = channel.keys;
-      for (var i = 0; i < keys.length; i++) {
+      final preview = _shownKeys(channel);
+      final clocked = clockIn(channel.on) != null;
+      final first = clocked ? 0 : keyIndexAt(keys, _secondsOfX(channel,rect.left));
+      final end = clocked ? keys.length : keyIndexAt(keys, _secondsOfX(channel,rect.right), after:true);
+      for (var i = first; i < end; i++) {
         final hit = channel.placesOf(keys[i], widget.fps).any((place) {
           final x = widget.axis.xOf(place.frame);
-          return widget.lens == GraphLens.value
-              ? rect.contains(
-                  Offset(x, _keyY(channel, i, range, height, isOut: true)))
-              : rect.contains(Offset(
-                      x, _keyY(channel, i, range, height, isOut: true))) ||
-                  rect.contains(Offset(
-                      x, _keyY(channel, i, range, height, isOut: false)));
+          return rect.contains(Offset(x, _keyY(channel, i, range, height, isOut: true, preview: preview))) ||
+            widget.lens != GraphLens.value && rect.contains(Offset(x, _keyY(channel, i, range, height, isOut: false, preview: preview)));
         });
-        if (hit) widget.selectedKeys.add('${channel.id}#$i');
+        if (hit) yield '${channel.id}#$i';
       }
     }
-    widget.onSelectionChanged();
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
@@ -1267,20 +1354,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               seconds > rationalSeconds(keys.last.time))) {
         continue;
       }
-      final double drawn;
-      if (lensOf(channel) == GraphLens.value) {
-        drawn = channel.isStatic
-            ? channel.staticValue
-            : evaluateKeys(keys, seconds);
-      } else if (widget.lens == GraphLens.acceleration) {
-        drawn = channel.isStatic ? 0 : evaluateKeysAcceleration(keys, seconds);
-      } else {
-        drawn = channel.isStatic
-            ? 0
-            : isEnvelope(channel)
-                ? envelopeSpeedAt(keys, seconds)
-                : evaluateKeysSpeed(keys, seconds);
-      }
+      final read = _samples.curve(channel, keys, lensOf(channel),
+          envelope: isEnvelope(channel));
+      if (read == null) continue;
+      final drawn = read(seconds);
       final d = (_yOf(drawn, range, height) - local.dy).abs();
       if (d < best) {
         best = d;
@@ -1337,31 +1414,26 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       commitChannelEdits({
         channel: BridgeScalar.keyframed(envelopeToKeys(grown, withSpeed)),
       });
-      widget.onChanged();
       return;
     }
 
     // On a curve the span is cut in two where the key goes, so the curve
     // keeps its course through the new key instead of being bent by it.
-    final next = channel.isStatic
-        ? [...keys, keyframeAmong(keys, time, channel.staticValue)]
-        : keysWithKeyOnCurve(keys, time);
-    commitChannelEdits({
-      channel: BridgeScalar.keyframed(next),
-      if (channel.stored is BridgeScalar_Static)
-        for (final mate in widget.channels)
-          if (mate.id != channel.id &&
-              mate.path == channel.path &&
-              mate.scalar is BridgeScalar_Keyframed)
-            mate: BridgeScalar.keyframed(keysFilledAt(mate.storedKeys, [time])),
-    });
-    final at = next
-        .indexWhere((k) => rationalSeconds(k.time) == rationalSeconds(time));
+    final planted = plantKeyOnChannels(
+        channels: [channel],
+        row: widget.channels,
+        frame: frame,
+        fps: widget.fps,
+        fpsNum: widget.fpsNum,
+        fpsDen: widget.fpsDen,
+        animateStatic: true);
+    if (!planted) return;
+    final at = keys.where((k) => rationalSeconds(k.time) < seconds).length;
     widget.selectedKeys
       ..clear()
       ..add('${channel.id}#$at');
     widget.onSelectionChanged();
-    widget.onChanged();
+    widget.onPick?.call(channel.path);
   }
 
   /// Take one key off [channel], keeping every other key exactly as it is.
@@ -1384,14 +1456,31 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         selectedKeys: {'${channel.id}#$index'},
         isEnvelope: isEnvelope);
     widget.onSelectionChanged();
-    widget.onChanged();
   }
 
   void _startKeyDrag(String id) {
     if (!widget.selectedKeys.contains(id)) _selectKey(id);
     setState(() {
       _moveMates = rowMatesOf(widget.channels, widget.selectedKeys);
-      _keyDrag = _KeyDrag(id);
+      final drag = _KeyDrag(id);
+      drag.snap.begin(_grabbedFrame(drag));
+      for (final channel in _channels) {
+        final moving = <double>[];
+        final fixed = <int>{};
+        for (final (i, key) in channel.keys.indexed) {
+          final at = keyFrame(key, widget.fps);
+          if (widget.selectedKeys.contains('${channel.id}#$i') || _moveMates.contains('${channel.id}#$i')) {
+            moving.add(at);
+          } else {
+            fixed.add((at * 1e6).round());
+          }
+        }
+        drag.movingFrames.addAll(moving);
+        if (moving.isNotEmpty && fixed.isNotEmpty) {
+          drag.occupied.add((moving, fixed));
+        }
+      }
+      _keyDrag = drag;
       _frozen = _range();
     });
     _escape.begin(_abandonDrag);
@@ -1405,7 +1494,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// from [_shownKeys], which reads the document again the moment there is no
   /// move to fold in.
   void _abandonDrag() {
-    _preview.cancel();
+    _endPreview();
     if (!mounted) return;
     setState(() {
       _keyDrag = null;
@@ -1475,7 +1564,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _centreDrag = null;
       _frozen = null;
     });
-    _preview.cancel();
+    _endPreview();
     if (!commit || drag == null || drag.rawDx == 0) return;
     final keys = drag.channel.keys;
     _handleLenPx
@@ -1483,7 +1572,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       ..remove(_handleLenKey(drag.channel, keys[drag.index + 1], false));
     commitChannelEdits(
         {drag.channel: BridgeScalar.keyframed(drag.applied(keys))});
-    widget.onChanged();
   }
 
   void _commitKeyDrag((double, double) range, double height) {
@@ -1495,7 +1583,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     });
     // The commit is the last word on this gesture: a preview tick still held
     // would put the provisional picture back on top of it.
-    _preview.cancel();
+    _endPreview();
     if (!commit || drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return;
     final (edits, newSelection) = _keyDragEdits(drag, range, height);
     if (edits.isEmpty) return;
@@ -1504,7 +1592,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       ..clear()
       ..addAll(newSelection);
     widget.onSelectionChanged();
-    widget.onChanged();
   }
 
   void _keepPicked(GraphChannel channel, List<BridgeKeyframe> now,
@@ -1558,20 +1645,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final perFrame = widget.axis.perFrame;
     final raw = perFrame <= 0 ? 0.0 : drag.dxPx / perFrame;
     final base = _grabbedFrame(drag);
-    if (!widget.magnet ||
-        base == null ||
-        perFrame <= 0 ||
-        snapSuspended(
-            controlPressed: ctrlHeld())) {
-      return (frames: raw, caught: null);
-    }
-    final snapped = snapFrame(
+    if (base == null) return (frames: raw, caught: null);
+    final caught = drag.snap.update(
       frame: base + raw,
-      targets: widget.snapTargets.where((s) => s.kind != SnapKind.keyframe),
+      targets: widget.snapTargets,
+      exclude: (s) => (s.kind == SnapKind.keyframe &&
+          drag.movingFrames.contains(s.frame)) || drag.collides(s.frame - base),
       perFrame: perFrame,
-      magnet: true,
+      includePlayhead: true,
+      wholeFrames: false,
+      enabled: widget.magnet && !snapSuspended(controlPressed: ctrlHeld()),
     );
-    final caught = snapped.caught;
+    if (drag.dxPx.abs() < 0.5) return (frames: 0, caught: null);
     if (caught == null) return (frames: raw, caught: null);
     return (frames: caught.frame - base, caught: caught);
   }
@@ -1589,7 +1674,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               ? -drag.dyPx / height * span
               : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
-      if (widget.magnet) moved = moved.roundToDouble();
+      if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld()) && dFrames != 0) {
+        moved = moved.roundToDouble();
+      }
       return (moved, value + dValue);
     };
   }
@@ -1683,6 +1770,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     return (edits, newSelection);
   }
 
+  void _endPreview() {
+    _preview.cancel();
+    _groupPreview.cancel();
+  }
+
   void _previewDrag(Map<GraphChannel, BridgeScalar> edits) {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -1696,27 +1788,37 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       ui.liveTransforms.value = {id: transform};
       _publishedLive = true;
     }
-    _preview.tick(ProjectReference(internalid: widget.comp.internalproject),
-        () => commitChannelEdits(edits));
+    if (edits.keys.any((channel) => channel.groupRetime != null)) {
+      _groupPreview.tick(ProjectReference(internalid: widget.comp.internalproject),
+          () => commitChannelEdits(edits));
+      return;
+    }
+    _preview.request(() => previewChannelEdits(
+          session: _preview,
+          comp: widget.comp,
+          edits: edits,
+          frame: ui.playheadFrame.value,
+          scale: ui.viewerScale,
+        ));
   }
 
   Offset _keyPoint(
       GraphChannel channel, int index, (double, double) range, double height,
-      {required bool isOut, double? near}) {
+      {required bool isOut, double? near, List<BridgeKeyframe>? preview}) {
     // ONE list for both coordinates. A row drag on a frame with no key shows
     // a curve one key longer than the document's, and reading x from the
     // document while y read the preview drew every diamond past the insertion
     // with one key's x and another's y — glyphs floating off the curve until
     // release. The same list the glyph loop iterates, so the index can
     // never cross lists.
-    final shown = _shownKeys(channel);
+    final shown = preview ?? _shownKeys(channel);
     if (index >= shown.length) return Offset.zero;
     final key = shown[index];
     // The gesture's travel is already in [shown] — folded in by [_withMove]
     // so that the handles and the curve move with the glyph rather than after
     // it — so there is nothing to add here.
-    final x = widget.axis.xOf(_at(channel, key, near));
-    var y = _keyY(channel, index, range, height, isOut: isOut);
+    final x = widget.axis.xOf(_at(channel,key,near));
+    var y = _keyY(channel, index, range, height, isOut: isOut, preview: shown);
     // A speed-lens dot in flight: the side being dragged sits at the speed the
     // pointer is asking for.
     //
@@ -1736,6 +1838,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     return Offset(x, y);
   }
 
+  /// Where the box stands: the selected keys' extent on screen, the gesture in
+  /// flight already folded in, with the frames its badge counts.
+  ///
+  /// Null unless there is a block to draw — **two or more** selected keys in
+  /// the **value** lens. One key is a key: it has its own drag and its own
+  /// readout pill, and a box round it would say "0 f". The speed lens draws a
+  /// key as two dots with a speed each, which is a different reading and not a
+  /// value extent to scale.
   BridgeKeyframe? _neighbour(
           List<BridgeKeyframe> keys, int index, bool isOut) =>
       isOut
@@ -2106,7 +2216,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (!commit || drag == null) return;
     // As in [_commitKeyDrag]: the write is the last word, so no held preview
     // tick may land after it.
-    _preview.cancel();
+    _endPreview();
     if (widget.lens == GraphLens.acceleration &&
         drag.influence == drag.startInfluence &&
         drag.dxPx == 0) {
@@ -2162,7 +2272,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   widget.channels, drag.channel, shown[drag.index].time, to);
       if (moved == null || mates == null) {
         commitChannelEdits({drag.channel: BridgeScalar.keyframed(shown)});
-        widget.onChanged();
         return;
       }
       final landed = to;
@@ -2184,7 +2293,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           _keepPicked(mate, keysOf(value), from, landed);
         }
       }
-      widget.onChanged();
       return;
     }
     commitChannelEdits({
@@ -2192,7 +2300,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         d.channel:
             BridgeScalar.keyframed(_keysWithHandleDrags(drag, d.channel)),
     });
-    widget.onChanged();
   }
 
   List<BridgeKeyframe> _keysWithHandleDrags(
@@ -2334,9 +2441,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// Only one of the two ever runs: a box handle is a different target from a
   /// key glyph, and a pointer is in one place.
   _KeyMove? _activeMove() {
+    final box = _boxDrag;
+    if (box == null && _keyDrag == null) return null;
     final range = _range();
     final height = _paneSize.height;
-    if (_boxDrag != null) return _warpMove(_activeWarp!);
+    if (box != null) return _warpMove(_activeWarp!);
     final drag = _keyDrag;
     if (drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return null;
     return _keyDragMove(drag, range, height);
@@ -2387,7 +2496,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       );
     }
     if (moved == null) return keys;
-    if (channel.stored is! BridgeScalar_Keyframed ||
+    if (channel.unfilled is! BridgeScalar_Keyframed ||
         widget.selectedKeys.any((id) => id.startsWith('${channel.id}#'))) {
       return moved;
     }
@@ -2419,8 +2528,20 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       final keys = channel.keys;
       if (keys.isNotEmpty) {
         final live = row.keys;
-        if (live == null) return keys;
-        return channel.stored == null
+        if (live == null) {
+          return channel.unfilled is! BridgeScalar_Static
+              ? keys
+              : [
+                  for (final k in keys)
+                    BridgeKeyframe(
+                      time: k.time,
+                      value: row.value,
+                      interpIn: k.interpIn,
+                      interpOut: k.interpOut,
+                    ),
+                ];
+        }
+        return channel.unfilled == null
             ? live
             : keysFilledAt(live, [for (final k in keys) k.time]);
       }
@@ -2633,7 +2754,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             keys[i],
       ];
       commitChannelEdits({channel: BridgeScalar.keyframed(written), ...mates});
-      widget.onChanged();
       return written;
     }
     return null;
@@ -2696,7 +2816,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             keys[i],
       ];
       commitChannelEdits({channel: BridgeScalar.keyframed(written)});
-      widget.onChanged();
       return written;
     }
     return null;
@@ -2734,7 +2853,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           : const <GraphChannel, BridgeScalar>{};
       if (mates == null) return null;
       commitChannelEdits({channel: BridgeScalar.keyframed(keys), ...mates});
-      widget.onChanged();
       return (
         keys: keys,
         between: keys.length - before.length - (hadEnd ? 0 : 1),
@@ -2811,7 +2929,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       commitChannelEdits({
         channel: BridgeScalar.keyframed(setEnvelopeSpeed(keys, index, percent)),
       });
-      widget.onChanged();
       return;
     }
   }
@@ -2844,7 +2961,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     applyKeyEaseToSelection(
         channels: _channels, selectedKeys: widget.selectedKeys, ease: asked);
-    widget.onChanged();
   }
 
   /// The readout pill's box: the same numbers in a small popover that writes
@@ -2884,7 +3000,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       commitChannelEdits({
         channel: BridgeScalar.keyframed(keysWithEase(keys, index, edit)),
       });
-      widget.onChanged();
       return;
     }
   }
@@ -2903,7 +3018,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (!wrote) return;
     widget.selectedKeys.clear();
     widget.onSelectionChanged();
-    widget.onChanged();
   }
 
   @override
@@ -2920,6 +3034,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         final range = _range();
         _lastRange = range;
         _paneSize = Size(constraints.maxWidth, height);
+        _coverKeys(constraints.maxWidth);
         _refitAfterFrame();
 
         return Listener(
@@ -2964,7 +3079,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   // sits beside it; the framing catches up when the drag ends.
                   builder: (context, _) => ClipRect(
                     child: CustomPaint(
-                      painter: _GraphPainter(
+                      painter: _GraphPainter(zero:t.m.lineStrong,
                         channels: _channels,
                         dashed: [for (final c in _channels) _dashed(c)],
                         shownKeys: [
@@ -2976,10 +3091,20 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         fps: widget.fps,
                         range: range,
                         palette: t.curve,
-                        comp: Provider.of<LumitUiState>(context, listen: false)
-                            .model,
-                        grid: t.m.line,
-                        zero: t.m.lineStrong,
+                        samples: _samples.visible(
+                          _channels,
+                          context.read<LumitUiState>().model.heldRevision,
+                          widget.axis.frameAtExact(_viewportLeft) / widget.fps,
+                          widget.axis.frameAtExact(_viewportLeft +
+                              _viewportWidth(constraints.maxWidth)) / widget.fps,
+                          _viewportWidth(constraints.maxWidth),
+                          widget.fps,
+                        ),
+                        grid: t.hairline,
+                        // The axis numbers are numbers, so they are set in the
+                        // mono face at 9, the smallest type the editor uses.
+                        // Hanken at 10 read as body text ruling the graph.
+                        label: t.mono.copyWith(fontSize: 9, color: t.textMuted),
                         viewportLeft: _viewportLeft,
                         scroll: widget.hScroll,
                         viewportWidth: _viewportWidth(constraints.maxWidth),
@@ -3048,8 +3173,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   onSecondaryTapDown: (d) => _showPaneMenu(d, range, height),
                   child: MarqueeSelect(
                     key: const ValueKey('graph-marquee'),
-                    onSelect: (rect, additive) =>
-                        _applyMarquee(rect, range, height, additive),
+                    selected: () => widget.selectedKeys,
+                    hits: (rect) {
+                      _near = widget.axis.frameAtExact(rect.center.dx);
+                      return _keysIn(rect, range, height);
+                    },
+                    onSelect: (ids) {
+                      widget.selectedKeys..clear()..addAll(ids);
+                      widget.onSelectionChanged();
+                    },
                     onTapAt: (local) => _tapPane(local, range, height),
                     onClear: () {},
                     claim: (local) => _claimCentre(local, range, height),
@@ -3264,8 +3396,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         !(accelerating || isEnvelope(drag.channel))) {
       return const [];
     }
-    final point = _keyPoint(drag.channel, drag.index, range, height,
-        isOut: drag.isOut);
+    final point =
+        _keyPoint(drag.channel, drag.index, range, height, isOut: drag.isOut);
     final acceleration = sideAccelerationAtKey(
         _shownKeys(drag.channel), drag.index,
         isOut: drag.isOut);
@@ -3347,7 +3479,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       LumitTheme t, (double, double) range, double height) {
     final out = <Widget>[];
     for (final channel in _channels) {
-      for (var i = 0; i < channel.keys.length; i++) {
+      for (final i in _keyIndices(channel)) {
         final colours = widget.otherKeys['${channel.id}#$i'];
         if (colours == null) continue;
         final point = _keyPoint(channel, i, range, height, isOut: true);
@@ -3401,7 +3533,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final right = _viewportLeft + width * 2;
     for (final channel in _channels) {
       final keys = channel.keys;
-      for (var i = 0; i < keys.length; i++) {
+      final preview = _shownKeys(channel);
+      for (final i in _keyIndices(channel)) {
         final id = '${channel.id}#$i';
         final chosen = widget.selectedKeys.contains(id);
         final sides = widget.lens == GraphLens.value || isEnvelope(channel)
@@ -3414,8 +3547,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 if (i > 0) false,
                 if (i + 1 < keys.length || keys.length == 1) true,
               ];
-        final shown = _shownKeys(channel);
-        final key = i < shown.length ? shown[i] : keys[i];
+        final key = i < preview.length ? preview[i] : keys[i];
         final places = channel.placesOf(key, widget.fps);
         if (_grabbed case (final held, final slot) when held == id) {
           final at = _at(channel, key);
@@ -3429,7 +3561,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ]) {
           final nth = place.nth == 0 ? '' : '@${place.nth}';
           final point = _keyPoint(channel, i, range, height,
-              isOut: isOut, near: place.frame);
+              isOut: isOut, near: place.frame,preview:preview);
           if (!chosen && (point.dx < left || point.dx > right)) continue;
           out.add(Positioned(
             key: ValueKey<String>('graph-key-at-$id-$isOut$nth'),
@@ -3526,7 +3658,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               },
               onPanCancel: () {
                 _grabbed = null;
-                _preview.cancel();
+                _endPreview();
                 setState(() {
                   _keyDrag = null;
                   _handleDrag = null;
@@ -3543,15 +3675,24 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 width: _keyGrab,
                 height: _keyGrab,
                 child: Center(
-                  child: SizedBox(
-                    width: chosen ? _selectedKeyGlyph : _keyGlyph,
-                    height: chosen ? _selectedKeyGlyph : _keyGlyph,
-                    child: CustomPaint(
-                      painter: KeyGlyphPainter(
-                        key_: keys[i],
-                        colour: (chosen ? t.textPrimary : t.animated)
-                            .withValues(alpha: place.shown ? null : 0.35),
-                        speedDot: widget.lens != GraphLens.value,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(end: chosen ? 1.0 : 0.0),
+                    duration: ThemeScope.of(context).motion.mark.duration,
+                    curve: ThemeScope.of(context).motion.mark.curve,
+                    builder: (_, amount, __) => SizedBox(
+                      width: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
+                      height: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
+                      child: CustomPaint(
+                        painter: KeyGlyphPainter(
+                          key_: keys[i],
+                          // Selected is `text_primary` — the one colour
+                          // selection speaks in. Not the accent: its jobs are
+                          // the playhead, the one filled button and the active
+                          // tab tick, and nothing else.
+                          colour: Color.lerp(t.animated, t.textPrimary, amount)!
+                              .withValues(alpha: place.shown ? null : 0.35),
+                          speedDot: widget.lens != GraphLens.value,
+                        ),
                       ),
                     ),
                   ),
@@ -3571,7 +3712,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final out = <Widget>[];
     for (final channel in _channels) {
       final keys = _shownKeys(channel);
-      for (var i = 0; i < keys.length; i++) {
+      for (final i in _keyIndices(channel)) {
+        if (i >= keys.length) continue;
         for (final isOut in const [true, false]) {
           if (!_showsHandle(channel, i, isOut)) continue;
           final e = _handleEndpointFor(channel, keys, i, isOut);
@@ -3611,7 +3753,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               },
               onPanEnd: (_) => _commitHandleDrag(),
               onPanCancel: () {
-                _preview.cancel();
+                _endPreview();
                 setState(() {
                   _handleDrag = null;
                   _frozen = null;
@@ -3676,33 +3818,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 /// curve").
 const double graphGutterWidth = 34;
 
-/// An expression's curve across a span, held until the document or the span
-/// moves, so a scroll repainting the graph asks the engine nothing.
-List<double> _expressionCurve(GraphChannel channel, BridgeRational start,
-    BridgeRational end, int samples, int? revision) {
-  if (_curvesRevision != revision || _curves.length >= 64) {
-    _curves.clear();
-    _curvesRevision = revision;
-  }
-  final layer = channel.entry.layer;
-  return _curves[(
-    channel.scalar,
-    layer.internallayerId,
-    channel.expressionRow,
-    start,
-    end,
-  )] ??= sampleScalarRangeWithContext(
-      scalar: channel.scalar,
-      layer: layer,
-      start: start,
-      end: end,
-      samples: samples,
-      row: channel.expressionRow);
-}
-
-final Map<Object, List<double>> _curves = {};
-int? _curvesRevision;
-
+/// The grid, the value-axis labels, and every channel's curve.
 class _GraphPainter extends CustomPainter {
   final List<GraphChannel> channels;
 
@@ -3717,7 +3833,8 @@ class _GraphPainter extends CustomPainter {
   final List<Color> palette;
   final Color grid;
   final Color zero;
-  final CompModel comp;
+  final TextStyle label;
+  final GraphSamples samples;
 
   /// Where the viewport's left edge sits in the canvas's own coordinates.
   ///
@@ -3765,7 +3882,8 @@ class _GraphPainter extends CustomPainter {
     required this.palette,
     required this.grid,
     required this.zero,
-    required this.comp,
+    required this.label,
+    required this.samples,
     required this.viewportLeft,
     this.scroll,
     required this.viewportWidth,
@@ -3785,13 +3903,15 @@ class _GraphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final bounds = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    if (bounds.isEmpty) return;
+    final left = math.max(bounds.left, viewportLeft - viewportWidth);
+    final right = math.min(bounds.right, viewportLeft + 2 * viewportWidth);
+    if (right <= left) return;
     if (channels.isNotEmpty) _paintGrid(canvas, size);
     _paintGuides(canvas, size);
     final f = fps <= 0 ? 1.0 : fps;
     const step = 2.5;
-    final left = (_left - viewportWidth).clamp(0.0, size.width);
-    final right =
-        (_left + viewportWidth * 2).clamp(0.0, size.width).toDouble();
     double onStep(double from) =>
         from < left ? from + ((left - from) / step).floor() * step : from;
     for (var c = 0; c < channels.length; c++) {
@@ -3810,20 +3930,13 @@ class _GraphPainter extends CustomPainter {
         ..strokeWidth = lit == channel.id ? 2 : 1.5
         ..style = PaintingStyle.stroke;
 
-      if (channel.scalar is! BridgeScalar_Expression) {
-        if (keys.isEmpty) {
-          // A static property is a flat line of its value (a flat 0 as speed).
-          final y = _yOf(
-              chLens == GraphLens.value ? channel.staticValue : 0, range, size);
-          _flat(canvas, y, size, paint, dashed[c]);
-          continue;
-        }
-        if (keys.length == 1) {
-          final y = _yOf(
-              chLens == GraphLens.value ? keys.first.value : 0, range, size);
-          _flat(canvas, y, size, paint, dashed[c]);
-          continue;
-        }
+      final read = samples.curve(channel, keys, chLens, envelope: envelope);
+      if (read == null) continue;
+      if (!channel.needsSamples && !channel.followsRetime && keys.length < 2) {
+        final value = keys.isEmpty ? channel.staticValue : keys.first.value;
+        final y = _yOf(chLens == GraphLens.value ? value : 0, range, size);
+        _flat(canvas, y, size, paint, dashed[c]);
+        continue;
       }
 
       final clock = clockIn(channel.on);
@@ -3834,77 +3947,27 @@ class _GraphPainter extends CustomPainter {
 
       final path = Path();
       var first = true;
-      if (channel.scalar case BridgeScalar_Expression _) {
-        // An expression has no keys to walk, so the curve is sampled from the
-        // engine across the visible span — the same evaluator the renderer
-        // uses, so the drawn line matches the motion that will be rendered.
-        var from = axis.frameAtExact(0);
-        var to = axis.frameAtExact(size.width);
-        if (clock != null) {
-          final own = [from, to, ...clock.comp].map(clock.ownAt);
-          (from, to) = (own.reduce(math.min), own.reduce(math.max));
+      final limited = envelope && keys.isNotEmpty && clock == null;
+      final from =
+          limited ? math.max(left, axis.xOf(keyFrame(keys.first, f))) : left;
+      final to =
+          limited ? math.min(right, axis.xOf(keyFrame(keys.last, f))) : right;
+      for (var x = from; x <= to; x += step) {
+        final seconds = secondsAt(x);
+        if (envelope &&
+            clock != null &&
+            keys.isNotEmpty &&
+            (seconds < rationalSeconds(keys.first.time) ||
+                seconds > rationalSeconds(keys.last.time))) {
+          first = true;
+          continue;
         }
-        final start =
-            timeOfSubframe(from, comp.fpsExact.$1, comp.fpsExact.$2);
-        final end = timeOfSubframe(to, comp.fpsExact.$1, comp.fpsExact.$2);
-
-        const samples = 500;
-        final result =
-            _expressionCurve(channel, start, end, samples, comp.heldRevision);
-
-        for (var i = 0; i < result.length; i++) {
-          final x = size.width * (i.toDouble() / samples.toDouble());
-          final read = clock == null || to <= from
-              ? i.toDouble()
-              : ((clock.ownAt(axis.frameAtExact(x)) - from) /
-                      (to - from) *
-                      samples)
-                  .clamp(0.0, result.length - 1.0);
-          final below = read.floor();
-          final above = math.min(below + 1, result.length - 1);
-          final v = result[below] +
-              (result[above] - result[below]) * (read - below);
-          final point = Offset(x, _yOf(v, range, size));
-          if (first || (dashed[c] && (point.dx / 6).floor().isOdd)) {
-            path.moveTo(point.dx, point.dy);
-            first = false;
-          } else {
-            path.lineTo(point.dx, point.dy);
-          }
-        }
-      } else {
-        // An envelope has nothing to say past its own ends, where a flat tail
-        // at nought would read as a freeze that is not there.
-        final ends = envelope && clock == null;
-        final from = ends ? axis.xOf(keyFrame(keys.first, f)) : 0.0;
-        final to = math.min(
-            ends ? axis.xOf(keyFrame(keys.last, f)) : size.width, right);
-        for (var x = onStep(from); x <= to; x += step) {
-          final seconds = secondsAt(x);
-          if (envelope &&
-              clock != null &&
-              (seconds < rationalSeconds(keys.first.time) ||
-                  seconds > rationalSeconds(keys.last.time))) {
-            first = true;
-            continue;
-          }
-          // The line is held inside the parameter's hard range (M28's
-          // leftover, [GraphChannel.drawnValueAt]). Unbounded channels — a
-          // transform, a mask value, the Retime — clamp nothing.
-          final v = switch (chLens) {
-            GraphLens.value => channel.drawnValueAt(keys, seconds),
-            GraphLens.speed => envelope
-                ? envelopeSpeedAt(keys, seconds)
-                : evaluateKeysSpeed(keys, seconds),
-            GraphLens.acceleration => evaluateKeysAcceleration(keys, seconds),
-          };
-          final point = Offset(x, _yOf(v, range, size));
-          if (first || (dashed[c] && (point.dx / 6).floor().isOdd)) {
-            path.moveTo(point.dx, point.dy);
-            first = false;
-          } else {
-            path.lineTo(point.dx, point.dy);
-          }
+        final point = Offset(x, _yOf(read(seconds), range, size));
+        if (first || (dashed[c] && (x / 6).floor().isOdd)) {
+          path.moveTo(x, point.dy);
+          first = false;
+        } else {
+          path.lineTo(x, point.dy);
         }
       }
       canvas.drawPath(path, paint);
@@ -3921,7 +3984,7 @@ class _GraphPainter extends CustomPainter {
           var start = true;
           for (var x = onStep(0); x <= right; x += step) {
             final seconds = secondsAt(x) - later;
-            final y = _yOf(channel.drawnValueAt(keys, seconds), range, size);
+            final y = _yOf(read(seconds), range, size);
             start ? copy.moveTo(x, y) : copy.lineTo(x, y);
             start = false;
           }
@@ -4141,7 +4204,8 @@ class _HandlesPainter extends CustomPainter {
     final widget = state.widget;
     for (final channel in state._channels) {
       final keys = state._shownKeys(channel);
-      for (var i = 0; i < keys.length; i++) {
+      for (final i in state._keyIndices(channel)) {
+        if (i >= keys.length) continue;
         for (final isOut in const [true, false]) {
           if (!state._showsHandle(channel, i, isOut)) continue;
           final e = state._handleEndpointFor(channel, keys, i, isOut);

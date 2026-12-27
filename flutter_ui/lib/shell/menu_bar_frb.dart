@@ -1,3 +1,6 @@
+import '../panels/paste_attributes.dart';
+import '../src/rust/api/folder.dart' show FolderReference;
+import '../panels/transition_lane.dart';
 // The menu bar: nine menus in the After Effects arrangement.
 //
 // **One tree, two renderers.** [lumitMenus] returns the whole bar as data —
@@ -25,12 +28,16 @@ import 'dart:io' hide Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:uuid/uuid.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
+import '../state/layer_edits.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart'
     show
         cacheStats,
@@ -39,34 +46,37 @@ import 'package:lumit_flutter/src/rust/api/cache.dart'
         diskCacheStats,
         vramCacheStats;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/presets.dart'
-    show listPresetGroups, movePreset;
+    show movePreset;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
-import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import '../panels/audio_routes_frb.dart' show detachLayerAudio;
 import '../panels/control_rows.dart' show addToControlsRow;
 import '../panels/cut_kinds.dart' show transitionMenu;
 import '../panels/effect_param_row_frb.dart' show byEffectLabel, effectHeading, effectSchema;
 import 'create_captions_dialog_frb.dart'
     show createCaptionsFrb, importCaptionsFrb;
+import '../panels/insert_footage.dart' show insertFootage;
 import '../panels/grade_clipboard.dart'
     show canCopyGrade, canPasteGrade, copyGrade, pasteGrade;
 import '../panels/layer_source_menu.dart';
 import '../panels/noise_actions.dart';
 import '../panels/paste_pictures_frb.dart' show pasteSystemPictures;
 import '../panels/normalise_commands.dart' show normaliseLayers;
-import '../panels/audio_routes_frb.dart' show detachLayerAudio;
 import '../panels/loudness_commands.dart';
+import '../panels/preset_library.dart';
+import '../panels/preset_actions.dart';
 import '../panels/preset_save.dart'
-    show deletePreset, isOwnPreset, presetMoveToRow, renamePreset;
+    show deletePreset, presetMoveToRow, renamePreset;
 import '../panels/layer_fold_frb.dart' show RevealFilter, asOneUndoStep;
 import '../panels/project_panel_frb.dart' show importDroppedPaths;
 import '../panels/template_place.dart' show installTemplateFiles;
@@ -103,13 +113,16 @@ import '../panels/retime_commands.dart'
     show
         askToRamp,
         canFreezeAt,
+        canRetime,
         holdHere,
         frameUnder,
         retimeClips,
         retimeTargets,
-        reverseRow;
+        reverseRow,
+        toggleClipRetime;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
+import '../state/effect_target.dart';
 import 'settings_account.dart' show askBefore;
 import '../panels/stagger_panel_frb.dart' show showStaggerPanel;
 import 'ae_report_frb.dart';
@@ -125,11 +138,11 @@ import 'fx_console_frb.dart';
 import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
+import 'otio_frb.dart';
 import '../panels/cut_insert.dart'
-    show insertSolid, insertTitle, openTypeEdit;
-import '../panels/insert_footage.dart' show insertFootage;
-import '../state/template_library.dart' show TemplateUpdates;
+    show cutInsertRows, insertAdjustmentClip, insertCutGraphic, insertSolid, openTypeEdit;
 import 'light_settings_dialog.dart';
+import 'lottie_import_frb.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
 import 'multicam_dialog_frb.dart' show newMulticamAction;
@@ -138,9 +151,8 @@ import 'pro_window.dart';
 import 'profile_chip.dart' show ProBadge;
 import 'project_history_window.dart';
 import 'export_dialog_frb.dart';
-import 'lottie_import_frb.dart';
 import 'vector_export_frb.dart';
-import 'export_queue_frb.dart';
+import '../state/export_session.dart';
 import 'library_window.dart';
 import 'recovery_dialog_frb.dart';
 import 'portfolio_window.dart' show portfolioOffered, showPortfolio;
@@ -320,15 +332,10 @@ class PickListEntry extends MenuEntry {
 }
 
 List<MenuEntry> workspaceRows(LumitUiState ui) => [
-      for (final (i, preset) in WorkspacePreset.values.indexed)
-        MenuEntry(preset.title, () => ui.workspace.applyWorkspacePreset(preset),
+      for (final (i, tab) in ui.workspace.workspaceTabs.indexed)
+        MenuEntry(tab.title, () => ui.workspace.openWorkspace(tab),
             action: _slotAction(i + 1),
-            checked: ui.workspace.activePreset == preset),
-      if (ui.workspace.userWorkspaces.isNotEmpty) MenuEntry.divider(),
-      for (final (i, saved) in ui.workspace.userWorkspaces.indexed)
-        MenuEntry(saved.name, () => ui.workspace.applyUserWorkspace(saved.name),
-            action: _slotAction(WorkspacePreset.values.length + i + 1),
-            checked: ui.workspace.activeUserWorkspace == saved.name),
+            checked: ui.workspace.isActiveTab(tab)),
     ];
 
 /// The chord's action for the workspace in strip [slot], past the ninth none.
@@ -1178,11 +1185,24 @@ class LumitMenuBarFrb extends StatelessWidget {
       }
     }
 
+    Future<List<PaletteCommand>> presets() async => [
+          for (final item in (await PresetLibrary.read(ui)).items(workspace))
+            PaletteCommand(
+              label: item.name,
+              category: l10n.fxConsolePresets,
+              icon: glyphMark(item.kind.icon),
+              disabled:
+                  canApplyPreset(ui, item) ? null : l10n.presetBrowserTarget,
+              run: () => applyLibraryPreset(app, ui, item),
+            ),
+        ];
+
     await showCommandPaletteFrb(
       context: context,
       recent: workspace.paletteRecents,
       onRun: workspace.noteCommandRun,
       commands: commands,
+      presets: presets(),
     );
   }
 
@@ -1202,53 +1222,57 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The primary layer only: the ring is aimed at one layer.
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
-      ui.addEffect(layer, name, onPickedClip: true);
-      app.notifyDocumentChanged();
+      addEffectToLayers(app, ui, [layer], name);
     }
 
-    Future<void> applyPreset(BridgePresetInfo preset) async {
-      final layer = ui.selectedLayer.value;
-      if (layer == null) return;
-      final pick = ui.cutClip.value;
-      await EffectDragData.preset(preset.path, preset.name).landOn(layer,
-          clip: pick?.layer.internallayerId == layer.internallayerId
-              ? pick?.clip
-              : null,
-          atFrame: ui.playheadFrame.value);
-      app.notifyDocumentChanged();
+    Future<List<FxConsoleEntry>> presets() async {
+      final library = await PresetLibrary.read(ui);
+      if (!context.mounted || ui.selectedComp != comp) return const [];
+      bool editable(LibraryPreset item) =>
+          item.file != null && item.kind != PresetKind.nodes && !item.builtIn;
+      return [
+        // The saved presets lead, so their kicker sits first in the strip
+        // however many plugin categories follow.
+        for (final preset in library.items(ui.workspace))
+          FxConsoleEntry(
+            label: preset.name,
+            kind: FxConsoleKind.effect,
+            group: l10n.fxConsolePresets,
+            run: () => applyLibraryPreset(app,ui,preset),
+            favourite:
+                ui.workspace.isFavouriteEffect(preset.id),
+            onFavourite: () =>
+                ui.workspace.toggleFavouriteEffect(preset.id),
+            onRename: editable(preset)
+                ? () => renamePreset(context, ui, preset.file!)
+                : null,
+            onReveal: preset.path==null?null:() => revealInFolder(path: preset.path!),
+            onDelete: editable(preset)
+                ? () => deletePreset(context, ui, preset.file!)
+                : null,
+            moveTo: editable(preset)
+                ? (closeMenu) => presetMoveToRow(
+                      preset: preset.file!,
+                      groups: library.index.groups,
+                      closeParent: closeMenu,
+                      onMove: (group) {
+                        try {
+                          movePreset(path: preset.path!, group: group);
+                        } catch (_) {
+                          app.postNotice(l10n.libraryNotMoved(preset.name),
+                              error: true);
+                        }
+                        ui.presetsChanged.value++;
+                      },
+                    )
+                : null,
+          ),
+      ];
     }
 
-    // A node graph applies to a layer as the Node graph effect
-    // (docs/impl/node-graph-comp.md §4.4), so every one in the project is a row
-    // here. Which comps are graphs is asked once as the console opens, off the
-    // cached comp list, because opening it is a gesture.
-    final graphIds = <UuidValue>{};
-    final graphs = <(CompositionReference, String)>[];
-    for (final (each, name) in app.comps()) {
-      try {
-        if (!each.isNodeGraph()) continue;
-      } catch (_) {
-        // The comp has gone since the list was cached; it simply is not
-        // offered.
-        continue;
-      }
-      graphIds.add(each.internalid);
-      // Never the fronted comp: the selected layers live in it, and a comp
-      // applied to a layer of its own is the loop the engine refuses.
-      if (comp != null && each.internalid == comp.internalid) continue;
-      graphs.add((each, name));
-    }
-
-    void applyGraph(CompositionReference graph) {
-      final layer = ui.selectedLayer.value;
-      if (layer == null) return;
-      try {
-        layer.addNodeGraphEffect(graph: graph);
-      } catch (_) {
-        // Refused for this layer, whose own comp is the graph.
-      }
-      app.notifyDocumentChanged();
-    }
+    final graphs = app.nodeGraphs.toList();
+    final graphIds = {for (final (graph, _) in graphs) graph.internalid};
+    final target = ui.graphLayer?.graphTarget;
 
     await showFxConsoleFrb(
       context: context,
@@ -1258,43 +1282,8 @@ class LumitMenuBarFrb extends StatelessWidget {
       model: FxConsoleModel(
         keyHint: ui.keymap.chordFor('console.open'),
         onSnapshot: comp == null ? null : () => saveSnapshotFrb(app, ui),
+        presets: presets(),
         entries: [
-          // The saved presets lead, so their kicker sits first in the strip
-          // however many plugin categories follow.
-          for (final preset in listPresets())
-            FxConsoleEntry(
-              label: preset.name,
-              kind: FxConsoleKind.effect,
-              group: l10n.fxConsolePresets,
-              run: () => applyPreset(preset),
-              favourite:
-                  ui.workspace.isFavouriteEffect('preset:${preset.name}'),
-              onFavourite: () =>
-                  ui.workspace.toggleFavouriteEffect('preset:${preset.name}'),
-              onRename: isOwnPreset(preset)
-                  ? () => renamePreset(context, ui, preset)
-                  : null,
-              onReveal: () => revealInFolder(path: preset.path),
-              onDelete: isOwnPreset(preset)
-                  ? () => deletePreset(context, ui, preset)
-                  : null,
-              moveTo: isOwnPreset(preset)
-                  ? (closeMenu) => presetMoveToRow(
-                        preset: preset,
-                        groups: listPresetGroups(),
-                        closeParent: closeMenu,
-                        onMove: (group) {
-                          try {
-                            movePreset(path: preset.path, group: group);
-                          } catch (_) {
-                            app.postNotice(l10n.libraryNotMoved(preset.name),
-                                error: true);
-                          }
-                          ui.presetsChanged.value++;
-                        },
-                      )
-                  : null,
-            ),
           for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
@@ -1311,13 +1300,15 @@ class LumitMenuBarFrb extends StatelessWidget {
                 namespace: effect.namespace,
               ),
             ),
-          for (final (each, name) in graphs)
-            FxConsoleEntry(
-              label: name,
-              kind: FxConsoleKind.effect,
-              group: l10n.fxConsoleNodeGraphs,
-              run: () => applyGraph(each),
-            ),
+          if (target != null && !target.audioOnly(ui))
+            for (final (each, name) in graphs)
+              if (each.internalid != comp?.internalid)
+                FxConsoleEntry(
+                  label: name,
+                  kind: FxConsoleKind.effect,
+                  group: l10n.fxConsoleNodeGraphs,
+                  run: () => ui.applySavedGraph(target, each),
+                ),
           // Then the comps. A node graph is offered above instead, applied
           // rather than fronted, for the reason the canvas's console offers
           // one as a nested box rather than a Read: one word, one answer.
@@ -1362,6 +1353,9 @@ List<MenuSection> lumitMenus(
   } catch (_) {}
   final comp = ui.selectedComp;
   final layer = ui.selectedLayer.value;
+  final timingLayer = layer == null ? null : ui.model.byId(layer.internallayerId);
+  final timingClips = retimeClips(ui);
+  final timingOff = timingClips.any((item) => !item.clip.retimed);
   final layers = ui.selectedLayers.value;
 
   /// Wrap a composition action: null (so the item greys out) when no
@@ -1499,6 +1493,12 @@ List<MenuSection> lumitMenus(
                         importFootageFrb(context, app, picker: footagePicker),
                 action: 'file.import'),
             MenuEntry.submenu(l10n.menuImportMenu, [
+              if (!kIsWeb)
+                MenuEntry(
+                    l10n.otioImport,
+                    project == null
+                        ? null
+                        : () => importOtioFrb(context, app)),
               MenuEntry(
                   l10n.menuImportFromFolder,
                   project == null
@@ -1531,6 +1531,12 @@ List<MenuSection> lumitMenus(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
             MenuEntry.submenu(l10n.menuExportAs, [
+              if (!kIsWeb)
+                MenuEntry(
+                    l10n.otioExport,
+                    comp == null
+                        ? null
+                        : () => exportOtioFrb(context, app, comp)),
               MenuEntry(l10n.menuExportVector,
                   comp == null ? null : () => showVectorExportFrb(context),
                   action: 'file.export.vector'),
@@ -1656,13 +1662,22 @@ List<MenuSection> lumitMenus(
                     ? null
                     : () => pasteSelectionFrb(app, ui, comp, layer),
                 action: 'edit.paste'),
+            MenuEntry(l10n.cutPasteAttributes,
+                ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui),
+                action: 'cut.paste.attributes'),
+            if (ui.clipboard.lastAttributes != null)
+              MenuEntry(l10n.pasteLastAttributes,
+                  ui.clipboard.attributes == null ? null : () => pasteAttributes(context, ui, repeat: true),
+                  action: 'cut.paste.lastAttributes'),
             MenuEntry(
                 l10n.delete,
                 _somethingSelected(ui) || ui.selectedGroupHeader.value != null
                     ? () {
                         if (ui.deleteClaim?.call() ?? false) return;
                         if (_inLayerGraph(ui)) return;
-                        deleteLayersFrb(app, ui, layers);
+                        if (layers.isNotEmpty || ui.selectedGroupHeader.value != null) {
+                          deleteLayersFrb(app, ui, layers);
+                        }
                       }
                     : null,
                 action: 'edit.delete.selection'),
@@ -1746,8 +1761,9 @@ List<MenuSection> lumitMenus(
             // rectangle you swept. Each is greyed until there is one: a comp with
             // no work area is already its own work area, and with no region there
             // is no rectangle to crop to.
-            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, ui, comp),
-                action: 'comp.trim.workarea'),
+            if (!ui.isCutEditing)
+              MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, ui, comp),
+                  action: 'comp.trim.workarea'),
             MenuEntry(
                 l10n.menuCropCompToRegion,
                 comp == null || ui.regionOfInterest == null
@@ -1764,8 +1780,6 @@ List<MenuSection> lumitMenus(
             addToControlsRow(ui),
             MenuEntry.divider(),
             // "Export", never "render", for anything the user sees (glossary §9).
-            // Adding to the queue is what the export dialog does, so this opens
-            // it rather than queueing something nobody has said where to write.
             MenuEntry(l10n.menuAddToExportQueue,
                 comp == null ? null : () => exportFrb(context),
                 action: 'export.queue.add'),
@@ -1784,7 +1798,7 @@ List<MenuSection> lumitMenus(
             ],
             MenuEntry.divider(),
             MenuEntry(l10n.menuAddMarkerAtPlayhead,
-                onComp((c) => _markerAtPlayhead(ui, c)),
+                onComp((c) => addMarkerAtPlayheadFrb(ui, c)),
                 action: 'marker.add'),
             MenuEntry(l10n.menuPreviousMarker,
                 onComp((c) => stepToMarkerFrb(ui, c, back: true)),
@@ -1859,8 +1873,8 @@ List<MenuSection> lumitMenus(
               MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
                   ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuCard, 'layer.new.card'),
-              newRow(l10n.menuSequence, 'layer.new.sequence'),
-              newRow(l10n.menuAudio, 'layer.new.audio'),
+              newRow(l10n.cutInsertVideoTrack, 'layer.new.sequence'),
+              newRow(l10n.cutInsertAudioTrack, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
               MenuEntry(
                   l10n.insertFootage,
@@ -1868,28 +1882,21 @@ List<MenuSection> lumitMenus(
                       ? null
                       : () => insertFootage(context, ui, comp,
                           frame: ui.playheadFrame.value,
-                          cut: TemplateUpdates.of(app, ui).lastTimeline ==
-                              Panel.cutTimeline,
+                          cut: ui.activePanel == Panel.cutTimeline ||
+                              (!panelVisible(ui.split, Panel.timeline) &&
+                                  panelVisible(ui.split, Panel.cutTimeline)),
                           row: row(comp))),
-              // The Cut ground's two: five seconds from the playhead. Only
-              // where the comp has clips, as beside Text and Solid they read
-              // as the same thing twice. Without their chord, which only the
-              // Cut timeline hears.
-              if (ui.model.layers.any((e) => e.info.clips.isNotEmpty)) ...[
+              if (comp != null && !ui.model.isNodeGraph &&
+                  ui.workspace.activePreset == WorkspacePreset.cut) ...[
                 MenuEntry.divider(),
-                MenuEntry(
-                    l10n.insertTitle,
-                    comp == null
-                        ? null
-                        : () => insertTitle(context, ui, comp,
-                            ui.playheadFrame.value, row(comp))),
+                MenuEntry(l10n.insertTitle, () => insertCutGraphic(app, ui,
+                    comp, ui.playheadFrame.value, row(comp), BridgeArtwork.title(name: l10n.menuText))),
+                MenuEntry(l10n.cutInsertRectangle, () => insertCutGraphic(app, ui,
+                    comp, ui.playheadFrame.value, row(comp), BridgeArtwork.rectangle(name: l10n.toolShapeRectangle))),
                 MenuEntry(
                     l10n.insertSolid,
-                    comp == null
-                        ? null
-                        : () => insertSolid(
-                            context, comp, ui.playheadFrame.value, row(comp),
-                            onDone: app.notifyDocumentChanged)),
+                    () => insertSolid(context, comp, ui.playheadFrame.value,
+                        row(comp))),
               ],
             ]),
             MenuEntry(l10n.menuLayerSettings,
@@ -1911,14 +1918,18 @@ List<MenuSection> lumitMenus(
             // in the status line, because the answer costs a probe of the media
             // and a menu cannot wait for one.
             MenuEntry.submenu(l10n.menuAudio, [
-              MenuEntry(
+              if (_canDetach(ui, layer)) MenuEntry(
                 l10n.menuDetachAudio,
-                _detachable(layer)
-                    ? onLayer((_) async {
+                comp != null && ui.selectedCutPlacements.isNotEmpty
+                    ? () {
+                        final result = comp.cutDetachAudio(clips: ui.selectedCutPlacements);
+                        ui.reportCut(result);
+                        if (result == BridgeCutResult.done) app.notifyDocumentChanged();
+                      }
+                    : onLayer((_) async {
                         await detachLayerAudio(app, selectedEntries(ui));
                         app.notifyDocumentChanged();
-                      })
-                    : null,
+                      }),
               ),
               // A file with several audio streams: each onto a row of its
               // own, and back onto one. Offered on any layer and answered in
@@ -1971,10 +1982,13 @@ List<MenuSection> lumitMenus(
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [
               MenuEntry(
-                  _retimeLabel(layer),
-                  _retimeable(layer)
-                      ? onLayer((l) => app.toggleRetime(l))
-                      : null,
+                  timingClips.isEmpty ? (timingLayer?.info.retime == null
+                      ? l10n.menuEnableRetime : l10n.menuDisableRetime) : timingOff
+                      ? l10n.menuEnableRetime : l10n.menuDisableRetime,
+                  timingClips.isNotEmpty
+                      ? () => toggleClipRetime(context, timingClips, timingOff)
+                      : timingLayer != null && canRetime(timingLayer) && !timingLayer.info.switches.locked
+                          ? onLayer((l) => app.toggleRetime(l)) : null,
                   action: 'layer.retime.enable'),
               MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
               // The frame at the playhead held, on the picked clips or else the
@@ -1984,30 +1998,6 @@ List<MenuSection> lumitMenus(
               MenuEntry(l10n.retimeRamp, rampRow(context, ui),
                   action: 'layer.retime.ramp'),
             ]),
-            // In and out of the clip-editing surface, for anyone — the Vegas
-            // preference decides what an *import* becomes, never what a layer is
-            // allowed to be. Offered here and on a layer's right-click. Coming
-            // back out is offered whenever going in is, because a user who tries
-            // it has to be able to change their mind.
-            MenuEntry(
-                _sequenced(layer)
-                    ? l10n.menuConvertToFootageLayer
-                    : l10n.menuConvertToSequenceLayer,
-                _convertible(layer)
-                    ? onLayer((l) {
-                        try {
-                          if (_sequenced(layer)) {
-                            l.convertFromSequenced();
-                          } else {
-                            l.convertToSequenced();
-                          }
-                          app.notifyDocumentChanged();
-                        } catch (_) {
-                          // A row of several clips refuses, and says so through the
-                          // status line rather than taking the interface down.
-                        }
-                      })
-                    : null),
             flowRow(app, ui),
             threeDRow(app, ui),
             lockRow(app, ui),
@@ -2073,12 +2063,13 @@ List<MenuSection> lumitMenus(
             // it — the menu says so by greying out rather than by failing.
             MenuEntry(
                 l10n.menuPreCompose,
-                comp == null || layers.isEmpty
+                comp == null || (layers.isEmpty && ui.selectedCutPlacements.isEmpty)
                     ? null
                     : () => showPrecomposeDialogFrb(
                           context: context,
                           comp: comp,
                           selectedLayers: layers,
+                          selectedClips: ui.selectedCutPlacements,
                           ui: ui,
                           workspace: ui.workspace,
                         ),
@@ -2126,7 +2117,7 @@ List<MenuSection> lumitMenus(
                 action: 'layer.ungroup'),
           ]
     ),
-    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, layers)),
+    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, selectedEffectTargets(ui, layers))),
     (
       title: l10n.menuAnimation,
       items: () => [
@@ -2225,6 +2216,12 @@ List<MenuSection> lumitMenus(
               () => ui.setViewerOverlays(rulers: !ui.viewerOverlays.rulers),
               action: 'viewer.rulers.toggle',
               checked: () => ui.viewerOverlays.rulers,
+            ),
+            MenuEntry.toggle(
+              l10n.viewerMenuGuides,
+              () => ui.setViewerOverlays(guides: !ui.viewerOverlays.guides),
+              action: 'viewer.guides.toggle',
+              checked: () => ui.viewerOverlays.guides,
             ),
             MenuEntry.toggle(
               l10n.menuShowWireframe,
@@ -2489,7 +2486,7 @@ List<MenuSection> lumitMenus(
                 action: 'viewer.new.viewport'),
             MenuEntry.divider(),
             MenuEntry(l10n.menuExportQueue,
-                () => showExportQueueFrb(context: context),
+                () => openExportPage(context: context),
                 action: 'export.queue.open'),
             MenuEntry(l10n.menuLibrary, () => showLibrary(context),
                 action: 'library.open'),
@@ -2541,23 +2538,25 @@ List<MenuSection> lumitMenus(
 /// to every selected layer as one undo step. Disabled outright with nothing
 /// selected, since there is nowhere for an effect to go.
 List<MenuEntry> _effectMenu(
-        LumitState app, LumitUiState ui, List<LayerReference> layers) =>
-    [
+        LumitState app, LumitUiState ui, List<EffectTarget> targets) {
+  final layers = targets.map((target)=>target.layer).toSet();
+  final audioOnly = targets.isNotEmpty && targets.every((t) => t.audioOnly(ui));
+  return [
       MenuEntry(
           switch (_lastEffectLabel()) {
             final label? => l10n.menuApplyEffect(label),
             null => l10n.menuApplyLastEffect,
           },
-          layers.isEmpty || EffectDragData.last == null
+          targets.isEmpty || EffectDragData.last == null ||
+                  (audioOnly && !_effectGroups().values.expand((g) => g)
+                      .any((e) => e.name == EffectDragData.last && e.category == 'audio'))
               ? null
-              : () => addEffectToLayers(app, ui, layers, EffectDragData.last!),
+              : () => addEffectsToTargets(app, ui, targets, EffectDragData.last!),
           action: 'effect.apply.last'),
       MenuEntry(
           l10n.fxMenuRemoveAll,
-          layers.any((l) =>
-                  ui.model.byId(l.internallayerId)?.info.effects.isNotEmpty ??
-                  false)
-              ? () => removeAllEffects(app, layers)
+          targets.any((target) => target.hasEffects(ui))
+              ? () => removeAllEffects(app, ui, targets)
               : null,
           action: 'effect.remove.all'),
       MenuEntry(l10n.fxMenuLearnNoise,
@@ -2568,13 +2567,15 @@ List<MenuEntry> _effectMenu(
           action: 'effect.listen', checked: () => removedOnlyOn(ui)),
       MenuEntry.divider(),
       for (final group in _effectGroups().entries)
-        MenuEntry.submenu(group.key, [
+        if (!audioOnly || group.value.any((e) => e.category == 'audio'))
+        MenuEntry.submenu(engineLabel(group.key), [
           for (final effect in group.value)
+            if (!audioOnly || effect.category == 'audio')
             MenuEntry(
               engineLabel(effect.label),
-              layers.isEmpty
+              targets.isEmpty
                   ? null
-                  : () => addEffectToLayers(app, ui, layers, effect.name),
+                  : () => addEffectsToTargets(app, ui, targets, effect.name),
             ),
         ]),
       MenuEntry.divider(),
@@ -2592,6 +2593,7 @@ List<MenuEntry> _effectMenu(
         ],
       ]),
     ];
+}
 
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
@@ -2625,22 +2627,15 @@ VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
 /// one clip then plays where they were. Refused on a locked track.
 void foldCutClips(LumitState app, LumitUiState ui) {
   final comp = ui.selectedComp;
-  if (comp == null || ui.cutClips.value.isEmpty) return;
+  if (comp == null || ui.selectedCutPlacements.isEmpty) return;
   CompositionReference? made;
   try {
-    made = comp.cutClipsToComposition(
-      clips: [for (final pick in ui.cutClips.value) pick.clip],
-      linked: ui.cutLinked.value,
-      name: l10n.cutSelectionCompName(comp.getSettings().name),
-    );
+    made = ui.foldTimelineSelection(comp, ui.selectedCutPlacements, linked: ui.linkedForEdit);
   } catch (_) {
     return;
   }
-  if (made == null) {
-    ui.reportCut(BridgeCutResult.locked);
-    return;
-  }
-  ui.cutClips.value = const [];
+  if (made == null) return;
+  ui.clearTimelineClips();
   app.notifyDocumentChanged();
 }
 
@@ -2672,11 +2667,18 @@ bool _dirty(ProjectReference? project) {
 }
 
 void addEffectToLayers(LumitState app, LumitUiState ui,
-    Iterable<LayerReference> layers, String name,
-    {bool onPickedClip = true}) {
-  asOneUndoStep(app.project,
-      () => ui.addEffects([...layers], name, onPickedClip: onPickedClip));
-  app.notifyDocumentChanged();
+    Iterable<LayerReference> layers, String name, {bool onPickedClip = true}) =>
+    addEffectsToTargets(app, ui, onPickedClip
+        ? selectedEffectTargets(ui, layers)
+        : layers.map((layer) => (layer: layer, clip: null)), name);
+
+void addEffectsToTargets(LumitState app, LumitUiState ui,
+    Iterable<EffectTarget> targets, String name) {
+  var changed = false;
+  asOneUndoStep(app.project, () {
+    changed = ui.addEffects([...targets], name);
+  });
+  if (changed) app.notifyDocumentChanged();
 }
 
 String? _lastEffectLabel() {
@@ -2690,25 +2692,34 @@ String? _lastEffectLabel() {
   return null;
 }
 
-void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
+void removeAllEffects(LumitState app, LumitUiState ui, List<EffectTarget> targets) {
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
+    for (final target in targets) {
       try {
-        for (final effect in layer.getEffects()) {
-          layer.removeEffect(effect: effect);
+        for (final effect in target.appliedInstances()) {
+          target.layer.removeEffect(effect: effect);
         }
       } catch (_) {}
     }
   });
+  if (targets.contains(ui.selectedEffectTarget)) ui.clearEffectSelection();
+  ui.model.refresh();
   app.notifyDocumentChanged();
 }
+
+Widget effectFlyout(LumitState app, LumitUiState ui, LayerReference layer,
+        VoidCallback close) =>
+    _MenuList(
+        items: effectMenuEntries(app, ui, [layer]),
+        close: close,
+        path: l10n.menuEffect);
 
 Widget menuEntriesFlyout(List<MenuEntry> items, VoidCallback close) =>
     _MenuList(items: items, close: close);
 
 List<MenuEntry> effectMenuEntries(
         LumitState app, LumitUiState ui, List<LayerReference> layers) =>
-    _effectMenu(app, ui, layers);
+    _effectMenu(app, ui, [for (final l in layers) (layer: l, clip: null)]);
 
 Widget menuEntryList(List<MenuEntry> items, VoidCallback close,
         {double width = 300}) =>
@@ -2747,23 +2758,6 @@ List<List<BridgeEffectInfo>> _driverGroups() => _driverGroupsCache ??= () {
     }();
 
 List<List<BridgeEffectInfo>>? _driverGroupsCache;
-
-/// Whether this layer is a row of clips: a Sequence layer, or an audio row,
-/// which answers Audio because audio_only is looked at before the kind is
-/// (docs/impl/audio-timeline.md §8).
-///
-/// The clip list, for that reason: on the kind alone an audio row read as
-/// unconverted, so the Layer menu offered it the conversion it had already
-/// made and the press did nothing at all.
-bool _sequenced(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    return layer.getKind() == BridgeLayerKind.sequence ||
-        layer.getClips().isNotEmpty;
-  } catch (_) {
-    return false;
-  }
-}
 
 bool _typed(LayerReference? layer) {
   if (layer == null) return false;
@@ -2805,32 +2799,17 @@ void Function(LayerReference) _createShapes(LumitState app, LumitUiState ui,
       }
     };
 
-bool _convertible(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    final kind = layer.getKind();
-    // An audio row is a Sequence layer that answers Audio, because audio_only
-    // is looked at before the kind is - so the clip list is what says a row has
-    // clips to put back (docs/impl/audio-timeline.md §8).
-    return kind == BridgeLayerKind.footage ||
-        kind == BridgeLayerKind.sequence ||
-        layer.getClips().isNotEmpty;
-  } catch (_) {
-    return false;
+bool _canDetach(LumitUiState ui, LayerReference? layer) {
+  final ids = ui.timelineClipIds.value;
+  if (ids.isNotEmpty) {
+    return ids.any((id) {
+      final target = ui.model.placement(id);
+      return target != null && target.entry.info.canDetachClip(target.clip);
+    });
   }
-}
-
-/// Whether this layer has a sound that could be put on a row of its own.
-/// A layer that is *already* only sound has nothing to separate it from;
-/// whether the rest of them actually make any is the engine's answer, and it
-/// costs a probe, so it is given as a refusal rather than a grey row.
-bool _detachable(LayerReference? layer) {
   if (layer == null) return false;
-  try {
-    return layer.getKind() != BridgeLayerKind.audio;
-  } catch (_) {
-    return false;
-  }
+  final info = ui.model.byId(layer.internallayerId)?.info;
+  return info != null && !info.switches.locked && info.carriesPictureSound;
 }
 
 /// The row a new layer should land on: the selected layer's, so it arrives
@@ -2879,6 +2858,25 @@ LayerReference? insertEmptyLayer(
 Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     CompositionReference comp, String action) async {
   final app = context.read<LumitState>();
+  if (ui.workspace.activePreset == WorkspacePreset.cut) {
+    final selected = ui.selectedLayerIds;
+    final target = ui.model.layers.indexWhere(
+        (entry) => selected.contains(entry.layer.internallayerId));
+    final frame = ui.playheadFrame.value;
+    switch (action) {
+      case 'layer.new.text':
+        await insertCutGraphic(app, ui, comp, frame, target,
+            BridgeArtwork.title(name: l10n.menuText), startTyping: true);
+        return;
+      case 'layer.new.solid':
+        await insertSolid(context, comp, frame, target);
+        return;
+      case 'layer.new.adjustment':
+        insertAdjustmentClip(app, ui, comp, frame, target);
+        return;
+    }
+  }
+  if (!context.mounted) return;
   if (action == 'layer.new.group') {
     if (ui.model.heldIsNodeGraph) return;
     final layers = ui.selectedLayers.value;
@@ -2917,7 +2915,7 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
           'layer.new.null' => comp.addNullLayer(row: row),
           'layer.new.card' =>
             comp.addCardLayer(row: row, frame: ui.playheadFrame.value),
-          'layer.new.bus' => await _newBus(app, ui, comp),
+          'layer.new.bus' => _newBus(app, ui, comp),
           _ => insertEmptyLayer(ui, comp, action),
         };
   if (made == null) return;
@@ -2929,61 +2927,65 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
 
 /// A new bus, and the picked layers that make a sound, buses aside, routed
 /// into it, all as one undo step.
-Future<LayerReference?> _newBus(
-    LumitState app, LumitUiState ui, CompositionReference comp) async {
+LayerReference? _newBus(
+    LumitState app, LumitUiState ui, CompositionReference comp) {
   final picked = ui.selectedLayerIds;
-  final inputs = <LayerReference>[];
-  for (final entry in ui.model.heldLayers) {
-    if (!picked.contains(entry.layer.internallayerId) ||
-        entry.info.kind == BridgeLayerKind.bus) {
-      continue;
-    }
-    try {
-      if (await entry.layer.hasAudio()) inputs.add(entry.layer);
-    } catch (_) {
-    }
-  }
-  LayerReference? bus;
-  asOneUndoStep(app.project, () {
-    bus = insertEmptyLayer(ui, comp, 'layer.new.bus');
-    final id = bus?.internallayerId;
-    if (id == null) return;
-    for (final layer in inputs) {
-      try {
-        layer.setAudioRoutes(output: id, sends: layer.getInfo().sends);
-      } catch (_) {
-        // A locked layer refuses, and the rest still take it.
-      }
-    }
-  });
-  return bus;
+  final model = ui.model;
+  final inputs = [
+    for(final entry in model.layers)
+      if (picked.contains(entry.layer.internallayerId) && model.media.hasAudio(entry))
+        entry.layer,
+  ];
+  return editLayers(app, comp, inputs, BridgeLayerEdit.newBus(
+      row: newLayerRow(ui, comp) ?? model.heldLayers.length), model.heldRevision)?.singleOrNull;
 }
 
-/// Whether this layer can carry a Retime at all. A row of clips cannot: its
-/// clips each have one of their own, and an audio row is such a one even
-/// though it answers Audio (docs/impl/audio-timeline.md §8).
-bool _retimeable(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    return layer.getKind() != BridgeLayerKind.sequence &&
-        layer.getClips().isEmpty;
-  } catch (_) {
-    return false;
-  }
-}
-
-String _retimeLabel(LayerReference? layer) {
-  if (layer == null) return l10n.menuEnableRetime;
-  try {
-    if (layer.getKind() == BridgeLayerKind.sequence) {
-      return l10n.menuEnableRetime;
-    }
-    return layer.getRetimeProperty() == null
-        ? l10n.menuEnableRetime
-        : l10n.menuDisableRetime;
-  } catch (_) {
-    return l10n.menuEnableRetime;
-  }
+/// The right-click menu on the empty ground under the Cut and Audio
+/// timelines' rows, Vegas's own three. The Audio timeline holds sound only,
+/// so it offers the Audio layer alone.
+Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
+    CompositionReference comp, Offset position,
+    {required bool picture, required VoidCallback onDone}) {
+  final t = ThemeScope.of(context).theme;
+  final rows = [
+    ('layer.new.audio', l10n.cutInsertAudioTrack),
+    if (!picture) ('layer.new.bus', l10n.insertBus),
+    if (picture) ('layer.new.sequence', l10n.cutInsertVideoTrack),
+  ];
+  return showMenuAt<void>(
+    context: context,
+    position: position,
+    width: 230,
+    rows: (close) => [
+      if (picture) ...[
+        ...cutInsertRows(context, ui, comp,
+            close: () => close(null),
+            frame: ui.playheadFrame.value,
+            row: newLayerRow(ui, comp)),
+        const MenuDivider(),
+      ],
+      for (final (action, label) in rows)
+        MenuRow(
+          key: ValueKey<String>('insert-$action'),
+          onPressed: () {
+            close(null);
+            insertEmptyLayer(ui, comp, action);
+            onDone();
+          },
+          child: Row(children: [
+            Expanded(child: Text(label)),
+            if (ui.keymap.chordFor(action) case final chord?)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 16),
+                child:
+                    Text(chord,
+                        textDirection: TextDirection.ltr,
+                        style: t.small.copyWith(color: t.textMuted)),
+              ),
+          ]),
+        ),
+    ],
+  );
 }
 
 // --- The commands ---------------------------------------------------------
@@ -3031,7 +3033,7 @@ Future<void> openProjectFrb(LumitState app,
 /// in as footage. A Lumit project is not footage: one of its compositions is
 /// brought in, chosen from a list. A graphics template joins the library.
 Future<bool> importFootageFrb(BuildContext context, LumitState app,
-    {Future<List<String>> Function()? picker}) async {
+    {Future<List<String>> Function()? picker, FolderReference? parent}) async {
   var picked = await (picker ?? () => pickFootage(projects: true))();
   if (!context.mounted) return false;
   final templates = [
@@ -3056,7 +3058,7 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
       for (final path in picked)
         if (!projects.contains(path)) path,
     ]);
-    return app.importFootagePaths(rest);
+    return app.importFootagePaths(rest, parent: parent);
   });
   for (final path in projects) {
     if (!context.mounted) break;
@@ -3114,12 +3116,9 @@ Future<void> newCompositionFrb(BuildContext context, LumitState app) async {
 Future<void> exportFrb(BuildContext context) async {
   final comp = context.read<LumitUiState>().selectedComp;
   if (comp == null) return;
-  await showExportDialogFrb(context: context, comp: comp);
+  await openExportPage(context: context, comp: comp);
 }
 
-/// Export on another computer…: the export dialogue set to the computer last
-/// chosen in this run of Lumit, else any free one. Without Lumit Pro, the Pro
-/// window.
 Future<void> exportRemoteFrb(BuildContext context) async {
   final ui = context.read<LumitUiState>();
   if (!ui.account.pro) {
@@ -3127,7 +3126,7 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   }
   final comp = ui.selectedComp;
   if (comp == null) return;
-  await showExportDialogFrb(
+  await openExportPage(
       context: context, comp: comp, on: exportLastComputer ?? '*');
 }
 
@@ -3148,30 +3147,31 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   }
 }
 
-/// Delete every layer in [layers], or the picked group and all it holds, as
-/// one undo step, for the Edit menu and the Delete key alike.
-void deleteLayersFrb(
+bool deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final targets = layers.toList();
   if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     deleteGroupFrb(app, ui, id);
-    return;
+    return true;
   }
   final names = [
-    for (final layer in layers)
-      ui.model.byId(layer.internallayerId)?.info.name ?? '',
+    for (final layer in targets)
+      if (ui.model.byId(layer.internallayerId)?.info
+          case final info? when !info.switches.locked)
+        info.name,
   ];
+  var changed = false;
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        layer.delete();
-      } catch (_) {
-        continue;
-      }
-    }
+    changed = editLayers(app, comp, targets, const BridgeLayerEdit.remove(),
+        ui.model.heldRevision) != null;
   }, name: deleteStepName(names));
+  if (!changed) return false;
   ui.clearSelection();
   app.notifyDocumentChanged();
+  return true;
 }
 
 void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
@@ -3197,14 +3197,16 @@ void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
 /// Duplicate every layer in [layers]. One function for the Edit menu, the
 /// chord and the Timeline row's own menu, so they all copy the same set. A
 /// layer that refuses leaves the rest standing.
-void duplicateLayersFrb(
+bool duplicateLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  var copies = <LayerReference>[];
-  asOneUndoStep(app.project, () {
-    copies = LayerReference.duplicateAll(layers: layers.toList());
-  });
-  if (copies.isNotEmpty) ui.setSelection(copies);
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final copies = editLayers(app, comp, layers, const BridgeLayerEdit.duplicate(),
+      ui.model.heldRevision);
+  if (copies == null || copies.isEmpty) return false;
+  ui.setSelection(copies);
   app.notifyDocumentChanged();
+  return true;
 }
 
 bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
@@ -3238,20 +3240,19 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   if (ui.inShaderGraph) return false;
   if (ui.duplicateClaim?.call() ?? false) return true;
   if (duplicatePickedMasks(app, ui)) return true;
-  if (ui.selectedEffectsLayer case final layer?
+  if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
     try {
-      ui.setEffectSelection(
-          layer, layer.duplicateEffects(effects: ui.selectedEffects.value));
+      asOneUndoStep(app.project, () => ui.setEffectSelection(target.layer,
+          target.duplicate(ui.selectedEffects.value), clip: target.clip));
     } catch (_) {
       return false;
     }
   } else if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     return duplicateGroupFrb(app, ui, id);
-  } else if (ui.selectedLayers.value.isNotEmpty &&
-      !_inLayerGraph(ui)) {
-    duplicateLayersFrb(app, ui, ui.selectedLayers.value);
+  } else if (ui.selectedLayers.value.isNotEmpty && !_inLayerGraph(ui)) {
+    if (!duplicateLayersFrb(app, ui, ui.selectedLayers.value)) return false;
   } else {
     return false;
   }
@@ -3264,7 +3265,12 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
 /// stack, or a layer. Keyframes are not counted: the panel holding them claims
 /// the chord, and a menu row that ungreyed on a selection the menu cannot see
 /// would be guessing.
+bool _timeSelected(LumitUiState ui) =>
+    (ui.activePanel == Panel.cutTimeline || ui.activePanel == Panel.audioTimeline) &&
+    ui.activeCutTimeSelection != null;
+
 bool _somethingSelected(LumitUiState ui) =>
+    _timeSelected(ui) ||
     ui.selectedEffects.value.isNotEmpty ||
     ui.selectedLayer.value != null ||
     pickedMasks(ui).isNotEmpty;
@@ -3274,14 +3280,15 @@ bool _somethingSelected(LumitUiState ui) =>
 /// was copied, so the keyboard can leave the chord unhandled when there was
 /// nothing to take.
 bool copySelectionFrb(LumitUiState ui) {
+  if (ui.activePanel!=Panel.project && copyTransition(ui)) return true;
   if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
-  if (ui.selectedEffectsLayer case final layer?
+  if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
     try {
       ui.copyEffectsToClipboard(
-          layer.copyEffects(effects: ui.selectedEffects.value));
+          target.layer.copyEffects(effects: ui.selectedEffects.value));
       return true;
     } catch (_) {
       // The effects went away under the selection; the clipboard keeps what it
@@ -3293,6 +3300,7 @@ bool copySelectionFrb(LumitUiState ui) {
   if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
+  captureAttributes(ui);
   return true;
 }
 
@@ -3311,15 +3319,15 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   }
   if (copyPickedMasks(ui)) return deletePickedMasks(app, ui);
   final effects = ui.selectedEffects.value;
-  final effectsLayer = ui.selectedEffectsLayer;
+  final effectsTarget = ui.selectedEffectTarget;
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
-  if (effectsLayer != null && effects.isNotEmpty) {
+  if (effectsTarget != null && effects.isNotEmpty) {
     try {
       asOneUndoStep(app.project, () {
-        for (final instance in effectsLayer.getEffects()) {
-          if (effects.contains(instance.getInfo().id)) {
-            effectsLayer.removeEffect(effect: instance);
+        for (final instance in effectsTarget.instances()) {
+          if (effects.contains(instance.id())) {
+            effectsTarget.layer.removeEffect(effect: instance);
           }
         }
       });
@@ -3336,18 +3344,7 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
       ui.activePanel == Panel.graphicsTemplate) {
     return false;
   }
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        layer.delete();
-      } catch (_) {
-        // Gone already, or refused. The rest still go.
-      }
-    }
-  });
-  ui.clearSelection();
-  app.notifyDocumentChanged();
-  return true;
+  return deleteLayersFrb(app, ui, layers);
 }
 
 /// Paste for the `Mod+V` chord: a panel holding keyframes takes it first
@@ -3367,6 +3364,7 @@ Future<bool> pasteSelectionFrb(
   LayerReference? layer, {
   bool claims = true,
 }) async {
+  if (claims && ui.activePanel!=Panel.project && ui.clipboard.kind == ClipboardKind.transition && !(await ui.systemClipboardMovedOn()) && pasteTransition(ui)) return true;
   if (claims && (ui.pasteClaim?.call() ?? false)) return true;
   // A picture the system clipboard holds is a last resort, except when the tray
   // is no longer what was copied last: its mirror on the system clipboard has
@@ -3397,37 +3395,40 @@ VoidCallback? _pasteAction(
   final text = ui.clipboard.text;
   if (text == null) return null;
   switch (ui.clipboard.kind) {
+    case ClipboardKind.transition:
+      return ui.cutClip.value == null && ui.cutOverlap.value == null ? null : () => pasteTransition(ui);
     case ClipboardKind.layer:
       if (comp == null) return null;
       return () {
         final atFrame = ui.workspace.interface.pasteLayersAtOriginalTime
             ? null
             : ui.playheadFrame.value;
-        // Selecting what was just pasted is what every editor does, and it is
-        // also what makes a second paste land somewhere you can see.
-        try {
-          ui.setSelection(
-              comp.pasteLayers(texts: layerDocuments(text), atFrame: atFrame));
-        } catch (_) {
-          app.postNotice(l10n.replaceSourceRefused);
-          return;
-        }
+        // Each one lands on top, so the bottom one goes in first and the
+        // stack keeps its order. One undo step for the lot.
+        final pasted = editLayers(app, comp, const [],
+            BridgeLayerEdit.paste(documents: layerDocuments(text).toList(), atFrame: atFrame),
+            ui.model.heldRevision);
+        if (pasted == null) return;
+        ui.setSelection(pasted);
         app.notifyDocumentChanged();
       };
     case ClipboardKind.effects:
       if (layer == null) return null;
+      final targets = selectedEffectTargets(ui, [layer]);
       return () {
-        try {
-          layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
-        } catch (_) {
-          app.postNotice(l10n.layerIsLocked);
-          return;
-        }
+        asOneUndoStep(app.project, () {
+          for (final target in targets) {
+            target.paste(text, ui.playheadFrame.value);
+          }
+        });
         app.notifyDocumentChanged();
       };
     case ClipboardKind.masks:
       if (layer == null) return null;
-      return () => pasteMasksOnto(app, ui, ui.selectedLayers.value);
+      return () => pasteMasksOnto(app, ui, [
+        for (final target in selectedEffectTargets(ui, ui.selectedLayers.value))
+          target.layer.forGraph(target.clip),
+      ]);
     case null:
       return null;
   }
@@ -3460,12 +3461,6 @@ VoidCallback? trimCompAction(
     app.notifyDocumentChanged();
   };
 }
-
-/// The menu's *Add marker* — the same call the keyboard makes, so the two
-/// cannot drift into different ideas of what dropping a marker means (the
-/// one-per-frame rule included).
-void _markerAtPlayhead(LumitUiState ui, CompositionReference comp) =>
-    addMarkerFrb(comp, frame: ui.playheadFrame.value);
 
 /// Move the playhead to the composition marker either side of it, beats
 /// included. False when there is none that way.
@@ -3662,6 +3657,7 @@ Future<void> saveProjectFrb(
       }
     }
     await handOver(written);
+    ui.workspace.rememberProject(written);
     // Save as gives the project a new path, and the session is filed by path —
     // and the title bar carries the name.
     ui.workspace.rememberProject(written);
@@ -3922,6 +3918,8 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     _ui.selectedProperties,
     _ui.selectedGroupHeader,
     _ui.cutClips,
+    _ui.cutClip,
+    _ui.timelineClipIds,
     _ui.cutOverlap,
     _ui.keymap,
     _ui.updates,

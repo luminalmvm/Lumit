@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
+use wgpu::util::DeviceExt;
 
 use super::{at_depth, work_texture_as, FxEngine};
 
@@ -118,7 +119,7 @@ impl CustomShaderPipelines {
                 .device
                 .create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("fx-custom-shader"),
-                    source: wgpu::ShaderSource::Wgsl(source),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
                 });
             let pipeline =
                 ctx.compute_pipeline("fx-custom-shader", Some(layout), &shader, ENTRY_POINT);
@@ -236,7 +237,7 @@ impl CustomShaderPipelines {
         Self {
             pipeline_layout: pipeline_layout_of(&layout, "fx-custom-shader-pl"),
             layout,
-            cache: PipelineCache::default(),
+            cache: Mutex::new(Vec::new()),
             last_good: Mutex::new(Vec::new()),
             stale_ok: AtomicBool::new(false),
             lfx_last,
@@ -245,8 +246,8 @@ impl CustomShaderPipelines {
         }
     }
 
-    /// Forget every compiled shader, so an engine handed on
-    /// ([`crate::SharedGpu`]) starts the way a new one would.
+    /// Forget every compiled shader and count, so an engine handed on
+    /// ([`crate::engines::SharedGpu`]) starts the way a new one would.
     pub(super) fn reset(&self) {
         if let Ok(mut cache) = self.cache.lock() {
             cache.clear();
@@ -418,7 +419,19 @@ impl FxEngine {
         }
     }
 
-    /// The pipeline for one LFX pass's module, cached by its assembled text.
+    pub fn prepare_shader(&self, ctx: &GpuContext, text: &str) -> Result<(), String> {
+        let cs = &self.custom_shader;
+        cs.pipeline(
+            ctx,
+            text,
+            (&cs.pipeline_layout, ctx.working()),
+            &cs.cache,
+            CACHE_ENTRIES,
+        )
+        .map(drop)
+    }
+
+    /// The pipeline for one LFX pass's module, cached by its text.
     /// No stale fallback: an LFX shader is not typed into live.
     ///
     /// # Errors
@@ -520,7 +533,6 @@ impl FxEngine {
         header: &[u8],
         params: &[u8],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
         let [src, orig, matte, input2] = inputs;
         let out = work_texture_as(ctx, w, h, format, "fx-custom-shader-out");
         let head = ctx
@@ -542,7 +554,7 @@ impl FxEngine {
             .into_iter()
             .zip([src, orig, &out, matte, input2])
             .chain((7..).zip(passes.iter().copied()))
-            .map(|(binding, t)| (binding, t.create_view(&Default::default())))
+            .map(|(binding, t)| (binding, ctx.image_view(t)))
             .collect();
         let mut entries: Vec<wgpu::BindGroupEntry> = views
             .iter()
@@ -568,7 +580,7 @@ impl FxEngine {
             layout,
             entries: &entries,
         });
-        ctx.fills(&out, w, h, &[src]);
+
         let mut enc = ctx.encoder("fx-custom-shader-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

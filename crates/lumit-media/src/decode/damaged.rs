@@ -49,11 +49,20 @@ impl Walk {
 
 impl VideoDecoder {
     pub(super) fn decode_exact_once(&mut self, n: usize) -> Result<AVFrame, MediaError> {
+        self.decode_exact_until(n, || false)
+    }
+
+    pub(super) fn decode_exact_until(
+        &mut self,
+        n: usize,
+        interrupted: impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         let n = n.max(self.damage.begins);
         let first = self.index.first_keyframe().filter(|&first| first > n);
-        match (self.decode_near(n), first) {
+        match (self.decode_near(n, &interrupted), first) {
+            (Err(MediaError::Interrupted), _) => Err(MediaError::Interrupted),
             (Err(_), Some(first)) => {
-                let frame = self.decode_near(first)?;
+                let frame = self.decode_near(first, &interrupted)?;
                 self.damage.begins = first;
                 Ok(frame)
             }
@@ -61,9 +70,16 @@ impl VideoDecoder {
         }
     }
 
-    fn decode_near(&mut self, n: usize) -> Result<AVFrame, MediaError> {
+    fn decode_near(
+        &mut self,
+        n: usize,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         for _ in 0..KEYFRAME_TRIES {
-            if let Some(frame) = self.walk_to(n)? {
+            if interrupted() {
+                return Err(MediaError::Interrupted);
+            }
+            if let Some(frame) = self.walk_to(n, interrupted)? {
                 return Ok(frame);
             }
         }
@@ -87,18 +103,30 @@ impl VideoDecoder {
         Ok(true)
     }
 
-    pub(super) fn sound_keyframe(&self, n: usize) -> usize {
-        let mut key = self.index.nearest_keyframe_at_or_before(n);
-        while key > 0 && self.damage.unsound.contains(&key) {
-            key = self.index.nearest_keyframe_at_or_before(key - 1);
+    pub(super) fn sound_keyframe(&self, n: usize) -> Result<(usize, i64), MediaError> {
+        let mut at = n;
+        loop {
+            let (frame, pts) = self
+                .index
+                .seek_anchor(at)
+                .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
+            if frame == 0 || !self.damage.unsound.contains(&frame) {
+                return Ok((frame, pts));
+            }
+            at = frame - 1;
         }
-        key
     }
 
-    pub(super) fn missed_keyframe(&mut self, key: usize, walk: &mut Walk, pts: i64) -> bool {
+    pub(super) fn missed_keyframe(
+        &mut self,
+        key: usize,
+        key_pts: i64,
+        walk: &mut Walk,
+        pts: i64,
+    ) -> bool {
         std::mem::take(&mut walk.landing)
             && self.damage.lost > 0
-            && self.index.pts_of_frame(key).is_some_and(|at| pts > at)
+            && pts > key_pts
             && self.distrust(key)
     }
 
@@ -171,7 +199,11 @@ impl VideoDecoder {
         );
     }
 
-    pub(super) fn next_decoded_frame(&mut self, want_pts: i64) -> Result<AVFrame, MediaError> {
+    pub(super) fn next_decoded_frame(
+        &mut self,
+        want_pts: i64,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<AVFrame, MediaError> {
         if let Some(frame) = self.damage.ahead.take() {
             return Ok(frame);
         }
@@ -187,12 +219,18 @@ impl VideoDecoder {
                     continue;
                 }
             }
+            if interrupted() {
+                self.next_sequential = None;
+                return Err(MediaError::Interrupted);
+            }
             let packet = self.next_packet()?;
             if let Some(packet) = &packet {
                 self.pass_over(packet.pts, want_pts);
             }
             if let Err(e) = self.decoder.send_packet(packet.as_ref()) {
                 self.carry_on(e)?;
+            } else if let Some(packet) = packet {
+                self.retain_reference_packet(packet);
             }
         }
     }

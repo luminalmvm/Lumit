@@ -43,7 +43,14 @@ fn accumulation_on_a_clip_that_plays_a_composition_is_a_precomps() {
         let source = ClipSource::Comp(moving);
         let mut clip = Clip::new(source, seconds(0), seconds(3), seconds(0), seconds(3));
         clip.effects.extend(on_clip.then(|| blur(100.0)));
-        let mut layer = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+        let mut layer = matrix_layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+            w,
+            h,
+        );
         layer.effects.extend(on_layer.then(|| blur(100.0)));
         layer
     };
@@ -133,7 +140,14 @@ fn accumulation_on_a_footage_clip_is_a_layers_and_follows_its_mix() {
     let mut clip = Clip::new(source, seconds(0), seconds(1), seconds(0), seconds(1));
     clip.retime = Some(eight_times());
     clip.effects.push(blur(100.0));
-    let row = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+    let row = matrix_layer(
+        "Row",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+        w,
+        h,
+    );
     let row = draw(vec![row]);
     assert_eq!(far(&row, &blurred), 0, "a clip blurs as the layer does");
 
@@ -152,7 +166,14 @@ fn accumulation_on_a_footage_clip_is_a_layers_and_follows_its_mix() {
         seconds(0),
         seconds(1),
     );
-    let row = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+    let row = matrix_layer(
+        "Row",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+        w,
+        h,
+    );
     for (name, layer) in [("a Precomp", nested), ("a clip", row)] {
         let got = draw(vec![above(), layer]);
         let off = far(&got, &below);
@@ -201,7 +222,14 @@ fn a_held_layer_shows_the_frames_its_time_effects_read_and_is_never_empty() {
         seconds(1),
     );
     clip.retime = Some(eight_times());
-    let row = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+    let row = matrix_layer(
+        "Row",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+        w,
+        h,
+    );
     let mut draw = |layers: Vec<lumit_core::model::Layer>, frame: u64| -> Vec<u8> {
         let mut doc = doc.clone();
         doc.comp_mut(comp_id).unwrap().layers = layers;
@@ -287,7 +315,14 @@ fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
     doc.comp_mut(inner).unwrap().layers = vec![footage.clone()];
     let clip = |source| {
         let row = Clip::new(source, seconds(0), seconds(1), seconds(0), seconds(1));
-        matrix_layer("Row", LayerKind::Sequence { clips: vec![row] }, w, h)
+        matrix_layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: vec![row].into(),
+            },
+            w,
+            h,
+        )
     };
     let mut masked = footage.clone();
     let mut mask = lumit_core::mask::Mask::rectangle(120.0, 80.0, 60.0, 60.0);
@@ -345,7 +380,7 @@ fn a_row_of_compositions_read_as_a_matte_keeps_to_its_slowed_group() {
         Clip::new(ClipSource::Comp(comp), seconds(0), half, start, half)
     });
     let kind = LayerKind::Sequence {
-        clips: clips.into(),
+        clips: Vec::from(clips).into(),
     };
     let mut row = matrix_layer("Row", kind, w, h);
     row.switches.visible = false;

@@ -60,6 +60,11 @@ impl LayerReference {
         self.migrate_in(&mut systems, &|_, _| false)?;
         let comp = self.composition()?;
         let layer = self.item()?;
+        let clip = match self.instance_home(&effect.effect)? {
+            crate::api::layer::InstanceHome::Clip(id) => Some(id),
+            _ => None,
+        };
+        self.fit_preset(&mut systems, clip)?;
         let own = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
         lumit_core::fx::particle_presets::fit(&text, &mut systems, (comp.width, comp.height), own);
         let home = self.instance_home(&effect.effect)?;
@@ -253,26 +258,44 @@ impl LayerReference {
         text_animators: bool,
     ) -> Result<String, BridgeError> {
         let layer = self.leaving()?;
-        let effects =
-            lumit_core::fx::effects::particulate::systems::with_members(&layer.effects, &effects);
-        let mut taken: Vec<_> = layer
-            .effects
+        let clip = self
+            .graph_clip
+            .map(|id| crate::editorial_placement::find(&layer, id))
+            .transpose()?;
+        let (stack, graph) = match &clip {
+            Some(c) => (&c.effects, c.graph.as_deref()),
+            None => (&layer.effects, Some(&layer.graph)),
+        };
+        let effects = lumit_core::fx::effects::particulate::systems::with_members(stack, &effects);
+        let mut taken: Vec<_> = stack
             .iter()
             .filter(|e| effects.contains(&e.id))
             .cloned()
             .collect();
         lumit_core::fx::effects::particulate::systems::detach(&mut taken);
-        let wiring = lumit_core::preset::wiring_of(&layer.graph, &layer.effects, &effects);
+        self.record_preset_size(&mut taken, self.graph_clip)?;
+        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, stack, &effects));
         let text = lumit_core::preset::to_json_wired(&name, &taken, wiring)
             .map_err(|_| BridgeError::InvalidPreset)?;
+        let transform = match &clip {
+            Some(c) => c.placement.as_ref().map(|p| &p.transform),
+            None => Some(&layer.transform),
+        };
         let parts = PresetParts {
+            transform_space: None,
             transform: if transform_keys {
-                lumit_core::preset_parts::keyed_rows(&layer.transform)
+                transform
+                    .map(lumit_core::preset_parts::keyed_rows)
+                    .unwrap_or_default()
             } else {
                 Vec::new()
             },
             animators: match &layer.kind {
-                LayerKind::Text { document } if text_animators => document.animators.clone(),
+                lumit_core::model::LayerKind::Text { document }
+                    if text_animators && clip.is_none() =>
+                {
+                    document.animators.clone()
+                }
                 _ => Vec::new(),
             },
         };
@@ -297,6 +320,16 @@ impl LayerReference {
     /// double-count its offset. One commit, so one undo.
     #[frb(sync)]
     pub fn paste_effects(&self, text: String, at_frame: i64) -> Result<(), BridgeError> {
+        self.apply_effects(text, Some(at_frame))
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn apply_effects(
+        &self,
+        text: String,
+        at_frame: Option<i64>,
+    ) -> Result<(), BridgeError> {
+        use lumit_core::model::{EffectInstance, LayerKind};
         use lumit_core::ops::Op;
 
         let preset =
@@ -305,16 +338,42 @@ impl LayerReference {
 
         // Comp frame -> the layer's own clock, the space keyframes live in.
         let comp = self.composition()?;
-        let layer = self.item()?;
-        if layer.audio_only {
+        let mut layer = self.graph_subject()?;
+        if let Some([source, canvas]) = parts.transform_space.filter(|_| !layer.audio_only) {
+            let item = self.preset_picture()?;
+            for row in &mut parts.transform {
+                use lumit_core::model::TransformProp::*;
+                let (from, to) = match row.prop {
+                    AnchorX => (source.0, item.source.0),
+                    AnchorY => (source.1, item.source.1),
+                    PositionX => (canvas.0, item.canvas.0),
+                    PositionY => (canvas.1, item.canvas.1),
+                    _ => continue,
+                };
+                if from > 0. && to > 0. && from != to {
+                    row.animation.scale_values(to / from);
+                }
+            }
+        }
+        if layer.audio_only || at_frame.is_none() {
             parts.transform.clear();
         }
-        if !matches!(layer.kind, LayerKind::Text { .. }) {
+        if self.graph_clip.is_some()
+            || at_frame.is_none()
+            || !matches!(layer.kind, LayerKind::Text { .. })
+        {
             parts.animators.clear();
         }
         let at_comp = comp
             .frame_rate
-            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame).max(0))
+            .time_of_frame(
+                lumit_core::group::retime::shown_frame(
+                    &comp,
+                    layer.id,
+                    at_frame.unwrap_or_default(),
+                )
+                .max(0),
+            )
             .map_err(|_| BridgeError::InvalidTime)?;
         let at_local = at_comp
             .delta(layer.start_offset)
@@ -348,6 +407,16 @@ impl LayerReference {
             lumit_core::fx::particle_presets::fit(&text, &mut wired.effects, size, own);
         }
 
+        self.fit_preset(
+            wired.as_mut().map_or(&mut fresh, |g| &mut g.effects),
+            self.graph_clip,
+        )?;
+        Self::check_stack_additions(
+            &layer,
+            &[],
+            wired.as_ref().map_or(&fresh, |group| &group.effects),
+        )?;
+
         // One amount moves everything, so the lists keep their timing together.
         let first = [
             lumit_core::preset::first_key_time(&fresh),
@@ -362,7 +431,7 @@ impl LayerReference {
         .into_iter()
         .flatten()
         .min();
-        if let Some(first) = first {
+        if let (Some(first), Some(_)) = (first, at_frame) {
             let delta = at_local
                 .0
                 .checked_sub(first)
@@ -373,6 +442,31 @@ impl LayerReference {
                 lumit_core::preset::shift_keys(&mut wired.nodes, delta);
             }
             parts.shift_keys(delta);
+        }
+        let clip_keys = self.graph_clip.is_some() && !parts.transform.is_empty();
+        if clip_keys {
+            use lumit_core::sequence::{effect_stack, geometry};
+            if let Some(id) = self
+                .graph_clip
+                .filter(|_| !layer.effects.iter().any(effect_stack::is_intrinsic))
+            {
+                let (w, h) = self.clip_picture_size(id)?;
+                let intrinsic = crate::api::layer::clip_transform::new_intrinsic(id, w, h)
+                    .ok_or(BridgeError::InvalidPreset)?;
+                layer.effects.insert(0, intrinsic);
+            }
+            let effect = layer
+                .effects
+                .iter_mut()
+                .find(|fx| effect_stack::is_intrinsic(fx))
+                .ok_or(BridgeError::InvalidPreset)?;
+            let mut transform = geometry::read_group(effect);
+            for row in parts.transform.drain(..) {
+                if let Some(value) = transform.get_mut(row.prop) {
+                    value.animation = row.animation;
+                }
+            }
+            geometry::write_group(effect, &transform).ok_or(BridgeError::InvalidPreset)?;
         }
         let since = at_local
             .0
@@ -408,6 +502,10 @@ impl LayerReference {
             let mut effects = layer.effects.clone();
             effects.extend(added.effects);
             lumit_core::fx::effects::particulate::converted::prune(&mut graph, &mut effects);
+            graph.prune_rows(&effects);
+            if self.graph_clip.is_some() {
+                return self.commit_graph(graph, Some(effects));
+            }
             ops.push(lumit_core::fx::effects::particulate::rows::set_effects(
                 self.comp_id,
                 &layer,
@@ -425,10 +523,16 @@ impl LayerReference {
             ));
             let mut effects = layer.effects.clone();
             effects.extend(fresh);
+            if self.graph_clip.is_some() {
+                return self.commit_graph(layer.graph, Some(effects));
+            }
             let doc = self.document()?;
             ops.push(lumit_core::fx::effects::depth_points::set_effects(
                 &doc, &comp, &layer, effects,
             ));
+        }
+        if clip_keys && ops.is_empty() {
+            return self.commit_graph(layer.graph, Some(layer.effects));
         }
         let keyed: Vec<_> = parts.transform.iter().map(|row| row.prop).collect();
         for row in parts.transform {
@@ -476,6 +580,130 @@ impl LayerReference {
         proj.store
             .commit(Op::Batch { ops })
             .map_err(BridgeError::OpError)?;
+        Ok(())
+    }
+}
+
+impl LayerReference {
+    #[frb(ignore)]
+    pub(crate) fn stack_preset(
+        &self,
+        name: Option<String>,
+        ids: &[uuid::Uuid],
+    ) -> Result<String, BridgeError> {
+        let layer = self.leaving()?;
+        let clip = if let Some(id) = self.graph_clip {
+            Some(crate::editorial_placement::find(&layer, id)?)
+        } else if !ids.is_empty() && !layer.effects.iter().any(|fx| ids.contains(&fx.id)) {
+            match &layer.kind {
+                lumit_core::model::LayerKind::Sequence { clips } => clips
+                    .iter()
+                    .find(|c| c.effects.iter().any(|fx| ids.contains(&fx.id)))
+                    .map(std::borrow::Cow::Borrowed),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let apart = match &clip {
+            None if !ids.is_empty() && !layer.effects.iter().any(|fx| ids.contains(&fx.id)) => {
+                match self.group_stack_holding(ids)? {
+                    Some(stack) => Some(stack),
+                    None => edge_effect(&layer, ids).map(|fx| vec![fx]),
+                }
+            }
+            _ => None,
+        };
+        let (stack, graph) = match (&clip, &apart) {
+            (Some(c), _) => (&c.effects, c.graph.as_deref()),
+            (_, Some(stack)) => (stack, None),
+            _ => (&layer.effects, Some(&layer.graph)),
+        };
+        let ids = lumit_core::fx::effects::particulate::systems::with_members(stack, ids);
+        let mut taken: Vec<_> = stack
+            .iter()
+            .filter(|fx| ids.is_empty() || ids.contains(&fx.id))
+            .filter(|fx| clip.is_none() || !lumit_core::sequence::effect_stack::is_intrinsic(fx))
+            .cloned()
+            .collect();
+        lumit_core::fx::effects::particulate::systems::detach(&mut taken);
+        if taken.is_empty() && (!ids.is_empty() || name.is_none()) {
+            return Err(BridgeError::InvalidEffect);
+        }
+        let name = name
+            .or_else(|| taken.first().map(|fx| fx.effect.match_name.clone()))
+            .unwrap_or_default();
+        let ids: Vec<_> = taken.iter().map(|fx| fx.id).collect();
+        self.record_preset_size(&mut taken, clip.as_ref().map(|c| c.id))?;
+        let wiring = graph.and_then(|g| lumit_core::preset::wiring_of(g, stack, &ids));
+        lumit_core::preset::to_json_wired(&name, &taken, wiring)
+            .map_err(|_| BridgeError::InvalidPreset)
+    }
+}
+
+fn edge_effect(layer: &lumit_core::model::Layer, ids: &[Uuid]) -> Option<EffectInstance> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    clips
+        .iter()
+        .flat_map(|c| {
+            (c.transition.iter()).chain(c.edges.iter().flatten().map(std::convert::AsRef::as_ref))
+        })
+        .find(|fx| ids.contains(&fx.id))
+        .cloned()
+}
+
+use lumit_core::fx::spatial;
+const RASTER_SIZE: &str = "preset_raster_size";
+const LEGACY_SIZE: &str = "preset_transform_size";
+impl LayerReference {
+    #[frb(ignore)]
+    fn preset_size(&self, clip: Option<uuid::Uuid>) -> Result<[f64; 2], BridgeError> {
+        if let Some(id) = clip {
+            let (w, h) = self.clip_picture_size(id)?;
+            return Ok([w, h]);
+        }
+        let (w, h) =
+            lumit_text::seed::seed_size(&*self.document()?, &*self.composition()?, &self.item()?);
+        Ok([w.into(), h.into()])
+    }
+    #[frb(ignore)]
+    fn record_preset_size(
+        &self,
+        list: &mut [lumit_core::model::EffectInstance],
+        clip: Option<uuid::Uuid>,
+    ) -> Result<(), BridgeError> {
+        if list.iter().any(spatial::relative) {
+            let size = self.preset_size(clip)?;
+            for fx in list.iter_mut().filter(|e| spatial::relative(e)) {
+                fx.extra.insert(RASTER_SIZE.into(), serde_json::json!(size));
+            }
+        }
+        Ok(())
+    }
+    #[frb(ignore)]
+    pub(crate) fn fit_preset(
+        &self,
+        list: &mut [lumit_core::model::EffectInstance],
+        clip: Option<uuid::Uuid>,
+    ) -> Result<(), BridgeError> {
+        if !list
+            .iter()
+            .any(|e| e.extra.contains_key(RASTER_SIZE) || e.extra.contains_key(LEGACY_SIZE))
+        {
+            return Ok(());
+        }
+        let [w, h] = self.preset_size(clip)?;
+        for fx in list {
+            let saved = fx
+                .extra
+                .remove(RASTER_SIZE)
+                .or_else(|| fx.extra.remove(LEGACY_SIZE));
+            if let Some([x, y]) = saved.and_then(|s| serde_json::from_value::<[f64; 2]>(s).ok()) {
+                spatial::retarget(std::slice::from_mut(fx), (x, y), (w, h));
+            }
+        }
         Ok(())
     }
 }

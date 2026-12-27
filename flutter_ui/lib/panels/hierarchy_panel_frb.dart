@@ -43,6 +43,36 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
   final Set<String> _groupIds = {};
 
   final Set<String> _openable = {};
+  final _branches = <CompositionReference, BridgeCompModel>{};
+  (CompositionReference?, int?)? _loaded;
+  bool _scheduled = false;
+
+  void _loadBranches(LumitUiState ui) {
+    final nested = <CompositionReference, BridgeCompModel>{};
+    final revision = (ui.selectedComp, ui.model.heldRevision);
+    void collect(List<BridgeLayerEntry> entries, int depth) {
+      if (depth >= _maxDepth) return;
+      for (final entry in entries) {
+        if (!_open.contains(entry.layer.internallayerId.toString())) continue;
+        final child = _compOf(entry.info);
+        if (child == null || nested.containsKey(child)) continue;
+        final held = _loaded == revision ? _branches[child] : null;
+        final children = nested[child] = held ?? child.getModel();
+        collect(children.layers, depth + 1);
+      }
+    }
+
+    if (_open.isNotEmpty) collect(ui.model.heldLayers, 1);
+    _loaded = revision;
+    _branches
+      ..clear()
+      ..addAll(nested);
+  }
+
+  void _toggle(LumitUiState ui, String id) {
+    if (!_open.remove(id)) _open.add(id);
+    setState(() => _loadBranches(ui));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +84,17 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     return ListenableBuilder(
       listenable: Listenable.merge([ui.model, ui.selectedGroupHeader]),
       builder: (context, _) {
+        final revision = (ui.selectedComp, ui.model.heldRevision);
+        if (_open.isNotEmpty && _loaded != revision && !_scheduled) {
+          _scheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _scheduled = false;
+            if (mounted) {
+              setState(() => _loadBranches(
+                  Provider.of<LumitUiState>(context, listen: false)));
+            }
+          });
+        }
         final rows = <Widget>[];
         _openable.clear();
         _groupIds.clear();
@@ -81,22 +122,25 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     final id = layer?.internallayerId.toString();
     final view = [
       if (nested != null)
-        MenuEntry(
-            _open.contains(id) ? l10n.collapse : l10n.expand,
-            () => setState(() {
-                  if (!_open.remove(id)) _open.add(id!);
-                })),
+        MenuEntry(_open.contains(id) ? l10n.collapse : l10n.expand,
+            () => _toggle(ui, id!)),
       if (layer == null && _openable.isNotEmpty) ...[
-        MenuEntry(l10n.expandAll, () => setState(() {
-          _open.addAll(_openable);
-          _closedGroups.clear();
-        })),
-        MenuEntry(l10n.collapseAll,
+        MenuEntry(
+            l10n.expandAll,
+            () => setState(() {
+                  _open.addAll(_openable);
+                  _loadBranches(ui);
+                    _closedGroups.clear();
+                })),
+        MenuEntry(
+            l10n.collapseAll,
             _open.isEmpty && _closedGroups.containsAll(_groupIds)
-                ? null : () => setState(() {
-                    _open.clear();
+                ? null
+                : () => setState(() {
+                      _open.clear();
+                      _branches.clear();
                     _closedGroups.addAll(_groupIds);
-                  })),
+                    })),
       ],
     ];
     if (layer != null &&
@@ -111,8 +155,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             l10n.menuSelectAll,
             ui.model.layers.isEmpty
                 ? null
-                : () => ui.setSelection(
-                    [for (final e in ui.model.layers) e.layer]),
+                : () =>
+                    ui.setSelection([for (final e in ui.model.layers) e.layer]),
             action: 'edit.select.all'),
         MenuEntry(l10n.menuDeselectAll,
             ui.selectedLayerIds.isEmpty ? null : ui.clearSelection,
@@ -142,9 +186,9 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     LumitUiState ui,
     List<Widget> rows,
     int depth,
-    int compDepth,
-    String path,
-  ) {
+    int compDepth, [
+    String parentPath = '',
+  ]) {
     if (compDepth >= _maxDepth) return;
 
     final folds = groupFolds(groups: groups, folded: _closedGroups);
@@ -156,7 +200,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         _openable.add(id);
         _groupIds.add(id);
         rows.add(_HierarchyRow(
-          key: ValueKey<String>('hierarchy-group-$path$id'),
+          key: ValueKey<String>('hierarchy-group-$parentPath$id'),
           name: group.name,
           label: group.label,
           depth: (depth + group.depth).clamp(0, _maxDepth).toInt(),
@@ -189,7 +233,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (nested != null) _openable.add(id);
 
       rows.add(_HierarchyRow(
-        key: ValueKey<String>('hierarchy-row-$path$id'),
+        key: ValueKey<String>('hierarchy-row-$parentPath$id'),
         name: shownLayerName(info),
         kind: kind,
         label: info.label,
@@ -208,27 +252,17 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
             ui.setSelection([layer]);
           }
         }),
-        onToggle: nested == null
-            ? null
-            : () => setState(() {
-                  if (open) {
-                    _open.remove(id);
-                  } else {
-                    _open.add(id);
-                  }
-                }),
+        onToggle: nested == null ? null : () => _toggle(ui, id),
         onOpenComp: nested == null
             ? null
             : () => setState(() => ui.openNestedComp(layer, nested)),
         onMenu: (at) => _menu(context, at, ui, layer, nested),
       ));
 
-      if (nested != null && open) {
-        // Inside a precomp: not the fronted comp, so not in the model — one
-        // getModel read per expanded precomp per rebuild is the honest cost.
-        final model = nested.getModel();
-        _walkEntries(context, model.layers, model.groups, ui, rows,
-            depth + groupDepth + 1, compDepth + 1, '$path$id/');
+      final children = open ? _branches[nested] : null;
+      if (children != null) {
+        _walkEntries(context, children.layers, children.groups, ui, rows,
+            depth + groupDepth + 1, compDepth + 1, '$parentPath$id/');
       }
     }
   }

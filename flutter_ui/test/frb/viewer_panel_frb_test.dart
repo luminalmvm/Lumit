@@ -24,6 +24,7 @@
 library;
 
 import 'dart:io';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart' show cachedListParameters, pairIsPoint;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -35,8 +36,7 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
-import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
-    show cachedListParameters, pairIsPoint;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart'
@@ -1212,11 +1212,9 @@ void main() {
     });
 
     testWidgets(
-        'a drag from empty space marquees, and takes what is wholly'
-        ' inside it', (tester) async {
+        'a drag from empty space selects overlapping layers live', (tester) async {
       final p = withLayer();
-      // A small solid, so the marquee can enclose it without enclosing the
-      // comp-sized adjustment layer above it.
+      p.uiState.workspace.interface.boxSelect = BoxSelect.crossing;
       final solid = p.comp.addSolidLayer();
       solid.setTransform(
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
@@ -1239,6 +1237,10 @@ void main() {
       await tester.pump();
       await gesture.moveTo(stage.center);
       await tester.pump();
+      expect(p.uiState.selectedLayers.value, contains(solid));
+      await gesture.moveTo(stage.topLeft + const Offset(10, 10));
+      await tester.pump();
+      expect(p.uiState.selectedLayers.value, isNot(contains(solid)));
       await gesture.moveTo(stage.bottomRight - const Offset(2, 2));
       await tester.pump();
       await gesture.up();
@@ -1316,6 +1318,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
 
@@ -1405,6 +1409,8 @@ void main() {
           group: group, enabled: true, value: keyed([(0, 0), (120, 1)]));
       clearGroupClocks();
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 30;
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1483,6 +1489,8 @@ void main() {
         }
       }
 
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 15;
       place(eased);
       await mount(tester, p);
@@ -1551,6 +1559,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.tools.select(ToolMode.pen);
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1663,6 +1673,8 @@ void main() {
       final p = withLayer();
       halveIt(p.layer);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
 
       final before =
@@ -1905,6 +1917,8 @@ void main() {
         keyed(0, 200),
       ]);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
       final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
@@ -2114,6 +2128,47 @@ void main() {
       expect(carried, hasLength(2));
       expect(carried.last.vertices, hasLength(3));
       expect(carried.last.closed, isFalse);
+    });
+
+    testWidgets('a masked layer moves from the picture with no row picked',
+        (tester) async {
+      final p = withLayer();
+      BridgeVertex at(double x, double y) => BridgeVertex(
+          x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0);
+      p.layer.addMask(
+        mask: BridgeMask(
+          id: UuidValue.fromString(const Uuid().v4()),
+          name: 'Rectangle',
+          vertices: [at(560, 340), at(1360, 340), at(1360, 740), at(560, 740)],
+          closed: true,
+          inverted: false,
+          opacity: const BridgeScalar.static_(100),
+          mode: BridgeMaskMode.add,
+          feather: const BridgeScalar.static_(0),
+          vertexFeather: const [],
+          expansion: const BridgeScalar.static_(0),
+          pathKeys: const [],
+        ),
+      );
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      double x() =>
+          (p.layer.getTransform().positionX as BridgeScalar_Static).field0;
+      final before = x();
+      final path = p.layer.getMasks().single.vertices;
+
+      final gesture =
+          await tester.startGesture(fittedRect(tester, p.comp).center);
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(6, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(x(), greaterThan(before));
+      expect(p.layer.getMasks().single.vertices, path);
     });
 
     testWidgets('a mask\'s points can be swept up and dragged', (tester) async {
@@ -2828,7 +2883,7 @@ void main() {
         (tester) async {
       final p = withLayer();
       final gone = p.state.project!.importFootage(path: 'C:/nowhere/gone.mp4');
-      p.comp.addFootageLayer(footage: gone, asSequence: false);
+      p.comp.addFootageLayer(footage: gone);
       await mount(tester, p);
       final badge = find.byKey(const ValueKey('viewer-missing'));
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
@@ -3015,7 +3070,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         final gone =
             p.state.project!.importFootage(path: 'C:/nowhere/gone$i.mp4');
-        p.comp.addFootageLayer(footage: gone, asSequence: false);
+        p.comp.addFootageLayer(footage: gone);
       }
       p.state.project!.save(path: other);
       await settleFrb(tester, until: () => File(other).existsSync());

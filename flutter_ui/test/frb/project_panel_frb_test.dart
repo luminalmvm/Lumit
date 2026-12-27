@@ -18,10 +18,19 @@ import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
 import 'package:lumit_flutter/widgets/controls.dart'
-    show HouseTextField, LumitTooltip;
+    show HouseTextField;
 
 import 'frb_test_support.dart';
+
+({LumitState state, LumitUiState uiState}) listProject() {
+  final p = freshProject();
+  p.uiState.workspace.assetBrowser
+        ..['navigator'] = false
+        ..['project'] = {'size': 0, 'info': true, 'selection_strip': false};
+  return p;
+}
 
 void main() {
   setUpAll(initEngineForTests);
@@ -29,7 +38,7 @@ void main() {
   group('Project panel (frb)', () {
     testWidgets('typing after a save is sent, and the field told again',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final sent = <String>[];
       var left = 0;
       final words = TextEditingController();
@@ -91,9 +100,12 @@ void main() {
     /// double-clicked is a comp to put it in, already its size, rate and
     /// length. Renaming footage moved to the row menu with this.
     testWidgets(
-        'clicking footage selects it, and a double-click makes a comp of it',
+        'double-clicking footage in a layout without a Viewer makes a comp of it',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
+      p.uiState.workspace.dock = DockSplit(DockAxis.horizontal,
+          [DockPane(Panel.project), DockPane(Panel.timeline)], [0.4, 0.6]);
+      expect(p.uiState.canOpenInSource, isFalse);
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -125,7 +137,7 @@ void main() {
 
     testWidgets('a project that has just been closed draws as an empty list',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
       Widget panel(double width) => hostPanel(
             child: const ProjectPanelFrb(),
@@ -142,9 +154,10 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a double-click on a folder opens and shuts it',
+
+  testWidgets('a folder expands in place and double-click enters it',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.newComposition(name: 'Scene');
 
       await tester.pumpWidget(hostPanel(
@@ -157,15 +170,20 @@ void main() {
       expect(rowText('Scene'), findsOneWidget,
           reason: 'a folder starts open, showing what it holds');
 
-      await doubleClick(tester, rowText('Compositions'));
-      await tester.pump(const Duration(milliseconds: 400));
+      final folder = p.state.project!.getItems().whereType<ItemReference_Folder>().single;
+      final arrow = find.byKey(ValueKey('project-twirl-${projectItemId(folder)}'));
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
       expect(rowText('Scene'), findsNothing, reason: 'the folder shut');
-      expect(find.byKey(const ValueKey('rename-field')), findsNothing,
-          reason: 'and it is not a rename any more');
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
+      expect(rowText('Scene'), findsOneWidget, reason: 'and opened again');
 
       await doubleClick(tester, rowText('Compositions'));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(rowText('Scene'), findsOneWidget, reason: 'and opened again');
+      expect(rowText('Compositions'), findsNothing);
+      expect(rowText('Scene'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rename-field')), findsNothing);
     });
 
     /// **A run of stills takes its speed from the item menu** (docs/07 §3.1).
@@ -180,7 +198,7 @@ void main() {
         File('${dir.path}/frame${n.toString().padLeft(4, '0')}.png')
             .writeAsBytesSync(const [0]);
       }
-      final p = freshProject();
+      final p = listProject();
       final run =
           p.state.project!.importFootage(path: '${dir.path}/frame0001.png');
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
@@ -242,7 +260,7 @@ void main() {
 
     testWidgets('New node graph from the ground menu makes one and fronts it',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.newComposition(name: 'Scene');
 
       await tester.pumpWidget(hostPanel(
@@ -276,7 +294,7 @@ void main() {
     /// in — a layer placed nowhere is not an action.
     testWidgets('Add audio only puts a clip\'s sound in the open comp',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -325,7 +343,7 @@ void main() {
     /// drop into a rename. Renaming a comp lives in its context menu.
     testWidgets('double-clicking a composition opens it in the Timeline',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       await tester.pumpWidget(hostPanel(
         child: const ProjectPanelFrb(),
@@ -354,7 +372,7 @@ void main() {
 
     testWidgets('a picked composition carries the whole selection',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       for (final name in ['One', 'Two']) {
         p.state.project!.newComposition(name: name);
       }
@@ -378,7 +396,7 @@ void main() {
     });
 
     testWidgets('Ctrl and Shift select more than one row', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       for (final name in ['a.mov', 'b.mov', 'c.mov']) {
         p.state.project!.importFootage(path: 'C:/clips/$name');
       }
@@ -418,7 +436,7 @@ void main() {
 
     testWidgets('the context menu files the whole selection into a folder',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final folder = p.state.project!.newFolder(name: 'Footage');
       p.state.project!.importFootage(path: 'C:/clips/a.mov');
       p.state.project!.importFootage(path: 'C:/clips/b.mov');
@@ -457,7 +475,7 @@ void main() {
 
     testWidgets('a folder picked with what it holds moves whole',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final to = p.state.project!.newFolder(name: 'Archive');
       final shots = p.state.project!.newFolder(name: 'Shots');
       final clip = p.state.project!.importFootage(path: 'C:/clips/a.mov');
@@ -502,7 +520,7 @@ void main() {
     });
 
     testWidgets('the context menu deletes the whole selection', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/a.mov');
       p.state.project!.importFootage(path: 'C:/clips/b.mov');
       p.state.project!.importFootage(path: 'C:/clips/c.mov');
@@ -546,7 +564,7 @@ void main() {
     testWidgets(
         'missing footage wears a badge, a Relink button, and can be '
         'filtered to', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.newComposition(name: 'Scene');
       final gone = p.state.project!.importFootage(path: 'C:/nowhere/gone.mp4');
 
@@ -579,8 +597,9 @@ void main() {
       final folder = p.state.project!.newFolder(name: 'Old');
       ItemReference_Footage(gone).moveToFolder(folder: folder.internalid);
       await tester.pumpAndSettle();
-      await doubleClick(tester, rowText('Old'));
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find
+          .byKey(ValueKey<String>('project-twirl-${folder.internalid}')));
+      await tester.pumpAndSettle();
       expect(rowText('gone.mp4'), findsNothing, reason: 'its folder is shut');
       await tester.tap(find.byKey(const ValueKey('missing-toggle')));
       await tester.pumpAndSettle();
@@ -603,7 +622,7 @@ void main() {
     });
 
     testWidgets('relink routes the picked path to the engine', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final gone = p.state.project!.importFootage(path: 'C:/nowhere/gone.mp4');
 
       final target = _probeableMediaFile('relinked.wav');
@@ -650,12 +669,12 @@ void main() {
     });
 
     testWidgets('a file pointed at another is measured again', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Scene');
       final footage =
           project.importFootage(path: _probeableImageFile('small.bmp'));
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       p.uiState.setSelectedComp(comp);
       p.uiState.openFootageView(footage);
       (double, int?) measured() => (
@@ -680,7 +699,7 @@ void main() {
     /// for its readout (docs/07 §3.1).
     testWidgets('selecting footage shows its thumbnail in the info header',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: _probeableImageFile('still.bmp'));
 
       await tester.pumpWidget(hostPanel(
@@ -718,7 +737,7 @@ void main() {
     /// names that match, and a folder whose own name matches keeps its
     /// children visible as the path to them.
     testWidgets('the search field filters the tree live', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
       p.state.project!.importFootage(path: 'C:/clips/other.avi');
       p.state.project!.newComposition(name: 'Scene');
@@ -756,7 +775,7 @@ void main() {
     });
 
     testWidgets('the footer imports footage into the project', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       await tester.pumpWidget(hostPanel(
         child: ProjectPanelFrb(
           importPicker: () async => ['C:/clips/shot.mov'],
@@ -785,7 +804,7 @@ void main() {
 
     testWidgets('the footer asks for settings, then makes a composition',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       await tester.pumpWidget(hostPanel(
         child: const ProjectPanelFrb(),
         state: p.state,
@@ -810,7 +829,7 @@ void main() {
     /// layers, and the engine is the one that says which files those are.
     testWidgets('a Photoshop document imports as a composition of its layers',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final dir = Directory.systemTemp.createTempSync('lumit-psd');
       addTearDown(() => dir.deleteSync(recursive: true));
       final file = File('${dir.path}/poster.psd')
@@ -834,7 +853,7 @@ void main() {
     });
 
     testWidgets('Enter renames the selected item', (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -895,9 +914,31 @@ void main() {
           reason: 'a per-panel binding is live in the focused panel only');
     });
 
+    testWidgets('F2 renames a folder, which Enter goes inside', (tester) async {
+      final p = listProject();
+      p.state.project!.newFolder(name: 'Shots');
+      await tester.pumpWidget(hostPanel(
+        child: const ProjectPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.pump();
+      p.uiState.activePane.value = Panel.project.pane();
+      await tester.tap(rowText('Shots'));
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('rename-field')), 'Takes');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(rowText('Takes'), findsOneWidget);
+    });
+
     testWidgets('the bottom bar makes a folder, filed into the picked one',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       await tester.pumpWidget(hostPanel(
         child: const ProjectPanelFrb(),
         state: p.state,
@@ -940,7 +981,7 @@ void main() {
 
     testWidgets('a colour tag tints the row glyph, filters the tree and undoes',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final shot = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
       p.state.project!.importFootage(path: 'C:/clips/other.mov');
       await tester.pumpWidget(hostPanel(
@@ -969,10 +1010,8 @@ void main() {
           reason: 'the neutral chip is the way back out');
     });
 
-    /// **A sound file gets a play button where a picture would be** — the
-    /// owner's answer to the footage-previews request (2026-09-07).
-    testWidgets('a sound file is played from the preview card', (tester) async {
-      final p = freshProject();
+    testWidgets('sound opens in the source viewer without a composition',(tester)async{
+      final p = listProject();
       p.state.project!.importFootage(path: _probeableMediaFile('take.wav'));
       tester.view.physicalSize = const Size(480, 760);
       tester.view.devicePixelRatio = 1.0;
@@ -985,36 +1024,21 @@ void main() {
       ));
       await settleFrb(tester, minRounds: 8);
 
-      final button = find.byKey(const ValueKey('project-preview-sound'));
-      expect(button, findsNothing, reason: 'nothing is picked yet');
-
       await tester.tap(rowText('take.wav'));
-      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
-      await settleFrb(tester, minRounds: 8);
-
-      expect(button, findsOneWidget,
-          reason: 'a file with sound and no picture offers the play button');
-      expect(find.byKey(const ValueKey('project-preview-scrub')), findsNothing);
-
-      String says() => tester
-          .widget<LumitTooltip>(
-              find.ancestor(of: button, matching: find.byType(LumitTooltip)))
-          .message;
-
-      final idle = says();
-      await tester.tap(button);
-      await settleFrb(tester, minRounds: 4);
-      expect(says(), isNot(idle),
-          reason: 'the button turned round: it stops the preview now');
-
-      await tester.tap(button);
-      await settleFrb(tester, minRounds: 4);
-      expect(says(), idle);
+      await tester.pump(kDoubleTapTimeout+const Duration(milliseconds:50));
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      expect(p.uiState.sourceView?.itemId,isNull);
+      await doubleClick(tester,rowText('take.wav'));
+      await settleFrb(tester,minRounds:8);
+      final source=p.uiState.sourceView!;
+      expect(p.uiState.soundPath(source),endsWith('take.wav'));
+      await tester.pump(kDoubleTapTimeout);
+      expect(p.uiState.selectedComp,isNull);
     });
 
     testWidgets('the proxy commands round-trip from the row menu',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -1084,7 +1108,7 @@ void main() {
     /// `text_muted`, and writes the document both ways.
     testWidgets('the bottom bar carries the project-wide proxies switch',
         (tester) async {
-      final p = freshProject();
+      final p = listProject();
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(
@@ -1140,7 +1164,7 @@ void main() {
 
       testWidgets('lights the panel while it hovers, and imports on release',
           (tester) async {
-        final p = freshProject();
+        final p = listProject();
         await tester.pumpWidget(hostPanel(
           child: const ProjectPanelFrb(),
           state: p.state,
@@ -1178,7 +1202,7 @@ void main() {
     group('what a dropped path becomes', () {
       testWidgets('a batch of files is one import and one undo step',
           (tester) async {
-        final p = freshProject();
+        final p = listProject();
         await tester.pumpWidget(hostPanel(
           child: const SizedBox.shrink(),
           state: p.state,

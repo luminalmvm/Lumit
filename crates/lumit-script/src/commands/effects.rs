@@ -400,6 +400,15 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
         fx::builtins::spread_on_art(&mut instance, &layer.kind);
         lumit_core::scene_layer::start_on(&layer.kind, &mut instance);
     }
+    if let Owner::Group(group) = target.owner {
+        if group.pass_through
+            && !lumit_core::group::supports_pass_through(&instance.effect.match_name)
+        {
+            return Err(bad(
+                "This effect needs a group with pass_through off. group.set turns it off.",
+            ));
+        }
+    }
     instance.custom_name = a.name;
     let id = instance.id;
     let mut effects = target.effects().to_vec();

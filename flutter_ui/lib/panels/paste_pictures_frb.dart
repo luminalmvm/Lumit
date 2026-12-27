@@ -12,12 +12,11 @@ import 'dart:typed_data' show Uint8List;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../l10n/strings.dart';
-import '../shell/model_settings_dialog.dart' show modelLightNames;
+import 'place_items.dart';
 import '../state/clipboard_image.dart';
 import '../state/dock.dart';
 import '../state/workspace.dart' show Workspace;
@@ -62,20 +61,9 @@ Future<bool> pasteSystemPictures(
     ui.projectPickRequest.value = ItemReference.footage(fresh.first);
     return true;
   }
-  final placed = <LayerReference>[];
-  try {
-    placed.addAll(comp.addFootageLayers(
-        footage: fresh,
-        asSequence: ui.workspace.interface.videoAsSequenceLayer,
-        row: row,
-        arrival: ui.streamsArrival,
-        endToEnd: true,
-        lightNames: modelLightNames(),
-        startFrame: ui.playheadFrame.value));
-  } catch (_) {
-    // The composition went away while the files were read. They are in the
-    // project, which is all that can be said for them now.
-  }
+  final placed = placeItems(app, ui, comp,
+      [for (final item in fresh) ItemReference.footage(item)],
+      row: row, endToEnd: true);
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (placed.isNotEmpty) ui.setSelection(placed);

@@ -1,5 +1,7 @@
 use super::{work_texture, FxEngine};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 /// The format one over clip w is laid down in, as Particulate's in the scene.
 const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -104,7 +106,7 @@ impl Pipeline {
         };
         let draw = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-depth-points"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
@@ -132,7 +134,7 @@ impl Pipeline {
                 }),
                 multisample: wgpu::MultisampleState::default(),
                 multiview: None,
-                cache: ctx.pipeline_cache(),
+                cache: None,
             });
         Self { layout, draw }
     }
@@ -158,24 +160,30 @@ impl FxEngine {
     ) -> (wgpu::Texture, wgpu::Texture) {
         let (tw, th) = op.target;
         let out = work_texture(ctx, tw, th, "fx-depth-points");
-        ctx.charge_vram(crate::texture_bytes(INV_W, tw, th));
-        let inv_w = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fx-depth-points-depth"),
-            size: wgpu::Extent3d {
-                width: tw,
-                height: th,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: INV_W,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let test = ctx
-            .pool
-            .depth_attachment(ctx, tw, th, DEPTH, 1, "fx-depth-points-test");
+        let texture = |label, format, usage| {
+            ctx.charge_vram(crate::texture_bytes(format, tw, th));
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: tw,
+                    height: th,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        use wgpu::TextureUsages as U;
+        let inv_w = texture(
+            "fx-depth-points-depth",
+            INV_W,
+            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+        );
+        let test = texture("fx-depth-points-test", DEPTH, U::RENDER_ATTACHMENT);
         let set = self.depth_points.get_or_init(|| Pipeline::new(ctx));
         let (w, h) = (src.width(), src.height());
         let step = step_of(op.density);
@@ -264,9 +272,6 @@ impl FxEngine {
         }
         drop(rp);
         drop(enc);
-        if ctx.in_frame() {
-            ctx.pool.put(test);
-        }
         (out, inv_w)
     }
 }

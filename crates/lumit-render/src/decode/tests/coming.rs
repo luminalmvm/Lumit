@@ -10,6 +10,7 @@ const GONE: &str = "Z:/definitely/not/here/gone.mp4";
 fn job(item: Uuid, frame: usize) -> CompJob {
     CompJob {
         layer: Uuid::now_v7(),
+        needs_host: true,
         at: 0.0,
         item,
         source: MediaSource::file(GONE),
@@ -70,7 +71,8 @@ fn a_render_takes_the_frame_being_read_ahead_rather_than_reading_it_again() {
     let Ok(made) = made else {
         panic!("the frame came from the reader");
     };
-    assert!(made.layers[0].rgba.iter().all(|b| *b == 7));
+    let picture = made.layers[0].source.host().expect("pixels in memory");
+    assert!(picture.iter().all(|b| *b == 7));
     let _tx = reader.join().unwrap();
 
     let since = Instant::now();

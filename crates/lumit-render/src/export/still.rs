@@ -1,9 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use glam::{Mat3, Vec3};
-use lumit_gpu::yuv_pack::{plane_rows, YuvWeights};
-
 const LONG_EDGE: u32 = 480;
 const SAMPLES: u32 = 3;
 
@@ -27,12 +24,13 @@ pub(super) fn clear() {
     MADE.lock().unwrap_or_else(|p| p.into_inner()).take();
 }
 
-pub(super) fn offer(frame: &[u8], size: (u32, u32), planes: Option<YuvWeights>) {
+pub(super) fn wanted() -> bool {
+    ASKED.load(Ordering::Relaxed)
+}
+
+pub(super) fn offer(frame: &[u8], size: (u32, u32)) {
     if ASKED.swap(false, Ordering::Relaxed) {
-        let made = match planes {
-            Some(weights) => from_planes(frame, size, &weights),
-            None => from_rgba(frame, size),
-        };
+        let made = from_rgba(frame, size);
         *MADE.lock().unwrap_or_else(|p| p.into_inner()) = made;
     }
 }
@@ -56,27 +54,6 @@ fn from_rgba(frame: &[u8], (w, h): (u32, u32)) -> Option<Still> {
     shrink((w, h), |x, y| {
         let at = (y * w as usize + x) * 4;
         Some([channel(at)?, channel(at + 1)?, channel(at + 2)?])
-    })
-}
-
-fn from_planes(frame: &[u8], (w, h): (u32, u32), weights: &YuvWeights) -> Option<Still> {
-    let row = |of: [i32; 3]| Vec3::from(of.map(|n| n as f32 / 32768.0));
-    let back = Mat3::from_cols(row(weights.luma), row(weights.blue), row(weights.red))
-        .transpose()
-        .inverse();
-    let (wide, half) = plane_rows(w);
-    let blue = wide * h as usize;
-    let red = blue + half * (h as usize / 2);
-    shrink((w, h), |x, y| {
-        let small = y / 2 * half + x / 2;
-        let from = |at: usize| frame.get(at).map(|n| f32::from(*n));
-        let yuv = Vec3::new(
-            from(y * wide + x)? - 16.0,
-            from(blue + small)? - 128.0,
-            from(red + small)? - 128.0,
-        );
-        let rgb = back * yuv;
-        Some(rgb.to_array().map(|n| n.round().clamp(0.0, 255.0) as u32))
     })
 }
 
@@ -143,39 +120,5 @@ mod tests {
         assert_eq!((small.width, small.height), (2, 3));
         assert_eq!(from_rgba(&[9; 7], (2, 3)), None);
         assert_eq!(from_rgba(&[], (0, 0)), None);
-    }
-
-    #[test]
-    fn a_still_made_from_planes_has_the_colours_the_file_was_given() {
-        let weights = YuvWeights {
-            luma: [5983, 20127, 2032],
-            blue: [-3298, -11094, 14392],
-            red: [14392, -13073, -1320],
-        };
-        let (w, h) = (642u32, 362u32);
-        let (wide, half) = plane_rows(w);
-        let sides = [[200, 40, 90], [12, 180, 250]];
-        let part = |row: [i32; 3], rgb: [i32; 3], zero: i32| {
-            let sum: i32 = row.iter().zip(rgb).map(|(a, b)| a * b).sum();
-            (((sum + 16384) >> 15) + zero) as u8
-        };
-        let plane = |row, zero, (across, down, middle): (usize, u32, usize)| -> Vec<u8> {
-            (0..down)
-                .flat_map(|_| (0..across).map(|x| part(row, sides[usize::from(x >= middle)], zero)))
-                .collect()
-        };
-        let mut frame = plane(weights.luma, 16, (wide, h, 321));
-        frame.extend(plane(weights.blue, 128, (half, h / 2, 160)));
-        frame.extend(plane(weights.red, 128, (half, h / 2, 160)));
-        let still = from_planes(&frame, (w, h), &weights).unwrap();
-        assert_eq!((still.width, still.height), (480, 270));
-        let last = still.rgb.len() - 3;
-        for (at, rgb) in [(0, sides[0]), (last, sides[1])] {
-            for (n, wanted) in rgb.into_iter().enumerate() {
-                let got = i32::from(still.rgb[at + n]);
-                assert!((got - wanted).abs() <= 2, "{at} {n}: {got} {wanted}");
-            }
-        }
-        assert_eq!(from_planes(&frame[..100], (w, h), &weights), None);
     }
 }

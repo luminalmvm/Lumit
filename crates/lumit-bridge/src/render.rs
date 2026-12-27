@@ -8,32 +8,17 @@
 //! too; the bridge reaches it through its headless seam
 //! (`lumit_render::headless`). Nothing here depends on a frontend.
 //!
-//! Two render entry points, and the difference is the point:
-//!
-//! - [`render_comp_frame`] serves the Viewer. It names each frame by its content
-//!   and serves it from [`crate::framecache`] when it has been rendered before,
-//!   so a re-scrubbed frame never touches the GPU.
-//! - [`render_preview_frame`] serves a live drag. It re-composites from pixels
-//!   the renderer already holds, so a drag tick decodes nothing.
-//!
-//! The GPU renderer is expensive to build (it acquires an adapter and compiles
-//! shaders), so it is created **once**, lazily, on the first render call and
-//! kept alive for the session behind its own lock — separate from the document
-//! lock, so a slow render never blocks an edit. A machine with no GPU adapter
-//! resolves to a calm "unavailable" state on that first call, and asks again
-//! once [`HARDWARE_RETRY`] has passed: never a crash, never a retry storm.
-//!
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
-/// The session-lifetime renderer, created lazily on first use. `Failed` is the
-/// calm state for a machine with no GPU adapter (or a device that would not
-/// open): every render returns null until it is tried again.
+pub(crate) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
 enum Slot {
     Uninit,
+    Busy(std::thread::ThreadId),
     Failed(web_time::Instant),
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
@@ -44,12 +29,34 @@ enum Slot {
     ),
 }
 
-/// The renderer lives behind its OWN lock, distinct from the document lock, so a
-/// long render does not block document edits (and vice versa). One Flutter
-/// window means one renderer; the lock serialises the render calls it makes.
-static RENDERER: OnceLock<Mutex<Slot>> = OnceLock::new();
+static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
+static RETURNED: Condvar = Condvar::new();
 
-pub(crate) const HARDWARE_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+struct Acquired(Slot);
+
+impl Acquired {
+    fn take() -> Option<Self> {
+        let thread = std::thread::current().id();
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Slot::Busy(owner) = *slot {
+            if owner == thread || cfg!(target_arch = "wasm32") {
+                return None;
+            }
+            slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
+        }
+        Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
+    }
+}
+
+impl Drop for Acquired {
+    fn drop(&mut self) {
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::swap(&mut *slot, &mut self.0);
+        drop(slot);
+        RETURNED.notify_one();
+    }
+}
+
 /// The preview quality one Viewer render asks for. The Dart side sends a single
 /// `scale`, which the realtime controller drives; below 1.0 it means
 /// "this frame is being shown smaller than the comp, so decode it smaller".
@@ -122,24 +129,11 @@ const PREVIEW_RUNGS: f32 = 32.0;
 pub(crate) fn preview_rung(scale: f32) -> f32 {
     ((scale * PREVIEW_RUNGS).ceil() / PREVIEW_RUNGS).clamp(1.0 / PREVIEW_RUNGS, 1.0)
 }
-/// Run `f` against the session-lifetime headless renderer, building it lazily on
-/// first use. `None` when the machine has no GPU adapter (the renderer resolves
-/// to `Failed`, a calm "no frame" until [`HARDWARE_RETRY`] has passed). The renderer's
-/// own lock serialises the call, separate from the document lock, so a slow
-/// render never blocks an edit. Shared by the Viewer render path and the
-/// thumbnails ([`thumbnail`]), so both drive the one renderer and share its
-/// probe cache.
 pub(crate) fn with_ready<R>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
 ) -> Option<R> {
-    let mutex = RENDERER.get_or_init(|| Mutex::new(Slot::Uninit));
-    let mut guard = mutex.lock().unwrap_or_else(|poison| poison.into_inner());
-    // A device that has been lost takes this renderer with it. The
-    // worker rebuilds its own; this one is rebuilt by putting the slot back to
-    // where the first call finds it, which is the same road and no new one.
-    // Without this, one driver reset would leave the export path holding a dead
-    // renderer for the rest of the session, silently, while the Viewer beside
-    // it recovered.
+    let mut renderer = Acquired::take()?;
+    let guard = &mut renderer.0;
     if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
         || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
     {
@@ -151,7 +145,7 @@ pub(crate) fn with_ready<R>(
             Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
-    let Slot::Ready(renderer, used) = &mut *guard else {
+    let Slot::Ready(renderer, used) = guard else {
         return None;
     };
     if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
@@ -162,7 +156,7 @@ pub(crate) fn with_ready<R>(
     *used = web_time::Instant::now();
     if lumit_budget::process::exporting() || renderer.ledger().spare(lumit_budget::Tier::Vram) == 0
     {
-        leave_room(&mut guard);
+        leave_room(guard);
     }
     Some(made)
 }
@@ -181,8 +175,8 @@ fn leave_room(slot: &mut Slot) -> u64 {
 }
 
 pub(crate) fn make_room() -> u64 {
-    match RENDERER.get().map(Mutex::try_lock) {
-        Some(Ok(mut slot)) => leave_room(&mut slot),
+    match RENDERER.try_lock() {
+        Ok(mut slot) => leave_room(&mut slot),
         _ => 0,
     }
 }
@@ -190,7 +184,7 @@ pub(crate) fn make_room() -> u64 {
 const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 
 pub(crate) fn let_go_if_unused() {
-    let Some(Ok(mut slot)) = RENDERER.get().map(Mutex::try_lock) else {
+    let Ok(mut slot) = RENDERER.try_lock() else {
         return;
     };
     if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
@@ -234,6 +228,59 @@ fn drawn(
         still(renderer, doc, comp, frame, scale)
     })
     .unwrap_or_else(|| Err("no graphics card could be opened".into()))
+}
+
+pub(crate) enum PreviewAlpha {
+    Straight,
+    Premultiplied,
+}
+
+pub(crate) fn preset_picture(
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    edge: u32,
+    alpha: PreviewAlpha,
+) -> Option<(Vec<u8>, u32, u32)> {
+    use lumit_core::pixels::{srgb_decode, srgb_encode};
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let scene = doc.comp(comp)?;
+    let longest = scene.width.max(scene.height).max(1);
+    let scale = if edge == 0 {
+        1.0
+    } else {
+        edge.min(longest) as f32 / longest as f32
+    };
+    let (mut pixels, width, height) = with_ready(|renderer| {
+        renderer.sync_colour(doc);
+        renderer.set_transparent_background(true);
+        let result = still(renderer, doc, comp, frame, scale);
+        renderer.set_transparent_background(false);
+        result
+    })?
+    .ok()?;
+    for pixel in pixels.chunks_exact_mut(4) {
+        let a = pixel[3];
+        if a == 255 {
+            continue;
+        }
+        if a == 0 {
+            pixel.fill(0);
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            let straight = srgb_encode(srgb_decode(*channel) * (255.0 / f32::from(a)));
+            *channel = match alpha {
+                PreviewAlpha::Straight => straight,
+                PreviewAlpha::Premultiplied => {
+                    ((u16::from(straight) * u16::from(a) + 127) / 255) as u8
+                }
+            };
+        }
+    }
+    Some((pixels, width, height))
 }
 
 /// `comp` at `frame` as scene-linear floats, four a pixel and premultiplied,
@@ -414,20 +461,6 @@ pub(crate) fn save_frame(
     Ok((width, height))
 }
 
-/// Build the audio inputs for `comp`, so the export driver can hand them to
-/// the exporter (`lumit_render::export::start`). `None` when the comp is
-/// unknown. No graphics card is opened here: this runs on the interface's
-/// thread, and the exporter opens its own on its own thread, so a first export
-/// never waits for a renderer to be built.
-pub(crate) fn with_export_inputs(
-    doc: &std::sync::Arc<lumit_core::model::Document>,
-    comp: Uuid,
-) -> Option<lumit_render::headless::ExportInputs> {
-    let comp = doc.comp(comp)?;
-    let audio = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, comp);
-    Some(lumit_render::headless::ExportInputs { audio })
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -515,7 +548,7 @@ mod tests {
 
     #[test]
     fn a_renderer_that_failed_to_build_is_tried_again() {
-        let slot = super::RENDERER.get_or_init(|| std::sync::Mutex::new(super::Slot::Uninit));
+        let slot = &super::RENDERER;
         let failed = web_time::Instant::now()
             .checked_sub(super::HARDWARE_RETRY)
             .expect("the machine has been up ten seconds");
@@ -535,7 +568,7 @@ mod tests {
         if super::with_ready(|_| ()).is_none() {
             return;
         }
-        let slot = super::RENDERER.get().expect("made above");
+        let slot = &super::RENDERER;
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
         let super::Slot::Ready(_, used) = &mut *held else {
             return;

@@ -259,18 +259,25 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
   bool get carries => _carries;
   bool _carries = true;
 
-  final ValueNotifier<LayerGap?> gap = ValueNotifier<LayerGap?>(null);
+  final gap = ValueNotifier<List<LayerGap>>(const []);
 
   bool get gapTaken => _gapTaken;
   bool _gapTaken = false;
 
   void room(LayerGap? to, {bool taken = false}) {
-    _gapTaken = taken;
-    gap.value = to;
+    roomFor([if (to != null) to], taken: taken);
   }
 
+  void roomFor(List<LayerGap> gaps, {bool taken = false}) {
+    _gapTaken = taken;
+    if (!listEquals(gap.value, gaps)) gap.value = gaps;
+  }
+
+  double gapShift(int index) => gap.value.fold(0.0,
+      (by, space) => index >= space.slot ? by + space.height : by);
+
   (double, double)? gapSpan(List<double> heights) {
-    final at = gap.value;
+    final at = gap.value.singleOrNull;
     if (at == null) return null;
     var top = 0.0;
     for (var i = 0; i < at.slot && i < heights.length; i++) {
@@ -411,7 +418,7 @@ class LayerGapSlot extends StatelessWidget {
           animation: Listenable.merge([drag.gap, scroll]),
           child: child,
           builder: (context, child) {
-            final gap = drag.gap.value;
+            final gap = drag.gap.value.singleOrNull;
             if (gap == null) return const SizedBox.expand();
             var top = -(positionOf(scroll)?.pixels ?? 0);
             for (var i = 0; i < gap.slot && i < heights.length; i++) {
@@ -627,8 +634,7 @@ class _LayerDragSlideState extends State<LayerDragSlide>
     super.initState();
     widget.drag.addListener(_dragChanged);
     widget.drag.gap.addListener(_gapChanged);
-    final gap = widget.drag.gap.value;
-    if (gap != null && widget.index >= gap.slot) _shift.jump(gap.height);
+    _shift.jump(widget.drag.gapShift(widget.index));
     // A block scrolled into view while a drag is already in flight stands
     // where the drag has put it, without travelling there.
     final drag = widget.drag.value;
@@ -699,8 +705,7 @@ class _LayerDragSlideState extends State<LayerDragSlide>
   void _gapChanged() {
     final motion = _motion;
     if (motion == null) return;
-    final gap = widget.drag.gap.value;
-    final to = gap != null && widget.index >= gap.slot ? gap.height : 0.0;
+    final to = widget.drag.gapShift(widget.index);
     if (widget.drag.gapTaken) {
       _shift.jump(to);
     } else if (to == _shift.aim) {
@@ -761,6 +766,8 @@ class _LayerDragSlideState extends State<LayerDragSlide>
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final lift = _lift.value.clamp(0.0, 1.0);
+    final fold = ThemeScope.of(context).motion.makeWay;
+    final content = LayerLift(lifted: lift > 0, child: widget.child);
     // The card a lifted block is cut to: its slot, a little smaller on every
     // side that is an edge of the card, so it reads as picked up off the
     // table rather than slid along it.
@@ -786,7 +793,12 @@ class _LayerDragSlideState extends State<LayerDragSlide>
         child: ClipRRect(
           clipper: card,
           clipBehavior: lift <= 0 ? Clip.none : Clip.antiAlias,
-          child: LayerLift(lifted: lift > 0, child: widget.child),
+          child: fold.isStill ? content : AnimatedSize(
+            alignment: Alignment.topLeft,
+            duration: fold.duration,
+            curve: fold.curve,
+            child: content,
+          ),
         ),
       ),
     );

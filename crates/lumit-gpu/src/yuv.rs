@@ -1,4 +1,6 @@
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -57,7 +59,7 @@ impl YuvPlanes<'_> {
             ctx.charge_vram(bytes);
             None
         } else {
-            ctx.pool.reserve(ctx.ledger(), bytes).ok()
+            ctx.reserve_fresh(bytes).ok()
         }
     }
 
@@ -118,7 +120,7 @@ impl YuvEngine {
             });
         let make = |format: wgpu::TextureFormat| {
             ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("yuv"),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
@@ -181,37 +183,6 @@ impl YuvEngine {
         );
     }
 
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    #[must_use]
-    pub fn convert_video(
-        &self,
-        ctx: &GpuContext,
-        planes: &YuvPlanes<'_>,
-        target: &wgpu::TextureView,
-        video: &crate::video::VideoFrame,
-    ) -> bool {
-        if planes.width == 0 || planes.height == 0 || planes.across > 1 || planes.down > 1 {
-            return false;
-        }
-        let _held = planes.reserve(ctx);
-        let (one, two, _) = planes.formats();
-        let y = plane(ctx, one, (planes.width, planes.height));
-        let uv = plane(ctx, two, planes.chroma_size());
-        let fresh = ctx.in_frame() && ctx.frame.borrow().is_none();
-        let mut encoder = ctx.encoder("yuv");
-        if !video.copy_planes(ctx, &mut encoder, &y, &uv) {
-            drop(encoder.owned.take());
-            if fresh {
-                if let Some(slot) = encoder.batched.as_mut() {
-                    slot.take();
-                }
-            }
-            return false;
-        }
-        self.draw(ctx, &mut encoder, planes, target, (&y, &uv, None));
-        true
-    }
-
     fn draw(
         &self,
         ctx: &GpuContext,
@@ -228,14 +199,7 @@ impl YuvEngine {
             wide: u32::from(planes.wide),
             interleaved: u32::from(cr.is_none()),
         };
-        let buffer = wgpu::util::DeviceExt::create_buffer_init(
-            &ctx.device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("yuv"),
-                contents: bytemuck::bytes_of(&uniform),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
+        let buffer = ctx.uniform_bytes("yuv", bytemuck::bytes_of(&uniform));
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv"),
             layout: &self.layout,
@@ -260,7 +224,7 @@ impl YuvEngine {
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: buffer.as_entire_binding(),
+                    resource: buffer.binding(),
                 },
             ],
         });
@@ -300,7 +264,7 @@ fn plane(
         height,
         depth_or_array_layers: 1,
     };
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
+    ctx.make_texture(&wgpu::TextureDescriptor {
         label: Some("yuv-plane"),
         size,
         mip_level_count: 1,

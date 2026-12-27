@@ -1,4 +1,5 @@
-use crate::OwnShaders;
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::Mutex;
 
 use super::lens_blur::{bind_layout, LensBlurFx, Slot};
@@ -9,10 +10,9 @@ impl LensBlurFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_lens_blur.wgsl"),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_lens_blur.wgsl")).into(),
+            ),
         });
         let layout = |label: &str, slots: &[(u32, Slot)], vis: wgpu::ShaderStages| {
             bind_layout(device, label, slots, vis)
@@ -26,7 +26,7 @@ impl LensBlurFx {
             });
             let (device, module) = (device.clone(), module.clone());
             let pipe = Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pl),
                     module: &module,
@@ -104,7 +104,7 @@ impl LensBlurFx {
             });
             let (device, module) = (device.clone(), module.clone());
             Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-lens-blur-gather-half"),
                     layout: Some(&pl),
                     module: &module,
@@ -296,7 +296,7 @@ impl LensBlurFx {
             operation: wgpu::BlendOperation::Add,
         };
         let sprite = {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-lens-blur-sprite"),
                 layout: Some(&sprite_pl),
                 vertex: wgpu::VertexState {

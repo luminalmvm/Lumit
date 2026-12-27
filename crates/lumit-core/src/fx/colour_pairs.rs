@@ -1,4 +1,4 @@
-use crate::anim::{Animation, Property, SideInterp};
+use crate::anim::Property;
 use crate::fx::colour_stops::ColourRamp;
 use crate::fx::schema::ParamKind;
 use crate::model::{EffectInstance, EffectValue};
@@ -86,20 +86,8 @@ fn turn_middles(ramp: &mut ColourRamp) {
 }
 
 fn mirror_unless_scripted(position: &mut Property) {
-    match &mut position.animation {
-        Animation::Static(v) => *v = 100.0 - *v,
-        Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value = 100.0 - key.value;
-                for side in [&mut key.interp_in, &mut key.interp_out] {
-                    if let SideInterp::Bezier { speed, .. } | SideInterp::Auto { speed, .. } = side
-                    {
-                        *speed = -*speed;
-                    }
-                }
-            }
-        }
-        Animation::Expression(_) => {}
+    if let Some(next) = crate::anim::remapped(&position.animation, -1.0, 100.0) {
+        position.animation = next;
     }
 }
 

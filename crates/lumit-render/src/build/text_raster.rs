@@ -8,7 +8,7 @@ use lumit_core::text::{GlyphXform, ParagraphStyle, TextStyle};
 use lumit_text::window::Window;
 use lumit_text::TextBlock;
 
-use super::kept_raster::{held, kept, Lifted};
+use super::kept_raster::Lifted;
 use super::raster_scale::Seen;
 use super::region::{self, Region, Sight};
 use crate::extrude::name_of;
@@ -127,11 +127,9 @@ impl TextArt {
         let (natural, origin) = (self.natural, self.origin);
         let laid = self.laid;
         let format = super::kept_raster::depth(self.deep);
-        let raster = move || Arc::new(self.make());
-        let make = move || held(name).unwrap_or_else(|| kept(name, &raster));
-        let bytes = crate::draw::Bytes::raster(name, held(name), Box::new(make));
-        let raster = ((bytes, w, h, natural), Some(name));
-        (raster, origin, format, laid)
+        let make = move || crate::draw::pixels::Raster::Bytes(Arc::new(self.make()));
+        let bytes = super::kept_raster::generated(name, make);
+        (((bytes, w, h, natural), Some(name)), origin, format, laid)
     }
 }
 
@@ -231,7 +229,7 @@ pub(super) fn text(
     context: &Arc<ExpressionContext>,
     seen: &Seen,
 ) -> Lifted {
-    let (line, spoken, _) = lumit_core::captions::show::spoken(document, context.clone());
+    let (line, spoken, moved) = lumit_core::captions::show::spoken(document, context.clone());
     let spine = document
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
@@ -269,7 +267,8 @@ pub(super) fn text(
     let whole = box_around(&words, spine.as_ref());
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let [left, top, ..] = words[0].grow;
-    let shift = (left as f32 + miss, top as f32);
+    let [aside, down] = moved.map(|by| by as f32);
+    let shift = (left as f32 + miss - aside, top as f32 - down);
     let sight = region::seen_part((comp, layer), t_comp, context, seen, (natural, shift));
     let framed = region::reach((comp, layer), lt, context, seen)
         .and_then(|reach| region::frame(&sight, natural, &reach));

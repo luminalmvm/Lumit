@@ -32,7 +32,7 @@ pub(super) fn render(
     };
     let opened = store.staging();
     let Some((document, _seq)) = store.staged(true) else {
-        let prefix = state.prefix;
+        let prefix = state.prefix.clone();
         let request = RenderCompRequest {
             comp,
             frame: shown,

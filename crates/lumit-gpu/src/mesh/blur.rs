@@ -1,4 +1,5 @@
 use super::{MeshFx, COLOUR};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// The pipeline that adds a sample's picture at the blend constant.
@@ -12,7 +13,7 @@ pub(super) fn add_pipeline(
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mesh-add"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
