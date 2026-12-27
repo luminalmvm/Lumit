@@ -664,6 +664,11 @@ impl AudioReader {
         let at = self.ready.len();
         self.ready.resize(at + floats, 0.0);
         byte_to_f32(&bytes[drop * 8..], &mut self.ready[at..]);
+        for sample in &mut self.ready[at..] {
+            if !sample.is_finite() {
+                *sample = 0.0;
+            }
+        }
         Ok(())
     }
 }
@@ -773,6 +778,30 @@ mod tests {
         let peak = buf.samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
         assert!(peak < 0.6, "peak {peak}");
         assert!(peak > 0.3, "the fold-down still carries the sound: {peak}");
+    }
+
+    #[test]
+    fn a_sample_that_is_not_a_number_reads_as_silence() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("damaged.wav");
+        let mut samples = vec![0.25f32; 4_800];
+        (samples[1_000], samples[2_000]) = (f32::NAN, f32::INFINITY);
+        let data = samples.len() as u32 * 4;
+        let mut wav = Vec::new();
+        wav.extend(b"RIFF");
+        wav.extend((36 + data).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([3u16, 2].map(u16::to_le_bytes).concat());
+        wav.extend([48_000u32, 48_000 * 8].map(u32::to_le_bytes).concat());
+        wav.extend([8u16, 32].map(u16::to_le_bytes).concat());
+        wav.extend(b"data");
+        wav.extend(data.to_le_bytes());
+        wav.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        std::fs::write(&file, wav).unwrap();
+        let read = decode_all(&file, 48_000).unwrap().samples;
+        assert_eq!((read[1_000], read[2_000]), (0.0, 0.0));
+        assert_eq!((read[1_001], read[3_000]), (0.25, 0.25));
     }
 
     #[test]
