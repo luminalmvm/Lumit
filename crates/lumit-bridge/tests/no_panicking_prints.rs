@@ -112,7 +112,7 @@ fn rust_sources(dir: &Path) -> Vec<PathBuf> {
             if name != "bin" && name != "tests" {
                 found.extend(rust_sources(&path));
             }
-        } else if name.ends_with(".rs") && name != "tests.rs" {
+        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
             found.push(path);
         }
     }

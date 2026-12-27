@@ -25,7 +25,7 @@ struct Params {
     normal: vec2<f32>,   // the outward unit normal of the edge leaving it
     period: f32,         // one sector, radians
     rotation: f32,       // radians, from straight up, clockwise
-    band: f32,           // the feather's width, raster px, floored above zero
+    band: f32,           // the edge's width in raster px, one or more
     has_shape: f32,      // 0 when Outer radius is 0 — there is no polygon
                          // (`active` is a WGSL reserved keyword, like `target`)
     mix_amt: f32,        // 0..1, blended against the unprocessed input

@@ -21,14 +21,10 @@
 // bit-exact identity.
 
 struct Params {
-    radius: i32,     // 0..=3, whole raster pixels, rounded host-side
-    keep: i32,       // ceil(N / 2) for this radius, computed host-side
+    radius: f32,     // 0..=3 raster pixels
     alpha_on: f32,   // 1 to median the coverage too, 0 to leave it
     mix_amt: f32,    // 0..1, blended against the unprocessed input
     matte_on: f32,   // 1 = the matte scales Radius per pixel
-    _pad0: f32,
-    _pad1: f32,
-    _pad2: f32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -77,28 +73,18 @@ fn ce(slot: ptr<function, vec4<f32>>, v: ptr<function, vec4<f32>>) {
     *v = hi;
 }
 
-@compute @workgroup_size(8, 8)
-fn median(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
-        return;
+// == lumit_core::fx::maths::whole_and_part.
+fn whole_and_part(r: f32) -> vec2<f32> {
+    let near = floor(r + 0.5);
+    if (abs(r - near) < 0.00390625) {
+        return vec2<f32>(near, 0.0);
     }
-    let o = textureLoad(src, xy, 0);
-    // The matte pulls Radius toward 0 per pixel, before the window is swept:
-    // a genuinely narrower window, rounded with `floor(x + ½)` so
-    // WGSL's tie-to-even cannot part company with Rust's tie-away-from-zero.
-    var r = clamp(p.radius, 0, MAX_RADIUS);
-    if (p.matte_on != 0.0) {
-        let scaled = matte_toward(f32(r), 0.0, matte_k(xy));
-        r = clamp(i32(floor(scaled + 0.5)), 0, MAX_RADIUS);
-    }
-    if (r <= 0) {
-        textureStore(dst, xy, o);
-        return;
-    }
+    return vec2<f32>(floor(r), r - floor(r));
+}
+
+fn middle(xy: vec2<i32>, r: i32, size: vec2<i32>) -> vec4<f32> {
     // The rank the network has to carry, for THIS pixel's window (== the CPU
-    // reference's `keep`); the host's own `p.keep` is the same number at r.
+    // reference's `keep`).
     let keep = ((2 * r + 1) * (2 * r + 1) + 1) / 2;
     // The sorted run is KEEP named values, not an array. An array indexed by a
     // loop counter compiles to an indexable one, which some drivers keep in
@@ -168,16 +154,50 @@ fn median(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     // keep is 5, 13 or 25: the middle of a 3, 5 or 7 pixel square.
-    var med = s4;
     if (keep == 13) {
-        med = s12;
+        return s12;
     } else if (keep == 25) {
-        med = s24;
+        return s24;
     }
-    // `select`, not a lerp: the CPU reference chooses one of the two values
-    // outright, and `a + (b - a)·1` is not bit-exactly `b`.
-    let out_a = select(o.a, med.a, p.alpha_on > 0.5);
-    let outv = o.rgb * (1.0 - p.mix_amt) + med.rgb * out_a * p.mix_amt;
-    let outa = o.a * (1.0 - p.mix_amt) + out_a * p.mix_amt;
-    textureStore(dst, xy, vec4<f32>(outv, outa));
+    return s4;
+}
+
+@compute @workgroup_size(8, 8)
+fn median(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    if (xy.x >= size.x || xy.y >= size.y) {
+        return;
+    }
+    let o = textureLoad(src, xy, 0);
+    // The matte pulls Radius toward 0 per pixel, before the window is swept:
+    // a genuinely narrower window.
+    var radius = clamp(p.radius, 0.0, f32(MAX_RADIUS));
+    if (p.matte_on != 0.0) {
+        radius = matte_toward(radius, 0.0, matte_k(xy));
+    }
+    let at = whole_and_part(radius);
+    if (at.x + at.y <= 0.0) {
+        textureStore(dst, xy, o);
+        return;
+    }
+    // Between two whole radii the answer is part of each one's.
+    var found = vec4<f32>(0.0);
+    for (var k = 0; k < 2; k++) {
+        let share = select(1.0 - at.y, at.y, k == 1);
+        let r = i32(at.x) + k;
+        if (share <= 0.0) {
+            continue;
+        }
+        if (r == 0) {
+            found += o * share;
+            continue;
+        }
+        let med = middle(xy, r, size);
+        // `select`, not a lerp: the CPU reference chooses one of the two values
+        // outright, and `a + (b - a)·1` is not bit-exactly `b`.
+        let out_a = select(o.a, med.a, p.alpha_on > 0.5);
+        found += vec4<f32>(med.rgb * out_a, out_a) * share;
+    }
+    textureStore(dst, xy, o * (1.0 - p.mix_amt) + found * p.mix_amt);
 }

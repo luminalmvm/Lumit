@@ -40,7 +40,7 @@ use crate::host::VERSION;
 use crate::invite::{locked_key, take, to_letters, Lock};
 use crate::kept::{self, Finding, Kept};
 use crate::local::{place, sane, sane_document, settle};
-use crate::wire::{scrubbed, unscrubbed, Names, DOCUMENT_LIMIT, EDIT_LIMIT, GREETING};
+use crate::wire::{cleaned, scrubbed, Names, DOCUMENT_LIMIT, EDIT_LIMIT, GREETING};
 use crate::{
     invite::Invite, weigh, Ending, Event, Events, Person, Presence, Refusal, ShareError, Versions,
     MAX_PEOPLE, ONLINE_DOOR,
@@ -861,8 +861,9 @@ fn entry(seal: &Key, seat: &Seat, mut bytes: &[u8], head: u64) -> Result<Entry, 
     let packed = open(seal, &batch_data(base, count), bytes).ok_or(ShareError::Unsafe)?;
     let plain = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, BATCH_PLAIN);
     let plain = plain.map_err(|_| ShareError::Unsafe)?;
-    weigh::within(&plain, weigh::most(DOCUMENT_LIMIT)).map_err(|_| ShareError::Unsafe)?;
-    let batch = unscrubbed::<Value>(&plain, &seat.names, seat.root.as_deref());
+    let most = weigh::most(DOCUMENT_LIMIT);
+    weigh::within(&plain, most).map_err(|_| ShareError::Unsafe)?;
+    let batch = serde_json::from_slice::<Value>(&plain);
     let mut batch = batch.map_err(|_| ShareError::Unsafe)?;
     let ops = batch.get_mut("ops").map(Value::take);
     let ops = ops.ok_or(ShareError::Unsafe)?;
@@ -871,6 +872,8 @@ fn entry(seal: &Key, seat: &Seat, mut bytes: &[u8], head: u64) -> Result<Entry, 
     let by = By::of(&batch, &ops);
     let notes = activity::notes_of(&batch, last);
     let ops: Vec<Op> = serde_json::from_value(ops).map_err(|_| ShareError::Unsafe)?;
+    let ops = cleaned(ops, most, &seat.names, seat.root.as_deref());
+    let ops = ops.map_err(|_| ShareError::Unsafe)?;
     if !ops.iter().all(sane) {
         return Err(ShareError::Unsafe);
     }
@@ -1066,8 +1069,9 @@ fn fetch_snapshot(
     let limit = DOCUMENT_LIMIT as usize;
     let json = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, limit);
     let json = json.map_err(|_| ShareError::Unsafe)?;
-    weigh::within(&json, weigh::most(DOCUMENT_LIMIT)).map_err(|_| ShareError::Unsafe)?;
-    let stored = unscrubbed::<Value>(&json, &seat.names, root);
+    let most = weigh::most(DOCUMENT_LIMIT);
+    weigh::within(&json, most).map_err(|_| ShareError::Unsafe)?;
+    let stored = serde_json::from_slice::<Value>(&json);
     let mut stored = stored.map_err(|_| ShareError::Unsafe)?;
     drop(json);
     let document = stored.get_mut("document").map(Value::take);
@@ -1079,6 +1083,8 @@ fn fetch_snapshot(
     });
     let document = document.and_then(|document| serde_json::from_value(document).ok());
     let document: Document = document.ok_or(ShareError::Unsafe)?;
+    let document = cleaned(document, most, &seat.names, root);
+    let document = document.map_err(|_| ShareError::Unsafe)?;
     if !sane_document(&document) {
         return Err(ShareError::Unsafe);
     }
@@ -3201,6 +3207,7 @@ impl Inner {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     mod newcomers;
+    mod paths;
     use super::*;
     use crate::invite::from_letters;
     use crate::set_online_door;
@@ -4184,7 +4191,9 @@ mod tests {
         until("B is told its edit was not taken", || {
             heard.lock().contains(&Event::Writable(false)) && b.0.away()
         });
-        assert!(b.1.saving_apart().is_some(), "kept as edits made away are");
+        until("its edits are kept as edits made away are", || {
+            b.1.saving_apart().is_some()
+        });
         freeze(false);
         b.0.reinvite(b.0.invite());
         until("B is told edits are taken again", || {
