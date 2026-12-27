@@ -184,3 +184,4 @@ section below, and when the release note is written the lines move into it.
 - A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst begins on the frame **Start** names, where it could start one late.
 - An outline that turns straight back on itself is rounded at the turn whichever way it heads, where some turns were cut flat.
 - An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
+- An effect on a layer group now reads a hidden layer it points at, such as a displacement map or a matte, where it read it as empty.
