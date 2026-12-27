@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use lumit_cache::ByteSized;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::laid::Laid;
 use lumit_core::mask::{BezierPath, Mask};
 use lumit_core::model::{Composition, Document, Layer, LinearColour};
 use lumit_core::paint::PaintStroke;
@@ -27,12 +28,7 @@ use super::raster_scale::Seen;
 
 pub(super) type LayerRaster = (PicturePixels, u32, u32, (f32, f32));
 
-pub(super) type Lifted = (
-    (LayerRaster, Option<u128>),
-    (f32, f32),
-    PixelFormat,
-    [u32; 2],
-);
+pub(super) type Lifted = ((LayerRaster, Option<u128>), (f32, f32), PixelFormat, Laid);
 
 pub(super) fn depth(deep: bool) -> PixelFormat {
     if deep {
@@ -472,7 +468,7 @@ pub(super) fn shape(
 ) -> Option<Lifted> {
     let art = shape_art(doc, comp, layer, contents, times, context, seen)?;
     let (size, name, natural, origin) = (art.size, art.name, art.natural, art.origin);
-    let corner = art.corner;
+    let corner = Laid::at(art.corner);
     let format = depth(art.deep);
     let rgba = match later_held(name) {
         Some(alive) => alive,
@@ -675,6 +671,28 @@ mod tests {
     }
 
     #[test]
+    fn a_lens_effect_gets_an_even_picture_round_letters_pushed_out_one_side() {
+        let laid = |effect: &str| {
+            let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+            let LayerKind::Text { document } = &layer.kind else {
+                panic!("a text layer");
+            };
+            let mut document = document.clone();
+            let mut animator = lumit_core::text::TextAnimator::new("Push");
+            animator.position_x = Property::fixed(-90.0);
+            animator.position_y = Property::fixed(90.0);
+            document.animators = vec![animator];
+            let effect = lumit_core::fx::builtins::instantiate(effect).unwrap();
+            layer.effects = vec![effect];
+            lifted_on(layer, &document).3
+        };
+        let (plain, lens) = (laid("vignette"), laid("lens_dirt"));
+        assert!(plain.inset[0] > plain.past[0] && plain.past[1] > plain.inset[1]);
+        assert_eq!(lens.inset, [plain.inset[0], plain.past[1]]);
+        assert_eq!(lens.past, lens.inset);
+    }
+
+    #[test]
     fn letters_pushed_left_of_a_magnified_layer_are_in_the_part_drawn() {
         let mut layer = crate::build::render_below_at_tests::text_layer(600.0);
         layer.transform.position_y = Property::fixed(-3600.0);
@@ -687,9 +705,16 @@ mod tests {
         let mut push = lumit_core::text::TextAnimator::new("Push");
         push.position_x = Property::fixed(-100.0);
         document.animators.push(push);
-        let (((_, _, _, natural), _), origin, ..) = lifted_on(layer, &document);
+        let (((_, _, _, natural), _), origin, _, laid) = lifted_on(layer.clone(), &document);
+        assert_eq!((laid.inset, laid.past), ([0; 2], [0; 2]), "only part drawn");
         let (left, right) = (-origin.0, natural.0 - origin.0);
         assert!(left <= -10.0 && right >= 22.0, "{left} to {right}");
+
+        layer.transform = Default::default();
+        let (.., origin, _, laid) = lifted_on(layer, &document);
+        assert!(origin.0 > 40.0, "{origin:?}");
+        let inset = laid.inset.map(|n| n as f32);
+        assert_eq!((inset[0], inset[1]), origin);
     }
 
     #[test]

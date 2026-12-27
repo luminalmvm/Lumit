@@ -307,6 +307,20 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
     assert_eq!(jobs.len(), 1, "a graph on a header plans its own Read");
     assert_eq!(jobs[0].layer, read);
 
+    let mut hidden = layer(LayerKind::Footage { item });
+    hidden.switches.visible = false;
+    let hidden_id = hidden.id;
+    grouped.layers.push(hidden);
+    grouped.groups[0].effects[0].params.push(EffectParam::new(
+        "plate",
+        EffectValue::Layer(Some(hidden_id)),
+    ));
+    let jobs = plan_comp_frame(&doc, &grouped, 0.0, Quality::default(), &probes);
+    assert!(
+        jobs.iter().any(|j| j.layer == hidden_id),
+        "a hidden layer only a header reads is planned"
+    );
+
     let switch_jobs = |driven: bool| {
         let (a, b, out) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let mut switch =

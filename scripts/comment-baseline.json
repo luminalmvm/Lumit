@@ -844,7 +844,7 @@
   "crates/lumit-core/src/sequence/tests.rs": 22,
   "crates/lumit-core/src/sequence/transition.rs": 99,
   "crates/lumit-core/src/shape.rs": 216,
-  "crates/lumit-core/src/shape/bend.rs": 61,
+  "crates/lumit-core/src/shape/bend.rs": 58,
   "crates/lumit-core/src/shape/colour.rs": 7,
   "crates/lumit-core/src/shape/expand.rs": 47,
   "crates/lumit-core/src/shape/geometry.rs": 54,

@@ -1,4 +1,4 @@
-use super::{auxiliary_cache, grow_offset, grow_size, GraphClosure, Realiser};
+use super::{auxiliary_cache, grow_offset, grow_size, Realiser};
 use crate::draw::{DofInputDraw, LayerInputDraw, MatteDraw};
 use crate::fxops::LayerInput;
 
@@ -331,16 +331,8 @@ impl Realiser<'_> {
                 } else {
                     1.0
                 };
-                let plans: Vec<GraphClosure<'_>> = d
-                    .graph_fx
-                    .iter()
-                    .map(|plan| {
-                        Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                            self.realise_graph(plan, Some(&tex), gw, gh, px)
-                        }) as GraphClosure<'_>
-                    })
-                    .collect();
-                let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                let plans = self.graphs_at(&d.graph_fx, px);
+                let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                     plans.iter().map(|f| &**f).collect();
                 crate::fxops::run_ops(
                     self.fx,
@@ -483,17 +475,8 @@ impl Realiser<'_> {
                 } else {
                     1.0
                 };
-                let plans: Vec<GraphClosure<'_>> = m
-                    .own
-                    .graph_fx
-                    .iter()
-                    .map(|plan| {
-                        Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                            self.realise_graph(plan, Some(&tex), gw, gh, px)
-                        }) as GraphClosure<'_>
-                    })
-                    .collect();
-                let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                let plans = self.graphs_at(&m.own.graph_fx, px);
+                let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                     plans.iter().map(|f| &**f).collect();
                 let rescaled = (m.nested.is_some() && lw != m.tex_w && m.tex_w > 0).then(|| {
                     let mut ops = m.fx.clone();

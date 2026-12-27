@@ -70,6 +70,7 @@ impl StreamMemo {
             graph,
             context,
             audio,
+            frame_t: t,
             projection,
             budget: Cell::new(EVAL_BUDGET),
             streams: RefCell::new(now.map(|(id, at, s)| ((*id, *at), Rc::clone(s))).collect()),

@@ -45,7 +45,11 @@ struct Params {
     seed: u32,                  // which offsets the pieces take on each line
     vertical: u32,              // 1 = spans run down columns
     reverse: u32,               // 1 = every span ordered the other way round
+    phase: u32,
+    first_line: i32,
     pad0: u32,
+    pad1: u32,
+    pad2: u32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -197,7 +201,8 @@ var<workgroup> ps_ranked: array<u32, 256>;
 var<workgroup> ps_starts: array<vec4<u32>, 4>;
 
 fn ps_offset(line: i32) -> i32 {
-    return i32(f32(nc_lattice_hash(p.seed, 0u, line, 0, 0) % p.stride) * clamp(p.offset_scale, 0.0, 1.0));
+    let own = nc_lattice_hash(p.seed, 0u, line - p.first_line, 0, 0) % p.stride;
+    return i32((u32(f32(own) * clamp(p.offset_scale, 0.0, 1.0)) + p.phase) % p.stride);
 }
 
 // The last run to start at or before `at`, and the last pixel before the next one.

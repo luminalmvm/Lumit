@@ -24,6 +24,7 @@ pub struct CameraSensorOp {
     pub low_pass: f32,
     pub dust: [[f32; 4]; 16],
     pub dust_depth: [f32; 16],
+    pub origin: [i32; 2],
     pub debayer: f32,
     pub kernel: [[[f32; 25]; 3]; 4],
     pub mix: f32,
@@ -52,7 +53,7 @@ struct Params {
     kernel: [f32; 300],
     low_pass: f32,
     debayer: f32,
-    _pad1: [u32; 2],
+    origin: [i32; 2],
 }
 
 pub(super) type LazyCameraSensor = OnceLock<[wgpu::ComputePipeline; 2]>;
@@ -123,7 +124,7 @@ impl FxEngine {
             kernel: bytemuck::cast(op.kernel),
             low_pass: op.low_pass,
             debayer: op.debayer,
-            _pad1: [0; 2],
+            origin: op.origin,
         };
         let ubuf = ctx
             .device

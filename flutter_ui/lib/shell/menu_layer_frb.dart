@@ -1059,9 +1059,7 @@ List<MenuEntry> markerRows(LumitState app, LumitUiState ui) {
                   if (m.frame.toInt() != frame) m.marker,
                 BridgeMarker(
                   id: UuidValue.fromString(const Uuid().v4()),
-                  time: BridgeRational(
-                      num: at.num * offset.den - offset.num * at.den,
-                      den: at.den * offset.den),
+                  time: timeLess(at, offset),
                   label: '',
                   isBeat: false,
                 ),

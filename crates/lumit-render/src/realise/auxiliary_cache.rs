@@ -57,6 +57,9 @@ pub(super) fn key(
     hash.update(&raster.0.to_le_bytes());
     hash.update(&raster.1.to_le_bytes());
     hash.update(&[u8::from(premultiplied)]);
+    stack.laid().feed(&mut |bytes| {
+        hash.update(bytes);
+    });
     let mut first = None;
     for (i, op) in stack.iter().enumerate() {
         let name = op.def.schema().match_name;

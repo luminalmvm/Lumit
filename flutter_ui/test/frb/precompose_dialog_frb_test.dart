@@ -71,6 +71,7 @@ void main() {
 
   testWidgets('moving the attributes packs the layers whole', (tester) async {
     final it = await open(tester, layerCount: 2);
+    it.workspace.precomposeMoveAttributes = false;
 
     await tester.tap(find.byKey(const ValueKey('precompose-move')));
     await tester.enterText(
@@ -82,6 +83,8 @@ void main() {
     expect(after.length, 1, reason: 'both layers went into the new comp');
     expect(after.single.getName(), 'Packed');
     expect(sourceComp(after.single).getLayers().length, 2);
+    expect(it.workspace.precomposeMoveAttributes, isFalse,
+        reason: 'what one layer was last given is kept');
   });
 
   /// The choice is only offered for one layer, and it is the whole point of the
