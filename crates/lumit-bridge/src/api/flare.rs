@@ -395,30 +395,9 @@ impl CompositionReference {
         };
         let comp = document.comp_mut(self.id).ok_or(BridgeError::InvalidComp)?;
         let longest = comp.width.max(comp.height).max(1);
-        // The flare may be on a layer, on a clip, or an Fx box in the comp's
-        // own graph. All of them are looked at, and only the one that matches
-        // is turned off.
-        let mut off = |i: &mut lumit_core::model::EffectInstance| {
-            if i.id == effect {
-                i.enabled = false;
-            }
-        };
-        for layer in &mut comp.layers {
-            layer.effects.iter_mut().for_each(&mut off);
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind {
-                clips
-                    .iter_mut()
-                    .flat_map(|c| c.effects.iter_mut())
-                    .for_each(&mut off);
-            }
-        }
-        if let Some(graph) = comp.graph.as_mut() {
-            for node in &mut graph.nodes {
-                if let lumit_core::comp_graph::GraphNode::Fx(i) = node {
-                    off(i);
-                }
-            }
-        }
+        comp.effects_mut()
+            .filter(|e| e.id == effect)
+            .for_each(|e| e.enabled = false);
         let scale = (f64::from(max_edge.max(1)) / f64::from(longest)).clamp(1e-4, 1.0) as f32;
         let document = std::sync::Arc::new(document);
         Ok(

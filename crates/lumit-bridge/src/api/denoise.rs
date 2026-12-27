@@ -832,6 +832,10 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     scratch_comp.width = w;
     scratch_comp.height = h;
     scratch_comp.layers = vec![solo];
+    scratch_comp
+        .groups
+        .iter_mut()
+        .for_each(|g| g.effects.clear());
     let mut scratch = Document::clone(&doc);
     scratch
         .items
