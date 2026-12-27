@@ -78,3 +78,45 @@ fn every_cell_of_a_film_strip_shows_its_own_frame_wherever_the_playhead_is() {
         assert!(strips[0][..w * 80 * 4].chunks(4).all(|p| p[..3] == [0; 3]));
     }
 }
+
+#[test]
+fn a_film_strip_of_footage_is_still_under_motion_blur() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let comp = push_comp(&mut doc, "Strip", 320, 240);
+    let mut clip = matrix_layer("Clip", LayerKind::Footage { item }, 320, 240);
+    let rows = [("width", 320.0), ("cell_width", 80.0), ("step", 4.0)];
+    clip.effects = vec![effect("film_strip", &rows, &[])];
+    let mut blur = matrix_layer("Blur", LayerKind::Adjustment, 320, 240);
+    let shutter = [
+        ("samples", 3.0),
+        ("shutter_angle", 360.0),
+        ("shutter_phase", -360.0),
+    ];
+    blur.effects = vec![effect("accumulation_mb", &shutter, &[])];
+    for late in [0, 1] {
+        clip.start_offset = CompTime(Rational::new(late, 90).unwrap());
+        let mut draw = |layers| {
+            doc.comp_mut(comp).unwrap().layers = layers;
+            r.render_rgba(&Arc::new(doc.clone()), comp, 9, 1.0)
+                .unwrap()
+                .0
+        };
+        let plain = draw(vec![clip.clone()]);
+        let blurred = draw(vec![blur.clone(), clip.clone()]);
+        let far = plain
+            .iter()
+            .zip(&blurred)
+            .filter(|(a, b)| a.abs_diff(**b) > 2)
+            .count();
+        assert_eq!(far, 0, "{late} thirds of a frame late");
+    }
+}
