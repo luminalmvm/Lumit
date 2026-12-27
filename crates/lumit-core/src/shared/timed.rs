@@ -53,7 +53,7 @@ impl Timed for Cue {
         } else {
             return;
         };
-        if self.span() == old.span() || self.end < self.start {
+        if self.end < self.start {
             return;
         }
         let shift = self.start.checked_sub(old.start).ok();
@@ -65,6 +65,9 @@ impl Timed for Cue {
                 .unwrap_or(t)
         };
         self.words.clone_from(&typed.words);
+        if self.span() == old.span() {
+            return;
+        }
         for word in &mut self.words {
             word.start = along(word.start).clamp(self.start, self.end);
             word.end = along(word.end).clamp(word.start, self.end);
@@ -325,6 +328,26 @@ mod tests {
         added[0].offset = Some([0.0, 5.0]);
         follow(&[retimed], &mut 0, 1, &[old], &mut added).unwrap();
         assert!(added[0].words[0].emphasis);
+    }
+
+    #[test]
+    fn emphasis_never_undoes_a_correction() {
+        let old = cue("hear we go", 1);
+        let mut emphasised = old.clone();
+        emphasised.words[2].emphasis = true;
+        let corrected = cue("here we go", 1);
+        for (theirs, mine) in [(&corrected, &emphasised), (&emphasised, &corrected)] {
+            let mut added = [mine.clone()];
+            follow(
+                &[theirs.clone()],
+                &mut 0,
+                1,
+                std::slice::from_ref(&old),
+                &mut added,
+            )
+            .unwrap();
+            assert!(added[0].same_text(&corrected));
+        }
     }
 
     #[test]
