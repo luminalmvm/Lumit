@@ -175,3 +175,12 @@ section below, and when the release note is written the lines move into it.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
+- The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain and Gradient's Scatter stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
+- Linear wipe and Card wipe stay still on a Text layer while a text animator moves letters past the layer's edge. They moved with them.
+- Lens effects such as Lens flare and Depth of field pro stay centred on a Text layer while a text animator moves letters past its edge.
+- Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Flicker speed**, TV signal's **Rate** and warp **Speed**, and Label points' **Scramble rate**.
+- Smooth, and particles, hear the sound at each moment they read, so motion driven through Audio level is steadier.
+- Random, TV signal, Label points and Block glitch change on the frame each step is due, where some came a frame late.
+- A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst starts on the frame **Begin at** names, where it could start one late.
+- An outline that turns straight back on itself is rounded at the turn whichever way it heads, where some turns were cut flat.
+- An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
