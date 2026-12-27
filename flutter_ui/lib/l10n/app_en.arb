@@ -40275,21 +40275,19 @@
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
   },
-  "connectToComputer": "Connect to {location}?",
-  "@connectToComputer": {
-    "description": "Question before reading project files on another computer. The location is the computer and shared folder.",
-    "placeholders": {
-      "location": {
-        "type": "String"
-      }
-    }
+  "connectToDrive": "Connect to remote drive",
+  "@connectToDrive": {
+    "description": "Title of the question asked before reading project files on another computer."
   },
-  "connectionFiles": "This project uses {count, plural, =1{1 file} other{{count} files}} there.",
+  "connectionFiles": "This project contains {count, plural, =1{1 file which is} other{{count} files which are}} stored on {location}.",
   "@connectionFiles": {
-    "description": "Number of distinct files the project refers to on this computer.",
+    "description": "The question asked before reading project files on another computer. {count} is how many files, {location} the computer and shared folder.",
     "placeholders": {
       "count": {
         "type": "int"
+      },
+      "location": {
+        "type": "String"
       }
     }
   },
