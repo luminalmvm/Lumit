@@ -13,6 +13,8 @@ import '../src/rust/api/cut.dart' show BridgeCutResult;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/presets.dart';
+import '../state/comp_time.dart' show timeOfFrame;
+import '../state/group_clock.dart' show onClock;
 import '../state/text_documents.dart';
 import '../state/workspace.dart' show writeWhole;
 import '../state/effect_target.dart';
@@ -345,15 +347,19 @@ List<GraphChannel> _resolveRow(LumitUiState ui, EffectTarget target, Map row) {
 }
 
 bool _applyRows(LumitUiState ui, List<EffectTarget> targets, List rows,
-    List<BridgeScalar> values, String? path) {
-  if (rows.isEmpty || rows.length != values.length) return false;
+    Map<LayerReference, List<BridgeScalar>> values, String? path) {
+  if (rows.isEmpty || values.values.any((v) => v.length != rows.length)) {
+    return false;
+  }
   if (path != null) {
     final direct = currentGraphChannels(ui, [path])
         .where((c) => !c.isPath && !c.isWords)
         .toList();
-    if (direct.length != values.length) return false;
-    return commitChannelEdits(
-        {for (var i = 0; i < direct.length; i++) direct[i]: values[i]});
+    if (direct.length != rows.length) return false;
+    return commitChannelEdits({
+      for (var i = 0; i < direct.length; i++)
+        direct[i]: values[direct[i].entry.layer]![i]
+    });
   }
   final controls = Object();
   ui.model.showControls(controls, {
@@ -400,7 +406,7 @@ bool _applyRows(LumitUiState ui, List<EffectTarget> targets, List rows,
                 : c.component == row['axis'])
             .firstOrNull;
         if (match == null || match.isPath || match.isWords) return false;
-        mapped[match] = values[i];
+        mapped[match] = values[target.layer]![i];
       }
       changes.addAll(mapped);
     }
@@ -447,20 +453,30 @@ Future<bool> applyLibraryPreset(
         ? await readEffectPreset(path: item.file!.path)
         : null;
     final intrinsic = text != null && (jsonDecode(text) as Map)['transform_space'] != null;
-    final values = data?['values'] == null
-        ? null
-        : await decodePresetValues(
-            text: data!['values'] as String, at: comp.timeOfFrame(frame: at));
+    final values = <LayerReference, List<BridgeScalar>>{};
+    if (data?['values'] case final String text) {
+      for (final layer in {
+        for (final t in targets) t.layer,
+        if (path != null)
+          for (final c in currentGraphChannels(ui, [path])) c.entry.layer
+      }) {
+        values[layer] = await decodePresetValues(
+            text: text, at: timeOfFrame(onClock(comp, layer), at));
+      }
+    }
     final style = data?['style'];
     final motion = item.animatorFile
         ? await File(item.path!).readAsString()
         : data?['animators'] as String?;
-    final animators = <int, List<BridgeTextAnimator>>{};
+    final animators = <EffectTarget, List<BridgeTextAnimator>>{};
     if (motion != null) {
       for (final t in targets) {
-        final local = presetArtwork(ui, t)?.sourceFrame(at) ?? at;
-        animators[local] ??= await textAnimatorsFromJson(
-            json: motion, at: comp.timeOfFrame(frame: local));
+        final art = presetArtwork(ui, t);
+        animators[t] = await textAnimatorsFromJson(
+            json: motion,
+            at: art == null
+                ? timeOfFrame(onClock(comp, t.layer), at)
+                : timeOfFrame(art.source, art.sourceFrame(at)));
       }
     }
     if (style != null) {
@@ -474,7 +490,7 @@ Future<bool> applyLibraryPreset(
       if (item.kind == PresetKind.expressions) {
         changed = putExpression(expressions, data!['code'] as String,
             BridgeExpressionLanguage.values.byName(data['language'] as String));
-      } else if (values != null) {
+      } else if (values.isNotEmpty) {
         changed = _applyRows(ui, targets, data!['rows'] as List, values, path);
       } else if (item.composition) {
         comp.pasteGraphBoxes(text: text!, x: place.dx, y: place.dy);
@@ -518,7 +534,7 @@ Future<bool> applyLibraryPreset(
                 .insertNodeGroup(text: text!, x: place.dx, y: place.dy);
           } else if (motion != null) {
             final art = presetArtwork(ui, t);
-            final adding = animators[art?.sourceFrame(at) ?? at]!;
+            final adding = animators[t]!;
             if (adding.isEmpty) continue;
             if (art == null) {
               if (t.clip != null || !addTextAnimator(t.layer, adding: adding)) {
