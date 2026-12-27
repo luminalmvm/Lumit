@@ -477,11 +477,15 @@ impl Edit<'_> {
             if length <= Rational::ZERO {
                 return Err(BridgeError::InvalidTime.into());
             }
-            let length = self.nearest_frames(length)?;
+            let video = !sound_only && source.picture();
+            let length = if video {
+                self.nearest_frames(length)?
+            } else {
+                length
+            };
             let source_out = source_in.checked_add(length)?;
             let end = at.checked_add(length)?;
             let seen_end = seen.checked_add(length)?;
-            let video = !sound_only && source.picture();
             if picture_only && !video || !video && !source.sound() {
                 return Err(BridgeCutResult::MissingStreams.into());
             }
