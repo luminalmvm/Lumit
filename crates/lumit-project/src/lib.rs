@@ -1172,11 +1172,18 @@ pub fn keep_original_paths(doc: &mut Document) {
 /// where none was held. A reference whose file cannot be found keeps pointing
 /// where it was, so saving never loses the information a later relink needs.
 fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
-    if media.waiting() || !lumit_core::connections::allowed(&media.relative_path) {
+    let Some(rel) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
+        return;
+    };
+    if media.waiting()
+        || media
+            .relative_path
+            .get(..5)
+            .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+    {
         return;
     }
     let abs = Path::new(&media.absolute_path);
-    let rel = project_dir.join(&media.relative_path);
     let there = lumit_ingress::files::is_file;
     let located = if !media.absolute_path.is_empty() && there(abs) {
         abs.to_path_buf()
@@ -1210,7 +1217,9 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
-        .filter(|relative| lumit_ingress::files::is_file(&project_dir.join(relative)))
+        .filter(|relative| {
+            lumit_core::connections::joined(project_dir, relative).is_some_and(|p| there(&p))
+        })
         .or_else(|| {
             relative_between(
                 &fs::canonicalize(project_dir).ok()?,
@@ -1234,12 +1243,15 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
     let whole = path.starts_with(['/', '\\']) || path.get(1..2) == Some(":");
     let known = Path::new(&media.absolute_path)
         .parent()
-        .is_some_and(|folder| folder.is_dir());
+        .is_some_and(|folder| lumit_core::connections::permits(folder) && folder.is_dir());
     if known || path.is_empty() || whole || media.by_name_only() {
         return;
     }
     let mut place = PathBuf::new();
-    for part in unlinked(project_dir).join(path).components() {
+    let Some(joined) = lumit_core::connections::joined(&unlinked(project_dir), path) else {
+        return;
+    };
+    for part in joined.components() {
         match part {
             std::path::Component::ParentDir => {
                 place.pop();
@@ -1247,7 +1259,7 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
             part => place.push(part),
         }
     }
-    if place.is_absolute() {
+    if place.is_absolute() && lumit_core::connections::permits(&place) {
         media.absolute_path = place.to_string_lossy().into_owned();
     }
 }
@@ -1283,7 +1295,9 @@ pub fn resolve_all_media(
         // A packed item `restore_packed` has already placed stays where it
         // was put. The relative path may name a different file of the same
         // name on this machine.
-        if f.media.hold_for_connection() {
+        if f.media.hold_for_connection()
+            || lumit_core::connections::joined(project_dir, &f.media.relative_path).is_none()
+        {
             missing.push(f.name.clone());
             continue;
         }
@@ -1302,7 +1316,7 @@ pub fn resolve_all_media(
             if let Some(frame) =
                 first_numbered_file(Path::new(&f.media.absolute_path)).or_else(|| {
                     let named = Some(&f.media.relative_path).filter(|name| !name.is_empty())?;
-                    first_numbered_file(&project_dir.join(named))
+                    first_numbered_file(&lumit_core::connections::joined(project_dir, named)?)
                 })
             {
                 f.media.relative_path = relative_between(project_dir, &frame)

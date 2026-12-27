@@ -61,11 +61,12 @@ void main() {
   testWidgets('Not now defers every computer until the project is opened again',
       (tester) async {
     final p = freshProject();
-    final path = await projectWithFiles(tester, p.state, [
+    const files = [
       r'\\other.invalid\shots\city.wav',
       r'\\cut.invalid\foley\bird.wav',
       r'\\CUT.invalid\music\title.wav',
-    ]);
+    ];
+    final path = await projectWithFiles(tester, p.state, files);
     final asked = <BridgeConnection>[];
     p.state.askConnection = (request) async {
       asked.add(request);
@@ -77,6 +78,15 @@ void main() {
     unawaited(p.state.offerConnections());
     await settleFrb(tester);
     expect(asked, hasLength(1));
+    final copy = File('${File(path).parent.path}/copy.lum');
+    await tester.runAsync(() => p.state.project!.save(path: copy.path));
+    final saved = ZipDecoder().decodeBytes(copy.readAsBytesSync());
+    final json =
+        jsonDecode(utf8.decode(saved.findFile('project.json')!.content));
+    expect([
+      for (final item in json['items'])
+        item['Footage']['media']['relative_path']
+    ], files);
     await p.state.newProject(ask: false, blank: true);
     await openFiles(tester, p.state, path);
     expect(asked, hasLength(2));
@@ -127,11 +137,14 @@ void main() {
   testWidgets('Settings removes a computer chosen in the file picker',
       (tester) async {
     final p = freshProject();
+    final longName = [...List.filled(4, 'x' * 58), 'مثال'].join('.');
     await tester.runAsync(() => pickedFiles(paths: [
           r'\\Stage.invalid\footage\river.wav',
-          r'\\STAGE.invalid\sound'
+          r'\\STAGE.invalid\sound',
+          '//$longName/footage/river.wav',
         ]));
     addTearDown(() => forgetComputer(name: 'stage.invalid'));
+    addTearDown(() => forgetComputer(name: longName));
     const size = Size(1200, 900);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -156,5 +169,11 @@ void main() {
     expect(remove, findsNothing);
     expect(await tester.runAsync(knownComputers),
         isNot(contains('stage.invalid')));
+    final longRow = find.byKey(ValueKey('forget-$longName'));
+    await tester.ensureVisible(longRow);
+    await tester.pumpAndSettle();
+    await tester.tap(longRow);
+    await settleFrb(tester, until: () => longRow.evaluate().isEmpty);
+    expect(await tester.runAsync(knownComputers), isNot(contains(longName)));
   }, skip: !engineAvailable);
 }

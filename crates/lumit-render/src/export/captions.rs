@@ -200,6 +200,9 @@ pub fn sidecar_taken(out: &Path, captions: CaptionsOut) -> bool {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    if !lumit_core::connections::permits(folder) {
+        return false;
+    }
     let Ok(entries) = lumit_ingress::files::list(folder) else {
         return false;
     };

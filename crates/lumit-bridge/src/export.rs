@@ -852,7 +852,9 @@ fn to_reveal(path: &str) -> Option<std::path::PathBuf> {
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let first = first_file(path, &ending);
-    [file, first].into_iter().find(|p| p.exists())
+    [file, first]
+        .into_iter()
+        .find(|p| lumit_core::connections::permits(p) && p.exists())
 }
 
 /// Every queued item, oldest first — and the pump that starts the next one

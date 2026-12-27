@@ -1,67 +1,40 @@
 use arc_swap::ArcSwap;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use crate::model::{Document, MediaRef, ProjectItem};
+use address::{address, text, Address};
+
+mod address;
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct Computer<'a> {
-    pub name: &'a str,
-    pub share: &'a str,
-}
-
-fn drive(s: &str) -> bool {
-    matches!(s.as_bytes(), [b'a'..=b'z' | b'A'..=b'Z', b':'])
+pub struct Computer {
+    pub name: String,
+    pub share: String,
 }
 
 #[must_use]
-pub fn computer(path: &str) -> Option<Computer<'_>> {
-    address(path).map(|(host, _)| host)
+pub fn computer(path: &str) -> Option<Computer> {
+    let path = text(path)?;
+    let Address::Share { name, share, .. } = address(&path) else {
+        return None;
+    };
+    Some(Computer {
+        name: name.to_owned(),
+        share: share.to_owned(),
+    })
 }
 
-fn address(path: &str) -> Option<(Computer<'_>, &str)> {
-    let slash = ['/', '\\'];
-    let link = path
-        .get(..5)
-        .is_some_and(|s| s.eq_ignore_ascii_case("file:"));
-    let path = if link { &path[5..] } else { path };
-    let tail = path.strip_prefix(slash)?.strip_prefix(slash)?;
-    if link && tail.starts_with(slash) && !tail[1..].starts_with(slash) {
-        return None;
-    }
-    fn take(s: &str) -> Option<(&str, &str)> {
-        let slash = ['/', '\\'];
-        let s = s.trim_start_matches(slash);
-        if s.is_empty() {
-            return None;
-        }
-        Some(s.split_once(slash).unwrap_or((s, "")))
-    }
-    let (mut name, mut rest) = take(tail)?;
-    if matches!(name, "?" | ".") {
-        (name, rest) = take(rest)?;
-        if name.starts_with("Volume{") {
-            return None;
-        }
-        if name.eq_ignore_ascii_case("UNC") {
-            (name, rest) = take(rest)?;
-        }
-    }
-    if drive(name) {
-        return None;
-    }
-    let share = take(rest).map_or("", |(part, _)| part);
-    if link {
-        name = name.rsplit('@').next()?;
-    } else if let Some((host, suffix)) = name.split_once('@') {
-        if suffix
-            .split('@')
-            .all(|s| s.eq_ignore_ascii_case("ssl") || s.parse::<u16>().is_ok())
-        {
-            name = host;
-        }
-    }
-    Some((Computer { name, share }, rest))
+#[must_use]
+pub fn local(path: &str) -> bool {
+    text(path).is_some_and(|path| matches!(address(&path), Address::Local))
+}
+
+#[must_use]
+pub fn valid_computer(name: &str) -> bool {
+    address::valid_name(name)
 }
 
 static KNOWN: LazyLock<ArcSwap<BTreeSet<String>>> = LazyLock::new(ArcSwap::default);
@@ -72,12 +45,39 @@ pub fn set_known(known: BTreeSet<String>) {
 
 #[must_use]
 pub fn allowed(path: &str) -> bool {
-    computer(path).is_none_or(|host| KNOWN.load().contains(&host.name.to_lowercase()))
+    checked(path).is_some()
+}
+
+fn checked(path: &str) -> Option<Cow<'_, str>> {
+    let path = text(path)?;
+    match address(&path) {
+        Address::Local => Some(path),
+        Address::Share { name, .. } if KNOWN.load().contains(&name.to_lowercase()) => Some(path),
+        _ => None,
+    }
 }
 
 #[must_use]
-pub fn permits(path: &std::path::Path) -> bool {
-    allowed(&path.to_string_lossy())
+pub fn target(path: &Path) -> Option<Cow<'_, Path>> {
+    match checked(path.to_str()?)? {
+        Cow::Borrowed(s) => Some(Cow::Borrowed(Path::new(s))),
+        Cow::Owned(s) => Some(Cow::Owned(PathBuf::from(s))),
+    }
+}
+
+#[must_use]
+pub fn permits(path: &Path) -> bool {
+    target(path).is_some()
+}
+
+#[must_use]
+pub fn joined(dir: &Path, stored: &str) -> Option<PathBuf> {
+    let file = checked(stored)?;
+    if address::device(dir.to_str()?) && !address::clean(&file) {
+        return None;
+    }
+    let path = dir.join(&*file);
+    permits(&path).then_some(path)
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -91,19 +91,21 @@ pub struct Request {
 pub fn pending(doc: &Document) -> Vec<Request> {
     let mut found = BTreeMap::<String, (String, BTreeMap<String, String>)>::new();
     let mut add = |path: &str| {
-        let Some((host, rest)) = address(path) else {
+        let Some(decoded) = text(path) else { return };
+        let Address::Share {
+            name: server,
+            share,
+            rest,
+        } = address(&decoded)
+        else {
             return;
         };
-        let name = host.name.to_lowercase();
+        let name = server.to_lowercase();
         if KNOWN.load().contains(&name) {
             return;
         }
         let (_, files) = found.entry(name).or_insert_with(|| {
-            let mut location = format!(r"\\{}", host.name);
-            if !host.share.is_empty() {
-                location.push('\\');
-                location.push_str(host.share);
-            }
+            let location = format!(r"\\{server}\{share}");
             (location, BTreeMap::new())
         });
         let key = rest.replace('/', r"\").to_lowercase();
@@ -132,10 +134,10 @@ pub fn pending(doc: &Document) -> Vec<Request> {
                     if let Some(values) = crate::template::feed::row_values(&template, &data, row) {
                         for (_, cell) in values.files {
                             let path = crate::template::version::cell_file(file, &cell);
-                            if computer(&cell).is_some() {
+                            if !local(&cell) {
                                 add(&cell);
-                            } else {
-                                add(&path.to_string_lossy());
+                            } else if let Some(path) = path.to_str() {
+                                add(path);
                             }
                         }
                     }
@@ -234,8 +236,8 @@ mod tests {
             assert_eq!(
                 computer(path),
                 Some(Computer {
-                    name: "nas",
-                    share: "media"
+                    name: "nas".into(),
+                    share: "media".into()
                 }),
                 "{path}"
             );
@@ -253,11 +255,11 @@ mod tests {
         }
         assert_eq!(
             computer(r"\\nas@SSL\DavWWWRoot\clip").map(|c| c.name),
-            Some("nas")
+            Some("nas".into())
         );
         assert_eq!(
             computer("file://guest@nas/media").map(|c| c.name),
-            Some("nas")
+            Some("nas".into())
         );
         assert!(!allowed(r"\\nas.local\media"));
         assert!(!allowed(r"\\192.0.2.1\media"));
@@ -288,5 +290,126 @@ mod tests {
         assert!(crate::model::FileParam::single(r"\\nas\colour\look.cube")
             .path_at(0.0)
             .is_none());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod safety {
+    use super::*;
+
+    #[test]
+    fn native_unc_names_need_the_same_permission_as_other_shares() {
+        for path in [
+            r"\??\UNC\nas\share\a",
+            r"/??\unc/NAS\share/a",
+            r"\??//UnC\\nas/share",
+        ] {
+            assert!(!allowed(path), "{path}");
+            assert!(computer(path).is_some_and(|c| c.name.eq_ignore_ascii_case("nas")));
+        }
+    }
+
+    #[test]
+    fn device_roots_with_dot_components_cannot_be_treated_as_mounted_drives() {
+        for path in [
+            r"\\.\C:\..\UNC\nas\share\a",
+            r"\\?\Z:\.\a",
+            r"//./Volume{09a54e07-37f8-4c63-a704-45fb1333b3b5}/../UNC/nas/share/a",
+            r"\??\C:\.. \UnC\nas\share",
+            r"\\.\c:\folder\...\a",
+        ] {
+            assert!(!allowed(path) && computer(path).is_none(), "{path}");
+        }
+        for path in [
+            r"\\?\C:\work\shot",
+            r"\??\d:\work",
+            r"//./volume{09a54e07-37f8-4c63-a704-45fb1333b3b5}/work/a",
+        ] {
+            assert!(allowed(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn ambiguous_addresses_are_never_offered_or_opened() {
+        for path in [
+            r"\\?\GLOBALROOT\Device\Mup\nas\share",
+            r"//./Global/nas",
+            r"\\.\pipe\name",
+            r"\??\device\mup\server",
+            r"\\?\Volume{not-a-guid}\work",
+            r"\\",
+            r"////",
+            r"\\.\gLoBaL\a",
+            r"\\?\vOlUmE{bad}\..\UNC\nas\media",
+            r"\\..\share",
+            r"\\?\UNC\nas\share\..\another",
+            r"//./c:/dir/. /file",
+            r"\\?\nAs\share",
+            r"\\nas@SSL@x\share",
+            r"\\.\UNC",
+            r"//nas./share",
+            r"//nas /share",
+            r"//nas/share. /a",
+            r"\\?\UNC\..\nas\share",
+            r"\\@SSL\share",
+            r"\\?\C:folder\a",
+            "file://nas%2fother/share",
+            "file:%zz",
+            "file://%FF/share",
+        ] {
+            assert!(computer(path).is_none() && !allowed(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn links_are_checked_after_decoding() {
+        assert_eq!(
+            target(Path::new("file:///C:/work/shot%201")).as_deref(),
+            Some(Path::new("C:/work/shot 1"))
+        );
+        assert_eq!(
+            target(Path::new("file:shots/%C3%A9.png")).as_deref(),
+            Some(Path::new("shots/é.png"))
+        );
+        for path in [
+            "file:%5c%5Cnas%5Cmedia%5Cshot",
+            "file:%2F%2fnas/media/a",
+            "file:///%2fnas/media/a",
+            "FiLe://na%73/media/clip%20one",
+        ] {
+            assert!(!allowed(path), "{path}");
+            assert!(
+                computer(path).is_some_and(|c| c.name == "nas" && c.share == "media"),
+                "{path}"
+            );
+        }
+        assert!(allowed("file:///C:/work/shot%201"));
+    }
+
+    #[test]
+    fn control_characters_cannot_change_the_computer_shown() {
+        for path in [
+            "//bad\nname/share/a",
+            "//nas/abc\u{202e}def/a",
+            "//\u{2067}nas/share/a",
+            "//na\u{200b}s/media/a",
+        ] {
+            assert!(computer(path).is_none() && !allowed(path), "{path:?}");
+        }
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn lossy_conversion_does_not_decide_permission() {
+        #[cfg(unix)]
+        let name = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(vec![
+            b'C', b':', b'/', 0xff,
+        ]);
+        #[cfg(windows)]
+        let name = <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[
+            67, 58, 92, 0xd800,
+        ]);
+        assert!(!permits(std::path::Path::new(&name)));
     }
 }

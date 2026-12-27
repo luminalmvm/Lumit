@@ -31,19 +31,19 @@ fn resolve_with(
     if media.waiting() {
         return Resolved::Missing;
     }
-    let rel = project_dir.join(&media.relative_path);
-    if !media.by_name_only()
-        && lumit_core::connections::allowed(&media.relative_path)
-        && lumit_core::connections::permits(&rel)
-        && is_file(&rel)
-    {
+    let Some(rel) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
+        return Resolved::Missing;
+    };
+    if !media.by_name_only() && is_file(&rel) {
         return Resolved::Found {
             path: rel,
             how: ResolveStep::RelativePath,
         };
     }
-    let abs = Path::new(&media.absolute_path);
-    if is_file(abs) {
+    let Some(abs) = lumit_core::connections::target(Path::new(&media.absolute_path)) else {
+        return Resolved::Missing;
+    };
+    if !media.absolute_path.is_empty() && is_file(&abs) {
         return Resolved::Found {
             path: abs.to_path_buf(),
             how: ResolveStep::AbsolutePath,
@@ -151,5 +151,42 @@ mod tests {
         lumit_core::connections::set_known(Default::default());
         assert!(matches!(result, Resolved::Found { .. }));
         assert_eq!(attempts.len(), 1);
+    }
+
+    #[test]
+    fn connections_check_the_joined_name_before_looking_for_a_file() {
+        let media = MediaRef {
+            relative_path: r"..\UNC\offline.invalid\share\clip.mov".into(),
+            absolute_path: String::new(),
+            fingerprint: None,
+            extra: Default::default(),
+        };
+        let mut attempts = Vec::new();
+        let mut moved = MovedFiles::of([&media]);
+        let result = resolve_with(&media, Path::new(r"\\.\C:\"), &[], &mut moved, |file| {
+            attempts.push(file.to_owned());
+            true
+        });
+        assert!(attempts.is_empty(), "{attempts:?}");
+        assert!(matches!(result, Resolved::Missing));
+    }
+
+    #[test]
+    fn connections_open_the_decoded_file_they_checked() {
+        let media = MediaRef {
+            relative_path: "file:shots/first%20light.mov".into(),
+            absolute_path: String::new(),
+            fingerprint: None,
+            extra: Default::default(),
+        };
+        let mut attempts = Vec::new();
+        let mut moved = MovedFiles::of([&media]);
+        let dir = Path::new("project");
+        let result = resolve_with(&media, dir, &[], &mut moved, |file| {
+            attempts.push(file.to_owned());
+            true
+        });
+        assert_eq!(attempts, [dir.join("shots/first light.mov")]);
+        assert!(matches!(result, Resolved::Found { .. }));
     }
 }

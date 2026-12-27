@@ -5,10 +5,15 @@ import '../src/rust/api/connections.dart';
 import '../widgets/controls.dart';
 import 'question_window.dart';
 
+String computerLabel(String name) {
+  String isolate(String part) => '\u2066$part\u2069';
+  return isolate(name.split(r'\').map(isolate).join(r'\'));
+}
+
 Future<bool> askConnection(
     BuildContext context, BridgeConnection request) async {
   if (!context.mounted) return false;
-  final title = l10n.connectToComputer(request.location);
+  final title = l10n.connectToComputer(computerLabel(request.location));
   return await showLumitModal<bool>(
         context: context,
         builder: (close) => Semantics(

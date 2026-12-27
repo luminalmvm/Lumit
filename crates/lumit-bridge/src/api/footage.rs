@@ -167,13 +167,13 @@ impl FootageReference {
             return None;
         }
         if !f.media.absolute_path.is_empty() {
-            return Some(PathBuf::from(&f.media.absolute_path));
+            return lumit_core::connections::target(std::path::Path::new(&f.media.absolute_path))
+                .map(|p| p.into_owned());
         }
         if f.media.relative_path.is_empty() {
             return None;
         }
-        let path = p?.parent()?.join(&f.media.relative_path);
-        lumit_core::connections::permits(&path).then_some(path)
+        lumit_core::connections::joined(p?.parent()?, &f.media.relative_path)
     }
 
     /// [`Self::resolve_path`] together with what kind of media the item says it

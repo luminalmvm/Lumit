@@ -36,11 +36,14 @@ pub(crate) fn taken_by_another(
     also: &[BridgeExportAlso],
     except: Option<u32>,
 ) -> bool {
+    if !lumit_core::connections::allowed(out_path) {
+        return false;
+    }
     let path = with_format_extension(out_path, codec);
     let files: Vec<_> = std::iter::once((path.clone(), codec.to_owned()))
         .chain(super::also::paths(&path, also))
         .collect();
-    files.iter().any(|(p, c)| first_file(p, c).exists())
+    on_disk(&files, std::path::Path::exists)
         || sidecar_taken(std::path::Path::new(&path), captions_out(captions))
         || queue_list().iter().any(|row| {
             Some(row.id) != except
@@ -82,4 +85,28 @@ pub(crate) fn free_path(
         .map(|p| p.to_string_lossy().into_owned())
         .find(|p| !path_taken(p, codec, captions, also))
         .unwrap_or(path)
+}
+
+fn on_disk(files: &[(String, String)], exists: impl Fn(&std::path::Path) -> bool) -> bool {
+    files.iter().any(|(p, c)| {
+        let file = first_file(p, c);
+        lumit_core::connections::allowed(p)
+            && lumit_core::connections::permits(&file)
+            && exists(&file)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn connections_never_probe_a_destination_before_permission() {
+    let attempts = std::cell::Cell::new(0);
+    let found = on_disk(
+        &[(r"\\offline.invalid\exports\clip.mp4".into(), "h264".into())],
+        |_| {
+            attempts.set(attempts.get() + 1);
+            true
+        },
+    );
+    assert_eq!(attempts.get(), 0);
+    assert!(!found);
 }

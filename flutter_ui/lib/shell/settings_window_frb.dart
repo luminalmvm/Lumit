@@ -73,6 +73,7 @@ import '../widgets/edge_fade.dart';
 import '../widgets/escape_ladder.dart';
 import 'about_window_frb.dart';
 import 'cache_confirm_frb.dart';
+import 'connection_question.dart';
 import 'dialog_frame.dart' show dialogSurface;
 import 'usage_notice.dart' show showUsageSent;
 import 'extension_install_frb.dart';
@@ -1339,7 +1340,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               for (final name in _computers)
                 _row(
                   t,
-                  name,
+                  computerLabel(name),
                   HouseButton(
                     key: ValueKey('forget-$name'),
                     small: true,

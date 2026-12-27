@@ -37,6 +37,17 @@ fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
     found
 }
 
+pub(super) fn permitted(out: &Path) -> Result<(), String> {
+    if lumit_core::connections::permits(out) {
+        return Ok(());
+    }
+    Err(format!(
+        "{}: {}",
+        out.display(),
+        std::io::ErrorKind::PermissionDenied
+    ))
+}
+
 pub fn refuse<'a>(
     doc: &Document,
     comp: Uuid,
@@ -45,6 +56,7 @@ pub fn refuse<'a>(
 ) -> Result<(), String> {
     let mut sources = None;
     for out in outs {
+        permitted(out)?;
         let Ok(there) = out.canonicalize() else {
             continue;
         };
@@ -68,6 +80,7 @@ pub(super) fn check(
     out: &Path,
     spec: &ExportSpec,
 ) -> Result<(), String> {
+    permitted(out)?;
     let outs = files(doc, comp, out, spec)?;
     refuse(doc, comp, jobs, outs.iter().map(PathBuf::as_path))
 }

@@ -24,6 +24,10 @@ impl Earlier {
         let stop = || cancel.load(Ordering::Relaxed);
         super::outputs::check(spec)?;
         own_footage::check(doc, comp, jobs, out, spec)?;
+        if let Some(dir) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+            own_footage::permitted(dir)?;
+            lumit_ingress::files::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
         let mut written = captions::write_files(doc, comp, out, spec, self, &stop)?;
         match sound_only::write_stems(doc, comp, jobs, out, spec, self, cancel) {
             Ok(stems) => written.extend(stems),
@@ -39,11 +43,14 @@ impl Earlier {
     }
 
     pub(super) fn set_aside(&mut self, files: impl IntoIterator<Item = PathBuf>) {
-        for file in files.into_iter().filter(|file| file.is_file()) {
+        for file in files
+            .into_iter()
+            .filter(|file| lumit_core::connections::permits(file) && file.is_file())
+        {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             let aside = (1..100)
                 .map(|n| file.with_file_name(format!("{name}.earlier{n}")))
-                .find(|path| !path.exists());
+                .find(|path| lumit_core::connections::permits(path) && !path.exists());
             if let Some(aside) = aside.filter(|aside| std::fs::rename(&file, aside).is_ok()) {
                 self.0.push((file, aside));
             }

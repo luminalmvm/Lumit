@@ -30,7 +30,8 @@ fn read(folder: &Path) -> BTreeSet<String> {
             }
             let path = entry.path();
             let name = fs::read_to_string(&path).ok()?;
-            (record(folder, &name) == path).then_some(name)
+            (lumit_core::connections::valid_computer(&name) && record(folder, &name) == path)
+                .then_some(name)
         })
         .collect()
 }
@@ -86,7 +87,7 @@ pub fn forget(name: &str) -> io::Result<Vec<String>> {
 }
 
 pub fn opening(path: &Path) {
-    if !matches!(picked([path.to_string_lossy().as_ref()]), Ok(true)) {
+    if !matches!(picked(path.to_str()), Ok(true)) {
         known();
     }
 }

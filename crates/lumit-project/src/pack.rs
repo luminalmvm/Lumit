@@ -608,8 +608,7 @@ pub fn restore_packed(
         // A file an effect reads has the one path and nothing relative.
         let relative = doc
             .packed_ref(id)
-            .filter(|r| lumit_core::connections::allowed(&r.relative_path))
-            .map(|r| project_dir.join(&r.relative_path));
+            .and_then(|r| lumit_core::connections::joined(project_dir, &r.relative_path));
         let Some(stored) = doc.packed_path_mut(id) else {
             continue;
         };

@@ -1554,9 +1554,6 @@ pub fn start(
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
         let opened = AtomicBool::new(false);
-        if let Some(dir) = out_path.parent() {
-            let _ = lumit_ingress::files::create_dir_all(dir);
-        }
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();
         let mut earlier = earlier::Earlier::default();

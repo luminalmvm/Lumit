@@ -45,22 +45,34 @@ class QuestionWindow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final words = body;
+    final question = <Widget>[
+      dialogTitleBar(t,
+          title: title,
+          onClose: onClose,
+          keyPrefix: keyPrefix,
+          wrapTitle: wrapTitle),
+      if (content != null || words != null)
+        Padding(
+          padding: const EdgeInsets.all(dialogPadding),
+          child: content ??
+              Text(words!,
+                  style: t.body.copyWith(color: t.textSecondary, height: 1.4)),
+        ),
+    ];
     return DialogFrame(
       width: width,
       children: [
-        dialogTitleBar(t,
-            title: title,
-            onClose: onClose,
-            keyPrefix: keyPrefix,
-            wrapTitle: wrapTitle),
-        if (content != null || words != null)
-          Padding(
-            padding: const EdgeInsets.all(dialogPadding),
-            child: content ??
-                Text(words!,
-                    style:
-                        t.body.copyWith(color: t.textSecondary, height: 1.4)),
-          ),
+        if (wrapTitle)
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: question,
+              ),
+            ),
+          )
+        else
+          ...question,
         dialogFooter(t,
             keyPrefix: keyPrefix,
             summary: summary,
