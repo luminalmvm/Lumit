@@ -453,7 +453,7 @@ double? influenceForAcceleration(List<BridgeKeyframe> keys, int index,
       ? _keyAcceleration(chord, dt, s1, n, s2, r2, isOut: true)
       : _keyAcceleration(chord, dt, s1, r1, s2, n, isOut: false);
   final full = at(1);
-  if ((full * dt).abs() < 1e-12) return null;
+  if ((full * dt).abs() < 1e-6 * math.max(1, chord.abs())) return null;
   if ((isOut ? r2 : r1) > 1) return _influenceReaching(at, target);
   final squared = full / target;
   if (!(squared > 0)) return 1.0;
@@ -806,14 +806,25 @@ double sideSpeedAtKey(List<BridgeKeyframe> keys, int index,
 bool sameSpeed(double a, double b) =>
     (a - b).abs() < math.max(1e-9, a.abs() * 1e-9);
 
-/// Two sides this far apart are drawn as two points, so the choice is kept in
-/// the key.
-double _nudged(double speed) => speed + math.max(1e-8, speed.abs() * 1e-8);
+/// Far enough apart to draw as two points, so the key keeps the choice.
+double _nudged(double speed, [double by = 1e-8]) =>
+    speed + by * math.max(1, speed.abs());
 
-bool _sameAcceleration(double a, double b) =>
-    (a - b).abs() <= 1e-12 + 1e-6 * math.max(a.abs(), b.abs());
+/// The speed's own rounding, as the acceleration it comes to at the key.
+double _accelerationSlack(List<BridgeKeyframe> keys, int index,
+    {required bool isOut}) {
+  final span = isOut ? index : index - 1;
+  if (!spanShapes(keys, span)) return 0;
+  final dt =
+      rationalSeconds(keys[span + 1].time) - rationalSeconds(keys[span].time);
+  final (b1, b2) = spanInfluences(sideInfluence(keys[span].interpOut),
+      sideInfluence(keys[span + 1].interpIn));
+  final b = isOut ? b1 : b2;
+  final speed = sideSpeedAtKey(keys, index, isOut: isOut).abs();
+  return dt <= 0 ? 0 : 1e-10 * math.max(1, speed) / (b * b * dt);
+}
 
-bool _shapes(List<BridgeKeyframe> keys, int span) =>
+bool spanShapes(List<BridgeKeyframe> keys, int span) =>
     span >= 0 &&
     span + 1 < keys.length &&
     keys[span].interpOut is! BridgeSideInterp_Hold &&
@@ -821,12 +832,22 @@ bool _shapes(List<BridgeKeyframe> keys, int span) =>
 
 bool sidesTogether(List<BridgeKeyframe> keys, int index,
     {bool acceleration = false}) {
-  if (!_shapes(keys, index - 1) || !_shapes(keys, index)) return false;
-  return acceleration
-      ? _sameAcceleration(sideAccelerationAtKey(keys, index, isOut: false),
-          sideAccelerationAtKey(keys, index, isOut: true))
-      : sameSpeed(sideSpeedAtKey(keys, index, isOut: false),
-          sideSpeedAtKey(keys, index, isOut: true));
+  if (!spanShapes(keys, index - 1) || !spanShapes(keys, index)) return false;
+  return sidesLevel(keys, index, acceleration: acceleration);
+}
+
+bool sidesLevel(List<BridgeKeyframe> keys, int index,
+    {bool acceleration = false}) {
+  if (!acceleration) {
+    return sameSpeed(sideSpeedAtKey(keys, index, isOut: false),
+        sideSpeedAtKey(keys, index, isOut: true));
+  }
+  final into = sideAccelerationAtKey(keys, index, isOut: false);
+  final out = sideAccelerationAtKey(keys, index, isOut: true);
+  return (into - out).abs() <=
+      1e-6 * math.max(into.abs(), out.abs()) +
+          _accelerationSlack(keys, index, isOut: false) +
+          _accelerationSlack(keys, index, isOut: true);
 }
 
 BridgeKeyframe keyWithSidesApart(List<BridgeKeyframe> keys, int index,
@@ -835,15 +856,26 @@ BridgeKeyframe keyWithSidesApart(List<BridgeKeyframe> keys, int index,
   final turns = acceleration &&
       sideAccelerationAtKey(keys, index, isOut: true).abs() > 1e-9;
   final key = keys[index];
-  return BridgeKeyframe(
-    time: key.time,
-    value: key.value,
-    interpIn: key.interpIn,
-    interpOut: BridgeSideInterp.bezier(BridgeBezierSide(
-      speed: turns ? ease.outSpeed! : _nudged(ease.outSpeed!),
-      influence: ease.outInfluence! * (turns ? 1 - 1e-5 : 1),
-    )),
-  );
+  BridgeKeyframe apart(double speed, double influence) => BridgeKeyframe(
+        time: key.time,
+        value: key.value,
+        interpIn: key.interpIn,
+        interpOut: BridgeSideInterp.bezier(
+            BridgeBezierSide(speed: speed, influence: influence)),
+      );
+  bool parted(BridgeKeyframe key) => !sidesTogether(
+      [...keys]..[index] = key, index,
+      acceleration: acceleration);
+  final speed = ease.outSpeed!, influence = ease.outInfluence!;
+  if (turns) {
+    final eased = apart(speed, influence * (1 - 1e-5));
+    if (parted(eased)) return eased;
+  }
+  var by = 1e-8;
+  while (by < 1e-4 && !parted(apart(_nudged(speed, by), influence))) {
+    by *= 10;
+  }
+  return apart(_nudged(speed, by), influence);
 }
 
 BridgeKeyframe keyWithOneSpeed(List<BridgeKeyframe> keys, int index) {
@@ -862,7 +894,7 @@ BridgeKeyframe keyWithOneSpeed(List<BridgeKeyframe> keys, int index) {
 /// Two sides that turn the same way meet at their mean by influence. Two that
 /// turn opposite ways can only meet at one speed, where both turn as hard.
 BridgeKeyframe? keyWithOneAcceleration(List<BridgeKeyframe> keys, int index) {
-  if (!_shapes(keys, index - 1) || !_shapes(keys, index)) return null;
+  if (!spanShapes(keys, index - 1) || !spanShapes(keys, index)) return null;
   final into = sideAccelerationAtKey(keys, index, isOut: false);
   final out = sideAccelerationAtKey(keys, index, isOut: true);
   BridgeKeyframe? met;
@@ -929,11 +961,10 @@ BridgeKeyframe? keyWithAcceleration(
   final key = shaped(target);
   if (key == null || isOut != null) return key;
   final reached = [...keys]..[index] = key;
+  if (sidesLevel(reached, index, acceleration: true)) return key;
   final into = sideAccelerationAtKey(reached, index, isOut: false);
   final out = sideAccelerationAtKey(reached, index, isOut: true);
-  return _sameAcceleration(into, out)
-      ? key
-      : shaped((into - target).abs() > (out - target).abs() ? into : out);
+  return shaped((into - target).abs() > (out - target).abs() ? into : out);
 }
 
 /// A side's influence, defaulting to ⅓ where the side is not a bezier —
@@ -1234,7 +1265,7 @@ const double maxInfluence = 10.0;
   (double, double)? window,
 ]) {
   final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
-  var lo = 0.0, hi = 0.0;
+  var lo = 0.0, hi = 0.0, fastest = 1.0;
   void grow(double v) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
@@ -1244,8 +1275,11 @@ const double maxInfluence = 10.0;
     for (var i = 0; i < keys.length; i++) {
       final t = rationalSeconds(keys[i].time);
       if (t < w0 || t > w1) continue;
-      grow(atKey(keys, i, isOut: true));
-      grow(atKey(keys, i, isOut: false));
+      for (final isOut in const [true, false]) {
+        grow(atKey(keys, i, isOut: isOut));
+        fastest =
+            math.max(fastest, sideSpeedAtKey(keys, i, isOut: isOut).abs());
+      }
     }
     if (keys.length >= 2) {
       final t0 = math.max(rationalSeconds(keys.first.time), w0);
@@ -1256,7 +1290,7 @@ const double maxInfluence = 10.0;
       }
     }
   }
-  final pad = ((hi - lo).abs() < 1e-5 ? 1.0 : hi - lo) * 0.15;
+  final pad = ((hi - lo).abs() < 1e-5 * fastest ? 1.0 : hi - lo) * 0.15;
   return (lo - pad, hi + pad);
 }
 

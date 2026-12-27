@@ -710,6 +710,67 @@ void envelopeShapeTests() {
     }
   });
 
+  test('a half parted from a straight key turns on the acceleration graph', () {
+    for (final fast in [1.0, 5000.0]) {
+      final keys = [key(0, 1, 0), key(2, 1, 2 * fast), key(5, 1, 5 * fast)];
+      expect(sidesTogether(keys, 1, acceleration: true), isTrue);
+      final parted = [
+        keys[0],
+        keyWithSidesApart(keys, 1, acceleration: true),
+        keys[2]
+      ];
+      expect(sidesTogether(parted, 1, acceleration: true), isFalse);
+      final (lo, hi) = fitAccelerationRange([parted]);
+      expect(hi - lo, greaterThan(0.1),
+          reason: 'the first step apart does not fill the graph');
+      for (final target in [40.0, -40.0]) {
+        final turned = [
+          keys[0],
+          keyWithAcceleration(parted, 1, target, isOut: true)!,
+          keys[2]
+        ];
+        expect(sideAccelerationAtKey(turned, 1, isOut: true),
+            closeTo(target, 1e-3));
+        expect(sideAccelerationAtKey(turned, 1, isOut: false).abs(),
+            lessThan(1e-3 * fast));
+      }
+    }
+  });
+
+  test('straight keys on one fast line are one point on acceleration', () {
+    BridgeKeyframe on(int frame) => BridgeKeyframe(
+        time: rat(frame, 25),
+        value: frame / 25 * 24000.7,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear());
+    const third = 1 / 3;
+    for (var at = 90001; at < 90100; at += 7) {
+      final keys = [on(at - 1), on(at), on(at + 3)];
+      double speed(int a) =>
+          (keys[a + 1].value - keys[a].value) /
+          (rationalSeconds(keys[a + 1].time) - rationalSeconds(keys[a].time));
+      BridgeSideInterp side(double speed) => BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: speed, influence: third));
+      final eased = [
+        for (final (i, k) in keys.indexed)
+          BridgeKeyframe(
+              time: k.time,
+              value: k.value,
+              interpIn: side(speed(i == 0 ? 0 : i - 1)),
+              interpOut: side(speed(i == 2 ? 1 : i)))
+      ];
+      expect(sidesTogether(eased, 1, acceleration: true), isTrue,
+          reason: 'at $at');
+      final parted = [
+        eased[0],
+        keyWithSidesApart(eased, 1, acceleration: true),
+        eased[2]
+      ];
+      expect(sidesTogether(parted, 1, acceleration: true), isFalse,
+          reason: 'at $at');
+    }
+  });
+
   test('parting a point keeps its arriving side as it was', () {
     final keys = [key(0, 1, 0), key(2, 1, 100), key(5, 1, 250)];
     final parted = keyWithSidesApart(keys, 1);

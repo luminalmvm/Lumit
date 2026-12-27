@@ -671,8 +671,7 @@ void applyKeyEaseToSelection({
 bool keyHandlesSplit(List<BridgeKeyframe> keys, int i) {
   bool eased(BridgeSideInterp s) =>
       s is BridgeSideInterp_Bezier || s is BridgeSideInterp_Auto;
-  return i > 0 &&
-      i + 1 < keys.length &&
+  return keyHasTwoSides(keys, i) &&
       eased(keys[i].interpIn) &&
       eased(keys[i].interpOut) &&
       !sameSpeed(sideSpeedAtKey(keys, i, isOut: false),
@@ -680,11 +679,7 @@ bool keyHandlesSplit(List<BridgeKeyframe> keys, int i) {
 }
 
 bool keyHasTwoSides(List<BridgeKeyframe> keys, int i) =>
-    i > 0 &&
-    i + 1 < keys.length &&
-    [keys[i - 1], keys[i]].every((k) =>
-        k.interpOut is! BridgeSideInterp_Hold &&
-        k.interpOut is! BridgeSideInterp_Dynamic);
+    spanShapes(keys, i - 1) && spanShapes(keys, i);
 
 void setSidesApartOnSelection({
   required List<GraphChannel> channels,

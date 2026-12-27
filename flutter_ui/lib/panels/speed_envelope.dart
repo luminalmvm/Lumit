@@ -616,15 +616,16 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     // A caught set moves together, by the same amount the dragged point
     // moved. Its own points keep whatever spread they had — a selection is
     // for shifting a shape, not for flattening it.
-    if (_shifting) {
-      final by = speed - _grabbedAt;
+    if (held != null) {
+      double moved(double was) =>
+          was == _grabbedAt ? speed : was + speed - _grabbedAt;
       final speeds = envelopeSpeeds(keys);
       final arrivals = envelopeArrivals(keys);
       var touched = false;
       for (var i = 0; i < speeds.length; i++) {
-        if (_selected.contains('${clip.id}#$i')) {
-          speeds[i] += by;
-          arrivals[i] += by;
+        if (_shifting ? _selected.contains('${clip.id}#$i') : i == index) {
+          speeds[i] = moved(speeds[i]);
+          arrivals[i] = moved(arrivals[i]);
           touched = true;
         }
       }

@@ -675,6 +675,76 @@ void main() {
       expect(turn(isOut: false),
           closeTo(turn(isOut: true), turn(isOut: true).abs() * 1e-5),
           reason: 'both sides went with the point');
+
+      final was = opacityKeys(p.layer)[1].time;
+      await _drag(tester, out, const Offset(30, 0));
+      expect(opacityKeys(p.layer)[1].time, isNot(was));
+      expect(into, findsNothing, reason: 'one point wherever it goes in time');
+    });
+
+    testWidgets('a key after a hold is one point while it is at one height',
+        (tester) async {
+      final p = withLayer();
+      p.layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (f, out) in const [
+            (0, BridgeSideInterp.hold()),
+            (100, BridgeSideInterp.linear()),
+            (200, BridgeSideInterp.linear()),
+          ])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: 40,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: out,
+            ),
+        ]),
+      );
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final base =
+          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#1';
+      final out = find.byKey(ValueKey<String>('$base-out'));
+      expect(find.byKey(ValueKey<String>('$base-in')), findsNothing);
+      await _drag(tester, out, const Offset(0, -40));
+      final keys = opacityKeys(p.layer);
+      expect(keys[0].interpOut, isA<BridgeSideInterp_Hold>());
+      expect(sideSpeedAtKey(keys, 1, isOut: true).abs(), greaterThan(1e-3));
+    });
+
+    testWidgets('a point leaves room for its own handles, and they join halves',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 200, 300, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final base =
+          '${p.layer.internallayerId}/transform/opacity@opacity#1';
+      final point = find.byKey(ValueKey<String>('graph-key-$base-out'));
+      final into = find.byKey(ValueKey<String>('graph-key-$base-in'));
+      final handle = find.byKey(ValueKey<String>('graph-handle-$base-out'));
+      await tester.tap(point);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(handle).dx - tester.getCenter(point).dx,
+          lessThan(16),
+          reason: 'near enough for the two to share the space');
+      expect(tester.getRect(point).right,
+          lessThanOrEqualTo(tester.getRect(handle).left + 1.01));
+
+      await _drag(tester, point, const Offset(0, -30));
+      await tester.tap(point, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+      await tester.pumpAndSettle();
+      final level = tester.getCenter(handle);
+      await _drag(tester, handle, const Offset(0, 40));
+      expect(into, findsOneWidget);
+      await _drag(tester, handle, level - tester.getCenter(handle));
+      expect(into, findsNothing,
+          reason: 'a handle brought level makes them one as a half does');
     });
 
     testWidgets('halves of points close together never cover each other',

@@ -164,6 +164,47 @@ void main() {
     expect(frameAt('0@1'), closeTo(3 * one + 12, 0.01));
   });
 
+  testWidgets('a group playing backwards has the leaving half on the left',
+      (tester) async {
+    final (comp, layer, p) = scene([[(0, 4), (4, 0)]], linear);
+    layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: keyed(
+            [(0, 0), (2, 80), (4, 90)], const BridgeSideInterp.linear()));
+    p.uiState.model.refresh();
+    tester.view.physicalSize = const Size(1440, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1440, 600),
+    ));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tl-graph')));
+    await tester.pump();
+    final id = layer.internallayerId;
+    await tester.tap(find.byKey(ValueKey<String>('tl-twirl-$id')));
+    await tester.pump();
+    await tester.tap(find.text('Transform'));
+    await tester.pump();
+    await tester.tap(find.text('Opacity').first);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+    await tester.pumpAndSettle();
+
+    Finder part(String of, String side) => find.byKey(
+        ValueKey<String>('graph-$of-$id/transform/opacity@opacity#1-$side'));
+    final out = part('key', 'out');
+    expect(tester.getRect(out).right,
+        closeTo(tester.getRect(part('key', 'in')).left, 0.01));
+    await tester.tap(out);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(part('handle', 'out')).dx,
+        lessThan(tester.getRect(out).left));
+  });
+
   for (final (name, curve, grab, by) in const [
     ('slowed', [(0, 0.0), (10, 5.0)], 96, -24),
     ('reversed', [(0, 10.0), (10, 0.0)], 192, 12),
