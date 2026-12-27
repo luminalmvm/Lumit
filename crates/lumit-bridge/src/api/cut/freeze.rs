@@ -103,6 +103,7 @@ impl Edit<'_> {
         frozen.audible = sound;
         frozen.takes.clear();
         frozen.transition = None;
+        frozen.edges = Default::default();
         self.rows[r].exclude_from_ripple = false;
         let mut cut = self.under_razor(&[r], at);
         cut.push(clip);
