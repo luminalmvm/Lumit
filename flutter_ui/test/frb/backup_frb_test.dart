@@ -288,9 +288,10 @@ void main() {
     final first = open()..stamp('{}', path);
     await p.state.project!.save(path: path);
     first.saved(path);
-    while (first.status != BackupStatus.backedUp) {
+    for (var i = 0; i < 300 && first.status != BackupStatus.backedUp; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
+    expect(first.status, BackupStatus.backedUp);
     first.dispose();
 
     final file = File(path).openSync(mode: FileMode.append)
@@ -301,7 +302,7 @@ void main() {
     } else {
       Process.runSync('chmod', ['000', path]);
     }
-    account.head = {'n': 9, 'hash': 'f' * 64, 'device': 'Laptop'};
+    account.head = {'n': 9, 'hash': '', 'device': 'Laptop'};
 
     final backup = open();
     addTearDown(backup.dispose);
