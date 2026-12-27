@@ -423,6 +423,26 @@ fn file_new_keeps_the_exported_depth_camera_and_cut_out() {
         mean_reprojection_px: 0.0,
         notes: vec![],
     };
+    let queued = || {
+        queue_add(
+            doc.clone(),
+            comp.id(),
+            "Shot".into(),
+            &BridgeExportSpec::default(),
+            "shot.mp4",
+            false,
+        )
+        .unwrap()
+    };
+    let earlier = queued();
+    track::publish(footage.id(), 25.0, 6, solve.clone());
+    let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
+    let later = queued();
+    track::forget(&[footage.id()]);
+    assert!(held.upgrade().is_some());
+    queue_cancel(later);
+    assert!(held.upgrade().is_none());
+    queue_cancel(earlier);
     track::publish(footage.id(), 25.0, 6, solve);
     let dir = tempfile::tempdir().unwrap();
     let render = |name: &str, close: bool| {

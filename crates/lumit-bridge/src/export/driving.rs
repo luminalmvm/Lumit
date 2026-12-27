@@ -319,6 +319,10 @@ fn add(
     group: Option<u32>,
     start: bool,
 ) -> u32 {
+    let waiting = match &source {
+        Source::Document(doc) => Some(ExportAnalyses::new(doc)),
+        Source::Job { .. } => None,
+    };
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     drain(&mut guard);
     let id = guard.next_id;
@@ -326,16 +330,6 @@ fn add(
     let relinks = match &source {
         Source::Document(doc) => crate::relink::under_way(doc.id),
         Source::Job { .. } => Vec::new(),
-    };
-    let waiting = match &source {
-        Source::Document(doc) => {
-            let shared = guard.queue.last().and_then(|item| match &item.source {
-                Source::Document(other) if Arc::ptr_eq(doc, other) => item.waiting.clone(),
-                _ => None,
-            });
-            Some(shared.unwrap_or_else(|| ExportAnalyses::new(doc)))
-        }
-        Source::Job { .. } => None,
     };
     guard.queue.push(Item {
         id,
