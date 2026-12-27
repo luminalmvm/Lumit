@@ -299,11 +299,29 @@ fn a_proxy_attached_while_away_is_still_there_after_the_return() {
     elsewhere
         .proxies
         .insert(id, proxy("/home/capture_proxy.mov"));
+    let there = elsewhere.proxies.get_mut(&id).unwrap();
+    there.media.relative_path = "media/capture_proxy.mov".into();
+    there.media.extra.insert(MediaRef::SENT_BY_NAME.into(), true.into());
     let differs = crate::shared::footprint(&back, &elsewhere);
     assert!(
         differs.is_empty(),
         "a file kept in another place is no change"
     );
+    let switch = Op::SetItemProxy {
+        id,
+        proxy: Some(Box::new(crate::model::ProxyRef {
+            enabled: false,
+            ..back.proxy(id).unwrap().clone()
+        })),
+    };
+    let was = apply(&mut Document::clone(&back), &switch).unwrap();
+    let there = elsewhere.proxies.get_mut(&id).unwrap();
+    there.media.relative_path = "different.mov".into();
+    there.media.absolute_path = "/home/different.mov".into();
+    crate::shared::land(&mut elsewhere, &switch, Some(&was)).unwrap();
+    let result = elsewhere.proxy(id).unwrap();
+    assert!(!result.enabled);
+    assert_eq!(result.media.on_disk(), "/home/different.mov");
 }
 
 /// An edit made on top of a held one is held with it. Deleting an item

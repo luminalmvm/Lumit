@@ -4,7 +4,7 @@
 //! Pure functions over documents and ops. Any thread.
 
 use crate::captions::{cues::Cue, CaptionsEdit};
-use crate::model::{Composition, Document, LayerKind, ProjectItem};
+use crate::model::{Composition, Document, LayerKind, MediaRef, ProjectItem, ProxyRef};
 use crate::ops::{apply, Op, OpError};
 use crate::template::feed::Data;
 use crate::transcript::{TranscriptEdit, Word};
@@ -85,10 +85,21 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         )+};
     }
     by_item!(footage_trims, footage_markers, transcripts);
-    for id in before.proxies.keys().chain(after.proxies.keys()) {
+    let shared_proxy = |proxy: Option<&ProxyRef>| {
+        let mut value = serde_json::to_value(proxy)?;
+        if let Some(media) = value.get_mut("media").and_then(Value::as_object_mut) {
+            media.remove(MediaRef::SENT_BY_NAME);
+            if let Some(Value::String(path)) = media.get_mut("relative_path") {
+                let name = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+                *path = name.to_owned();
+            }
+        }
+        Ok::<_, serde_json::Error>(value)
+    };
+    for id in before.proxies.keys().chain(after.proxies.keys().filter(|id| !before.proxies.contains_key(*id))) {
         let (was, now) = (before.proxies.get(id), after.proxies.get(id));
         if was != now {
-            match (serde_json::to_value(was), serde_json::to_value(now)) {
+            match (shared_proxy(was), shared_proxy(now)) {
                 (Ok(was), Ok(now)) => walk(*id, &was, &now, &mut "proxy".into(), &mut keys),
                 _ => {
                     keys.insert((*id, "proxy".into()));
@@ -452,6 +463,23 @@ fn merged_children(was: &Op, mine: &Op, now: &Op) -> Option<Option<Op>> {
 fn merged_op(was: &Op, mine: &Op, now: &Op) -> Option<Op> {
     if let Some(merged) = merged_children(was, mine, now) {
         return merged;
+    }
+    if let (
+        Op::SetItemProxy { proxy: Some(old), .. },
+        Op::SetItemProxy { id, proxy: Some(edit) },
+        Op::SetItemProxy { proxy: Some(here), .. },
+    ) = (was, mine, now) {
+        let switched = |p: &ProxyRef| p.media == old.media && p.extra == old.extra && p.enabled != old.enabled;
+        let (file, switch) = if switched(edit) {
+            (here, edit)
+        } else if switched(here) {
+            (edit, here)
+        } else {
+            return None;
+        };
+        let mut proxy = file.clone();
+        proxy.enabled = switch.enabled;
+        return Some(Op::SetItemProxy { id: *id, proxy: Some(proxy) });
     }
     let value = |op| serde_json::to_value(op).ok();
     let (was, mine, now) = (value(was)?, value(mine)?, value(now)?);
