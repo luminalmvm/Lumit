@@ -526,7 +526,8 @@ pub fn warm(jobs: Vec<Job>) {
         .name("lumit-track-warm".into())
         .spawn(move || {
             for (mut job, flag) in pending {
-                if flag.load(Ordering::Relaxed) {
+                let running = || self::jobs().lock().ok()?.running.clone();
+                if !crate::retained::settled(job.media, &flag, running) {
                     continue;
                 }
                 job.analyse = false;

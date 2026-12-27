@@ -69,6 +69,18 @@ use std::sync::Weak;
 #[derive(Default)]
 pub(crate) struct Warming(HashMap<Uuid, Weak<AtomicBool>>);
 
+pub(crate) fn settled(
+    id: Uuid,
+    flag: &AtomicBool,
+    running: impl Fn() -> Option<(Uuid, Arc<AtomicBool>)>,
+) -> bool {
+    let stopping = || running().is_some_and(|(r, stop)| r == id && stop.load(Ordering::Relaxed));
+    while !flag.load(Ordering::Relaxed) && stopping() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    !flag.load(Ordering::Relaxed)
+}
+
 impl Warming {
     pub(crate) fn register(&mut self, id: Uuid) -> Arc<AtomicBool> {
         let flag = self.0.get(&id).and_then(Weak::upgrade).unwrap_or_default();

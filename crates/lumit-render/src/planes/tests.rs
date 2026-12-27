@@ -582,6 +582,30 @@ fn closing_stops_an_unfinished_depth_analysis() {
 }
 
 #[test]
+fn a_project_reopened_while_its_analysis_stops_reads_the_one_on_disk() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (made, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
+    write_sidecar(dir.path(), PlaneKey::new(&fingerprint(), settings()), &made);
+    let instance = Uuid::now_v7();
+    let running = Some((instance, Arc::new(AtomicBool::new(true))));
+    jobs().lock().unwrap().running = running;
+    warm(vec![PlaneJob { instance, ..job(4) }]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    finish(instance, None, true);
+    for _ in 0..500 {
+        if analysed(instance).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(analysed(instance).is_some());
+    forget(&[instance]);
+    set_test_cache_dir(None);
+}
+
+#[test]
 fn copies_of_an_effect_hold_one_analysis_between_them() {
     let _guard = serially();
     let dir = tempfile::tempdir().expect("a temp dir");

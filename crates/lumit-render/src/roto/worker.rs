@@ -483,7 +483,8 @@ pub(super) fn warm(jobs: Vec<RotoJob>) {
         .name("lumit-roto-warm".into())
         .spawn(move || {
             for (mut job, flag) in pending {
-                if flag.load(Ordering::Relaxed) {
+                let running = || super::jobs().lock().ok()?.running.clone();
+                if !crate::retained::settled(job.instance, &flag, running) {
                     continue;
                 }
                 job.propagate = false;

@@ -927,7 +927,8 @@ pub fn warm(jobs: Vec<PlaneJob>) {
         .name("lumit-planes-warm".into())
         .spawn(move || {
             for (mut job, flag) in pending {
-                if flag.load(Ordering::Relaxed) {
+                let running = || self::jobs().lock().ok()?.running.clone();
+                if !crate::retained::settled(job.instance, &flag, running) {
                     continue;
                 }
                 job.analyse = false;
