@@ -61,8 +61,7 @@ pub(super) fn export(
         };
         for (_, cell) in read.files {
             let file = version::cell_file(&data.file, &cell);
-            if !lumit_core::connections::allowed(&cell) || !lumit_core::connections::permits(&file)
-            {
+            if !version::cell_allowed(&cell, &file) {
                 return Err(format!("Missing footage: {}", file.display()));
             }
             if file.is_file() && footage_at(&doc, &file).is_none() && !wanted.contains(&file) {

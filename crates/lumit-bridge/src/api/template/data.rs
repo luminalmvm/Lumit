@@ -14,7 +14,7 @@ use lumit_core::model::{Document, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::template::data::{self, Format, Table};
 use lumit_core::template::feed::{self, Data, Feeds};
-use lumit_core::template::version::{cell_file, feed_copy, footage_at, refeed_ops};
+use lumit_core::template::version::{cell_allowed, cell_file, feed_copy, footage_at, refeed_ops};
 use uuid::Uuid;
 
 use crate::api::{composition::CompositionReference, layer::LayerReference, BridgeError};
@@ -147,8 +147,7 @@ impl CompositionReference {
             };
             for (_, cell) in read.files {
                 let file = cell_file(&data.file, &cell);
-                if !lumit_core::connections::allowed(&cell)
-                    || !lumit_core::connections::permits(&file)
+                if !cell_allowed(&cell, &file)
                     || !file.is_file()
                     || footage_at(&*self.document()?, &file).is_some()
                 {
