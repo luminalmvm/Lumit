@@ -264,7 +264,9 @@ class TurnsAndDegreesField extends StatefulWidget {
     this.setExpression,
   });
 
-  static const double width = 30 + 3 + 54;
+  static const double width = valueCellWidth;
+  static const double _turns = 27;
+  static const double _gap = 3;
 
   /// The whole turns in an angle, toward zero — so −370° reads as −1 turn and
   /// −10°, which is how it is spoken.
@@ -298,7 +300,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 30,
+          width: TurnsAndDegreesField._turns,
           child: DragValueField(
             key: ValueKey<String>('angle-turns-${widget.keyName}'),
             value: turns,
@@ -334,9 +336,11 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             setExpression: widget.setExpression,
           ),
         ),
-        const SizedBox(width: 3),
+        const SizedBox(width: TurnsAndDegreesField._gap),
         Flexible(child: SizedBox(
-          width: 54,
+          width: TurnsAndDegreesField.width -
+              TurnsAndDegreesField._turns -
+              TurnsAndDegreesField._gap,
           child: DragValueField(
             key: ValueKey<String>('angle-degrees-${widget.keyName}'),
             value: rest,
