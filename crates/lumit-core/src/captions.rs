@@ -492,7 +492,7 @@ mod tests {
             Err(OpError::BadIndex)
         );
         assert_eq!(both(split.clone(), gone(5)), Err(OpError::BadIndex));
-        assert_eq!(both(split.clone(), split), Err(OpError::BadIndex));
+        assert_eq!(both(split.clone(), split.clone()), Err(OpError::BadIndex));
         let insert = Op::EditCaptions {
             comp,
             layer,
@@ -505,6 +505,31 @@ mod tests {
         assert_eq!(both(insert.clone(), insert), Err(OpError::BadIndex));
         assert_eq!(both(gone(5), gone(5)), Err(OpError::BadIndex));
         assert_eq!(both(gone(6), gone(5)).unwrap(), "c1 c2 c3 c4 c5");
+
+        for (edits, chosen) in [
+            (vec![retyped("mine")], "c1 c2 c3 c4 c5 mine c7"),
+            (
+                vec![retyped("mine"), retyped("again")],
+                "c1 c2 c3 c4 c5 again c7",
+            ),
+            (vec![gone(5)], "c1 c2 c3 c4 c5 c7"),
+            (vec![split], "c1 c2 c3 c4 c5 left right c7"),
+        ] {
+            let (mut own, mut met) = (doc.clone(), doc.clone());
+            let mine: Vec<_> = edits
+                .into_iter()
+                .map(|op| (op.clone(), crate::ops::apply(&mut own, &op).unwrap()))
+                .collect();
+            crate::ops::apply(&mut met, &retyped("theirs")).unwrap();
+            let away = crate::shared::plan_merge(&doc, met.clone(), &mine);
+            assert!(away.refused.is_empty() && away.clean.is_empty());
+            assert_eq!(away.merged, met);
+            assert_eq!(away.conflicts.len(), 1);
+            for (op, was) in &away.conflicts[0].ops {
+                crate::shared::land(&mut met, op, Some(was)).unwrap();
+            }
+            assert_eq!(shown(&met, comp, layer).join(" "), chosen);
+        }
     }
 
     #[test]

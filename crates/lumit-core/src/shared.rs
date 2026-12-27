@@ -579,6 +579,10 @@ mod timed;
 /// else has since shortened names a place that no longer exists. Refusing it
 /// would lose the layer and every edit made to it, so it lands at the end.
 pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), OpError> {
+    land_as(doc, op, was, false)
+}
+
+fn land_as(doc: &mut Document, op: &Op, was: Option<&Op>, over: bool) -> Result<(Op, Op), OpError> {
     if let Op::Batch { ops } = op {
         // A batch's inverse runs backwards, so its last member answers the
         // first.
@@ -590,7 +594,7 @@ pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), O
         let mut inverses: Vec<Op> = Vec::with_capacity(ops.len());
         for member in ops {
             let old = olds.as_mut().and_then(Iterator::next);
-            match land(doc, member, old) {
+            match land_as(doc, member, old, over) {
                 Ok((op, inverse)) => {
                     landed.push(op);
                     inverses.push(inverse);
@@ -614,7 +618,7 @@ pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), O
         return Ok((Op::Batch { ops: landed }, Op::Batch { ops: inverses }));
     }
     if let Some(was) = was {
-        if let Some(moved) = timed::followed(doc, op, was)? {
+        if let Some(moved) = timed::followed(doc, op, was, over)? {
             let inverse = apply(doc, &moved)?;
             return Ok((moved, inverse));
         }
@@ -713,9 +717,16 @@ pub fn plan_merge(base: &Document, mut theirs: Document, mine: &[(Op, Op)]) -> M
             }
         }
         let mut trial = merge.merged.clone();
-        let Ok(landed) = land(&mut trial, op, Some(was)) else {
+        let landed = land(&mut trial, op, Some(was));
+        let clash = landed.is_err();
+        let Ok(landed) = landed.or_else(|_| land_as(&mut trial, op, Some(was), true)) else {
             merge.refused.push(op.clone());
             continue;
+        };
+        let pair = if clash {
+            landed.clone()
+        } else {
+            (op.clone(), was.clone())
         };
         let keys = footprint(&merge.merged, &trial);
         if keys.is_empty() {
@@ -725,26 +736,23 @@ pub fn plan_merge(base: &Document, mut theirs: Document, mine: &[(Op, Op)]) -> M
             .conflicts
             .iter_mut()
             .find(|c| any_overlap(&keys, &c.keys));
-        match held {
-            Some(conflict) => {
-                conflict.keys.extend(keys);
-                conflict.ops.push((op.clone(), was.clone()));
-            }
-            None if any_overlap(&keys, &their_keys) => {
-                if meant.is_none() {
-                    let mut with = merge.merged.clone();
-                    let _ = land(&mut with, op, Some(was));
-                    meant = Some(with);
-                }
-                merge.conflicts.push(Conflict {
-                    keys,
-                    ops: vec![(op.clone(), was.clone())],
-                });
-            }
-            None => {
-                merge.clean.push(landed);
-                merge.merged = trial;
-            }
+        if held.is_none() && !clash && !any_overlap(&keys, &their_keys) {
+            merge.clean.push(landed);
+            merge.merged = trial;
+            continue;
+        }
+        if clash || meant.is_none() {
+            let with = meant.get_or_insert_with(|| merge.merged.clone());
+            let _ = land(with, &pair.0, Some(&pair.1));
+        }
+        if let Some(conflict) = held {
+            conflict.keys.extend(keys);
+            conflict.ops.push(pair);
+        } else {
+            merge.conflicts.push(Conflict {
+                keys,
+                ops: vec![pair],
+            });
         }
     }
     merge

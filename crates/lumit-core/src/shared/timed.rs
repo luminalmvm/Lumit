@@ -75,7 +75,13 @@ impl Timed for Cue {
     }
 }
 
-fn locate<T: Timed>(here: &[T], at: usize, gone: &[T], added: &[T]) -> Result<usize, OpError> {
+fn locate<T: Timed>(
+    here: &[T],
+    at: usize,
+    gone: &[T],
+    added: &[T],
+    over: bool,
+) -> Result<usize, OpError> {
     if gone.is_empty() {
         let Some(first) = added.first() else {
             return Ok(at);
@@ -124,7 +130,7 @@ fn locate<T: Timed>(here: &[T], at: usize, gone: &[T], added: &[T]) -> Result<us
     find(T::eq)
         .or_else(|| find(|a, b| a.span() == b.span() && a.same_text(b)))
         .or_else(|| {
-            if added.len() != gone.len() {
+            if added.len() != gone.len() && !over {
                 return None;
             }
             find(|a, b| a.span() == b.span()).or_else(|| {
@@ -144,11 +150,12 @@ fn follow<T: Timed>(
     remove: usize,
     gone: &[T],
     added: &mut [T],
+    over: bool,
 ) -> Result<(), OpError> {
     if gone.len() != remove {
         return Err(OpError::BadIndex);
     }
-    *at = locate(here, *at, gone, added)?;
+    *at = locate(here, *at, gone, added, over)?;
     if added.len() != remove {
         if let [old] = gone {
             here[*at].split(old, added);
@@ -158,7 +165,7 @@ fn follow<T: Timed>(
             if now == old {
                 continue;
             }
-            if !now.same_text(old) && !mine.same_text(old) && !mine.same_text(now) {
+            if !over && !now.same_text(old) && !mine.same_text(old) && !mine.same_text(now) {
                 return Err(OpError::BadIndex);
             }
             let value = |entry: &T| serde_json::to_value(entry).map_err(|_| OpError::BadIndex);
@@ -172,7 +179,12 @@ fn follow<T: Timed>(
     Ok(())
 }
 
-pub(super) fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<Op>, OpError> {
+pub(super) fn followed(
+    doc: &Document,
+    op: &Op,
+    was: &Op,
+    over: bool,
+) -> Result<Option<Op>, OpError> {
     match (op, was) {
         (Op::EditCaptions { comp, layer, edit }, Op::EditCaptions { edit: was, .. }) => {
             let (CaptionsEdit::Cues { at, remove, cues }, CaptionsEdit::Cues { cues: gone, .. }) =
@@ -190,7 +202,7 @@ pub(super) fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<Op>, 
                 return Ok(None);
             };
             let (mut at, mut cues) = (*at, cues.clone());
-            follow(&here.cues, &mut at, *remove, gone, &mut cues)?;
+            follow(&here.cues, &mut at, *remove, gone, &mut cues, over)?;
             Ok(Some(Op::EditCaptions {
                 comp: *comp,
                 layer: *layer,
@@ -213,7 +225,7 @@ pub(super) fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<Op>, 
                 return Ok(None);
             };
             let (mut at, mut words) = (*at, words.clone());
-            follow(&here.words, &mut at, *remove, gone, &mut words)?;
+            follow(&here.words, &mut at, *remove, gone, &mut words, over)?;
             Ok(Some(Op::EditTranscript {
                 item: *item,
                 edit: Box::new(TranscriptEdit::Words {
@@ -270,6 +282,7 @@ mod tests {
             1,
             &[cue("Yeah.", 5)],
             &mut correction,
+            false,
         );
         assert_eq!(result, Err(OpError::BadIndex));
     }
@@ -283,7 +296,8 @@ mod tests {
                 &mut 0,
                 1,
                 &[cue("He.", 5)],
-                &mut correction
+                &mut correction,
+                false
             ),
             Err(OpError::BadIndex)
         );
@@ -304,7 +318,7 @@ mod tests {
         let mut named = old.clone();
         named.speaker = Some(id);
         let mut added = [word("going", 0), word("to", 1)];
-        follow(&[named], &mut 0, 1, &[old], &mut added).unwrap();
+        follow(&[named], &mut 0, 1, &[old], &mut added, false).unwrap();
         assert!(added.iter().all(|w| w.speaker == Some(id)));
     }
 
@@ -314,7 +328,7 @@ mod tests {
         let mut wrapped = old.clone();
         wrapped.breaks = vec![1, 3];
         let mut added = [cue("one two", 1)];
-        follow(&[wrapped], &mut 0, 1, &[old], &mut added).unwrap();
+        follow(&[wrapped], &mut 0, 1, &[old], &mut added, false).unwrap();
         assert_eq!(added[0].breaks, [1]);
     }
 
@@ -326,7 +340,7 @@ mod tests {
         retimed.words[0].emphasis = true;
         let mut added = [old.clone()];
         added[0].offset = Some([0.0, 5.0]);
-        follow(&[retimed], &mut 0, 1, &[old], &mut added).unwrap();
+        follow(&[retimed], &mut 0, 1, &[old], &mut added, false).unwrap();
         assert!(added[0].words[0].emphasis);
     }
 
@@ -344,6 +358,7 @@ mod tests {
                 1,
                 std::slice::from_ref(&old),
                 &mut added,
+                false,
             )
             .unwrap();
             assert!(added[0].same_text(&corrected));
@@ -353,7 +368,7 @@ mod tests {
     #[test]
     fn undo_respects_edit_order_and_tied_starts() {
         let rest = [cue("seven", 7), cue("two", 2), cue("three", 3)];
-        assert_eq!(locate(&rest, 1, &[], &[cue("eight", 8)]), Ok(1));
-        assert_eq!(locate(&rest[..1], 1, &[], &[cue("also", 7)]), Ok(1));
+        assert_eq!(locate(&rest, 1, &[], &[cue("eight", 8)], false), Ok(1));
+        assert_eq!(locate(&rest[..1], 1, &[], &[cue("also", 7)], false), Ok(1));
     }
 }
