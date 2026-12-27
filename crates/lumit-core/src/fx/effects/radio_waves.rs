@@ -45,10 +45,7 @@ pub const RADIO_WAVES_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     ),
 )]
 pub struct RadioWaves {
-    /// Where the waves are emitted, px@comp (point parameters are PIXELS). The
-    /// schema default is nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
+    /// Where the waves are emitted, px@comp (point parameters are PIXELS).
     #[slider(label = "Producer x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 

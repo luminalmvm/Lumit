@@ -88,9 +88,7 @@ struct VibrancyParams {
 }
 
 /// One resolved exposure (docs/08 §3.16): a single scene-linear gain on the
-/// RGB channels. `factor` is `2^stops`, computed host-side so the CPU
-/// reference and the kernel multiply by the identical number; alpha is
-/// untouched. `factor == 1.0` (0 stops) is the bit-exact neutral point.
+/// RGB channels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ExposureOp {
     /// The Stops the factor was made from, for the matted branch.
@@ -405,10 +403,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one colour balance (docs/08 §3.10, as amended) to a
-    /// linear working texture, returning a new texture of the same size.
-    /// One pointwise pass; the §2.2 unpremultiply wrap is fused into the
-    /// kernel, and fully neutral parameters short-circuit inside it.
     pub fn colour_balance(
         &self,
         ctx: &GpuContext,
@@ -441,10 +435,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one saturation (docs/08 §3.10, as amended) to a linear
-    /// working texture, returning a new texture of the same size. One
-    /// pointwise pass; the §2.2 unpremultiply wrap is fused into the
-    /// kernel, and saturation 1 short-circuits inside it.
     pub fn saturation(
         &self,
         ctx: &GpuContext,
@@ -474,10 +464,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one vibrancy (docs/08 §3.10) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; the §2.2
-    /// unpremultiply wrap is fused into the kernel, and amount 0 short-circuits
-    /// inside it to the bit-exact identity.
     pub fn vibrancy(
         &self,
         ctx: &GpuContext,
@@ -507,10 +493,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one exposure (docs/08 §3.16) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass: RGB × the
-    /// host-computed `factor`, alpha untouched; `factor == 1.0` short-circuits
-    /// to the input inside the kernel.
     pub fn exposure(
         &self,
         ctx: &GpuContext,
@@ -540,11 +522,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one temperature (docs/08 §3.20) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass: R × the
-    /// host-computed `gain_r`, G × `gain_g` and B × `gain_b`, alpha untouched;
-    /// gains of 1.0 all round (temperature and tint 0) short-circuit to the
-    /// input inside the kernel. Premultiplied, exactly like [`Self::exposure`].
     pub fn temperature(
         &self,
         ctx: &GpuContext,
@@ -578,10 +555,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one invert (docs/08 §3.23) to a linear working texture, returning a
-    /// new texture of the same size. One pointwise pass: `1 − u` per channel, the
-    /// §2.2 unpremultiply wrap fused into the kernel. There is no neutral
-    /// short-circuit (invert always inverts); Mix 0 is the identity.
     pub fn invert(
         &self,
         ctx: &GpuContext,
@@ -609,10 +582,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one tint (docs/08 §3.24) to a linear working texture, returning a
-    /// new texture of the same size. One pointwise pass: the luma-driven lerp
-    /// between the two mapped colours, the §2.2 unpremultiply wrap fused into the
-    /// kernel; Mix 0 is the identity.
     pub fn tint(
         &self,
         ctx: &GpuContext,
@@ -643,10 +612,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one contrast (docs/08 §3.18) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass: the
-    /// affine grade about mid-grey, the §2.2 unpremultiply wrap fused into the
-    /// kernel; `k == 1.0` short-circuits to the input inside the kernel.
     pub fn contrast(
         &self,
         ctx: &GpuContext,
@@ -674,10 +639,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one gamma (docs/08 §3.19) to a linear working texture, returning a
-    /// new texture of the same size. One pointwise pass: the per-channel power
-    /// curve `pow(max(u, 0), 1/gamma)`, the §2.2 unpremultiply wrap fused into
-    /// the kernel; `gamma == 1.0` short-circuits to the input inside the kernel.
     pub fn gamma(
         &self,
         ctx: &GpuContext,
@@ -707,10 +668,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Curves (docs/08 §3.30) to a linear working texture, returning
-    /// a new texture of the same size. One pointwise pass: the per-channel
-    /// curve then Master, alpha on its own curve, the §2.2 unpremultiply wrap
-    /// fused into the kernel; the identity curve set short-circuits inside it.
     pub fn curves(
         &self,
         ctx: &GpuContext,
@@ -745,10 +702,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Levels (docs/08 §3.31) to a linear working texture, returning
-    /// a new texture of the same size. One pointwise pass: the per-channel map
-    /// then Master, the §2.2 unpremultiply wrap fused into the kernel; neutral
-    /// rows short-circuit inside it.
     pub fn levels(
         &self,
         ctx: &GpuContext,
@@ -775,10 +728,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Brightness (docs/08 §3.32) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass: the
-    /// affine grade about mid-grey, the §2.2 unpremultiply wrap fused into the
-    /// kernel; the neutral pair short-circuits inside it.
     pub fn brightness(
         &self,
         ctx: &GpuContext,
@@ -808,11 +757,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Hue and saturation (docs/08 §3.33) to a linear working
-    /// texture, returning a new texture of the same size. One pointwise pass:
-    /// the HSV round trip with the master and six weighted ranges, the §2.2
-    /// unpremultiply wrap fused into the kernel; all-zero adjustments
-    /// short-circuit inside it.
     pub fn hue_saturation(
         &self,
         ctx: &GpuContext,
@@ -1023,9 +967,6 @@ struct ShadowHighlightParams {
 }
 
 impl FxEngine {
-    /// Apply one Posterize (docs/08 §3.58) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; the §2.2
-    /// unpremultiply wrap is fused into the kernel.
     pub fn posterize(
         &self,
         ctx: &GpuContext,
@@ -1055,10 +996,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Threshold (docs/08 §3.59) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; alpha is
-    /// untouched, so a thresholded picture keeps its shape. A bound `matte`
-    /// scales the level per pixel.
     pub fn threshold(
         &self,
         ctx: &GpuContext,
@@ -1117,9 +1054,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Photo filter (docs/08 §3.61) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; Density 0
-    /// short-circuits inside the kernel.
     pub fn photo_filter(
         &self,
         ctx: &GpuContext,

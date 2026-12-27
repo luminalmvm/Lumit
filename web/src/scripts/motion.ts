@@ -4,8 +4,6 @@
 //   data-rise    the same without the blur, for what holds a backdrop-blurred panel
 //   data-split   a heading whose words rise in one after another
 //   data-spot    a card the pointer lights
-//   data-tilt    a picture that leans toward the pointer
-//   data-count   a number that counts up to itself, with data-to and data-dec
 // A visitor who asks for less motion gets all of it already in place.
 import { eachPage, until } from "./page";
 
@@ -46,22 +44,6 @@ function split(el: HTMLElement) {
   el.classList.add("ready");
 }
 
-function count(el: HTMLElement) {
-  const to = Number(el.dataset.to ?? el.textContent);
-  const dec = Number(el.dataset.dec ?? 0);
-  if (calm || !Number.isFinite(to)) {
-    el.textContent = to.toFixed(dec);
-    return;
-  }
-  const start = performance.now();
-  const run = (t: number) => {
-    const k = Math.min(1, (t - start) / 1400);
-    el.textContent = (to * (1 - Math.pow(1 - k, 4))).toFixed(dec);
-    if (k < 1) requestAnimationFrame(run);
-  };
-  requestAnimationFrame(run);
-}
-
 eachPage((signal) => {
   const seen = until(
     signal,
@@ -71,7 +53,6 @@ eachPage((signal) => {
           if (!entry.isIntersecting) continue;
           const el = entry.target as HTMLElement;
           el.classList.add("shown");
-          if (el.dataset.count !== undefined) count(el);
           seen.unobserve(el);
         }
       },
@@ -81,32 +62,19 @@ eachPage((signal) => {
   for (const el of document.querySelectorAll<HTMLElement>("[data-split]")) {
     if (!calm) split(el);
   }
-  for (const el of document.querySelectorAll<HTMLElement>("[data-reveal], [data-rise], [data-split], [data-count]")) {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-reveal], [data-rise], [data-split]")) {
     seen.observe(el);
   }
   if (fine && !calm) pointer();
 });
 
-// The light and the lean that follow the pointer, on this page's cards.
+// The light that follows the pointer, on this page's cards.
 function pointer() {
   for (const el of document.querySelectorAll<HTMLElement>("[data-spot]")) {
     el.addEventListener("pointermove", (e) => {
       const r = el.getBoundingClientRect();
       el.style.setProperty("--mx", `${e.clientX - r.left}px`);
       el.style.setProperty("--my", `${e.clientY - r.top}px`);
-    });
-  }
-  for (const el of document.querySelectorAll<HTMLElement>("[data-tilt]")) {
-    const max = Number(el.dataset.tilt) || 5;
-    el.style.transition = "transform 200ms var(--ease-out)";
-    el.addEventListener("pointermove", (e) => {
-      const r = el.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width - 0.5;
-      const y = (e.clientY - r.top) / r.height - 0.5;
-      el.style.transform = `perspective(1100px) rotateY(${x * max}deg) rotateX(${-y * max}deg)`;
-    });
-    el.addEventListener("pointerleave", () => {
-      el.style.transform = "";
     });
   }
 }

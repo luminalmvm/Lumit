@@ -24,10 +24,16 @@ Precomp layer holding the shot.
 analysed, and the shot is analysed again by itself when one of them changes. Every other
 row reworks the result from the analysis already made. **Analyse** analyses the shot again.
 
+A new Stabilise analyses the part of the footage its layer shows, and a little either side.
+When the layer is lengthened, slipped, retimed or split, only the footage that has not been
+analysed yet is read, and dropped points stay dropped. Until that is done, the new part
+keeps the correction of the nearest analysed frame. **Frames** on *All frames* analyses the
+whole footage instead.
+
 The analysis of footage is kept in Lumit's cache and read back when the project is
 reopened. A Precomp layer is analysed again each time the project is opened.
 
-An export waits for an analysis that is still running.
+An export waits for an analysis that is still running, and for one that is out of date.
 
 ## Smooth motion and no motion
 

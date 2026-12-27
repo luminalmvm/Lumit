@@ -3,20 +3,14 @@
 //!
 //! **In plain terms.** Echo does not read its neighbours' *parameters*, it reads
 //! their *pictures*: the render decodes the layer's source at offsets −1…−16 and
-//! hands the whole list to the GPU pass beside the resolved op. Nothing
-//! about which frames those are is a control — the window follows from the
-//! `temporal` trait declared here — so what the effect resolves to is the trail
-//! itself: one weight per offset, the blend that combines them, and Mix.
-//!
-//! v1 status, unchanged by the migration: echoes are spaced one comp frame apart
-//! (a Spacing control is a later refinement), echo *k* sits at offset −k with
-//! intensity `decay^k`, and the trail is built from the layer's **source**
-//! frames rather than the upstream stack's output at those times.
+//! hands the whole list to the GPU pass beside the resolved op. Where the
+//! layer follows its own motion ([`crate::fx::follow`]) those pictures are the
+//! layer as the effects above leave it, built again at each echo's time.
 //!
 //! There is no CPU reference. The neighbour frames never reach the single-buffer
-//! CPU dispatcher, so the degradation rung renders Echo as identity, exactly as
-//! the old `Resolved::Echo` arm did; the §1.6 oracle is [`crate::fx::cpu::echo`],
-//! exercised directly from the lumit-gpu test, which can upload the neighbours.
+//! CPU dispatcher, so the degradation rung renders Echo as identity; the §1.6
+//! oracle is [`crate::fx::cpu::echo`], exercised directly from the lumit-gpu
+//! test, which can upload the neighbours.
 
 use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
@@ -95,10 +89,9 @@ pub struct Echo {
 
     /// Two effect-only compositing ORDERS first, then a divider (T21), then the
     /// order-independent light-combine blend modes. Behind draws each echo behind
-    /// the trail (ghosting); In front over it (the old "Normal"). The HSL / burn
-    /// / dodge modes a layer offers are omitted: they are ill-defined on a
-    /// premultiplied light trail (see §3.13 Open questions). Pre-release, no
-    /// migration — old stored indices simply re-map.
+    /// the trail (ghosting); In front over it. The HSL / burn / dodge modes a
+    /// layer offers are omitted: they are ill-defined on a premultiplied light
+    /// trail (see §3.13 Open questions).
     // After Effects' Echo Operator names where it has the same one:
     // Composite in back and in front, Add, Screen, Maximum, Minimum, and
     // Blend, the echoes averaged, last so the stored indices keep.
@@ -215,9 +208,6 @@ pub fn echo_time(echo: &crate::model::EffectInstance, lt: f64) -> Option<f64> {
         })
 }
 
-/// Echo's behaviour: no CPU reference (the neighbours are textures), so
-/// `apply_cpu` keeps its identity default — the passthrough the old
-/// `Resolved::Echo` arm was.
 pub struct EchoDef;
 
 impl EffectDef for EchoDef {

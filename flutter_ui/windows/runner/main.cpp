@@ -86,20 +86,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
 
-  // Lumit ships on Skia, pinned here so the shipped binary does not depend on
-  // how it was launched. Impeller on Windows is GLES over ANGLE with no
-  // partial repaint: it costs ~25 ms of raster thread per maximised frame
-  // against Skia's ~5 ms and measures 20-36 fps where Skia measures 99-146,
-  // so it cannot meet the 60 fps mandate
-  // (docs/impl/ui-performance.md 2.4/4.1/7.2). Flip this back to
-  // ImpellerSwitch::Default the day a Flutter upgrade's re-run of the 2.4 A/B
-  // shows Impeller clearing the mandate in the owner's conditions.
+  // Lumit ships on Skia. Impeller on Windows is GLES over ANGLE with no partial
+  // repaint, so it cannot meet the 60 fps mandate. Flip this back to
+  // ImpellerSwitch::Default the day a Flutter upgrade shows Impeller clearing
+  // it.
   project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
 
   // The engine draws the Viewer on the high performance card, and Flutter

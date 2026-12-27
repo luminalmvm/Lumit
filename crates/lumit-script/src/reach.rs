@@ -312,8 +312,7 @@ impl Reach {
         .ok_or_else(|| ScriptError::BadArgs("An export needs a file to write.".into()))
     }
 
-    /// Where a frame's PNG may go, by the rules an export keeps to. Only a
-    /// `.png` file is written.
+    /// Where a frame may go, by the rules an export keeps to.
     pub(crate) fn frame(
         &self,
         host: &dyn Host,

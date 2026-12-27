@@ -1,13 +1,6 @@
 //! Beam (docs/08 §3.73): a tapered shaft of light travelling between two points
 //! — AE's Beam.
 //!
-//! **In plain terms.** Two points, and a shaft of light drawn between them. Time
-//! says how far the beam's head has travelled, Length how many pixels its tail
-//! trails behind it, and the two thicknesses taper it from a fat root to a thin
-//! tip. The
-//! inside colour is the core, the outside colour the rim, and Softness is how
-//! much of the beam's width the one becomes the other in.
-//!
 //! It draws nothing that moves by itself: Time is an ordinary control the
 //! timeline keyframes, which is docs/08 §3.53's ruling and the reason a preview
 //! and an export cannot disagree about where the beam is.
@@ -37,15 +30,12 @@ pub struct Beam {
     #[slider(label = "Start x", min = 0.0, max = 3840.0, default = 240.0, unit = Px)]
     pub start_x: f32,
 
-    /// px@comp; see [`start_x`](Self::start_x).
     #[slider(label = "Start y", min = 0.0, max = 2160.0, default = 840.0, unit = Px)]
     pub start_y: f32,
 
-    /// px@comp; see [`start_x`](Self::start_x).
     #[slider(label = "End x", min = 0.0, max = 3840.0, default = 1680.0, unit = Px)]
     pub end_x: f32,
 
-    /// px@comp; see [`start_x`](Self::start_x).
     #[slider(label = "End y", min = 0.0, max = 2160.0, default = 240.0, unit = Px)]
     pub end_y: f32,
 
@@ -87,7 +77,6 @@ pub struct Beam {
     )]
     pub start_thickness: f32,
 
-    /// The beam's width at its head, px@comp.
     #[slider(
         label = "End thickness",
         min = 0.0,
@@ -137,23 +126,17 @@ pub struct Beam {
 }
 
 impl Beam {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    ///
-    /// Every reciprocal is taken here, once, and floored: a zero-length axis and
-    /// a zero-length drawn interval both degenerate rather than dividing by zero
-    /// (docs/14 §4). `active` is the §3.73 short-circuit — with the head and the
-    /// tail in the same place there is no beam, and Time 0 is the bit-exact
-    /// identity because of it.
+    /// Every reciprocal is floored: a zero-length axis and a zero-length drawn
+    /// interval both degenerate rather than dividing by zero (docs/14 §4). With
+    /// the head and the tail in the same place there is no beam, and Time 0 is
+    /// the bit-exact identity because of it.
     #[must_use]
     pub fn packed(self) -> cpu::BeamParams {
         let axis = [self.end_x - self.start_x, self.end_y - self.start_y];
         let len2 = (axis[0] * axis[0] + axis[1] * axis[1]).max(1e-6);
         let u1 = (self.time / 100.0).clamp(0.0, 1.0);
-        // Length is px@comp and the run is raster pixels, so the share
-        // of the run it covers is the one division — and both numbers arrive
-        // scaled by the same preview factor, which is why a Half preview draws
-        // the same beam the export does. `len2` is floored, so the divisor
-        // cannot be zero.
+        // Length and the run arrive scaled by the same preview factor, which is
+        // why a Half preview draws the same beam the export does.
         let u0 = (u1 - (self.length.max(0.0) / len2.sqrt()).clamp(0.0, 1.0)).clamp(0.0, 1.0);
         cpu::BeamParams {
             start: [self.start_x, self.start_y],

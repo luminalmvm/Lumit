@@ -10,11 +10,7 @@
 //!
 //! **Reading a value is answered from the host, never from the plugin.**
 //! `paramGetValue` and `paramGetValueAtTime` look the control up in the
-//! instance's snapshot — what every parameter read at the moment this
-//! evaluation was scheduled ([`crate::instance::ParamSnapshot`]) — because
-//! Lumit owns parameter storage, animation and expressions (docs/12 §2.2). A
-//! plugin has no store of its own to be asked for, which is exactly why a
-//! render is reproducible from the document.
+//! instance's snapshot ([`crate::instance::ParamSnapshot`]).
 //!
 //! **Writing a value is accepted, and lands in that same snapshot.** It has to
 //! be: the OFX support library every commercial vendor builds on writes
@@ -455,12 +451,7 @@ unsafe fn write_value(param: OfxParamHandle, slots: [*mut c_void; 4]) -> Result<
 /// The snapshot *is* the answer at a time: it was taken at the time this
 /// evaluation was scheduled, with every curve and expression already resolved
 /// (docs/12 §2.2), which is why the shim does not pass the time on. A plugin
-/// asking for another time (a retimer reading its own control ahead) gets
-/// the same value, which is right for a control that does not animate and is
-/// the ceiling for one that does. Lifting it needs the property system on the
-/// far side of the bridge and the frame prefetch `getFramesNeeded` already
-/// plans; until then the honest thing is to answer from the snapshot rather
-/// than from nothing.
+/// asking for another time gets the same value.
 ///
 /// # Safety
 ///
@@ -480,12 +471,10 @@ unsafe extern "C" fn param_get(
 /// A parameter handle that names a live parameter, or the error a plugin is
 /// required to expect.
 ///
-/// The entry points below do nothing yet, but "nothing" is still an answer, and
-/// a forged handle must be told apart from a real one it cannot serve
-/// (docs/impl/ofx-host.md §5 item 2). Answering `kOfxStatErrUnsupported` to a
-/// number a plugin invented tells it the feature is missing when the truth is
-/// that its handle is rubbish — and it is the one code that would have it try
-/// again with the same handle somewhere else.
+/// A forged handle must be told apart from a real one the entry point cannot
+/// serve. Answering `kOfxStatErrUnsupported` to a number a plugin invented
+/// tells it the feature is missing when the truth is that its handle is
+/// rubbish.
 fn live_param(param: OfxParamHandle) -> Result<(), Status> {
     state().params.get(Handle::from_ptr(param)).map(|_| ())
 }
@@ -612,14 +601,6 @@ unsafe fn value_from_slots(
 
 /// Write one parameter's value into the instance it belongs to.
 ///
-/// **Accepting the write is what makes a plugin exist at all.** The OFX support
-/// library every commercial vendor is built on writes parameter values inside
-/// `kOfxActionCreateInstance`; a host that answers `kOfxStatErrUnsupported`
-/// there has the library throw, the action fail, and the instance never appear
-/// — which from a layer looks like every plugin refusing to apply, with a
-/// different status each time depending on what the vendor's own handler did
-/// with the exception (docs/impl/ofx-host.md §5).
-///
 /// The write lands in the snapshot, and reaches the document from there.
 /// Lumit owns parameter storage (docs/12 §2.2), so nothing is written to it
 /// from inside a suite call: an edit at the panel asks the plugin what it
@@ -664,9 +645,8 @@ unsafe fn write_param(param: OfxParamHandle, slots: [u64; 4]) -> StatusResult {
 /// them over fixed.
 ///
 /// The snapshot is one moment, so a value written at a time is just the value,
-/// and the shim does not pass the time on. Keyframing a plugin's control from
-/// inside the plugin is the same later package as making the write reach the
-/// document, and refusing would fail an action the plugin did nothing wrong in.
+/// and the shim does not pass the time on. Refusing would fail an action the
+/// plugin did nothing wrong in.
 ///
 /// # Safety
 ///

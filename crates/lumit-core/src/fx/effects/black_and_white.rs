@@ -1,13 +1,5 @@
 //! Black and white (docs/08 §3.62): six weights, one grey — AE's Black & White.
 //!
-//! **In plain terms.** Turning a colour picture grey throws information away, and
-//! *which* information decides whether the result is a photograph or a mush. A
-//! flat conversion gives a red jumper and the green grass behind it the same
-//! grey, and the jumper vanishes. This effect asks six questions instead — how
-//! bright should reds be, and yellows, and greens, and cyans, and blues, and
-//! magentas — so a photographer can darken a sky until the clouds stand out, the
-//! way a red filter on black-and-white film always did.
-//!
 //! The maths under it is a decomposition, not a weighted sum: every colour is
 //! written exactly as a grey plus one *secondary* (yellow, cyan or magenta) plus
 //! one *primary* (red, green or blue), and the two weights that apply are the
@@ -42,8 +34,6 @@ pub const BLACK_AND_WHITE_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     enabled_when = BLACK_AND_WHITE_ENABLED_WHEN,
 )]
 pub struct BlackAndWhite {
-    /// Per cent: how bright the red part of a colour comes out. Raise it to
-    /// lift skin and brick, lower it to darken them.
     #[slider(min = -200.0, max = 300.0, default = 40.0, hard_min = -200.0, unit = Percent)]
     pub reds: f32,
 

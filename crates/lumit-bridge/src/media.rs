@@ -3,14 +3,10 @@ use std::collections::HashMap;
 #[cfg(feature = "media")]
 use uuid::Uuid;
 
-/// A footage item's probe result — the plain-data mirror of `lumit-ui`'s
-/// `MediaStatus` (docs/07 §3.3). Compiled with or without the `media` feature;
 /// The decoded thumbnails, one downscaled RGBA per `(item, max_edge)`.
 ///
 /// Held per project and cleared when the document changes identity, because a
-/// relinked item's picture is a different picture. Probe *status* is not cached
-/// here any more: `FootageReference::get_status` asks the file each time, since
-/// a file can go missing between one question and the next.
+/// relinked item's picture is a different picture.
 #[derive(Default)]
 pub(crate) struct MediaCache {
     #[cfg(feature = "media")]
@@ -69,8 +65,7 @@ impl MediaCache {
 /// `None` on any failure (missing file, unreadable, frame index empty). Rebuilds
 /// nothing it can load: the frame index comes from the engine's one sidecar-cache
 /// helper ([`lumit_render::media_index`]), the same one the probe and the Viewer's
-/// decode use, then a decoder is opened for this one call — synchronous, and not
-/// yet pooled across calls (a later phase caches decoders per item).
+/// decode use, then a decoder is opened for this one call.
 ///
 /// `target_width` is handed to the decoder, which scales on the way out and
 /// keeps the aspect; it never upscales, so a width larger than the file's own

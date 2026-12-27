@@ -78,17 +78,11 @@ std::wstring Utf16FromUtf8(const std::string& text) {
   return wide;
 }
 
-// The window is invisible until Flutter's first frame arrives, which is what
-// keeps a half-drawn editor off the screen. The cost of that is a start-up
-// which never gets that far — an engine that cannot make a surface, an error
-// before `runApp` — showing nothing whatever: Lumit sits in Task Manager with
-// no window to close and nothing to report (reported against 0.3.0).
-//
-// So the first frame is given this long, and then the window is shown anyway.
-// A window that has not painted yet can be looked at, moved and closed, and
-// the Dart side puts its own failure screen in it when it has one. Ten seconds
-// rather than one or two: a genuinely slow first start must not be interrupted
-// by its own safety net.
+// The window is invisible until Flutter's first frame arrives, and a start-up
+// which never gets that far would leave no window to close. So the first frame
+// is given this long, and then the window is shown anyway. Ten seconds rather
+// than one or two: a genuinely slow first start must not be interrupted by its
+// own safety net.
 constexpr UINT_PTR kShowAnywayTimer = 1;
 constexpr UINT kShowAnywayAfterMs = 10000;
 
@@ -308,7 +302,6 @@ bool FlutterWindow::OnCreate() {
   // creation / destruction in the startup path.
   flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
       frame.right - frame.left, frame.bottom - frame.top, project_);
-  // Ensure that basic setup of the controller was successful.
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }

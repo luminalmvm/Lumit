@@ -32,9 +32,7 @@ impl EmitterShape {
     /// The two outline shapes are **appended**, not slotted in beside the areas
     /// they hollow out: a Choice is stored as its index, so inserting
     /// one would silently turn every saved Mask path emitter into something
-    /// else. The dropdown reads in code order and the panel is the poorer for
-    /// it by one line, which is the price of a document that still means what
-    /// it said.
+    /// else.
     pub const OPTIONS: &'static [&'static str] = &[
         "Point",
         "Line",
@@ -82,19 +80,12 @@ impl EmitterShape {
 /// cutting the corner between two of them: `r · (1 − cos(π/N))`, which at 128
 /// is three parts in ten thousand — a twentieth of a pixel on a four-hundred
 /// pixel emitter, and well inside the 10⁻⁵-of-range agreement the two render
-/// paths owe each other. Walking that polyline by arc length is
-/// **exactly** what a Mask path emitter already does, which is why there is one
-/// walk in this engine and not two.
+/// paths owe each other.
 const OUTLINE_SEGMENTS: usize = 128;
 
 /// The emitter's own outline as a closed polyline in its **local** frame —
 /// centred on the origin, unturned — or an empty one for every shape that fills
 /// an interior instead.
-///
-/// Local rather than absolute, because [`birth_point`] then turns and places it
-/// with the same two lines every other area shape uses: an outline is a
-/// rectangle or an ellipse that has been hollowed out, not a path the user drew
-/// somewhere.
 ///
 /// Both render paths call **this** function — the CPU reference once per
 /// evaluation, the GPU host once per frame on its way into the kernel's path

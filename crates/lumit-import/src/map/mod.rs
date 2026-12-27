@@ -51,6 +51,7 @@ mod layers;
 mod masks;
 mod mesh_shapes;
 mod props;
+mod shape_corners;
 mod shape_paths;
 mod shapes;
 mod styles;
@@ -329,6 +330,7 @@ pub fn map_capture(capture: &Capture) -> (Document, ImportReport) {
     // Pass four: Essential Graphics, once every composition a layer can
     // place has its layers and their ids.
     essential::apply(&mut doc, &mut report, capture, &items);
+    shape_corners::settle(&mut doc);
 
     doc.extra = project_extra(&mut report, capture);
     doc.colour = project_colour(&mut report, capture);
@@ -818,6 +820,7 @@ fn composition(
         ) {
             layers::moved_origin(&mut conv, &path.layer(&layer.name), position, by);
         }
+        lumit_core::held_masks::hold_to_a_fixed_point(layer, tb.rate());
         if !parents.contains(&layer.id) {
             let size = conv.size;
             layers::cover(layer, from.source_id.and_then(|id| items.size(id)), size);

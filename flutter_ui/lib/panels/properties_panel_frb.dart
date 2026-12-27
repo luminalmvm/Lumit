@@ -134,7 +134,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final id = layer.internallayerId;
     final playhead = ui.playheadFrame.value;
     final seek = ui.scrubTo;
-    final fold = _foldCards(context, ui, comp, entry, playhead, seek);
+    final fold = _foldCards(context, ui, comp, entry, seek);
     List<Widget> cards(List<String> names) => [
           for (final name in names)
             if (fold[name] case final card?) card,
@@ -169,7 +169,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                   acceptsLights: info.switches.acceptsLights,
                   material: info.material,
                   corrected: info.trackCorrected,
-                  playheadFrame: playhead,
                   onSeek: seek,
                   onChanged: ui.model.refresh,
                   open: _isOpen('transform'),
@@ -190,7 +189,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                     onToggleGroup: (path, shut) => setState(
                         () => _groupOpen[path] = !(_groupOpen[path] ?? !shut)),
                     allLayers: ui.model.layers,
-                    playheadFrame: playhead,
                     onSeek: seek,
                     onLive: (effect, param, value) => setState(() => _copy.live(
                         comp, layer, effect, param, value,
@@ -276,7 +274,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
       LumitUiState ui,
       CompositionReference comp,
       BridgeLayerEntry entry,
-      int playhead,
       ValueChanged<int> seek) {
     final layer = entry.layer;
     final info = entry.info;
@@ -306,7 +303,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
         ..._flipped.difference(starts),
       },
       hasAudio: _hasSound(entry),
-      volumeDb: info.volumeDb,
       busNames: {
         for (final l in ui.model.layers)
           if (l.info.kind == BridgeLayerKind.bus)
@@ -355,7 +351,6 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                   graphColours: const {},
                   onSelectProperty: ui.touchProperty,
                   onEditProperty: ui.touchProperty,
-                  playheadFrame: playhead,
                   onSeek: seek,
                   onToggle: _flip,
                   onChanged: ui.model.refresh,

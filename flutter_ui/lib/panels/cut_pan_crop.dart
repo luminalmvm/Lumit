@@ -500,46 +500,34 @@ class _PanCropState extends State<_PanCrop> {
   void _menu(Offset at) {
     final f = _fit;
     final centred = f.cx == _w / 2 && f.cy == _h / 2;
-    MenuRow row(void Function(void) close, String key, String label,
-            VoidCallback run, {bool enabled = true, bool? ticked}) =>
-        MenuRow(
-          key: ValueKey<String>(key),
-          enabled: enabled,
-          onPressed: () {
-            close(null);
-            run();
-          },
-          child: MenuLabel(label, enabled: enabled, ticked: ticked),
-        );
     showMenuAt<void>(
       context: context,
       position: at,
       width: 180,
       rows: (close) => [
-        row(close, 'ctl-crop-fill', l10n.cutPanCropFill, _fill),
-        row(
-            close,
-            'ctl-crop-centre',
+        commandRow(l10n.cutPanCropFill, _fill, () => close(null),
+            id: 'ctl-crop-fill'),
+        commandRow(
             l10n.cutPanCropCentre,
-            () => _set((
-                  cx: _w / 2,
-                  cy: _h / 2,
-                  sx: f.sx,
-                  sy: f.sy,
-                  rot: f.rot,
-                ), write: true),
-            enabled: !centred),
-        row(
-            close,
-            'ctl-crop-unturn',
+            centred
+                ? null
+                : () => _set(
+                    (cx: _w / 2, cy: _h / 2, sx: f.sx, sy: f.sy, rot: f.rot),
+                    write: true),
+            () => close(null),
+            id: 'ctl-crop-centre'),
+        commandRow(
             l10n.cutPanCropResetRotation,
-            () => _set(
-                (cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: 0), write: true),
-            enabled: f.rot != 0),
+            f.rot != 0
+                ? () => _set((cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: 0),
+                    write: true)
+                : null,
+            () => close(null),
+            id: 'ctl-crop-unturn'),
         const MenuDivider(),
-        row(close, 'ctl-crop-lock', l10n.cutPanCropLockAspect,
-            () => setState(() => _lock = !_lock),
-            ticked: _lock),
+        commandRow(l10n.cutPanCropLockAspect,
+            () => setState(() => _lock = !_lock), () => close(null),
+            id: 'ctl-crop-lock', ticked: _lock),
       ],
     );
   }

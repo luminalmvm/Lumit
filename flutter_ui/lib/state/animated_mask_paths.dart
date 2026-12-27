@@ -3,9 +3,7 @@
 // In plain terms: once a mask's path is animated, the shape stored on the mask
 // is no longer the shape the picture shows — the picture interpolates between
 // the keyed shapes, and the stored one is only what the drawing tools last
-// wrote. The wireframe drew the stored one, so a mask that animated correctly
-// in the render appeared to snap back to where it started the moment the drag
-// ended.
+// wrote.
 //
 // Asking the engine is the only honest answer: interpolating two paths means
 // reconciling their vertex counts by splitting cubics, and a second
@@ -139,8 +137,7 @@ class AnimatedMaskPaths {
       _shifts = shifts;
     } catch (_) {
       // The comp went away, or the frame is one the rate cannot name. The
-      // wireframe falls back to the stored path, which is where it was before
-      // any of this existed.
+      // wireframe falls back to the stored path.
       _byLayer = const {};
       _shifts = const {};
     }

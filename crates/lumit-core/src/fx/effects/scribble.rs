@@ -213,7 +213,7 @@ impl Scribble {
         p.half_width = self.stroke_width.max(0.0) * 0.5;
         // A pencil line has a crisp edge; the band is one pixel of anti-aliasing
         // and nothing more, which is the floor Vegas' soft stroke also lands on.
-        p.band = 0.5;
+        p.band = 1.0;
         p.wiggle_amp = spacing * WIGGLE_AMPLITUDE;
         p.wiggle_freq = 1.0 / (spacing * WIGGLE_WAVELENGTH);
         // Static is pinned **here as well as at resolve**, Add grain's Animate

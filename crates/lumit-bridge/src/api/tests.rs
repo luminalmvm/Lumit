@@ -6582,6 +6582,7 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
     use crate::api::export::BridgeExportSpec;
     use crate::api::retime::BridgeFlowParams;
 
+    let _queue = export_queue_test();
     let (project, layer) = project_with_layer();
     let comp = CompositionReference::new(project.id, layer.comp_id());
     layer.set_flow_enabled(true).expect("flow on");

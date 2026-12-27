@@ -1,20 +1,12 @@
 //! Shading layers with the comp's Light layers.
 //!
-//! A Light layer is a shape that emits: a point, a cone or a rectangle. This
-//! module works out how much of that light lands on each pixel of a layer.
-//!
 //! How brightly a flat surface is lit by a flat glowing rectangle has an exact
 //! answer, the *diffuse form factor*: stand at the point being lit and measure
 //! how much of the sky the rectangle covers, weighted for the glancing angle.
 //! It is one term per edge, with no sampling or noise.
 //!
-//! - **Light adds, it does not replace.** The result multiplies the picture by
-//!   `1 + light`, so a layer that no light reaches is untouched and a comp with
-//!   no lights renders byte-for-byte as it did before this existed. Physical
-//!   shading would multiply by the light alone and plunge everything unlit into
-//!   black, which is the correct answer to a question no compositor is asking.
-//! - **The surface is the layer's own plane.** Every pixel of a layer shares one
-//!   normal, the direction its plane faces.
+//! **The surface is the layer's own plane.** Every pixel of a layer shares one
+//! normal, the direction its plane faces.
 
 /// How many lights one layer can be shaded by in a single pass. Beyond this
 /// the nearest are kept — a budget, not a limit on the model (docs/13).
@@ -738,9 +730,6 @@ pub fn shade_with_shadows(
             ];
             let a = px[3];
             if m.unlit || m.accepts_shadows == ShadowMode::Only {
-                // Unlit, or showing only its shadows, so only the shadows touch
-                // it: each light that falls here dims it by what its casters
-                // stopped.
                 let mut dim = [1.0f32; 3];
                 for l in lights.iter().take(MAX_LIT_LIGHTS) {
                     // Either face takes a shadow.

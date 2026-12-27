@@ -379,6 +379,87 @@ fn a_frame_drawn_again_measures_its_motion_once() {
 }
 
 #[test]
+fn slowed_frames_share_the_two_moments_they_are_made_from() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let first = plate();
+    let mut second = first.to_vec();
+    second.rotate_right(6 * 4);
+    let moments = [first.clone(), std::sync::Arc::new(second)];
+    let moment = |rgba: &std::sync::Arc<Vec<u8>>| {
+        LayerInputDraw::Layer(crate::draw::DofInputDraw {
+            rgba: rgba.clone().into(),
+            tex_w: W,
+            tex_h: H,
+            format: lumit_media::decode::PixelFormat::Srgb8,
+            fx: Default::default(),
+            colour_tables: Vec::new(),
+            flare_lens_files: Vec::new(),
+            roto_mattes: Vec::new(),
+            planes: Vec::new(),
+            nested: None,
+            colour_space: None,
+            natural: [W as f32, H as f32],
+            place: None,
+            graph_fx: Vec::new(),
+            points_schedules: Vec::new(),
+            mask_paths: Vec::new(),
+            moment: true,
+        })
+    };
+    let mut warp = lumit_core::fx::builtins::instantiate("timewarp").expect("a built-in");
+    for p in &mut warp.params {
+        if let ("speed", lumit_core::model::EffectValue::Float(speed)) = (&p.id[..], &mut p.value) {
+            *speed = lumit_core::anim::Property::fixed(25.0);
+        }
+    }
+    let after = || lumit_core::fx::builtins::instantiate("invert").expect("a built-in");
+    let stack = [warp, after(), after()];
+    let drawn = |frames: &[u64]| {
+        let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+        let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+        let flow = std::cell::RefCell::new(CompositeFlow::default());
+        let mut realiser = realiser(&ctx, &lut_cache, &fx_cache);
+        realiser.flow = Some(&flow);
+        let comp = uuid::Uuid::now_v7();
+        let pictures: Vec<Vec<f32>> = frames
+            .iter()
+            .map(|&frame| {
+                flow.borrow_mut().next_frame((comp, frame));
+                fx_cache.borrow_mut().unpin_nested();
+                let mut l = draw(&first);
+                l.fx = lumit_core::fx::resolved::resolve_stack(
+                    &stack,
+                    frame as f64,
+                    1000.0,
+                    1.0,
+                    &lumit_core::fx::markers::MarkerContext::NONE,
+                    std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+                );
+                let shown = if frame == 0 { 1 } else { 2 };
+                let shown = moments.iter().take(shown).map(moment).collect();
+                l.dof_inputs = vec![LayerInputDraw::Several(shown)];
+                ctx.begin_frame();
+                let out = realiser.realise(None, W, H, [0.0; 4], std::slice::from_ref(&l));
+                ctx.end_frame();
+                lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("reads back")
+            })
+            .collect();
+        let counts = fx_cache.borrow().nested_counts();
+        (pictures, counts)
+    };
+    let (together, counts) = drawn(&[0, 1, 2, 3]);
+    assert_eq!(counts, (2, 5), "each moment is drawn once");
+    for (frame, picture) in (0..).zip(&together) {
+        let alone = drawn(&[frame]).0.remove(0);
+        assert!(*picture == alone, "frame {frame} is the one drawn alone");
+    }
+    assert!(together[1] != together[2], "the frames move");
+}
+
+#[test]
 fn a_spread_is_given_only_the_room_the_frame_shows() {
     let frame = [0.0, 0.0, W as f32, H as f32];
     let room = |l: &CompLayerDraw| grow::shown_room(l, (W, H), frame);

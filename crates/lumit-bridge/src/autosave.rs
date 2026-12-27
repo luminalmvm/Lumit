@@ -3,11 +3,9 @@
 //!
 //! # In plain terms
 //!
-//! `lumit_project::autosave` knows *how* to write a spare copy of a project;
-//! nothing until now knew *when*. This is the when. One thread wakes up every
-//! so often, looks at every open project, and writes a copy of the ones that
-//! have actually changed — so a crash costs at most the interval, and a session
-//! spent reading a project costs nothing at all.
+//! One thread wakes up every so often, looks at every open project, and writes
+//! a copy of the ones that have actually changed — so a crash costs at most the
+//! interval.
 //!
 //! Three rules it keeps, and they are the whole design:
 //!
@@ -20,8 +18,7 @@
 //!   crash journal is what covers that case (docs/10 §4).
 //! - **No lock is held across the write.** The decision and the snapshot are
 //!   taken under the project's read guard, the guard is dropped, and only then
-//!   does anything touch the disk — the rule from docs/14 §5, and the shape
-//!   `measure_document` was corrected into (9d96a24f). A save is seconds of
+//!   does anything touch the disk — the rule from docs/14 §5. A save is seconds of
 //!   serialising and an fsync; a read guard held across it is the interface
 //!   frozen, because a Rust `RwLock` turns new readers away once a writer is
 //!   waiting.
@@ -101,8 +98,6 @@ fn schedule_every(every: Duration, keep: u32) {
     THREAD.call_once(|| {
         #[cfg(target_arch = "wasm32")]
         crate::turns::start(page_turn());
-        // Named, because a thread that appears in a debugger as `<unnamed>` is
-        // a thread somebody has to identify by what it is doing.
         #[cfg(not(target_arch = "wasm32"))]
         let _ = std::thread::Builder::new()
             .name("lumit-autosave".into())

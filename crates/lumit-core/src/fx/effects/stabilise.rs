@@ -190,7 +190,7 @@ const fn filled(param: &'static str) -> EnabledWhen {
 #[effect(
     match_name = "stabilise",
     label = "Stabilise",
-    version = 1,
+    version = 2,
     category = Distortion,
     // One matrix multiply, one divide and a bicubic tap a pixel, and one more
     // pass a neighbour for Fill.
@@ -346,7 +346,7 @@ pub struct Stabilise {
     #[toggle(default = true, label = "Use masks")]
     pub use_masks: bool,
 
-    #[choice(options = *crate::planes::FRAMES_OPTIONS, default = 0, label = "Frames")]
+    #[choice(options = *crate::planes::FRAMES_OPTIONS, default = 1, label = "Frames")]
     pub frames: u32,
 
     #[toggle(default = false, label = "Show points")]
@@ -416,6 +416,17 @@ pub fn dropped(inst: &EffectInstance, points: &[u8; 32]) -> Vec<u32> {
         .unwrap_or_default();
     out.sort_unstable();
     out.dedup();
+    out
+}
+
+#[must_use]
+pub fn dropped_in(inst: &EffectInstance, filed: &Filed) -> Vec<u32> {
+    let mut out = dropped(inst, &filed.points);
+    if !filed.joined.is_empty() || crate::stabilise::span::in_pieces(inst) {
+        out = out.into_iter().filter_map(|id| filed.run_of(id)).collect();
+        out.sort_unstable();
+        out.dedup();
+    }
     out
 }
 
@@ -502,7 +513,7 @@ impl Planned {
 /// The plan the Stabilise `r` reads draws with. `None` with no analysis in
 /// hand for what the layer shows.
 pub(crate) fn planned(r: &Reader<'_>) -> Option<Planned> {
-    let filed = crate::stabilise::analysis::filed(r.inst.id)?;
+    let filed = crate::stabilise::span::filed_for(r)?;
     if Some(filed.source) != source_of(r.layer) {
         return None;
     }
@@ -539,7 +550,7 @@ impl<T> Held<T> {
 /// plan, the plan is made on a worker and this answers [`Held::Making`]: what
 /// a read on the interface thread goes through.
 pub(crate) fn planned_held(r: &Reader<'_>) -> Held<Planned> {
-    let Some(filed) = crate::stabilise::analysis::filed(r.inst.id) else {
+    let Some(filed) = crate::stabilise::span::filed_for(r) else {
         return Held::Nothing;
     };
     if Some(filed.source) != source_of(r.layer) {
@@ -651,12 +662,9 @@ pub fn dropping(
         layer,
         inst,
     })?;
-    let mut out = p.rows.dropped.clone();
-    out.extend(crate::stabilise::drop::spread(
-        &p.filed.analysis,
-        &p.plan.steps,
-        picked,
-    ));
+    let mut out = dropped(inst, &p.filed.points);
+    let spread = crate::stabilise::drop::spread(&p.filed.analysis, &p.plan.steps, picked);
+    out.extend(p.filed.all_ids(&spread));
     out.sort_unstable();
     out.dedup();
     Some((out, p.filed.points))
@@ -700,6 +708,11 @@ impl EffectDef for StabiliseDef {
             }
             return push_map(push, &IDENTITY, 1.0, [0.0; 2], false);
         };
+        if choice(cx.inst, "mode", 0) != MODE_REVERSE
+            && crate::stabilise::span::runs_out(&reader, cx.lt)
+        {
+            crate::stabilise::analysis::missing(cx.inst.id, doc, comp.id, layer.id);
+        }
         push_map(push, &r.map, r.crop, r.size, true);
         if let Some(maps) = &r.fill {
             crate::stabilise::fill::push(push, maps);

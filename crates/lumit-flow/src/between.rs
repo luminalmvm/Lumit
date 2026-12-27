@@ -43,9 +43,46 @@ struct Motion {
     masks: wgpu::Buffer,
 }
 
+impl Motion {
+    fn bytes(&self) -> u64 {
+        u64::from(self.both.width()) * u64::from(self.both.height()) * 20
+    }
+}
+
 type Seen = ([u128; 2], (u32, u32), wgpu::TextureFormat, FlowSettings);
 
 const SEEN: usize = 2;
+
+const SEEN_SHARE: u64 = 8;
+
+struct Kept<T>(Vec<(Seen, T, lumit_budget::Reservation)>);
+
+impl<T> Default for Kept<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T: Clone> Kept<T> {
+    fn find(&self, seen: Option<Seen>) -> Option<T> {
+        let held = self.0.iter().find(|s| Some(s.0) == seen);
+        held.map(|s| s.1.clone())
+    }
+
+    fn keep(&mut self, ctx: &GpuContext, seen: Seen, made: &T, bytes: u64) {
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / SEEN_SHARE;
+        if ctx.vram_pressure().should_trim() || bytes > most {
+            return;
+        }
+        let used = |kept: &Self| kept.0.iter().map(|s| s.2.bytes()).sum::<u64>();
+        while !self.0.is_empty() && (self.0.len() >= SEEN || used(self) + bytes > most) {
+            self.0.remove(0);
+        }
+        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            self.0.push((seen, made.clone(), held));
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -96,27 +133,16 @@ pub(crate) struct Between {
     pictures: Option<(wgpu::TextureFormat, Kernels)>,
     canvas: Option<Canvas>,
     room: Option<Room>,
-    seen: Vec<(Seen, Motion, lumit_budget::Reservation)>,
+    seen: Kept<Motion>,
+    settled: Kept<(wgpu::Texture, wgpu::Texture)>,
 }
 
 impl Between {
     pub(crate) fn let_go(&mut self) {
         self.canvas = None;
         self.room = None;
-        self.seen.clear();
-    }
-
-    fn keep(&mut self, ctx: &GpuContext, seen: Seen, motion: &Motion) {
-        if ctx.vram_pressure().should_trim() {
-            return;
-        }
-        if self.seen.len() >= SEEN {
-            self.seen.remove(0);
-        }
-        let bytes = u64::from(motion.both.width()) * u64::from(motion.both.height()) * 20;
-        if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
-            self.seen.push((seen, motion.clone(), held));
-        }
+        self.seen.0.clear();
+        self.settled.0.clear();
     }
 }
 
@@ -393,6 +419,27 @@ impl FlowEngine {
         self.or_missed(made).ok()
     }
 
+    pub fn settled_between(
+        &mut self,
+        ctx: &GpuContext,
+        (a, b): (&wgpu::Texture, &wgpu::Texture),
+        names: Option<[u128; 2]>,
+        set: &FlowSettings,
+    ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        let seen = names.map(|n| (n, (a.width(), a.height()), a.format(), *set));
+        if let Some(held) = self.between.settled.find(seen) {
+            return Some(held);
+        }
+        let made = self.settled_textures(ctx, a, b, set)?;
+        if let Some(seen) = seen {
+            let one =
+                |t: &wgpu::Texture| lumit_gpu::texture_bytes(t.format(), t.width(), t.height());
+            let bytes = one(&made.0) + one(&made.1);
+            self.between.settled.keep(ctx, seen, &made, bytes);
+        }
+        Some(made)
+    }
+
     #[must_use]
     pub fn takes_video(width: u32) -> bool {
         width > 0 && width.is_multiple_of(ROW)
@@ -582,6 +629,8 @@ impl crate::gpu::GpuFlow {
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
             .map_err(|e| FlowError::Readback(e.to_string()))?;
+        ctx.readable()
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
         let pixels = slice.get_mapped_range().to_vec();
         canvas.staging.unmap();
         Ok(pixels)
@@ -605,8 +654,7 @@ impl crate::gpu::GpuFlow {
         };
         let (_, kernels) = between.pictures.insert((ctx.working(), kernels));
         let seen = names.map(|n| (n, size, a.format(), *set));
-        let held = between.seen.iter().find(|s| Some(s.0) == seen);
-        let held = held.map(|s| s.1.clone());
+        let held = between.seen.find(seen);
         let measure = held.is_none();
         let motion = held.unwrap_or_else(|| {
             let both = lumit_gpu::fx::common::flow_texture(ctx, at.0 as u32, at.1 as u32);
@@ -649,7 +697,7 @@ impl crate::gpu::GpuFlow {
         drop(encoder);
         ctx.flush_paced();
         if let Some(seen) = seen.filter(|_| measure) {
-            between.keep(ctx, seen, &motion);
+            between.seen.keep(ctx, seen, &motion, motion.bytes());
         }
         Ok(out)
     }
@@ -713,8 +761,7 @@ impl crate::gpu::GpuFlow {
             return Err(FlowError::NoRoom);
         };
         let seen = (names, size, a.format(), *set);
-        let held = between.seen.iter().find(|s| s.0 == seen);
-        let held = held.map(|s| s.1.clone());
+        let held = between.seen.find(Some(seen));
         let measure = held.is_none();
         let motion = held.unwrap_or_else(|| {
             let both = kept(ctx, at.0 as u32, at.1 as u32);
@@ -782,7 +829,7 @@ impl crate::gpu::GpuFlow {
         drop(encoder);
         ctx.flush_paced();
         if measure {
-            between.keep(ctx, seen, &motion);
+            between.seen.keep(ctx, seen, &motion, motion.bytes());
         }
         Ok(out)
     }

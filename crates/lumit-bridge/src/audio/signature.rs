@@ -1,10 +1,8 @@
 use lumit_render::mix::jobs::AudioJob;
 
-/// A change-detection fingerprint of a comp's mixed audio — the bridge twin of
-/// the egui side's `audio_jobs_signature`: the ordered contributing sources
-/// with their placements and Volumes, plus the mix length. Any edit that
-/// changes what the comp sounds like changes this; an unchanged mix is a
-/// no-op. Session-only (a `DefaultHasher` is fine here — never persisted).
+/// A change-detection fingerprint of a comp's mixed audio: any edit that changes
+/// what the comp sounds like changes this. Session-only (a `DefaultHasher` is
+/// fine here — never persisted).
 pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();

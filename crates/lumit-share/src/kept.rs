@@ -109,8 +109,6 @@ fn whole_lines(path: &Path) -> Vec<Vec<u8>> {
 
 const SYNC_EVERY: Duration = Duration::from_secs(1);
 
-/// A host's edits since its project was last saved.
-///
 /// Bounded by the edits between two saves, as the crash journal is.
 pub(crate) struct HostLog {
     path: PathBuf,
@@ -270,12 +268,8 @@ pub struct BeforeReturn {
 
 /// The copy `copy` as it stood on this machine just before a return to a
 /// shared project that held back or dropped any of its edits
-/// ([`crate::Event::Back`]), newest first, each with what its own return
-/// dropped. Everything the person had made by then is in each, so they are
-/// the way back from a merge that went against them. There are two at most:
-/// the latest such return, and the earliest since the person last dealt
-/// with them. They stay, across Lumit closing, until
-/// [`forget_before_return`].
+/// ([`crate::Event::Back`]), newest first. There are two at most. They stay,
+/// across Lumit closing, until [`forget_before_return`].
 #[must_use]
 pub fn before_returns(copy: Uuid) -> Vec<BeforeReturn> {
     let kept = |path: PathBuf| {

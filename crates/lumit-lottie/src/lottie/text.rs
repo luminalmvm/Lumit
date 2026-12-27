@@ -178,14 +178,7 @@ fn drawn(
     } else {
         0.0
     };
-    let mut pens: Vec<Option<(f64, f64, f64)>> = vec![None; words.chars().count()];
-    for line in &layout.lines {
-        for (j, pair) in line.carets.windows(2).enumerate() {
-            if let (Some(slot), [a, b]) = (pens.get_mut(line.start + j), pair) {
-                *slot = Some((f64::from(*a), f64::from(b - a), f64::from(line.baseline)));
-            }
-        }
-    }
+    let pivots = letters::pivots(&block, &layout);
     let samples: Vec<(f64, Vec<GlyphXform>)> = if animated {
         c.times()
             .into_iter()
@@ -200,6 +193,7 @@ fn drawn(
         report.changed(place, "text_animators", english, Vec::new());
     }
 
+    let down = lumit_text::vertical::is_vertical(block.paragraph);
     let chars: Vec<char> = words.chars().collect();
     let mut cursor = 0usize;
     let mut out = Vec::with_capacity(glyphs.len());
@@ -216,17 +210,8 @@ fn drawn(
         let index = cursor;
         cursor += 1;
         let mut it = shapes::contents(c, &group.entries, report, place);
-        let pen = pens.get(index).copied().flatten();
-        match (animated, pen) {
-            (true, Some((x, advance, baseline))) => {
-                let down = lumit_text::vertical::is_vertical(block.paragraph);
-                let [px, py] = lumit_text::vertical::point(
-                    block.paragraph,
-                    baseline as f32,
-                    (x + advance / 2.0) as f32,
-                    0.0,
-                );
-                let pivot = (f64::from(px), f64::from(py));
+        match (animated, pivots.get(index).copied().flatten()) {
+            (true, Some(pivot)) => {
                 let series = |f: &dyn Fn(&GlyphXform) -> Vec<f64>| -> Vec<(f64, Vec<f64>)> {
                     samples
                         .iter()
@@ -235,10 +220,8 @@ fn drawn(
                 };
                 let p = fit::linear(
                     &series(&|x| {
-                        vec![
-                            pivot.0 + f64::from(if down { -x.position[1] } else { x.position[0] }),
-                            pivot.1 + f64::from(if down { x.position[0] } else { x.position[1] }),
-                        ]
+                        let [dx, dy] = letters::push(x, down);
+                        vec![pivot.0 + dx, pivot.1 + dy]
                     }),
                     &[tolerance::PIXELS; 2],
                 );
@@ -247,13 +230,7 @@ fn drawn(
                     &[tolerance::DEGREES],
                 );
                 let s = fit::linear(
-                    &series(&|x| {
-                        let mut scale = x.scale.map(|v| f64::from(v) * 100.0);
-                        if down {
-                            scale.reverse();
-                        }
-                        scale.to_vec()
-                    }),
+                    &series(&|x| letters::size(x, down).map(|v| v * 100.0).to_vec()),
                     &[tolerance::PERCENT; 2],
                 );
                 let o = fit::linear(

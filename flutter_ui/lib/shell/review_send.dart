@@ -233,7 +233,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
   (int, int) get _span =>
       _workArea ? (_area.start, _area.end) : (0, _frames);
 
-  void _create(Review? into) {
+  Future<void> _create(Review? into) async {
     final comp = widget.comp;
     if (comp == null) return;
     final (start, end) = _span;
@@ -241,28 +241,30 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
     final portfolio = _portfolio && into == null ? widget.ui.portfolio : null;
     final reviews = _reviews;
     final app = widget.app;
-    unawaited(_reviews.send(
+    final (name, edge, comments) = (_name, _edge, _comments);
+    final note = into == null ? '' : _note.text;
+    if (app.relinking && !await app.settleRelinks()) return;
+    await reviews.send(
       comp,
       into: into,
       title: title.isEmpty
-          ? _name
+          ? name
           : title.substring(0, math.min(title.length, 120)),
-      edge: _edge,
+      edge: edge,
       start: start,
       end: end,
-      comments: _comments,
-      note: into == null ? '' : _note.text,
-      project: widget.app.project?.path() ?? '',
-    ).then((_) async {
-      final landed = reviews.sending;
-      if (portfolio == null || landed?.stage != SendStage.done) return;
-      if (landed?.review case final review?) {
-        final why = await portfolio.add(review.id);
-        app.postNotice(
-            why == null ? l10n.portfolioSentOnIt : portfolioErrorText(why),
-            error: why != null);
-      }
-    }));
+      comments: comments,
+      note: note,
+      project: app.project?.path() ?? '',
+    );
+    final landed = reviews.sending;
+    if (portfolio == null || landed?.stage != SendStage.done) return;
+    if (landed?.review case final review?) {
+      final why = await portfolio.add(review.id);
+      app.postNotice(
+          why == null ? l10n.portfolioSentOnIt : portfolioErrorText(why),
+          error: why != null);
+    }
   }
 
   @override

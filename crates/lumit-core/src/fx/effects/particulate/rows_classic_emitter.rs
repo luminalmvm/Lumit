@@ -8,10 +8,6 @@ pub struct ClassicEmitter {
     /// Where particles are born. Area shapes emit uniformly over their
     /// interior, Line along its segment, Mask path along the arc-length
     /// polyline.
-    ///
-    /// The option list is [`EmitterShape::OPTIONS`] rather than a second copy
-    /// of the words, so the labels and `EmitterShape::from_code` cannot come to
-    /// disagree about which index means what.
     #[choice(label = "Shape", options = *EmitterShape::OPTIONS, default = 0)]
     pub shape: u32,
 

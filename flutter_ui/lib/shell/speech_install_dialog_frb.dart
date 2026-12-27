@@ -119,7 +119,6 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
         return;
       }
     }
-    if (!mounted) return;
     setState(() => _installing = false);
     if (_ready) widget.onClose(true);
   }

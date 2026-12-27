@@ -1,9 +1,5 @@
 //! What the subtitle file formats share: their time stamps, their tags, and
 //! turning a caption's lines back into timed words.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 

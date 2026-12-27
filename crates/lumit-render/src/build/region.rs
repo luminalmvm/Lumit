@@ -237,7 +237,7 @@ pub(super) fn drawn_part(
         u64::from(w) * u64::from(h),
         u64::from(x1 - x0) * u64::from(y1 - y0),
     );
-    (all - kept >= WORTH && kept <= all / 4 * 3).then_some([x0, y0, x1, y1])
+    (all.saturating_sub(kept) >= WORTH && kept <= all / 4 * 3).then_some([x0, y0, x1, y1])
 }
 
 pub(super) fn frame(sight: &Sight, natural: (f64, f64), reach_of: &Reach) -> Option<Region> {

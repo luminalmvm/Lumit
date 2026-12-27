@@ -1,20 +1,7 @@
 //! What the render pipeline needs to know about a footage item's media file.
 //!
-//! # In plain terms
-//!
-//! Before anything can be drawn, the pipeline has to answer three questions
-//! about each piece of footage: is the file actually there, how fast does it
-//! run, and how many frames does it have? Reading that off disk is called
-//! *probing*, and each frontend already does it its own way — the egui shell
-//! probes on a background thread and keeps a `MediaRegistry`; the bridge probes
-//! on the calling thread and keeps a `MediaCache`.
-//!
-//! Rather than pick one and force the other to convert, this module states the
-//! *question* as a trait ([`SourceProbes`]) and the *answer* as a small plain
-//! enum ([`SourceProbe`]). Each frontend implements the trait over whatever it
-//! already holds, and the pipeline never learns which frontend it is serving.
-//! That is what keeps this crate an engine crate: it depends on no frontend, and
-//! the arrow in docs/05-ARCHITECTURE.md still points one way.
+//! A frontend implements [`SourceProbes`] over whatever it already holds. That
+//! is what keeps this crate an engine crate: it depends on no frontend.
 
 use uuid::Uuid;
 

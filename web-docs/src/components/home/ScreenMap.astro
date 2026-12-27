@@ -10,15 +10,7 @@ interface Props {
 }
 
 const { panels } = Astro.props;
-const labels: Record<string, string> = {
-  azure: "#4aa3e0",
-  amber: "#e0a33c",
-  violet: "#a06ce0",
-  mint: "#46c98e",
-  teal: "#3cc9c0",
-  coral: "#e0704a",
-};
-const colour = (c: string) => `--c:var(--label-${c}, ${labels[c]})`;
+const colour = (c: string) => `--c:var(--label-${c})`;
 const W = workspace.width;
 const H = workspace.height;
 

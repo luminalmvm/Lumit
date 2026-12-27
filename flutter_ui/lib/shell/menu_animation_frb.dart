@@ -278,7 +278,6 @@ List<GraphChannel> _keyedRows(LumitUiState ui) {
           entry: entry,
           open: everyFoldPath,
           hasAudio: true,
-          volumeDb: entry.info.volumeDb,
         ))
           if (laneKeysOf(row).isNotEmpty)
             foldRowPath('${entry.layer.internallayerId}', row),

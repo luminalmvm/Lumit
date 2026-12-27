@@ -24,6 +24,10 @@ void main() {
     expect(tracker.fraction, closeTo(0.8, 1e-9));
     expect(tracker.label, 'Compositing');
 
+    tracker.report(_report(0.5, 3));
+    expect(tracker.fraction, closeTo(0.8, 1e-9),
+        reason: 'within one frame the bar only goes on');
+
     tracker.report(_report(0.8, 3, done: true));
     expect(tracker.visible, isFalse);
     tracker.report(_report(0.1, 1));

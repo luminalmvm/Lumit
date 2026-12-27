@@ -8,10 +8,7 @@
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
 	<string></string>
-	<!-- .lum / .lumfx / .lumtheme / .lfx / .lumstyle / .lumt document types. The .icns document icons
-	     live in packaging/macos/ and join the bundle's resources with the
-	     macOS pass — until then the types associate with a generic icon.
-	     A double-clicked document arrives as an event, at
+	<!-- A double-clicked document arrives as an event, at
 	     application(_:open:) in AppDelegate.swift. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>
@@ -189,12 +186,8 @@
 			</dict>
 		</dict>
 	</array>
-	<!-- Lumit ships on Skia. Flutter's newer renderer, Impeller, is measurably
-	     slower for the way Lumit draws (docs/impl/ui-performance.md
-	     2.4/4.1/7.2). This is the key the macOS embedder reads for the choice
-	     (FlutterDartProject.enableImpeller); the FLUTTER_ENGINE_SWITCHES route
-	     the earlier pin used is compiled out of release engines, so it pinned
-	     nothing in a shipped build. -->
+	<!-- Lumit ships on Skia, as Impeller is measurably slower for the way Lumit
+	     draws. FLUTTER_ENGINE_SWITCHES is compiled out of release engines. -->
 	<key>FLTEnableImpeller</key>
 	<false/>
 	<!-- The lumit: scheme, which an invite link on lumitlab.com is

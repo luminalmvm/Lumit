@@ -918,7 +918,7 @@ pub struct SharedGpu {
     pub scope: scope::ScopeEngine,
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod counter_tests;
 
 #[cfg(test)]

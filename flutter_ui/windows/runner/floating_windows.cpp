@@ -37,8 +37,6 @@ struct State {
   bool quiet = false;
   int min_width = 0;
   int min_height = 0;
-  // Maximised once the engine shows it, which it does after its first frame
-  // and in the state it was made in.
   RECT maximise_button{};
   bool maximise_hover = false;
   bool maximise_pressed = false;

@@ -41,8 +41,6 @@ pub fn single(m: &Matrix34) -> [f32; 12] {
     out
 }
 
-/// Apply a 3×4 matrix to one colour.
-///
 /// Written as explicit `a * b + c` rather than `f32::mul_add`: a fused
 /// multiply-add rounds once instead of twice, which is *more* accurate but
 /// differs from a machine that does not fuse — the classic source of last-bit

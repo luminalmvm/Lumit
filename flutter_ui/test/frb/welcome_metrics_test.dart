@@ -49,9 +49,8 @@ void main() {
         })> mount(
       WidgetTester tester, {
       List<String> recents = const [],
-      Future<String?> Function()? openPicker,
-      Size size = const Size(900, 600),
     }) async {
+      const size = Size(900, 600);
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -64,7 +63,6 @@ void main() {
       await tester.pumpWidget(hostPanel(
         child: WelcomeScreenFrb(
           onDone: () => done = true,
-          openPicker: openPicker,
         ),
         state: p.state,
         uiState: p.uiState,
@@ -213,14 +211,10 @@ void main() {
   // never drift apart.
   group('The empty stage (frb)', () {
     Future<({LumitState state, LumitUiState uiState})> mount(
-      WidgetTester tester, {
-      Future<String?> Function()? openPicker,
-      bool withComposition = false,
-    }) async {
+        WidgetTester tester) async {
       final p = freshProject();
-      if (withComposition) p.state.project!.newComposition(name: 'Scene');
       await tester.pumpWidget(hostPanel(
-        child: EmptyStageFrb(openPicker: openPicker),
+        child: const EmptyStageFrb(),
         state: p.state,
         uiState: p.uiState,
       ));

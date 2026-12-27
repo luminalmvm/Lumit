@@ -1,5 +1,4 @@
-//! Vibrato: the pitch moved by an oscillator
-//! (docs/impl/audio-effects.md §4).
+//! Vibrato: the pitch moved by an oscillator.
 //!
 //! # In plain terms
 //!

@@ -283,6 +283,7 @@ jobs:
           # The bridge links FFmpeg's shared build; the launcher's rpath already
           # covers lib/, so the .so files ride along there.
           cp -a "$FFMPEG_ROOT"/lib/*.so* "$stage/lib/"
+          bash packaging/linux/drop-unused-libs.sh "$stage"
           # The vendored ACES bakes are read at runtime from data/colour beside
           # the launcher (crates/lumit-colour/src/builtin.rs) rather than
           # compiled into the binary. The Flatpak repacks this stage wholesale,
@@ -417,6 +418,7 @@ jobs:
           # The launcher must not need WebKitGTK to start (#693).
           if readelf -d AppDir/lumit_flutter | grep -i webkit; then exit 1; fi
           cp -a "$FFMPEG_ROOT"/lib/*.so* AppDir/lib/
+          bash packaging/linux/drop-unused-libs.sh AppDir
           mkdir -p AppDir/data/colour
           cp crates/lumit-colour/vendored/*.artefact AppDir/data/colour/
           cp packaging/linux/io.github.luminalmvm.Lumit.desktop AppDir/

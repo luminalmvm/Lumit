@@ -65,9 +65,7 @@ impl FxEngine {
     /// `lumit_core::fx::lens_flare::bake::bake`). `matte` is the Matte source's
     /// rendered layer (the DoF layer-input shape) — read only when
     /// `op.source == 1`; an absent matte there means no sources, the
-    /// labelled-no-op convention. The whole frame — source detection, trace,
-    /// energy, the ghost trace and deposit in batches, and the
-    /// combine — encodes into ONE encoder and submits once.
+    /// labelled-no-op convention.
     #[allow(clippy::too_many_arguments)]
     pub fn lens_flare(
         &self,

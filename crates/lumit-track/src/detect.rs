@@ -1,17 +1,5 @@
 //! Shi–Tomasi feature detection on a bucketed grid (docs/impl/tracking.md §2).
 //!
-//! # In plain terms
-//!
-//! A patch of sky can be matched to any other patch of sky, so it is useless to
-//! track. A straight edge is only half useful: you can tell how far it moved
-//! across itself, never along itself (the "aperture problem"). What is worth
-//! tracking is a spot that pins down *both* directions — a corner, a speck, the
-//! meeting of two edges. Shi–Tomasi measures exactly that: it looks at how the
-//! brightness changes across a little window in every direction and takes the
-//! *weakest* of those changes as the score. Weak in every direction means flat;
-//! weak in one direction means an edge; strong even at its weakest means a
-//! corner.
-//!
 //! Scores alone would pile every feature onto the one high-contrast object in
 //! the shot and leave the rest of the frame bare, and a camera solve needs
 //! features spread across the picture. So the frame is cut into a grid of

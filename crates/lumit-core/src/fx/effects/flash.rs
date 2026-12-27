@@ -1,13 +1,9 @@
 //! Flash (docs/08 §3.7): the beat-aware strobe.
 //!
-//! **In plain terms.** Every other migrated effect is fully described by its
-//! controls — you can read its sliders and know what it will draw. This one
-//! cannot be: how bright the flash is *right now* depends on what time it is,
-//! which beats the composition carries, and the shape of a whole keyframed
-//! Trigger track. None of those is a control, so the strength is worked out at
-//! resolve time through the one hook that sees them ([`EffectDef::
-//! resolve_derived`]) and handed to the kernel as a single number, exactly
-//! as the hand-written resolve arm handed it over before.
+//! How bright the flash is *right now* depends on what time it is, which beats
+//! the composition carries, and the shape of a whole keyframed Trigger track.
+//! None of those is a control, so the strength is worked out at resolve time
+//! ([`EffectDef::resolve_derived`]).
 
 use crate::fx::markers::flash_nth;
 use crate::fx::{
@@ -27,10 +23,6 @@ use lumit_fx_macros::Effect;
 /// the marker modes existed carry no `mode` parameter and resolve as Manual,
 /// byte-identically. The default is a no-op by design: §1.2 exempts inherently
 /// trigger-driven effects.
-///
-/// Nothing here is spatial — a flash is a per-pixel blend toward a colour — so
-/// every parameter is `Raw` and the old `rescale_px` listed this effect among the
-/// arms that did nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "flash",
@@ -121,12 +113,6 @@ impl Flash {
     /// clock *produce*.
     pub const DERIVED_STRENGTH: ParamId = ParamId::new("derived.strength");
 
-    /// The strength, colour and mix the kernel wants (docs/impl/
-    /// effect-registry.md §2.4). `strength` comes from the bag rather than from a
-    /// declared row, because it is a function of time and markers as well as of
-    /// controls — [`FlashDef::resolve_derived`] computed it, already clamped, in
-    /// the `f64` the old arm used throughout. Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
     pub fn packed(self, strength: f32) -> (f32, [f32; 4], f32) {
         (strength, self.colour, (self.mix / 100.0).clamp(0.0, 1.0))
     }
@@ -153,15 +139,6 @@ impl EffectDef for FlashDef {
         }]
     }
 
-    /// The trigger envelope, scaled by Intensity and clamped — the whole of what
-    /// the old resolve arm did, moved unchanged.
-    ///
-    /// Every read is the one the arm made, in the order it made it and in `f64`
-    /// throughout, so the number reaching the kernel is bit-identical: the mode
-    /// from the stored Choice (**absent resolves as Manual**, which is what makes
-    /// a project saved before the marker modes render as it always did), the
-    /// duration/shape/nth/phase of the marker envelope, or Manual's whole Trigger
-    /// *track* decaying over Decay.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         let (e, lt) = (cx.inst, cx.lt);
         let fl = |id: &str| e.float_at_with_context(id, lt, cx.context.clone());

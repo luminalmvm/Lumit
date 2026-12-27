@@ -38,8 +38,6 @@ pub extern "C" fn LumitTestPlugResetProbes() {
     ROD_SAW_SOURCE.store(0, Ordering::SeqCst);
 }
 
-/// What the host said when the plugin asked its Source clip's size during
-/// `getRegionOfDefinition`: nought never asked, one answered, two could not.
 #[no_mangle]
 pub extern "C" fn LumitTestPlugRodSawSource() -> c_int {
     ROD_SAW_SOURCE.load(Ordering::SeqCst) as c_int

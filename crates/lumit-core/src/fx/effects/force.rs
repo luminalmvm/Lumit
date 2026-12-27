@@ -298,10 +298,12 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
     out
 }
 
-pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) {
+#[must_use]
+pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) -> bool {
     if inst.effect.match_name != "particulate" {
-        return;
+        return false;
     }
+    let mut expressed = false;
     for l in comp.layers.iter() {
         let forces: Vec<&EffectInstance> = l
             .effects
@@ -313,6 +315,8 @@ pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) {
         }
         crate::feed_json::feed_json(h, &forces);
         crate::feed_json::feed_json(h, &(&l.in_point, &l.out_point));
-        crate::fx::points::stepped::sim::feed_place(comp, l, h);
+        expressed |= crate::fx::points::stepped::sim::feed_place(comp, l, h);
+        expressed |= crate::expression::content::expressed(&forces);
     }
+    expressed
 }

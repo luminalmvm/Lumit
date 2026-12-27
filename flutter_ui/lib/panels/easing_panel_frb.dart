@@ -1,24 +1,11 @@
 // The Easing panel (docs/07 §5.4): the easing editor with somewhere to live.
 //
-// In plain terms: the same unit box the Easing… button used to open as a popup,
-// docked instead. The difference is not how it looks — it is the same widget —
-// but how long it lasts. A popup closes on any click outside it, and changing
-// which keyframes are selected *is* a click outside, so one shape could only
-// ever be tried on one selection. Docked, the shape stays put: pick some keys,
-// Apply, pick some more, Apply again.
-//
 // The panel does not own the selection and never asks what it is. The Timeline
 // publishes a callback while it can take a shape (`LumitUiState.easingApply`,
 // the same claim idiom Delete and Copy use), and this panel
 // presses it. Null means nothing is listening — no Timeline on screen, or its
 // graph is in the speed lens, where a shape drawn against value travel does not
 // belong — and Apply greys with a line saying so.
-//
-// Under the editor, while exactly one keyframe is selected, the panel shows
-// that key's speed and influence on each side as wells (`LumitUiState.easingKey`,
-// the same claim idiom again). This is the one thing it learns about the
-// selection, and it is the key's numbers rather than the selection itself: the
-// editor above still never knows what a shape it sends will land on.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';

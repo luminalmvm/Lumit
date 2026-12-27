@@ -1,12 +1,6 @@
 //! Bezier warp (docs/08 §3.55): the frame's four edges bent — AE's Bezier Warp,
 //! and the answer to §3.48's "not in v1".
 //!
-//! **In plain terms.** Corner pin (§3.48) lets you drag the four corners of the
-//! picture and keeps the edges between them straight. This one gives each edge
-//! two handles as well, so the edges can bow, and fills the inside smoothly
-//! between them. It is how a flat picture is wrapped onto a curved surface —
-//! a bottle, a flag, a page turning.
-//!
 //! The four corners carry §3.48's own names and units, so swapping one effect
 //! for the other costs no dragging.
 
@@ -89,8 +83,6 @@ pub const BEZIER_WARP_GROUPS: &[ParamGroup] = &[
     roi = FullFrame,
     premultiplied = true,
     groups = BEZIER_WARP_GROUPS,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the bend from the straight frame per pixel, read where the \
@@ -99,80 +91,56 @@ pub const BEZIER_WARP_GROUPS: &[ParamGroup] = &[
     ),
 )]
 pub struct BezierWarp {
-    /// px@comp: the picture's upper-left corner goes here. §3.48's name.
     #[slider(min = 0.0, max = 3840.0, default = 0.0, unit = Px)]
     pub upper_left_x: f32,
-    /// px@comp; see [`upper_left_x`](Self::upper_left_x).
     #[slider(min = 0.0, max = 2160.0, default = 0.0, unit = Px)]
     pub upper_left_y: f32,
-    /// px@comp: the upper-right corner.
     #[slider(min = 0.0, max = 3840.0, default = 1920.0, unit = Px)]
     pub upper_right_x: f32,
-    /// px@comp; see [`upper_right_x`](Self::upper_right_x).
     #[slider(min = 0.0, max = 2160.0, default = 0.0, unit = Px)]
     pub upper_right_y: f32,
-    /// px@comp: the lower-right corner.
     #[slider(min = 0.0, max = 3840.0, default = 1920.0, unit = Px)]
     pub lower_right_x: f32,
-    /// px@comp; see [`lower_right_x`](Self::lower_right_x).
     #[slider(min = 0.0, max = 2160.0, default = 1080.0, unit = Px)]
     pub lower_right_y: f32,
-    /// px@comp: the lower-left corner.
     #[slider(min = 0.0, max = 3840.0, default = 0.0, unit = Px)]
     pub lower_left_x: f32,
-    /// px@comp; see [`lower_left_x`](Self::lower_left_x).
     #[slider(min = 0.0, max = 2160.0, default = 1080.0, unit = Px)]
     pub lower_left_y: f32,
 
-    /// px@comp: the top edge's first handle, a third of the way along.
     #[slider(min = 0.0, max = 3840.0, default = 640.0, unit = Px)]
     pub top_left_tangent_x: f32,
-    /// px@comp; see [`top_left_tangent_x`](Self::top_left_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 0.0, unit = Px)]
     pub top_left_tangent_y: f32,
-    /// px@comp: the top edge's second handle.
     #[slider(min = 0.0, max = 3840.0, default = 1280.0, unit = Px)]
     pub top_right_tangent_x: f32,
-    /// px@comp; see [`top_right_tangent_x`](Self::top_right_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 0.0, unit = Px)]
     pub top_right_tangent_y: f32,
 
-    /// px@comp: the right edge's upper handle.
     #[slider(min = 0.0, max = 3840.0, default = 1920.0, unit = Px)]
     pub right_top_tangent_x: f32,
-    /// px@comp; see [`right_top_tangent_x`](Self::right_top_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 360.0, unit = Px)]
     pub right_top_tangent_y: f32,
-    /// px@comp: the right edge's lower handle.
     #[slider(min = 0.0, max = 3840.0, default = 1920.0, unit = Px)]
     pub right_bottom_tangent_x: f32,
-    /// px@comp; see [`right_bottom_tangent_x`](Self::right_bottom_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 720.0, unit = Px)]
     pub right_bottom_tangent_y: f32,
 
-    /// px@comp: the bottom edge's left handle.
     #[slider(min = 0.0, max = 3840.0, default = 640.0, unit = Px)]
     pub bottom_left_tangent_x: f32,
-    /// px@comp; see [`bottom_left_tangent_x`](Self::bottom_left_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 1080.0, unit = Px)]
     pub bottom_left_tangent_y: f32,
-    /// px@comp: the bottom edge's right handle.
     #[slider(min = 0.0, max = 3840.0, default = 1280.0, unit = Px)]
     pub bottom_right_tangent_x: f32,
-    /// px@comp; see [`bottom_right_tangent_x`](Self::bottom_right_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 1080.0, unit = Px)]
     pub bottom_right_tangent_y: f32,
 
-    /// px@comp: the left edge's upper handle.
     #[slider(min = 0.0, max = 3840.0, default = 0.0, unit = Px)]
     pub left_top_tangent_x: f32,
-    /// px@comp; see [`left_top_tangent_x`](Self::left_top_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 360.0, unit = Px)]
     pub left_top_tangent_y: f32,
-    /// px@comp: the left edge's lower handle.
     #[slider(min = 0.0, max = 3840.0, default = 0.0, unit = Px)]
     pub left_bottom_tangent_x: f32,
-    /// px@comp; see [`left_bottom_tangent_x`](Self::left_bottom_tangent_x).
     #[slider(min = 0.0, max = 2160.0, default = 720.0, unit = Px)]
     pub left_bottom_tangent_y: f32,
 

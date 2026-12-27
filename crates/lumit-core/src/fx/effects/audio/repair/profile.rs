@@ -94,7 +94,7 @@ fn grid() -> Vec<f64> {
 }
 
 /// Every frame of every channel of `interleaved`, as each bin's power, handed
-/// to `each` with the channel; digital silence skipped.
+/// to `each`; digital silence skipped.
 fn each_frame(
     interleaved: &[f32],
     channels: usize,

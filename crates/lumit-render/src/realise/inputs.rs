@@ -346,8 +346,20 @@ impl Realiser<'_> {
         of: (f32, f32),
         below: Option<&wgpu::Texture>,
     ) -> crate::fxops::LayerInput {
-        crate::fxops::LayerInput::Several(
-            self.render_layer_inputs(list, w, h, of, below)
+        use crate::fxops::LayerInput;
+        let moment = |slot: &LayerInputDraw| match slot {
+            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), || {
+                self.render_layer_inputs(std::slice::from_ref(slot), w, h, of, below)
+                    .pop()
+                    .unwrap_or(LayerInput::Absent)
+            })),
+            LayerInputDraw::Absent => Some(LayerInput::Absent),
+            _ => None,
+        };
+        let moments: Option<Vec<LayerInput>> = list.iter().map(moment).collect();
+        LayerInput::Several(
+            moments
+                .unwrap_or_else(|| self.render_layer_inputs(list, w, h, of, below))
                 .into_iter()
                 .zip(list.iter().map(LayerInputDraw::size))
                 .collect(),

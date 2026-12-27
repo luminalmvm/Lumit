@@ -103,6 +103,46 @@ void main() {
         reason: 'the layer after the drag is a step of its own');
   });
 
+  testWidgets('Enter in a number nobody changed adds no grade', (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState
+      ..setSelectedComp(comp)
+      ..selectedLayer.value = layer;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+
+    final field = find.byKey(const ValueKey('grade-wheel-lift-0'));
+    Future<void> type([String? text]) async {
+      await tester.tap(field);
+      await tester.pump(const Duration(milliseconds: 500));
+      final box = find.descendant(of: field, matching: find.byType(EditableText));
+      if (text != null) await tester.enterText(box, text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await type();
+    expect(layer.getEffects(), isEmpty);
+    await type('0.2');
+    expect(layer.getEffects(), hasLength(1));
+    project.undo();
+    expect(layer.getEffects(), isEmpty);
+    project.undo();
+    expect(comp.getLayers(), isEmpty,
+        reason: 'the untouched number left no step');
+  });
+
   testWidgets('a node reset is offered for a change on another picked shot',
       (tester) async {
     final p = freshProject();

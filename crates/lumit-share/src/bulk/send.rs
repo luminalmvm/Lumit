@@ -40,7 +40,6 @@ impl Hub {
                 }
                 None => {}
             }
-            // One whole file, unless a frame wants out between its pieces.
             let Some((request, wanted, path, (have, start))) = files.pop_front() else {
                 continue;
             };

@@ -306,11 +306,6 @@ class _Flight extends GraphFlight {
 class CompGraphPanel extends StatefulWidget {
   final CompositionReference comp;
 
-  /// The catalogue seams, injected by tests so the console can be asserted
-  /// without the real registry. The layer canvas's `driversLister` twins.
-  final List<BridgeEffectInfo> Function()? nodesLister;
-  final List<BridgeEffectInfo> Function()? effectsLister;
-
   /// The panel this canvas sits in. The Graph panel and the Timeline can both
   /// show one, so each answers the editing keys only while its own is active.
   final Panel host;
@@ -318,8 +313,6 @@ class CompGraphPanel extends StatefulWidget {
   const CompGraphPanel({
     super.key,
     required this.comp,
-    this.nodesLister,
-    this.effectsLister,
     this.host = Panel.graph,
   });
 
@@ -834,7 +827,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       // the row draws its dash (§4.3).
       ownerLayerId: node.id,
       ownerLayers: const [],
-      playheadFrame: ui.playheadFrame.value,
       onSeek: ui.scrubTo,
       onWrite: (node, param, value) =>
           _writeParams(node, _withChained(info, param, value)),
@@ -958,7 +950,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         () => widget.comp.setNodeGraph(
             instances: _instancesWith(node, values), wiring: _wiringNow()));
   }
-
 
   String _fromKey(BridgeCompEdge e) => compNodeKey(e.from);
   String _toKey(BridgeCompEdge e) => compNodeKey(e.to);
@@ -1344,10 +1335,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     // `listEffects` carries the drivers too, filed under Controls; here they
     // come from the graph's own listing instead, so no entry is offered twice.
-    final nodes = (widget.nodesLister ?? listGraphNodes)();
+    final nodes = listGraphNodes();
     final nodeNames = {for (final node in nodes) node.name};
     for (final info in [
-      for (final effect in (widget.effectsLister ?? listEffects)())
+      for (final effect in listEffects())
         if (!nodeNames.contains(effect.name)) effect,
       ...nodes,
     ]) {
@@ -1441,8 +1432,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
   }
 
-  /// Bypass, on the staged instance: one `setNodeGraph`, one undo step
-  /// however many boxes the press acts on.
   void _toggleBypass(String key, bool enabled) {
     if (_graph == null) return;
     final on = !enabled;
@@ -1851,8 +1840,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _reload();
   }
 
-  /// The search, its pick landing in front of the Output: on the wire into it
-  /// where there is one, wired straight in where there isn't.
   void _feedOutput(String key) {
     final box = _layout().byKey[key];
     final socket = box?.inputs.firstOrNull;
@@ -1864,8 +1851,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _openSearch(at, wire: into, insertOn: edge);
   }
 
-  /// Add node… after a box: on the wire leaving it, as the wire's Insert
-  /// node… does, or wired from its output when nothing leaves it.
   void _addAfter(String key) {
     final layout = _layout();
     final box = layout.byKey[key];
@@ -1977,7 +1962,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     );
   }
 
-  /// Fold or open every box, as one undo step.
   void _foldAll(bool collapsed) {
     try {
       widget.comp.setNodeGraphBoxCollapsed(
@@ -1989,7 +1973,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     _reload();
   }
 
-  /// Every wire off the picked boxes, in one write.
   void _disconnectPicked() {
     final picked = _selection.keys.toSet();
     _commit(_wiringNow(edges: [
@@ -2048,8 +2031,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return true;
   }
 
-  /// Paste the copied boxes at the pointer, or beside where they were copied
-  /// from when the pointer is off this canvas. One op, and they become the pick.
   bool _pasteBoxes(LumitUiState ui) {
     final held = ui.clipboard.boxes;
     if (_graph == null || held == null) return false;
@@ -2557,8 +2538,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         // From Effects & presets: the box the console would add, where it
         // was let go.
         final info = [
-          ...(widget.effectsLister ?? listEffects)(),
-          ...(widget.nodesLister ?? listGraphNodes)(),
+          ...listEffects(),
+          ...listGraphNodes(),
         ].where((e) =>
             e.name == name &&
             name != 'node_graph' &&

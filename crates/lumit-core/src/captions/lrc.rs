@@ -6,10 +6,6 @@
 //! becomes a caption that stays up until the next one starts. An enhanced file
 //! also times each word, `<01:02.80>`, and those times are kept, so the words
 //! of a lyric caption can light up as they are sung.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 

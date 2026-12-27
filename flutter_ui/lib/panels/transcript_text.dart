@@ -98,14 +98,12 @@ class TranscriptModel {
   final List<TranscriptSpeaker> speakers;
   final int fpsNum;
   final int fpsDen;
-  final String language;
 
   const TranscriptModel({
     required this.tokens,
     required this.speakers,
     required this.fpsNum,
     required this.fpsDen,
-    this.language = '',
   });
 
   static const empty =
@@ -248,14 +246,6 @@ class TranscriptSelection {
     return (lo, hi);
   }
 
-  int get count {
-    var n = 0;
-    for (final (a, b) in ranges) {
-      n += b - a;
-    }
-    return n;
-  }
-
   TranscriptSelection adding((int, int) range, {int? caret}) {
     final all = [...ranges, range]..sort((a, b) => a.$1.compareTo(b.$1));
     final joined = <(int, int)>[];
@@ -354,8 +344,6 @@ class TranscriptParagraph extends TranscriptBlock {
 
   @override
   double get height => headingHeight + painter.height;
-
-  double get textTop => headingHeight;
 
   List<LineMetrics>? _lines;
   List<LineMetrics> get lines => _lines ??= painter.computeLineMetrics();

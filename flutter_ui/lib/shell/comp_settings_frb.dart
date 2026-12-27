@@ -7,12 +7,6 @@
 // (including when footage is dropped on it, which prefills the fields from the
 // media — docs/07 §3.1).
 //
-// **The shape is the approved drawing's**, and it is the *same* popup the
-// export dialog is built from: a kicker title strip, label-left rows in a
-// 110px column with 12 after it, kicker-titled sections separated by a rule,
-// and a footer carrying Cancel and the single filled action.
-// `dialog_frame.dart` holds the pieces; this file holds the questions.
-//
 // **The frame rate is one number, and the duration is a length of time.** Both
 // are deliberate:
 //
@@ -23,12 +17,9 @@
 //   Presets list, so nobody has to know that 1001 exists.
 // * The duration reads and edits as `HH:MM:SS:FF` timecode — the same clock
 //   face the Viewer shows — but what is *written* is still a length in seconds,
-//   converted at the rate typed above it. Seconds in the document is what fixes
-//   the old "changing the rate retimes the comp" bug: a frame count means
-//   nothing without the rate it was counted at, so storing yesterday's count
-//   back at a new rate changed how long the comp really was while every layer
-//   kept its own seconds — which looked exactly like the layers speeding up or
-//   slowing down.
+//   converted at the rate typed above it. A frame count means nothing without
+//   the rate it was counted at, so a stored count would change how long the
+//   comp really is at a new rate.
 
 import 'dart:math' as math;
 import 'dart:async';
@@ -380,9 +371,9 @@ class _CompSettingsBody extends StatefulWidget {
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
-  /// [onConfirm]. Null hides the row, for a comp not made yet.
-  final BridgeRational? initialStart;
-  final void Function(BridgeRational)? onStart;
+  /// [onConfirm].
+  final BridgeRational initialStart;
+  final void Function(BridgeRational) onStart;
 
   final bool? lightsLikeAfterEffects;
 
@@ -401,8 +392,8 @@ class _CompSettingsBody extends StatefulWidget {
     required this.onCancel,
     this.lightsLikeAfterEffects,
     this.blendsInDisplay,
-    this.initialStart,
-    this.onStart,
+    required this.initialStart,
+    required this.onStart,
     this.project,
     this.onLive,
   });
@@ -455,10 +446,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   ({String duration, String start}) _timesAt((int, int) rate) => (
         duration:
             timecodeOfDuration(widget.initial.duration, rate.$1, rate.$2),
-        start: timecodeOfDuration(
-            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
-            rate.$1,
-            rate.$2),
+        start: timecodeOfDuration(widget.initialStart, rate.$1, rate.$2),
       );
 
   (int, int) get _rate {
@@ -555,14 +543,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
-    if (widget.onStart case final onStart?
-        when !_keeps(_start.text, _shown.start)) {
+    if (!_keeps(_start.text, _shown.start)) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
-      onStart(at != null
+      widget.onStart(at != null
           ? secondsOfFrames(at, rate.$1, rate.$2)
-          : parseDurationHms(_start.text) ??
-              widget.initialStart ??
-              const BridgeRational(num: 0, den: 1));
+          : parseDurationHms(_start.text) ?? widget.initialStart);
     }
     widget.onConfirm(settings, _likeAfterEffects, _display);
   }
@@ -623,8 +608,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         dialogSection(t, l10n.compGroupFrame, [
           _row(t, l10n.size, _sizeRow(t)),
           _row(t, l10n.frameRate, _rateRow(t)),
-          if (widget.initialStart != null)
-            _row(t, l10n.compStartTimecode, _startRow(t)),
+          _row(t, l10n.compStartTimecode, _startRow(t)),
           _row(t, l10n.duration, _durationRow(t)),
           _row(t, l10n.compBackground, _backgroundRow(t)),
         ]),
@@ -727,11 +711,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
           ),
           // The drawing's chain link between the two sides: the shape is kept
           // while it is joined, and each side is its own while it is not.
-          //
-          // **A link, not a padlock.** The drawing puts a chain here, and a
-          // chain is what the gesture means — these two numbers move together
-          // — where a padlock says the numbers cannot be changed at all, which
-          // is the opposite of true.
           LumitTooltip(
             message: _locked ? l10n.tipAspectLocked : l10n.tipAspectUnlocked,
             child: HoverMark(
@@ -1049,22 +1028,11 @@ BridgeRational secondsOfFrames(int frames, int fpsNum, int fpsDen) {
   );
 }
 
-String formatDurationHms(BridgeRational seconds) {
-  final den = seconds.den.toInt();
-  final total = den == 0 ? 0 : (seconds.num.toInt() * 1000 / den).round();
-  final ms = total % 1000;
-  final s = (total ~/ 1000) % 60;
-  final m = (total ~/ 60000) % 60;
-  final h = total ~/ 3600000;
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(h)}:${two(m)}:${two(s)}.${ms.toString().padLeft(3, '0')}';
-}
-
-/// `HH:MM:SS.mmm` back to exact seconds, or null when it is not a time.
+/// `HH:MM:SS.mmm` as exact seconds, or null when it is not a time.
 ///
-/// Forgiving about the separator before the milliseconds (a colon is what other
-/// editors show, a full stop is what this dialog prints) and about missing
-/// leading fields, so `11.892` and `1:30` both read as what they obviously mean.
+/// Forgiving about the separator before the milliseconds (a colon or a full
+/// stop) and about missing leading fields, so `11.892` and `1:30` both read as
+/// what they obviously mean.
 BridgeRational? parseDurationHms(String text) {
   final match = RegExp(r'^(?:(\d+):)?(?:(\d+):)?(\d+)(?:[.:](\d{1,3}))?$')
       .firstMatch(text.trim());

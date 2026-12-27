@@ -3,12 +3,8 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     # Vendored third-party build tooling (cargokit, shipped with
-    # flutter_rust_bridge) with its own pubspec and its own
-    # analysis_options.yaml. Its dependencies — `github`, `ed25519_edwards` —
-    # are deliberately not in this app's pubspec, since only its
-    # precompile-binaries path needs them and we do not use that path. Analysing
-    # it from here therefore reports ~20 unresolved-import errors for code we
-    # neither wrote nor build.
+    # flutter_rust_bridge). Its dependencies are deliberately not in this app's
+    # pubspec, so analysing it from here reports unresolved-import errors.
     - rust_builder/cargokit/**
     # webview_windows, vendored as it was published.
     - third_party/**

@@ -33,14 +33,6 @@ pub(super) fn driven_rows(
 /// **The stream a points consumer's wire brings it** (points-stream.md §3.3),
 /// in px@comp, and which effect it came from.
 ///
-/// # In plain terms
-///
-/// Clone to points needs particles, and the wire says whose. This walks the
-/// layer's graph for the edge feeding the effect's Points socket, finds the
-/// producer it names, and asks the engine for that producer's stream — the very
-/// function the Points sample driver asks, so a consumer stamps the particles a
-/// driver would have counted and the producer did draw.
-///
 /// **The back-samples**: a consumer that declares Trail's two rows —
 /// `back_samples` and `back_step` — is asking for the same producer at
 /// `t − k·step` as well, newest first. Named by their parameter ids rather than
@@ -48,9 +40,7 @@ pub(super) fn driven_rows(
 /// `emit_rate` row, so a second consumer that wants a history declares
 /// the same two ids and needs no edit here.
 ///
-/// `(vec![], None)` — the documented calm — for every producer and for a
-/// consumer with nothing wired. The effect renders as a passthrough and the box
-/// wears the "no stream" mark; nothing faults, and nothing is guessed.
+/// Empty for every producer and for a consumer with nothing wired.
 ///
 /// An empty list with the producer still named is a stream that cannot be made
 /// yet, because its points depend on a picture (Scatter). The walk asks for it
@@ -227,10 +217,7 @@ pub(super) fn points_input_in(
         let Some(mut stream) = now else {
             break;
         };
-        // Drivers wired into Clone to points' Scale, Scale x / y, Rotation,
-        // Offset x / y, Opacity, Tint or Layer index give each stamp its own
-        // value, and into Label points'
-        // Change or Label scale each label its own.
+        // Drivers wired into these rows give each stamp its own value.
         if let Some(rows) = driven_rows(consumer) {
             lumit_core::fx::drivers::per_copy::drive_rows(
                 graph,

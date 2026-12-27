@@ -1,10 +1,4 @@
 // Ask what a theme is called.
-//
-// One small dialogue with three callers — the editor's first Save, Rename, and
-// Save a copy — because a theme's name is its identity: the picker shows it,
-// the workspace file stores the selection by it, and two themes cannot share
-// one. Three near-identical dialogues would have drifted apart in wording
-// within a release.
 
 import 'package:flutter/widgets.dart';
 

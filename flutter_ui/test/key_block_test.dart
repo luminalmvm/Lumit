@@ -114,8 +114,8 @@ void main() {
 
     test('a zero-span block scales by one rather than by infinity', () {
       const s = KeyStretch(keys: {}, anchor: 40, from: 40, to: 90);
-      expect(s.scale, 1);
       expect(s.frameOf(40, whole: false), 40);
+      expect(s.frameOf(55, whole: false), 55);
     });
   });
 

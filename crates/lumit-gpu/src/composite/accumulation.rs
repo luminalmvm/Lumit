@@ -285,8 +285,7 @@ impl Compositor {
             matrix: self.full_frame_matrix(width, height, None),
             params,
             target: [width as f32, height as f32, -1.0, 0.0],
-            cut: [0.0; 4],
-            piece: [[0.0; 4]; PIECE_CORNERS / 2],
+            ..Default::default()
         };
         wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,

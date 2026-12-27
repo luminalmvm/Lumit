@@ -21,20 +21,10 @@
 //! choosing; one that can impersonate the host can read everything the host
 //! would have sent.
 //!
-//! So this crate does three things:
-//!
-//! 1. **An unpredictable name.** [`Token`] is 128 bits from the operating
-//!    system's random source, which is what the endpoint is named after. A
-//!    name nobody can guess is most of the defence, and it costs nothing.
-//! 2. **A secret that does not travel in public.** [`Secret`] is 256 bits,
-//!    handed to the child down its own standard input rather than on its
-//!    command line — `/proc/<pid>/cmdline` is readable by every process on the
-//!    machine on Linux, and a command line is in every `ps` listing on all of
-//!    them.
-//! 3. **A mutual challenge and response.** Each side proves it holds the secret
-//!    by answering a nonce the *other* side chose, so neither a recording of an
-//!    earlier handshake nor a reflection of this one's own half will do
-//!    ([`Proof`]).
+//! [`Secret`] is 256 bits, handed to the child down its own standard input
+//! rather than on its command line — `/proc/<pid>/cmdline` is readable by every
+//! process on the machine on Linux, and a command line is in every `ps` listing
+//! on all of them.
 //!
 //! # The exchange
 //!
@@ -60,12 +50,6 @@
 //! application's own process: at that point the secret is simply in memory
 //! beside everything else. It raises the floor from "any local process can
 //! walk into the conversation" to "you must already be inside it".
-//!
-//! # Thread role
-//!
-//! Plain values. No IO except [`Secret::generate`] and [`Token::generate`]
-//! reading the operating system's random source, and the two standard-input
-//! helpers. Everything here is `Send` and `Sync`.
 
 #![forbid(unsafe_code)]
 
@@ -120,11 +104,6 @@ fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
 }
 
 /// The unguessable part of one broker's endpoint name.
-///
-/// 128 bits, which is the same "nobody will meet a collision" figure the roto
-/// cache keys on — except that here the property wanted is not just uniqueness
-/// but unpredictability, which is why it comes from the operating system rather
-/// than from a counter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Token([u8; 16]);
 
@@ -140,11 +119,6 @@ impl Token {
 }
 
 /// The shared secret one host and one broker hold, and nobody else does.
-///
-/// Deliberately not `Clone` beyond what the two ends need, not `Debug` in a way
-/// that prints it, and not `Display` at all: a secret that turns up in a log
-/// line is not a secret. [`Secret::to_handover`] is the one way out, and it
-/// exists to be written to a pipe.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret([u8; 32]);
 
@@ -162,9 +136,6 @@ impl Secret {
     }
 
     /// The secret as the one line that is written to a child's standard input.
-    ///
-    /// Hex and a newline, so the child can read exactly one line and know it
-    /// has the whole thing without a length prefix or a framing rule.
     #[must_use]
     pub fn to_handover(&self) -> String {
         let mut line = hex(&self.0);
@@ -176,10 +147,6 @@ impl Secret {
     ///
     /// Closing matters: the child reads one line and would otherwise wait for
     /// an end that never comes if the host died between the two.
-    ///
-    /// # Errors
-    ///
-    /// [`PeerError::Handover`].
     pub fn hand_over<W: Write>(&self, mut to: W) -> Result<()> {
         to.write_all(self.to_handover().as_bytes())
             .and_then(|()| to.flush())
@@ -191,10 +158,6 @@ impl Secret {
     /// Called once, first thing, before any plugin code is loaded — which is
     /// the point: a plugin that could read standard input would be reading the
     /// credential it is supposed to be on the far side of.
-    ///
-    /// # Errors
-    ///
-    /// [`PeerError::Handover`].
     pub fn from_stdin() -> Result<Self> {
         Self::read_from(std::io::stdin().lock())
     }
@@ -211,9 +174,6 @@ impl Secret {
 }
 
 /// A number used once, chosen by whichever side is asking.
-///
-/// Serialisable, because it travels in the protocol's own messages rather than
-/// in a channel of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Nonce([u8; 32]);
 

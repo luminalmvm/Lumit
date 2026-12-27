@@ -24,14 +24,13 @@ String speedCurveName(SpeedCurve curve) => switch (curve) {
 
 /// Ask how a ramp goes: to which speed, over how long, along which curve,
 /// starting from what the last ramp asked for in [settings]. `Enter` or the
-/// button runs it, writes the answers back and calls [saved], and [onRamp]
-/// hears the speed in per cent, the length in frames and the curve.
+/// button runs it and writes the answers back, and [onRamp] hears the speed in
+/// per cent, the length in frames and the curve.
 Future<void> showRampPopover({
   required BuildContext context,
   required Offset position,
   required double fps,
   required InterfaceSettings settings,
-  required VoidCallback saved,
   required void Function(double percent, int frames, SpeedCurve curve) onRamp,
 }) =>
     showLumitPopup<void>(
@@ -42,7 +41,6 @@ Future<void> showRampPopover({
         settings: settings,
         onRamp: (percent, frames, curve) {
           close(null);
-          saved();
           onRamp(percent, frames, curve);
         },
       ),
@@ -108,7 +106,6 @@ class _RampPopoverState extends State<_RampPopover> {
                   decimals: 2,
                   suffix: l10n.unitSymbolPercent,
                   labelWidth: _rampLabel,
-                  keyed: false,
                   autofocus: true,
                   submitted: _go,
                   set: (v) => setState(() => _rampTo = v)),
@@ -154,7 +151,6 @@ class _RampPopoverState extends State<_RampPopover> {
                       max: 100000,
                       decimals: _rampInSeconds ? 2 : 0,
                       labelWidth: _rampLabel,
-                      keyed: false,
                       submitted: _go,
                       set: (v) => setState(() {
                         final frames = _rampInSeconds ? v * fps : v;
@@ -289,7 +285,6 @@ class _HoldPopoverState extends State<_HoldPopover> {
                   decimals: 2,
                   suffix: l10n.unitSymbolSeconds,
                   labelWidth: 56,
-                  keyed: false,
                   autofocus: true,
                   submitted: () => widget.onHold(_seconds),
                   set: (v) => setState(() => _seconds = v)),

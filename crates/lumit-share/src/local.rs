@@ -1,9 +1,10 @@
-use crate::{Dropped, MAX_DROPPED};
+use crate::{wire::file_name, Dropped, MAX_DROPPED};
 use lumit_core::model::{MediaRef, ProjectItem};
 use lumit_core::{model::Document, ops::Op};
 use lumit_project::moved::{resolve_among, MovedFiles};
 use lumit_project::{comp_size_is_sane, resolve_all_media, Resolved};
 use std::path::Path;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// More edits than this in one batch and it is not one a person made: the
@@ -110,6 +111,9 @@ fn media_in<'a>(op: &'a Op, named: &mut Vec<&'a MediaRef>) {
         Op::SetItemProxy {
             proxy: Some(proxy), ..
         } => named.push(&proxy.media),
+        Op::SetColourConfig {
+            config: Some(config),
+        } => named.push(config),
         _ => {}
     }
 }
@@ -123,12 +127,29 @@ fn place_among(op: &mut Op, have: &Document, root: Option<&Path>, moved: &mut Mo
             if let ProjectItem::Footage(footage) = &mut **item {
                 find(&mut footage.media, have.packed_ref(footage.id), root, moved);
             }
+            if let ProjectItem::Composition(comp) = &mut **item {
+                let file = comp.template_data_file();
+                if let Some(own) = file.and_then(|file| own_data_file(have, comp.id, file)) {
+                    Arc::make_mut(comp).set_template_data_file(own);
+                }
+            }
         }
         Op::SetMediaRef { id, media } => find(media, have.packed_ref(*id), root, moved),
         Op::SetItemProxy {
             id,
             proxy: Some(proxy),
         } => find(&mut proxy.media, proxy_of(have, *id), root, moved),
+        Op::SetColourConfig {
+            config: Some(config),
+        } => find(config, have.colour.config.as_ref(), root, moved),
+        Op::SetCompTemplateData {
+            comp,
+            data: Some(data),
+        } => {
+            if let Some(own) = own_data_file(have, *comp, &data.file) {
+                data.file = own.to_owned();
+            }
+        }
         _ => {}
     }
 }
@@ -150,6 +171,11 @@ fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>, moved
             }
         }
     }
+    if media.fingerprint.is_none() {
+        if let Some(own) = had.filter(|had| is_own(had, media)) {
+            media.clone_from(own);
+        }
+    }
     // A name with no fingerprint beside it is not enough. Whatever this
     // machine holds the original of it will send to whoever asks, and a peer
     // that could name any file kept beside the project would be sent it.
@@ -161,6 +187,16 @@ fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>, moved
             media.absolute_path = path.to_string_lossy().into_owned();
         }
     }
+}
+
+fn is_own(had: &MediaRef, media: &MediaRef) -> bool {
+    let chosen = !had.by_name_only() && !had.absolute_path.is_empty();
+    chosen && file_name(&had.relative_path) == file_name(&media.relative_path)
+}
+
+fn own_data_file<'a>(have: &'a Document, comp: Uuid, file: &str) -> Option<&'a str> {
+    let own = have.comp(comp)?.template_data_file()?;
+    (file_name(own) == file).then_some(own)
 }
 
 fn proxy_of(have: &Document, id: Uuid) -> Option<&MediaRef> {
@@ -189,7 +225,9 @@ pub(crate) fn settle(doc: &mut Document, have: Option<&Document>, root: Option<&
     // is not this machine's file on the strength of its name.
     for item in &mut doc.items {
         if let ProjectItem::Footage(footage) = item {
-            if footage.media.fingerprint.is_none() {
+            let had = have.and_then(|have| have.packed_ref(footage.id));
+            let own = had.is_some_and(|had| is_own(had, &footage.media));
+            if footage.media.fingerprint.is_none() && !own {
                 footage.media.absolute_path.clear();
             }
         }
@@ -205,5 +243,135 @@ pub(crate) fn carry(doc: &mut Document, have: &Document) {
     }
     for (id, proxy) in &mut doc.proxies {
         find(&mut proxy.media, proxy_of(have, *id), None, none);
+    }
+    if let Some(config) = &mut doc.colour.config {
+        find(config, have.colour.config.as_ref(), None, none);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use lumit_core::model::Composition;
+
+    fn linked(id: u128, file: Option<&str>) -> ProjectItem {
+        let mut made = serde_json::json!({
+            "id": Uuid::from_u128(id),
+            "name": "Card",
+            "width": 1920,
+            "height": 1080,
+            "frame_rate": lumit_core::time::FrameRate::new(60, 1).unwrap(),
+            "duration": lumit_core::time::Duration(lumit_core::time::Rational::new(30, 1).unwrap()),
+            "background": lumit_core::model::LinearColour([0.0, 0.0, 0.0, 1.0]),
+            "layers": [],
+        });
+        if let Some(file) = file {
+            let table = serde_json::json!({ "columns": [], "rows": [] });
+            made["template_data"] =
+                serde_json::json!({ "file": file, "table": table, "feeds": [] });
+        }
+        let made: Composition = serde_json::from_value(made).unwrap();
+        ProjectItem::Composition(made.into())
+    }
+
+    fn link(comp: u128, file: Option<&str>) -> Op {
+        let ProjectItem::Composition(made) = linked(comp, file) else {
+            panic!("a composition");
+        };
+        Op::SetCompTemplateData {
+            comp: Uuid::from_u128(comp),
+            data: made.template_data().map(Box::new),
+        }
+    }
+
+    const A: &str = r"D:\a\data.csv";
+    const B: &str = r"D:\b\data.csv";
+
+    #[test]
+    fn each_template_keeps_its_own_path_for_a_file_of_the_same_name() {
+        let mut have = Document::new();
+        have.items = vec![linked(1, Some(A)), linked(2, Some(B)), linked(3, None)];
+        for (comp, arrives, kept) in [
+            (1, "data.csv", A),
+            (2, "data.csv", B),
+            (3, "data.csv", "data.csv"),
+            (1, "other.csv", "other.csv"),
+            (1, B, B),
+        ] {
+            let mut op = link(comp, Some(arrives));
+            place(&mut op, &have, None);
+            assert_eq!(op, link(comp, Some(kept)));
+            let added = |file| Op::AddItem {
+                index: 0,
+                item: Box::new(linked(comp, Some(file))),
+            };
+            let mut op = added(arrives);
+            place(&mut op, &have, None);
+            assert_eq!(op, added(kept));
+        }
+    }
+
+    #[test]
+    fn a_clip_brought_in_here_keeps_its_file_when_the_project_comes_back() {
+        let clip = |sent: bool| {
+            let media = serde_json::json!({ "relative_path": "clip.mov" });
+            let clip =
+                serde_json::json!({ "id": Uuid::from_u128(1), "name": "clip", "media": media });
+            let mut clip: lumit_core::model::FootageItem = serde_json::from_value(clip).unwrap();
+            if sent {
+                let mark = MediaRef::SENT_BY_NAME.to_owned();
+                clip.media.extra.insert(mark, true.into());
+            }
+            clip
+        };
+        let project = |clip| {
+            let mut doc = Document::new();
+            doc.items = vec![ProjectItem::Footage(clip)];
+            doc
+        };
+        let path = std::env::temp_dir().join("clip.mov");
+        for sent in [false, true] {
+            let mut own = clip(sent);
+            own.media.relative_path = "films/clip.mov".into();
+            own.media.absolute_path = path.to_string_lossy().into_owned();
+            let have = project(own);
+            let mut doc = project(clip(true));
+            settle(&mut doc, Some(&have), None);
+            assert_eq!(doc.items == have.items, !sent);
+            let ProjectItem::Footage(now) = &doc.items[0] else {
+                panic!("footage");
+            };
+            assert_eq!(now.media.absolute_path.is_empty(), sent);
+        }
+    }
+
+    #[test]
+    fn a_link_changed_while_away_is_nobody_elses_change() {
+        let one = |file: Option<&str>| {
+            let mut doc = Document::new();
+            doc.items = vec![linked(1, file)];
+            doc
+        };
+        let (base, theirs) = (one(Some(A)), one(Some("data.csv")));
+        let edit = |to: Option<&str>, was: Option<&str>| (link(1, to), link(1, was));
+        let first =
+            lumit_core::shared::plan_merge(&one(None), theirs.clone(), &[edit(Some(A), None)]);
+        assert!(first.conflicts.is_empty());
+        assert_eq!(first.merged.items, base.items);
+        for (mine, ends) in [
+            (vec![], Some(A)),
+            (vec![edit(None, Some(A))], None),
+            (vec![edit(None, Some(A)), edit(Some(B), None)], Some(B)),
+            (
+                vec![edit(Some(r"D:\a\other.csv"), Some(A))],
+                Some(r"D:\a\other.csv"),
+            ),
+        ] {
+            let merge = lumit_core::shared::plan_merge(&base, theirs.clone(), &mine);
+            assert!(merge.conflicts.is_empty(), "{ends:?}");
+            let made = merge.merged.comp(Uuid::from_u128(1)).unwrap();
+            assert_eq!(made.template_data_file(), ends);
+        }
     }
 }

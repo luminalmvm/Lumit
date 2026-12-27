@@ -8,7 +8,7 @@
 //! assertion on a CI runner that has never seen an addon.
 
 use super::*;
-use lumit_core::model::EffectParam;
+use lumit_core::model::{EffectParam, EffectValue, FileParam};
 
 const W: u32 = 32;
 const H: u32 = 24;
@@ -236,6 +236,20 @@ fn a_cancel_keeps_the_prefix_it_finished() {
         assert!(run.plane(frame).is_some(), "frame {frame} was thrown away");
     }
     assert!(run.plane(3).is_none());
+}
+
+#[test]
+fn a_planes_folder_is_a_whole_path() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let whole = dir.path().to_string_lossy().into_owned();
+    for (named, used) in [("planes", false), (whole.as_str(), true)] {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate(lumit_core::planes::DEPTH).expect("an effect");
+        let folder = EffectValue::File(FileParam::single(named));
+        fx.params.retain(|param| param.id != "folder");
+        fx.params.push(EffectParam::new("folder", folder));
+        assert_eq!(folder_of(&fx).is_some(), used, "{named}");
+    }
 }
 
 #[test]

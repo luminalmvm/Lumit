@@ -1,11 +1,5 @@
 //! Channel blur (docs/08 §3.45): the separable gaussian of §3.8, four times
 //! over, with a radius each for red, green, blue and alpha — AE's Channel Blur.
-//!
-//! **In plain terms.** An ordinary blur softens everything by the same amount.
-//! This one gives each channel its own amount, which is how a picture is made to
-//! look like a real lens recorded it (blue resolves worst on a sensor, so
-//! softening blue alone reads as optics rather than as blur), and how an alpha
-//! is feathered without touching the colour inside it.
 
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
@@ -21,8 +15,6 @@ use lumit_fx_macros::Effect;
     cost = Moderate,
     roi = PaddedPx(3000.0),
     premultiplied = true,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales all four blur radii per pixel: white blurs each channel at \
@@ -30,8 +22,6 @@ use lumit_fx_macros::Effect;
     ),
 )]
 pub struct ChannelBlur {
-    /// Red's kernel half-width, px@comp (§2.3), scaled to the raster in play so
-    /// a half-res preview matches.
     #[slider(
         label = "Red blur",
         min = 0.0,
@@ -54,8 +44,6 @@ pub struct ChannelBlur {
     )]
     pub green: f32,
 
-    /// Blue's kernel half-width; see [`red`](Self::red).
-    ///
     /// **The one channel with a non-zero default**, per docs/08 §1.2: a real
     /// sensor resolves blue worst, so softening blue alone is both this
     /// effect's commonest single use and instantly legible as "this did
@@ -103,11 +91,7 @@ pub struct ChannelBlur {
 }
 
 impl ChannelBlur {
-    /// The four radii in raster pixels, the edge policy and the mix
-    /// (docs/impl/effect-registry.md §2.4). The radii arrive already converted
-    /// from % diagonal by the resolve step, so this only floors them. Both
-    /// render paths read this one method, so the CPU reference and the WGSL
-    /// kernel cannot drift apart.
+    /// The four radii in raster pixels, the edge policy and the mix.
     #[must_use]
     pub fn packed(self) -> ([f32; 4], u32, f32) {
         (

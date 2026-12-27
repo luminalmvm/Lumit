@@ -14,16 +14,10 @@
 //! than as a hard cut, and it is why the dial is a *threshold* rather than a
 //! switch.
 //!
-//! **Brightness is measured on the light, not on the coverage.** The picture is
-//! premultiplied, so a half-covered white pixel carries half the light of a
-//! covered one and would read as grey; the honest answer to "how bright is what
-//! is *there*" divides the coverage back out first. Threshold is then the floor
-//! and full white the ceiling, so the field is a proper chance again.
+//! **Brightness is measured on the light, not on the coverage.**
 //!
-//! **Its stream cannot be sampled by a driver**, for Scatter's reason: the
-//! stream is a function of a picture, and when the driver walk runs no picture
-//! exists. A driver reads the empty stream. An effect below it in the stack
-//! does get the stream, made on the card as the op is drawn.
+//! **Its stream cannot be sampled by a driver**, for Scatter's reason. A driver
+//! reads the empty stream.
 
 use crate::fx::effects::scatter::DENSITY_CELL;
 use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode};
@@ -35,8 +29,6 @@ use crate::fx::{
 use lumit_fx_macros::Effect;
 use rayon::prelude::*;
 
-/// The declared **data** output — the same port Particulate, Grid and Scatter
-/// declare, so a wire does not know which producer it came from.
 const POINTS_OUT: &[Port] = &[Port::new("points", "Points", PortType::Points)];
 
 const fn group(label: &'static str, params: &'static [&'static str]) -> ParamGroup {
@@ -238,11 +230,6 @@ impl EmitFromImage {
     }
 
     /// Whether candidate `id` stands where the field reads `field`.
-    ///
-    /// Scatter's rule, and deliberately the same one: a field of 1 keeps every
-    /// candidate, a field of a half keeps half of them, a field of nothing
-    /// keeps none. The die is the candidate's own, so the answer is the same at
-    /// every frame and from any scrub direction.
     #[must_use]
     pub fn accepts(self, field: f32, id: u64) -> bool {
         field > points::closed::draw(self.seed, id, attr::ACCEPT)
@@ -329,8 +316,6 @@ impl EmitFromImage {
     }
 }
 
-/// Emit from image's behaviour.
-///
 /// **No CPU reference through the trait**, for Scatter's two reasons: the
 /// composition's camera is not in the bag, and neither is the picture the field
 /// is read from. Both ride beside the op. The §1.6 oracle is
@@ -343,9 +328,6 @@ impl EffectDef for EmitFromImageDef {
         &<EmitFromImage as EffectMetadata>::SCHEMA
     }
 
-    /// The picture *and* the data, exactly as the other three producers
-    /// declare it — and see this file's header on why a **driver** and a stack
-    /// consumer may not sample it.
     fn signature(&self) -> Signature {
         Signature::Image {
             inputs: &[],

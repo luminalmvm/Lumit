@@ -1,5 +1,20 @@
 use super::*;
 
+#[test]
+fn a_read_the_device_is_lost_under_fails() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    let engine = ColourEngine::new(&ctx);
+    let read = engine
+        .upload_display8(&ctx, &[0; 4], 1, 1, false)
+        .map(|tex| engine.start_readback8(&ctx, &tex));
+    ctx.simulate_device_loss();
+    assert!(read.is_some_and(|mut read| read.wait(&ctx).is_err()));
+}
+
+#[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[test]
 fn work_metal_gives_up_on_loses_the_device() {

@@ -83,11 +83,8 @@ pub fn host_thread_count() -> usize {
 
 /// The most tasks one `multiThread` call may fan out to.
 ///
-/// In plain terms: a plugin asks the host to run its function `nThreads` times
-/// at once, and the host used to believe the number. `multiThreadNumCPUs` has
-/// already told the plugin how many cores there are, so anything well behaved
-/// asks for that or fewer; the ceiling is here for the one that asks for four
-/// billion, which is four billion closures queued before the first one runs.
+/// The ceiling is here for the plugin that asks for four billion, which is four
+/// billion closures queued before the first one runs.
 ///
 /// Four thousand is a hundred times the core count of a large workstation, so
 /// no real plugin can reach it — including the ones that deliberately
@@ -129,8 +126,6 @@ unsafe extern "C" fn multi_thread(
         if n_threads == 0 {
             return Err(Status::ErrValue);
         }
-        // And not more than [`MAX_FAN_OUT`].
-        //
         // The count cannot be quietly clamped: OFX promises the plugin's
         // function is called exactly `nThreads` times with indices 0..n-1, and
         // the plugin partitions its work by that index — running fewer would

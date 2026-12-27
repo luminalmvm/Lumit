@@ -65,9 +65,7 @@ impl FxEngine {
             _pad: [0; 2],
         };
         // The bright pass wants ONE picture, so its `orig` slot is free and the
-        // matte rides in it (the kernel's own comment says so). Passing it as
-        // the matte binding instead would work equally well; this keeps the
-        // shared blur kernel below the only user of binding 4.
+        // matte rides in it.
         self.dispatch(
             ctx,
             &self.glow_bright,

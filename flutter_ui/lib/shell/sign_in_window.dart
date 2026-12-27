@@ -477,15 +477,13 @@ class _SignInState extends State<_SignIn> {
     final buttons = [
       if (config.apple)
         _provider(t, SignInWith.apple, l10n.signInApple,
-            'assets/brand/apple.svg',
-            tinted: true),
+            'assets/brand/apple.svg'),
       if (config.google)
         _provider(t, SignInWith.google, l10n.signInGoogle,
             'assets/brand/google.svg'),
       if (config.discord)
         _provider(t, SignInWith.discord, l10n.signInDiscord,
-            'assets/brand/discord.svg',
-            tinted: true),
+            'assets/brand/discord.svg'),
     ];
     if (buttons.isEmpty) return const [];
     return [
@@ -609,8 +607,7 @@ class _SignInState extends State<_SignIn> {
       );
 
   Widget _provider(LumitTheme t, SignInWith provider, String label,
-          String asset,
-          {bool tinted = false}) =>
+          String asset) =>
       SizedBox(
         height: _control,
         child: HouseButton(
@@ -626,8 +623,7 @@ class _SignInState extends State<_SignIn> {
                 // Apple's and Discord's marks take the text colour, white
                 // or black with the theme. Google's keeps its own four,
                 // which are the mark.
-                theme: SvgTheme(
-                    currentColor: tinted ? t.textPrimary : t.textPrimary),
+                theme: SvgTheme(currentColor: t.textPrimary),
               ),
               const SizedBox(width: 8),
               Text(label),

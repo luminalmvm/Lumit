@@ -14,9 +14,6 @@
 //! wide. The second pass just re-cuts that soft alpha at a threshold the noise
 //! wobbles. Drop shadow (§3.43) reuses the shipped blur for its own reasons;
 //! this is the second time it has paid.
-//!
-//! The noise is [`crate::fx::noise`], the same module Fractal noise draws and
-//! Turbulent displace steers by — one field, one seed, one WGSL twin.
 
 use crate::fx::{
     cpu, noise, params::Params, registry::EffectDef, registry::EffectMetadata,
@@ -215,9 +212,7 @@ impl RoughenEdges {
             offset: [self.offset_x, self.offset_y],
             z,
             border_px: self.border.max(0.0),
-            // Border 0 is the exact identity by short-circuit: a zero-radius
-            // blur followed by a re-threshold would harden the picture's own
-            // antialiasing for an effect the user has turned off.
+            // Border 0 is the exact identity by short-circuit.
             active: self.border > 0.0,
             influence: (self.fractal_influence / 100.0).max(0.0),
             half_width: if self.edge_type == 1 {

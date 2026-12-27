@@ -1,5 +1,5 @@
 use crate::fx::{
-    params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
+    maths, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
 
@@ -99,6 +99,13 @@ pub struct MinimaxParams {
 }
 
 impl Minimax {
+    #[must_use]
+    pub fn either_side(self) -> ([MinimaxParams; 2], f32) {
+        let (whole, part) = maths::whole_and_part(self.radius.clamp(0.0, MAX_RADIUS as f32));
+        let at = |radius: f32| Self { radius, ..self }.packed();
+        ([at(whole), at(whole + 1.0)], part)
+    }
+
     #[must_use]
     pub fn packed(self) -> MinimaxParams {
         let (first_max, second_max) = match self.operation {
@@ -305,11 +312,21 @@ impl EffectDef for MinimaxDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        minimax(rgba, w, h, &Minimax::read(p).packed());
+        let ([below, above], part) = Minimax::read(p).either_side();
+        if part <= 0.0 {
+            return minimax(rgba, w, h, &below);
+        }
+        let mut far = rgba.to_vec();
+        minimax(rgba, w, h, &below);
+        minimax(&mut far, w, h, &above);
+        for (near, far) in rgba.iter_mut().zip(far) {
+            *near = *near * (1.0 - part) + far * part;
+        }
     }
 
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
-        let s = Minimax::read(p).packed();
+        let ([below, above], part) = Minimax::read(p).either_side();
+        let s = if part > 0.0 { above } else { below };
         let grows = s.first_max || s.second_max == Some(true);
         let reach = if grows && s.picked[3] && !s.keep_edges && s.mix > 0.0 {
             s.reach() as f32

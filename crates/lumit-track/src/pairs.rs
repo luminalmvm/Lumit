@@ -1,31 +1,11 @@
 //! Robust two-view geometry per frame pair: LO-RANSAC, the GRIC gate that tells
 //! a pan from a move, and keyframe selection (docs/impl/tracking.md §3).
 //!
-//! # In plain terms
-//!
-//! [`crate::geom`] can work out the geometry of a frame pair from a list of
-//! correspondences, but only if every correspondence is honest. In a real shot
-//! some are not: a tracker point sitting on a passing car describes the car's
-//! motion, not the camera's, and a handful of those is enough to drag a
-//! least-squares answer somewhere useless.
-//!
-//! The cure is to stop trusting the list and start voting on it. Pick seven
-//! correspondences at random, work out the geometry they imply, and count how
-//! many of the *others* agree with it. Repeat. The camera's own motion is the
-//! story the majority tells, so the sample that scores highest is the one drawn
-//! entirely from still-world points, and everything that disagrees with it is
-//! the moving object — identified, not by knowing what a car is, but by being
-//! outvoted. Each time a better answer turns up it is refined once more using
-//! *all* the points that agreed with it, which is the "LO" — local optimisation
-//! — in LO-RANSAC, and is worth far more than more random samples.
-//!
-//! "At random" would be the end of determinism, so the random numbers are not
-//! random: the sequence is seeded from the two frame numbers and the track
+//! The random sequence is seeded from the two frame numbers and the track
 //! count, so the same pair of frames always draws the same samples in the same
 //! order and the same clip solves to the same answer twice.
 //!
-//! One more question has to be settled per pair, and it is the one that decides
-//! whether the pair is usable at all. If the camera only turned on the spot, or
+//! If the camera only turned on the spot, or
 //! only zoomed, there is no depth information in the pair whatsoever — every
 //! point moves exactly as a flat sheet would, and asking where the camera
 //! *travelled to* is asking a question the pictures cannot answer. The gate is

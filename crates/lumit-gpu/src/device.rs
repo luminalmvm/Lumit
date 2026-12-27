@@ -605,6 +605,7 @@ pub fn read_buffer<T: bytemuck::Pod>(
         });
         ctx.device.poll(wgpu::Maintain::Wait);
         rx.recv().ok()?.ok()?;
+        ctx.readable().ok()?;
         let out = bytemuck::cast_slice(&slice.get_mapped_range()).to_vec();
         buffer.unmap();
         Some(out)

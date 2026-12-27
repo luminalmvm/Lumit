@@ -1,25 +1,10 @@
 // What a model read of a shot, in words (docs/08 §3.104 and §3.105).
 //
-// **In plain terms.** Reading a shot with a trained model takes a while, and it
-// happens somewhere else, on its own thread, over the media file, while you
-// carry on editing. These are the sentences that say how it is getting on: how
-// many frames are read, how much of the shot the answer covers, and which
-// graphics provider read it, because a run that fell back to the processor is a
-// run the person waiting should be told about. When it cannot be done, it says
-// why, calmly, and nothing about the shot has changed.
-//
 // **One card, two effects.** Depth and Remove background are the same job with
 // a different answer at the end of it: the same buttons, the same progress, the
 // same span, the same refusals. So they are the same card, and the only thing
 // that differs is the word for a run that kept nothing, which is no depth or no
 // matte.
-//
-// **The words are separable from the row.** [planeStatusSentence] and
-// [planeFailureSentence] are free functions so what a status *says* can be
-// asserted directly: that is a decision about wording, and testing it through a
-// mounted widget would be testing the mounting. [PlaneDisplayFrb] is the row
-// itself. The buttons above it are the effect's own Action rows
-// (`ParamKind::Action`), drawn by the ordinary parameter row.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -78,10 +63,6 @@ String planeFailureSentence(BridgePlaneFailure failure,
     };
 
 /// The sentence for one reading of the analysis.
-///
-/// Pulled out of any widget so it can be asserted directly: what a status
-/// *says* is a decision about wording, and testing it through a mounted widget
-/// would be testing the mounting.
 String planeStatusSentence(PlaneCard card, BridgePlaneStatus? status) {
   if (status == null) return '';
   switch (status.stage) {

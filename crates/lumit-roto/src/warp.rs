@@ -127,10 +127,6 @@ pub fn warp_and_seed(
 /// planted on the wrong side of an edge is an error the geodesic walk carries
 /// across the whole region.
 ///
-/// The mask arrives as a **borrowed plain slice**, like the flow does and for
-/// the same reason: whoever ran the model owns it, and nothing that opens one
-/// comes anywhere near this crate.
-///
 /// The frame's own strokes are stamped on top afterwards by the caller, which
 /// is how the user outranks the machine.
 pub fn mask_seeds(mask: &[f32], width: u32, height: u32, out: &mut Seeds) -> Result<(), RotoError> {

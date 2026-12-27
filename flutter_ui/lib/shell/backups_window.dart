@@ -46,19 +46,13 @@ const double _cardHeight = _inset + (_card - _inset * 2) * 9 / 16 + _words;
 /// Where [project]'s file is on this machine. When it has none here its
 /// newest version is fetched to wherever the person says, starting in the
 /// folder the last one went to. Null when they backed out.
-///
-/// [picker] takes the name to offer and the folder to start in, for a test,
-/// which can't open a real dialogue.
-Future<String?> bringBackedUp(LumitUiState ui, BackupProject project,
-    {Future<String?> Function(String name, String folder)? picker}) async {
+Future<String?> bringBackedUp(LumitUiState ui, BackupProject project) async {
   final backup = ui.backup;
   final here = backup.localPath(project.id);
   final head = project.head;
   if (here != null || head == null) return here;
-  final picked = await (picker ??
-      (name, folder) => pickProjectSaveLocation(
-          suggestedName: name, initialDirectory: folder))(
-      '${project.name}.lum', backup.folder);
+  final picked = await pickProjectSaveLocation(
+      suggestedName: '${project.name}.lum', initialDirectory: backup.folder);
   if (picked == null) return null;
   // The Windows dialogue hands back a typed name as it is.
   final path = picked.toLowerCase().endsWith('.lum') ? picked : '$picked.lum';
@@ -177,14 +171,8 @@ class _BackupsState extends State<_Backups> {
   /// Everything there is to do with [project], for its card's own menu and
   /// for a right click. Open comes first: it is what the window is for.
   List<Widget> _menu(BackupProject project, VoidCallback close) {
-    MenuRow row(String id, String label, VoidCallback then) => MenuRow(
-          key: ValueKey<String>('backups-$id-${project.id}'),
-          onPressed: () {
-            close();
-            then();
-          },
-          child: MenuLabel(label),
-        );
+    Widget row(String id, String label, VoidCallback then) =>
+        commandRow(label, then, close, id: 'backups-$id-${project.id}');
     final here = _backup.localPath(project.id);
     return [
       row('open', l10n.backupCardOpen, () => unawaited(_open(project))),

@@ -167,8 +167,6 @@ class PerformanceSettings {
           (m) => m.name == j['playback'],
           orElse: () => PerformanceSettings().playback,
         ),
-        // An absent key (a file written before loop modes existed) or an
-        // unknown name means the work-area loop, the default.
         loop: LoopMode.values.firstWhere(
           (m) => m.name == j['loop'],
           orElse: () => PerformanceSettings().loop,
@@ -181,8 +179,6 @@ class PerformanceSettings {
         diskBudgetBytes: _positiveInt(j['disk_budget_bytes']),
         diskCacheLocation: _nonEmpty(j['disk_cache_location']),
         diskCacheFolder: _nonEmpty(j['disk_cache_folder']),
-        // Absent — a file written before the switch existed — is off, which is
-        // the behaviour that file was written under.
         fullResDragPreviews: j['full_res_drag_previews'] == true,
         // Absent, or anything but a limit offered, is Auto.
         dragResolutionLimit: const [2, 4, 8, 16].contains(j['drag_resolution_limit'])
@@ -194,7 +190,6 @@ class PerformanceSettings {
         // the old one, which is not a choice anybody made.
         capsLockSuspends: j['caps_lock_suspends_viewer'] != false,
         decodeAtShownSize: j['decode_at_shown_size'] != false,
-        // Absent is on, which is what every file before the switch ran with.
         hardwareDecode: j['hardware_decode'] != false,
         largestPicture: _positiveInt(j['largest_picture']),
       );
@@ -461,9 +456,7 @@ class InterfaceSettings {
   ///
   /// Off by default: playback is a preview of the moment you are working on,
   /// and coming back to a different frame than you left means finding your
-  /// place again after every space bar. On is the After Effects behaviour, and
-  /// what Lumit did before this existed — hence the phrasing as a deviation
-  /// from the default rather than a choice between two equals.
+  /// place again after every space bar. On is the After Effects behaviour.
   bool playheadStaysOnStop;
 
   bool wheelZoomAtPlayhead;
@@ -548,11 +541,8 @@ class InterfaceSettings {
   /// Whether a layer's name is written along its bar in the Timeline's lane
   /// area.
   ///
-  /// **Off by default**, by the owner's explicit ruling after desktop testing.
-  /// The approved mockups draw the name on every bar and the editor did the
-  /// same; on a real comp the row of names turned the lane area into a second
-  /// copy of the outline, which is already spelling out exactly those names a
-  /// few pixels to the left. Turning it on gives the labels back, unchanged.
+  /// Off by default: on a real comp the row of names turns the lane area into a
+  /// second copy of the outline.
   bool layerNamesOnBars;
 
   /// Whether each composition marker draws a line down through the rows of
@@ -589,12 +579,6 @@ class InterfaceSettings {
   bool compact;
 
   /// How the Viewer's two strips are arranged round the picture.
-  ///
-  /// [ViewerBars.split] by default, because it is what the approved drawing
-  /// draws: the three pickers in a header above the picture, the ways of
-  /// looking and the transport in the bar below it. The other two gather
-  /// everything into one strip at whichever end is asked for — the same
-  /// controls in the same order, on one row instead of two.
   ViewerBars viewerBars;
 
   /// Where the toolbar stands. [ToolBarPosition.top] by default, which is the
@@ -633,11 +617,6 @@ class InterfaceSettings {
   LabelCase labelCase;
 
   /// What the chrome says: words, or the icon set's glyphs.
-  ///
-  /// [ChromeLabels.icons] by default — see the enum for why that is not Words.
-  /// A settings file written before this field existed adopts it,
-  /// deliberately: the ruling is about what the editor should look like, not
-  /// about who asked first, and Words is one click away.
   ChromeLabels chromeLabels;
 
   /// The interface language, as a BCP-47 tag (`en`, `de`, `zh`), or null to
@@ -810,8 +789,6 @@ class InterfaceSettings {
       };
   factory InterfaceSettings.fromJson(Map<String, dynamic> j) =>
       InterfaceSettings(
-        // Absent means "follow the machine", which is what every settings file
-        // written before this field existed was doing.
         language: j['language'] as String?,
         // By name, not by index: a settings file outlives any build, and a
         // reordered enum would otherwise silently change what the chrome
@@ -834,12 +811,7 @@ class InterfaceSettings {
         showTooltips: j['show_tooltips'] as bool? ?? true,
         transformInEffectControls:
             j['transform_in_effect_controls'] as bool? ?? false,
-        // Absent means off, which is the After Effects behaviour Lumit had
-        // before these existed — a settings file written by an older build
-        // must not silently change how the editor works.
         retimeOpensToSpeed: j['retime_opens_to_speed'] as bool? ?? false,
-        // Absent means off: the timecode readout is the new default, so a
-        // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
         videoAsSequenceLayer: j['video_as_sequence_layer'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
@@ -884,33 +856,19 @@ class InterfaceSettings {
             orElse: () => StreamsArrival.mixed),
         cutSoundWithPicture: j['cut_sound_with_picture'] as bool? ?? false,
         cutTracksAnyOrder: j['cut_tracks_any_order'] as bool? ?? false,
-        // Absent means off here too, but for the opposite reason: the returning
-        // playhead is the *new* default, so a settings file written
-        // before this field existed adopts it rather than being pinned to the
-        // old behaviour by its own silence.
         playheadStaysOnStop: j['playhead_stays_on_stop'] as bool? ?? false,
         wheelZoomAtPlayhead: j['wheel_zoom_at_playhead'] as bool? ?? false,
         newKeyframes: NewKeyframes.values.firstWhere(
             (n) => n.name == j['new_keyframes'],
             orElse: () => NewKeyframes.neighbours),
-        // Absent means off: a paste lands at the playhead, which is what a
-        // settings file written before this field existed already did.
         pasteLayersAtOriginalTime:
             j['paste_layers_at_original_time'] as bool? ?? false,
-        // Absent means on: the multiwave stack is the new default,
-        // and a settings file written before this field existed should get
-        // the better picture rather than be pinned to the old one.
         multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? true,
         reduceTransparency: j['reduce_transparency'] as bool? ?? false,
-        // Absent means off: centred is what a settings file written before
-        // this field existed was already drawing.
         waveformsFromBottom: j['waveforms_from_bottom'] as bool? ?? false,
         waveformScale: WaveformScale.values.firstWhere(
             (s) => s.name == j['waveform_scale'],
             orElse: () => WaveformScale.squareRoot),
-        // Absent means off: hidden is the new default, and a settings file
-        // written before this field existed adopts it — a comp that stored an
-        // engaged tone map is disengaged with it rather than left stranded.
         showToneMap: j['show_tone_map'] as bool? ?? false,
         viewerGuidesLocked: j['viewer_guides_locked'] as bool? ?? false,
         alignToFirstPicked: j['align_to_first_picked'] as bool? ?? false,
@@ -921,51 +879,24 @@ class InterfaceSettings {
         invertOrbitUpDown: j['invert_orbit_up_down'] as bool? ?? false,
         hideControlsWhilePlaying:
             j['hide_controls_while_playing'] as bool? ?? false,
-        // Absent means off: the panel is the default, and the popup
-        // this replaced never shipped in a release, so no settings file can be
-        // asking for it by silence.
         easingInPopup: j['easing_in_popup'] as bool? ?? false,
-        // Absent means off. Every settings file written before this
-        // field existed was written by a build that always drew the names, so
-        // those users lose them — deliberately, because off is the owner's
-        // ruling on what the editor should look like, and the labels are one
-        // click away for anyone who wants them back.
         layerNamesOnBars: j['layer_names_on_bars'] as bool? ?? false,
-        // Absent means on: the lines are the default, and a settings file
-        // written before this field existed adopts them.
         markerLines: j['marker_lines'] as bool? ?? true,
         wheelLoopsTabs: j['wheel_loops_tabs'] as bool? ?? false,
         timeInFrames: j['time_in_frames'] as bool? ?? false,
-        // Absent means off: the glyph is what every file written before this
-        // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,
         timelineMinimap: j['timeline_minimap'] as bool? ?? false,
-        // Absent means off, which is the roomy default — and every settings
-        // file written before this field existed was written by a build that
-        // drew the tight rows. Those users get the extra pixel or two back,
-        // deliberately: the mockups' room is the decision, and the
-        // tight set is now something to ask for rather than something to
-        // inherit by silence.
         compact: j['compact'] as bool? ?? false,
-        // By name, not by index: a settings file outlives any build, and a
-        // reordered enum would otherwise silently rearrange the Viewer. An
-        // unknown name — an older file that has none, or a newer build's — is
-        // the split the drawing draws.
         viewerBars: ViewerBars.values.firstWhere(
           (b) => b.name == j['viewer_bars'],
           orElse: () => ViewerBars.split,
         ),
-        // By name, for the same reason. An unknown name, or a file written
-        // before the toolbar could move, is the strip at the top.
         toolBarPosition: ToolBarPosition.values.firstWhere(
           (p) => p.name == j['tool_bar_position'],
           orElse: () => ToolBarPosition.top,
         ),
         toolOptionsBeside: j['tool_options_beside'] as bool? ?? false,
-        // Absent means on: every install before the switch existed drew the
-        // track, and a settings file written then keeps it.
         rangeSliders: j['range_sliders'] as bool? ?? true,
-        // Absent means shown, and a name no build wrote means the style's.
         commandBox: j['command_box'] as bool? ?? true,
         // Absent means the canvas menu: a file that never turned the search
         // on gets the menu, with the search a row down. The keys stay on.
@@ -984,13 +915,10 @@ class InterfaceSettings {
           (s) => s.name == j['icon_set'],
           orElse: () => IconSet.regular,
         ),
-        // By name. An unknown name, or a file written before Lantern had a
-        // room, is the day room the drawing draws.
         room: LanternRoom.values.firstWhere(
           (r) => r.name == j['lantern_room'],
           orElse: () => LanternRoom.auto,
         ),
-        // Absent, or a name no build wrote, means the style's own.
         labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
             LabelCase.sentence,
       );

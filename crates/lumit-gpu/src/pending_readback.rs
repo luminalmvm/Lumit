@@ -1,7 +1,7 @@
-use crate::{GpuError, MappedReadback, PendingReadback};
+use crate::{GpuContext, GpuError, MappedReadback, PendingReadback};
 
 impl PendingReadback {
-    pub fn take_mapped(&mut self) -> Option<Result<MappedReadback, GpuError>> {
+    pub fn take_mapped(&mut self, ctx: &GpuContext) -> Option<Result<MappedReadback, GpuError>> {
         if self.taken {
             return None;
         }
@@ -18,6 +18,9 @@ impl PendingReadback {
             }
         }
         self.taken = true;
+        if let Err(e) = ctx.readable() {
+            return Some(Err(e));
+        }
         Some(Ok(MappedReadback {
             buffer: self.buffer.clone(),
             width: self.width,

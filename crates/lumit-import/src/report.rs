@@ -1,11 +1,7 @@
 //! The import report (docs/11-AE-IMPORT.md §9): what the importer did, item by
 //! item, in the four grades the spec names.
 //!
-//! In plain terms: an import never fails and never stops to ask a question, so
-//! the only way a person finds out that a blend mode had no equivalent, or that
-//! an effect came across as an inert placeholder, is this list. Every row names
-//! where it happened (composition → layer → property), what grade the outcome
-//! got, and why in one line.
+//! An import never fails and never stops to ask a question.
 //!
 //! The report is **data first, prose second** (docs/impl/ae-import.md §4). A
 //! [`Reason`] is a typed enum carrying the facts — the AE name that had no
@@ -35,7 +31,6 @@ pub struct ItemPath {
 }
 
 impl ItemPath {
-    /// A row about a project item or a whole composition.
     #[must_use]
     pub fn item(name: &str) -> Self {
         Self {
@@ -44,7 +39,6 @@ impl ItemPath {
         }
     }
 
-    /// The same path, narrowed to one layer.
     #[must_use]
     pub fn layer(&self, name: &str) -> Self {
         Self {
@@ -54,7 +48,6 @@ impl ItemPath {
         }
     }
 
-    /// The same path, narrowed to one property of the layer.
     #[must_use]
     pub fn property(&self, name: &str) -> Self {
         // A property nobody renamed has only its match name to go by, and

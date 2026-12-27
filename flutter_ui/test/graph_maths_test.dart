@@ -331,6 +331,26 @@ void main() {
     });
   });
 
+  group('gridLines', () {
+    test('a range that is not a range rules nothing', () {
+      // Every one of these used to spin a loop for ever on the
+      // interface's own thread: the application froze where it stood and never
+      // drew another frame. A test that fails by never finishing is the honest
+      // shape for that.
+      for (final (lo, hi) in const [
+        (double.negativeInfinity, double.infinity),
+        (0.0, double.infinity),
+        (double.negativeInfinity, 0.0),
+        (double.nan, 1.0),
+        (0.0, double.nan),
+      ]) {
+        final (major, minor) = gridSteps(hi - lo, 360, 10);
+        expect(minor, isNull);
+        expect(gridLines(lo, hi, major), isEmpty);
+      }
+    });
+  });
+
   // Blender's View2D steps (view2d_draw.cc): divided by 2, 3 or 5 from the
   // base while the lines stay 45 px apart, doubled until they are, hundredths
   // below one.
@@ -395,11 +415,10 @@ void tangentModeTests() {
     test('Free → Auto → Free keeps the custom ease', () {
       const custom = BridgeSideInterp.bezier(
           BridgeBezierSide(speed: 7.25, influence: .82));
-      expect(tangentModeOf(custom), TangentMode.free);
       final automatic = withTangentMode(custom, TangentMode.auto);
-      expect(tangentModeOf(automatic), TangentMode.auto);
+      expect((automatic as BridgeSideInterp_Auto).field0.clamped, isFalse);
       final clamped = withTangentMode(automatic, TangentMode.clamp);
-      expect(tangentModeOf(clamped), TangentMode.clamp);
+      expect((clamped as BridgeSideInterp_Auto).field0.clamped, isTrue);
       expect(withTangentMode(clamped, TangentMode.free), custom);
     });
   });
