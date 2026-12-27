@@ -43,9 +43,11 @@ impl Realiser<'_> {
     /// five places renders once" (docs/06 §5.2) holds for every one of them.
     /// The texture is read-only downstream — the stack and the composite both
     /// make new textures — so handing the same one out twice is safe.
+    #[allow(clippy::too_many_arguments)]
     pub fn realise_nested(
         &self,
         key: Option<u128>,
+        layer: Option<uuid::Uuid>,
         camera: Option<lumit_core::model::CameraPose>,
         width: u32,
         height: u32,
@@ -70,7 +72,11 @@ impl Realiser<'_> {
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
+        let looped = key.stored().zip(layer).filter(|_| !self.timing());
         if !self.timing() {
+            if let Some((stored, layer)) = looped {
+                self.fx_cache.borrow_mut().shown_by(stored, layer, None);
+            }
             if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
                 return held;
             }
@@ -91,9 +97,11 @@ impl Realiser<'_> {
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
         if !crate::cancel::requested() && self.nested_marks() == marks {
-            self.fx_cache
-                .borrow_mut()
-                .finish_picture(&self.ctx, key, &made);
+            let mut cache = self.fx_cache.borrow_mut();
+            if looped.is_some_and(|(k, l)| cache.shown_by(k, l, Some(&made))) {
+                self.ctx.hand_off_vram(crate::fxops::bytes_of(&made));
+            }
+            cache.finish_picture(&self.ctx, key, &made);
         }
         made
     }
@@ -425,7 +433,15 @@ impl Realiser<'_> {
                         camera,
                         key,
                         ..
-                    } => self.realise_nested(*key, *camera, *width, *height, *background, draws),
+                    } => self.realise_nested(
+                        *key,
+                        None,
+                        *camera,
+                        *width,
+                        *height,
+                        *background,
+                        draws,
+                    ),
                     DrawSource::Adjust
                     | DrawSource::Graph(_)
                     | DrawSource::Haze(_)

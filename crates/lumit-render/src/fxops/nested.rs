@@ -10,7 +10,7 @@ pub(super) struct AheadMeta {
     asked_before: HashSet<u128>,
     again: HashSet<u128>,
     depth: u32,
-    aside: bool,
+    pub(super) aside: bool,
     pub(super) ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
 }
 
@@ -30,6 +30,15 @@ pub(super) struct InFrame {
 pub(crate) enum PictureKey {
     WithinFrame(u128),
     Stored(u128),
+}
+
+impl PictureKey {
+    pub(crate) fn stored(self) -> Option<u128> {
+        match self {
+            Self::Stored(key) => Some(key),
+            Self::WithinFrame(_) => None,
+        }
+    }
 }
 
 impl FxCache {
@@ -108,6 +117,7 @@ impl FxCache {
             .get(&key)
             .or_else(|| self.carried.get(&key))
             .or_else(|| self.ahead.get(&key))
+            .or_else(|| self.recurring.get(key))
             .cloned()
             .or_else(|| self.held(&key));
         if let Some(found) = &held {
@@ -122,14 +132,21 @@ impl FxCache {
     /// ([`Self::keep_outputs`]).
     pub fn put_nested(&mut self, key: u128, tex: Tex) {
         self.carry(key, &tex);
-        self.file(key, tex);
+        if self.recurring.get(key).is_none() {
+            self.file(key, tex);
+        }
         self.saw([key]);
     }
 
     /// Whether a nested frame is held, for the decode planner — and if
     /// it is, hold it for the frame about to be rendered (see `pins`).
     pub fn pin_nested(&mut self, key: u128) -> bool {
-        let held = self.carried.get(&key).cloned().or_else(|| self.held(&key));
+        let held = self
+            .carried
+            .get(&key)
+            .or_else(|| self.recurring.get(key))
+            .cloned()
+            .or_else(|| self.held(&key));
         match held {
             Some(t) => {
                 self.pins.insert(key, t);
@@ -162,7 +179,7 @@ impl FxCache {
         } else {
             &self.ahead
         };
-        next.contains_key(&key) || self.held(&key).is_some()
+        next.contains_key(&key) || self.recurring.get(key).is_some() || self.held(&key).is_some()
     }
 
     pub(crate) fn carry(&mut self, key: u128, tex: &Tex) {
@@ -220,7 +237,7 @@ impl FxCache {
     }
 
     /// Drop the previous frame's pins: called as each frame's plan begins.
-    pub fn unpin_nested(&mut self) {
+    pub fn unpin_nested(&mut self, (comp, frame): (uuid::Uuid, u64)) {
         self.pins.clear();
         if self.ahead_meta.aside {
             return;
@@ -228,6 +245,7 @@ impl FxCache {
         if !self.ahead.is_empty() {
             self.carried = std::mem::take(&mut self.ahead);
         }
+        self.recurring.at_frame(comp, frame);
         let meta = &mut self.ahead_meta;
         meta.empty();
         meta.again.clear();

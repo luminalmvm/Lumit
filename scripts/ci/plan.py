@@ -147,7 +147,7 @@ JOBS = {
         "early": only("Cargo.lock", "scripts/crate-patches", "vendor"),
         "code": ("differs on macos", ENGINE),
     },
-    "checks": {"tier": "pr", "reads": ENGINE},
+    "checks": {"tier": "pr", "reads": ENGINE + only("scripts/shared-features.py")},
     "codegen": {
         "tier": "pr",
         "reads": only(

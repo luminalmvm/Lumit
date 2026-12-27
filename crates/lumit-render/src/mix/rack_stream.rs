@@ -334,7 +334,7 @@ impl RackStream for NodeStream {
         input: &[f32],
         sidechains: &[RackSidechain],
         output: &mut [f32],
-        at: i64,
+        mut at: i64,
     ) -> bool {
         let _denormals = Denormals::on();
         let n = input.len().min(output.len()) / 2 * 2;
@@ -444,6 +444,7 @@ impl RackStream for NodeStream {
                 file_badge(link.id, link.processor.as_ref(), link.refused);
                 link.filed = Some(link.refused);
             }
+            at -= i64::from(link.processor.latency());
             std::mem::swap(src, dst);
         }
         output[..n].copy_from_slice(&src[..n]);

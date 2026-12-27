@@ -460,7 +460,7 @@ fn slowed_frames_share_the_two_moments_they_are_made_from() {
             .iter()
             .map(|&frame| {
                 flow.borrow_mut().next_frame((comp, frame));
-                fx_cache.borrow_mut().unpin_nested();
+                fx_cache.borrow_mut().unpin_nested((comp, frame));
                 let mut l = draw(&first);
                 l.fx = lumit_core::fx::resolved::resolve_stack(
                     &stack,
