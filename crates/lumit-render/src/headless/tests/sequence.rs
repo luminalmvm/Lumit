@@ -180,7 +180,7 @@ fn a_sequence_layer_fades_at_a_lone_end_and_dissolves_across_an_overlap() {
         c.layers = vec![matrix_layer(
             "Cut",
             LayerKind::Sequence {
-                clips: vec![first, second],
+                clips: vec![first, second].into(),
             },
             64,
             64,
@@ -284,7 +284,14 @@ fn a_composition_clip_draws_what_its_footage_drew_whole_fading_and_dissolving() 
         let clips = vec![a, b];
         comp_of(
             doc,
-            matrix_layer("Cut", LayerKind::Sequence { clips }, 64, 64),
+            matrix_layer(
+                "Cut",
+                LayerKind::Sequence {
+                    clips: clips.into(),
+                },
+                64,
+                64,
+            ),
         )
     };
     let footage = ClipSource::Footage;

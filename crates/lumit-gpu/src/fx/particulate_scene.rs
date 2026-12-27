@@ -5,7 +5,9 @@
 
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 /// [`ParticulateOp::blend`]'s Add and Screen, which the card's own blending
 /// draws in any order.
@@ -64,7 +66,7 @@ const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl ScenePipelines {
-    fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
+    pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
         let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-particulate-scene"),
             source: wgpu::ShaderSource::Wgsl(
@@ -119,16 +121,24 @@ impl ScenePipelines {
                     ),
                 ],
             });
-        let (empty, draw) = (&fx.particles.empty_layout, &fx.particles.draw_layout);
-        let keys_pl = ctx.effect_layout(
-            "fx-particulate-scene-keys",
-            &[empty, draw, &fx.particles.blend.tiles_layout],
-        );
-        let draw_pl =
-            ctx.effect_layout("fx-particulate-scene-draw", &[empty, draw, empty, &layout]);
+        let (empty, draw) = (&fx.particulate.empty_layout, &fx.particulate.draw_layout);
+        let keys_pl = ctx
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-particulate-scene-keys"),
+                bind_group_layouts: &[empty, draw, &fx.particulate.blend.tiles_layout],
+                push_constant_ranges: &[],
+            });
+        let draw_pl = ctx
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-particulate-scene-draw"),
+                bind_group_layouts: &[empty, draw, empty, &layout],
+                push_constant_ranges: &[],
+            });
         let render = |fs: &str, format, blend, depth: bool| {
             ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("fx-particulate-scene"),
                     layout: Some(&draw_pl),
                     vertex: wgpu::VertexState {
@@ -157,7 +167,7 @@ impl ScenePipelines {
                     }),
                     multisample: wgpu::MultisampleState::default(),
                     multiview: None,
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 })
         };
         use wgpu::{BlendComponent as C, BlendFactor as F, BlendOperation as O};
@@ -168,12 +178,16 @@ impl ScenePipelines {
         };
         let working = ctx.working();
         Self {
-            keys: ctx.compute_pipeline(
-                "fx-particulate-scene-keys",
-                Some(&keys_pl),
-                &module,
-                "pt_scene_keys",
-            ),
+            keys: ctx
+                .device
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("fx-particulate-scene-keys"),
+                    layout: Some(&keys_pl),
+                    module: &module,
+                    entry_point: Some("pt_scene_keys"),
+                    compilation_options: Default::default(),
+                    cache: None,
+                }),
             normal: render(
                 "pt_fs_scene",
                 working,
@@ -224,22 +238,30 @@ impl FxEngine {
     ) -> (wgpu::Texture, wgpu::Texture) {
         let (tw, th) = view.target;
         let out = work_texture(ctx, tw, th, "fx-particulate-scene");
+        let texture = |label, format, usage| {
+            ctx.charge_vram(crate::texture_bytes(format, tw, th));
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: tw,
+                    height: th,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
         use wgpu::TextureUsages as U;
-        ctx.charge_vram(crate::texture_bytes(INV_W, tw, th));
-        let inv_w = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fx-particulate-scene-depth"),
-            size: wgpu::Extent3d {
-                width: tw,
-                height: th,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: INV_W,
-            usage: U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let inv_w = texture(
+            "fx-particulate-scene-depth",
+            INV_W,
+            U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+        );
+        let depth = texture("fx-particulate-scene-test", DEPTH, U::RENDER_ATTACHMENT);
         let view_of = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (out_view, inv_view) = (view_of(&out), view_of(&inv_w));
         let mut enc = ctx.encoder("fx-particulate-scene");
@@ -318,7 +340,7 @@ impl FxEngine {
                 usage: U::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let blend = &self.particles.blend;
+            let blend = &self.particulate.blend;
             let bind = |from: &wgpu::Buffer, to: &wgpu::Buffer| {
                 ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("fx-particulate-scene-sort"),
@@ -427,9 +449,6 @@ impl FxEngine {
             BLEND_SCREEN => &set.screen,
             _ => &set.normal,
         };
-        let depth = ctx
-            .pool
-            .depth_attachment(ctx, tw, th, DEPTH, 1, "fx-particulate-scene-test");
         let depth_view = view_of(&depth);
         for (pipeline, target, load, test) in [
             (colour, &out_view, wgpu::Color::TRANSPARENT, None),
@@ -463,9 +482,6 @@ impl FxEngine {
             rp.draw_indirect(&pass.args, 0);
         }
         drop(enc);
-        if ctx.in_frame() {
-            ctx.pool.put(depth);
-        }
         (out, inv_w)
     }
 

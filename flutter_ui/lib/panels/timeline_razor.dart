@@ -22,6 +22,9 @@ import 'package:lumit_flutter/main.dart';
 import '../icons/icons.dart';
 import '../state/group_clock.dart' show ownFrameOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_snap.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
@@ -46,6 +49,7 @@ List<BridgeLayerEntry> razorTargets(
   required bool allLayers,
 }) {
   bool spans(BridgeLayerEntry entry) {
+    if (!entry.info.hasTimelineSpan) return false;
     final at = ownFrameOf(entry.layer, frame);
     return at > entry.info.inFrame.toInt() && at < entry.info.outFrame.toInt();
   }
@@ -78,25 +82,37 @@ List<BridgeLayerEntry> razorTargets(
 /// clicking slightly wrong would be worse than one that does nothing.
 ({bool cut, List<LayerReference> halves}) razorCut(
     List<BridgeLayerEntry> targets, int frame) {
-  var cut = false;
-  final halves = <LayerReference>[];
-  for (final entry in targets) {
-    try {
-      // The clip list, not the kind: an audio row is a Sequence layer that
-      // answers Audio, because audio_only is looked at before the kind is
-      // (docs/impl/audio-timeline.md §8). An empty Sequence layer has no clip
-      // to cut but is still a clip row, so both tests stand.
-      if (entry.info.clips.isNotEmpty ||
-          entry.info.kind == BridgeLayerKind.sequence) {
-        entry.layer.cutClipAt(frame: frame);
-      } else {
-        halves.add(entry.layer.splitAt(frame: frame));
-      }
-      cut = true;
-    } catch (_) {
-    }
+  if (targets.isEmpty) return (cut: false, halves: <LayerReference>[]);
+  final layer = targets.first.layer;
+  final comp = CompositionReference(internalproject: layer.internalprojectId,
+      internalid: layer.internalcompId);
+  try {
+    final halves = comp.splitTimelineLayers(
+      layers: [for (final entry in targets) entry.layer], frame: frame);
+    return (cut: true, halves: halves);
+  } on BridgeError {
+    return (cut: false, halves: <LayerReference>[]);
   }
-  return (cut: cut, halves: halves);
+}
+
+class RazorSnap {
+  final _latch = PlayheadSnap();
+
+  void reset() => _latch.begin(null);
+
+  double frameAt(
+      double x, TimelineAxis axis, List<SnapTarget> targets, bool enabled) {
+    final frame = axis.frameAtExact(x);
+    final target = _latch.update(
+      frame: frame,
+      perFrame: axis.perFrame,
+      targets: targets,
+      enabled: enabled,
+      includePlayhead: true,
+      lastFrame: axis.frames,
+    );
+    return (target?.frame ?? frame).roundToDouble();
+  }
 }
 
 /// The blade pointer and the cut line, over whatever [child] draws.
@@ -108,7 +124,17 @@ class RazorOverlay extends StatefulWidget {
   final bool active;
 
   /// Where a cut at screen x would actually land, in this overlay's own pixels.
-  final double Function(double x) snapX;
+  ///
+  /// The cut has always been quantised — `TimelineAxis.frameAt` rounds — while
+  /// the line drawn under the blade followed the pointer continuously, so the
+  /// two disagreed by up to half a frame and the mark was not where the edge
+  /// bit. Given the same function the cut uses, the line says the truth (and,
+  /// with the magnet on, says it about markers and edit points too).
+  ///
+  /// Null leaves the line under the pointer, which is what a caller with no
+  /// axis to quantise against should get.
+  final double Function(double x)? snapX;
+  final VoidCallback? resetSnap;
 
   final Color mark;
   final Color outline;
@@ -118,7 +144,8 @@ class RazorOverlay extends StatefulWidget {
   const RazorOverlay({
     super.key,
     required this.active,
-    required this.snapX,
+    this.snapX,
+    this.resetSnap,
     required this.mark,
     required this.outline,
     required this.child,
@@ -132,8 +159,15 @@ class _RazorOverlayState extends State<RazorOverlay> {
   Offset? _pointer;
   bool _pressed = false;
 
+  @override
+  void didUpdateWidget(RazorOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) widget.resetSnap?.call();
+  }
+
   /// Only an armed razor has a pointer to draw.
   void _follow(Offset? at) {
+    if (at == null) widget.resetSnap?.call();
     if (widget.active || _pointer != null) setState(() => _pointer = at);
   }
 
@@ -172,12 +206,14 @@ class _RazorOverlayState extends State<RazorOverlay> {
                         Positioned.fill(
                           child: CustomPaint(
                             painter: _RazorCutLinePainter(
+                              at: _pointer,
                               // The line marks where the edge bites, not where
                               // the pointer is; the blade above still follows
                               // the hand.
                               lineX: _pointer == null || _pressed
                                   ? null
-                                  : widget.snapX(_pointer!.dx),
+                                  : (widget.snapX?.call(_pointer!.dx) ??
+                                      _pointer!.dx),
                               mark: widget.mark,
                             ),
                           ),
@@ -217,11 +253,21 @@ class _RazorOverlayState extends State<RazorOverlay> {
 }
 
 /// The line down the lanes that says where the cut lands.
+///
+/// **This is the mark that matters**, and it is now the only one drawn here:
+/// the pointer itself is the application's own scissors, placed as a widget
+/// above. A hand-drawn blade leaning off the point it cuts at needed a second
+/// mark to say where the edge actually bit — and once the line says that, the
+/// pointer only has to say *which tool is in hand*, which the toolbar's own
+/// icon already says better than a bespoke drawing of one.
 class _RazorCutLinePainter extends CustomPainter {
+  final Offset? at;
+
   final double? lineX;
   final Color mark;
 
   const _RazorCutLinePainter({
+    required this.at,
     required this.lineX,
     required this.mark,
   });
@@ -229,7 +275,7 @@ class _RazorCutLinePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final x = lineX;
-    if (x == null) return;
+    if (at == null || x == null) return;
     canvas.drawLine(
       Offset(x, 0),
       Offset(x, size.height),

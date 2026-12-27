@@ -241,7 +241,7 @@ fn play(
                 let reach = (frame + o.ahead).min(last);
                 for future in asked.max(frame - 1) + 1..=reach {
                     let wants = r.prefetch_wants(doc, comp.id, future as u64, quality);
-                    r.read_ahead(&mut ahead, wants);
+                    ahead.request(wants);
                 }
                 asked = asked.max(reach);
             }

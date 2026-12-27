@@ -281,6 +281,7 @@ class UsageData {
       'workspace': switch (w.activePreset) {
         WorkspacePreset.edit => 'edit',
         WorkspacePreset.cut => 'cut',
+        WorkspacePreset.export => 'export',
         WorkspacePreset.nodes => 'nodes',
         _ => 'custom',
       },

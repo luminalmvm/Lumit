@@ -47,13 +47,6 @@ fn a_view_names_its_frames_apart_rather_than_leaving_them_nameless() {
             named,
             "{view:?}: both naming entry points must agree under a look"
         );
-        assert_eq!(
-            r.frame_namer(&doc)
-                .base_name(comp_id, 0, q)
-                .map(|base| r.named_under_view(base)),
-            named,
-            "{view:?}: a name made off the worker must agree under a look"
-        );
         // Asked twice under the same look, the name must not move, or a
         // frame would be banked under a name nothing looks up again.
         assert_eq!(
@@ -263,7 +256,16 @@ fn frames_asked_for_early_follow_an_expression_that_reads_the_comp() {
         lumit_gpu::no_adapter();
         return;
     };
-    let wants = r.prefetch_wants(&doc, comp_id, 3, crate::plan::Quality::default());
+    let quality = crate::plan::Quality::default();
+    let wants = r.prefetch_wants(&doc, comp_id, 3, quality);
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let wants = if wants.is_empty() {
+        assert!(r.video_sources.expects_frame(3, item, 42));
+        r.video_sources = crate::vulkan_sources::VideoSources::unavailable();
+        r.prefetch_wants(&doc, comp_id, 3, quality)
+    } else {
+        wants
+    };
     let frames: Vec<_> = wants.iter().map(|w| w.frame).collect();
     assert!(frames.contains(&42), "read ahead asks for {frames:?}");
 }
@@ -304,43 +306,199 @@ fn a_relinked_clip_loses_its_slate() {
     );
 }
 
-/// The zero-copy path renders a real comp into a shared GPU texture
-/// and reports a non-zero NT handle whose dimensions are stable across two
-/// frames (the texture is re-used, not re-created). Skips when there is no
-/// GPU adapter; also skips calmly if this machine's wgpu is not on the D3D12
-/// backend (the shared path needs D3D12 — the read-back path still works).
-#[cfg(all(windows, feature = "shared-texture"))]
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 #[test]
-fn solid_comp_renders_to_a_stable_shared_handle() {
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    let (store, comp_id) = doc_with_solid(LinearColour([0.0, 0.0, 1.0, 1.0]), 32, 16);
-    let doc = store.snapshot();
-    let first = match r.render_to_shared(&doc, comp_id, 0, crate::plan::Quality::default(), true, 0)
-    {
-        Ok(info) => info,
-        Err(e) => {
-            eprintln!("skipping: shared texture unavailable here: {e}");
-            return;
-        }
-    };
-    assert_ne!(first.handle, 0, "a shared render yields a non-zero handle");
-    assert_eq!((first.width, first.height), (32, 16));
-    assert_eq!(first.format, "rgba8888");
-
-    let second = r
-        .render_to_shared(&doc, comp_id, 1, crate::plan::Quality::default(), true, 0)
-        .expect("second shared render");
-    assert_eq!((second.width, second.height), (32, 16));
-    assert_eq!(
-        second.handle, first.handle,
-        "the handle is stable while the comp size is unchanged"
+#[ignore = "requires Vulkan Video and LUMIT_VULKAN_TEST_MEDIA"]
+fn cut_renders_resident_video_after_a_seek() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    let path = std::env::var("LUMIT_VULKAN_TEST_MEDIA").unwrap();
+    let cache = std::path::PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_INDEX").unwrap());
+    let index =
+        lumit_media::index::load_or_build_index(std::path::Path::new(&path), Some(&cache)).unwrap();
+    let video = lumit_media::probe::probe(std::path::Path::new(&path))
+        .unwrap()
+        .video
+        .unwrap();
+    let (w, h) = (video.width, video.height);
+    let mut renderer = HeadlessRenderer::new().unwrap();
+    let (mut doc, id, _) = matrix_base(w, h, LinearColour::BLACK);
+    let item = push_footage_item(&mut doc, &path);
+    let dir = tempfile::tempdir().unwrap();
+    let still = still_item(
+        &mut doc,
+        dir.path(),
+        lumit_media::index::tests_support::ffmpeg_bin().expect("ffmpeg CLI for still fixture"),
+        "overlay.png",
+        "testsrc=s=64x64",
     );
+    let ProjectItem::Composition(comp) = doc.item_mut(id).unwrap() else {
+        unreachable!()
+    };
+    let sec = |n| Rational::new(n, 1).unwrap();
+    let video_rate = (video.fps_num, video.fps_den);
+    const VIDEO_LAYERS: usize = 8;
+    let comp = std::sync::Arc::make_mut(comp);
+    comp.layers = (0..VIDEO_LAYERS)
+        .map(|i| {
+            let start = ((index.frame_count() as f64 / video.fps()) * (i + 1) as f64 / 10.0) as i64;
+            let clip = Clip::new(
+                ClipSource::Footage(item),
+                sec(start),
+                sec(start + 5),
+                sec(0),
+                sec(5),
+            );
+            let mut layer = matrix_layer(
+                &format!("Video {i}"),
+                LayerKind::Sequence {
+                    clips: vec![clip].into(),
+                },
+                w,
+                h,
+            );
+            if i + 1 < VIDEO_LAYERS {
+                layer.transform.opacity = Property::fixed(50.0);
+            }
+            layer
+        })
+        .collect();
+    let mut masked = matrix_layer("Masked video", comp.layers[0].kind.clone(), w, h);
+    masked.masks.push(lumit_core::mask::Mask::rectangle(
+        0.0,
+        0.0,
+        f64::from(w) / 2.0,
+        f64::from(h),
+    ));
+    comp.layers.push(masked);
+    comp.layers.insert(
+        0,
+        matrix_layer("Overlay", LayerKind::Footage { item: still }, 64, 64),
+    );
+    comp.layers[1]
+        .effects
+        .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+    comp.layers
+        .insert(0, matrix_layer("Guide", LayerKind::Null, w, h));
+    let doc = DocumentStore::new(doc).snapshot();
+    let quality = crate::plan::Quality {
+        auto_res: false,
+        draft: false,
+        divisor: 1,
+        display_scale: 1.0,
+        shown_size: false,
+    };
+    crate::media_index::with_cache_dir(&cache, || {
+        let frame = 2;
+        let (gpu, _, _) = renderer
+            .render_preview(&doc, id, frame, quality, 1.0)
+            .unwrap();
+        assert_eq!(
+            resident_frames(&renderer).count(),
+            VIDEO_LAYERS + 1,
+            "video stays resident through masking and effects"
+        );
+        assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
+        let half = crate::plan::Quality {
+            divisor: 2,
+            ..quality
+        };
+        renderer.render_preview(&doc, id, frame, half, 1.0).unwrap();
+        assert_eq!(resident_frames(&renderer).count(), VIDEO_LAYERS + 1);
+        for pic in resident_frames(&renderer) {
+            assert_eq!(pic.width, w / 2);
+            assert_eq!((pic.natural_w, pic.natural_h), (w, h));
+        }
+        // After leaving this stack the decoder cache only keeps the last
+        // few clips warm, regardless of how many tracks had been visible.
+        let expected_idle = if renderer.gpu.vram_pressure().should_trim() {
+            0
+        } else {
+            4
+        };
+        assert!(renderer
+            .video_sources
+            .pictures(&renderer.gpu, frame, std::iter::empty())
+            .is_empty());
+        assert_eq!(
+            renderer
+                .retained
+                .as_ref()
+                .unwrap()
+                .jobs
+                .iter()
+                .filter(|j| renderer.video_sources.serving(j))
+                .count(),
+            expected_idle
+        );
+        renderer.clear_decoded();
+        renderer.video_sources = crate::vulkan_sources::VideoSources::unavailable();
+        let (cpu, _, _) = renderer
+            .render_preview(&doc, id, frame, quality, 1.0)
+            .unwrap();
+        assert_eq!(resident_frames(&renderer).count(), 0);
+        assert_eq!(
+            blake3::hash(&gpu),
+            blake3::hash(&cpu),
+            "Cut shows the same image on either path"
+        );
+
+        let mut echo_doc = (*doc).clone();
+        let ProjectItem::Composition(comp) = echo_doc.item_mut(id).unwrap() else {
+            unreachable!()
+        };
+        let mut video = comp.layers[2].clone();
+        video.transform.opacity = Property::fixed(100.0);
+        video.effects = vec![lumit_core::fx::builtins::instantiate("echo").unwrap()];
+        let comp = std::sync::Arc::make_mut(comp);
+        comp.layers = vec![video];
+        let echo_doc = DocumentStore::new(echo_doc).snapshot();
+        let frame = 15;
+        renderer.clear_decoded();
+        renderer.video_sources = crate::vulkan_sources::VideoSources::start(
+            &renderer.gpu,
+            crate::vulkan_sources::VideoDevice::open(&renderer.gpu),
+        );
+        let replay = super::replay::compare(&mut renderer, &doc, id, quality, video_rate);
+        assert_eq!(replay, Ok(()));
+        renderer.prefetch_wants(&echo_doc, id, frame, quality);
+        let (gpu, _, _) = renderer
+            .render_preview(&echo_doc, id, frame, quality, 1.0)
+            .unwrap();
+        let source = &resident_frames(&renderer)
+            .next()
+            .unwrap_or_else(|| {
+                let jobs = &renderer.retained.as_ref().unwrap().jobs;
+                let eligible = crate::vulkan_sources::eligible_jobs(jobs);
+                let details: Vec<_> = jobs
+                    .iter()
+                    .map(|job| {
+                        (
+                            job.source_frame,
+                            job.temporal.clone(),
+                            job.cuts.len(),
+                            job.shutter.len(),
+                            job.needs_host,
+                        )
+                    })
+                    .collect();
+                panic!("Echo source stays in GPU memory: {details:?}, eligible: {eligible:?}")
+            })
+            .source;
+        let crate::decode::source::DecodedSource::Gpu { neighbours, .. } = source else {
+            unreachable!()
+        };
+        assert!(!neighbours.is_empty());
+        renderer.clear_decoded();
+        renderer.video_sources = crate::vulkan_sources::VideoSources::unavailable();
+        let (cpu, _, _) = renderer
+            .render_preview(&echo_doc, id, frame, quality, 1.0)
+            .unwrap();
+        assert_eq!(
+            blake3::hash(&gpu),
+            blake3::hash(&cpu),
+            "Echo pixels after a seek"
+        );
+    });
 }
 
 #[test]
@@ -350,7 +508,7 @@ fn the_progress_bar_says_media_is_being_read_before_the_first_file_is() {
         lumit_gpu::no_adapter();
         return;
     };
-    let Some((_dir, clip)) = super::fixtures::footage_fixture() else {
+    let Some((_dir, clip)) = super::footage_fixture() else {
         eprintln!("skipping: no ffmpeg CLI");
         return;
     };

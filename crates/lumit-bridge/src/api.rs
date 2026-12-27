@@ -6,6 +6,8 @@ pub mod account;
 pub mod addons;
 pub mod assets;
 pub mod audio;
+pub mod audio_editor;
+pub mod audio_plugins;
 // Always compiled, feature or no feature: the generated Dart is one shape
 // whatever the build (docs/17 §Feature gates), so an API function that
 // disappears with a feature breaks `--no-default-features` at the generated
@@ -67,6 +69,7 @@ pub mod multicam;
 pub mod new_keys;
 pub mod notes;
 pub mod orient;
+pub mod otio;
 pub mod particle_design;
 pub mod particle_systems;
 pub mod particle_wires;
@@ -102,10 +105,12 @@ pub mod surface;
 pub mod system;
 pub mod template;
 pub mod text_keys;
+pub mod timeline_preset;
 pub mod track;
 pub mod transcript;
 pub mod transitions;
 pub mod vector;
+pub mod viewer_pacing;
 pub mod web_files;
 pub mod wire_tie;
 pub mod wireframes;
@@ -217,11 +222,7 @@ pub enum BridgeError {
     NotSequence,
     /// A grade solver found nothing in the picture to read.
     NothingToRead,
-    /// Only a Footage layer converts to a Sequence layer.
     NotFootage,
-    /// The layer carries a Retime, and a retimed clip is silent (docs/09 §7),
-    /// so cutting it into clips would take its sound away.
-    RetimedLayer,
     /// The adjustment switch was asked of a layer with no picture to
     /// set aside — a Camera, a Light, a Null or an Audio layer. Every layer
     /// that shows something in the Viewer takes it; the cell is not drawn on
@@ -230,10 +231,6 @@ pub enum BridgeError {
     /// A Sequence layer's retiming belongs to its clips, not to the layer,
     /// so it has no Retime channel to switch on.
     NotRetimeable,
-    /// Converting back to a plain Footage layer needs one clip, and this row
-    /// has several — which of them the layer would become is the user's
-    /// decision, not the command's.
-    ManyClips,
     /// No clip sits under the playhead.
     NoClipThere,
     /// A mask path with fewer than two vertices — not a shape.
@@ -264,6 +261,7 @@ pub enum BridgeError {
     /// A staged effect stack no longer matches the document's — something else
     /// added, removed or reordered an effect while it was being edited.
     StaleEffectStack,
+    StaleEdit,
     /// The text offered as a keyboard chord is not one — empty, or naming a
     /// modifier this build does not know. Carries the keymap's own words.
     InvalidKeyChord(String),
@@ -376,10 +374,6 @@ impl fmt::Display for BridgeError {
             BridgeError::NotFootage => {
                 write!(f, "Only footage layers convert to sequenced")
             }
-            BridgeError::RetimedLayer => write!(
-                f,
-                "A retimed layer cannot be cut into clips - a retimed clip is silent"
-            ),
             BridgeError::NotConvertible => {
                 write!(
                     f,
@@ -389,10 +383,6 @@ impl fmt::Display for BridgeError {
             BridgeError::NotRetimeable => write!(
                 f,
                 "A sequence layer retimes its clips, not the whole layer — open it and use its speed graph"
-            ),
-            BridgeError::ManyClips => write!(
-                f,
-                "This layer holds several clips — delete all but the one to keep first"
             ),
             BridgeError::NoClipThere => write!(f, "No clip under the playhead"),
             BridgeError::EmptyPath => write!(f, "A mask needs at least two points"),
@@ -411,6 +401,7 @@ impl fmt::Display for BridgeError {
             BridgeError::StaleEffectStack => {
                 write!(f, "The effect stack changed while it was being edited")
             }
+            BridgeError::StaleEdit => write!(f, "The edit has changed"),
             BridgeError::WriteFailed => write!(f, "Write Failed"),
             BridgeError::InvalidWorkerState => write!(f, "Invalid worker state"),
             BridgeError::OpError(op_error) => write!(f, "{}", op_error),

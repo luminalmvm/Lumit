@@ -249,6 +249,9 @@ unsafe extern "C" fn clip_get_image(
                 .get(&(name.clone(), crate::instance::time_key(time)))
                 .or_else(|| instance.images.get(&name))
                 .ok_or(Status::Failed)?;
+            if image.external.is_some() && image.device().is_none() {
+                return Err(Status::Failed);
+            }
             image_property_set(image, time)
         };
         let handle = state().props.insert(props)?;

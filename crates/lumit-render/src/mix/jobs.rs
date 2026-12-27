@@ -1,8 +1,33 @@
+use lumit_core::model::{Composition, Document};
 use std::sync::Arc;
 use uuid::Uuid;
 
+pub struct ChildMix {
+    pub doc: Arc<Document>,
+    pub id: Uuid,
+    pub(crate) variant: Option<Arc<Composition>>,
+    pub jobs: Vec<AudioJob>,
+}
+
+impl ChildMix {
+    pub fn composition(&self) -> Option<&Composition> {
+        self.variant.as_deref().or_else(|| self.doc.comp(self.id))
+    }
+}
+
+impl PartialEq for ChildMix {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+            || (self.id == other.id
+                && Arc::ptr_eq(&self.doc, &other.doc)
+                && self.variant == other.variant
+                && self.jobs == other.jobs)
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct AudioJob {
+    pub child: Option<Arc<ChildMix>>,
     /// The footage item the audio comes from — the key the preview path uses
     /// to reuse an already-decoded buffer instead of re-decoding the file.
     pub item: uuid::Uuid,
@@ -228,6 +253,33 @@ pub struct AudioChain {
     pub jobs: std::sync::OnceLock<Arc<Vec<AudioJob>>>,
 }
 
+impl AudioChain {
+    pub fn layer_audio_routes(&self) -> Option<&lumit_core::routes::AudioRoutes> {
+        self.doc
+            .comp(self.comp)?
+            .layers
+            .iter()
+            .find(|layer| layer.id == self.layer)
+            .map(|layer| &layer.audio_routes)
+    }
+
+    pub(super) fn rack_settings(
+        &self,
+        effect: Uuid,
+    ) -> (lumit_core::mixer::AudioChannelLayout, bool) {
+        self.doc
+            .comp(self.comp)
+            .and_then(|comp| comp.layers.iter().find(|layer| layer.id == self.layer))
+            .filter(|layer| layer.effects.iter().any(|instance| instance.id == effect))
+            .map_or_else(Default::default, |layer| {
+                (
+                    layer.audio_routes.layout,
+                    layer.audio_routes.sidechain_for(effect).is_some(),
+                )
+            })
+    }
+}
+
 /// As [`DrivenVolume`]'s: two chains that would process the same sound compare
 /// equal, and the document handle is not part of that.
 impl PartialEq for AudioChain {
@@ -240,6 +292,12 @@ impl PartialEq for AudioChain {
             && self.graph == other.graph
             && self.offset_s == other.offset_s
             && self.base_s == other.base_s
+            && self
+                .layer_audio_routes()
+                .map(|routes| (routes.layout, &routes.sidechains))
+                == other
+                    .layer_audio_routes()
+                    .map(|routes| (routes.layout, &routes.sidechains))
             && self.clock_s == other.clock_s
             && self.beat_grid() == other.beat_grid()
     }

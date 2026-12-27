@@ -587,6 +587,48 @@ fn the_footage_walk_follows_a_node_graph_effect() {
         "a graph applied as an effect brings its own footage"
     );
 
+    let mut edit = host.clone();
+    edit.id = Uuid::now_v7();
+    let mut clip = crate::sequence::Clip::new(
+        crate::sequence::ClipSource::Adjustment,
+        Rational::ZERO,
+        Rational::ONE,
+        Rational::ZERO,
+        Rational::ONE,
+    );
+    clip.effects.push(bound(graph_id));
+    let row = &mut edit.layers[0];
+    row.effects.clear();
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
+    assert_eq!(
+        crate::model::comp_footage_items(&doc, &edit),
+        vec![plate.id]
+    );
+
+    let mut preview = input("image", InputKind::Picture, 0.0);
+    if let GraphNode::Input { input, .. } = &mut preview {
+        input.preview = Some(edit.id);
+    }
+    let mut sample = comp();
+    sample.graph = Some(built(
+        vec![preview, GraphNode::Output { id: Uuid::now_v7() }],
+        Vec::new(),
+    ));
+    doc.items
+        .push(ProjectItem::Composition(edit.clone().into()));
+    doc.items
+        .push(ProjectItem::Composition(sample.clone().into()));
+    assert_eq!(
+        crate::model::comp_footage_items(&doc, &sample),
+        vec![plate.id]
+    );
+    assert!(doc.would_nest_itself(edit.id, sample.id));
+    let mut applied = host.clone();
+    applied.layers[0].effects = vec![bound(sample.id)];
+    assert!(!doc.would_cycle_layer(edit.id, &applied.layers[0]));
+    assert!(crate::model::comp_footage_items(&doc, &applied).is_empty());
     let mut outer = comp();
     outer.graph = Some(built(
         vec![

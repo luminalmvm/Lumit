@@ -18,8 +18,8 @@ use crate::{
 };
 
 pub(crate) mod change_callback;
+pub(crate) mod lookup;
 pub mod prefix;
-pub(crate) mod scope;
 
 #[frb(ignore_all)]
 pub struct LumitBridgeState {
@@ -226,15 +226,11 @@ pub struct BridgeSharedFrameInfoLinux {
     pub preparing: bool,
 }
 
-/// The Windows zero-copy Viewer frame: a handle to a shared
-/// texture the Flutter runner imports directly, so no pixels cross the FFI
-/// boundary. The handle is stable for the session and changes only when the
-/// comp's dimensions do. The format is always RGBA8, so it is not carried.
+/// Identifies a renderer-owned viewer image to the native desktop shell.
 #[frb(non_opaque)]
 #[derive(Clone)]
 pub struct BridgeSharedFrameInfo {
-    /// The NT `HANDLE` value. `u64` because a Windows handle is 64-bit; it
-    /// reaches Dart as a `BigInt`.
+    /// A Vulkan mailbox token or a Metal IOSurface ID.
     pub handle: u64,
     /// Which frame of the composition this is. The frontend does not track this
     /// itself: a picture that says which frame it is needs no bookkeeping to
@@ -405,9 +401,7 @@ pub struct BridgeLayerTiming {
 /// render-time column and the Effect controls panel's readouts (docs/13 §7.1).
 ///
 /// Published only while the frontend has asked to be measuring
-/// (`set_render_profiling`), because measuring is not free: it fences the
-/// graphics card at each node so a millisecond means the work rather than the
-/// paperwork.
+/// (`set_render_profiling`).
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeFrameProfile {
@@ -804,6 +798,18 @@ impl LumitBridgeState {
         report_phase(progress, OpenPhase::StartingPreview);
         Ok(BridgeOpened::Opened { project, converted })
     }
+}
+
+/// Prepare the runtime paths and layered footage for an opened or replayed document.
+#[frb(ignore)]
+pub(super) fn resolve_project_footage(doc: &mut Document, media_root: &Path) -> Vec<String> {
+    let (_relinked, missing) = lumit_project::resolve_all_media(doc, media_root, &[]);
+    // What is still missing may be something another person sent before.
+    crate::footage::restore(doc);
+    crate::packing::settle(doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(doc);
+    missing
 }
 
 /// Make `doc` the open project: relink its media, hand every project already

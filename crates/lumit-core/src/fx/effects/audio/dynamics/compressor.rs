@@ -105,6 +105,10 @@ impl EffectDef for AudioCompressorDef {
         false
     }
 
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        Some(("Sidechain", AUDIO_CHANNELS as u32))
+    }
+
     fn open_audio(
         &self,
         _state: Option<Vec<u8>>,
@@ -191,8 +195,22 @@ impl AudioProcessor for Compressor {
         input: &[f32],
         output: &mut [f32],
         values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process_with_sidechain(input, None, output, values, steady)
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        key: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
         _steady: i64,
     ) -> bool {
+        let Some(levels) = super::detector(input, key) else {
+            return false;
+        };
         let Ok(mut held) = self.state.lock() else {
             return false;
         };
@@ -215,9 +233,10 @@ impl AudioProcessor for Compressor {
             .set_target(row(values, AudioCompressor::WET, WET_PCT) / 100.0);
         let delay = f64::from(self.lookahead);
 
-        for (came, goes) in input
+        for ((came, goes), louder) in input
             .chunks_exact(AUDIO_CHANNELS)
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
+            .zip(levels)
         {
             let l = came.first().copied().unwrap_or(0.0);
             let r = came.get(1).copied().unwrap_or(l);
@@ -225,7 +244,6 @@ impl AudioProcessor for Compressor {
             st.right.push(r);
 
             // The louder channel, so a stereo sound is turned down as one.
-            let louder = l.abs().max(r.abs());
             let level = if rms {
                 st.rms.process(louder)
             } else {
@@ -348,5 +366,24 @@ mod tests {
         let quiet = tone(AUDIO_BLOCK_FRAMES * 4, 220.0, 0.01);
         let out = run(&*open(&values), &quiet, &values, 0);
         assert_eq!(bits(&out), bits(&quiet));
+
+        let mut driven = vec![0.0; quiet.len()];
+        assert!(open(&values).process_with_sidechain(
+            &quiet,
+            Some(&loud[..quiet.len()]),
+            &mut driven,
+            &values,
+            0
+        ));
+        let reduced = settled_peak(&driven);
+        assert!(reduced > 0.0 && reduced < 0.004, "sidechain peak {reduced}");
+        assert!(open(&values).process_with_sidechain(
+            &loud[..quiet.len()],
+            Some(&quiet),
+            &mut driven,
+            &values,
+            0
+        ));
+        assert_eq!(bits(&driven), bits(&loud[..quiet.len()]));
     }
 }

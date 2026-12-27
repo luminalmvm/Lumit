@@ -105,7 +105,8 @@ void main() {
     final folder = File(p.still).parent.path;
     final frames = [
       for (var i = 1; i <= 3; i++)
-        (File('$folder/shot.000$i.png')..writeAsBytesSync(base64Decode(_still)))
+        (File('$folder${Platform.pathSeparator}shot.000$i.png')
+              ..writeAsBytesSync(base64Decode(_still)))
             .path,
     ];
     await tester.runAsync(() => p.state.importFootagePaths([frames.first]));

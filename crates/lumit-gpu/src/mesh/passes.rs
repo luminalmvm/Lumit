@@ -8,7 +8,9 @@ use super::setup::{texture_entry, uniform_entry};
 use super::{DrawUniform, GpuModel, Vertex, DEPTH};
 use crate::composite::scaled_size;
 use crate::fx::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -169,7 +171,7 @@ impl PassFx {
                 attributes: &attributes,
             }];
             Arc::new(
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh-pass"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState {

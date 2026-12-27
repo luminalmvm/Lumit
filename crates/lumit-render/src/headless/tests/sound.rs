@@ -88,7 +88,7 @@ fn a_duck_wire_overrides_the_volume_in_the_bake() {
 fn a_level_wired_into_an_audio_effect_is_heard() {
     use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
     let source = lumit_core::fx::drivers::audio_level::SOURCE_LAYER;
-    let Some((doc, comp)) = audio_driven_doc(source) else {
+    let Some((_dir, doc, comp)) = audio_driven_doc(source) else {
         return;
     };
     let holder = doc.comp(comp).expect("comp").layers.iter();
@@ -198,7 +198,8 @@ fn a_sequence_layers_clips_sound_and_a_join_crossfades() {
                 clip(r(0, 1), r(1, 1), r(0, 1)),
                 clip(r(1, 1), r(1, 1), r(2, 1)),
                 clip(r(3, 2), r(1, 1), r(4, 1)),
-            ],
+            ]
+            .into(),
         },
     );
 
@@ -263,7 +264,13 @@ fn a_composition_clip_sounds_over_its_span_through_its_fade_and_gain() {
         seconds: r(1, 2),
         shape: FadeShape::Linear,
     };
-    push_layer(&mut doc, outer, LayerKind::Sequence { clips: vec![clip] });
+    push_layer(
+        &mut doc,
+        outer,
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+    );
 
     let mut builder = AudioJobsBuilder::new();
     seed_has_audio(&doc, song);
@@ -317,7 +324,13 @@ fn a_clip_has_its_own_chain_and_each_fx_switch_drops_one() {
     );
     let gain = || lumit_core::fx::builtins::instantiate("audio_gain").expect("a gain exists");
     only.effects = vec![gain()];
-    push_layer(&mut doc, comp, LayerKind::Sequence { clips: vec![only] });
+    push_layer(
+        &mut doc,
+        comp,
+        LayerKind::Sequence {
+            clips: vec![only].into(),
+        },
+    );
     if let Some(c) = doc.comp_mut(comp) {
         c.layers[0].effects = vec![gain()];
     }

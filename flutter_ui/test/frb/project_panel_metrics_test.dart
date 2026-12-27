@@ -26,6 +26,9 @@ void main() {
   group('Project panel metrics (frb)', () {
     ({LumitState state, LumitUiState uiState, String compId}) withItems() {
       final p = freshProject();
+      p.uiState.workspace.assetBrowser
+        ..['navigator'] = false
+        ..['project'] = {'size': 0, 'info': true, 'selection_strip': false};
       final comp = p.state.project!.newComposition(name: 'Scene');
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
       return (

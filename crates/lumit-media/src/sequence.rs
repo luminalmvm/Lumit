@@ -364,11 +364,22 @@ impl MediaSource {
     /// still being exported grows without its first file changing.
     #[must_use]
     pub fn stamp_now(&self) -> Option<(u64, SystemTime)> {
-        let first = file_stamp(&self.path)?;
+        self.measure_stamp(file_stamp)
+    }
+
+    pub fn refresh_stamp(&self) -> Option<(u64, SystemTime)> {
+        self.measure_stamp(refresh_file_stamp)
+    }
+
+    fn measure_stamp(
+        &self,
+        read: impl Fn(&Path) -> Option<(u64, SystemTime)>,
+    ) -> Option<(u64, SystemTime)> {
+        let first = read(&self.path)?;
         let Some(run) = self.sequence_fps.and_then(|_| run_of(&self.path)) else {
             return Some(first);
         };
-        let last = file_stamp(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
+        let last = read(&run.file_at(usize::MAX)).map_or(first.1, |(_, at)| at);
         Some((u64::from(run.count), first.1.max(last)))
     }
 
@@ -440,7 +451,9 @@ fn briefly_held<T: Clone>(
         if held.len() >= 4096 {
             held.clear();
         }
-        held.insert(path.to_path_buf(), (now, answer.clone()));
+        if held.get(path).is_none_or(|(seen, _)| *seen < now) {
+            held.insert(path.to_path_buf(), (now, answer.clone()));
+        }
     }
     answer
 }
@@ -467,7 +480,36 @@ pub fn stamps_moved() -> bool {
         .any(|(path, was)| file_stamp(&path) != was)
 }
 
-pub(crate) fn file_stamp(path: &Path) -> Stamp {
+type Stamps = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
+static STAMPS: LazyLock<Stamps> = LazyLock::new(Stamps::default);
+
+pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    if LENIENT.with(Cell::get) {
+        if let Some((at, answer)) = STAMPS.lock().ok().and_then(|h| h.get(path).cloned()) {
+            if at.elapsed() >= Duration::from_millis(500) {
+                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
+            }
+            return answer;
+        }
+    }
+    briefly_held(&STAMPS, path, || inspect_stamp(path))
+}
+
+fn refresh_file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let at = Instant::now();
+    let answer = inspect_stamp(path);
+    if let Ok(mut held) = STAMPS.lock() {
+        if held.len() >= 4096 {
+            held.clear();
+        }
+        if held.get(path).is_none_or(|(seen, _)| *seen < at) {
+            held.insert(path.to_path_buf(), (at, answer));
+        }
+    }
+    answer
+}
+
+fn inspect_stamp(path: &Path) -> Option<(u64, SystemTime)> {
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.
@@ -475,23 +517,11 @@ pub(crate) fn file_stamp(path: &Path) -> Stamp {
     if crate::web::holds(path) {
         return Some((0, SystemTime::UNIX_EPOCH));
     }
-    type Held = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
-    static HELD: LazyLock<Held> = LazyLock::new(Held::default);
-    if LENIENT.with(Cell::get) {
-        if let Some((at, answer)) = HELD.lock().ok().and_then(|h| h.get(path).cloned()) {
-            if at.elapsed() >= Duration::from_millis(500) {
-                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
-            }
-            return answer;
-        }
-    }
-    briefly_held(&HELD, path, || {
-        std::fs::metadata(path).ok().map(|meta| {
-            (
-                meta.len(),
-                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            )
-        })
+    std::fs::metadata(path).ok().map(|meta| {
+        (
+            meta.len(),
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        )
     })
 }
 

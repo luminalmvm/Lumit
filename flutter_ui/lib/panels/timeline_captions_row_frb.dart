@@ -1,18 +1,9 @@
-// A caption layer's open row in the Timeline: one block per caption under
-// the layer's bar. Click picks one and moves the playhead to it, a drag on an
-// end retimes it and on the middle moves it, written once on release.
-//
-// Nothing here asks the engine anything while drawing or dragging: the
-// captions come in on a [CaptionTrack], and the bridge is crossed when a
-// gesture or a menu row commits.
-
-import '../state/os_keys.dart';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox, BoxHitTestResult;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -20,29 +11,29 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
+import '../src/rust/api/layer.dart' show BridgeClip;
+import '../state/os_keys.dart';
 import '../state/caption_selection.dart';
 import '../state/caption_tracks.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
-import 'timeline_captions_frb.dart';
+import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'timeline_snap.dart';
+import 'word_timing_frb.dart';
 
-/// Comp frames as the engine's time, to a thousandth of a frame. Whole frames
-/// come out exact.
-BridgeRational _timeOf(double frame, int fpsNum, int fpsDen) {
-  if (fpsNum <= 0) {
-    return BridgeRational(num: (frame * 1000).round(), den: 1000);
-  }
-  final whole = frame.roundToDouble();
-  if ((frame - whole).abs() < 1e-6) {
-    return BridgeRational(num: whole.toInt() * fpsDen, den: fpsNum);
-  }
-  return BridgeRational(
-      num: (frame * fpsDen * 1000).round(), den: fpsNum * 1000);
-}
+part 'timeline_caption_speech.dart';
+
+BridgeRational _timeOf(double frame, int fpsNum, int fpsDen) =>
+    BridgeRational(num: frame.round() * fpsDen, den: fpsNum);
+
+const double captionSpeechHeight = 30;
+const double _groupHeight = 11;
+const double _jointGrip = 4;
+double _speechHeight(bool open, double height) =>
+    open ? (height - 18).clamp(0, captionSpeechHeight) : 0;
 
 const double _edgeGrab = 6;
 
@@ -50,6 +41,7 @@ enum _Grab { body, start, end }
 
 class CaptionsRowFrb extends StatefulWidget {
   final BridgeLayerEntry entry;
+  final ClipPlacementMotion? motion;
   final CaptionTrack track;
   final TimelineAxis axis;
   final int fpsNum;
@@ -60,6 +52,7 @@ class CaptionsRowFrb extends StatefulWidget {
   final List<SnapTarget> snapTargets;
   final bool magnet;
 
+  final bool showWords;
   final bool razor;
   final double Function(double x)? razorFrameAt;
 
@@ -71,6 +64,7 @@ class CaptionsRowFrb extends StatefulWidget {
   const CaptionsRowFrb({
     super.key,
     required this.entry,
+    this.motion,
     required this.track,
     required this.axis,
     required this.fpsNum,
@@ -78,6 +72,7 @@ class CaptionsRowFrb extends StatefulWidget {
     this.hScroll,
     this.snapTargets = const [],
     this.magnet = true,
+    this.showWords = true,
     this.razor = false,
     this.razorFrameAt,
     required this.onSelect,
@@ -93,6 +88,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
   late final LumitUiState _ui;
   late final CaptionSelection _selection;
   late final Listenable _blocksRepaint;
+  BridgeClip? _clip(UuidValue id) => _ui.model.placement(id.toString())?.clip;
+
   final DragEscape _escape = DragEscape();
   final DoubleTap _taps = DoubleTap();
   VoidCallback? _escapeRelease;
@@ -103,25 +100,64 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
 
   int? _anchor;
 
-  final Map<int, (String, TextPainter)> _words = {};
-  TextStyle? _wordsStyle;
+  final _words = TimelineLabels(lines: 2);
 
-  ({
-    int at,
-    _Grab grab,
-    double downX,
-    double dx,
-    double start,
-    double end
-  })? _drag;
+  _CaptionDrag? _drag;
+  _Grouping? _group;
+  int? _overBoundary;
+  int? _overJoint;
+  int? _overWord;
+  bool get _open => widget.showWords && widget.track.speech.isNotEmpty;
+  double get _seam {
+    final height = context.size?.height ?? 0;
+    return height - _speechHeight(_open, height);
+  }
+
+  int? _boundary(Offset local) {
+    if (_locked || widget.razor || local.dy > _groupHeight || local.dy >= _seam) return null;
+    final axis = widget.axis;
+    final track = widget.track;
+    final i = track.boundaryBefore(axis.frameAtExact(local.dx));
+    int? nearest;
+    var distance = 6.0;
+    for (final j in [i - 1, i]) {
+      if (j < 0 || j >= track.boundaries.length) continue;
+      final mark = track.boundaries[j];
+      final dx = (axis.xOf(mark.frame) - local.dx).abs();
+      if (dx <= distance) {
+        nearest = mark.at;
+        distance = dx;
+      }
+    }
+    return nearest;
+  }
+
+  int? _joint(Offset local) {
+    if (!_open || _locked || widget.razor || local.dy < _seam) return null;
+    final track = widget.track;
+    final axis = widget.axis;
+    final i = track.speechBefore(axis.frameAtExact(local.dx));
+    int? nearest;
+    var distance = _jointGrip;
+    for (final j in [i - 2, i - 1]) {
+      if (!track.sharedEdge(j)) continue;
+      final dx = (axis.xOf(track.speech[j].end) - local.dx).abs();
+      if (dx <= distance) {
+        nearest = j;
+        distance = dx;
+      }
+    }
+    return nearest;
+  }
+
+  final _snap = TimelineDragSnap();
   SnapTarget? _caught;
-  Iterable<SnapTarget> _targets = const [];
-  double _downX = 0;
+  Offset _down = Offset.zero;
   MouseCursor _cursor = SystemMouseCursors.basic;
 
   UuidValue get _layerId => widget.entry.layer.internallayerId;
   bool get _locked => widget.entry.info.switches.locked;
-  bool get _pickIsOurs => captionRowPick.value?.internallayerId == _layerId;
+  bool get _pickIsOurs => _selection.timelineLayer == _layerId;
 
   @override
   void initState() {
@@ -136,7 +172,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
       _selection.choose(_layerId, const {});
-      captionRowPick.value = null;
+      _selection.timelineLayer = null;
       return true;
     });
   }
@@ -146,66 +182,47 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _ui.selectedLayers.removeListener(_onLayersPicked);
     _escapeRelease?.call();
     _escape.dispose();
-    for (final held in _words.values) {
-      held.$2.dispose();
-    }
+    _words.clear();
     super.dispose();
   }
 
   /// Anything else picked lets the captions go, for Delete's sake.
   void _onLayersPicked() {
-    if (!_picking && _pickIsOurs) captionRowPick.value = null;
+    if (!_picking && _pickIsOurs) _selection.timelineLayer = null;
   }
 
   void _pickLayer() {
     _picking = true;
     widget.onSelect();
     _picking = false;
-    captionRowPick.value = widget.entry.layer;
+    _selection.timelineLayer = _layerId;
   }
 
-  TextPainter _wordsOf(int at, TextStyle style) {
-    final cue = widget.track.cues[at];
-    if (_wordsStyle != style) {
-      for (final held in _words.values) {
-        held.$2.dispose();
-      }
-      _words.clear();
-      _wordsStyle = style;
-    }
-    final held = _words[cue.index];
-    if (held != null && held.$1 == cue.text) return held.$2;
-    held?.$2.dispose();
-    final painter = TextPainter(
-      text: TextSpan(text: cue.text, style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 2,
-    )..layout();
-    _words[cue.index] = (cue.text, painter);
-    return painter;
+  CaptionSegment? _hit(Offset local) {
+    if (!_open || local.dy < _seam) return null;
+    final i = widget.track.speechAt(widget.axis.frameAtExact(local.dx));
+    return i == null ? null : widget.track.speech[i];
   }
 
-  /// The caption under screen x, by its place in the track, allowing a few
-  /// pixels round one too thin to aim at.
-  int? _cueAtX(double x) {
-    final axis = widget.axis;
+  Future<void> _timeWord(int at, int index) async {
+    if (_locked) return;
     final track = widget.track;
-    final frame = axis.frameAtExact(x);
-    final hit = track.at(frame);
-    if (hit != null) return hit;
-    if (axis.perFrame <= 0) return null;
-    final reach = 3 / axis.perFrame;
-    final i = track.firstFrom(frame - reach);
-    for (var j = i; j < track.length && track.starts[j] <= frame + reach; j++) {
-      if (track.ends[j] >= frame - reach) return j;
+    final cue = track.cues[at];
+    try {
+      final apply = await captionWordTiming(context, widget.entry.layer, cue, index,
+          before: at > 0 ? track.cues[at - 1].words.lastOrNull?.end : null,
+          after: at + 1 < track.length ? track.cues[at + 1].words.firstOrNull?.start : null);
+      if (!mounted || apply == null || track != widget.track || _locked) return;
+      _edit(apply);
+    } catch (_) {
+      if (mounted) context.read<LumitState>().postNotice(l10n.speechWordsChanged, error: true);
     }
-    return null;
   }
 
-  _Grab _grabAt(int at, double x) {
-    final left = widget.axis.xOf(widget.track.starts[at]);
-    final right = widget.axis.xOf(widget.track.ends[at]);
-    final edge = math.min(_edgeGrab, (right - left) / 3);
+  _Grab _grabAt(CaptionSegment item, double x) {
+    final left = widget.axis.xOf(item.start);
+    final right = widget.axis.xOf(item.end);
+    final edge = math.min(item.word == null ? _edgeGrab : 9.0, (right - left) / 3);
     if (x < left + edge) return _Grab.start;
     if (x > right - edge) return _Grab.end;
     return _Grab.body;
@@ -213,13 +230,25 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
 
   void _hover(PointerHoverEvent event) {
     final x = event.localPosition.dx;
-    final at = _cueAtX(x);
-    final cursor = at == null || widget.razor || _locked
+    final at = _hit(event.localPosition);
+    final boundary = _boundary(event.localPosition);
+    final joint = _joint(event.localPosition);
+    final word = !_locked && !widget.razor && at?.word != null
+        ? widget.track.speechAt(widget.axis.frameAtExact(x)) : null;
+    final cursor = boundary != null || joint != null ? SystemMouseCursors.resizeLeftRight
+        : at == null || widget.razor || _locked
         ? SystemMouseCursors.basic
         : _grabAt(at, x) == _Grab.body
             ? SystemMouseCursors.grab
             : SystemMouseCursors.resizeLeftRight;
-    if (cursor != _cursor) setState(() => _cursor = cursor);
+    if (cursor != _cursor || boundary != _overBoundary || joint != _overJoint || word != _overWord) {
+      setState(() {
+        _cursor = cursor;
+        _overBoundary = boundary;
+        _overJoint = joint;
+        _overWord = word;
+      });
+    }
   }
 
   Set<int> get _picked =>
@@ -227,7 +256,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
 
   void _tap(TapUpDetails details) {
     final x = details.localPosition.dx;
-    final at = _cueAtX(x);
+    final hit = _hit(details.localPosition);
+    final at = hit?.at;
     if (widget.razor) {
       if (_locked) return;
       final frame = widget.razorFrameAt?.call(x) ?? widget.axis.frameAtExact(x);
@@ -242,12 +272,12 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _pickLayer();
     if (at == null) {
       _selection.choose(_layerId, const {});
-      if (twice) widget.onClose();
+      if (twice && details.localPosition.dy < _seam) widget.onClose();
       return;
     }
     final cue = widget.track.cues[at];
-    if (twice) {
-      _ui.captionSelection.requestTyping(_layerId, cue.index);
+    if (twice && hit != null) {
+      _timeWord(at, hit.word!);
       return;
     }
     final keys = HardwareKeyboard.instance;
@@ -269,146 +299,143 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     }
     _anchor = at;
     _selection.choose(_layerId, {cue.index});
-    // Onto the first frame it shows on.
-    final (start, end) = (widget.track.starts[at], widget.track.ends[at]);
-    _ui.scrubTo(switch (widget.axis) {
-      ClockedAxis(:final clock, :final run) when run.backwards =>
-        (clock.compWithin(end, run) + 1e-3).floor() + 1,
-      ClockedAxis(:final clock, :final run) =>
-        (clock.compWithin(start, run) - 1e-3).ceil(),
-      _ => (start - 1e-6).ceil(),
-    });
+    if (hit != null) {
+      final first = (hit.start - 1e-7).ceil();
+      _ui.scrubTo(switch (widget.axis) {
+        ClockedAxis(:final clock, :final run) when run.backwards =>
+          (clock.compWithin(hit.end, run) + 1e-3).floor() + 1,
+        ClockedAxis(:final clock, :final run) =>
+          (clock.compWithin(hit.start, run) - 1e-3).ceil(),
+        _ => first < hit.end ? first : hit.start.floor(),
+      });
+    }
   }
 
   void _dragStart(DragStartDetails details) {
-    final at = _cueAtX(_downX);
-    if (at == null || _locked || widget.razor) return;
-    final cue = widget.track.cues[at];
+    final boundary = _boundary(_down);
+    if (boundary != null) {
+      _pickLayer();
+      _group = _Grouping(widget.track, boundary);
+      _escape.begin(_abandon);
+      _moveTo(details.localPosition.dx);
+      return;
+    }
+    final joint = _joint(_down);
+    final item = joint == null ? _hit(_down) : widget.track.speech[joint];
+    if (item == null || _locked || widget.razor) return;
+    final cue = widget.track.cues[item.at];
     _pickLayer();
     if (!_picked.contains(cue.index)) {
       _selection.choose(_layerId, {cue.index});
-      _anchor = at;
+      _anchor = item.at;
     }
-    final start = widget.track.starts[at];
-    final end = widget.track.ends[at];
-    final edges = <SnapTarget>[];
-    final (from, to) = _inView();
-    for (var i = widget.track.firstFrom(from);
-        i < widget.track.length && widget.track.starts[i] <= to;
-        i++) {
-      if (i == at) continue;
-      edges
-        ..add(SnapTarget(widget.track.starts[i], SnapKind.editPoint))
-        ..add(SnapTarget(widget.track.ends[i], SnapKind.editPoint));
-    }
-    _targets = widget.snapTargets
-        .where((s) => s.frame != start && s.frame != end)
-        .followedBy(edges);
-    setState(() => _drag = (
-          at: at,
-          grab: _grabAt(at, _downX),
-          downX: _downX,
-          dx: 0,
-          start: start,
-          end: end,
-        ));
+    _snap.reset();
+    _drag = _CaptionDrag(widget.track, item,
+        joint == null ? _grabAt(item, _down.dx) : _Grab.end, _down.dx,
+        next: joint == null ? null : widget.track.speech[joint + 1]);
     _escape.begin(_abandon);
+    _moveTo(details.localPosition.dx);
   }
 
-  void _dragUpdate(DragUpdateDetails details) {
+  void _dragUpdate(DragUpdateDetails details) => _moveTo(details.localPosition.dx);
+
+  void _moveTo(double x) {
+    final group = _group;
+    if (group != null) {
+      if (group.track != widget.track || _locked || !_escape.running) {
+        _abandon();
+        return;
+      }
+      setState(() => group.place(widget.axis.travel(_down.dx, x - _down.dx)));
+      return;
+    }
     final drag = _drag;
     if (drag == null || !_escape.running) return;
-    final dx = drag.dx + details.delta.dx;
-    final (start, end) = _placed(drag.at, drag.grab, dx);
-    setState(() => _drag = (
-          at: drag.at,
-          grab: drag.grab,
-          downX: drag.downX,
-          dx: dx,
-          start: start,
-          end: end,
-        ));
-  }
-
-  /// Where caption [at] lands with the pointer [dx] along: snapped, and held
-  /// between its neighbours, which it never runs into.
-  (double, double) _placed(int at, _Grab grab, double dx) {
-    final track = widget.track;
-    final axis = widget.axis;
-    final start = track.starts[at];
-    final end = track.ends[at];
-    final raw = axis.travel(axis.xOf(grab == _Grab.end ? end : start), dx);
-    final magnet = widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld());
-    final low = at > 0 ? track.ends[at - 1] : math.min(0.0, start);
-    final high = at + 1 < track.length ? track.starts[at + 1] : double.infinity;
-    const shortest = 1.0;
-    SnapResult land(double frame) => snapFrame(
-        frame: frame,
-        targets: _targets,
-        perFrame: axis.perFrame,
-        magnet: magnet);
-    switch (grab) {
-      case _Grab.start:
-        final to = land(start + raw);
-        _caught = to.caught;
-        return (to.frame.clamp(low, math.max(low, end - shortest)), end);
-      case _Grab.end:
-        final to = land(end + raw);
-        _caught = to.caught;
-        return (start, to.frame.clamp(math.min(high, start + shortest), high));
-      case _Grab.body:
-        var shift = magnet ? raw.roundToDouble() : raw;
-        _caught = null;
-        var best = double.infinity;
-        for (final source in [start, end]) {
-          final to = land(source + raw);
-          final caught = to.caught;
-          if (caught == null) continue;
-          final px = ((caught.frame - (source + raw)) * axis.perFrame).abs();
-          if (px >= best) continue;
-          best = px;
-          _caught = caught;
-          shift = caught.frame - source;
-        }
-        final lo = low - start;
-        final hi = high - end;
-        if (lo <= hi) shift = shift.clamp(lo, hi);
-        return (start + shift, end + shift);
+    if (drag.track != widget.track || _locked) {
+      _abandon();
+      return;
     }
+    final item = drag.item;
+    final raw = widget.axis.travel(
+        widget.axis.xOf(drag.grab == _Grab.end ? item.end : item.start),
+        x - drag.downX);
+    final result = _snap.updateExact(
+      raw, widget.axis.perFrame,
+      [
+        if (drag.grab != _Grab.end) item.start,
+        if (drag.grab != _Grab.start) item.end,
+      ],
+      widget.snapTargets,
+      widget.magnet && !snapSuspended(
+          controlPressed: ctrlHeld()),
+      exclude: (s) {
+        final id = '$_layerId/cue/${drag.track.cues[item.at].index}';
+        final next = drag.next;
+        if (next != null) {
+          final other = '$_layerId/cue/${drag.track.cues[next.at].index}';
+          if (s.clipId == '$other/word/${next.word}' ||
+              (s.frame == item.end && (s.clipId == id || s.clipId == other))) {
+            return true;
+          }
+        }
+        return s.clipId == (item.word == null ? id : '$id/word/${item.word}');
+      },
+    );
+    final delta = item.word == null ? result.delta.roundToDouble() : result.delta;
+    final step = drag.place(delta);
+    setState(() {
+      drag.dx = x - drag.downX;
+      _caught = step == delta ? result.caught : null;
+    });
   }
 
   void _abandon() {
     if (!mounted) return;
     setState(() {
       _drag = null;
+      _group = null;
       _caught = null;
     });
   }
 
   void _commit() {
     final drag = _drag;
-    setState(() {
-      _drag = null;
-      _caught = null;
-    });
-    if (drag == null) return;
-    final track = widget.track;
-    if (drag.start == track.starts[drag.at] &&
-        drag.end == track.ends[drag.at]) {
+    final group = _group;
+    _abandon();
+    if (group != null && widget.track == group.track && !_locked && group.changed) {
+      final first = group.track.cues[group.at].index;
+      if (_edit(() => widget.entry.layer.setCaptionBoundary(first: first, leftWords: group.count))) {
+        _selection.choose(_layerId, {first, if (!group.merged) first + 1});
+      }
       return;
     }
-    final cue = track.cues[drag.at];
-    // An end left where it was keeps its own exact time.
-    final start = drag.start == track.starts[drag.at]
-        ? cue.start!
-        : _timeOf(drag.start, widget.fpsNum, widget.fpsDen);
-    final end = drag.end == track.ends[drag.at]
-        ? cue.end!
-        : _timeOf(drag.end, widget.fpsNum, widget.fpsDen);
-    _edit(() =>
-        widget.entry.layer.setCueSpan(cue: cue.index, start: start, end: end));
+    if (drag == null) return;
+    if (drag.track != widget.track || _locked) return;
+    final item = drag.item;
+    if (drag.start == item.start && drag.end == item.end) return;
+    final cue = drag.track.cues[item.at];
+    final word = item.word;
+    if (word != null) {
+      final old = cue.words[word];
+      BridgeRational time(double frame, double prior, BridgeRational original) {
+        if (frame == prior) return original;
+        final i = drag.track.speechBefore(item.start);
+        if (frame == item.low && i > 0) return drag.track.wordAt(i - 1).end!;
+        if (frame == item.high && i + 1 < drag.track.speech.length) {
+          return drag.track.wordAt(i + 1).start!;
+        }
+        return BridgeRational(num: (frame / drag.track.fps * 48000000).round(), den: 48000000);
+      }
+      final end = time(drag.end, item.end, old.end!);
+      if (drag.next != null) {
+        _edit(() => widget.entry.layer.timeWordBoundary(index: cue.index, word: word, at: end));
+      } else {
+        _edit(() => widget.entry.layer.timeCueWord(
+          index: cue.index, word: word,
+          start: time(drag.start, item.start, old.start!), end: end,
+        ));
+      }
+    }
   }
 
   void _splitAt(int cue) => _selection.choose(
@@ -427,7 +454,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
   }
 
   Future<void> _menu(TapDownDetails details) async {
-    final at = _cueAtX(details.localPosition.dx);
+    final hit = _hit(details.localPosition);
+    final at = hit?.at;
     if (at == null) {
       _pickLayer();
       await showLayerRowMenu(context, _layerId, details.globalPosition);
@@ -444,21 +472,35 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final canSplit =
         track.starts[at] < playhead && playhead < track.ends[at] && !_locked;
     final next =
-        at + 1 < track.length && track.cues[at + 1].index == cue.index + 1;
+        cue.canGroupNext && at + 1 < track.length && track.cues[at + 1].index == cue.index + 1;
     final raised = track.raised(at);
+    int? timingWord = hit?.word;
     final picked = await showMenuAt<String>(
       context: context,
       position: details.globalPosition,
       rows: (close) {
-        Widget row(String answer, String label, {bool enabled = true}) =>
+        Widget row(String answer, String label, {bool enabled = true, int? review}) =>
             MenuRow(
               key: ValueKey<String>('tl-caption-menu-$answer'),
               enabled: enabled && !_locked,
-              onPressed: () => close(answer),
+              onPressed: () {
+                if (review != null) timingWord = review;
+                close(review == null ? answer : 'timing');
+              },
               child:
                   MenuLabel(label, enabled: enabled && !_locked),
             );
         return [
+          if (hit?.word case final word?)
+            row('timing', cue.words[word].needsReview ? l10n.speechNeedsTiming : l10n.speechWordTiming)
+          else
+            for (final (i, word) in cue.words.indexed)
+              if (word.needsReview || (word.start != null && word.end != null &&
+                  (word.end!.num / word.end!.den - word.start!.num / word.start!.den) *
+                      track.fps * widget.axis.perFrame < 13))
+                row('review-$i',
+                    '${word.needsReview ? l10n.speechNeedsTiming : l10n.speechWordTiming} ${word.text}',
+                    review: i),
           row('split', l10n.captionsSplit, enabled: canSplit),
           row('join', l10n.captionsJoinNext, enabled: next),
           row('raise',
@@ -471,6 +513,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     if (!mounted || picked == null) return;
     final layer = widget.entry.layer;
     switch (picked) {
+      case 'timing':
+        if (widget.track == track && timingWord != null) await _timeWord(at, timingWord!);
       case 'split':
         if (_edit(() => layer.splitCueAt(
             at: _timeOf(playhead, widget.fpsNum, widget.fpsDen)))) {
@@ -506,16 +550,24 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final t = ThemeScope.of(context).theme;
     final drag = _drag;
     final label = t.labelColour(widget.entry.info.label);
-    return MouseRegion(
+    final text = t.small.copyWith(color: t.m.barLabel(label), height: 1.2);
+    _words.update(text, Directionality.of(context));
+    return _TimingTargets(
+      hit: (p) => (_open && p.dy >= _seam) || _boundary(p) != null,
+      child: MouseRegion(
       cursor: drag == null ? _cursor : SystemMouseCursors.grabbing,
       onHover: _hover,
+      onExit: (_) {
+        if (_overBoundary != null || _overJoint != null || _overWord != null) {
+          setState(() => _overBoundary = _overJoint = _overWord = null);
+        }
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         supportedDevices: dragDevices,
         onTapUp: _tap,
         onSecondaryTapDown: _menu,
-        dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragDown: (d) => _downX = d.localPosition.dx,
+        onHorizontalDragDown: (d) => _down = d.localPosition,
         onHorizontalDragStart: _dragStart,
         onHorizontalDragUpdate: _dragUpdate,
         onHorizontalDragEnd: (_) {
@@ -541,36 +593,20 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                     axis: widget.axis,
                     inView: _inView,
                     picked: () => _picked,
-                    drag: drag == null
-                        ? null
-                        : (at: drag.at, start: drag.start, end: drag.end),
-                    words: _wordsOf,
-                    ground: t.surface1,
-                    fill: t.m.barColour(label),
-                    edge: label,
-                    pickedFill: t.m.barColour(label, selected: true),
-                    seam: t.surface0,
-                    text: t.small.copyWith(color: t.textPrimary, height: 1.2),
-                    radius: t.m.timeline.barRadius,
-                    repaint: _blocksRepaint,
-                  ),
-                ),
-              ),
-            ),
-            // The caption being said, marked as the playhead runs: its own
-            // painter, so playback repaints a line and not every block.
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _NowPainter(
-                    track: widget.track,
-                    axis: widget.axis,
-                    playhead: _ui.playheadFrame,
-                    drag: drag == null
-                        ? null
-                        : (at: drag.at, start: drag.start, end: drag.end),
-                    accent: t.accent,
-                    radius: t.m.timeline.barRadius,
+                    drag: drag?.preview,
+                    words: _words,
+                    open: _open,
+                    group: _group,
+                    over: _overBoundary,
+                    joint: _overJoint,
+                    hoverWord: _overWord,
+                    editable: !_locked && !widget.razor,
+                    look: ClipLook(context, t.m),
+                    label: label,
+                    text: text,
+                    motion: widget.motion,
+                    clip: _clip,
+                    repaint: Listenable.merge([_blocksRepaint, widget.motion?.clock]),
                   ),
                 ),
               ),
@@ -587,190 +623,135 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
           ],
         ),
       ),
-    );
+    ));
   }
 
-  Widget _hint(
-      ({
-        int at,
-        _Grab grab,
-        double downX,
-        double dx,
-        double start,
-        double end
-      }) drag) {
+  Widget _hint(_CaptionDrag drag) {
     final from = drag.start.round();
     final to = drag.end.round();
-    final text = l10n.timelineBarDragHint(from, to, to - from);
+    String seconds(double frame) => (frame / drag.track.fps).toStringAsFixed(3);
+    final text = drag.item.word == null
+        ? l10n.timelineBarDragHint(from, to, to - from)
+        : '${seconds(drag.start)}–${seconds(drag.end)} ${l10n.unitSymbolSeconds}';
     final x = drag.downX + drag.dx;
     final pill = text.length * 5.0 + 8;
     return Positioned(
       key: const ValueKey<String>('tl-caption-drag-hint'),
       left: x + 8 + pill > widget.axis.width ? x - 8 - pill : x + 8,
       top: 1,
-      child: HintPill(text: text),
+      child: Upright(child: HintPill(text: text)),
     );
   }
 }
 
-typedef _Dragged = ({int at, double start, double end});
+typedef _Dragged = ({int at, int? word, double start, double end, CaptionSegment? next});
+
+class _CaptionDrag {
+  final CaptionTrack track;
+  final CaptionSegment item;
+  final _Grab grab;
+  final CaptionSegment? next;
+  final double downX;
+  double dx = 0;
+  double start;
+  double end;
+
+  _CaptionDrag(this.track, this.item, this.grab, this.downX, {this.next})
+      : start = item.start, end = item.end;
+
+  _Dragged get preview => (at: item.at, word: item.word, start: start, end: end, next: next);
+
+  double place(double delta) {
+    final minimum = item.word == null ? 1.0 : track.speechTick;
+    final low = grab == _Grab.end ? item.start + minimum - item.end : item.low - item.start;
+    final high = grab == _Grab.start ? item.end - minimum - item.start
+        : (next == null ? item.high : next!.end - minimum) - item.end;
+    final step = delta.clamp(math.min(0.0, low), math.max(0.0, high)).toDouble();
+    if (grab != _Grab.end) start = item.start + step;
+    if (grab != _Grab.start) end = item.end + step;
+    return step;
+  }
+}
 
 class _BlocksPainter extends CustomPainter {
   _BlocksPainter({
     required this.track,
     required this.axis,
     required this.inView,
+    required this.motion,
+    required this.clip,
     required this.picked,
     required this.drag,
     required this.words,
-    required this.ground,
-    required this.fill,
-    required this.edge,
-    required this.pickedFill,
-    required this.seam,
+    required this.open,
+    required this.group,
+    required this.over,
+    required this.joint,
+    required this.hoverWord,
+    required this.editable,
+    required this.look,
+    required this.label,
     required this.text,
-    required this.radius,
     super.repaint,
   });
 
   final CaptionTrack track;
   final TimelineAxis axis;
   final (double, double) Function() inView;
+  final ClipPlacementMotion? motion;
+  final BridgeClip? Function(UuidValue) clip;
   final Set<int> Function() picked;
   final _Dragged? drag;
-  final TextPainter Function(int at, TextStyle style) words;
-  final Color ground;
-  final Color fill;
-  final Color edge;
-  final Color pickedFill;
-  final Color seam;
+  final TimelineLabels words;
+  final bool open;
+  final _Grouping? group;
+  final int? over;
+  final int? joint;
+  final int? hoverWord;
+  final bool editable;
+  final ClipLook look;
+  final Color label;
   final TextStyle text;
-  final double radius;
-
-  static const double _wordsFrom = 18;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = ground);
     final (from, to) = inView();
-    final chosen = picked();
-    const top = 2.0;
-    final bottom = size.height - 2;
-    final body = Paint();
-    final lead = Paint()..color = edge;
-    final line = Paint()..color = seam;
-    // How far right the blocks drawn so far reach. Zoomed out, captions
-    // thinner than a pixel are drawn as one run rather than piled up.
-    var reach = double.negativeInfinity;
-    var before = double.negativeInfinity;
-    final held = drag;
-    for (var i = track.firstFrom(from);
-        i < track.length && track.starts[i] <= to;
-        i++) {
-      final moving = held != null && held.at == i;
-      final start = moving ? held.start : track.starts[i];
-      final end = moving ? held.end : track.ends[i];
-      final left = axis.xOf(start);
-      final right = axis.xOf(end);
-      body.color = chosen.contains(track.cues[i].index) ? pickedFill : fill;
-      if (right - left < 3 && !moving) {
-        final l = math.max(left, reach);
-        final r = math.max(right, left + 1);
-        if (r > l) canvas.drawRect(Rect.fromLTRB(l, top, r, bottom), body);
-        reach = math.max(reach, r);
-        before = left;
-        continue;
-      }
-      final box = Rect.fromLTRB(left, top, right, bottom);
-      final shape = RRect.fromRectAndRadius(box, Radius.circular(radius));
-      canvas.drawRRect(shape, body);
-      reach = math.max(reach, right);
-      if (!moving &&
-          i > 0 &&
-          (track.starts[i] - track.ends[i - 1]).abs() < 1e-6 &&
-          left - before >= captionSeamRoom) {
-        canvas.drawRect(Rect.fromLTWH(left, top, 1, box.height), line);
-      }
-      before = left;
-      canvas.save();
-      canvas.clipRRect(shape);
-      canvas.drawRect(
-          Rect.fromLTWH(left, top, clipEdgeWidth, box.height), lead);
-      if (track.raised(i)) {
-        canvas.drawRect(Rect.fromLTWH(left, top, box.width, 2), lead);
-      }
-      if (box.width >= _wordsFrom) {
-        canvas.clipRect(Rect.fromLTRB(left, top, right - 3, bottom));
-        paintUpright(canvas, axis, words(i, text),
-            Offset(left + clipEdgeWidth + 4, top + 3));
-      }
-      canvas.restore();
-    }
+    final lane = _speechHeight(open, size.height);
+    if (lane >= 14) _paintSpeech(canvas, size, size.height-lane, from, to);
+    if (editable && drag == null) _paintGroups(canvas, from, to);
   }
 
   @override
   bool shouldRepaint(_BlocksPainter old) =>
-      old.track != track ||
+      old.motion != motion || old.track != track ||
       old.drag != drag ||
-      old.axis.perFrame != axis.perFrame ||
-      old.axis.inset != axis.inset ||
-      old.fill != fill ||
-      old.ground != ground ||
+      old.axis != axis ||
+      old.joint != joint || old.hoverWord != hoverWord || old.editable != editable ||
+      old.open != open || group != null || old.group != null || old.over != over ||
+      old.look != look ||
+      old.label != label ||
       old.text != text;
 
   @override
   bool? hitTest(Offset position) => false;
 }
 
-class _NowPainter extends CustomPainter {
-  _NowPainter({
-    required this.track,
-    required this.axis,
-    required this.playhead,
-    required this.drag,
-    required this.accent,
-    required this.radius,
-  }) : super(repaint: playhead);
 
-  final CaptionTrack track;
-  final TimelineAxis axis;
-  final ValueListenable<int> playhead;
-  final _Dragged? drag;
-  final Color accent;
-  final double radius;
-
+class _TimingTargets extends SingleChildRenderObjectWidget {
+  const _TimingTargets({required this.hit, required super.child});
+  final bool Function(Offset) hit;
   @override
-  void paint(Canvas canvas, Size size) {
-    final frame = playhead.value.toDouble();
-    final i = track.at(switch (axis) {
-      ClockedAxis(:final clock) => clock.ownAt(frame) + 1e-4,
-      _ => frame,
-    });
-    if (i == null) return;
-    final held = drag;
-    final moving = held != null && held.at == i;
-    final left = axis.xOf(moving ? held.start : track.starts[i]);
-    final right =
-        math.max(left + 1, axis.xOf(moving ? held.end : track.ends[i]));
-    final box = Rect.fromLTRB(left, 2, right, size.height - 2);
-    final paint = Paint()..color = accent;
-    canvas.drawRect(
-        Rect.fromLTWH(left, box.top, clipEdgeWidth, box.height), paint);
-    if (box.width < 4) return;
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(box.deflate(1), Radius.circular(radius)),
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2);
+  _TimingBox createRenderObject(BuildContext context) => _TimingBox(hit);
+  @override
+  void updateRenderObject(BuildContext context, _TimingBox renderObject) {
+    renderObject.hit = hit;
   }
+}
 
+class _TimingBox extends RenderProxyBox {
+  _TimingBox(this.hit);
+  bool Function(Offset) hit;
   @override
-  bool shouldRepaint(_NowPainter old) =>
-      old.track != track ||
-      old.drag != drag ||
-      old.accent != accent ||
-      old.axis.perFrame != axis.perFrame;
-
-  @override
-  bool? hitTest(Offset position) => false;
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      size.contains(position) && hit(position) && super.hitTest(result, position: position);
 }

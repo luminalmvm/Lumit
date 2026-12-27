@@ -36,13 +36,12 @@ pub(crate) fn cut_patch(
     v: f64,
     window: u32,
 ) -> Option<Patch> {
-    if rgba.len() < (width as usize * height as usize * 4) {
-        return None;
-    }
-    let (cx, cy) = centre(width, height, u, v)?;
-    cut_at(rgba, width, height, (cx, cy), window)
+    let picture = lumit_cache::preview::Picture::from_bytes(rgba, width, height)?;
+    let at = centre(width, height, u, v)?;
+    cut_at(|i| picture.pixel(i), width, height, at, window)
 }
 
+/// The same window, read off the card without copying the rest of the frame.
 #[frb(ignore)]
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn cut_from_card(
@@ -58,15 +57,16 @@ pub(super) fn cut_from_card(
     let (x0, y0) = (cx.saturating_sub(half), cy.saturating_sub(half));
     let (x1, y1) = ((cx + half).min(width - 1), (cy + half).min(height - 1));
     let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
-    let rgba = renderer.read_back_frame_region(key, bgra, (x0, y0, w, h))?;
-    let mut patch = cut_at(&rgba, w, h, (cx - x0, cy - y0), window)?;
-    if bgra {
-        for px in patch.rgba.chunks_exact_mut(4) {
+    let bytes = renderer.read_back_frame_region(key, bgra, (x0, y0, w, h))?;
+    let pixel = |i: usize| {
+        let mut px: [u8; 4] = bytes.get(i * 4..i * 4 + 4)?.try_into().ok()?;
+        if bgra {
             px.swap(0, 2);
         }
-    }
-    patch.x = cx;
-    patch.y = cy;
+        Some(px)
+    };
+    let mut patch = cut_at(pixel, w, h, (cx - x0, cy - y0), window)?;
+    (patch.x, patch.y) = (cx, cy);
     Some((patch, width, height))
 }
 
@@ -80,7 +80,7 @@ fn centre(width: u32, height: u32, u: f64, v: f64) -> Option<(u32, u32)> {
 }
 
 fn cut_at(
-    rgba: &[u8],
+    pixel: impl Fn(usize) -> Option<[u8; 4]>,
     width: u32,
     height: u32,
     (cx, cy): (u32, u32),
@@ -95,8 +95,8 @@ fn cut_at(
         for dx in 0..i64::from(grid) {
             let px = (i64::from(cx) - half + dx).clamp(0, w - 1);
             let py = (i64::from(cy) - half + dy).clamp(0, h - 1);
-            let i = ((py * w + px) * 4) as usize;
-            out.extend_from_slice(rgba.get(i..i + 4)?);
+            let i = (py * w + px) as usize;
+            out.extend_from_slice(&pixel(i)?);
         }
     }
     Some(Patch {

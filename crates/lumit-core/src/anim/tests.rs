@@ -711,6 +711,9 @@ fn dynamic_spans_follow_their_shape_and_bake_to_the_same_curve() {
     assert!((shape(K::Bounce, D::In, 0.5) - 0.234375).abs() < 1e-12);
     assert!((shape(K::Bounce, D::InOut, 0.25) - 0.1171875).abs() < 1e-12);
     assert!((shape(K::Elastic, D::Out, 0.5) - (1.0 + 31.0 / 2046.0)).abs() < 1e-12);
+    let mut spring = DynamicEase::new(K::Elastic, D::Out);
+    spring.damping = 4.0;
+    assert!((spring.shape(0.5) - 1.1).abs() < 1e-12);
 
     for kind in [K::Back, K::Bounce, K::Elastic] {
         for direction in [D::In, D::Out, D::InOut] {

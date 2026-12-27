@@ -84,17 +84,13 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
     return;
   }
   final vegas = answer.keys == BridgeKeymapPreset.vegas;
-  // Cut brings footage in on Sequence layers, as an editor expects, and the
-  // Vegas keys bring Vegas's speed graph with them.
-  workspace.setEditingStyle(
-      speedGraph: vegas, sequenceLayers: preset == WorkspacePreset.cut);
+  workspace.setEditingStyle(speedGraph: vegas);
   if (answer.keys != BridgeKeymapPreset.lumit) {
     await keymap?.loadPreset(answer.keys);
   }
   if (vegas) {
-    workspace.interface
-      ..cutVegasDrags = true
-      ..cutAutoCrossfade = true;
+    workspace.interface.cutAutoCrossfade = true;
+    workspace.interface.cutVegasDrags = true;
     workspace.settingsChanged();
   }
   workspace.applyWorkspacePreset(preset);
@@ -386,6 +382,7 @@ class _WorkspaceChoice extends StatelessWidget {
       onTap: onTap,
       child: LumitTooltip(
         message: switch (preset) {
+          WorkspacePreset.export => l10n.exportAction,
           WorkspacePreset.cut => l10n.firstRunWorkspaceCut,
           WorkspacePreset.nodes => l10n.firstRunWorkspaceNodes,
           _ => l10n.firstRunWorkspaceEdit,

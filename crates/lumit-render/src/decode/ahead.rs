@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ pub(super) fn filed(
             );
         }
         cache.insert(
-            (req.item, req.frame, req.target_width, req.channels.clone()),
+            FrameCacheKey::from(req),
             CachedFrame {
                 width: out.width,
                 height: out.height,
@@ -121,11 +122,15 @@ fn read_all(target: &on_card::Target, groups: &mut [Group]) {
 }
 
 impl DecodePool {
-    pub(super) fn decode_ahead(&mut self, jobs: &[CompJob]) -> Ready {
+    pub(super) fn decode_ahead(&mut self, jobs: &[impl Borrow<CompJob>]) -> Ready {
         let mut ready = Ready::new();
         let mut groups: Vec<Group> = Vec::new();
-        for job in jobs.iter().filter(|j| !j.slate && j.channels.is_none()) {
-            let want = (job.item, job.source_frame, job.target_width, None);
+        for job in jobs
+            .iter()
+            .map(Borrow::borrow)
+            .filter(|j| !j.slate && j.channels.is_none())
+        {
+            let want = FrameCacheKey::Footage(job.item, job.source_frame, job.target_width, None);
             let stamp = job.source.frame_stamp(job.source_frame);
             let pixels = |width, height, rgba: &Arc<Vec<u8>>, format| FramePixels {
                 width,
@@ -173,7 +178,7 @@ impl DecodePool {
                 Some(g)
                     if g.wants
                         .iter()
-                        .any(|r| (r.frame, r.target_width) == (want.1, want.2)) => {}
+                        .any(|r| (r.frame, r.target_width) == (req.frame, req.target_width)) => {}
                 Some(g) => g.wants.push(req),
                 None => groups.push(Group {
                     item: job.item,
