@@ -300,7 +300,11 @@ pub(super) fn walk(
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
-            LayerKind::Shape { contents } if sample_times[idx] == t && in_span(layer) => {
+            LayerKind::Shape { contents }
+                if sample_times[idx] == t
+                    && in_span(layer)
+                    && !lumit_core::reactions::shapes::drives(layer) =>
+            {
                 if let Some(((batch, seen), shared)) = ctx.shaders.zip(seen).zip(shared) {
                     batch.add_shape(shared, (comp, layer, contents), t, &seen);
                 }

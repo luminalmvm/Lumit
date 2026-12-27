@@ -4,6 +4,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -15,10 +16,34 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show cachedListParameters, effectLabelOf;
 import 'fx_section.dart';
+import 'layer_fold_frb.dart' show ShapeValue, shapeValueLabel;
 import 'reaction_dials.dart';
 import 'reaction_window.dart';
 
 const String retimeSpeed = 'speed';
+
+String shapePort(UuidValue id, ShapeValue value) {
+  final name = value.name.replaceAllMapped(
+      RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
+  return 'shape.$id.$name';
+}
+
+String _shapeRow(List<BridgeShapeEntry> contents, String port) {
+  final id = port.split('.').elementAtOrNull(1);
+  final value = ShapeValue.values
+      .where((v) => port.endsWith('.${shapePort(retimeSubject(), v).split('.').last}'))
+      .firstOrNull;
+  final label = value == null ? port : shapeValueLabel(value);
+  for (final entry in contents) {
+    final (at, name) = switch (entry.kind) {
+      BridgeShapeEntryKind_Item(:final field0) => (field0.id, field0.name),
+      BridgeShapeEntryKind_Modifier(:final field0) => (field0.id, field0.name),
+      _ => (null, ''),
+    };
+    if ('$at' == id && name.isNotEmpty) return '$name · $label';
+  }
+  return label;
+}
 
 List<BridgeReacting> reactionsOf(LumitUiState ui, LayerReference layer) =>
     switch (layer.graphClip) {
@@ -79,7 +104,8 @@ class ReactionMark extends StatelessWidget {
         if (own == null || effect == null && now == null) {
           return const SizedBox.shrink();
         }
-        if (effect == retimeSubject() && now == null) {
+        if (now == null &&
+            (effect == retimeSubject() || effect == shapesSubject())) {
           return const SizedBox.shrink();
         }
         final t = ThemeScope.of(context).theme;
@@ -125,6 +151,13 @@ class ReactionsBox extends StatelessWidget {
 
   String _rows(BridgeReacting r) {
     if (r.effect == retimeSubject()) return l10n.retime;
+    if (r.effect == shapesSubject()) {
+      try {
+        return _shapeRow(layer.getShapeContents(), r.params.first);
+      } catch (_) {
+        return l10n.reactionMenu;
+      }
+    }
     final fx = effects.where((fx) => fx.id == r.effect).firstOrNull;
     if (fx == null) return l10n.reactionMenu;
     final names = {

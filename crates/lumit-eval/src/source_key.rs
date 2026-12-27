@@ -461,6 +461,22 @@ pub(super) fn feed_source(
                 current_depth: 0,
                 inputs: None,
             });
+            if lumit_core::reactions::shapes::drives(layer) {
+                super::effect_key::feed_effect_stack(
+                    h,
+                    true,
+                    &[],
+                    Some((layer, own)),
+                    owner,
+                    doc,
+                    comp_time,
+                    lt,
+                    quality,
+                    stamper,
+                    visited,
+                    true,
+                )?;
+            }
             h.update(b"shape/");
             if let Some(json) = lumit_core::shape::static_json(contents, &context) {
                 h.update(&json);

@@ -10,16 +10,21 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show ShapeValue;
 import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart';
+import 'package:lumit_flutter/panels/shape_entries.dart';
+import 'package:lumit_flutter/panels/timeline_shape_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
+import 'package:lumit_flutter/state/timeline_columns.dart' show ValueColumn;
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -645,5 +650,103 @@ void main() {
         expect(a.overlaps(b), isFalse, reason: '$a $b');
       }
     }
+  });
+
+  testWidgets('a shape reacts from its own row and keeps its value',
+      (tester) async {
+    final p = scene();
+    const still = BridgeScalar.static_(0);
+    const full = BridgeScalar.static_(100);
+    const white = BridgeColour(
+        r: BridgeScalar.static_(1),
+        g: BridgeScalar.static_(1),
+        b: BridgeScalar.static_(1),
+        a: BridgeScalar.static_(1));
+    BridgeVertex corner(double x, double y) => BridgeVertex(
+        x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0);
+    final id = UuidValue.fromString(const Uuid().v4());
+    final comp = p.uiState.selectedComp!;
+    final layer = comp.addShapeLayer(name: 'Art', contents: [
+      BridgeShapeItem(
+        id: id,
+        name: 'Ring',
+        vertices: [corner(0, 0), corner(60, 0), corner(60, 40)],
+        closed: true,
+        fill: null,
+        stroke: white,
+        strokeWidth: const BridgeScalar.static_(4),
+        opacity: full,
+        dashes: const [],
+        dashOffset: still,
+        gradient: 0,
+        gradientColour: null,
+        gradientStartX: still,
+        gradientStartY: still,
+        gradientEndX: still,
+        gradientEndY: still,
+        gradientStartOpacity: full,
+        gradientEndOpacity: full,
+        gradientHighlight: still,
+        gradientHighlightAngle: still,
+        gradientStops: const [],
+        gradientMixing: 0,
+        combine: 0,
+        hidden: false,
+        fillHidden: false,
+        strokeHidden: false,
+        pathKeys: const [],
+      ),
+    ]);
+    p.uiState.selectedLayer.value = layer;
+    p.uiState.model.refresh();
+    await mount(
+        tester,
+        p,
+        Column(children: [
+          SizedBox(
+            height: 30,
+            child: ShapeValueRow(
+              layer: layer,
+              comp: comp,
+              item: layer.getShapeContents().items.single,
+              value: ShapeValue.strokeWidth,
+              valueColumn: const ValueColumn(120, 0),
+              playheadFrame: 0,
+              onSeek: (_) {},
+              onChanged: () {},
+            ),
+          ),
+          const Expanded(child: EffectControlsPanelFrb()),
+        ]));
+    final port = shapePort(id, ShapeValue.strokeWidth);
+    await tester.tapAt(
+        tester.getTopLeft(find.byType(ShapeValueRow)) + const Offset(80, 15),
+        buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await choose(tester, [
+      'param-menu-drive',
+      'param-menu-react-$port',
+      'param-menu-react-$port-pulse',
+      'param-menu-react-$port-pulse-comp',
+      'reaction-close',
+    ]);
+    final subject = shapesSubject();
+    BridgeReaction? now() =>
+        layer.reactionOn(effect: subject, param: port, frame: 0);
+    expect(now()!.reaction, 'pulse');
+    expect(find.text('Ring · Stroke width · Pulse'), findsOneWidget);
+    final amount =
+        find.byKey(ValueKey<String>('fx-reaction-$subject-$port-amount'));
+    await tester.tap(amount);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(of: amount, matching: find.byType(EditableText)), '25');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(now()!.amount, 25);
+    expect(layer.getShapeContents().items.single.strokeWidth,
+        const BridgeScalar.static_(4));
+    await choose(tester, ['fx-reaction-remove-$subject-$port']);
+    expect(now(), isNull);
   });
 }

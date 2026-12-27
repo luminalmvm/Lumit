@@ -236,3 +236,49 @@ fn a_reactions_transform_keeps_a_solid_past_its_edges() {
         assert!(edge.abs_diff(at) <= 1, "{left} {top} {right} {bottom}");
     }
 }
+
+#[test]
+fn a_wire_on_a_stroke_draws_it_wider_around_the_same_middle() {
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use lumit_core::reactions::shapes;
+    if HeadlessRenderer::shared().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let (mut doc, comp) = solid_scene();
+    let mut contents = square();
+    let [ShapeEntry::Item(item)] = contents.as_mut_slice() else {
+        panic!("one item");
+    };
+    item.stroke = Some([1.0; 4].map(Property::fixed));
+    let port = shapes::port(item.id, "stroke_width");
+    let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+    layer.kind = LayerKind::Shape { contents };
+    assert_eq!(lit(doc.clone(), comp), Some((120, 120, 199, 199)));
+
+    let mut math = lumit_core::fx::builtins::instantiate("math").unwrap();
+    for p in &mut math.params {
+        match p.id.as_str() {
+            "operation" => p.value = EffectValue::Choice(0),
+            "a" => p.value = EffectValue::Float(Property::fixed(40.0)),
+            "b" => p.value = EffectValue::Float(Property::fixed(0.0)),
+            _ => {}
+        }
+    }
+    let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
+    layer.graph.edges.push(Edge {
+        from: OutputRef::Driver {
+            node: math.id,
+            port: "value".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Source,
+            port,
+        },
+    });
+    layer.graph.nodes.push(math);
+    assert_eq!(lit(doc.clone(), comp), Some((100, 100, 219, 219)));
+
+    doc.comp_mut(comp).unwrap().layers[0].switches.fx = false;
+    assert_eq!(lit(doc, comp), Some((120, 120, 199, 199)));
+}

@@ -36,7 +36,8 @@ pub(super) fn feed_effect_stack(
     visited: &mut Vec<Uuid>,
     allow_after_effects_refs: bool,
 ) -> Option<()> {
-    if !(fx_on && effects.iter().any(|e| e.enabled)) {
+    let shaped = marker.is_some_and(|(l, _)| lumit_core::reactions::shapes::drives(l));
+    if !(fx_on && (shaped || effects.iter().any(|e| e.enabled))) {
         return Some(());
     }
     h.update(b"effects/");

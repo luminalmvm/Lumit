@@ -404,6 +404,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
                     }
                 })
                 .collect(),
+            lumit_core::model::LayerKind::Shape { .. } => shape_ports(layer),
             _ => Vec::new(),
         },
         outputs: vec![
@@ -726,4 +727,36 @@ pub(crate) fn wiring_into(
         looks: Default::default(),
         out_unwired: wiring.out_unwired,
     }
+}
+
+fn shape_ports(layer: &Layer) -> Vec<BridgePort> {
+    use lumit_core::fx::schema::PortType;
+    use lumit_core::reactions::shapes;
+    let mut ports = Vec::new();
+    for edge in &layer.graph.edges {
+        let InputRef::Param {
+            node: NodeRef::Source,
+            port,
+        } = &edge.to
+        else {
+            continue;
+        };
+        let (Some((_, value)), Some(ty)) = (shapes::parse(port), shapes::port_type(port)) else {
+            continue;
+        };
+        let value = value.replace('_', " ");
+        ports.push(BridgePort {
+            id: port.clone(),
+            label: match shapes::name_of(layer, port) {
+                Some(name) => format!("{name} · {value}"),
+                None => value,
+            },
+            port_type: match ty {
+                PortType::Colour => BridgePortType::Colour,
+                _ => BridgePortType::Number,
+            },
+            wired: true,
+        });
+    }
+    ports
 }

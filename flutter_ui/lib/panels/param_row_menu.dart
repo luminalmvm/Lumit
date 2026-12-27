@@ -133,6 +133,7 @@ class ParamMenu {
 class DriveRow {
   final LayerReference layer;
   final UuidValue? instance;
+  final UuidValue? subject;
   final String port;
   final bool colour;
   /// The number the row shows, read when the menu opens rather than at
@@ -146,6 +147,7 @@ class DriveRow {
   const DriveRow({
     required this.layer,
     this.instance,
+    this.subject,
     this.port = '',
     this.colour = false,
     this.current = _nought,
@@ -214,6 +216,7 @@ ParamMenu scalarRowMenu(
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
   LayerReference? layer,
+  DriveRow? drive,
   double scale = 1,
 }) {
   final scalars = keys.scalars;
@@ -230,6 +233,7 @@ ParamMenu scalarRowMenu(
   return ParamMenu(
     host: host,
     control: control,
+    drive: drive,
     onCurves: true,
     keys: held ? null : keys,
     reset: defaults == null
@@ -424,7 +428,10 @@ List<Widget> _driveRows(
     if (wiggle == null && drive.moves.isEmpty) return const [];
     Widget moving(List<String> params, String label, VoidCallback close) =>
         reactionsSubmenu(context, drive.layer, label, close,
-            effect: null, params: params, changed: changed);
+            effect: drive.subject,
+            params: params,
+            colour: drive.colour,
+            changed: changed);
     return [
       SubmenuRow(
         key: const ValueKey<String>('param-menu-drive'),

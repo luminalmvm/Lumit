@@ -811,3 +811,4 @@ mod paint_keys;
 mod past_views;
 mod picture_free_edits;
 mod seed_keys;
+mod shape_reactions;

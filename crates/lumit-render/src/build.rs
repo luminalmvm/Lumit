@@ -681,6 +681,8 @@ fn comp_walk(
         t_comp,
     );
     let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
+    let heard = crate::audio_tap::DocumentAudio::new(doc, comp, t_comp);
+    let comp = &*lumit_core::reactions::shapes::moved(doc, comp, t_comp, &heard);
     // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
     let clone_number = with.clone;

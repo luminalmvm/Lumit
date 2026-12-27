@@ -3,7 +3,7 @@ use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::ops::Op;
 use lumit_core::reactions::live::{self, Dial};
 use lumit_core::reactions::retime::{self, clip, Recipe};
-use lumit_core::reactions::{self, Ask, Hearing, Reaction};
+use lumit_core::reactions::{self, shapes, Ask, Hearing, Reaction};
 use lumit_core::sequence::Clip;
 
 pub mod retimed;
@@ -118,6 +118,12 @@ fn still(graph: &LayerGraph, node: &EffectInstance) -> bool {
     rows.all(|row| held_still(graph, node, row))
 }
 
+#[frb(sync)]
+#[must_use]
+pub fn shapes_subject() -> uuid::Uuid {
+    shapes::SUBJECT
+}
+
 #[frb(ignore)]
 pub(crate) fn reacting(layer: &Layer) -> Vec<BridgeReacting> {
     let recipe = layer.retime.as_ref().filter(|_| retime::takes(layer));
@@ -143,12 +149,16 @@ fn listed(
         found.extend(now.map(|now| BridgeReacting::of(&r.graph, retime::SUBJECT, now)));
     }
     for edge in &graph.edges {
-        let InputRef::Param {
-            node: NodeRef::Effect(effect),
-            port,
-        } = &edge.to
-        else {
-            continue;
+        let (effect, port) = match &edge.to {
+            InputRef::Param {
+                node: NodeRef::Effect(effect),
+                port,
+            } => (effect, port),
+            InputRef::Param {
+                node: NodeRef::Source,
+                port,
+            } if shapes::parse(port).is_some() => (&shapes::SUBJECT, port),
+            _ => continue,
         };
         if found
             .iter()
@@ -156,16 +166,17 @@ fn listed(
         {
             continue;
         }
-        let Some(target) = effects.iter().find(|e| e.id == *effect) else {
+        let target = effects.iter().find(|e| e.id == *effect);
+        if target.is_none() && *effect != shapes::SUBJECT {
             continue;
-        };
+        }
         let tail = match &edge.from {
             OutputRef::Driver { node, .. } => graph.node(*node),
             _ => None,
         };
         if let Some(now) = live::live(graph, *effect, port) {
             found.push(BridgeReacting {
-                room: reactions::keeps_room(target),
+                room: target.is_some_and(reactions::keeps_room),
                 adds: tail.is_some_and(live::adds),
                 ..BridgeReacting::of(graph, *effect, now)
             });
@@ -242,6 +253,11 @@ impl LayerReference {
             self.commit_both(effects, graph)?;
             return Ok(moved);
         };
+        if id == shapes::SUBJECT {
+            let graph = shapes::react(&comp, &layer, &rows, ask);
+            self.commit_graph(graph.map_err(|_| BridgeError::InvalidItem)?, None)?;
+            return Ok(id);
+        }
         let target = layer
             .effects
             .iter()
@@ -376,7 +392,7 @@ impl LayerReference {
         let layer = self.graph_subject()?;
         let graph =
             live::remove(&layer.graph, effect, &param).map_err(|_| BridgeError::InvalidItem)?;
-        let own = NodeRef::Effect(effect);
+        let own = live::subject(effect);
         let driven = graph
             .edges
             .iter()

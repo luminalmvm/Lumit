@@ -3,6 +3,7 @@ use uuid::Uuid;
 pub mod colours;
 pub mod live;
 pub mod retime;
+pub mod shapes;
 
 use crate::anim::Property;
 use crate::fx::builtins;
@@ -201,6 +202,17 @@ struct Row {
 
 pub(crate) const OWN: &str = "own";
 
+fn reach(base: f64, floor: f64, top: f64) -> f64 {
+    let half = (top - floor) * 0.5;
+    if base + half <= top {
+        half
+    } else if base - half >= floor {
+        -half
+    } else {
+        top - base
+    }
+}
+
 fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
     let def = builtins::def(&effect.effect.match_name)?;
     let mut rows = def.schema().params.iter().chain(def.derived(effect));
@@ -219,16 +231,7 @@ fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
     let base = effect.float_at(port, at)?;
     let span = (high - low).abs().max(1e-3);
     let amount = match hard {
-        Some((floor, top)) => {
-            let reach = (top - floor) * 0.5;
-            if base + reach <= top {
-                reach
-            } else if base - reach >= floor {
-                -reach
-            } else {
-                top - base
-            }
-        }
+        Some((floor, top)) => reach(base, floor, top),
         None => span * 0.1,
     };
     Some(Row {
@@ -410,7 +413,7 @@ fn wire(
             }
         };
         let to = InputRef::Param {
-            node: NodeRef::Effect(effect),
+            node: live::subject(effect),
             port: row.port,
         };
         graph.edges.retain(|e| e.to != to);

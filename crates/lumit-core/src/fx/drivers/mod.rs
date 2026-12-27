@@ -382,6 +382,22 @@ pub fn driven_source_params(
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
 ) -> Vec<(String, f64)> {
+    let found = driven_source_values(graph, lt, context, audio).into_iter();
+    found
+        .filter_map(|(socket, value)| match value {
+            Value::Float(v) if v.is_finite() => Some((socket, f64::from(v))),
+            _ => None,
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn driven_source_values(
+    graph: &LayerGraph,
+    lt: f64,
+    context: Arc<ExpressionContext>,
+    audio: Option<&dyn AudioTap>,
+) -> Vec<(String, Value)> {
     let ev = Eval {
         graph,
         context,
@@ -405,10 +421,8 @@ pub fn driven_source_params(
         else {
             continue;
         };
-        if let Some(Value::Float(v)) = ev.number(&edge.from, lt, 0) {
-            if v.is_finite() {
-                out.push((socket.clone(), f64::from(v)));
-            }
+        if let Some(v) = ev.number(&edge.from, lt, 0) {
+            out.push((socket.clone(), v));
         }
     }
     out

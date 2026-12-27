@@ -40,6 +40,10 @@ impl Pass<'_> {
                 OutputRef::SourceMatte => {}
             }
             match &mut edge.to {
+                InputRef::Param {
+                    node: NodeRef::Source,
+                    port,
+                } => crate::reactions::shapes::relink(port, |id| self.link(id)),
                 InputRef::Param { node, .. } => endpoint(node),
                 InputRef::Matte { effect } => self.link(effect),
             }

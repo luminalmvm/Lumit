@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{colours, react, set_number, wire, Ask, Hearing, Reaction, ReactionError, Row};
+use super::{colours, react, set_number, shapes, wire, Ask, Hearing, Reaction, ReactionError, Row};
 use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::audio_level::{SOURCE_LAYER, SOURCE_THIS_COMP};
@@ -59,16 +59,28 @@ pub fn own(
     if !adds(adder) {
         return None;
     }
-    let (effect, port) = graph.edges.iter().find_map(|e| match (&e.from, &e.to) {
+    let (on, port) = graph.edges.iter().find_map(|e| match (&e.from, &e.to) {
         (
             OutputRef::Driver { node, .. },
             InputRef::Param {
-                node: NodeRef::Effect(effect),
+                node: on @ (NodeRef::Effect(_) | NodeRef::Source),
                 port,
             },
-        ) if *node == adder.id => Some((*effect, port)),
+        ) if *node == adder.id => Some((*on, port)),
         _ => None,
     })?;
+    let held = || {
+        let comp = context.document.comp(context.comp?)?;
+        comp.layers.iter().find(|l| Some(l.id) == context.layer)
+    };
+    let NodeRef::Effect(effect) = on else {
+        let own = shapes::own(held()?, port, t, context)?;
+        let socket = match own {
+            Value::Colour(_) => START,
+            _ => "b",
+        };
+        return Some((socket, own));
+    };
     let value = |e: &EffectInstance| match e.param(port)? {
         EffectValue::Colour(_) => {
             let own = e.colour_in(port, t, context)?;
@@ -82,8 +94,7 @@ pub fn own(
     if let Some(boxes) = stack {
         return boxes.iter().find(|e| e.id == effect).and_then(value);
     }
-    let comp = context.document.comp(context.comp?)?;
-    let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+    let layer = held()?;
     let clips = match &layer.kind {
         LayerKind::Sequence { clips } => clips.as_slice(),
         _ => &[],
@@ -186,8 +197,17 @@ fn write(graph: &mut LayerGraph, chain: &[Uuid], dial: Dial, value: f64) {
     }
 }
 
+#[must_use]
+pub fn subject(effect: Uuid) -> NodeRef {
+    if effect == shapes::SUBJECT {
+        NodeRef::Source
+    } else {
+        NodeRef::Effect(effect)
+    }
+}
+
 fn tail_of(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Uuid> {
-    fed_by(graph, &into(NodeRef::Effect(effect), port))
+    fed_by(graph, &into(subject(effect), port))
 }
 
 fn band_in(graph: &LayerGraph, chain: &[Uuid]) -> Option<Uuid> {
@@ -225,7 +245,7 @@ fn find(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Found> {
         else {
             continue;
         };
-        if *node != NodeRef::Effect(effect) {
+        if *node != subject(effect) {
             continue;
         }
         let own = row == port;
@@ -383,6 +403,16 @@ pub fn swap(
         })
     };
     let bases: Option<Vec<Row>> = found.rows.iter().map(row).collect();
+    let shape = |(port, _): &(String, Uuid)| Row {
+        port: port.clone(),
+        base: 0.0,
+        amount: amount.unwrap_or(10.0),
+        own: true,
+    };
+    let bases = match bases {
+        None if effect == shapes::SUBJECT => Some(found.rows.iter().map(shape).collect()),
+        bases => bases,
+    };
     let mut next = match bases {
         Some(rows) => wire(comp.frame_rate.fps(), graph, effect, rows, ask)?,
         None => {
@@ -403,7 +433,7 @@ pub fn remove(graph: &LayerGraph, effect: Uuid, port: &str) -> Result<LayerGraph
         !found
             .rows
             .iter()
-            .any(|(row, _)| e.to == into(NodeRef::Effect(effect), row))
+            .any(|(row, _)| e.to == into(subject(effect), row))
     });
     let tails = found.rows.iter().map(|(_, from)| *from).collect();
     clear(&mut next, tails);

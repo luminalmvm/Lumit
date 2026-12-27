@@ -12,6 +12,9 @@ part 'reactions.freezed.dart';
 // These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shaped`, `source_of`, `still`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
+UuidValue shapesSubject() =>
+    BridgeLib.instance.api.crateApiLayerReactionsShapesSubject();
+
 class BridgeBand {
   final UuidValue id;
   final double from;
