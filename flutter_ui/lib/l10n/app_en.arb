@@ -14606,6 +14606,14 @@
   "@shapeStrokeGradientEndOpacity": {
     "description": "Timeline row under a shape layer's art: how opaque its gradient outline is where it ends, as a percentage."
   },
+  "shapeStrokeGradientStartPosition": "Stroke gradient start position",
+  "@shapeStrokeGradientStartPosition": {
+    "description": "Timeline row under a shape layer's art: how far along its gradient outline the first colour sits, as a percentage."
+  },
+  "shapeStrokeGradientEndPosition": "Stroke gradient end position",
+  "@shapeStrokeGradientEndPosition": {
+    "description": "Timeline row under a shape layer's art: how far along its gradient outline the last colour sits, as a percentage."
+  },
   "shapeStrokeGradientStartX": "Stroke gradient start x",
   "@shapeStrokeGradientStartX": {
     "description": "Timeline row under a shape layer's art: the x its outline's gradient starts at, in pixels."
@@ -14689,6 +14697,10 @@
   "@shapeGradientEndOpacity": {
     "description": "Timeline row under a shape layer's art: how opaque the far end of its gradient fill is, as a percentage."
   },
+  "shapeGradientEndPosition": "Gradient end position",
+  "@shapeGradientEndPosition": {
+    "description": "Timeline row under a shape layer's art: how far along its gradient fill the last colour sits, as a percentage."
+  },
   "shapeGradientEndX": "Gradient end x",
   "@shapeGradientEndX": {
     "description": "Timeline row under a shape layer's art: the x the gradient ends at, in pixels."
@@ -14720,6 +14732,10 @@
   "shapeGradientStartOpacity": "Gradient start opacity",
   "@shapeGradientStartOpacity": {
     "description": "Timeline row under a shape layer's art: how opaque its gradient fill is where it starts, as a percentage."
+  },
+  "shapeGradientStartPosition": "Gradient start position",
+  "@shapeGradientStartPosition": {
+    "description": "Timeline row under a shape layer's art: how far along its gradient fill the first colour sits, as a percentage."
   },
   "shapeGradientStartX": "Gradient start x",
   "@shapeGradientStartX": {
@@ -25266,6 +25282,14 @@
   "curvePaste": "Paste curve",
   "@curvePaste": {
     "description": "Right-click on a curve's plot: replace this curve with the one copied last."
+  },
+  "gradientCopy": "Copy gradient",
+  "@gradientCopy": {
+    "description": "Gradient editor's menu, and right-click on a gradient in the Timeline: remember the gradient, to paste onto another. The system clipboard gets it as CSS."
+  },
+  "gradientPaste": "Paste gradient",
+  "@gradientPaste": {
+    "description": "Gradient editor's menu, and right-click on a gradient in the Timeline: replace the gradient with the one copied last, or with CSS or a list of hex colours on the clipboard."
   },
   "gradientAddStop": "Add stop",
   "@gradientAddStop": {

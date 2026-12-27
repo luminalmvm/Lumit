@@ -611,6 +611,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -791,7 +794,8 @@ void main() {
                         position: BridgeScalar.keyframed(
                             [key(0, 40), key(20, 60)]),
                         colour: stops.first.colour,
-                        opacity: stops.first.opacity),
+                        opacity: stops.first.opacity,
+                        midpoint: stops.first.midpoint),
                   ])));
       p.state.notifyDocumentChanged();
       p.uiState.playheadFrame.value = 0;
@@ -827,6 +831,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(bar), findsOneWidget);
       expect(item().gradientStops.last.position, before);
+
+      final end = Offset(box.right - 14, box.center.dy);
+      final click = await tester.startGesture(end);
+      await click.moveBy(const Offset(-1, 0));
+      await click.up();
+      await tester.pumpAndSettle();
+      expect(item().gradientEndPosition, const BridgeScalar.static_(100),
+          reason: 'a click is not a drag');
+      final slide = await tester.startGesture(end);
+      await slide.moveBy(Offset(-box.width * 0.05, 20));
+      await slide.up();
+      await tester.pumpAndSettle();
+      expect(
+          (item().gradientEndPosition as BridgeScalar_Static).field0,
+          inInclusiveRange(90, 98),
+          reason: 'the end slides');
       closeLumitPopups();
       await tester.pumpAndSettle();
 
@@ -891,6 +911,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],

@@ -774,9 +774,12 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
   const factory BridgeEffectValue.shape(
     List<Float32List> field0,
   ) = BridgeEffectValue_Shape;
-  const factory BridgeEffectValue.gradient(
-    List<BridgeGradientStop> field0,
-  ) = BridgeEffectValue_Gradient;
+  const factory BridgeEffectValue.gradient({
+    required double start,
+    required double end,
+    required Float64List midpoints,
+    required List<BridgeGradientStop> stops,
+  }) = BridgeEffectValue_Gradient;
   const factory BridgeEffectValue.text(
     String field0,
   ) = BridgeEffectValue_Text;
@@ -1053,6 +1056,7 @@ sealed class BridgeParamKind with _$BridgeParamKind {
   const factory BridgeParamKind.gradient({
     required String from,
     required String to,
+    required double max,
   }) = BridgeParamKind_Gradient;
   const factory BridgeParamKind.slider({
     required double default_,

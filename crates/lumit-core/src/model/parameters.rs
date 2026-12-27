@@ -26,8 +26,8 @@ macro_rules! visit {
                 }
             }
             V::File(file) => $f(& $($access)? file.index),
-            V::Gradient(stops) => {
-                for stop in stops {
+            V::Gradient(ramp) => {
+                for stop in & $($access)? ramp.stops {
                     $f(& $($access)? stop.position);
                     for channel in & $($access)? stop.colour {
                         $f(channel);
