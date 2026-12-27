@@ -273,6 +273,15 @@ void main() {
     expect(account.sent, hasLength(4));
   }, skip: !engineAvailable);
 
+  test('a save during upload leaves the announced bytes intact', () async {
+    final file = File('${scratch().path}${Platform.pathSeparator}Project.lum')
+      ..writeAsStringSync('first');
+    final (bytes, hash, _) = await backupSnapshot(file.path);
+    file.writeAsStringSync('later');
+    expect(bytes, utf8.encode('first'));
+    expect(sha256.convert(bytes!).toString(), hash);
+  });
+
   test('a project too large to back up is not read to tell how it stands',
       () async {
     TestWidgetsFlutterBinding.ensureInitialized();

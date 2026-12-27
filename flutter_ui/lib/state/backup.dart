@@ -209,7 +209,7 @@ Future<String> _measure(String path) => Isolate.run(() {
       return bytes == null ? '' : sha256.convert(bytes).toString();
     });
 
-Future<(Uint8List?, String, ProjectShape?)> _measureShape(String path) =>
+Future<(Uint8List?, String, ProjectShape?)> backupSnapshot(String path) =>
     Isolate.run(() {
       final bytes = _sendable(path);
       if (bytes == null) return (null, '', null);
@@ -937,7 +937,7 @@ class BackupState extends ChangeNotifier {
         }
       }
       final written = save.auto ? await File(save.path).lastModified() : null;
-      final (bytes, hash, shape) = await _measureShape(save.path);
+      final (bytes, hash, shape) = await backupSnapshot(save.path);
       if (bytes == null) throw const CloudError('too_large', 413);
       if (written != null) _autosaveRead = (save.path, written, hash);
       if (save.auto) {
