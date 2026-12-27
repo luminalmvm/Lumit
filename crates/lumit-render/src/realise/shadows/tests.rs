@@ -117,14 +117,16 @@ fn no_shadow_picture_changes_size_as_a_scene_plays() {
     let (doc, id) = scene();
     let comp = doc.comp(id).unwrap();
     let mut counts = Vec::new();
-    for scale in [1.0, 0.5, 0.25] {
+    let played = [0.0, 0.5, 1.9, 2.0, 4.0, 5.9, 6.0, 7.5, 9.0];
+    let from_the_middle = [5.9, 2.0, 0.5, 9.0, 4.0, 1.9, 7.5, 6.0, 0.0];
+    for (scale, times) in [(1.0, played), (0.5, played), (0.25, from_the_middle)] {
         let on = Realiser {
             render_scale: scale,
             ..super::super::tests::realiser(&shared, &lut_cache, &fx_cache)
         };
         let blank = |w: f32, h: f32| on.transparent((w * scale) as u32, (h * scale) as u32);
         let (big, small) = (blank(1920.0, 1080.0), blank(100.0, 100.0));
-        for t in [0.0, 0.5, 1.9, 2.0, 4.0, 5.9, 6.0, 7.5, 9.0] {
+        for t in times {
             let layers =
                 crate::build::build_comp_draws(&doc, comp, t, &HashMap::new(), &mut vec![id]);
             let textures: Vec<_> = (layers.iter())

@@ -227,6 +227,45 @@ fn a_frame_is_renamed_when_later_casters_change_its_shadow_size() {
 }
 
 #[test]
+fn a_layer_that_joins_two_shots_renames_the_frames_of_both() {
+    use lumit_core::model::{ProjectItem, ShadowMode, SolidDef};
+    let mut doc = Document::new();
+    let card = Uuid::from_u128(1);
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: card,
+        name: "Card".into(),
+        colour: LinearColour([0.3, 0.3, 0.3, 1.0]),
+        width: 100,
+        height: 100,
+        extra: serde_json::Map::new(),
+    }));
+    let casting = |kind: Option<LayerKind>, from: f64, to: f64| {
+        let mut l = text_layer("title", from, to, 0.0);
+        l.kind = kind.unwrap_or(l.kind);
+        l.switches.three_d = true;
+        l.transform.material.casts_shadows = ShadowMode::On;
+        l
+    };
+    let small = || Some(LayerKind::Solid { def: card });
+    let names = |joins: Option<Layer>| {
+        let titles = (0..17).map(|_| casting(None, 0.0, 4.0));
+        let crowd = (0..400).map(|_| casting(small(), 4.0, 9.0));
+        let comp = comp_with(joins.into_iter().chain(titles).chain(crowd).collect());
+        [1.0, 8.0].map(|t| key(&doc, &comp, t))
+    };
+    let joining = casting(small(), 3.0, 5.0);
+    let (apart, joined) = (names(None), names(Some(joining.clone())));
+    assert_ne!(apart[0], joined[0]);
+    assert_ne!(apart[1], joined[1]);
+    let mut hidden = joining;
+    hidden.switches.visible = false;
+    let (trimmed, moved) = (casting(small(), 3.0, 4.0), casting(small(), 5.0, 7.0));
+    for layer in [hidden, trimmed, moved] {
+        assert_eq!(names(Some(layer)), apart);
+    }
+}
+
+#[test]
 fn unknown_footage_makes_the_frame_unkeyable() {
     let doc = Document::new();
     let mut l = text_layer("", 0.0, 5.0, 0.0);
@@ -556,8 +595,8 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     assert_eq!(
         (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
         (
-            294_211_099_481_717_310_733_187_881_018_392_084_277,
-            175_158_148_475_138_044_303_806_769_257_884_675_385
+            158_353_118_879_631_813_506_591_422_897_247_384_391,
+            171_148_986_687_756_345_775_496_563_154_834_349_697
         )
     );
 

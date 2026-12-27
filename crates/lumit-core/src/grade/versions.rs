@@ -53,7 +53,7 @@ impl GradeVersions {
 pub fn respawn(versions: &mut Option<GradeVersions>) {
     for v in versions.iter_mut().flat_map(|s| s.versions.iter_mut()) {
         for e in &mut v.effects {
-            e.id = Uuid::now_v7();
+            e.id = crate::edits::twin_id(e.id);
         }
     }
 }
@@ -168,7 +168,7 @@ pub fn add(doc: &Document, shot: Shot, copy: bool) -> Result<(Uuid, Option<Op>),
                 .iter()
                 .filter(|e| is_grade(e))
                 .map(|e| EffectInstance {
-                    id: Uuid::now_v7(),
+                    id: crate::edits::twin_id(e.id),
                     ..e.clone()
                 })
                 .collect();

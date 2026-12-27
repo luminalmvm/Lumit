@@ -137,6 +137,7 @@ pub(crate) fn carried(
     layer: &Layer,
     t_comp: f64,
     source_frame: i64,
+    origin: (f32, f32),
     swept: impl FnOnce() -> Option<[(CameraPose, glam::Mat4); 2]>,
 ) -> Option<Carried> {
     if !in_scene(layer) {
@@ -152,7 +153,7 @@ pub(crate) fn carried(
         swept: swept(),
         surface: surface(doc, comp, layer),
         shape: shape(doc, comp, layer),
-        rays: depth_points::rays(doc, comp, layer, t_comp, source_frame),
+        rays: depth_points::rays(doc, comp, layer, t_comp, source_frame, origin),
         outer: None,
     })
 }

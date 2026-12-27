@@ -164,6 +164,20 @@ pub(crate) fn feed_view_then(
         h.update(b"view-then/");
         crate::feed_camera(h, doc, comp, seen_at, stamper);
         feed_lighting(h, doc, clocked, lit_at, stamper);
+        feed_shadow_sides(h, doc, clocked, lit_at);
+    }
+}
+
+pub(crate) fn feed_shadow_sides(
+    h: &mut blake3::Hasher,
+    doc: &Document,
+    comp: &Composition,
+    t: f64,
+) {
+    if let Some([layers, haze]) = lumit_core::shadow_size::sides(doc, comp, t) {
+        h.update(b"shadow-sides");
+        h.update(&layers.to_le_bytes());
+        h.update(&haze.to_le_bytes());
     }
 }
 

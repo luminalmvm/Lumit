@@ -30,6 +30,7 @@ pub(super) fn rays(
     layer: &Layer,
     t: f64,
     source_frame: i64,
+    origin: (f32, f32),
 ) -> Option<Rays> {
     let e = layer
         .effects
@@ -44,7 +45,9 @@ pub(super) fn rays(
         inputs: None,
     });
     let place = crate::placement::world_placement(comp, layer, t, context);
-    let mut place = glam::Mat4::from_cols_array_2d(&place).as_dmat4();
+    let lifted = DVec3::new(-f64::from(origin.0), -f64::from(origin.1), 0.0);
+    let mut place =
+        glam::Mat4::from_cols_array_2d(&place).as_dmat4() * DMat4::from_translation(lifted);
     let named = e.layer_ref("camera");
     let source = depth_points::source(doc, comp, layer, named, t);
     let slide = source.slide;

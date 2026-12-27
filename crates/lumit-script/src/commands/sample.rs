@@ -113,9 +113,14 @@ pub(super) fn layer_sample(host: &dyn Host, a: SampleArgs) -> Result<Value, Scri
                     let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
                     let read = context_reader(&context, t);
                     if channels.len() == 1 {
-                        if let Some(value) =
-                            driven_param(&layer.graph, e.id, &row.id, lt, context.clone(), None)
-                        {
+                        if let Some(value) = driven_param(
+                            &layer.graph,
+                            e.id,
+                            &row.id,
+                            (lt, lt),
+                            context.clone(),
+                            None,
+                        ) {
                             return json!(value);
                         }
                     }

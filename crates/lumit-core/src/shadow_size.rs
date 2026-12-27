@@ -63,14 +63,6 @@ pub fn sides(doc: &Document, comp: &Composition, t: f64) -> Option<[u32; 2]> {
     sized(comp, most)
 }
 
-#[must_use]
-pub fn every_sides(doc: &Document, comp: &Composition) -> Vec<[u32; 2]> {
-    let comp = doc.comp(comp.id).unwrap_or(comp);
-    let shots = shots(doc, comp, &mut vec![comp.id]);
-    let each = shots.into_iter().filter_map(|(_, most)| sized(comp, most));
-    each.collect()
-}
-
 fn sized(comp: &Composition, most: Load) -> Option<[u32; 2]> {
     if most.casters() <= FEW_CASTERS {
         return None;

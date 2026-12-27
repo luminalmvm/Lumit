@@ -70,6 +70,13 @@ impl<'a> GroupClocks<'a> {
         self.layers.get(&layer).map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn groups_beyond(&self, reader: Option<Uuid>, layer: Uuid) -> Vec<&'a LayerGroup> {
+        let read = reader.map_or(&[][..], |reader| self.groups(reader));
+        let own = self.groups(layer).iter().copied();
+        own.filter(|group| !read.iter().any(|r| r.id == group.id))
+            .collect()
+    }
+
     pub fn comp_time(&self, layer: Uuid, time: f64) -> f64 {
         through(self.groups(layer), time)
     }
@@ -161,6 +168,41 @@ impl<'a> GroupClocks<'a> {
         comp.markers.sort_by_key(|marker| marker.time.0);
         Cow::Owned(comp)
     }
+
+    #[must_use]
+    pub fn seen_then<'c>(
+        &self,
+        comp: &'c Composition,
+        at: &Moment,
+        t: f64,
+    ) -> (Cow<'c, Composition>, f64) {
+        let off = self.taken_off(at.on);
+        if !off.is_empty() {
+            let own = self.on_clock(comp, at.on);
+            let camera = own.active_camera(at.time).map(|camera| camera.id);
+            let along = camera.is_some_and(|id| {
+                let held = self.groups(id);
+                off.iter()
+                    .all(|o| held.iter().any(|group| group.id == o.id))
+            });
+            if along {
+                return (own, at.time);
+            }
+        }
+        (Cow::Borrowed(comp), at.beside(t))
+    }
+}
+
+pub(crate) fn feed_beyond(comp: &Composition, reader: Uuid, layer: Uuid, h: &mut blake3::Hasher) {
+    let clocks = GroupClocks::new(comp);
+    if clocks.is_empty() {
+        return;
+    }
+    for id in std::iter::once(layer).chain(crate::model::layer_parent_chain(comp, layer)) {
+        for group in clocks.groups_beyond(Some(reader), id) {
+            crate::feed_json::feed_json(h, &(id, &group.retime));
+        }
+    }
 }
 
 #[must_use]
@@ -230,7 +272,7 @@ pub fn shown_at(comp: &Composition, layer: &Layer, t: f64) -> f64 {
     GroupClocks::new(comp).local_time(layer, t)
 }
 
-fn through(groups: &[&LayerGroup], time: f64) -> f64 {
+pub(crate) fn through(groups: &[&LayerGroup], time: f64) -> f64 {
     groups
         .iter()
         .filter_map(|group| group.retime.as_ref())

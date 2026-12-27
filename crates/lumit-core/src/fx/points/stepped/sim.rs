@@ -228,7 +228,13 @@ pub fn hit_layers<'a>(
 /// Everything a layer's place is read from, and nothing else about it, so a
 /// rename or a label colour keeps the walk.
 #[must_use]
-pub(crate) fn feed_place(comp: &Composition, l: &Layer, h: &mut blake3::Hasher) -> bool {
+pub(crate) fn feed_place(
+    comp: &Composition,
+    owner: &Layer,
+    l: &Layer,
+    h: &mut blake3::Hasher,
+) -> bool {
+    crate::group::retime::feed_beyond(comp, owner.id, l.id, h);
     h.update(&[u8::from(l.switches.three_d), u8::from(l.switches.visible)]);
     crate::feed_json::feed_json(h, &l.transform);
     crate::feed_json::feed_json(h, &l.start_offset);
@@ -344,8 +350,9 @@ pub(crate) fn feed_expressed(
     }
     for l in comp.layers.iter().filter(|l| l.id != layer.id) {
         crate::feed_json::feed_json(h, l);
+        crate::group::retime::feed_beyond(comp, layer.id, l.id, h);
     }
-    let _ = feed_place(comp, layer, h);
+    let _ = feed_place(comp, layer, layer, h);
     for e in layer.effects.iter().filter(|e| e.id != inst.id) {
         crate::feed_json::feed_json(h, e);
     }
@@ -393,14 +400,14 @@ fn feed_view(
     if !through_camera && !in_room {
         return false;
     }
-    let mut expressed = feed_place(comp, layer, h);
+    let mut expressed = feed_place(comp, layer, layer, h);
     for l in comp.layers.iter().filter(|_| through_camera) {
         let LayerKind::Camera { zoom, options, .. } = &l.kind else {
             continue;
         };
         crate::feed_json::feed_json(h, l);
         let mut rows = options.point_of_interest.iter().chain([zoom]);
-        expressed |= feed_place(comp, l, h)
+        expressed |= feed_place(comp, layer, l, h)
             || rows.any(|p| matches!(p.animation, crate::anim::Animation::Expression(_)));
     }
     expressed
@@ -460,23 +467,23 @@ pub fn definition(
     };
     let path = named("motion_path_layer");
     if let Some(source) = path {
-        placed |= feed_place(comp, source, &mut h);
+        placed |= feed_place(comp, layer, source, &mut h);
     }
     if let Some(surface) = named("hug_surface") {
         placed |= feed_shape(doc, surface, &mut h);
-        placed |= feed_place(comp, surface, &mut h);
+        placed |= feed_place(comp, layer, surface, &mut h);
     }
     if hits_any || path.is_some() || stays {
-        placed |= feed_place(comp, layer, &mut h);
+        placed |= feed_place(comp, layer, layer, &mut h);
     }
     for l in hit_layers(comp, inst, layer.id) {
         placed |= feed_shape(doc, l, &mut h);
-        placed |= feed_place(comp, l, &mut h);
+        placed |= feed_place(comp, layer, l, &mut h);
     }
-    placed |= crate::fx::effects::force::feed(comp, inst, &mut h);
+    placed |= crate::fx::effects::force::feed(comp, layer, inst, &mut h);
     if let Some(l) = named("physical_emitter_layer") {
         placed |= feed_shape(doc, l, &mut h);
-        placed |= feed_place(comp, l, &mut h);
+        placed |= feed_place(comp, layer, l, &mut h);
     }
     feed_expressed((doc, comp), layer, inst, (LOOK_ROWS, placed), &mut h);
     *h.finalize().as_bytes()

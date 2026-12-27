@@ -161,6 +161,7 @@ fn follow(
     let to_layer =
         Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
     let rate = comp.frame_rate;
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let first = rate.frame_at(
         layer
             .in_point
@@ -171,20 +172,29 @@ fn follow(
             .out_point
             .min(lumit_core::time::CompTime(comp.duration.0)),
     );
+    let (first, last) = match clocks.groups(layer.id).is_empty() {
+        true => (first, last),
+        false => (
+            0,
+            rate.frame_at(lumit_core::time::CompTime(comp.duration.0)),
+        ),
+    };
     let mut tracks: Vec<Track> = nodes.iter().map(|_| Track::default()).collect();
     for frame in first..last.max(first + 1).min(first + MOST_FRAMES) {
         let Ok(time) = rate.time_of_frame(frame) else {
             continue;
         };
         let t = time.0.to_f64();
+        let own = clocks.comp_time(layer.id, t);
         let context = Arc::new(ExpressionContext {
             layer: Some(layer.id),
+            comp_time: own,
             ..(*lumit_core::model::comp_context(doc, comp, t)).clone()
         });
         let place = crate::placement::world_placement(comp, layer, t, Arc::clone(&context));
         let place = Mat4::from_cols_array_2d(&place) * to_layer;
-        let pose = crate::model_motion::pose_at(comp, layer, settings, scene, t, &context);
-        let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+        let pose = crate::model_motion::pose_at(comp, layer, settings, scene, own, &context);
+        let lt = lumit_core::time::layer_time(own, layer.start_offset.0);
         let clip = crate::model_motion::clip_of(settings, scene);
         let moment =
             clip.and_then(|c| crate::model_motion::take_moment(layer, settings, c, lt, &context));
