@@ -22,6 +22,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 
 import 'frb_test_support.dart';
@@ -49,7 +50,14 @@ void main() {
             'that turns into a bar a moment later');
     expect(state.openProgress.value!.fraction, 0);
 
+    state.previewProgress(1);
+    state.previewReady();
+    expect(state.opening.value, isTrue);
+    expect(state.openProgress.value!.fraction, 0);
+    state.newProject(blank: true);
+    expect(state.project, same(adopted));
     await settleFrb(tester, until: () => !identical(state.project, adopted));
+    expect(state.project!.path(), path);
 
     // No Viewer is mounted in a widget test, so no frame is ever served —
     // `previewReady` is the frontend saying the last stretch is done, whether
@@ -59,6 +67,44 @@ void main() {
         reason: 'the bar reaches its end before the card goes');
     expect(state.opening.value, isFalse, reason: 'and then the card goes');
 
+    state.project!.close();
     dir.deleteSync(recursive: true);
+  });
+
+  testWidgets('a project made from a packed template keeps its own footage',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-template');
+    final state = LumitState()..newProject();
+    final template = File('${dir.path}/template.lum');
+    final copy = File('${dir.path}/copy.lum');
+    final original = File('${dir.path}/shot.mov')..writeAsStringSync('shot');
+    try {
+      state.project!.importFootage(path: original.path);
+      await tester.runAsync(() => state.project!
+          .savePacked(path: template.path, packAll: true));
+      original.deleteSync();
+
+      Future<void> startFrom(File file) async {
+        final before = state.project;
+        state.projectTemplate = () => file.path;
+        state.newProject();
+        expect(state.opening.value, isTrue);
+        await settleFrb(tester, until: () => !identical(state.project, before));
+        state.previewReady();
+        final project = state.project!;
+        expect(project.path(), isNull);
+        expect(project.packState().packed, 1);
+        final item = project.getItems().single as ItemReference_Footage;
+        expect(File(item.field0.filePath()).readAsStringSync(), 'shot');
+      }
+
+      await startFrom(template);
+      await tester.runAsync(() => state.project!.save(path: copy.path));
+      template.deleteSync();
+      await startFrom(copy);
+    } finally {
+      state.project?.close();
+      dir.deleteSync(recursive: true);
+    }
   });
 }

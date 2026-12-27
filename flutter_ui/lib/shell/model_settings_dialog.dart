@@ -1,7 +1,6 @@
 // Layer ▸ Model settings, and the window a dropped 3D model opens: which way is
 // up in the file, how many comp pixels a metre is, or the model fitted to the
-// comp. Each change is written to the layer as it is made, so the Viewer shows
-// it, and the whole visit is one undo step that Cancel takes back.
+// comp.
 
 import 'dart:async';
 
@@ -12,7 +11,7 @@ import 'package:lumit_flutter/src/rust/api/model.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../state/app_state.dart';
+import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'camera_settings_dialog.dart'
@@ -47,30 +46,28 @@ Future<void> showModelSettingsFrb({
   if (settings == null) return;
   final app = Provider.of<LumitState>(context, listen: false);
   final project = app.project;
-  var written = false;
+  final staged = StagedEdit();
   bool? kept;
-  project?.beginUndoGroup();
   try {
     kept = await showLumitModal<bool>(
       context: context,
       id: 'model-settings',
-      // The Viewer behind shows each change as it is made.
       dimBackground: false,
       builder: (close) => _ModelSettingsBody(
         layer: layer,
         settings: settings,
-        onChanged: (s) {
-          layer.setModelSettings(settings: s);
-          written = true;
-          app.notifyDocumentChanged();
-        },
+        onChanged: (s) => staged.tick(
+            project, () => layer.setModelSettings(settings: s)),
         onDone: close,
       ),
     );
   } finally {
-    kept == true ? project?.endUndoGroup() : project?.abandonUndoGroup();
+    if (kept == true && app.project == project) {
+      staged.commit();
+    } else {
+      staged.cancel();
+    }
   }
-  if (kept != true && written) app.notifyDocumentChanged();
 }
 
 class _ModelSettingsBody extends StatefulWidget {
