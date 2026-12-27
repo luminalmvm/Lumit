@@ -98,17 +98,20 @@ mixin _GradePrimaries on _GradeModel {
         _ => const ['lift', 'gamma', 'gain', 'offset'],
       };
 
-  Widget _wheelsPage(LumitTheme t, bool enabled) => Column(
+  Widget _wheelsPage(LumitTheme t, bool enabled, {bool modes = true}) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 4),
-            child: _modePick(t, enabled),
-          ),
+          if (modes)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 4),
+              child: _modePick(t, enabled),
+            )
+          else
+            const SizedBox(height: 4),
           if (_wheelMode == GradeWheelMode.hdr)
             _hdrBody(t, enabled)
           else ...[
-            _wheelGrid(t, enabled, _wheelMax),
+            _wheelGrid(t, enabled, least: _wheelKept, fit: _wheelFit),
             const SizedBox(height: 6),
             _strip(t, enabled),
           ],
@@ -126,12 +129,7 @@ mixin _GradePrimaries on _GradeModel {
               child: gradeDotted(
                 t,
                 Text(
-                  switch (m) {
-                    GradeWheelMode.wheels => l10n.gradeWheels,
-                    GradeWheelMode.bars => l10n.gradeBars,
-                    GradeWheelMode.log => l10n.gradeLog,
-                    GradeWheelMode.hdr => l10n.gradeHdr,
-                  },
+                  _modeLabel(m),
                   style: t.small.copyWith(
                       color:
                           m == _wheelMode ? t.textPrimary : t.textSecondary),
@@ -142,8 +140,15 @@ mixin _GradePrimaries on _GradeModel {
         ]),
       );
 
-  Widget _wheelGrid(
-      LumitTheme t, bool enabled, double Function(int rows) most) {
+  static String _modeLabel(GradeWheelMode m) => switch (m) {
+        GradeWheelMode.wheels => l10n.gradeWheels,
+        GradeWheelMode.bars => l10n.gradeBars,
+        GradeWheelMode.log => l10n.gradeLog,
+        GradeWheelMode.hdr => l10n.gradeHdr,
+      };
+
+  Widget _wheelGrid(LumitTheme t, bool enabled,
+      {required double least, required double Function(int rows) fit}) {
     final ids = switch (_wheelMode) {
       GradeWheelMode.log => const ['shadow', 'midtone', 'highlight', 'offset'],
       _ => const ['lift', 'gamma', 'gain', 'offset'],
@@ -151,16 +156,11 @@ mixin _GradePrimaries on _GradeModel {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: gradeInset),
       child: LayoutBuilder(builder: (context, box) {
-        const gap = 8.0;
-        final least = _cellMin(t);
-        final across = [4, 2, 1].firstWhere(
-            (n) => (box.maxWidth - gap * (n - 1)) / n >= least,
-            orElse: () => 1);
-        final cell = (box.maxWidth - gap * (across - 1)) / across;
-        final size = math.max(
-            _wheelLeast, math.min(cell - 16, most(ids.length ~/ across)));
+        final (across, size) = _wheelsIn(box.maxWidth, const [4, 2, 1],
+            cellMin: _cellMin(t), least: least, fit: fit);
+        final cell = (box.maxWidth - _wheelGap * (across - 1)) / across;
         return Wrap(
-          spacing: gap,
+          spacing: _wheelGap,
           runSpacing: 10,
           children: [
             for (final id in ids)
@@ -178,17 +178,42 @@ mixin _GradePrimaries on _GradeModel {
     );
   }
 
-  static const double _wheelLeast = 48, _wheelMost = 220;
+  static const double _wheelLeast = 48, _wheelGap = 8;
 
   static const double _cellRest = 62;
 
-  double _wheelMax(int rows) {
-    final room = _room;
-    if (room == null) return 96;
-    final kept = (room.height - 148).clamp(56.0, 96.0).toDouble();
-    final fits = (room.height - 86 - 10 * (rows - 1)) / rows - _cellRest;
-    return fits.clamp(kept, _wheelMost).toDouble();
+  static (int, double) _wheelsIn(double width, List<int> counts,
+      {required double cellMin,
+      required double least,
+      required double Function(int rows) fit}) {
+    double cell(int n) => (width - _wheelGap * (n - 1)) / n;
+    double size(int n) {
+      final rows = (counts.first / n).ceil();
+      return [cell(n) - 16, fit(rows), rows == 1 ? 220.0 : 300.0]
+          .reduce(math.min);
+    }
+
+    var across = counts.firstWhere((n) => cell(n) >= cellMin,
+        orElse: () => counts.last);
+    var wheel = math.max(_wheelLeast,
+        math.min(cell(across) - 16, math.max(least, size(across))));
+    for (final n in counts.where((n) => n < across)) {
+      if (size(n) < wheel * 0.9) continue;
+      wheel = size(n);
+      across = n;
+    }
+    return (across, wheel);
   }
+
+  double get _wheelKept => switch (_room) {
+        final room? => (room.height - 148).clamp(_wheelLeast, 96.0).toDouble(),
+        _ => 96,
+      };
+
+  double _wheelFit(int rows) => switch (_room) {
+        final room? => (room.height - 86 - 10 * (rows - 1)) / rows - _cellRest,
+        _ => 0,
+      };
 
   static double _numbersWidth(LumitTheme t) =>
       4 * (monoSlotWidth(t.mono.copyWith(fontSize: barValueTextSize), 5) + 4) +
@@ -259,7 +284,7 @@ mixin _GradePrimaries on _GradeModel {
         ),
       );
 
-  Widget _wheelsSide(LumitTheme t, bool enabled, double most,
+  Widget _wheelsSide(LumitTheme t, bool enabled, double height,
           {required bool beside}) =>
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -267,21 +292,29 @@ mixin _GradePrimaries on _GradeModel {
           const SizedBox(height: 6),
           _line(t, _lineRows(over: true), enabled, beside: beside),
           const SizedBox(height: 4),
-          _wheelGrid(t, enabled, (_) => most),
+          _wheelGrid(t, enabled,
+              least: _wheelLeast, fit: (rows) => _sideFit(height, rows)),
           const SizedBox(height: 6),
           _line(t, _lineRows(over: false), enabled, beside: beside),
         ],
       );
 
-  static double _sideWheel(double height) =>
-      (height - 68 - _cellRest).clamp(_wheelLeast, _wheelMost).toDouble();
+  static double _sideFit(double height, int rows) =>
+      (height - 68 - 10 * (rows - 1)) / rows - _cellRest;
 
-  double _wheelsSideWidth(LumitTheme t, double wheel) => [
-        4 * math.max(wheel + 16, _cellMin(t)) + 3 * 8,
-        _lineNeed(t, _lineRows(over: true)),
-        _lineNeed(t, _lineRows(over: false)),
-      ].reduce(math.max) +
-      2 * gradeInset;
+  double _wheelsSideWidth(LumitTheme t, double height, double most) {
+    final (across, wheel) = _wheelsIn(most - 2 * gradeInset, const [4, 2, 1],
+        cellMin: _cellMin(t),
+        least: _wheelLeast,
+        fit: (rows) => _sideFit(height, rows));
+    final need = [
+          across * math.max(wheel + 16, _cellMin(t)) + _wheelGap * (across - 1),
+          _lineNeed(t, _lineRows(over: true)),
+          _lineNeed(t, _lineRows(over: false)),
+        ].reduce(math.max) +
+        2 * gradeInset;
+    return math.min(need, most);
+  }
 
   static const double _stripField = 62;
 
