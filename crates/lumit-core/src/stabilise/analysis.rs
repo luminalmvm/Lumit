@@ -12,11 +12,14 @@
 //! and the bridge. The table only ever hands out `Arc`s, so a lock is held to
 //! clone one and never across any work.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::analysis::View;
 
 /// How the picture moved between two neighbouring analysed frames, in source
 /// pixels: points of the earlier frame are taken to where they are in the later
@@ -237,6 +240,27 @@ fn table() -> &'static RwLock<Table> {
     TABLE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+thread_local! {
+    static CAPTURED: RefCell<Option<Arc<Table>>> = const { RefCell::new(None) };
+}
+
+static EXPORT: View<Table> = View(&CAPTURED);
+
+pub type Held = crate::analysis::Held<Table>;
+
+#[must_use]
+pub fn hold(effects: &[Uuid]) -> Held {
+    let filed = effects.iter().filter_map(|id| Some((*id, list(*id)?)));
+    EXPORT.hold(Arc::new(filed.collect()))
+}
+
+fn list(effect: Uuid) -> Option<Vec<Filed>> {
+    EXPORT.read(
+        |held| held.get(&effect).cloned(),
+        || table().read().ok()?.get(&effect).cloned(),
+    )
+}
+
 fn next_generation() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -329,12 +353,12 @@ pub fn same_again(effect: Uuid, key: [u8; 32], source: Uuid, name: [u8; 32]) -> 
 /// The analysis filed for `effect`, whatever it was asked under.
 #[must_use]
 pub fn filed(effect: Uuid) -> Option<Filed> {
-    table().read().ok()?.get(&effect)?.last().cloned()
+    list(effect)?.pop()
 }
 
 #[must_use]
 pub fn filed_over(effect: Uuid, span: impl Fn(&Filed) -> (i64, i64)) -> Option<Filed> {
-    let list = table().read().ok()?.get(&effect)?.clone();
+    let list = list(effect)?;
     if list.len() < 2 {
         return list.into_iter().next();
     }
