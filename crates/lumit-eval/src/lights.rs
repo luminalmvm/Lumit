@@ -164,8 +164,8 @@ pub(crate) fn feed_view_then(
         h.update(b"view-then/");
         crate::feed_camera(h, doc, comp, seen_at, stamper);
         feed_lighting(h, doc, clocked, lit_at, stamper);
-        feed_shadow_sides(h, doc, clocked, lit_at);
     }
+    feed_shadow_sides(h, doc, clocked, lit_at);
 }
 
 pub(crate) fn feed_shadow_sides(
