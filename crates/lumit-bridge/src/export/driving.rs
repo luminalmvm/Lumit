@@ -39,7 +39,7 @@ struct Item {
     id: u32,
     comp_name: String,
     source: Source,
-    waiting: Option<Arc<ExportAnalyses>>,
+    kept: Option<Arc<ExportAnalyses>>,
     comp: Uuid,
     /// The dialogue's fields as they stood when this was queued — the
     /// *when done* ticks included, which is why the queue can honour them
@@ -319,10 +319,6 @@ fn add(
     group: Option<u32>,
     start: bool,
 ) -> u32 {
-    let waiting = match &source {
-        Source::Document(doc) => Some(ExportAnalyses::new(doc)),
-        Source::Job { .. } => None,
-    };
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     drain(&mut guard);
     let id = guard.next_id;
@@ -333,7 +329,7 @@ fn add(
     };
     guard.queue.push(Item {
         id,
-        waiting,
+        kept: None,
         comp_name,
         source,
         comp,
@@ -613,11 +609,24 @@ pub(super) fn queue_document_for_test(
 pub(super) fn queue_done_for_test(id: u32) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     for item in guard.queue.iter_mut().filter(|item| item.id == id) {
-        item.waiting = None;
+        item.kept = None;
         item.state = ItemState::Done {
             seconds: 0,
             bytes: 0,
         };
+    }
+}
+
+pub(super) fn keep_analyses(closing: impl Fn(Uuid) -> bool) {
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    for item in &mut guard.queue {
+        if let (ItemState::Waiting, Source::Document(doc), None) =
+            (&item.state, &item.source, &item.kept)
+        {
+            if closing(doc.id) {
+                item.kept = Some(ExportAnalyses::new(doc));
+            }
+        }
     }
 }
 
@@ -641,13 +650,16 @@ fn pump(run: &mut Run) {
             break;
         };
         let item = &run.queue[index];
-        let waiting = item.waiting.clone();
+        let kept = item.kept.clone();
         let (comp, spec, out_path, id) =
             (item.comp, item.spec.clone(), item.out_path.clone(), item.id);
         let launched = match &item.source {
             Source::Document(doc) => versioned(doc, &item.version).and_then(|doc| {
-                let analyses = waiting.unwrap_or_else(|| ExportAnalyses::new(&doc));
-                analyses.with(|| launch(run, &doc, comp, &spec, &out_path))
+                let start = || launch(run, &doc, comp, &spec, &out_path);
+                match kept {
+                    Some(analyses) => analyses.with(start),
+                    None => start(),
+                }
             }),
             Source::Job { folder, .. } => super::child::start(folder).map(|child| {
                 run.child = Some(child);
@@ -658,7 +670,7 @@ fn pump(run: &mut Run) {
                 };
             }),
         };
-        run.queue[index].waiting = None;
+        run.queue[index].kept = None;
         match launched {
             Ok(()) => {
                 run.queue[index].state = ItemState::Running;
@@ -743,7 +755,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
     let again = Item {
         id: new,
         comp_name: was.comp_name.clone(),
-        waiting: Some(ExportAnalyses::new(&doc)),
+        kept: None,
         source: Source::Document(doc),
         comp: was.comp,
         spec: was.spec.clone(),

@@ -306,14 +306,13 @@ fn a_file_name_says_which_preset_it_came_from() {
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
 #[test]
-fn file_new_keeps_the_exported_depth_camera_and_cut_out() {
+fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
     use crate::api::composition::BridgeCompSettings;
     use crate::api::effect::BridgeRational;
     use crate::api::state::LumitBridgeState;
     use lumit_core::fx::builtins::instantiate;
     use lumit_core::roto::{RotoBlock, RotoPrompt, ROTO_BRUSH};
-    use lumit_media::encode::{sequence_frame_path, ImageFormat};
-    use lumit_render::export::{start, ExportEvent, ExportSpec};
+    use lumit_media::encode::sequence_frame_path;
     use lumit_render::{planes, roto, track};
     use lumit_track::solve::{CameraSolve, PoseSource, SolveSegment, SolvedPose};
     use std::sync::Arc;
@@ -386,20 +385,12 @@ fn file_new_keeps_the_exported_depth_camera_and_cut_out() {
             .collect(),
     };
     let depth_frames: Vec<_> = (0..6).map(|frame| (frame, plane.clone())).collect();
-    planes::publish(
-        depth_id,
-        planes::run_from_planes(25.0, 6, "test", &depth_frames).unwrap(),
-    );
     let matte: Vec<u8> = (0..64 * 48)
         .map(|i| if i % 64 < 32 { 255 } else { 0 })
         .collect();
     let mattes: Vec<_> = (0..6)
         .map(|frame| (frame, [1; 32], matte.clone()))
         .collect();
-    roto::publish(
-        brush_id,
-        roto::run_from_planes(64, 48, 25.0, 6, &mattes).unwrap(),
-    );
     let solve = CameraSolve {
         poses: (0..6)
             .map(|frame| SolvedPose {
@@ -423,72 +414,92 @@ fn file_new_keeps_the_exported_depth_camera_and_cut_out() {
         mean_reprojection_px: 0.0,
         notes: vec![],
     };
-    let queued = || {
-        queue_add(
-            doc.clone(),
-            comp.id(),
-            "Shot".into(),
-            &BridgeExportSpec::default(),
-            "shot.mp4",
-            false,
-        )
-        .unwrap()
-    };
-    let earlier = queued();
-    track::publish(footage.id(), 25.0, 6, solve.clone());
-    let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
-    let later = queued();
-    track::forget(&[footage.id()]);
-    assert!(held.upgrade().is_some());
-    queue_cancel(later);
-    assert!(held.upgrade().is_none());
-    queue_cancel(earlier);
-    track::publish(footage.id(), 25.0, 6, solve);
     let dir = tempfile::tempdir().unwrap();
-    let render = |name: &str, close: bool| {
-        let path = dir.path().join(name);
-        let spec = ExportSpec {
-            format: lumit_render::export::format::ExportFormat::Images(ImageFormat::Png),
-            range: Some((0, 6)),
+    let queue = |name: &str| {
+        let spec = BridgeExportSpec {
+            codec: "png".into(),
+            range_start_frame: 0,
+            range_end_frame: 6,
             include_audio: false,
-            ..ExportSpec::default()
+            ..BridgeExportSpec::default()
         };
-        let handle = start(doc.clone(), comp.id(), Vec::new(), path.clone(), spec);
-        if close {
-            handle.hold(true);
-        }
-        loop {
-            match handle.events.recv_timeout(Duration::from_secs(90)).unwrap() {
-                ExportEvent::Progress { frame: 0, .. } if close => {
-                    project.close().unwrap();
-                    let new = LumitBridgeState::new_project(None).unwrap();
-                    handle.hold(false);
-                    assert!(planes::analysed(depth_id).is_none());
-                    assert!(track::solved(footage.id(), 0).is_none());
-                    assert!(roto::propagated(brush_id).is_none());
-                    new.close().unwrap();
-                }
-                ExportEvent::Done(_) => break,
-                ExportEvent::Failed(error) if error.starts_with("export renderer:") => {
-                    lumit_gpu::no_adapter();
-                    return None;
-                }
-                ExportEvent::Failed(error) => panic!("{error}"),
-                _ => {}
-            }
-        }
-        Some(
-            (1..=6)
-                .map(|n| std::fs::read(sequence_frame_path(&path, n)).unwrap())
-                .collect::<Vec<_>>(),
-        )
+        let path = dir.path().join(name);
+        let out = path.to_str().unwrap();
+        let id = queue_add(doc.clone(), comp.id(), "Shot".into(), &spec, out, false).unwrap();
+        (id, path)
     };
-    let Some(before) = render("before.png", false) else {
+    let state = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|row| row.id == id).unwrap().state
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(180);
+    let wait = || {
+        assert!(std::time::Instant::now() < until, "the queue has stopped");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let frames = |(id, path): (u32, std::path::PathBuf)| loop {
+        match state(id) {
+            QueueRowState::Done { .. } => {
+                let read = |n| std::fs::read(sequence_frame_path(&path, n)).unwrap();
+                let read = (1..=6).map(read).collect::<Vec<_>>();
+                queue_remove(id);
+                break Some(read);
+            }
+            QueueRowState::Failed(error) if error.starts_with("export renderer:") => {
+                lumit_gpu::no_adapter();
+                break None;
+            }
+            QueueRowState::Failed(error) => panic!("{error}"),
+            _ => wait(),
+        }
+    };
+
+    let bare = queue("bare.png");
+    queue_start();
+    let Some(bare) = frames(bare) else {
         project.close().unwrap();
         return;
     };
-    let after = render("after.png", true).unwrap();
-    for (a, b) in before.iter().zip(&after) {
-        assert!(a == b, "a frame changed on File > New");
+    let early = queue("early.png");
+    planes::publish(
+        depth_id,
+        planes::run_from_planes(25.0, 6, "test", &depth_frames).unwrap(),
+    );
+    roto::publish(
+        brush_id,
+        roto::run_from_planes(64, 48, 25.0, 6, &mattes).unwrap(),
+    );
+    track::publish(footage.id(), 25.0, 6, solve);
+    let whole = queue("whole.png");
+    queue_start();
+    let (early, whole) = (frames(early).unwrap(), frames(whole).unwrap());
+    assert!(bare != whole, "the analyses are not in the picture");
+    assert!(
+        early == whole,
+        "an export missed what was analysed after it was queued"
+    );
+
+    let (running, waiting) = (queue("running.png"), queue("waiting.png"));
+    let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
+    queue_start();
+    queue_pause(running.0, true);
+    while !matches!(state(running.0), QueueRowState::Running { total: 6, .. }) {
+        wait();
     }
+    project.close().unwrap();
+    let next = LumitBridgeState::new_project(None).unwrap();
+    assert!(planes::analysed(depth_id).is_none());
+    assert!(track::solved(footage.id(), 0).is_none());
+    assert!(roto::propagated(brush_id).is_none());
+    queue_pause(running.0, false);
+    for export in [running, waiting] {
+        assert!(
+            frames(export).unwrap() == whole,
+            "File > New changed an export"
+        );
+    }
+    while held.upgrade().is_some() {
+        wait();
+    }
+    next.close().unwrap();
 }
