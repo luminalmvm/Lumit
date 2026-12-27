@@ -79,7 +79,7 @@ pub(super) fn shared(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     req: &Request,
-) -> Option<Arc<Vec<u8>>> {
+) -> Option<(Arc<Vec<u8>>, u32, u32)> {
     let key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     let filed = |cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>| {
