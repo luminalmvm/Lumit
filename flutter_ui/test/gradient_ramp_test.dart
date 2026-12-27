@@ -147,8 +147,6 @@ void main() {
     expect(back.choice, 1);
     expect(back.start.midpoint, closeTo(30, 0.01));
     expect(back.between.single.opacity, closeTo(50, 0.3));
-    final kept = GradientRamp.fromJson(ramp.toJson())!;
-    expect(kept.css, ramp.css);
   });
 
   test('CSS from elsewhere is read, and anything else is not', () {

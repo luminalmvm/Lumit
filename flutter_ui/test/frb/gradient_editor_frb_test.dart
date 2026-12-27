@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -164,7 +163,7 @@ void main() {
     await press(tester, p.ui, LogicalKeyboardKey.arrowUp);
     final bar = tester.getRect(find.byKey(const ValueKey<String>('grad-ramp')));
     final hand = await tester
-        .startGesture(Offset(bar.left + 14 + (bar.width - 28) * 0.51, bar.top + 50));
+        .startGesture(Offset(bar.left + 26 + (bar.width - 52) * 0.51, bar.center.dy));
     expect(await press(tester, p.ui, LogicalKeyboardKey.delete), isTrue);
     await hand.up();
     expect(p.item().gradientStops, hasLength(1),
@@ -197,7 +196,7 @@ void main() {
                   midpoint: 30),
             ]);
     await tester
-        .tap(find.byKey(const ValueKey<String>('grad-stop-remove-0')));
+        .tap(find.byKey(const ValueKey<String>('grad-remove')));
     await tester.pumpAndSettle();
     final i = p.item();
     expect(i.gradientStops, isEmpty);
@@ -239,7 +238,7 @@ void main() {
       (tester) async {
     final p = await open(tester);
     final bar = tester.getRect(find.byKey(const ValueKey<String>('grad-ramp')));
-    final middle = Offset(bar.center.dx, bar.top + 14 + 30 + 11);
+    final middle = bar.center;
     final drag = await tester.startGesture(middle);
     await drag.moveBy(const Offset(20, 0));
     await tester.pump();
@@ -257,36 +256,11 @@ void main() {
     }
     await again.up();
     await tester.pumpAndSettle();
-    expect(p.item().gradientMidpoints.first, inInclusiveRange(65, 75));
+    expect(p.item().gradientMidpoints.first, inInclusiveRange(88, 92));
     p.state.project!.undo();
     p.state.notifyDocumentChanged();
     await tester.pumpAndSettle();
     expect(p.item().gradientMidpoints.firstOrNull ?? 50, 50);
-  });
-
-  testWidgets('a gradient is kept, used again and forgotten', (tester) async {
-    final p = await open(tester);
-    await press(tester, p.ui, LogicalKeyboardKey.enter);
-    Finder kept(String id) =>
-        find.byKey(ValueKey<String>('grad-kept-$id'));
-    await tester.tap(kept('add'));
-    await tester.pumpAndSettle();
-    expect(p.ui.workspace.keptGradients, hasLength(1));
-    await press(tester, p.ui, LogicalKeyboardKey.delete);
-    expect(p.item().gradientStops, isEmpty);
-
-    await tester.tap(kept('0'));
-    await tester.pumpAndSettle();
-    expect(p.item().gradientStops, hasLength(1));
-
-    await tester.tapAt(tester.getCenter(kept('0')), buttons: kSecondaryButton);
-    await tester.pumpAndSettle();
-    await tester
-        .tap(find.byKey(const ValueKey<String>('grad-kept-forget')));
-    await tester.pumpAndSettle();
-    expect(p.ui.workspace.keptGradients, isEmpty);
-    expect(kept('0'), findsNothing);
-    expect(p.item().gradientStops, hasLength(1));
   });
 
   testWidgets('Particulate writes both ends and what is between as one step',

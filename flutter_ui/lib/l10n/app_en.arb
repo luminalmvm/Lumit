@@ -25408,22 +25408,6 @@
   "@gradientCopy": {
     "description": "Gradient editor's menu, and right-click on a gradient in the Timeline: remember the gradient, to paste onto another. The system clipboard gets it as CSS."
   },
-  "gradientForget": "Forget this gradient",
-  "@gradientForget": {
-    "description": "Right-click on a gradient kept in the gradient editor: take it off the row of kept ones."
-  },
-  "gradientKeep": "Keep gradient",
-  "@gradientKeep": {
-    "description": "Gradient editor: tooltip on the plus at the end of the kept gradients. Adds the gradient being edited to them."
-  },
-  "gradientMidpoint": "Midpoint",
-  "@gradientMidpoint": {
-    "description": "Gradient editor: label over how far to the next stop the two colours mix evenly, as a percentage. 50 is half way."
-  },
-  "gradientMore": "More",
-  "@gradientMore": {
-    "description": "Gradient editor: tooltip on the button that opens the menu with Copy gradient, Paste gradient and the rest."
-  },
   "gradientPaste": "Paste gradient",
   "@gradientPaste": {
     "description": "Gradient editor's menu, and right-click on a gradient in the Timeline: replace the gradient with the one copied last, or with CSS or a list of hex colours on the clipboard."

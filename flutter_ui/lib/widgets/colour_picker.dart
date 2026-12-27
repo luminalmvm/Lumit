@@ -13,7 +13,6 @@
 // the numbers the user is choosing, so the theme rule (only theme.dart may hold
 // colour constants) still holds.
 
-import 'dart:async' show scheduleMicrotask;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -30,7 +29,6 @@ import '../l10n/strings.dart';
 import '../state/workspace.dart';
 import '../theme/theme.dart';
 import 'controls.dart';
-import 'drag_escape.dart';
 import 'screen_dropper.dart';
 
 /// A hue/saturation/value triple: `h` in [0, 360), `s` and `v` in [0, 1].
@@ -482,7 +480,10 @@ Future<void> showColourPicker({
   };
   // The workspace keeps the recent colours. A host with no workspace above
   // it, a bare test, has no row of them.
-  final workspace = _workspaceOf(context);
+  Workspace? workspace;
+  try {
+    workspace = Provider.of<LumitUiState>(context, listen: false).workspace;
+  } catch (_) {}
   await showLumitPopup<PickedColour>(
     context: context,
     position: position,
@@ -499,7 +500,10 @@ Future<void> showColourPicker({
           initial: initial,
           presets: presets,
           shelf: shelf,
-          recents: _recentsOf(workspace),
+          recents: [
+            for (final c in workspace?.recentColours ?? const <List<double>>[])
+              PickedColour(c[0], c[1], c[2]),
+          ],
           onApplied: (c) => workspace?.rememberColour(c.r, c.g, c.b),
           scale: scale,
           min: min,
@@ -515,72 +519,6 @@ Future<void> showColourPicker({
   if (unsettled case final p?) settle(p);
   endStep();
 }
-
-class ColourPickerPane extends StatefulWidget {
-  final PickedColour colour;
-  final double max;
-  final ValueChanged<PickedColour> onPreview;
-  final ValueChanged<PickedColour> onCommit;
-  final VoidCallback onCancel;
-
-  const ColourPickerPane({
-    super.key,
-    required this.colour,
-    this.max = 1,
-    required this.onPreview,
-    required this.onCommit,
-    required this.onCancel,
-  });
-
-  static const double width = _pickerWidth;
-
-  @override
-  State<ColourPickerPane> createState() => _ColourPickerPaneState();
-}
-
-class _ColourPickerPaneState extends State<ColourPickerPane> {
-  final SwatchShelf? _shelf = SwatchShelf.open();
-  Workspace? _workspace;
-  late final List<PickedColour> _recents = _recentsOf(_workspace);
-
-  @override
-  void initState() {
-    super.initState();
-    _workspace = _workspaceOf(context);
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: _pickerWidth,
-        child: _ColourPickerBody(
-          initial: widget.colour.onScreen,
-          presets: const [],
-          shelf: _shelf,
-          recents: _recents,
-          onApplied: (c) => _workspace?.rememberColour(c.r, c.g, c.b),
-          scale: ColourScale.unit,
-          min: 0,
-          max: screenOf(widget.max),
-          linear: true,
-          onPreview: (c) => widget.onPreview(c.inLinear),
-          onCommit: (c) => widget.onCommit(c.inLinear),
-          onCancel: widget.onCancel,
-        ),
-      );
-}
-
-Workspace? _workspaceOf(BuildContext context) {
-  try {
-    return Provider.of<LumitUiState>(context, listen: false).workspace;
-  } catch (_) {
-    return null;
-  }
-}
-
-List<PickedColour> _recentsOf(Workspace? workspace) => [
-      for (final c in workspace?.recentColours ?? const <List<double>>[])
-        PickedColour(c[0], c[1], c[2]),
-    ];
 
 class ColourPickerTap extends StatefulWidget {
   final PickedColour initial;
@@ -759,8 +697,7 @@ class _ColourPickerBody extends StatefulWidget {
   /// A change that has settled: one undoable edit.
   final ValueChanged<PickedColour> onCommit;
 
-  final VoidCallback? onClose;
-  final VoidCallback? onCancel;
+  final VoidCallback onClose;
 
   const _ColourPickerBody({
     required this.initial,
@@ -774,8 +711,7 @@ class _ColourPickerBody extends StatefulWidget {
     required this.linear,
     required this.onPreview,
     required this.onCommit,
-    this.onClose,
-    this.onCancel,
+    required this.onClose,
   });
 
   @override
@@ -798,8 +734,6 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// parameter stores and what the numbers show — and because a channel above
   /// white has no place on a 0–1 value dial.
   late PickedColour _colour;
-  late PickedColour _was = widget.initial;
-  final DragEscape _escape = DragEscape();
 
   /// Where the square and the strip put their rings, carried rather than
   /// worked back out of the channels, so a ring stays exactly where it was
@@ -820,7 +754,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   void initState() {
     super.initState();
     _shelf = widget.shelf?.swatches ?? const [];
-    _colour = _was;
+    _colour = widget.initial;
     _ring = _colour.hsv;
     _gain = _colour.gain;
     _hexController = TextEditingController(text: formatHex(_colour.clipped));
@@ -830,72 +764,11 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   }
 
   @override
-  void didUpdateWidget(_ColourPickerBody old) {
-    super.didUpdateWidget(old);
-    final now = widget.initial;
-    bool far(double a, double b) => (a - b).abs() > 1e-4;
-    if (widget.onClose != null ||
-        !far(now.r, _colour.r) &&
-            !far(now.g, _colour.g) &&
-            !far(now.b, _colour.b)) {
-      return;
-    }
-    _colour = _was = now;
-    _gain = now.gain;
-    _ring = _ringFor(now);
-    _syncHex();
-  }
-
-  void _hold() {
-    if (_escape.running) return;
-    final was = _colour, gain = _gain, ring = _ring;
-    _escape.begin(() {
-      setState(() {
-        _colour = was;
-        _gain = gain;
-        _ring = ring;
-        _syncHex();
-      });
-      final cancel = widget.onCancel;
-      cancel == null ? widget.onCommit(was) : cancel();
-    });
-  }
-
-  Widget _dial(Key key, void Function(Offset at, {required bool settled}) set,
-      Widget child) {
-    void move(Offset at) {
-      if (_escape.running) set(at, settled: false);
-    }
-
-    void end() {
-      if (_escape.end()) widget.onCommit(_colour);
-    }
-
-    return Listener(
-      onPointerDown: (_) => _hold(),
-      onPointerUp: (_) => scheduleMicrotask(_escape.end),
-      onPointerCancel: (_) => _escape.revert(),
-      child: GestureDetector(
-        supportedDevices: dragDevices,
-        key: key,
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => move(d.localPosition),
-        onTapUp: (_) => end(),
-        onPanStart: (d) => move(d.localPosition),
-        onPanUpdate: (d) => move(d.localPosition),
-        onPanEnd: (_) => end(),
-        child: child,
-      ),
-    );
-  }
-
-  @override
   void dispose() {
     // Closed on a colour other than the one it opened with, by Apply, Escape
     // or a click away: that colour was applied, so it joins the recent ones.
     // Cancel puts the first colour back, and so adds nothing.
-    if (_colour != _was) widget.onApplied(_colour);
-    _escape.dispose();
+    if (_colour != widget.initial) widget.onApplied(_colour);
     _hexController.dispose();
     _hexFocus.dispose();
     super.dispose();
@@ -1032,10 +905,16 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           ],
         ),
         const SizedBox(height: 8),
-        _dial(
-          const Key('colour-picker-square'),
-          _setSV,
-          SizedBox(
+        GestureDetector(
+          supportedDevices: dragDevices,
+          key: const Key('colour-picker-square'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => _setSV(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
+          onPanStart: (d) => _setSV(d.localPosition, settled: false),
+          onPanUpdate: (d) => _setSV(d.localPosition, settled: false),
+          onPanEnd: (_) => widget.onCommit(_colour),
+          child: SizedBox(
             width: _pickerWidth,
             height: _squareHeight,
             child: CustomPaint(
@@ -1044,10 +923,16 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           ),
         ),
         const SizedBox(height: 8),
-        _dial(
-          const Key('colour-picker-strip'),
-          _setHue,
-          SizedBox(
+        GestureDetector(
+          supportedDevices: dragDevices,
+          key: const Key('colour-picker-strip'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => _setHue(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
+          onPanStart: (d) => _setHue(d.localPosition, settled: false),
+          onPanUpdate: (d) => _setHue(d.localPosition, settled: false),
+          onPanEnd: (_) => widget.onCommit(_colour),
+          child: SizedBox(
             width: _pickerWidth,
             height: _stripHeight,
             child: CustomPaint(painter: _HueStripPainter(hue: hsv.$1)),
@@ -1098,36 +983,34 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           const SizedBox(height: 8),
           _shelfStrip(t),
         ],
-        if (widget.onClose case final close?) ...[
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              HouseButton(
-                key: const Key('colour-picker-cancel'),
-                small: true,
-                onPressed: () {
-                  // Put back what the picker opened with: the live changes have
-                  // already landed, so closing alone would keep them.
-                  _colour = _was;
-                  widget.onCommit(_was);
-                  close();
-                },
-                child: Text(l10n.cancel),
-              ),
-              const SizedBox(width: 6),
-              HouseButton(
-                key: const Key('colour-picker-apply'),
-                small: true,
-                onPressed: () {
-                  widget.onCommit(_colour);
-                  close();
-                },
-                child: Text(l10n.apply),
-              ),
-            ],
-          ),
-        ],
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            HouseButton(
+              key: const Key('colour-picker-cancel'),
+              small: true,
+              onPressed: () {
+                // Put back what the picker opened with: the live changes have
+                // already landed, so closing alone would keep them.
+                _colour = widget.initial;
+                widget.onCommit(widget.initial);
+                widget.onClose();
+              },
+              child: Text(l10n.cancel),
+            ),
+            const SizedBox(width: 6),
+            HouseButton(
+              key: const Key('colour-picker-apply'),
+              small: true,
+              onPressed: () {
+                widget.onCommit(_colour);
+                widget.onClose();
+              },
+              child: Text(l10n.apply),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -1181,10 +1064,10 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               child: GestureDetector(
                 key: const Key('colour-picker-was'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _setColour(_was, settled: true),
+                onTap: () => _setColour(widget.initial, settled: true),
                 child: SizedBox(
                   width: 28,
-                  child: ColoredBox(color: _was.clipped),
+                  child: ColoredBox(color: widget.initial.clipped),
                 ),
               ),
             ),

@@ -843,13 +843,13 @@ void main() {
       expect(item().gradientEndPosition, const BridgeScalar.static_(100),
           reason: 'a click is not a drag');
       final slide = await tester.startGesture(end);
-      await slide.moveBy(Offset(-box.width * 0.05, 60));
+      await slide.moveBy(Offset(-box.width * 0.05, 20));
       await slide.up();
       await tester.pumpAndSettle();
       expect(
           (item().gradientEndPosition as BridgeScalar_Static).field0,
           inInclusiveRange(90, 98),
-          reason: 'the end slides, and pulling it away leaves it on');
+          reason: 'the end slides');
       closeLumitPopups();
       await tester.pumpAndSettle();
 

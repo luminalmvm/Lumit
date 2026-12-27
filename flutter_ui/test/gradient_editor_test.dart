@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -80,10 +81,10 @@ Future<_HostState> _open(WidgetTester tester, GradientRamp ramp,
   return key.currentState!;
 }
 
-Offset _at(WidgetTester tester, double percent, {double dy = 52}) {
+Offset _at(WidgetTester tester, double percent, {double dy = 24}) {
   final box = tester.getRect(find.byKey(_strip));
   return Offset(
-      box.left + 14 + (box.width - 28) * percent / 100, box.top + dy);
+      box.left + 26 + (box.width - 52) * percent / 100, box.top + dy);
 }
 
 Future<void> _drag(WidgetTester tester, Offset from, Offset to) async {
@@ -100,7 +101,7 @@ void main() {
   testWidgets('a click on the bar adds the colour already there',
       (tester) async {
     final host = await _open(tester, _two);
-    await tester.tapAt(_at(tester, 25, dy: 28));
+    await tester.tapAt(_at(tester, 25));
     await tester.pumpAndSettle();
     expect(host.kept.between.single.position, closeTo(25, 0.5));
     expect(host.kept.between.single.colour.r,
@@ -139,7 +140,7 @@ void main() {
     expect(host.kept.between.last.colour, host.kept.between.first.colour);
   });
 
-  testWidgets('a midpoint drags, and a double click puts it back',
+  testWidgets('a midpoint drags, snaps to half way and makes way for a stop',
       (tester) async {
     final host = await _open(tester, _two);
     await _drag(tester, _at(tester, 50), _at(tester, 20));
@@ -147,12 +148,14 @@ void main() {
     await _drag(tester, _at(tester, 20), _at(tester, 100));
     expect(host.kept.start.midpoint, 100);
     final held = Offset(
-        tester.getRect(find.byKey(_strip)).right - 14 - 12, _at(tester, 0).dy);
-    await tester.tapAt(held);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tapAt(held);
-    await tester.pumpAndSettle();
+        tester.getRect(find.byKey(_strip)).right - 26 - 13, _at(tester, 0).dy);
+    await _drag(tester, held, _at(tester, 51));
     expect(host.kept.start.midpoint, 50);
+    expect(host.kept.between, isEmpty);
+    await tester.tapAt(_at(tester, 50));
+    await tester.pumpAndSettle();
+    expect(host.kept.between.single.position, closeTo(50, 0.5));
+    expect(host.writes, 4);
   });
 
   testWidgets('Escape puts a drag back', (tester) async {
@@ -185,90 +188,46 @@ void main() {
     expect(host.writes, 0);
   });
 
-  testWidgets('Escape in the picker puts its drag back', (tester) async {
-    final host = await _open(tester, _two);
+  testWidgets('a double click on a stop opens its colour, a drag does not',
+      (tester) async {
+    final host = await _open(tester, _two.split(60));
     final square = find.byKey(const Key('colour-picker-square'));
-    final hand = await tester.startGesture(tester.getCenter(square));
-    await hand.moveBy(const Offset(30, 10));
-    await hand.moveBy(const Offset(30, 10));
-    await tester.pump();
-    expect(host.shown.start.colour, isNot(_rgb(1, 0, 0)));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await hand.moveBy(const Offset(5, 5));
-    await hand.up();
+    await tester.tapAt(_at(tester, 60));
+    await _drag(tester, _at(tester, 60), _at(tester, 40));
+    expect(square, findsNothing);
+    expect(host.kept.between.single.position, closeTo(40, 0.3));
+    await tester.tapAt(_at(tester, 40));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(square, findsNothing);
+    await tester.tapAt(_at(tester, 40));
     await tester.pumpAndSettle();
-    expect(host.shown.start.colour, _rgb(1, 0, 0));
-    expect(host.writes, 0);
-    expect(square, findsOneWidget);
     await tester.tapAt(tester.getTopLeft(square) + const Offset(1, 1));
     await tester.pumpAndSettle();
-    expect(host.kept.start.colour.g, closeTo(1, 0.03));
-    expect(host.writes, 1);
-  });
-
-  testWidgets('a colour over one keeps its room', (tester) async {
-    final host = await _open(
-        tester, _two.withStop(0, RampStop(position: 0, colour: _rgb(3, 1, 1))));
-    final red = find.byKey(const Key('colour-picker-R'));
-    for (final typed in ['1.1', '2.5']) {
-      await tester.tap(red);
-      await tester.pumpAndSettle();
-      await tester.enterText(red, typed);
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pumpAndSettle();
-    }
-    expect(host.kept.start.colour.r, closeTo(2.5, 0.01));
-  });
-
-  testWidgets('the picker and the list work on the chosen stop',
-      (tester) async {
-    final host = await _open(tester, _two.split(40));
-    await tester.tap(find.byKey(const ValueKey('grad-stop-2')));
-    await tester.pumpAndSettle();
-    await tester
-        .tapAt(tester.getTopLeft(find.byKey(const Key('colour-picker-square'))) +
-            const Offset(1, 1));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     final white = host.kept.between.single.colour;
     expect([white.r, white.g, white.b], everyElement(closeTo(1, 0.03)));
     expect(host.kept.start.colour, _rgb(1, 0, 0));
-    final field = find.byKey(const ValueKey('grad-stop-position-2'));
+    expect(host.writes, 2);
+  });
+
+  testWidgets('a number typed is kept when another stop is chosen',
+      (tester) async {
+    final host = await _open(tester, _two.split(40));
+    final field = find.byKey(const ValueKey('grad-stop-position'));
+    await tester.tapAt(_at(tester, 40));
+    await tester.pumpAndSettle();
     await tester.tap(field);
     await tester.pumpAndSettle();
     await tester.enterText(field, '66');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.tapAt(_at(tester, 0));
     await tester.pumpAndSettle();
     expect(host.kept.between.single.position, 66);
-    await tester.tap(find.byKey(const ValueKey('grad-stop-remove-0')));
+    expect(host.kept.start.position, 0);
+    await tester.tap(find.byKey(const ValueKey('grad-remove')));
     await tester.pumpAndSettle();
     expect(host.kept.between, isEmpty);
     expect(host.kept.start.position, 66);
-  });
-
-  testWidgets('a hex typed is kept when another stop is chosen',
-      (tester) async {
-    final host = await _open(tester, _two);
-    final hex = find.descendant(
-        of: find.byKey(const ValueKey('grad-editor')),
-        matching: find.byWidgetPredicate((w) =>
-            w is EditableText && w.controller.text.length == 6));
-    await tester.tap(hex);
-    await tester.enterText(hex, '00ff00');
-    await tester.pump();
-    await tester.tapAt(_at(tester, 100));
-    await tester.pumpAndSettle();
-    expect(host.kept.start.colour.g, closeTo(1, 1e-3));
-    expect(host.kept.end.colour, _rgb(0, 0, 1));
-    await tester.tap(hex);
-    await tester.enterText(hex, 'ffffff');
-    await tester.pump();
-    final hand = await tester.startGesture(_at(tester, 30, dy: 28));
-    await tester.pump();
-    expect(host.kept.end.colour, _rgb(1, 1, 1));
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await hand.up();
-    await tester.pumpAndSettle();
-    expect(host.shown.between, isEmpty);
     expect(host.writes, 2);
   });
 
@@ -278,30 +237,22 @@ void main() {
         _two.added(RampStop(
             position: 50, colour: _rgb(0, 1, 0), opacity: 30)),
         solidEnds: true);
-    expect(find.byKey(const ValueKey('grad-stop-opacity-0')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('grad-stop-remove-0')));
+    expect(find.byKey(const ValueKey('grad-stop-opacity')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('grad-remove')));
     await tester.pumpAndSettle();
     expect(host.kept.start.colour, _rgb(0, 1, 0));
     expect(host.kept.start.opacity, 100);
   });
 
-  testWidgets('reversed, spaced, mixed and pasted, one write each',
+  testWidgets('reversed, spaced and pasted, one write each',
       (tester) async {
-    final host = await _open(tester, _two.split(10));
+    final host =
+        await _open(tester, _two.split(10).copyWith(choice: oklchMixing + 1));
     Future<void> press(String key) async {
       await tester.tap(find.byKey(ValueKey<String>(key)));
       await tester.pumpAndSettle();
     }
 
-    await press('grad-reverse');
-    expect(host.kept.start.colour, _rgb(0, 0, 1));
-    expect(host.kept.between.single.position, 90);
-    await press('grad-even');
-    expect(host.kept.between.single.position, 50);
-    await press('grad-mixing');
-    await tester.tap(find.text('OKLCh'));
-    await tester.pumpAndSettle();
-    expect(host.kept.mixing, oklchMixing);
     String? clip = '#000 , #fff';
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform, (call) async {
@@ -310,14 +261,23 @@ void main() {
       }
       return call.method == 'Clipboard.getData' ? {'text': clip} : null;
     });
-    await press('grad-more');
-    await press('grad-menu-paste');
+    await press('grad-reverse');
+    expect(host.kept.start.colour, _rgb(0, 0, 1));
+    expect(host.kept.between.single.position, 90);
+    Future<void> menu(String key) async {
+      await tester.tapAt(_at(tester, 25), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await press('grad-menu-$key');
+    }
+
+    await menu('even');
+    expect(host.kept.between.single.position, 50);
+    await menu('paste');
     expect(host.kept.between, isEmpty);
     expect(host.kept.end.colour, _rgb(1, 1, 1));
     expect(host.kept.mixing, oklchMixing);
-    expect(host.writes, 4);
-    await press('grad-more');
-    await press('grad-menu-copy');
+    expect(host.writes, 3);
+    await menu('copy');
     expect(clip,
         'linear-gradient(90deg in oklch, #000000 0%, #FFFFFF 100%)');
   });

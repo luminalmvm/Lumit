@@ -182,8 +182,12 @@ fn a_ramp_has_one_count_of_colours_while_a_stop_passes_a_moved_end() {
     let keys = ramp["k"]["k"].as_array().unwrap();
     assert!(keys.len() > 1);
     for colours in keys.iter().filter_map(|k| k["s"].as_array()) {
-        assert_eq!(colours.len() % count, 0);
         assert_eq!(colours.len(), keys[0]["s"].as_array().unwrap().len());
+        let (stops, opacities) = colours.split_at(count * 4);
+        for (list, width) in [(stops, 4), (opacities, 2)] {
+            let places: Vec<f64> = list.chunks(width).map(|s| s[0].as_f64().unwrap()).collect();
+            assert!(places.len() > 1 && places.is_sorted(), "{places:?}");
+        }
     }
 }
 

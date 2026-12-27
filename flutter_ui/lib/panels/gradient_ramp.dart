@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show mergeSort;
@@ -402,54 +401,6 @@ class GradientRamp {
     return out;
   }
 
-  Map<String, dynamic> toJson() => {
-        'mixing': choice,
-        'stops': [
-          for (final s in [start, ...between, end])
-            [
-              s.position,
-              s.colour.r,
-              s.colour.g,
-              s.colour.b,
-              s.colour.a,
-              s.opacity,
-              s.midpoint,
-            ],
-        ],
-      };
-
-  static GradientRamp? fromJson(Object? json) {
-    if (json case {'stops': final List<dynamic> rows}) {
-      final stops = <RampStop>[];
-      for (final row in rows) {
-        if (row
-            case [
-              final num at,
-              final num r,
-              final num g,
-              final num b,
-              final num a,
-              final num opacity,
-              final num midpoint,
-            ]) {
-          stops.add(RampStop(
-            position: at.toDouble().clamp(0.0, 100.0),
-            colour: BridgeColourRgba(
-                r: r.toDouble(),
-                g: g.toDouble(),
-                b: b.toDouble(),
-                a: a.toDouble()),
-            opacity: opacity.toDouble().clamp(0.0, 100.0),
-            midpoint: midpoint.toDouble().clamp(0.0, 100.0),
-          ));
-        }
-      }
-      final mixing = json['mixing'];
-      return _fromStops(stops, mixing is int ? mixing.clamp(0, 3) : 0);
-    }
-    return null;
-  }
-
   static GradientRamp? _fromStops(List<RampStop> stops, int choice) =>
       stops.length < 2
           ? null
@@ -655,7 +606,7 @@ abstract final class GradientClipboard {
   static String? _text;
 
   static void copy(GradientRamp ramp) {
-    _copied = GradientRamp.fromJson(jsonDecode(jsonEncode(ramp.toJson())));
+    _copied = ramp;
     _text = ramp.css;
     Clipboard.setData(ClipboardData(text: _text!));
   }
@@ -671,18 +622,22 @@ class GradientRampPainter extends CustomPainter {
   final GradientRamp ramp;
   final LumitTheme theme;
   final Rect? bar;
+  final double pad;
   final Color? edge;
 
   const GradientRampPainter({
     required this.ramp,
     required this.theme,
     this.bar,
+    this.pad = 0,
     this.edge,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final box = bar ?? Offset.zero & size;
+    final run = bar ?? Offset.zero & size;
+    final box = Rect.fromLTRB(
+        run.left - pad, run.top, run.right + pad, run.bottom);
     final face = RRect.fromRectAndRadius(
         box, Radius.circular(theme.tokens.rSm));
     final colours = ramp.drawn;
@@ -707,7 +662,7 @@ class GradientRampPainter extends CustomPainter {
         ..shader = LinearGradient(
           colors: [for (final (_, colour) in colours) colour],
           stops: [for (final (at, _) in colours) (at / 100).clamp(0.0, 1.0)],
-        ).createShader(box),
+        ).createShader(run),
     );
     canvas.restore();
     canvas.drawRRect(
@@ -724,5 +679,6 @@ class GradientRampPainter extends CustomPainter {
       old.ramp != ramp ||
       old.theme != theme ||
       old.bar != bar ||
+      old.pad != pad ||
       old.edge != edge;
 }
