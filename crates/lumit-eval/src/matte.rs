@@ -49,7 +49,7 @@ pub(super) fn feed_masks(
             h,
             (doc, comp, layer),
             |l| l.masks.as_slice(),
-            || serde_json::to_vec(&*without_colours(&layer.masks)),
+            |out| serde_json::to_writer(out, &*without_colours(&layer.masks)),
         );
         for mask in layer.masks.iter().filter(|m| m.path_is_animated()) {
             h.update(b"maskpath");

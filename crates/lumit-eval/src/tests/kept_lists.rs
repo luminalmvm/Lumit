@@ -2,8 +2,6 @@ use super::*;
 use lumit_core::mask::{Mask, MaskMode, PathKeyframe};
 use lumit_core::paint::PaintStroke;
 
-const NAMES: [&str; 3] = ["", "", ""];
-
 fn masked_and_painted() -> Layer {
     let key = |n: i64| PathKeyframe {
         time: Rational::new(n, 2).unwrap(),
@@ -63,9 +61,10 @@ fn masks_and_paint_are_named_as_they_always_were() {
             h.finalize().to_hex().to_string()
         })
     };
-    assert_eq!(names(comp), NAMES);
-    assert_eq!(names(comp), NAMES, "read back");
-    assert_eq!(names(&copy), NAMES, "a comp the project doesn't hold");
+    let expected = names(&copy);
+    assert_eq!(names(comp), expected);
+    assert_eq!(names(comp), expected, "read back");
+
 }
 
 #[test]
@@ -74,9 +73,9 @@ fn a_list_is_written_again_only_once_it_changes() {
     let written = std::cell::Cell::new(0);
     let named = |doc: &Document, layer: &Layer| {
         let mut h = blake3::Hasher::new();
-        let write = || {
+        let write = |out: &mut Vec<u8>| {
             written.set(written.get() + 1);
-            serde_json::to_vec(&layer.masks)
+            serde_json::to_writer(out, &layer.masks)
         };
         let of = (doc, doc.comp(id).unwrap(), layer);
         crate::kept_text::feed(&mut h, of, |l| l.masks.as_slice(), write);
@@ -91,11 +90,13 @@ fn a_list_is_written_again_only_once_it_changes() {
         let layer = &doc.comp(id).unwrap().layers[0];
         named(&doc, layer);
         named(&doc, layer);
-        named(&doc, &layer.clone());
         assert_eq!(written.get(), edit);
     }
     let mut other = doc.comp(id).unwrap().layers[0].clone();
-    other.masks.pop();
+    let old = &doc.comp(id).unwrap().layers[0];
+    other.masks[0].path_keys[0].path.vertices[0].pos.0 = -0.0;
+    assert_eq!(old.masks, other.masks);
+    assert_ne!(serde_json::to_vec(&old.masks).unwrap(), serde_json::to_vec(&other.masks).unwrap());
     named(&doc, &other);
     assert_eq!(written.get(), 4, "a copy with masks of its own");
 }

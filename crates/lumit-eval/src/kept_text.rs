@@ -54,7 +54,7 @@ impl Kept {
     }
 }
 
-fn stored<'a, T: PartialEq>(
+fn stored<'a, T>(
     (doc, comp, layer): (&'a Document, &Composition, &Layer),
     list: fn(&Layer) -> &[T],
 ) -> Option<(&'a Arc<Composition>, usize)> {
@@ -64,31 +64,25 @@ fn stored<'a, T: PartialEq>(
     if !std::ptr::eq(Arc::as_ptr(own), comp) {
         return None;
     }
-    let from = if own
-        .layers
-        .as_ptr_range()
-        .contains(&std::ptr::from_ref(layer))
-    {
-        list(layer)
-    } else {
-        let copied = |l: &&Layer| l.id == layer.id && list(l) == list(layer);
-        list(own.layers.iter().find(copied)?)
-    };
-    Some((own, from.as_ptr() as usize))
+    if !own.layers.as_ptr_range().contains(&std::ptr::from_ref(layer)) {
+        return None;
+    }
+    Some((own, list(layer).as_ptr() as usize))
 }
 
-pub(crate) fn feed<T: PartialEq>(
+pub(crate) fn feed<T>(
     h: &mut blake3::Hasher,
     of: (&Document, &Composition, &Layer),
     list: fn(&Layer) -> &[T],
-    write: impl FnOnce() -> serde_json::Result<Vec<u8>>,
+    write: impl FnOnce(&mut Vec<u8>) -> serde_json::Result<()>,
 ) {
     let own = stored(of, list);
     if let Some(text) = own.and_then(|(comp, at)| KEPT.lock().ok()?.get(comp, at)) {
         h.update(&text);
         return;
     }
-    let text = write().unwrap_or_default();
+    let mut text = Vec::new();
+    let _ = write(&mut text);
     h.update(&text);
     if let Some((comp, at)) = own {
         let text: Arc<[u8]> = text.into();

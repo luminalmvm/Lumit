@@ -26,7 +26,7 @@ pub(crate) fn feed(
         h,
         (doc, comp, layer),
         |l| l.paint.as_slice(),
-        || serde_json::to_vec(&layer.paint),
+        |out| serde_json::to_writer(out, &layer.paint),
     );
     let ends = layer
         .paint
