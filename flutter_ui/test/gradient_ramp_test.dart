@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'dart:ui' show Color;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/theme/theme.dart';
 
 BridgeColourRgba _rgb(double r, double g, double b) =>
     BridgeColourRgba(r: r, g: g, b: b, a: 1);
@@ -18,6 +22,9 @@ GradientRamp _ramp({
       between: between,
       choice: choice,
     );
+
+final _rgb1 = documentColour(20, 40, 200, 255);
+final _rgb2 = documentColour(250, 220, 30, 255);
 
 List<double> _of(RampStop s) => [s.colour.r, s.colour.g, s.colour.b];
 
@@ -147,6 +154,51 @@ void main() {
     expect(back.choice, 1);
     expect(back.start.midpoint, closeTo(30, 0.01));
     expect(back.between.single.opacity, closeTo(50, 0.3));
+  });
+
+  test('a line of colours becomes the fewest stops that follow it', () {
+    List<Color> along(GradientRamp ramp) =>
+        [for (var i = 0; i <= 64; i++) ramp.at(i / 64 * 100).solid];
+    final two = _ramp(middle: 20).following(along(_ramp()));
+    expect(two.between, isEmpty);
+    expect(two.start.midpoint, 50);
+    expect(_ramp(choice: 3).following(along(_ramp())).choice, 3,
+        reason: 'the mixing is the gradient\'s own');
+    expect(_of(two.end), _near([0, 0, 1]));
+    final three = _ramp().following(along(GradientRamp(
+      start: RampStop(position: 0, colour: _rgb(0.5, 0.2, 0.2)),
+      end: RampStop(position: 100, colour: _rgb(0.2, 0.2, 0.5)),
+      between: [RampStop(position: 37.5, colour: _rgb(0.2, 0.5, 0.2))],
+      choice: 1,
+    )));
+    expect(three.between.single.position, 37.5);
+    final hard = _ramp().following([
+      for (var i = 0; i <= 64; i++) i < 32 ? _rgb1 : _rgb2,
+    ]);
+    expect([for (final s in hard.between) s.position], [31 / 64 * 100, 50]);
+    final busy = _ramp().following([
+      for (var i = 0; i <= 64; i++) i.isEven ? _rgb1 : _rgb2,
+    ]);
+    expect(busy.stops, hasLength(8));
+  });
+
+  test('a saved gradient keeps every number', () {
+    final ramp = _ramp(middle: 12.345, choice: 3, between: [
+      RampStop(
+          position: 33.333, colour: _rgb(4, -0.25, 0.1), opacity: 12.5),
+    ]);
+    final back = GradientRamp.fromJson(jsonDecode(jsonEncode(ramp.toJson())))!;
+    expect(back.toJson(), ramp.toJson());
+    expect(back.between.single.colour.r, 4);
+    expect(GradientRamp.fromJson({'stops': []}), isNull);
+    expect(GradientRamp.fromJson('no'), isNull);
+  });
+
+  test('a number past counting costs its own row and no more', () {
+    final ramp = GradientRamp.fromJson(jsonDecode('{"stops":['
+        '[0,1,0,0,1,100,50],[50,1e999,0,0,1,100,50],[100,0,0,1,1,100,50]]}'))!;
+    expect(ramp.between, isEmpty);
+    expect(ramp.end.colour.b, 1);
   });
 
   test('CSS from elsewhere is read, and anything else is not', () {
