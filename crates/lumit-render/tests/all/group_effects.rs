@@ -218,6 +218,28 @@ fn assert_export_frame_matches_preview(
     frame: usize,
     preview: &[u8],
 ) {
+    let stills = exported(doc, comp, frame..frame + 1);
+    let [(size, pixels)] = &stills[..] else {
+        panic!("one frame was asked for");
+    };
+    assert_eq!(*size, (COMP, COMP));
+    for (a, b) in preview.chunks_exact(4).zip(pixels) {
+        for channel in 0..3 {
+            assert!(
+                a[channel].abs_diff(b[channel]) <= 3,
+                "preview {a:?}, export {b:?}"
+            );
+        }
+    }
+}
+
+type Still = ((u32, u32), Vec<[u8; 3]>);
+
+pub(super) fn exported(
+    doc: Arc<Document>,
+    comp: Uuid,
+    frames: std::ops::Range<usize>,
+) -> Vec<Still> {
     use lumit_media::encode::ImageFormat;
     use lumit_render::export::format::ExportFormat;
     use lumit_render::export::{self, ExportEvent, ExportSpec};
@@ -231,7 +253,7 @@ fn assert_export_frame_matches_preview(
         path.clone(),
         ExportSpec {
             format: ExportFormat::Images(ImageFormat::Png),
-            range: Some((frame, frame + 1)),
+            range: Some((frames.start, frames.end)),
             include_audio: false,
             ..ExportSpec::default()
         },
@@ -247,23 +269,20 @@ fn assert_export_frame_matches_preview(
             _ => {}
         }
     }
-    let file = std::fs::File::open(lumit_media::encode::sequence_frame_path(&path, 1)).unwrap();
-    let mut png = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .unwrap();
-    let mut pixels = vec![0; png.output_buffer_size().unwrap()];
-    let result = png.next_frame(&mut pixels).unwrap();
-    assert_eq!((result.width, result.height), (COMP, COMP));
-    let components = result.color_type.samples();
-    assert!(matches!(components, 3 | 4));
-    for (a, b) in preview.chunks_exact(4).zip(pixels.chunks_exact(components)) {
-        for channel in 0..3 {
-            assert!(
-                a[channel].abs_diff(b[channel]) <= 3,
-                "preview {a:?}, export {b:?}"
-            );
-        }
-    }
+    let still = |n| {
+        let path = lumit_media::encode::sequence_frame_path(&path, n);
+        let file = std::fs::File::open(path).unwrap();
+        let mut png = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; png.output_buffer_size().unwrap()];
+        let result = png.next_frame(&mut pixels).unwrap();
+        let components = result.color_type.samples();
+        assert!(matches!(components, 3 | 4));
+        let rgb = pixels.chunks_exact(components).map(|p| [p[0], p[1], p[2]]);
+        ((result.width, result.height), rgb.collect())
+    };
+    (1..=frames.len()).map(still).collect()
 }
 
 fn time_curve(points: &[(i64, f64)]) -> lumit_core::anim::Property {

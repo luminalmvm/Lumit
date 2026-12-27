@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{new_comp_ops, CompSettings};
 use lumit_core::mesh_shape::MeshShape;
 use lumit_core::model::{
@@ -8,6 +8,7 @@ use lumit_core::model::{
     SolidDef, TransformGroup,
 };
 use lumit_core::ops::{apply, Op};
+use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -25,10 +26,16 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
+        Self::sized(SIZE, SIZE)
+    }
+
+    fn sized(width: u32, height: u32) -> Self {
         let mut doc = Document::new();
         let settings = CompSettings {
-            width: SIZE,
-            height: SIZE,
+            width,
+            height,
+            frame_rate: FrameRate::FPS_25,
+            duration: Duration(Rational::new(4, 1).unwrap()),
             ..CompSettings::default()
         };
         let (comp, ops) = new_comp_ops(&doc, settings, None);
@@ -92,7 +99,9 @@ impl Scene {
         let light = LayerKind::Light {
             light: Box::new(light),
         };
-        self.add(light, (MIDDLE, MIDDLE, z), 100.0, ShadowMode::Off);
+        let comp = self.doc.comp(self.comp).unwrap();
+        let (x, y) = (f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0);
+        self.add(light, (x, y, z), 100.0, ShadowMode::Off);
     }
 
     fn pixels(self, shared: &mut HeadlessRenderer) -> Vec<u8> {
@@ -181,4 +190,69 @@ fn a_card_past_sixteen_shades_a_model() {
     };
     let (shaded, open) = (draw(true), draw(false));
     assert!(shaded + 40 < open, "{shaded} and {open} without the card");
+}
+
+#[test]
+fn an_export_from_the_middle_of_a_shot_matches_the_preview() {
+    let Ok(mut shared) = HeadlessRenderer::shared() else {
+        return lumit_gpu::no_adapter();
+    };
+    let mut scene = Scene::sized(1024, 64);
+    let large = Uuid::now_v7();
+    scene.doc.items.push(ProjectItem::Solid(SolidDef {
+        id: large,
+        name: "Large".into(),
+        colour: LinearColour([0.3, 0.3, 0.3, 1.0]),
+        width: 1024,
+        height: 1024,
+        extra: serde_json::Map::new(),
+    }));
+    scene.card((512.0, 32.0, 0.0), 1100.0, ShadowMode::Off);
+    scene.light(LightKind::Parallel, -500.0, 0.0);
+    let secs = |s: i64| CompTime(Rational::new(s, 1).unwrap());
+    for (cards, from, to) in [(20, 0, 1), (299, 1, 4)] {
+        let already = scene.doc.comp(scene.comp).unwrap().layers.len();
+        for i in 0..cards {
+            let (x, y) = (f64::from(i % 60), f64::from(i / 60));
+            let at = (x * 17.0 + 10.3, y * 12.0 + 8.2, -20.0 - x);
+            scene.card(at, 7.0, ShadowMode::Only);
+        }
+        let kind = LayerKind::Solid { def: large };
+        scene.add(kind, (0.0, 30.0, -90.0), 4.0, ShadowMode::Only);
+        let comp = scene.doc.comp_mut(scene.comp).unwrap();
+        let key = |second, value| Keyframe {
+            time: Rational::new(second, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        let slide = Animation::Keyframed(vec![key(0, 100.0), key(4, 900.0)]);
+        comp.layers[0].transform.position_x.animation = slide;
+        let added = comp.layers.len() - already;
+        for layer in &mut comp.layers[..added] {
+            (layer.in_point, layer.out_point) = (secs(from), secs(to));
+        }
+    }
+    let comp = scene.doc.comp(scene.comp).unwrap();
+    let side = |t| lumit_core::shadow_size::sides(&scene.doc, comp, t).unwrap()[0];
+    assert_eq!([side(0.5), side(2.5)], [1024, 512]);
+
+    let doc = Arc::new(scene.doc);
+    let mut preview = |frame: usize| {
+        let (rgba, w, h) = shared
+            .render_rgba(&doc, scene.comp, frame as u64, 1.0)
+            .unwrap();
+        let rgb = rgba.chunks_exact(4).map(|p| [p[0], p[1], p[2]]);
+        ((w, h), rgb.collect::<Vec<_>>())
+    };
+    let first_shot = preview(12);
+    let played: Vec<_> = (62..65).map(&mut preview).collect();
+    assert!(played[0] != first_shot && played[0] != played[1] && played[1] != played[2]);
+    let export = super::group_effects::exported(doc.clone(), scene.comp, 62..65);
+    for (n, (seen, written)) in played.iter().zip(&export).enumerate() {
+        assert_eq!(seen.0, written.0);
+        let apart = seen.1.iter().zip(&written.1).filter(|(a, b)| a != b);
+        assert_eq!(apart.count(), 0, "frame {}", 62 + n);
+    }
+    assert_eq!(export.len(), played.len());
 }
