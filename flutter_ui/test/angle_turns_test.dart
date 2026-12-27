@@ -13,6 +13,16 @@ import 'package:lumit_flutter/widgets/angle_dial.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 void main() {
+  test('an angle splits into turns and degrees and comes back', () {
+    for (final v in <double>[-0.5, -30, 359.9, 360, -360, 390, -390]) {
+      expect(
+          TurnsAndDegreesField.turnsOf(v) * 360 +
+              TurnsAndDegreesField.degreesOf(v),
+          closeTo(v, 1e-9),
+          reason: '$v');
+    }
+  });
+
   group('the dial winds through full turns', () {
     const size = 100.0;
 

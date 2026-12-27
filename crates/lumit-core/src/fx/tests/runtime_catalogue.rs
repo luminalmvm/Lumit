@@ -161,6 +161,19 @@ fn a_retimers_declared_frames_land_in_the_temporal_window() {
 }
 
 #[test]
+fn a_resolved_effect_carries_the_layer_time_it_was_read_at() {
+    let resolved = super::resolved::resolve_stack(
+        &[instantiate("invert").expect("a built-in")],
+        1.5,
+        1000.0,
+        1.0,
+        &MarkerContext::NONE,
+        Arc::new(ExpressionContext::detached()),
+    );
+    assert_eq!(resolved.get(0).expect("one op").lt, 1.5);
+}
+
+#[test]
 fn a_vst3_effect_saved_on_another_system_is_found() {
     let schema = a_registered_schema("vst3:0123456789abcdef0011223344556677", &[0]);
     let def: &'static RegisteredDef = Box::leak(Box::new(RegisteredDef {

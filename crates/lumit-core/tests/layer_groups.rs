@@ -459,3 +459,9 @@ fn a_replaced_layer_keeps_its_place_in_the_group() {
     assert_eq!(stack, [ids[0], new_id, ids[2], extra_id, ids[3]]);
     assert_eq!(at.groups[0].members, [new_id, ids[2], extra_id]);
 }
+
+#[test]
+fn a_project_with_no_groups_saves_no_groups_key() {
+    let (doc, _, _) = doc_with_four();
+    assert!(!serde_json::to_string(&doc).unwrap().contains("groups"));
+}
