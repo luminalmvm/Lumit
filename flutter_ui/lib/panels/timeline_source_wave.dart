@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/widgets.dart';
 
+import '../src/rust/api/composition.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/project_item.dart';
 import 'graph_maths.dart';
+import '../state/group_clock.dart';
 import '../theme/theme.dart' show WaveformColours;
 import 'source_waveform.dart';
 import 'timeline_assets.dart';
@@ -130,8 +132,12 @@ class TimelineSourceWaves {
     );
   }
 
-  static FootageReference? directLayer(BridgeLayerInfo layer) {
-    if (kIsWeb || layer.retime != null || layer.clips.isNotEmpty) return null;
+  static FootageReference? directLayer(BridgeLayerEntry entry) {
+    final layer = entry.info;
+    if (kIsWeb || layer.retime != null || layer.clips.isNotEmpty ||
+        clockOf(entry.layer) != null) {
+      return null;
+    }
     return switch (layer.source) {
       ItemReference_Footage(:final field0) => field0,
       _ => null,
