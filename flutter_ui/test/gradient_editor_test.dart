@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -19,7 +21,9 @@ final _two = GradientRamp(
 class _Host extends StatefulWidget {
   final GradientRamp first;
   final bool solidEnds;
-  const _Host(this.first, {super.key, this.solidEnds = false});
+  final Alignment at;
+  const _Host(this.first,
+      {super.key, this.solidEnds = false, this.at = Alignment.topLeft});
 
   @override
   State<_Host> createState() => _HostState();
@@ -32,7 +36,7 @@ class _HostState extends State<_Host> {
 
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.topLeft,
+        alignment: widget.at,
         child: RampChip(
           ramp: shown,
           solidEnds: widget.solidEnds,
@@ -51,7 +55,7 @@ class _HostState extends State<_Host> {
 const _strip = ValueKey<String>('grad-ramp');
 
 Future<_HostState> _open(WidgetTester tester, GradientRamp ramp,
-    {bool solidEnds = false}) async {
+    {bool solidEnds = false, Alignment at = Alignment.topLeft}) async {
   final key = GlobalKey<_HostState>();
   final theme = LumitTheme.dark();
   await tester.pumpWidget(Directionality(
@@ -68,7 +72,8 @@ Future<_HostState> _open(WidgetTester tester, GradientRamp ramp,
           child: TapRegionSurface(
             child: Overlay(initialEntries: [
               OverlayEntry(
-                  builder: (_) => _Host(ramp, key: key, solidEnds: solidEnds)),
+                  builder: (_) => _Host(ramp,
+                      key: key, solidEnds: solidEnds, at: at)),
             ]),
           ),
         ),
@@ -210,6 +215,22 @@ void main() {
     expect(host.kept.start.colour, _rgb(1, 0, 0));
     expect(host.writes, 2);
   });
+
+  for (final at in [Alignment.bottomLeft, Alignment.bottomRight]) {
+    testWidgets('a colour opens beside the ramp, never over it ($at)',
+        (tester) async {
+      await _open(tester, _two, at: at);
+      final editor =
+          tester.getRect(find.byKey(const ValueKey('grad-editor')));
+      await tester.tap(find.byKey(const ValueKey('grad-stop-colour')));
+      await tester.pumpAndSettle();
+      final picker = tester.getRect(find.byType(FloatSurface));
+      expect((Offset.zero & const Size(800, 600)).expandToInclude(picker),
+          Offset.zero & const Size(800, 600));
+      expect(math.max(picker.left - editor.right, editor.left - picker.right),
+          inInclusiveRange(1, 8));
+    });
+  }
 
   testWidgets('a number typed is kept when another stop is chosen',
       (tester) async {

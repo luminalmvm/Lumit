@@ -807,6 +807,7 @@ class _GradientEditorState extends State<_GradientEditor> {
           ColourSwatchButton(
             key: const ValueKey<String>('grad-stop-colour'),
             picker: _swatch,
+            beside: () => context.findRenderObject(),
             colour: stop.solid,
             initial: PickedColour(c.r, c.g, c.b),
             max: [widget.max, c.r, c.g, c.b].reduce(math.max),
