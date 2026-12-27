@@ -1985,7 +1985,6 @@ fn comp_walk(
                      param: &str,
                      size: [f32; 2]|
      -> Option<Box<crate::draw::MapPlace>> {
-        use lumit_core::fx::builtins::MapPlacement;
         // Mid-grey is no push at all, whichever channel steers it, so the
         // frame round a placed map stays still.
         let ground = if matches!(
@@ -2373,8 +2372,9 @@ fn comp_walk(
                             frame_pixels,
                             (&visited_path, rebuild_keys),
                             by,
-                            (owner, e),
-                            &|d, at| at.put(d, on_comp.get().is_some(), current_raster.get()),
+                            (owner, e, &|d, at| {
+                                at.put(d, on_comp.get().is_some(), current_raster.get());
+                            }),
                         );
                     }
                     // A backdrop effect on a layer with a picture takes that

@@ -288,6 +288,8 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
+type Seating<'a> = &'a dyn Fn(&mut DofInputDraw, super::room::Seat);
+
 pub(super) fn own_picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -334,8 +336,7 @@ pub(super) fn own_moments_pictures(
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
-    (owner, e): (Uuid, &EffectInstance),
-    seat: &dyn Fn(&mut DofInputDraw, super::room::Seat),
+    (owner, e, seat): (Uuid, &EffectInstance, Seating<'_>),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
