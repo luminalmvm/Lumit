@@ -129,7 +129,7 @@ fn closing_a_project_lets_go_of_what_its_clips_were_tracked_for() {
     let (mut doc, mut comp) = linked_document(media);
     let shot = comp.layers.last_mut().expect("the shot");
     let (from, to) = (Rational::ZERO, Rational::new(1, 1).expect("a duration"));
-    let plays = lumit_core::sequence::ClipSource::Footage(media);
+    let plays = lumit_core::sequence::ClipSource::Comp(Uuid::now_v7());
     let mut clip = lumit_core::sequence::Clip::new(plays, from, to, from, to);
     let tracked = [
         PLANAR_TRACK,
@@ -140,7 +140,6 @@ fn closing_a_project_lets_go_of_what_its_clips_were_tracked_for() {
         .map(|name| lumit_core::fx::builtins::instantiate(name).expect("built in"))
         .into();
     let worn: Vec<Uuid> = clip.effects.iter().map(|e| e.id).collect();
-    clip.source = lumit_core::sequence::ClipSource::Comp(comp.id);
     shot.kind = LayerKind::Sequence { clips: vec![clip] };
     doc.items.pop();
     doc.items.push(ProjectItem::Composition(comp.into()));
