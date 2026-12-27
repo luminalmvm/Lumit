@@ -644,7 +644,7 @@ mod tests {
             let mut document = document.clone();
             let mut animator = lumit_core::text::TextAnimator::new("Push");
             animator.position_x = Property::fixed(-90.0);
-            animator.position_y = Property::fixed(40.0);
+            animator.position_y = Property::fixed(90.0);
             document.animators = vec![animator];
             let effect = lumit_core::fx::builtins::instantiate(effect).unwrap();
             layer.effects = vec![effect];

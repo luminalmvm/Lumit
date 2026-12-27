@@ -96,6 +96,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
         let (x, y) = (i as u32 / 4 % SIDE, i as u32 / 4 / SIDE);
         x.min(y).min(SIDE - 1 - x.max(y)) >= border
     };
+    let mut wrong = Vec::new();
     for (name, set) in [
         ("crop", [("left", 25.0), ("bottom", 12.5)]),
         ("vignette", [("amount", 0.9), ("radius", 0.4)]),
@@ -174,23 +175,31 @@ fn an_effect_after_a_blur_measures_the_layer() {
             false => [24, 10, 40, 16],
         };
         let sweeps = matches!(name, "linear_wipe" | "card_wipe");
-        let spread = (!sweeps).then(|| draw(&inst, ROOM, None));
-        let after = spread.into_iter().chain([on(&inst, 0, None, sides)]);
+        let spread = (!sweeps).then(|| ("spread", draw(&inst, ROOM, None)));
+        let after = spread
+            .into_iter()
+            .chain([("grown", on(&inst, 0, None, sides))]);
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,
             _ => 0,
         };
-        for after in after {
-            let off = alone
+        for (how, after) in after {
+            let off: Vec<f32> = alone
                 .iter()
                 .zip(&after)
                 .enumerate()
-                .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
-                .count();
-            assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+                .filter(|(i, _)| within(*i, border))
+                .map(|(_, (a, b))| (a - b).abs())
+                .filter(|off| *off > 0.02)
+                .collect();
+            if off.len() > alone.len() / 100 {
+                let most = off.iter().copied().fold(0.0, f32::max);
+                wrong.push(format!("{name} {how}: {} off, by up to {most}", off.len()));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     let lines = made(
         "grid",
         &[("kind", 1.0), ("position_x", 40.0), ("grid_size_x", 50.0)],
