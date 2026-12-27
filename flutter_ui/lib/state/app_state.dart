@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
-import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -62,6 +62,10 @@ String? projectPathFromArgs(List<String> args) =>
     filesFromArgs(args, '.lum').firstOrNull;
 
 List<String> filesFromArgs(List<String> args, String ending) {
+  if (defaultTargetPlatform != TargetPlatform.macOS &&
+      args.any((a) => a.toLowerCase().startsWith('lumit:'))) {
+    return const [];
+  }
   final found = <String>[];
   for (var a in args) {
     if (a.startsWith('file:')) {

@@ -37,6 +37,13 @@ void main() {
     expect(filesFromArgs([real, '--verbose', other], '.lum'), [real, other]);
   });
 
+  test('a link is opened alone', () {
+    for (final link in ['lumit://join/early', 'LUMIT:x']) {
+      expect(filesFromArgs([link, real], '.lum'), isEmpty);
+      expect(projectPathFromArgs([real, link]), isNull);
+    }
+  });
+
   // macOS names the document in an event instead, and so with an invite
   // link. The runner keeps each until it is taken (`OpenRequests` in
   // AppDelegate.swift, which this stands in for) and says when one has come.
