@@ -60,14 +60,10 @@ const OUTPUTS: &[Port] = &[
     matte = false,
 )]
 pub struct PointsSample {
-    /// The query point, px@comp — point parameters are pixels. The
-    /// schema default is the nominal 1080p centre; `instantiate_for_raster`
-    /// centres a fresh node on the actual comp, because a query point in the
-    /// top-left corner of a 4K frame is one somebody has to go and find.
+    /// The query point, px@comp — point parameters are pixels.
     #[slider(label = "Position x", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub position_x: f32,
 
-    /// px@comp; see [`position_x`](Self::position_x).
     #[slider(label = "Position y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub position_y: f32,
 }

@@ -505,6 +505,19 @@ impl Composition {
             .and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
+    #[must_use]
+    pub fn template_data_file(&self) -> Option<&str> {
+        let data = self.extra.get(Self::TEMPLATE_DATA_KEY)?;
+        data.get("file")?.as_str()
+    }
+
+    pub fn set_template_data_file(&mut self, file: &str) {
+        let data = self.extra.get_mut(Self::TEMPLATE_DATA_KEY);
+        if let Some(own) = data.and_then(|data| data.get_mut("file")) {
+            *own = file.into();
+        }
+    }
+
     pub fn set_template_data(&mut self, data: Option<&feed::Data>) {
         match data.and_then(|d| serde_json::to_value(d).ok()) {
             Some(v) => {

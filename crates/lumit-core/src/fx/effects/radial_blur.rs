@@ -3,8 +3,6 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// Radial blur's controls.
-///
 /// Type is Spin / Zoom / Rays: Spin turns the pixel's own (position − centre)
 /// vector about Centre, Zoom and Rays scale it. This is the one blur to keep
 /// the shared Edges control (P3).
@@ -78,10 +76,6 @@ impl RadialBlur {
     ///
     /// Both the centre and the amount arrive already scaled to the raster by
     /// the resolve step, which is what a `Unit::Px` parameter gets.
-    /// The stored Choices map exactly as the old arm mapped them: anything but
-    /// Zoom or Rays is Spin, and the edge index is clamped to the known set.
-    /// Both render paths read this one method, so the CPU reference and the
-    /// WGSL kernel cannot drift apart.
     pub fn packed(self) -> ([f32; 2], f32, u32, u32, f32) {
         (
             [self.centre_x, self.centre_y],

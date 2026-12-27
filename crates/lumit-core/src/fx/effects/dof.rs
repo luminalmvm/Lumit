@@ -13,13 +13,6 @@
 //! own. An unset, missing or cyclic reference leaves the slot empty and the
 //! effect is the labelled no-op every layer-input effect follows.
 //!
-//! Whether a depth pass arrived is itself part of the maths: with none, the rows
-//! that describe how to *read* one have nothing to describe, so the focus point,
-//! the edge-leak suppression and the diagnostic views are neutralised rather than
-//! left to sample a stand-in texture. That is why [`Dof::packed`] takes the
-//! binding as an argument — the render knows it, the bag cannot (a Layer row
-//! never reaches the arena).
-//!
 //! There is no CPU reference through the single-buffer dispatcher, which carries
 //! no second picture, so `apply_cpu` keeps its identity default — the passthrough
 //! the old `Resolved::Dof` arm of `cpu::apply` was. The §1.6 oracle is
@@ -157,12 +150,6 @@ pub struct Dof {
     /// at the GPU pass as its aux slot instead. The row exists because the
     /// panel needs it, and whether it is bound reaches [`Dof::packed`] as an
     /// argument.
-    ///
-    /// **Labelled "Matte", not "Depth layer"**: every effect's matte row
-    /// is one row with one word on it, and an effect that already owned the idea
-    /// adopts the shared label rather than keeping a private synonym. The stored
-    /// id stays `depth` — a save is a save — and the meaning stays the
-    /// deeper one this effect declares: focus, not strength.
     #[layer(label = "Matte", self_default = false)]
     pub depth: bool,
 
@@ -170,11 +157,6 @@ pub struct Dof {
     /// near and far — the owner's "tick to invert the depth" box (Frischluft /
     /// DOF PRO both offer it). Off (default) keeps the historical reading, so old
     /// projects are unchanged. Continuous, so the §1.6 ULP oracle still holds.
-    ///
-    /// **This IS the uniform pair's Invert**, so it is labelled "Invert"
-    /// and sits beside the picker on the Matte row rather than down in the Depth
-    /// map twirl where it used to live. Presentation and prose only: the stored
-    /// id is still `depth_invert`.
     #[toggle(label = "Invert", default = false)]
     pub depth_invert: bool,
 
@@ -208,8 +190,6 @@ pub struct Dof {
     /// never % of frame). Pairs with `focus_point_y` into one point row with a
     /// crosshair pick (docs/07 §6.1) — the same row the Lens flare's Light
     /// uses, which is why this is a Float pair and not a schema kind of its own.
-    /// The schema default is nominal 1080p centre; `instantiate_for_raster`
-    /// centres a fresh instance on the actual comp.
     #[slider(min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub focus_point_x: f32,
 
@@ -467,10 +447,6 @@ pub struct Dof {
 }
 
 impl Dof {
-    /// The blade count the aperture is actually built from — the Blades row
-    /// **floored** to an integer and clamped to 3..=[`MAX_BLADES`], which is not
-    /// what the arena's generic Int conversion does (it rounds), so it is derived
-    /// rather than read. Never a panel row.
     pub const DERIVED_BLADES: ParamId = ParamId::new("derived.blades");
 
     /// The stops-to-power constant for [`Dof::exposure`] — **fitted, not
@@ -494,10 +470,6 @@ impl Dof {
         p.int(Self::DERIVED_BLADES, 6).clamp(3, MAX_BLADES as i32) as u32
     }
 
-    /// What the kernel wants (docs/impl/effect-registry.md §2.4), derived exactly
-    /// as the old resolve arm derived it. Both render paths read this one method,
-    /// so the CPU reference and the WGSL kernel cannot drift apart.
-    ///
     /// `depth_bound` is whether the render actually has a depth pass for this op —
     /// the aux slot, which the bag cannot carry. With none, the rows that describe
     /// how to read one are neutralised here rather than in the kernel: the focus
@@ -539,8 +511,6 @@ impl Dof {
             blade_normals,
             blade_count,
             apothem2,
-            // 1 is the circle, and the circle is what this effect has always
-            // gathered — so it is the default and the kernel's fast path.
             roundness: self.roundness.clamp(-1.0, 1.0),
             rim: self.rim.clamp(-1.0, 1.0),
             aspect_scale,
@@ -565,9 +535,6 @@ impl Dof {
     }
 }
 
-/// Depth of field's behaviour: no CPU reference through the single-image
-/// dispatcher (the depth pass is a second picture), so `apply_cpu` keeps its
-/// identity default — the passthrough the old `Resolved::Dof` arm was.
 pub struct DofDef;
 
 impl EffectDef for DofDef {

@@ -43,9 +43,11 @@ impl Realiser<'_> {
     /// five places renders once" (docs/06 §5.2) holds for every one of them.
     /// The texture is read-only downstream — the stack and the composite both
     /// make new textures — so handing the same one out twice is safe.
+    #[allow(clippy::too_many_arguments)]
     pub fn realise_nested(
         &self,
         key: Option<u128>,
+        layer: Option<uuid::Uuid>,
         camera: Option<lumit_core::model::CameraPose>,
         width: u32,
         height: u32,
@@ -71,6 +73,9 @@ impl Realiser<'_> {
             .profiler
             .is_some_and(crate::profile::FrameProfiler::timing);
         if !timing {
+            if let Some(layer) = layer {
+                self.fx_cache.borrow_mut().shown_by(key, layer, None);
+            }
             if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
                 return held;
             }
@@ -91,7 +96,11 @@ impl Realiser<'_> {
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
         if !crate::cancel::requested() && self.nested_marks() == marks {
-            self.fx_cache.borrow_mut().put_nested(key, made.clone());
+            let mut cache = self.fx_cache.borrow_mut();
+            if layer.is_some_and(|l| !timing && cache.shown_by(key, l, Some(&made))) {
+                self.ctx.hand_off_vram(crate::fxops::bytes_of(&made));
+            }
+            cache.put_nested(key, made.clone());
         }
         made
     }
@@ -416,7 +425,15 @@ impl Realiser<'_> {
                         camera,
                         key,
                         ..
-                    } => self.realise_nested(*key, *camera, *width, *height, *background, draws),
+                    } => self.realise_nested(
+                        *key,
+                        None,
+                        *camera,
+                        *width,
+                        *height,
+                        *background,
+                        draws,
+                    ),
                     DrawSource::Adjust
                     | DrawSource::Graph(_)
                     | DrawSource::Haze(_)
@@ -589,6 +606,9 @@ impl Realiser<'_> {
                 };
                 let (mut neighbours, mut fields) = (Vec::new(), Vec::new());
                 for (offset, step, measure) in others.iter().filter(|_| !lazy) {
+                    if measure.is_some() && plan.shows_nothing(*step) {
+                        continue;
+                    }
                     let then = then(step);
                     if let Some((under, want)) = measure {
                         let turned = under != offset;

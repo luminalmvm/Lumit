@@ -454,7 +454,6 @@ fn put_quality(b: &mut Blocks, quality: u32) {
     put(b, QUALITY, [orders, bins, picks, steps]);
     put(b, QUALITY + 1, [flake, 3.0, 0.0, step_px]);
     put(b, QUALITY + 2, [half, wide, 0.0, 0.0]);
-    // Loop counts, read from here so FXC keeps the kernel's loops.
     put(b, QUALITY + 3, [4.0, 9.0, 2.0, 3.0]);
 }
 

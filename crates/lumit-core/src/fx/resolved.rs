@@ -31,9 +31,7 @@ pub enum MbView {
 }
 
 impl MbView {
-    /// The kernel's integer code for this view (0 Rendered, 1 Motion vectors, 2
-    /// Confidence, 3 Dominant motion), so the CPU oracle and the WGSL uniform
-    /// agree.
+    /// The kernel's integer code, so the CPU oracle and the WGSL uniform agree.
     pub fn code(self) -> i32 {
         match self {
             MbView::Rendered => 0,
@@ -64,8 +62,7 @@ pub enum MbQuality {
 }
 
 impl MbQuality {
-    /// The kernel's integer code (0 Normal, 1 High), so the CPU oracle and the
-    /// WGSL uniform agree.
+    /// The kernel's integer code, so the CPU oracle and the WGSL uniform agree.
     pub fn code(self) -> i32 {
         match self {
             MbQuality::Normal => 0,
@@ -105,8 +102,6 @@ pub enum MatteKeyView {
 }
 
 impl MatteKeyView {
-    /// The kernel's integer code (0 Final, 1 Screen matte, 2 Status), so the CPU
-    /// oracle and the WGSL uniform agree.
     pub fn code(self) -> u32 {
         match self {
             MatteKeyView::Final => 0,
@@ -141,7 +136,6 @@ pub enum ReplaceMethod {
 }
 
 impl ReplaceMethod {
-    /// The kernel's integer code (0 Source, 1 Hard colour, 2 Soft colour, 3 None).
     pub fn code(self) -> u32 {
         match self {
             ReplaceMethod::Source => 0,
@@ -475,13 +469,8 @@ fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
 /// Evaluate every parameter a migrated effect declares into the stack's arena
 /// (docs/impl/effect-registry.md §3, step 1).
 ///
-/// **In plain terms.** This is the loop that replaces thirty-odd hand-written
-/// resolve arms. It walks the effect's own declaration, asks the instance for
-/// each control's value at this frame — through the expression context, exactly
-/// as the hand-written arms did — converts it by the unit the declaration
-/// states, and drops the pair into the bag. No effect has resolve code of its
-/// own any more; what used to sit in its arm (the clamps, the `exp2`, the hue
-/// matrix) now sits in the effect's `packed` method, called once at dispatch by
+/// No effect has resolve code of its own: the clamps, the `exp2` and the hue
+/// matrix sit in the effect's `packed` method, called once at dispatch by
 /// whichever of the two render paths is running.
 ///
 /// The bag carries **schema-space** numbers — Saturation 100 means 100 per
@@ -497,8 +486,7 @@ fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
 ///   more; the arm stays so the enum resolves completely.
 ///
 /// Both are what [`ResolvedStack::rescale_spatial`] moves again if the stack is
-/// later reused at another size, which is the symmetry the old `rescale_px`
-/// had.
+/// later reused at another size.
 ///
 /// After the declared parameters comes the one thing the declaration cannot
 /// carry: values derived from layer time, the marker context or a whole
@@ -513,16 +501,10 @@ fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
 /// themselves resolve through, `node` naming which of the two they are.
 ///
 /// **And a driven number is held to the same hard range a typed one is**, as
-/// is an expression's answer: the substitution below is clamped by
-/// [`hard_range`] before anything else touches it. A driver is arithmetic with no idea what it is
-/// wired to — an unwired Points sample answers `1e9` on purpose — so
-/// without this a wire could put a parameter somewhere no typed value can go
-/// and no kernel was written for. It is clamped *here* rather than in each
-/// driver because there is one substitution point and seven drivers, and
-/// because this is the walk **both** the preview and the export take, so the
-/// two clamp identically by construction. On an **effect's** sockets
-/// only — see the comment at the substitution for why a driver's own row is
-/// left alone.
+/// is an expression's answer. It is clamped *here* because this is the walk
+/// **both** the preview and the export take, so the two clamp identically by
+/// construction. On an **effect's** sockets only — see the comment at the
+/// substitution for why a driver's own row is left alone.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_into_arena(
     def: &'static dyn EffectDef,

@@ -2474,6 +2474,7 @@ impl BridgeEffectValue {
                         // path change, as they do for every other property here.
                         extra: std::mem::take(&mut target.index.extra),
                     },
+                    extra: std::mem::take(&mut target.extra),
                 };
                 Ok(())
             }

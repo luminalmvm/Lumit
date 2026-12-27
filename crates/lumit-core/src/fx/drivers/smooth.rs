@@ -56,7 +56,6 @@ pub const VALUE_PORT: &str = "value";
 
 const TAPS: u32 = 9;
 
-/// Smooth's behaviour.
 pub struct SmoothDef;
 
 impl EffectDef for SmoothDef {

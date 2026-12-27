@@ -4,14 +4,10 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 
-/// Vignette's controls.
-///
 /// Every distance here is read against the Roundness-blended metric
 /// [`cpu::vignette`] derives from the raster's own `w`/`h`, so **nothing is
 /// spatial**: the metric is already resolution-relative by construction, and a
-/// value in it does not move when the raster does. That is why the effect
-/// declares no `PctDiag`/`Px` parameter and why the old `rescale_px` listed it
-/// among the arms that did nothing.
+/// value in it does not move when the raster does.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "vignette",
@@ -119,12 +115,8 @@ pub struct Vignette {
 }
 
 impl Vignette {
-    /// Amount, radius, softness, roundness, ramp and mix, clamped exactly as the
-    /// old resolve arm clamped them (docs/impl/effect-registry.md §2.4): the
-    /// three 0..1 dials cap at both ends, Softness floors at 0 and is open above,
-    /// and Ramp floors at 0.05 so the falloff's exponent stays finite.
-    /// Both render paths read this one method, so the CPU reference and the WGSL
-    /// kernel cannot drift apart.
+    /// Amount, radius, softness, roundness, ramp and mix. Ramp floors at 0.05 so
+    /// the falloff's exponent stays finite.
     pub fn packed(self) -> (f32, f32, f32, f32, f32, f32) {
         (
             self.amount.clamp(0.0, 1.0),

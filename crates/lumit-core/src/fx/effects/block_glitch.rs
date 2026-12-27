@@ -23,8 +23,6 @@ use lumit_fx_macros::Effect;
     cost = Cheap,
     roi = FullFrame,
     seeded = true, // its pixels are a function of time under constant parameters
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Intensity per pixel: white glitches at the full Intensity, grey \
@@ -37,9 +35,7 @@ pub struct BlockGlitch {
     #[slider(min = 0.0, max = 1.0, default = 0.35, hard_min = 0.0, hard_max = 1.0, unit = Raw)]
     pub intensity: f32,
 
-    /// px@comp (§2.3): a deliberately pixel-scale look. Declared `Px`, so the
-    /// resolve step scales it by the preview factor and the generic rescale
-    /// moves it again — what the old arm and `rescale_px` did between them.
+    /// px@comp (§2.3): a deliberately pixel-scale look.
     #[slider(
         min = 4.0,
         max = 128.0,
@@ -126,14 +122,8 @@ impl BlockGlitch {
         p.int(Self::DERIVED_TICK, 0)
     }
 
-    /// The numbers the kernel wants (docs/impl/effect-registry.md §2.4), clamped
-    /// exactly as the old resolve arm clamped them: the two per-cent dials become
-    /// plain 0..1 fractions, the block grid never degenerates below one pixel,
-    /// and the two spatial offsets — already converted from % diag by the generic
-    /// resolve — floor at zero. `tick` comes from the bag rather than from a
-    /// declared row, because it is a function of time. Both render paths read
-    /// this one method, so the CPU reference and the WGSL kernel cannot drift
-    /// apart.
+    /// `tick` comes from the bag rather than from a declared row, because it is a
+    /// function of time.
     pub fn packed(self, tick: i32) -> Packed {
         (
             self.intensity.clamp(0.0, 1.0),
@@ -165,10 +155,8 @@ impl EffectDef for BlockGlitchDef {
         }]
     }
 
-    /// The discretised tick — the whole of what the old resolve arm did beyond
-    /// reading its rows, moved unchanged. `floor` in `f64` and only then
-    /// narrowed, exactly as the arm ordered it, so the frame a tick changes on is
-    /// the same frame it always was.
+    /// The discretised tick. `floor` in `f64` and only then narrowed, so the
+    /// frame a tick changes on is the same frame it always was.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(
             BlockGlitch::DERIVED_TICK,

@@ -7,9 +7,7 @@
 //! unwired Red, Green or Blue reads nothing and an unwired Alpha reads full on,
 //! so three pictures make an opaque one.
 //!
-//! **A node graph's own**, beside the Merge and for the same reasons. The graph
-//! walk lowers it onto three Set channels passes, so there is no kernel of its
-//! own.
+//! The graph walk lowers it onto three Set channels passes.
 
 use crate::fx::{
     builtins::CHANNEL_OPTIONS, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,

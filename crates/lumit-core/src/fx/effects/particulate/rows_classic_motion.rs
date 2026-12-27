@@ -113,9 +113,7 @@ pub struct ClassicMotion {
     pub edge_margin: f32,
 
     /// A layer whose shapes and masks the particles hit, or its rectangle
-    /// when it has neither. With one set, each frame's particles are worked
-    /// out from the frame before ([`points::stepped`]), so they remember
-    /// where they have been. Unset, nothing changes.
+    /// when it has neither. Unset, nothing changes.
     #[layer(label = "Collide with")]
     pub collide_with: bool,
 
@@ -159,8 +157,7 @@ pub struct ClassicMotion {
     pub friction: f32,
 
     /// How strongly a particle steers away from neighbours that are close,
-    /// per cent. Above nought, as with a collider, each frame is worked out
-    /// from the frame before ([`points::stepped`]).
+    /// per cent.
     #[slider(
         min = 0.0,
         max = 100.0,

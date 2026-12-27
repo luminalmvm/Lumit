@@ -204,6 +204,7 @@ pub struct DofInputDraw {
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub moment: bool,
 }
 
 impl DofInputDraw {
@@ -458,6 +459,7 @@ pub enum DrawSource {
         /// is then the frame before. `None` on every other.
         flow: Option<Box<NestedFlow>>,
         scale: f32,
+        held: bool,
     },
     /// An adjustment layer's staging point (docs/06 §1.5): no pixels of its
     /// own — the draw's `fx` runs on the composite of every draw before it,

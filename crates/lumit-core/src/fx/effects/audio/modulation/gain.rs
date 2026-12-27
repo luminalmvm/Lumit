@@ -1,5 +1,4 @@
-//! Gain: a level in dB, a trim on each side, and a polarity flip
-//! (docs/impl/audio-effects.md §4).
+//! Gain: a level in dB, a trim on each side, and a polarity flip.
 //!
 //! # In plain terms
 //!
@@ -13,9 +12,6 @@
 //! multiplier is exact zero rather than a whisper that costs cycles for ever,
 //! which is what [`gain_of_db`] promises and what keeps a layer faded out
 //! silent.
-//!
-//! Latency and tail are both nought, so neither is overridden: this effect
-//! answers in the moment and goes quiet with its input.
 
 use std::sync::{Arc, Mutex};
 
@@ -116,8 +112,6 @@ struct GainState {
 }
 
 struct GainAudio {
-    /// Behind a mutex because `process` takes `&self`; uncontended by
-    /// construction, since one instance is driven by one bake.
     state: Mutex<GainState>,
 }
 

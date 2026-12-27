@@ -45,9 +45,6 @@ fn decibels(values: &[(ParamId, f64)], id: ParamId, default: f64) -> f64 {
 /// How far the equaliser moves a tone at `hz`, in dB, with `over` laid over
 /// its declared rows (docs/impl/audio-effects.md §6 plan 3).
 ///
-/// Both equalisers are measured the same way, so the tone, the window and the
-/// arithmetic are written once here rather than twice beside them.
-///
 /// The window is the run's second half, which leaves the smoothed
 /// coefficients four times their glide to arrive before anything is counted,
 /// and it is a whole number of cycles at both frequencies the tests ask for:

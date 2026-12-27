@@ -45,8 +45,6 @@ impl EffectDef for SwitchDef {
         &<Switch as EffectMetadata>::SCHEMA
     }
 
-    /// It picks between pictures the graph walk hands it rather than drawing
-    /// one, so the resolve step pushes no op for it.
     fn is_image_op(&self) -> bool {
         false
     }

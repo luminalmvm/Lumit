@@ -47,6 +47,11 @@ fn tap(x: i32, y: i32, size: vec2<i32>) -> vec3<f32> {
     return unpremult(textureLoad(src, vec2<i32>(xi, yi), 0));
 }
 
+fn around(xy: vec2<i32>, r: i32, size: vec2<i32>) -> vec3<f32> {
+    return tap(xy.x, xy.y - r, size) + tap(xy.x, xy.y + r, size) + tap(xy.x - r, xy.y, size)
+        + tap(xy.x + r, xy.y, size);
+}
+
 @compute @workgroup_size(8, 8)
 fn sharpen_simple(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -62,14 +67,14 @@ fn sharpen_simple(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let c = unpremult(o);
-    // Neighbour distance in pixels (T15), host-rounded on the CPU side too so
-    // both sample the same taps; 1 = the classic 3x3 kernel.
-    let r = max(i32(round(p.radius)), 1);
-    let up = tap(xy.x, xy.y - r, size);
-    let down = tap(xy.x, xy.y + r, size);
-    let left = tap(xy.x - r, xy.y, size);
-    let right = tap(xy.x + r, xy.y, size);
-    let hp = 4.0 * c - up - down - left - right;
+    // Neighbour distance in pixels (T15); 1 = the classic 3x3 kernel. Between
+    // two whole distances the neighbours are part of each.
+    let r = max(p.radius, 1.0);
+    var near = around(xy, i32(floor(r)), size);
+    if (fract(r) > 0.0) {
+        near = mix(near, around(xy, i32(floor(r)) + 1, size), fract(r));
+    }
+    let hp = 4.0 * c - near;
     var amount = p.amount;
     if (p.matte_on != 0.0) {
         amount = amount * matte_k(xy);

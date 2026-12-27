@@ -161,8 +161,17 @@ fn rg_sdf(px: vec2<f32>) -> f32 {
     return length(max(d, vec2<f32>(0.0, 0.0))) + min(max(d.x, d.y), 0.0) - r;
 }
 
-// A pass Gaussian-blurred along `dir`. The first channel takes `sigma.x`, the
-// rest `sigma.y`, both in texels.
+fn rg_split_for_16_bits(v: vec2<f32>) -> vec4<f32> {
+    let short = unpack2x16float(pack2x16float(v));
+    return vec4<f32>(short, v - short);
+}
+
+fn rg_joined(c: vec4<f32>) -> vec2<f32> {
+    return c.xy + c.zw;
+}
+
+// A pass Gaussian-blurred along `dir`. The first and third channels take
+// `sigma.x`, the others `sigma.y`, both in texels.
 fn rg_blur(t: texture_2d<f32>, uv: vec2<f32>, dir: vec2<i32>, sigma: vec2<f32>) -> vec4<f32> {
     let last = vec2<i32>(textureDimensions(t)) - vec2<i32>(1, 1);
     let at = vec2<i32>(floor(uv * vec2<f32>(textureDimensions(t))));
@@ -176,10 +185,10 @@ fn rg_blur(t: texture_2d<f32>, uv: vec2<f32>, dir: vec2<i32>, sigma: vec2<f32>) 
         let x = f32(i * stride) / wide;
         let w = exp(-0.5 * x * x);
         let c = textureLoad(t, clamp(at + dir * i * stride, vec2<i32>(0, 0), last), 0);
-        sum += c * w.xyyy;
+        sum += c * w.xyxy;
         weight += w;
     }
-    return sum / weight.xyyy;
+    return sum / weight.xyxy;
 }
 
 fn rg_shape_sigma() -> vec2<f32> {
@@ -216,21 +225,21 @@ fn down(uv: vec2<f32>) -> vec4<f32> {
     let e = 1.0 / rg_frame();
     let a = 0.25 * (rg_layer_alpha(uv - e) + rg_layer_alpha(uv + e)
         + rg_layer_alpha(uv + vec2<f32>(e.x, -e.y)) + rg_layer_alpha(uv + vec2<f32>(-e.x, e.y)));
-    return vec4<f32>(a, a, 0.0, 1.0);
+    return rg_split_for_16_bits(vec2<f32>(a));
 }
 
 fn blur_h(uv: vec2<f32>) -> vec4<f32> {
     if (!rg_uses_layer()) {
         return vec4<f32>(0.0);
     }
-    return rg_blur(pass_down, uv, vec2<i32>(1, 0), rg_shape_sigma());
+    return rg_split_for_16_bits(rg_joined(rg_blur(pass_down, uv, vec2<i32>(1, 0), rg_shape_sigma())));
 }
 
 fn blur_v(uv: vec2<f32>) -> vec4<f32> {
     if (!rg_uses_layer()) {
         return vec4<f32>(0.0);
     }
-    return rg_blur(pass_blur_h, uv, vec2<i32>(0, 1), rg_shape_sigma());
+    return rg_split_for_16_bits(rg_joined(rg_blur(pass_blur_h, uv, vec2<i32>(0, 1), rg_shape_sigma())));
 }
 
 fn below(uv: vec2<f32>) -> vec4<f32> {
@@ -305,11 +314,11 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             return here;
         }
         let e = 4.0 / rg_frame();
-        let h = lumit_read(pass_blur_v, uv);
-        let hx1 = lumit_read(pass_blur_v, uv + vec2<f32>(e.x, 0.0));
-        let hx0 = lumit_read(pass_blur_v, uv - vec2<f32>(e.x, 0.0));
-        let hy1 = lumit_read(pass_blur_v, uv + vec2<f32>(0.0, e.y));
-        let hy0 = lumit_read(pass_blur_v, uv - vec2<f32>(0.0, e.y));
+        let h = rg_joined(lumit_read(pass_blur_v, uv));
+        let hx1 = rg_joined(lumit_read(pass_blur_v, uv + vec2<f32>(e.x, 0.0)));
+        let hx0 = rg_joined(lumit_read(pass_blur_v, uv - vec2<f32>(e.x, 0.0)));
+        let hy1 = rg_joined(lumit_read(pass_blur_v, uv + vec2<f32>(0.0, e.y)));
+        let hy0 = rg_joined(lumit_read(pass_blur_v, uv - vec2<f32>(0.0, e.y)));
         t = clamp(2.0 * h.r - 1.0, 0.0, 1.0);
         // d(2b - 1) = 2 db, over two steps of 4 px.
         grad = vec2<f32>(hx1.r - hx0.r, hy1.r - hy0.r) / 4.0;

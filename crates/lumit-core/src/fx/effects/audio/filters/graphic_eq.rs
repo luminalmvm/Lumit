@@ -47,10 +47,8 @@ const Q: f64 = SQRT_2;
     label = "Graphic EQ",
     version = 1,
     category = Audio,
-    // Cost and ROI describe an image operation, and this one has none.
     cost = Trivial,
     roi = Exact,
-    // Sound in, sound out: there is no picture for a matte to hold back.
     matte = false,
 )]
 pub struct AudioGraphicEq {
@@ -170,8 +168,6 @@ struct GraphicState {
 
 struct Graphic {
     rate: f64,
-    /// Behind a mutex because [`AudioProcessor::process`] takes `&self`.
-    /// Uncontended by construction: one instance is driven by one bake.
     state: Mutex<GraphicState>,
 }
 

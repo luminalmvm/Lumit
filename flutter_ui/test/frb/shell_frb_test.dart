@@ -1422,12 +1422,14 @@ void main() {
 
       final p = freshProject();
       await tester.pumpWidget(hostPanel(
-        child: const BootGate(),
+        child: const Stack(children: [BootGate()]),
         state: p.state,
         uiState: p.uiState,
       ));
       await tester.pumpAndSettle();
       expect(find.byType(WelcomeScreenFrb), findsOneWidget);
+      expect(find.byKey(const ValueKey('welcome-card-new')).hitTestable(),
+          findsOneWidget);
       expect(find.byType(LumitAppView), findsNothing,
           reason: 'and the shell is not behind it');
 

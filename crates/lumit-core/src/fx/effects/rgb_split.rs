@@ -7,11 +7,9 @@ use lumit_fx_macros::Effect;
 /// Which kernel an RGB split instance draws through, and the numbers that kernel
 /// wants (docs/impl/effect-registry.md §2.4).
 ///
-/// **Why `packed` returns this rather than a tuple.** Wavelength is a *quality
-/// tier*, not a dial: on, the effect runs a different kernel with a
-/// different uniform — which is why it had two `Resolved` variants before the
-/// migration. One enum keeps that fork in one place, so the CPU reference and
-/// the GPU wrapper cannot disagree about which mode an instance is in.
+/// With Wavelength on, the effect runs a different kernel with a different
+/// uniform. One enum keeps that fork in one place, so the CPU reference and the
+/// GPU wrapper cannot disagree about which mode an instance is in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Split {
     /// The classic three-tap split: taps 0/1 along −offset, tap 2 along
@@ -66,12 +64,6 @@ pub const RGB_SPLIT_ENABLED_WHEN: &[EnabledWhen] = &[
     },
 ];
 
-/// RGB split's controls.
-///
-/// A saved project that carries no `amount` at all now reads the declared
-/// default rather than dropping the effect, which is the registry's rule for
-/// every parameter; the old arm's `?` made a missing Amount silently
-/// remove the whole op.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "rgb_split",
@@ -183,14 +175,8 @@ impl RgbSplit {
     /// Which kernel to run and what to hand it (docs/impl/effect-registry.md
     /// §2.4).
     ///
-    /// `amount` arrives already converted from % diagonal by the resolve step,
-    /// so this only floors it — the same `.max(0.0)` the old arm applied to the
-    /// same product, and applied *before* the mode fork exactly as it was. The
-    /// per-tap scales and the tap count are computed in `f64` because that is
-    /// what the old arm's expressions did; the two agree to well within the §1.6
-    /// tolerance, but a migration must not change a single arithmetic step.
-    /// Both render paths read this one method, so the CPU reference and the WGSL
-    /// kernel cannot drift apart.
+    /// The per-tap scales and the tap count are computed in `f64`; `f32` agrees
+    /// to well within the §1.6 tolerance.
     pub fn packed(self) -> Split {
         let amount_px = self.amount.max(0.0);
         let angle_deg = self.angle;

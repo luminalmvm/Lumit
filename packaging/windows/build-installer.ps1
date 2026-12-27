@@ -30,6 +30,18 @@ if ($Version -like '*-nightly.*' -and $env:RUNNER_TEMP -and !$env:VULKAN_HEADERS
     $env:VULKAN_HEADERS_INCLUDE_DIR = Join-Path $folder 'Vulkan-Headers-1.4.321\include'
 }
 
+# The engine and the programs that go beside it, in one build: left to Flutter,
+# Cargo compiles the engine twice.
+Push-Location $root
+try {
+    cargo build --release -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli
+    if ($LASTEXITCODE -ne 0) { throw "engine build failed" }
+} finally {
+    Pop-Location
+}
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target" }
+$env:LUMIT_PREBUILT_BRIDGE = "$target\release\lumit_bridge.dll" -replace '\\', '/'
+
 Push-Location "$root\flutter_ui"
 try {
     flutter build windows --release --dart-define=LUMIT_TELEMETRY=$env:LUMIT_TELEMETRY
@@ -79,8 +91,8 @@ if ($null -eq $crt) {
     exit 1
 }
 Copy-Item "$crt\*.dll" $release -Exclude 'vccorlib140.dll' -Force
-# And beside lumit-cli in lib\, which looks for it in its own folder.
-Copy-Item "$crt\*.dll" "$release\lib" -Exclude 'vccorlib140.dll' -Force
+# lumit.iss puts it in lib\ too, so a copy left there by an older build goes.
+Remove-Item "$release\lib\*140*.dll" -ErrorAction SilentlyContinue
 Write-Host "Bundled the C++ runtime from $crt"
 
 # The vendored ACES bakes are read at runtime from data\colour beside the exe

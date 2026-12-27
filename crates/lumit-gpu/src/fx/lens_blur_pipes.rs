@@ -82,6 +82,7 @@ impl LensBlurFx {
                 (44, Slot::Tex),
                 (45, Slot::Smooth),
                 (47, Slot::Bits),
+                (49, Slot::Bits),
             ],
         );
         let pack = compute(
@@ -91,6 +92,7 @@ impl LensBlurFx {
                 (0, Slot::Tex),
                 (4, Slot::Tex),
                 (46, Slot::Store(F::Rgba32Uint)),
+                (48, Slot::Store(F::Rgba32Uint)),
                 (3, Slot::Uniform),
             ],
         );

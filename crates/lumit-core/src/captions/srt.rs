@@ -6,10 +6,6 @@
 //! lines, and a blank line. Players everywhere read it, so it is what most
 //! people want beside a video. It has no word timing, so a file read in has its
 //! words spread over each caption by length.
-//!
-//! # Thread role and contract
-//!
-//! Pure text in and out. No IO.
 
 use crate::time::Rational;
 
@@ -50,11 +46,6 @@ pub fn write(cues: &[Cue]) -> String {
 /// comma before the milliseconds, Windows line ends, a byte order mark, and
 /// the italic and colour tags people put in are all read; the tags are
 /// dropped.
-///
-/// # Errors
-///
-/// [`CaptionsError::Unreadable`] with the line that broke, and
-/// [`CaptionsError::Empty`] for a file with no captions in it.
 pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     let text = text.trim_start_matches('\u{feff}');
     let lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r')).collect();

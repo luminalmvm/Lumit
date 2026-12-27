@@ -12,8 +12,6 @@ use lumit_fx_macros::Effect;
     cost = Cheap,
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the shift per pixel, read where the pixel lands: white slides \
@@ -43,8 +41,7 @@ pub struct Offset {
 
 impl Offset {
     /// The shift in raster pixels (already converted by the resolve step) and
-    /// the mix. Both render paths read this one method, so the CPU reference and
-    /// the WGSL kernel cannot drift apart.
+    /// the mix.
     #[must_use]
     pub fn packed(self) -> ([f32; 2], f32) {
         (

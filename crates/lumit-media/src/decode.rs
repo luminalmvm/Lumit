@@ -178,7 +178,8 @@ fn open_codec_ctx(
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
     let device = device.and_then(|kind| hw::attach(codec, par, &mut ctx, kind));
-    let threads = if !single_frame && ctx.hw_device_ctx.is_null() {
+    let several = !single_frame && crate::undated::threads_keep_its_colour(par.codec_id);
+    let threads = if several && ctx.hw_device_ctx.is_null() {
         thread_cap(par.width, par.height)
     } else {
         1
@@ -191,6 +192,9 @@ fn open_codec_ctx(
     #[allow(unsafe_code)]
     unsafe {
         ctx.deref_mut().thread_count = threads;
+    }
+    if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
+        crate::alpha::ask_for_it(&mut ctx);
     }
     ctx.open(None)
         .inspect_err(|_| hw::retire(device.as_deref()))?;
@@ -302,13 +306,12 @@ impl VideoDecoder {
         let mut index = index;
         index.interpret = src.interpret;
         let input = crate::known::open(&src)?;
-        let (stream_index, par, codec) = input
-            .streams()
-            .iter()
-            .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
+        let (stream_index, par, codec) = crate::undated::picture(&input)
+            .and_then(|at| input.streams().get(at))
             .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
         let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let device = device.filter(|_| !crate::alpha::in_a_layer(&src, &par));
         // Hardware first; a context that fails to open with the device attached
         // is rebuilt fresh in software (fallback, not error â€” Â§4).
         let (decoder, device) = open_codec_ctx(&codec, &par, device, false)
@@ -624,8 +627,9 @@ impl VideoDecoder {
                 .pts_of_frame(key)
                 .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
             let target = (key_pts - self.seek_lead).max(key_pts.min(0));
-            self.input
-                .seek(self.stream_index, target, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
+            if !self.seek_to(key, target)? {
+                return Ok(None);
+            }
             self.decoder.flush_buffers();
             self.next_sequential = Some(key);
             self.seeks += 1;
@@ -672,7 +676,7 @@ impl VideoDecoder {
             }
             if pts > want_pts {
                 if leftover {
-                    walk.dropped = true;
+                    walk.dropped = Some((pts, frame));
                     continue;
                 }
                 if self.stop_passing_over() {
@@ -818,17 +822,20 @@ pub(crate) fn fit(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn turn(frame: DecodedFrame, turns: u8) -> DecodedFrame {
-    let turns = turns % 4;
     if turns == 0 {
         return frame;
     }
+    let mirrored = turns >= crate::probe::MIRRORED;
+    let turns = turns % 4;
     let (w, h) = (frame.width as usize, frame.height as usize);
     let px = frame.format.bytes_per_px();
     let (out_w, out_h) = if turns % 2 == 1 { (h, w) } else { (w, h) };
     let mut out = vec![0u8; frame.rgba.len()];
     for (i, from) in frame.rgba.chunks_exact(px).take(w * h).enumerate() {
         let (x, y) = (i % w.max(1), i / w.max(1));
+        let x = if mirrored { w - 1 - x } else { x };
         let (to_x, to_y) = match turns {
+            0 => (x, y),
             1 => (h - 1 - y, x),
             2 => (w - 1 - x, h - 1 - y),
             _ => (y, w - 1 - x),

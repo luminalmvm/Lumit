@@ -24,7 +24,6 @@ const PHASE_LIMIT: f64 = 1.0e7;
 /// Motion's Hold: each value is held for one flicker, then jumps.
 const MOTION_HOLD: u32 = 1;
 
-/// Flicker's controls.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "flicker",
@@ -123,7 +122,6 @@ pub struct Flicker {
     )]
     pub opacity: f32,
 
-    /// The host-uniform Mix every effect ends with, per cent.
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -217,7 +215,6 @@ pub fn flicker(rgba: &mut [f32], p: &FlickerParams) {
     }
 }
 
-/// Flicker's looks.
 pub const FLICKER_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Neon tube",
@@ -259,7 +256,6 @@ pub const FLICKER_LOOKS: &[EffectPreset] = &[
     },
 ];
 
-/// Flicker's behaviour.
 pub struct FlickerDef;
 
 impl EffectDef for FlickerDef {
