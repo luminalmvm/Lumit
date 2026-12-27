@@ -385,11 +385,7 @@ impl ColourState {
             self.files.clear();
             return;
         };
-        let path = if media.absolute_path.is_empty() {
-            media.relative_path.clone()
-        } else {
-            media.absolute_path.clone()
-        };
+        let path = media.on_disk().to_owned();
         let bytes = std::fs::read(&path).ok();
         // The LUT list belongs to the config already loaded, which is the only
         // list there is until this one is parsed: an edited LUT changes this
@@ -544,6 +540,9 @@ fn content_hash(bytes: &[u8], files: &[std::path::PathBuf], working: WorkingSpac
     // choice renames every frame as surely as an edit to the file does.
     hasher.update(&[u8::from(working == WorkingSpace::ConfigSceneLinear)]);
     for file in files {
+        if !lumit_core::connections::permits(file) {
+            continue;
+        }
         hasher.update(file.as_os_str().as_encoded_bytes());
         if let Ok(meta) = std::fs::metadata(file) {
             hasher.update(&meta.len().to_le_bytes());

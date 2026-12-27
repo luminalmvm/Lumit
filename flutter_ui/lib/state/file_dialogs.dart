@@ -6,8 +6,10 @@ import 'dart:io' hide Platform;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:lumit_flutter/l10n/strings.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/frb_generated.dart' show BridgeLib;
 
 import '../widgets/controls.dart' show markModalMounted, markModalUnmounted;
 import '../theme/theme_file.dart' show themeFileExtension;
@@ -26,7 +28,17 @@ export 'files.dart' if (dart.library.js_interop) 'files_web.dart'
 Future<T> whilePicking<T>(Future<T> Function() panel) async {
   markModalMounted();
   try {
-    return await panel();
+    final result = await panel();
+    if (!kIsWeb && BridgeLib.instance.initialized) {
+      final paths = switch (result) {
+        XFile file => [file.path],
+        FileSaveLocation file => [file.path],
+        String folder => [folder],
+        _ => const <String>[],
+      };
+      if (paths.isNotEmpty) await pickedFiles(paths: paths);
+    }
+    return result;
   } finally {
     markModalUnmounted();
   }
@@ -186,6 +198,9 @@ Future<List<String>> droppedPaths(List<XFile> files) async {
   final paths = <String>[];
   for (final file in files) {
     paths.add(await keepPicked(file));
+  }
+  if (!kIsWeb && BridgeLib.instance.initialized && paths.isNotEmpty) {
+    await pickedFiles(paths: paths);
   }
   return paths;
 }

@@ -40274,5 +40274,43 @@
   "fxPullOutOfFocus": "Pull out of focus",
   "@fxPullOutOfFocus": {
     "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
+  },
+  "connectToComputer": "Connect to {location}?",
+  "@connectToComputer": {
+    "description": "Question before reading project files on another computer. The location is the computer and shared folder.",
+    "placeholders": {
+      "location": {
+        "type": "String"
+      }
+    }
+  },
+  "connectionFiles": "This project uses {count, plural, =1{1 file} other{{count} files}} there.",
+  "@connectionFiles": {
+    "description": "Number of distinct files the project refers to on this computer.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connectionNotNow": "Not now",
+  "@connectionNotNow": {
+    "description": "Leave files missing and stop asking for this opening."
+  },
+  "connectionAllow": "Connect",
+  "@connectionAllow": {
+    "description": "Allow access to files on this computer."
+  },
+  "allowedComputers": "Allowed computers",
+  "@allowedComputers": {
+    "description": "Settings section listing computers whose files can be read without asking."
+  },
+  "removeComputer": "Remove",
+  "@removeComputer": {
+    "description": "Remove this computer from the list in Settings."
+  },
+  "computerListFailed": "Could not save the list of computers",
+  "@computerListFailed": {
+    "description": "Shown when a change to the list of allowed computers could not be saved."
   }
 }

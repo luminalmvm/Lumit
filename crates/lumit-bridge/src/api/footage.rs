@@ -145,14 +145,14 @@ impl FootageReference {
     /// exists on disk. The caller reports that as missing media, which is what
     /// it is; it is not an error worth surfacing separately.
     pub(crate) fn resolve_in(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
+        let path = Self::stored_path(p, f)?;
         if f.media.absolute_path.is_empty() {
             if f.media.by_name_only() {
                 return None;
             }
-            let dir = p?.parent()?;
-            dir.join(&f.media.relative_path).canonicalize().ok()
+            path.canonicalize().ok()
         } else {
-            Some(PathBuf::from(&f.media.absolute_path))
+            Some(path)
         }
     }
 
@@ -163,13 +163,17 @@ impl FootageReference {
     /// project's folder without touching the disk (a missing file cannot be
     /// canonicalised).
     pub(crate) fn stored_path(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
+        if f.media.waiting() {
+            return None;
+        }
         if !f.media.absolute_path.is_empty() {
             return Some(PathBuf::from(&f.media.absolute_path));
         }
         if f.media.relative_path.is_empty() {
             return None;
         }
-        Some(p?.parent()?.join(&f.media.relative_path))
+        let path = p?.parent()?.join(&f.media.relative_path);
+        lumit_core::connections::permits(&path).then_some(path)
     }
 
     /// [`Self::resolve_path`] together with what kind of media the item says it
@@ -737,6 +741,7 @@ impl FootageReference {
         let probed = crate::probe::reads(source)
             && !lumit_media::sequence::unreadable_frames()
                 .iter()
+                .filter(|(source, _)| lumit_core::connections::permits(source))
                 .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
         if probed {
             Ok(LumitMediaStatus::Ready)

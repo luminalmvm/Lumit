@@ -608,6 +608,7 @@ pub fn restore_packed(
         // A file an effect reads has the one path and nothing relative.
         let relative = doc
             .packed_ref(id)
+            .filter(|r| lumit_core::connections::allowed(&r.relative_path))
             .map(|r| project_dir.join(&r.relative_path));
         let Some(stored) = doc.packed_path_mut(id) else {
             continue;
@@ -617,6 +618,7 @@ pub fn restore_packed(
             .flatten()
             .find(|path| {
                 !path.as_os_str().is_empty()
+                    && lumit_core::connections::permits(path)
                     && path.is_file()
                     && fingerprint_path(path)
                         .is_ok_and(|fp| fp.likely_same_content(&media.fingerprint))
@@ -746,7 +748,11 @@ pub fn read_copies<'a>(
         let copy = (doc.packed.values())
             .find(|media| media.original.as_ref() == Some(path))
             .and_then(|media| read_out_to(media, dest_root))
-            .filter(|copy| copy.is_file() && !Path::new(path.as_str()).is_file());
+            .filter(|copy| {
+                copy.is_file()
+                    && (!lumit_core::connections::allowed(path)
+                        || !Path::new(path.as_str()).is_file())
+            });
         if let Some(copy) = copy {
             *path = copy.to_string_lossy().into_owned();
         }
@@ -808,7 +814,7 @@ pub fn unpack(
         let Some(now) = doc.packed_path(*id).map(Path::new) else {
             continue;
         };
-        if now.is_file() && !now.starts_with(dest_root) {
+        if lumit_core::connections::permits(now) && now.is_file() && !now.starts_with(dest_root) {
             continue;
         }
         let Some((folder, name)) = split_entry(&media.entry) else {

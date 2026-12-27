@@ -24,6 +24,7 @@ class QuestionWindow extends StatelessWidget {
   /// The answers in a column, for ones too long to sit in a row in every
   /// language.
   final bool stacked;
+  final bool wrapTitle;
 
   const QuestionWindow({
     super.key,
@@ -37,6 +38,7 @@ class QuestionWindow extends StatelessWidget {
     this.width = 380,
     this.content,
     this.stacked = false,
+    this.wrapTitle = false,
   });
 
   @override
@@ -46,7 +48,11 @@ class QuestionWindow extends StatelessWidget {
     return DialogFrame(
       width: width,
       children: [
-        dialogTitleBar(t, title: title, onClose: onClose, keyPrefix: keyPrefix),
+        dialogTitleBar(t,
+            title: title,
+            onClose: onClose,
+            keyPrefix: keyPrefix,
+            wrapTitle: wrapTitle),
         if (content != null || words != null)
           Padding(
             padding: const EdgeInsets.all(dialogPadding),

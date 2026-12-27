@@ -697,6 +697,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
+        lumit_project::connections::opening(Path::new(path));
         let path = lumit_project::behind_link(PathBuf::from(path));
         // Claimed before anything is read. It is let go again by itself if
         // the open comes to nothing.
@@ -790,6 +791,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
+        lumit_project::connections::opening(Path::new(path));
         let path = lumit_project::behind_link(PathBuf::from(path));
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
@@ -890,8 +892,6 @@ pub(crate) fn adopt(
     // project is exactly when a Project panel full of rows is about to ask
     // each of its items what it is, and reading them in the background is
     // the difference between a list that fills and one that appears.
-    // Queued after `resolve_all_media`, so the paths are the resolved ones,
-    // and before the registry lock is taken (docs/14 §3).
     let warm: Vec<PathBuf> = doc
         .items
         .iter()
@@ -969,8 +969,6 @@ pub(crate) fn adopt(
         // audio is about to stop being anybody's audio.
         crate::beats::clear();
 
-        // Clear any other project that is currently open
-        // Will also prevent any existing references from working
         p.clear();
 
         p.insert(id, Arc::new(RwLock::new(state)));

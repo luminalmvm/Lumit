@@ -12,6 +12,7 @@ pub mod camera_lens;
 pub mod camera_options;
 pub mod captions;
 pub mod comp_graph;
+pub mod connections;
 pub mod edits;
 pub mod environment;
 pub mod expression;

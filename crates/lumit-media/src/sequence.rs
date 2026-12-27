@@ -231,6 +231,9 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
 }
 
 fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
+    if !lumit_core::connections::permits(file) {
+        return None;
+    }
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
     let ways = splits(name);
@@ -412,7 +415,11 @@ impl MediaSource {
     /// The path to stat and fingerprint: always a real file, never a pattern.
     #[must_use]
     pub fn on_disk(&self) -> &Path {
-        &self.path
+        if lumit_core::connections::permits(&self.path) {
+            &self.path
+        } else {
+            Path::new("")
+        }
     }
 }
 
@@ -468,6 +475,9 @@ pub fn stamps_moved() -> bool {
 }
 
 pub(crate) fn file_stamp(path: &Path) -> Stamp {
+    if !lumit_core::connections::permits(path) {
+        return None;
+    }
     // A file the page holds has no length here, and never changes, but one
     // handed in after its project opened must not keep the answer from
     // before.

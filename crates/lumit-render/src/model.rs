@@ -555,6 +555,7 @@ fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let cache = lumit_project::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("models");
+    lumit_scene::set_file_access(lumit_core::connections::permits);
     let read = lumit_scene::read(&key.0, lumit_ingress::Limits::MODEL, &cache, &stop);
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {

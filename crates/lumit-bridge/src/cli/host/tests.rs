@@ -191,3 +191,27 @@ fn a_part_matte_follows_the_copy_a_precompose_makes() {
     assert_ne!(copy, read);
     assert_eq!(e.text("parts"), Some(number(copy).as_str()));
 }
+
+#[test]
+fn rendering_without_a_window_reports_the_computer_and_never_substitutes_a_local_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("scene.lum");
+    std::fs::write(dir.path().join("shot.mov"), b"another shot").unwrap();
+    let mut doc = Document::new();
+    let id = Uuid::now_v7();
+    let file = r"\\absent.invalid\media\shot.mov";
+    doc.items.push(ProjectItem::Footage(
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": "shot.mov", "media": { "relative_path": file }
+        }))
+        .unwrap(),
+    ));
+    lumit_project::save(&doc, &project).unwrap();
+    let (host, missing) = Headless::open(&project).unwrap();
+    assert!(missing.iter().any(|name| name == file), "{missing:?}");
+    let opened = host.store.snapshot();
+    let media = opened.packed_ref(id).unwrap();
+    assert!(media.on_disk().is_empty());
+    assert!(media.absolute_path.is_empty());
+    assert_eq!(media.relative_path, file);
+}

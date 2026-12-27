@@ -37,10 +37,10 @@ impl MediaRef {
     /// and a project just loaded has not had its media resolved yet.
     #[must_use]
     pub fn on_disk(&self) -> &str {
-        if self.absolute_path.is_empty() {
-            &self.relative_path
+        if self.waiting() {
+            ""
         } else {
-            &self.absolute_path
+            self.stored()
         }
     }
 }

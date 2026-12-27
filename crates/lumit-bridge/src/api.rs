@@ -22,6 +22,7 @@ pub mod colour;
 pub mod colour_expression;
 pub mod comp_graph;
 pub mod composition;
+pub mod connections;
 pub mod cut;
 pub mod denoise;
 pub mod drive;

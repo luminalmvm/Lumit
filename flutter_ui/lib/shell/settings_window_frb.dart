@@ -29,6 +29,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/panels/cut_kinds.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
@@ -298,6 +299,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     });
   }
 
+  List<String> _computers = const [];
+
+  Future<void> _readComputers([String? remove]) async {
+    try {
+      final list = remove == null
+          ? await knownComputers()
+          : await forgetComputer(name: remove);
+      if (mounted) setState(() => _computers = list);
+    } catch (_) {
+      if (mounted) {
+        context.read<LumitState>().postNotice(l10n.computerListFailed, error: true);
+      }
+    }
+  }
+
   final GlobalKey _wantedRow = GlobalKey();
 
   ControlSurfaces? _surfaces;
@@ -419,6 +435,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       // Re-read rather than cache for the session: a device can be plugged in
       // while Settings is open, and stepping off the page and back is the
       // obvious way to ask again.
+      if (page == SettingsPage.general && !kIsWeb) unawaited(_readComputers());
       if (page == SettingsPage.audio) _readAudio();
       if (page == SettingsPage.export) _readExportDefaults();
       if (page == SettingsPage.shortcuts) {
@@ -445,6 +462,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// a search draws rows from every page, and Preview and cache keeps its slow
   /// tick while it does.
   void _readEveryPage() {
+    if (!kIsWeb) unawaited(_readComputers());
     _pollPerf();
     _perfTimer ??=
         Timer.periodic(const Duration(seconds: 1), (_) => setState(_pollPerf));
@@ -1312,6 +1330,23 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   child: Text(l10n.usageWhatIsSent, style: t.small),
                 ),
               ),
+            ],
+          ),
+        if (_computers.isNotEmpty)
+          (
+            l10n.allowedComputers,
+            [
+              for (final name in _computers)
+                _row(
+                  t,
+                  name,
+                  HouseButton(
+                    key: ValueKey('forget-$name'),
+                    small: true,
+                    onPressed: () => _readComputers(name),
+                    child: Text(l10n.removeComputer, style: t.small),
+                  ),
+                ),
             ],
           ),
         // The same updater the Help menu drives, seen from the other side: one

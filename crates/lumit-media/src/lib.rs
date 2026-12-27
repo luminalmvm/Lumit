@@ -80,7 +80,7 @@ pub fn is_file(path: &Path) -> bool {
     if web::holds(path) {
         return true;
     }
-    lumit_ingress::files::is_file(path)
+    lumit_core::connections::permits(path) && lumit_ingress::files::is_file(path)
 }
 
 /// How many frames the page has handed in, in the browser build. A picture
@@ -221,6 +221,9 @@ impl Fingerprint {
         #[cfg(target_arch = "wasm32")]
         if let Some(print) = web::fingerprint(path) {
             return Ok(print);
+        }
+        if !lumit_core::connections::permits(path) {
+            return Err(MediaError::BadPath);
         }
         let size = lumit_ingress::files::len(path)?;
         let mtime_unix = lumit_ingress::files::modified(path)?

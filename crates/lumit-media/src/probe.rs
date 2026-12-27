@@ -366,6 +366,9 @@ pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, Medi
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaError> {
+    if !lumit_core::connections::permits(&src.path) {
+        return Err(MediaError::BadPath);
+    }
     if let Some((run, fps)) = src.run() {
         return crate::sequence::open_run(&run, fps, sized);
     }
@@ -443,6 +446,9 @@ pub(crate) fn open_sized(
 
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
     let src = src.into();
+    if !lumit_core::connections::permits(&src.path) {
+        return Err(MediaError::BadPath);
+    }
     let mut probe = probe_file(&src)?;
     // The picture's numbers are the source's as it is interpreted, the same
     // frames the index counts and the decoder hands back.

@@ -56,6 +56,21 @@ Lumit refuses to open:
   pixels in all.
 - A project that another Lumit window has open. That window comes forward.
 
+### Files on another computer
+
+The project opens with files on an unknown computer marked as missing.
+**Connect** loads them and remembers the computer for all its shared folders.
+Lumit starts with the computer holding the most files. **Not now** stops
+the questions until you open the project again. Click a missing file's badge
+in the Project panel to ask again for that computer.
+
+Lumit already knows the computer holding the project and any computer you
+choose a file or folder from. Drives with a letter and mounted volumes are
+already connected. To remove a computer, go to **Settings ▸ General ▸ Allowed computers**.
+
+A command-line render or background export leaves files on an unknown
+computer missing and reports their paths.
+
 ## Packed projects
 
 A packed project carries its footage inside the `.lum` file. It opens on a machine that has

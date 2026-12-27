@@ -130,6 +130,9 @@ fn unusable_file(effect: &EffectInstance) -> Option<String> {
     file.paths
         .iter()
         .find(|path| {
+            if !lumit_core::connections::allowed(path) {
+                return true;
+            }
             let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
             let key = (ocio, (*path).clone());
             match read.get(&key) {

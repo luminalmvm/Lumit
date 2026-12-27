@@ -51,7 +51,9 @@ fn chosen(document: &Document, location: &Location) -> Location {
     match document.cache_location.clone() {
         Some(CacheLocation::AppData) => Location::AppData,
         Some(CacheLocation::BesideProject) => Location::BesideProject,
-        Some(CacheLocation::Custom { folder }) if !folder.is_empty() => {
+        Some(CacheLocation::Custom { folder })
+            if !folder.is_empty() && lumit_core::connections::allowed(&folder) =>
+        {
             Location::Custom(PathBuf::from(folder))
         }
         // A custom location with no folder in it is not a location.

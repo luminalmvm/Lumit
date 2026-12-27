@@ -102,6 +102,9 @@ pub(super) fn inside(path: &str) -> Option<PathBuf> {
 /// another machine, which Windows would sign in to just to look, or a
 /// device path.
 pub(super) fn local_path(path: &str) -> Option<PathBuf> {
+    if lumit_core::connections::computer(path).is_some() {
+        return None;
+    }
     let path = PathBuf::from(path);
     let mut parts = path.components();
     #[cfg(windows)]

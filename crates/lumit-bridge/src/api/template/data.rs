@@ -106,6 +106,9 @@ fn core_feeds(feeds: BridgeFeeds, control: Option<String>) -> Result<Feeds, Brid
 /// other ending as CSV.
 #[frb(ignore)]
 pub(crate) fn read_table(path: &Path) -> Result<Table, BridgeError> {
+    if !lumit_core::connections::permits(path) {
+        return Err(BridgeError::MediaPathUnresolved);
+    }
     let text = lumit_ingress::read_capped(path, DATA_FILE_MAX_BYTES)
         .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
     let text = lumit_core::text_file::text_of(&text);
@@ -144,7 +147,11 @@ impl CompositionReference {
             };
             for (_, cell) in read.files {
                 let file = cell_file(&data.file, &cell);
-                if !file.is_file() || footage_at(&*self.document()?, &file).is_some() {
+                if !lumit_core::connections::allowed(&cell)
+                    || !lumit_core::connections::permits(&file)
+                    || !file.is_file()
+                    || footage_at(&*self.document()?, &file).is_some()
+                {
                     continue;
                 }
                 if let Ok(footage) = project.import_footage(file.to_string_lossy().into_owned()) {

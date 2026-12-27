@@ -11,6 +11,7 @@ use crate::mix::jobs::AudioJob;
 fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
     let mut found: HashSet<PathBuf> = jobs
         .iter()
+        .filter(|job| lumit_core::connections::permits(&job.sound.path))
         .filter_map(|job| job.sound.path.canonicalize().ok())
         .collect();
     let items = doc
@@ -21,7 +22,7 @@ fn sources(doc: &Document, comp: Uuid, jobs: &[AudioJob]) -> HashSet<PathBuf> {
         let Some(ProjectItem::Footage(f)) = doc.item(item) else {
             continue;
         };
-        let Ok(path) = Path::new(&f.media.absolute_path).canonicalize() else {
+        let Ok(path) = Path::new(f.media.on_disk()).canonicalize() else {
             continue;
         };
         let source = MediaSource {

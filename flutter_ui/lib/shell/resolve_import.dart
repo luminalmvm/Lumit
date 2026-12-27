@@ -109,6 +109,7 @@ Future<void> importResolveSelection(
     }
     final comp = imported.single;
     ui.setSelectedComp(comp);
+    await app.offerConnections();
     await saveProjectFrb(app, ui);
     if (app.project!.isDirty()) throw StateError(l10n.couldNotSaveProject);
     final name =

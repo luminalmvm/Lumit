@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart'
     show BridgeImportReport, cancelImport;
@@ -323,6 +324,53 @@ class LumitState extends ChangeNotifier {
   /// until there is a window to ask in.
   Future<bool> Function()? askUnsaved;
 
+  Future<bool> Function(BridgeConnection)? askConnection;
+  ProjectReference? _deferred;
+  ProjectReference? _askingAbout;
+
+  Future<bool> offerConnections([FootageReference? footage]) async {
+    final opened = project;
+    final ask = askConnection;
+    if (opened == null || ask == null) return false;
+    if (_askingAbout == opened || (footage == null && _deferred == opened)) {
+      return true;
+    }
+    _askingAbout = opened;
+    try {
+      final requests = await opened.connections(item: footage?.internalid);
+      for (final request in requests) {
+        if (!identical(opened, project)) return true;
+        if (!await ask(request)) {
+          _deferred = opened;
+          break;
+        }
+        if (!identical(opened, project)) return true;
+        await opened.connectComputer(name: request.name);
+      }
+      return requests.isNotEmpty;
+    } catch (_) {
+      if (project == opened) postNotice(l10n.computerListFailed, error: true);
+      return true;
+    } finally {
+      if (identical(_askingAbout, opened)) _askingAbout = null;
+    }
+  }
+
+  void _afterOpening(ProjectReference opened) {
+    void ready() {
+      if (opening.value) return;
+      opening.removeListener(ready);
+      unawaited(WidgetsBinding.instance.endOfFrame.then((_) async {
+        if (project == opened && !recoveryPending) await offerConnections();
+      }));
+    }
+    if (opening.value) {
+      opening.addListener(ready);
+    } else {
+      ready();
+    }
+  }
+
   /// How the shell asks before Lumit quits in the middle of an export, which
   /// would stop it. True when Lumit may go: nothing is exporting, or the user
   /// chose to stop it. Null until there is a window to ask in.
@@ -429,6 +477,7 @@ class LumitState extends ChangeNotifier {
         if (outcome
             case BridgeOpened_Opened(project: final made, :final converted)) {
           _adopt(made);
+          _afterOpening(made);
           return _sayConverted(converted);
         }
       } catch (_) {
@@ -1310,10 +1359,14 @@ class LumitState extends ChangeNotifier {
         recoveryPending = true;
         unawaited(WidgetsBinding.instance.endOfFrame
             .then((_) => offerRecovery?.call(path))
-            .whenComplete(() => recoveryPending = false));
+            .whenComplete(() {
+          recoveryPending = false;
+          if (project == opened) _afterOpening(opened);
+        }));
         return;
       }
     }
+    _afterOpening(opened);
     _tellOpened(opened, path);
   }
 
@@ -1413,6 +1466,7 @@ class LumitState extends ChangeNotifier {
     }
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(imported.project);
+    _afterOpening(imported.project);
     return imported.report;
   }
 
@@ -1448,6 +1502,7 @@ class LumitState extends ChangeNotifier {
     // The engine stops sharing a project that is replaced or closed.
     _forgetShare();
     project = opened;
+    _deferred = _askingAbout = null;
     transcription.adopt(opened);
     // The comp list is cached per document and invalidated when the
     // item tree changes — but adopting another project is not a change to the

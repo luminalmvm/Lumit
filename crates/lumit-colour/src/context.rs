@@ -86,8 +86,12 @@ impl Config {
             let Ok(entry) = self.context.expand(entry) else {
                 continue;
             };
+            if !lumit_core::connections::allowed(&entry) || !lumit_core::connections::allowed(&src)
+            {
+                continue;
+            }
             let candidate = self.dir.join(entry).join(&src);
-            if candidate.is_file() {
+            if lumit_core::connections::permits(&candidate) && candidate.is_file() {
                 return Ok(candidate);
             }
         }

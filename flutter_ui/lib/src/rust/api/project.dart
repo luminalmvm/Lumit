@@ -9,6 +9,7 @@ import '../lib.dart';
 import 'cache.dart';
 import 'colour.dart';
 import 'composition.dart';
+import 'connections.dart';
 import 'cut.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
@@ -557,6 +558,13 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceColourSummary(
         that: this,
       );
+
+  Future<void> connectComputer({required String name}) => BridgeLib.instance.api
+      .crateApiProjectProjectReferenceConnectComputer(that: this, name: name);
+
+  Future<List<BridgeConnection>> connections({UuidValue? item}) =>
+      BridgeLib.instance.api
+          .crateApiProjectProjectReferenceConnections(that: this, item: item);
 
   /// Correct words, across any number of items, as one undo step. Each
   /// edit puts `texts` where `remove` words from `at` were: the same number

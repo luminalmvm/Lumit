@@ -12,15 +12,38 @@ pub fn resolve_among(
     search_roots: &[PathBuf],
     moved: &mut MovedFiles,
 ) -> Resolved {
+    resolve_with(
+        media,
+        project_dir,
+        search_roots,
+        moved,
+        lumit_ingress::files::is_file,
+    )
+}
+
+fn resolve_with(
+    media: &MediaRef,
+    project_dir: &Path,
+    search_roots: &[PathBuf],
+    moved: &mut MovedFiles,
+    mut is_file: impl FnMut(&Path) -> bool,
+) -> Resolved {
+    if media.waiting() {
+        return Resolved::Missing;
+    }
     let rel = project_dir.join(&media.relative_path);
-    if !media.by_name_only() && lumit_ingress::files::is_file(&rel) {
+    if !media.by_name_only()
+        && lumit_core::connections::allowed(&media.relative_path)
+        && lumit_core::connections::permits(&rel)
+        && is_file(&rel)
+    {
         return Resolved::Found {
             path: rel,
             how: ResolveStep::RelativePath,
         };
     }
     let abs = Path::new(&media.absolute_path);
-    if lumit_ingress::files::is_file(abs) {
+    if is_file(abs) {
         return Resolved::Found {
             path: abs.to_path_buf(),
             how: ResolveStep::AbsolutePath,
@@ -32,6 +55,9 @@ pub fn resolve_among(
             .map(PathBuf::as_path)
             .chain([project_dir])
         {
+            if !lumit_core::connections::permits(root) {
+                continue;
+            }
             if let Some(hit) = moved.find(root, fp) {
                 return Resolved::Found {
                     path: hit,
@@ -94,4 +120,36 @@ fn files_of_sizes(root: &Path, sizes: &HashSet<u64>) -> HashMap<u64, Vec<PathBuf
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_file_checks_until_the_computer_is_allowed() {
+        let mut attempts = Vec::new();
+        let media = MediaRef {
+            relative_path: r"\\?\UNC\Offline.invalid\media\shot.mov".into(),
+            absolute_path: String::new(),
+            fingerprint: None,
+            extra: Default::default(),
+        };
+        let mut moved = MovedFiles::of([&media]);
+        let mut check = |path: &Path| {
+            attempts.push(path.to_owned());
+            true
+        };
+        let result = resolve_with(&media, Path::new("project"), &[], &mut moved, &mut check);
+        assert!(attempts.is_empty(), "{attempts:?}");
+        assert!(matches!(result, Resolved::Missing));
+        lumit_core::connections::set_known(["offline.invalid".to_owned()].into());
+        let result = resolve_with(&media, Path::new("project"), &[], &mut moved, |path| {
+            attempts.push(path.to_owned());
+            true
+        });
+        lumit_core::connections::set_known(Default::default());
+        assert!(matches!(result, Resolved::Found { .. }));
+        assert_eq!(attempts.len(), 1);
+    }
 }

@@ -1,4 +1,5 @@
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' show max;
 
@@ -31,8 +32,10 @@ Future<CompositionReference?> bringTemplate(LumitState app, String path) async {
     return null;
   }
   try {
-    return await project.placeTemplate(
+    final placed = await project.placeTemplate(
         path: path, folder: l10n.templatesFolder);
+    unawaited(app.offerConnections());
+    return placed;
   } catch (_) {
     app.postNotice(l10n.templatePlaceFailed, error: true);
     return null;

@@ -1,0 +1,160 @@
+@Tags(['opens-project'])
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/main.dart' show LumitState;
+import 'package:lumit_flutter/panels/project_panel_frb.dart';
+import 'package:lumit_flutter/shell/connection_question.dart';
+import 'package:lumit_flutter/shell/settings_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/theme/theme.dart';
+
+import 'frb_test_support.dart';
+
+Future<String> projectWithFiles(
+    WidgetTester tester, LumitState state, List<String> files) async {
+  final folder = Directory.systemTemp.createTempSync('lumit-connections');
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final empty = File('${folder.path}/empty.lum');
+  await tester.runAsync(() => state.project!.save(path: empty.path));
+  final zip = ZipDecoder().decodeBytes(empty.readAsBytesSync());
+  final project = jsonDecode(utf8.decode(zip.findFile('project.json')!.content))
+      as Map<String, dynamic>;
+  project['items'] = [
+    for (var i = 0; i < files.length; i++)
+      {
+        'Footage': {
+          'id': '01900000-0000-7000-8000-${i.toString().padLeft(12, '0')}',
+          'name': files[i].split(r'\').last,
+          'media': {'relative_path': files[i]},
+        }
+      }
+  ];
+  zip.add(ArchiveFile.string('project.json', jsonEncode(project)));
+  final file = File('${folder.path}/scene.lum');
+  file.writeAsBytesSync(ZipEncoder().encodeBytes(zip));
+  return file.path;
+}
+
+Future<void> openFiles(
+    WidgetTester tester, LumitState state, String path) async {
+  final before = state.project;
+  unawaited(state.openProject(path, recover: false, ask: false));
+  await settleFrb(tester, until: () => !identical(before, state.project));
+  expect(identical(before, state.project), isFalse);
+  state.previewReady();
+  await settleFrb(tester);
+}
+
+void main() {
+  setUpAll(initEngineForTests);
+
+  testWidgets('Not now defers every computer until the project is opened again',
+      (tester) async {
+    final p = freshProject();
+    final path = await projectWithFiles(tester, p.state, [
+      r'\\other.invalid\shots\city.wav',
+      r'\\cut.invalid\foley\bird.wav',
+      r'\\CUT.invalid\music\title.wav',
+    ]);
+    final asked = <BridgeConnection>[];
+    p.state.askConnection = (request) async {
+      asked.add(request);
+      return false;
+    };
+    await openFiles(tester, p.state, path);
+    expect(asked.single.name, 'cut.invalid');
+    expect(asked.single.count, 2);
+    unawaited(p.state.offerConnections());
+    await settleFrb(tester);
+    expect(asked, hasLength(1));
+    await p.state.newProject(ask: false, blank: true);
+    await openFiles(tester, p.state, path);
+    expect(asked, hasLength(2));
+    expect(asked.last.name, 'cut.invalid');
+  }, skip: !engineAvailable);
+
+  testWidgets('a missing badge asks again and Connect loads the file in place',
+      (tester) async {
+    final p = freshProject();
+    const file = r'\\stage.invalid\audio\rain.wav';
+    await tester.runAsync(() => forgetComputer(name: 'stage.invalid'));
+    addTearDown(() => forgetComputer(name: 'stage.invalid'));
+    final path = await projectWithFiles(tester, p.state, [file]);
+    File(silentWavFile()).copySync('${File(path).parent.path}/$file');
+    await tester.pumpWidget(hostPanel(
+      state: p.state,
+      uiState: p.uiState,
+      child: Builder(builder: (context) {
+        p.state.askConnection = (request) => askConnection(context, request);
+        return const ProjectPanelFrb();
+      }),
+    ));
+    await openFiles(tester, p.state, path);
+    final opened = p.state.project!;
+    final item = (opened.getItems().single as ItemReference_Footage).field0;
+    final badge = find.byKey(ValueKey('relink-${item.internalid}'));
+    expect(badge, findsOneWidget);
+    final later = find.byKey(const ValueKey('connection-later'));
+    expect(later, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settleFrb(tester);
+    expect(later, findsNothing);
+    expect(await tester.runAsync(item.getStatus), LumitMediaStatus.missing);
+    await tester.tap(badge);
+    await tester.pump(const Duration(milliseconds: 400));
+    await settleFrb(tester, until: () => later.evaluate().isNotEmpty);
+    expect(later, findsOneWidget);
+    FocusManager.instance.primaryFocus!.nextFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settleFrb(tester, until: () => badge.evaluate().isEmpty);
+    expect(p.state.project, same(opened));
+    expect(await tester.runAsync(item.getStatus), LumitMediaStatus.ready);
+    expect(badge, findsNothing);
+    expect(await tester.runAsync(knownComputers), contains('stage.invalid'));
+  }, skip: !engineAvailable || Platform.isWindows);
+
+  testWidgets('Settings removes a computer chosen in the file picker',
+      (tester) async {
+    final p = freshProject();
+    await tester.runAsync(() => pickedFiles(paths: [
+          r'\\Stage.invalid\footage\river.wav',
+          r'\\STAGE.invalid\sound'
+        ]));
+    addTearDown(() => forgetComputer(name: 'stage.invalid'));
+    const size = Size(1200, 900);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late BuildContext host;
+    await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: size,
+        shape: ThemeShape.lantern,
+        child: Builder(builder: (context) {
+          host = context;
+          return const SizedBox.expand();
+        })));
+    showSettingsWindowFrb(host);
+    final remove = find.byKey(const ValueKey('forget-stage.invalid'));
+    await settleFrb(tester, until: () => remove.evaluate().isNotEmpty);
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await settleFrb(tester, until: () => remove.evaluate().isEmpty);
+    expect(remove, findsNothing);
+    expect(await tester.runAsync(knownComputers),
+        isNot(contains('stage.invalid')));
+  }, skip: !engineAvailable);
+}

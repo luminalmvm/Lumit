@@ -330,3 +330,24 @@ impl Journal {
         group.chain(steps).map(|step| &step.op)
     }
 }
+
+impl super::DocumentStore {
+    pub fn update_media(
+        &self,
+        mut replacements: HashMap<Uuid, (crate::model::MediaRef, crate::model::MediaRef)>,
+    ) {
+        if replacements.is_empty() {
+            return;
+        }
+        let _journal = self.journal.lock();
+        let mut doc = crate::model::Document::clone(&self.snapshot());
+        for (id, media) in doc.media_references_mut() {
+            if let Some((before, after)) = replacements.remove(&id) {
+                if *media == before {
+                    *media = after;
+                }
+            }
+        }
+        self.current.store(Arc::new(doc));
+    }
+}

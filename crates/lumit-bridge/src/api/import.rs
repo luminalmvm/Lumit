@@ -152,6 +152,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         report_phase(progress, OpenPhase::ReadingFile);
         let path = PathBuf::from(path);
+        lumit_project::connections::opening(&path);
         let Ok(bundle) = lumit_import::open_ae(&path) else {
             return Ok(None);
         };

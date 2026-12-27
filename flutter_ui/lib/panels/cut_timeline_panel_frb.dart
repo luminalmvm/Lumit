@@ -68,7 +68,7 @@ import '../state/group_clock.dart';
 import '../state/copies.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
-import '../state/file_dialogs.dart' show itemsIn;
+import '../state/file_dialogs.dart' show droppedPaths, itemsIn;
 import '../state/keymap.dart';
 import '../state/settings.dart';
 import '../state/source_asks.dart';
@@ -3702,14 +3702,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _landing.value = null;
           _caught.value = null;
         },
-        onDragDone: (details) {
+        onDragDone: (details) async {
           final frame =
               _landingOf(const _Files(), details.globalPosition)?.frame;
           setState(() => _filesOver = false);
           _landing.value = null;
           _caught.value = null;
           if (_busRefuses(details.globalPosition)) return;
-          _dropFiles(comp, [for (final f in details.files) f.path],
+          final paths = await droppedPaths(details.files);
+          if (!mounted) return;
+          _dropFiles(comp, paths,
               details.globalPosition,
               atFrame: frame);
         },

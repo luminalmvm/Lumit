@@ -1599,7 +1599,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ? (dropped) => _fileInto(item, dropped)
             : null,
         onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
-        onRelink: _relink,
+        onRelink: (footage) async {
+          final app = context.read<LumitState>();
+          if (!await app.offerConnections(footage) && mounted) {
+            await _relink(footage);
+          }
+        },
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
               when _updates.forComp(field0.internalid) != null =>

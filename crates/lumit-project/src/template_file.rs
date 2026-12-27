@@ -263,7 +263,9 @@ pub fn write_from(
     }
     for file in written.effect_file_paths_mut() {
         let name = crate::file_name_of(file).map(str::to_owned);
-        if let Some(name) = name.filter(|_| Path::new(file).is_file()) {
+        if let Some(name) =
+            name.filter(|_| lumit_core::connections::allowed(file) && Path::new(file).is_file())
+        {
             *file = name;
         }
     }

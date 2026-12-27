@@ -1410,7 +1410,10 @@ impl FileParam {
         }
         let last = (self.paths.len() - 1) as f64;
         let i = self.index.value_at(lt).round().clamp(0.0, last) as usize;
-        self.paths.get(i).map(String::as_str)
+        self.paths
+            .get(i)
+            .map(String::as_str)
+            .filter(|path| crate::connections::allowed(path))
     }
 }
 

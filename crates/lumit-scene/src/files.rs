@@ -135,6 +135,12 @@ impl<'a> Reader<'a> {
 /// beside the model's own folder.
 pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     let as_named = Path::new(named);
+    if crate::ACCESS
+        .get()
+        .is_some_and(|allow| !allow(as_named) || !allow(dir))
+    {
+        return None;
+    }
     let direct = if as_named.is_absolute() {
         as_named.to_path_buf()
     } else {

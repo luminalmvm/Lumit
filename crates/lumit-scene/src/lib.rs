@@ -18,6 +18,12 @@ use lumit_ingress::{Budget, Limits};
 #[cfg(not(target_arch = "wasm32"))]
 mod fbx_file;
 mod files;
+
+static ACCESS: std::sync::OnceLock<fn(&FilePath) -> bool> = std::sync::OnceLock::new();
+
+pub fn set_file_access(permits: fn(&FilePath) -> bool) {
+    let _ = ACCESS.set(permits);
+}
 mod gltf_file;
 pub mod parts;
 pub mod pose;

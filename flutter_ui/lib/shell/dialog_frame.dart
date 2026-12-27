@@ -168,6 +168,7 @@ Widget dialogTitleBar(
   Widget? subjectWidget,
   required VoidCallback onClose,
   required String keyPrefix,
+  bool wrapTitle = false,
 }) {
   final hasSubject = subject.isNotEmpty || subjectWidget != null;
   final name = Row(
@@ -183,8 +184,10 @@ Widget dialogTitleBar(
               BoxDecoration(color: t.m.accentLine, shape: BoxShape.circle),
         ),
       Flexible(
-        child: Text(t.kickerCase(title),
-            style: t.kickerOn, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: wrapTitle
+            ? Text(title, style: t.kickerOn)
+            : Text(t.kickerCase(title),
+                style: t.kickerOn, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     ],
   );
@@ -225,14 +228,32 @@ Widget dialogTitleBar(
   );
   final strip = Container(
     key: ValueKey<String>('$keyPrefix-title-strip'),
-    height: dialogTitleStrip + 1,
+    height: wrapTitle ? null : dialogTitleStrip + 1,
+    constraints: wrapTitle
+        ? const BoxConstraints(minHeight: dialogTitleStrip + 1)
+        : null,
     decoration: BoxDecoration(
       border: Border(bottom: BorderSide(color: t.hairline)),
     ),
     // 14 either side, as the drawing computes it: the mark's own inset from
     // the corner is the strip's, not a smaller one of its own.
     padding: const EdgeInsets.symmetric(horizontal: dialogPadding),
-    child: t.tokens.titleCentred
+    child: wrapTitle
+        ? Row(children: [
+            Expanded(
+              child: Align(
+                alignment: t.tokens.titleCentred
+                    ? Alignment.center
+                    : AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: name,
+                ),
+              ),
+            ),
+            close,
+          ])
+        : t.tokens.titleCentred
         ? Stack(
             alignment: Alignment.center,
             children: [
