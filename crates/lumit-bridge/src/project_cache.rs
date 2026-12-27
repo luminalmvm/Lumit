@@ -100,6 +100,7 @@ pub(crate) fn project_changed(id: Uuid, solves: Vec<lumit_render::track::Job>) {
             lumit_render::stabilise::opened(&project.store.snapshot());
         }
     }
+    lumit_eval::kept_text::clear();
     lumit_render::track::clear();
     lumit_render::track::warm(solves);
 }

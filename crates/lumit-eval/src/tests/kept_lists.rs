@@ -109,4 +109,7 @@ fn a_list_is_written_again_only_once_it_changes() {
     crate::kept_text::forget_document(&doc);
     named(&doc, old);
     assert_eq!(written.get(), 5);
+    crate::kept_text::clear();
+    named(&doc, old);
+    assert_eq!(written.get(), 6);
 }
