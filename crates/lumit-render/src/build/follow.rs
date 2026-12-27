@@ -44,7 +44,7 @@ fn held_pixels<'a>(
     (held, frame_t, dt): (&Moment, f64, f64),
 ) -> Pixels<'a> {
     let (tag, frame) = held.on.map_or((0.0, frame_t), |on| (on.tag, on.frame));
-    let offset = tag + crate::plan::moment_offset(held.time, frame, dt);
+    let offset = tag + crate::plan::moments::moment_offset(held.time, frame, dt);
     let filed = |lp: &&CompLayerPixels| {
         let mut moments = lp.shutter.iter();
         offset == 0.0 || moments.any(|(o, _)| o.to_bits() == offset.to_bits())
@@ -167,11 +167,11 @@ type Decoded = (i32, Arc<Vec<u8>>, u32, u32);
 impl Spliced {
     pub(super) fn decoded(&self, now: &CompLayerPixels, t: f64, fps: f64) -> Vec<Decoded> {
         let then = |(o, at): &(i32, f64)| {
-            let off = crate::plan::moment_offset(*at, t, 1.0 / fps.max(1.0));
+            let off = crate::plan::moments::moment_offset(*at, t, 1.0 / fps.max(1.0));
             let mut moments = now.shutter.iter();
             let (_, p) = moments.find(|(m, _)| m.to_bits() == off.to_bits())?;
             let p = p.as_deref()?;
-            Some((*o, Arc::clone(&p.rgba), p.width, p.height))
+            Some((*o, Arc::clone(p.source.host()?), p.width, p.height))
         };
         if self.echoes.is_empty() {
             let frames = now.temporal.iter();

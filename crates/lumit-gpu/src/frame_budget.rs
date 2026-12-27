@@ -50,10 +50,22 @@ pub(crate) struct Gate {
     yields: AtomicU64,
     yielded_at: AtomicU64,
     wanted: AtomicU64,
-    starved: AtomicU64,
+    unmade: std::sync::Mutex<Option<String>>,
+    starved: std::sync::Arc<AtomicU64>,
 }
 
 impl Gate {
+    #[cfg(any(
+        test,
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
+    pub(crate) fn for_renderer(&self) -> Self {
+        Self {
+            starved: self.starved.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn note_error(&self, error: &str) {
         if error.contains(crate::device::NO_ROOM) {
             self.starved.fetch_add(1, Ordering::Relaxed);
@@ -62,6 +74,78 @@ impl Gate {
 }
 
 impl crate::GpuContext {
+    fn additional_peak(&self, estimate: u64) -> u64 {
+        let fresh = estimate.saturating_sub(self.frame_credit.get());
+        if fresh == 0 {
+            return 0;
+        }
+        fresh.saturating_sub(self.scratch.available())
+    }
+
+    pub(super) fn reserve_frame_peak(
+        &self,
+        estimate: u64,
+    ) -> Result<(), lumit_budget::BudgetError> {
+        let tier = lumit_budget::Tier::Vram;
+        let additional = self.additional_peak(estimate);
+        if additional > 0 {
+            self.hold_vram(self.ledger.reserve(tier, additional)?);
+            self.frame_credit.set(self.frame_credit.get() + additional);
+        }
+        if !self.subcomposite {
+            self.note_frame_asked(estimate);
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_fresh(
+        &self,
+        bytes: u64,
+    ) -> Result<lumit_budget::Reservation, lumit_budget::BudgetError> {
+        let tier = lumit_budget::Tier::Vram;
+        if self.ledger.free(tier) < bytes {
+            self.scratch.clear();
+        }
+        self.ledger.reserve(tier, bytes)
+    }
+
+    pub(super) fn take_frame_credit(&self, bytes: u64) -> Option<lumit_budget::Reservation> {
+        let unused = self.frame_credit.get();
+        if bytes > unused {
+            self.hold_vram(self.reserve_fresh(bytes - unused).ok()?);
+        }
+        let held = self.frame_charge.borrow_mut().as_mut()?.split_off(bytes)?;
+        self.frame_credit.set(unused.saturating_sub(bytes));
+        Some(held)
+    }
+
+    pub(super) fn pass_frame_credit(&self, child: &Self) {
+        let unused = self.frame_credit.get();
+        if unused == 0 {
+            return;
+        }
+        if let Some(credit) = self.take_frame_credit(unused) {
+            child.frame_credit.set(unused);
+            child.hold_vram(credit);
+        }
+    }
+
+    pub fn hand_off_vram(&self, bytes: u64) {
+        let over = self.overdrawn.get();
+        let settled = over.min(bytes);
+        self.overdrawn.set(over - settled);
+        let Some(rest) = bytes.checked_sub(settled).filter(|b| *b > 0) else {
+            return;
+        };
+        if let Some(held) = self.frame_charge.borrow_mut().as_mut() {
+            let keeping = held
+                .bytes()
+                .saturating_sub(rest)
+                .max(self.frame_credit.get());
+            held.shrink_to(keeping);
+        }
+    }
+
     /// Skip, rather than draw, a frame that can never fit the budget. The
     /// Viewer's renderer does; an export draws it anyway, and only slows.
     pub fn refuse_frames_over_budget(&self, on: bool) {
@@ -104,6 +188,18 @@ impl crate::GpuContext {
         }
         self.over_budget.undrawable.fetch_add(1, Ordering::Relaxed);
         self.over_budget.over.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn refuse_unmade(&self, why: String) {
+        if let Ok(mut unmade) = self.over_budget.unmade.lock() {
+            *unmade = Some(why);
+        }
+        self.over_budget.undrawable.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn unmade(&self) -> Option<String> {
+        self.over_budget.unmade.lock().ok().and_then(|u| u.clone())
     }
 
     pub fn leave_out(&self, wanted: u64, most: u64) {
@@ -197,7 +293,9 @@ fn now_ms() -> u64 {
 
 impl crate::GpuContext {
     pub fn wait_for_frame_room(&self, estimate: u64, stop: impl Fn() -> bool) -> bool {
-        self.wait_for_room(estimate, stop, || self.try_begin_frame(estimate).is_ok())
+        self.wait_for_room(self.additional_peak(estimate), stop, || {
+            self.try_begin_frame(estimate).is_ok()
+        })
     }
 
     pub fn reserve_waiting(
@@ -220,7 +318,7 @@ impl crate::GpuContext {
             );
         }
         if held.is_none() && gives_way {
-            self.give_way(bytes);
+            self.request_room(bytes);
             return Err(Yielded);
         }
         Ok(held)
@@ -239,11 +337,16 @@ impl crate::GpuContext {
             && last.saturating_add(YIELD_ONCE_MS) < now_ms()
     }
 
-    pub fn give_way(&self, bytes: u64) {
+    pub fn give_way(&self, estimate: u64) {
+        self.request_room(self.additional_peak(estimate));
+    }
+
+    fn request_room(&self, bytes: u64) {
+        let short = bytes.saturating_sub(self.ledger.free(lumit_budget::Tier::Vram));
         self.over_budget
             .yielded_at
             .store(now_ms(), Ordering::Relaxed);
-        self.over_budget.wanted.fetch_max(bytes, Ordering::Relaxed);
+        self.over_budget.wanted.fetch_max(short, Ordering::Relaxed);
         self.note_yield();
     }
 
@@ -299,4 +402,16 @@ impl crate::GpuContext {
         self.ledger.unwant(tier);
         room
     }
+}
+
+#[test]
+fn an_export_shares_card_errors_but_never_skips_a_frame_for_the_viewer() {
+    let device = Gate::default();
+    let viewer = device.for_renderer();
+    viewer.refuse.store(true, Ordering::Relaxed);
+    let export = viewer.for_renderer();
+    device.note_error(crate::device::NO_ROOM);
+    assert!(!export.refuse.load(Ordering::Relaxed));
+    assert_eq!(viewer.starved.load(Ordering::Relaxed), 1);
+    assert_eq!(export.starved.load(Ordering::Relaxed), 1);
 }

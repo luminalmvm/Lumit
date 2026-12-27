@@ -28,6 +28,8 @@ bool audioMuted() => BridgeLib.instance.api.crateApiAudioAudioMuted();
 void audioSetOffsetMs({required int ms}) =>
     BridgeLib.instance.api.crateApiAudioAudioSetOffsetMs(ms: ms);
 
+void audioEndScrub() => BridgeLib.instance.api.crateApiAudioAudioEndScrub();
+
 void setPlayheadDragged({required bool held}) =>
     BridgeLib.instance.api.crateApiAudioSetPlayheadDragged(held: held);
 

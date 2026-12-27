@@ -76,7 +76,7 @@ void main() {
       p.uiState.setSelectedComp(comp);
       final music =
           p.state.project!.importFootage(path: _clickWavFile('clicks.wav'));
-      comp.addFootageLayer(footage: music, asSequence: false);
+      comp.addFootageLayer(footage: music);
       p.uiState.model.refresh();
 
       // Real detection over the click train, with the BPM well filled so the

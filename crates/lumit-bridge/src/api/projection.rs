@@ -57,8 +57,12 @@ impl LayerReference {
         let Ok(project) = self.project() else {
             return false;
         };
-        let state = project.read();
-        state.is_ok_and(|state| crate::api::cut::is_still(&state, footage))
+        let Ok(state) = project.read() else {
+            return false;
+        };
+        let file = state.path.clone();
+        drop(state);
+        crate::editorial_placement::sources::Source::footage(file.as_deref(), footage).still()
     }
 
     /// Project a picture on every material of this Model layer, as one undo
@@ -341,7 +345,7 @@ mod tests {
             })
             .expect("the shot starts four seconds in");
 
-        assert!((crate::api::track::track_status(layer).mean_error - 0.5).abs() < 1e-9);
+        assert!((crate::api::track::track_status(layer.clone()).mean_error - 0.5).abs() < 1e-9);
         super::add_card_at_points(layer, vec![5], 0).expect("a card at the point");
     }
 
@@ -350,9 +354,9 @@ mod tests {
         use lumit_core::model::LayerKind;
 
         let (_project, comp, layer, _media) = crate::api::tests::a_tracked_layer();
-        let camera = crate::api::track::add_solved_camera(layer).expect("a camera");
+        let camera = crate::api::track::add_solved_camera(layer.clone()).expect("a camera");
         let wide = || {
-            let card = super::add_card_at_points(layer, vec![7, 9], 0).expect("a card");
+            let card = super::add_card_at_points(layer.clone(), vec![7, 9], 0).expect("a card");
             match card.item().expect("the card").kind.clone() {
                 LayerKind::Model { settings, .. } => settings.units,
                 _ => 0.0,

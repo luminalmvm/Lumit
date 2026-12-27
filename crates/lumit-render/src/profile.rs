@@ -17,19 +17,6 @@
 //!    That is what the Timeline's render-time column and the Effect controls
 //!    panel's per-effect readouts show.
 //!
-//! ## Honesty about what is measured
-//!
-//! Graphics work is *submitted* rather than performed: a kernel call returns
-//! long before the graphics card has run it, so wall-clock around the call
-//! alone would time the paperwork and not the work. So a profiled render
-//! **fences** — it waits for the card to go idle at the end of each node before
-//! reading the clock ([`FrameProfiler::span`]). That is a true measurement of
-//! that node, and it costs the overlap between the processor and the card for
-//! the frame being profiled. Which is why profiling is opt-in and never runs
-//! during playback: a still frame can afford to be measured, a playing one
-//! cannot. Continuous, free collection wants GPU timestamp queries and is the
-//! recorded follow-up in docs/TODO.md.
-//!
 //! Two further boundaries, both deliberate:
 //!
 //! - Timings are recorded for the **top-level layers of the composition being
@@ -146,10 +133,9 @@ pub struct LayerTiming {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameProfile {
+    pub view: u32,
     pub comp: Uuid,
     pub frame: u64,
-    /// The whole frame, wall-clock, including the stages no layer owns
-    /// (planning, decoding, the final composite, the display encode).
     pub total_ms: f32,
     /// Where that total went, stage by stage: wall-clock milliseconds indexed
     /// by [`RenderStage::code`] (plan, decode, build, composite, present).
@@ -179,9 +165,6 @@ pub struct FrameProfiler {
     frame: u64,
     /// Null when nobody is watching the bar; timings may still be collected.
     progress: Option<ProgressSink>,
-    /// True when the per-node timings are wanted. Separate from `progress`
-    /// because the two have different costs: reporting progress is free,
-    /// measuring nodes fences the graphics card.
     timing: bool,
     started: web_time::Instant,
     /// How deep in the comp tree the walk is: 0 outside it, 1 in the
@@ -190,7 +173,8 @@ pub struct FrameProfiler {
     depth: Cell<u32>,
     layers_done: Cell<u32>,
     layers_total: Cell<u32>,
-    timings: RefCell<Vec<LayerTiming>>,
+    clock: clock::Clock,
+    timings: RefCell<Vec<clock::Row>>,
     /// Wall-clock per stage, indexed by [`RenderStage::code`]. Filled by
     /// [`Self::advance_to`] as the stage calls arrive: whatever stage is open
     /// is closed and its elapsed time banked, so a stage the render skips
@@ -208,6 +192,9 @@ impl Drop for WalkSinkSet {
         WALK_SINK.with(|slot| *slot.borrow_mut() = None);
     }
 }
+
+pub mod clock;
+pub mod viewer;
 
 impl FrameProfiler {
     /// A recorder for `comp` at `frame`. `progress` is `None` when no bar is
@@ -227,6 +214,7 @@ impl FrameProfiler {
             depth: Cell::new(0),
             layers_done: Cell::new(0),
             layers_total: Cell::new(0),
+            clock: clock::Clock::default(),
             timings: RefCell::new(Vec::new()),
             stage_ms: RefCell::new([0.0; 5]),
             stage_mark: Cell::new(now),
@@ -246,13 +234,21 @@ impl FrameProfiler {
             ms[open.code() as usize] +=
                 now.duration_since(self.stage_mark.get()).as_secs_f32() * 1000.0;
         }
+        if viewer::enabled() {
+            viewer::mark(
+                "stage",
+                u64::from(open.code()),
+                u64::from(next.code()),
+                now.duration_since(self.stage_mark.get()).as_micros() as u64,
+            );
+        }
         self.stage_mark.set(now);
         self.open_stage.set(next);
     }
 
     #[must_use]
     pub fn timing(&self) -> bool {
-        self.timing
+        self.timing && self.at_top_level()
     }
 
     fn report(&self, stage: RenderStage, fraction: f32) {
@@ -311,13 +307,8 @@ impl FrameProfiler {
     /// Record one top-level layer's cost and count it towards the bar. Called
     /// once per layer of the composition being rendered; ignored (bar apart)
     /// for anything deeper.
-    pub fn layer_done(&self, layer: Uuid, ms: f32, effects: Vec<EffectTiming>) {
+    fn layer_done(&self) {
         if self.at_top_level() {
-            if self.timing {
-                self.timings
-                    .borrow_mut()
-                    .push(LayerTiming { layer, ms, effects });
-            }
             let done = self.layers_done.get().saturating_add(1);
             self.layers_done.set(done);
             self.report(
@@ -332,35 +323,56 @@ impl FrameProfiler {
         }
     }
 
-    /// Time `f`, waiting for the graphics card to finish what it queued before
-    /// the clock is read — see the module note on why the fence is there.
-    /// Returns the value and the elapsed milliseconds.
-    pub fn span<T>(&self, ctx: &lumit_gpu::GpuContext, f: impl FnOnce() -> T) -> (T, f32) {
-        let started = web_time::Instant::now();
-        let out = f();
-        // The span may have recorded into a batched frame buffer; hand it over
-        // before fencing, or the wait returns on an empty queue and the number
-        // is meaningless.
-        ctx.flush();
-        ctx.device.poll(wgpu::Maintain::Wait);
-        (out, started.elapsed().as_secs_f32() * 1000.0)
+    pub(crate) fn prepare_clock(
+        &self,
+        gpu: &lumit_gpu::GpuContext,
+        draws: &[crate::draw::CompLayerDraw],
+    ) {
+        if self.timing {
+            self.clock.prepare(gpu, draws);
+        }
     }
 
-    #[must_use]
-    pub fn finish(self) -> Option<FrameProfile> {
+    pub(crate) fn start_layer(&self, gpu: &lumit_gpu::GpuContext) -> Option<clock::LayerClock<'_>> {
+        self.timing()
+            .then(|| clock::LayerClock::new(&self.clock, gpu))
+    }
+
+    pub(crate) fn end_layer(
+        &self,
+        gpu: &lumit_gpu::GpuContext,
+        layer: &crate::draw::CompLayerDraw,
+        timing: Option<clock::LayerClock<'_>>,
+    ) {
+        if let Some(timing) = timing {
+            let row = timing.close(gpu, layer);
+            self.timings.borrow_mut().push(row);
+        }
+        self.layer_done();
+    }
+
+    pub(crate) fn resolve(&self, gpu: &lumit_gpu::GpuContext) {
+        if self.timing() {
+            self.clock.resolve(gpu);
+        }
+    }
+
+    pub(crate) fn finish(self, gpu: &lumit_gpu::GpuContext, view: u32) -> Option<clock::Pending> {
         if !self.timing {
             return None;
         }
         // Bank whatever stage is still open — Presenting on a full walk, or
         // an earlier one on a frame that stopped short.
         self.advance_to(self.open_stage.get());
-        Some(FrameProfile {
+        let report = FrameProfile {
+            view,
             comp: self.comp,
             frame: self.frame,
             total_ms: self.started.elapsed().as_secs_f32() * 1000.0,
             stage_ms: *self.stage_ms.borrow(),
-            layers: self.timings.into_inner(),
-        })
+            layers: Vec::new(),
+        };
+        Some(self.clock.submit(gpu, report, self.timings.into_inner()))
     }
 }
 
@@ -391,8 +403,8 @@ mod tests {
         p.building();
         p.compositing(2);
         p.enter_comp();
-        p.layer_done(Uuid::nil(), 1.0, Vec::new());
-        p.layer_done(Uuid::nil(), 1.0, Vec::new());
+        p.layer_done();
+        p.layer_done();
         p.leave_comp();
         p.presenting();
         let seen = seen.lock().expect("progress recorded");

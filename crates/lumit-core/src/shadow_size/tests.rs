@@ -200,6 +200,18 @@ fn a_collapsed_comp_counts_every_layer_it_holds() {
     assert_eq!(count(&doc, &held), None);
     held.switches.collapse = true;
     assert_eq!(count(&doc, &held), Some([256, 256]));
+    let clip = Clip::new(ClipSource::Comp(inner), at(0), at(4), at(0), at(4));
+    let row = |clip: &Clip| {
+        let mut row = held.clone();
+        row.kind = LayerKind::Sequence {
+            clips: vec![clip.clone()].into(),
+        };
+        row
+    };
+    assert_eq!(count(&doc, &row(&clip)), Some([1024, 1024]));
+    let mut faint = clip.clone();
+    faint.opacity = 0.5;
+    assert_eq!(count(&doc, &row(&faint)), None);
     let key = |seconds, value| Keyframe {
         time: at(seconds),
         value,

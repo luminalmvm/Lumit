@@ -15,14 +15,7 @@ use crate::{Host, ScriptError};
 
 pub(super) fn comp_list(host: &dyn Host, _: NoArgs) -> Result<Value, ScriptError> {
     let doc = host.store().snapshot();
-    let comps: Vec<Value> = doc
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(comp_json(c)),
-            _ => None,
-        })
-        .collect();
+    let comps: Vec<Value> = doc.project_compositions().map(comp_json).collect();
     Ok(json!({ "comps": comps }))
 }
 

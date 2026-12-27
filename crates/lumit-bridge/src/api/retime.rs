@@ -34,6 +34,17 @@ pub enum BridgeRetimeInterp {
     Flow,
 }
 
+impl BridgeRetimeInterp {
+    #[frb(ignore)]
+    pub(crate) fn read(value: &Interpolation) -> Self {
+        match value {
+            Interpolation::Nearest => Self::Nearest,
+            Interpolation::Blend => Self::Blend,
+            Interpolation::Flow(_) => Self::Flow,
+        }
+    }
+}
+
 /// A footage layer's Flow group (docs/08 §3.1), flat for the bridge.
 ///
 /// Every field is a picture-changing parameter, so every field is part of the
@@ -67,7 +78,8 @@ pub struct BridgeFlowParams {
 }
 
 impl BridgeFlowParams {
-    fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
+    #[frb(ignore)]
+    pub(crate) fn from_core(p: &lumit_core::retime::FlowParams) -> Self {
         Self {
             engine: p.engine.code(),
             resolution: p.resolution.code(),
@@ -120,11 +132,7 @@ impl LayerReference {
     /// the ones it has.
     #[frb(sync)]
     pub fn get_interpolation(&self) -> Result<BridgeRetimeInterp, BridgeError> {
-        Ok(match self.item()?.interpolation {
-            Interpolation::Nearest => BridgeRetimeInterp::Nearest,
-            Interpolation::Blend => BridgeRetimeInterp::Blend,
-            Interpolation::Flow(_) => BridgeRetimeInterp::Flow,
-        })
+        Ok(BridgeRetimeInterp::read(&self.item()?.interpolation))
     }
 
     /// Choose how in-between frames are found. One undo step.
@@ -135,10 +143,23 @@ impl LayerReference {
     /// move in the same op, so one undo puts both back.
     #[frb(sync)]
     pub fn set_interpolation(&self, interpolation: BridgeRetimeInterp) -> Result<(), BridgeError> {
-        let layer = self.item()?;
+        self.edit_layer(
+            crate::api::composition::layer_edit::BridgeLayerEdit::Interpolation {
+                value: interpolation,
+            },
+        )?;
+        Ok(())
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn interpolation_op(
+        &self,
+        layer: &lumit_core::model::Layer,
+        interpolation: BridgeRetimeInterp,
+    ) -> lumit_core::ops::Op {
         let (interpolation, parked_flow) = match interpolation {
             BridgeRetimeInterp::Flow => (
-                Interpolation::Flow(self.live_flow_params(&layer)),
+                Interpolation::Flow(self.live_flow_params(layer)),
                 // The tuning is live again; nothing left in the shed.
                 None,
             ),
@@ -155,12 +176,12 @@ impl LayerReference {
                 (policy, parked)
             }
         };
-        self.commit(lumit_core::ops::Op::SetLayerInterpolation {
+        lumit_core::ops::Op::SetLayerInterpolation {
             comp: self.comp_id,
             layer: self.layer_id,
             interpolation,
             parked_flow,
-        })
+        }
     }
 
     /// The Flow parameters an edit should build on: the live ones, else the

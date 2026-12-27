@@ -255,12 +255,11 @@ void main() {
   });
 
   group('What a marquee catches', () {
-    test('only a box wholly inside it', () {
+    test('a box overlapping the sweep', () {
       final b = box();
-      expect(b.insideRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
-      expect(b.insideRect(const Rect.fromLTRB(150, 100, 350, 300)), isFalse,
-          reason: 'the right-hand half is outside the sweep');
-      expect(b.insideRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 450, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(150, 100, 350, 300)), isTrue);
+      expect(b.touchesRect(const Rect.fromLTRB(0, 0, 10, 10)), isFalse);
     });
 
     test('every box it touches, with crossing selection', () {

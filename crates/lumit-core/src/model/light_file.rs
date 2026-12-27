@@ -85,6 +85,6 @@ impl From<LightDefFile> for LightDef {
 }
 
 fn scaled(mut p: Property, by: f64) -> Property {
-    crate::fx::builtins::scale_property(&mut p, by);
+    p.animation.scale_values(by);
     p
 }

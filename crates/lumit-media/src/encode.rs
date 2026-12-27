@@ -19,7 +19,7 @@ use rsmpeg::avcodec::{AVCodec, AVCodecContext};
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextOutput;
 #[cfg(not(target_arch = "wasm32"))]
-use rsmpeg::avutil::{AVChannelLayout, AVDictionary, AVFrame, AVRational};
+use rsmpeg::avutil::{AVDictionary, AVFrame, AVRational};
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,9 +40,11 @@ pub mod ahead {
         }
     }
 }
-pub mod audio_codec;
 #[cfg(not(target_arch = "wasm32"))]
-mod card;
+mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+use audio::{open_audio, pump_audio};
+pub mod audio_codec;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
@@ -54,10 +56,10 @@ pub mod webp;
 #[cfg(not(target_arch = "wasm32"))]
 use ahead::{Ahead, Picked};
 #[cfg(not(target_arch = "wasm32"))]
-use planes::{
-    blank_frame, copy_pixels_into, copy_planar_f32_into, f32_to_i16, f32_to_i32, frame_len,
-    plane_f32_mut, plane_i16_mut, plane_i32_mut,
-};
+use planes::{blank_frame, copy_pixels_into, copy_planar_f32_into, frame_len};
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub mod vulkan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VideoCodec {
@@ -359,6 +361,15 @@ impl Metadata {
     pub const AUTHOR: &'static str = "artist";
     pub const COPYRIGHT: &'static str = "copyright";
     pub const COMMENT: &'static str = "comment";
+    pub const CREATION_TIME: &'static str = "creation_time";
+
+    pub const STANDARD_KEYS: [&'static str; 5] = [
+        Self::TITLE,
+        Self::AUTHOR,
+        Self::COPYRIGHT,
+        Self::COMMENT,
+        Self::CREATION_TIME,
+    ];
 
     pub fn new() -> Self {
         Self::default()
@@ -383,8 +394,23 @@ impl Metadata {
         self.0.retain(|(k, _)| k != key);
     }
 
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 }
 
@@ -442,6 +468,7 @@ pub fn pix_fmt_for(codec: VideoCodec, encoder: &str) -> i32 {
 pub fn encoder_label(encoder: &str) -> &'static str {
     match encoder {
         "h264_nvenc" | "hevc_nvenc" => "NVENC",
+        "h264_vulkan" | "hevc_vulkan" => "Vulkan Video",
         "h264_amf" | "hevc_amf" => "AMD AMF",
         "h264_qsv" | "hevc_qsv" => "Intel Quick Sync",
         "h264_vaapi" | "hevc_vaapi" => "VAAPI",
@@ -580,168 +607,7 @@ pub struct ImageSequenceEncoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-const SEQUENCE_BYTES: u64 = 512 << 20;
-
-#[cfg(not(target_arch = "wasm32"))]
-impl ImageSequenceEncoder {
-    /// Open a sequence at `path` (e.g. `shot.png` — the numbered pattern is
-    /// derived beside it), sized `width`×`height`, stamped at `fps_num/fps_den`,
-    /// carrying `depth` bits per channel and stating `colour`.
-    // Eight plain values, each of which the caller genuinely chooses; a struct
-    // to carry them would be the same eight names one indirection further away.
-    #[allow(clippy::too_many_arguments)]
-    pub fn open(
-        path: &Path,
-        format: ImageFormat,
-        width: u32,
-        height: u32,
-        fps_num: i32,
-        fps_den: i32,
-        depth: BitDepth,
-        colour: ColourTags,
-    ) -> Result<Self, MediaError> {
-        // image2 reads every `%` in the name as a field of its own, a folder's
-        // included, so the ones that are only part of the path are doubled.
-        let literal = path.to_str().ok_or(MediaError::BadPath)?.replace('%', "%%");
-        let pattern = sequence_pattern(Path::new(&literal));
-        let cpath = CString::new(pattern.to_str().ok_or(MediaError::BadPath)?)
-            .map_err(|_| MediaError::BadPath)?;
-        let mut output = AVFormatContextOutput::create(&cpath).map_err(at("opening the file"))?;
-
-        let codec = AVCodec::find_encoder(format.codec_id()).ok_or_else(|| {
-            MediaError::Ffmpeg(format!(
-                "no {} encoder in this FFmpeg build",
-                format.label()
-            ))
-        })?;
-        let mut ctx = AVCodecContext::new(&codec);
-        let w =
-            i32::try_from(width).map_err(|_| MediaError::Ffmpeg("frame width overflows".into()))?;
-        let h = i32::try_from(height)
-            .map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
-        ctx.set_width(w);
-        ctx.set_height(h);
-        ctx.set_time_base(AVRational {
-            num: fps_den,
-            den: fps_num,
-        });
-        let pix_fmt = format.pix_fmt(depth);
-        // OpenEXR is always handed interleaved 32-bit floats whatever the
-        // file will store, because that is what the linear readback is;
-        // the encoder's own `format` option narrows to half on the way
-        // into the file.
-        let src_bytes_per_px = if format == ImageFormat::Exr {
-            16
-        } else {
-            4 * depth.bytes_per_channel()
-        };
-        ctx.set_pix_fmt(pix_fmt);
-        set_colour_tags(&mut ctx, colour);
-        // OpenEXR's own options: whether each sample is stored half or full,
-        // and how the scanlines are packed down. ZIP over sixteen scanline
-        // blocks is what a render farm writes and what every reader opens
-        // fastest; it is lossless, so the choice costs nothing but time.
-        let mut options = None;
-        if let Some(pixel_type) = format.exr_pixel_type(depth) {
-            let mut opts = rsmpeg::avutil::AVDictionary::new(
-                &CString::new("format").map_err(|_| MediaError::BadPath)?,
-                &CString::new(if pixel_type == 2 { "float" } else { "half" })
-                    .map_err(|_| MediaError::BadPath)?,
-                0,
-            );
-            opts = opts.set(
-                &CString::new("compression").map_err(|_| MediaError::BadPath)?,
-                &CString::new("zip16").map_err(|_| MediaError::BadPath)?,
-                0,
-            );
-            options = Some(opts);
-        }
-        let frame = u64::from(width) * u64::from(height) * src_bytes_per_px as u64;
-        let room = (SEQUENCE_BYTES / frame.max(1)).max(1);
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
-        // SAFETY: a plain field of a context that is ours and not yet open.
-        #[allow(unsafe_code)]
-        unsafe {
-            (*ctx.as_mut_ptr()).thread_count = cores.min(room) as i32;
-        }
-        ctx.open(options).map_err(at("opening the image encoder"))?;
-
-        {
-            let mut stream = output.new_stream();
-            stream.set_codecpar(ctx.extract_codecpar());
-            stream.set_time_base(AVRational {
-                num: fps_den,
-                den: fps_num,
-            });
-        }
-        output
-            .write_header(&mut None)
-            .map_err(at("writing the header"))?;
-
-        Ok(Self {
-            output,
-            video: ctx,
-            width: w,
-            height: h,
-            pix_fmt,
-            src_bytes_per_px,
-            swap16: format.swaps_16(depth),
-            next_pts: 0,
-            finished: false,
-        })
-    }
-
-    /// Encode one tightly-packed RGBA frame into the next numbered file. At
-    /// sixteen bits the samples are little-endian `u16`s, four per pixel —
-    /// what the pack stage produces, whatever byte order the file wants.
-    pub fn write_rgba(&mut self, rgba: &[u8]) -> Result<(), MediaError> {
-        let expect = frame_len(self.width, self.height, self.src_bytes_per_px)?;
-        if rgba.len() != expect {
-            return Err(MediaError::Ffmpeg(format!(
-                "frame size {} != expected {expect}",
-                rgba.len()
-            )));
-        }
-        let mut frame = AVFrame::new();
-        frame.set_width(self.width);
-        frame.set_height(self.height);
-        frame.set_format(self.pix_fmt);
-        frame
-            .alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        if self.pix_fmt == ffi::AV_PIX_FMT_GBRAPF32LE {
-            copy_planar_f32_into(&mut frame, rgba, self.width, self.height)?;
-        } else {
-            copy_pixels_into(
-                &mut frame,
-                rgba,
-                self.width,
-                self.height,
-                self.src_bytes_per_px,
-                self.swap16,
-            )?;
-        }
-        frame.set_pts(self.next_pts);
-        self.next_pts += 1;
-
-        self.video.send_frame(Some(&frame))?;
-        drain_packets(&mut self.video, &mut self.output, 0)
-    }
-
-    /// Flush the encoder and close the muxer. Idempotent, like the mp4 finish.
-    pub fn finish(&mut self) -> Result<(), MediaError> {
-        if self.finished {
-            return Ok(());
-        }
-        self.finished = true;
-        self.video.send_frame(None)?;
-        drain_packets(&mut self.video, &mut self.output, 0)?;
-        self.output
-            .write_trailer()
-            .map_err(at("finishing the file"))?;
-        Ok(())
-    }
-}
+mod images;
 
 /// Keep FFmpeg's own log lines out of the command line's output. Lumit says
 /// what went wrong in its own words.
@@ -766,24 +632,33 @@ struct AudioTrack {
     /// 1 or 2 — the interleave width of every buffer this track handles.
     channels: usize,
     frame_size: usize,
+    short_last_frame: bool,
     pending: Vec<f32>,
     /// Next frame's pts, counted in samples.
     next_pts: i64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+enum VideoInput {
+    Cpu {
+        source: AVFrame,
+        sws: SwsContext,
+        encode_pix_fmt: i32,
+    },
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    Vulkan(vulkan::Conversion),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 struct VideoTrack {
     ctx: AVCodecContext,
     encoder: &'static str,
-    sws: SwsContext,
-    encode_pix_fmt: i32,
-    src_pix_fmt: i32,
+    input: VideoInput,
     src_bytes_per_px: usize,
     width: i32,
     height: i32,
     next_pts: i64,
     colour: ColourTags,
-    filled: Option<AVFrame>,
 }
 
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
@@ -803,191 +678,21 @@ pub struct Encoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl Encoder {
-    /// Open a container: video per `video`, audio per `audio`, container
-    /// metadata per `metadata`. The video encoder is the first ladder rung
-    /// that survives a 16-frame test encode (docs/impl/media-io.md §7) —
-    /// hardware that fails at runtime falls through to the next rung, never
-    /// to an error, and software is always last so opening only fails when
-    /// even that is missing from the FFmpeg build.
-    ///
-    /// **Either stream may be absent, but not both.** `video: None` is the
-    /// audio-only export (an `.m4a` or a `.wav` of the comp's mix); `audio:
-    /// None` is a silent film. Nothing at all would be an empty file, which
-    /// is a caller bug and answers a typed error.
-    pub fn open(
-        path: &Path,
-        video: Option<&VideoSettings>,
-        audio: Option<&AudioSettings>,
-        metadata: &Metadata,
-    ) -> Result<Self, MediaError> {
-        Self::open_with_sound(path, video, audio, 0, metadata)
-    }
-
-    /// The FFmpeg name of the video encoder actually in use (e.g.
-    /// "h264_nvenc"); the audio codec's own name on an audio-only export.
-    pub fn encoder_name(&self) -> &'static str {
-        match (&self.video, &self.audio) {
-            (Some(v), _) => v.encoder,
-            (None, Some(a)) => match a.codec {
-                AudioCodec::Aac => "aac",
-                AudioCodec::PcmS16 => "pcm_s16le",
-                AudioCodec::PcmS24 => "pcm_s24le",
-                AudioCodec::PcmF32 => "pcm_f32le",
-                AudioCodec::Opus => "libopus",
-            },
-            (None, None) => "",
-        }
-    }
-
-    pub fn encoder_label(&self) -> &'static str {
-        match (&self.video, &self.audio) {
-            (Some(v), _) => encoder_label(v.encoder),
-            (None, Some(a)) => a.codec.label(),
-            (None, None) => "",
-        }
-    }
-
-    /// Encode one tightly-packed RGBA frame (sRGB-encoded display output), at
-    /// the depth the settings named.
-    pub fn write_rgba(&mut self, rgba: &[u8]) -> Result<(), MediaError> {
-        let Self { output, video, .. } = self;
-        let Some(track) = video.as_mut() else {
-            return Err(MediaError::Ffmpeg(
-                "this export was opened without a video stream".into(),
-            ));
-        };
-        let expect = frame_len(track.width, track.height, track.src_bytes_per_px)?;
-        if rgba.len() != expect {
-            return Err(MediaError::Ffmpeg(format!(
-                "frame size {} != expected {expect}",
-                rgba.len()
-            )));
-        }
-        let mut src = match track.filled.take() {
-            Some(mut kept) => {
-                kept.make_writable()
-                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-                kept
-            }
-            None => {
-                let mut src = AVFrame::new();
-                src.set_width(track.width);
-                src.set_height(track.height);
-                src.set_format(track.src_pix_fmt);
-                src.alloc_buffer()
-                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-                src
-            }
-        };
-        copy_pixels_into(
-            &mut src,
-            rgba,
-            track.width,
-            track.height,
-            track.src_bytes_per_px,
-            false,
-        )?;
-
-        let mut dst = AVFrame::new();
-        dst.set_width(track.width);
-        dst.set_height(track.height);
-        dst.set_format(track.encode_pix_fmt);
-        dst.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        // SAFETY: both frames were allocated above at the size and formats
-        // the context was built for, and nothing else is using any of them.
-        #[allow(unsafe_code)]
-        let scaled =
-            unsafe { ffi::sws_scale_frame(track.sws.as_mut_ptr(), dst.as_mut_ptr(), src.as_ptr()) };
-        if scaled < 0 {
-            return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
-        }
-        track.filled = Some(src);
-        send_picture(track, output, dst)
-    }
-
-    /// Queue interleaved f32 samples for the audio track — L R L R … at
-    /// stereo, one plain run at mono, always at the settings' channel count.
-    /// Whole AAC frames are encoded immediately; a trailing partial frame
-    /// waits for more samples (or for [`Self::finish`], which pads it with
-    /// silence — at most one AAC frame, ~21 ms, of quiet tail).
-    pub fn write_audio(&mut self, interleaved: &[f32]) -> Result<(), MediaError> {
-        let Self { output, audio, .. } = self;
-        let Some(track) = audio.as_mut() else {
-            return Err(MediaError::Ffmpeg(
-                "this export was opened without an audio stream".into(),
-            ));
-        };
-        track.pending.extend_from_slice(interleaved);
-        pump_audio(track, output, false)
-    }
-
-    /// As [`Self::write_audio`], for the audio stream at place `stream`
-    /// counted from nought: the first, or one of those
-    /// [`Self::open_with_sound`] added after it.
-    pub fn write_audio_stream(
-        &mut self,
-        stream: usize,
-        interleaved: &[f32],
-    ) -> Result<(), MediaError> {
-        let Some(after_first) = stream.checked_sub(1) else {
-            return self.write_audio(interleaved);
-        };
-        let Self {
-            output, more_audio, ..
-        } = self;
-        let Some(track) = more_audio.get_mut(after_first) else {
-            return Err(MediaError::Ffmpeg(
-                "this file was opened without that audio stream".into(),
-            ));
-        };
-        track.pending.extend_from_slice(interleaved);
-        pump_audio(track, output, false)
-    }
-
-    /// Flush both encoders and write the container trailer. Must be called
-    /// exactly once; calling again is a no-op.
-    pub fn finish(&mut self) -> Result<(), MediaError> {
-        if self.finished {
-            return Ok(());
-        }
-        self.finished = true;
-        let Self {
-            output,
-            video,
-            audio,
-            more_audio,
-            ..
-        } = self;
-        if let Some(track) = video.as_mut() {
-            track.ctx.send_frame(None)?;
-            drain_packets(&mut track.ctx, output, 0)?;
-        }
-        for track in audio.iter_mut().chain(more_audio) {
-            pump_audio(track, output, true)?;
-            track.ctx.send_frame(None)?;
-            drain_packets(&mut track.ctx, output, track.stream_index)?;
-        }
-        self.output
-            .write_trailer()
-            .map_err(at("finishing the file"))?;
-        Ok(())
-    }
-}
+mod card;
+#[cfg(not(target_arch = "wasm32"))]
+mod writer;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn send_picture(
+fn write_video_frame(
     track: &mut VideoTrack,
     output: &mut AVFormatContextOutput,
-    picture: AVFrame,
+    mut dst: AVFrame,
 ) -> Result<(), MediaError> {
-    let mut picture = crate::vaapi::to_device(&mut track.ctx, picture)?;
-    picture.set_pts(track.next_pts);
+    dst.set_pts(track.next_pts);
+    stamp_colour(&mut dst, track.colour);
+    track.ctx.send_frame(Some(&dst))?;
     track.next_pts += 1;
-    stamp_colour(&mut picture, track.colour);
-    track.ctx.send_frame(Some(&picture))?;
-    drain_packets(&mut track.ctx, output, 0)
+    drain_packets(&mut track.ctx, output, 0, false)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1026,7 +731,7 @@ fn open_video(
     ahead: Option<Ahead>,
 ) -> Result<VideoTrack, MediaError> {
     let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
-    let (ctx, encoder, driver_headers) = ready
+    let (ctx, encoder, headers) = ready
         .or_else(|| pick_encoder(video, global_header))
         .ok_or_else(|| {
             MediaError::Ffmpeg(format!(
@@ -1035,13 +740,32 @@ fn open_video(
             ))
         })?;
 
+    video_track(
+        output,
+        video,
+        encoder,
+        ctx,
+        None,
+        headers.filter(|_| global_header),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn video_track(
+    output: &mut AVFormatContextOutput,
+    video: &VideoSettings,
+    encoder: &'static str,
+    ctx: AVCodecContext,
+    input: Option<VideoInput>,
+    driver_headers: Option<Vec<u8>>,
+) -> Result<VideoTrack, MediaError> {
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
     let apple_hevc = video.codec == VideoCodec::Hevc
         && matches!(output.oformat().name().to_bytes(), b"mp4" | b"mov");
     {
         let mut par = ctx.extract_codecpar();
-        if let Some(headers) = driver_headers.filter(|_| global_header) {
+        if let Some(headers) = driver_headers {
             crate::vaapi::set_headers(&mut par, &headers)?;
         }
         if apple_hevc {
@@ -1072,21 +796,33 @@ fn open_video(
             ))
         }
     };
-    let mut sws = sliced_scaler(width, height, src_pix_fmt, encode_pix_fmt)?;
-    crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
+    let input = match input {
+        Some(ready) => ready,
+        None => {
+            let mut sws = sliced_scaler(width, height, src_pix_fmt, encode_pix_fmt)?;
+            crate::probe::use_yuv_matrix(&mut sws, video.colour.av().2, height, false);
 
+            let mut source = AVFrame::new();
+            source.set_width(width);
+            source.set_height(height);
+            source.set_format(src_pix_fmt);
+            source.alloc_buffer()?;
+            VideoInput::Cpu {
+                source,
+                sws,
+                encode_pix_fmt,
+            }
+        }
+    };
     Ok(VideoTrack {
         ctx,
         encoder,
-        sws,
-        encode_pix_fmt,
-        src_pix_fmt,
+        input,
         src_bytes_per_px,
         width,
         height,
         next_pts: 0,
         colour: video.colour,
-        filled: None,
     })
 }
 
@@ -1126,6 +862,9 @@ fn sliced_scaler(width: i32, height: i32, from: i32, to: i32) -> Result<SwsConte
 /// these bytes land in the file.
 #[cfg(not(target_arch = "wasm32"))]
 fn set_container_metadata(output: &mut AVFormatContextOutput, metadata: &Metadata) {
+    if metadata.is_empty() {
+        return;
+    }
     let mut dict: *mut ffi::AVDictionary = std::ptr::null_mut();
     for (key, value) in metadata.iter() {
         let (Ok(k), Ok(v)) = (CString::new(key), CString::new(value)) else {
@@ -1160,301 +899,11 @@ fn set_container_metadata(output: &mut AVFormatContextOutput, metadata: &Metadat
 /// and the real open so a rung is only picked with the exact options it will
 /// run with.
 #[cfg(not(target_arch = "wasm32"))]
-fn build_video_ctx(
-    name: &str,
-    v: &VideoSettings,
-    global_header: bool,
-) -> Result<AVCodecContext, MediaError> {
-    let cname = CString::new(name).map_err(|_| MediaError::BadPath)?;
-    let codec = AVCodec::find_encoder_by_name(&cname)
-        .ok_or_else(|| MediaError::Ffmpeg(format!("encoder {name} not in this FFmpeg build")))?;
-    let mut ctx = AVCodecContext::new(&codec);
-    let width =
-        i32::try_from(v.width).map_err(|_| MediaError::Ffmpeg("frame width overflows".into()))?;
-    let height =
-        i32::try_from(v.height).map_err(|_| MediaError::Ffmpeg("frame height overflows".into()))?;
-    ctx.set_width(width);
-    ctx.set_height(height);
-    ctx.set_time_base(AVRational {
-        num: v.fps_den,
-        den: v.fps_num,
-    });
-    ctx.set_framerate(AVRational {
-        num: v.fps_num,
-        den: v.fps_den,
-    });
-    ctx.set_pix_fmt(pix_fmt_for(v.codec, name));
-    if name.ends_with("_vaapi") {
-        crate::vaapi::attach(&mut ctx, width, height)?;
-    }
-    ctx.set_gop_size(30);
-    if let Some(rate) = v.bit_rate {
-        ctx.set_bit_rate(rate);
-    }
-    if global_header {
-        // mp4 wants codec parameters up front, not repeated in-band.
-        ctx.set_flags(ctx.flags | ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32);
-    }
-    // H.264 high profile (docs/06 §7.5) and the VBR peak. These are plain
-    // context fields rsmpeg has no safe setter for yet; written directly
-    // rather than through an options dictionary because rsmpeg's
-    // `open(Some(dict))` error path double-frees the dictionary when a
-    // hardware encoder refuses to open — exactly the case the ladder must
-    // survive.
-    let profile = (v.codec == VideoCodec::H264).then_some(ffi::AV_PROFILE_H264_HIGH as i32);
-    // Constant bitrate: the floor and the ceiling are the target itself.
-    let cbr = v.bit_rate.filter(|_| v.cbr);
-    set_rate_and_profile(&mut ctx, profile, cbr.or(v.max_rate));
-    if let Some(rate) = cbr {
-        // SAFETY: as in `set_rate_and_profile`: the context is ours and not
-        // yet open, and `rc_min_rate` is a plain field `avcodec_open2` reads.
-        #[allow(unsafe_code)]
-        unsafe {
-            (*ctx.as_mut_ptr()).rc_min_rate = rate;
-        }
-        // Each encoder's own word for it. libvpx and Quick Sync read a floor
-        // equal to the ceiling as CBR already, and x265 holds to its buffer.
-        match name {
-            "libx264" => set_private_option(&mut ctx, c"nal-hrd", c"cbr"),
-            n if n.ends_with("_nvenc") || n.ends_with("_amf") => {
-                set_private_option(&mut ctx, c"rc", c"cbr");
-            }
-            _ => {}
-        }
-    }
-    if v.codec == VideoCodec::Vp9 {
-        // A sensible speed for a delivery file, every core in use, and with
-        // no bitrate asked for, constant quality rather than libvpx's own
-        // starved default.
-        set_private_option(&mut ctx, c"deadline", c"good");
-        set_private_option(&mut ctx, c"cpu-used", c"4");
-        set_private_option(&mut ctx, c"row-mt", c"1");
-        // SAFETY: a plain field of a context that is ours and not yet open.
-        #[allow(unsafe_code)]
-        unsafe {
-            (*ctx.as_mut_ptr()).thread_count = 0;
-        }
-        if v.bit_rate.is_none() {
-            set_private_option(&mut ctx, c"crf", c"31");
-            ctx.set_bit_rate(0);
-        }
-    }
-    set_colour_tags(&mut ctx, v.colour);
-    if let Some(p) = v.codec.prores_profile() {
-        // SAFETY: the context is ours and not yet open, `priv_data` is the
-        // prores_ks options block `AVCodecContext::new` allocated, and the
-        // name is a NUL-terminated literal. Both are plain option writes.
-        #[allow(unsafe_code)]
-        unsafe {
-            let raw = ctx.as_mut_ptr();
-            ffi::av_opt_set_int((*raw).priv_data, c"profile".as_ptr(), p, 0);
-            // libavcodec runs one thread unless told; ProRes splits well.
-            (*raw).thread_count = 0;
-        }
-    }
-    ctx.open(None)?;
-    // Some VAAPI drivers can't write the stream header an mp4 needs up
-    // front, and many players won't open the file without it.
-    if global_header && name.ends_with("_vaapi") && ctx.extradata_size == 0 {
-        return Err(MediaError::Ffmpeg(
-            "the VAAPI driver gave no stream header".into(),
-        ));
-    }
-    Ok(ctx)
-}
-
-/// Prove an encoder actually works at the export's exact size and rate by
-/// encoding 16 blank frames (docs/impl/media-io.md §7: hardware encoders
-/// fail late and weirdly — a build can carry NVENC on a machine with no
-/// NVIDIA driver, or the driver can be out of sessions). Errors mean "next
-/// rung, please", never a failed export.
+mod context;
 #[cfg(not(target_arch = "wasm32"))]
-fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaError> {
-    let mut headers = None;
-    let mut keep = |packet: &[u8]| {
-        if name == "hevc_vaapi" && headers.is_none() {
-            headers = crate::vaapi::hevc_headers(packet);
-        }
-    };
-    let mut ctx = build_video_ctx(name, v, false)?;
-    let blank = blank_frame(pix_fmt_for(v.codec, name), v.width, v.height)?;
-    for n in 0..16 {
-        let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
-        frame.set_pts(n);
-        ctx.send_frame(Some(&frame))?;
-        read_packets(&mut ctx, &mut keep)?;
-    }
-    ctx.send_frame(None)?;
-    read_packets(&mut ctx, &mut keep)?;
-    Ok(headers)
-}
-
+use context::*;
 #[cfg(not(target_arch = "wasm32"))]
-fn read_packets(ctx: &mut AVCodecContext, seen: &mut impl FnMut(&[u8])) -> Result<(), MediaError> {
-    loop {
-        match ctx.receive_packet() {
-            Ok(packet) => {
-                if let (false, Ok(len)) = (packet.data.is_null(), usize::try_from(packet.size)) {
-                    // SAFETY: the packet owns `size` readable bytes at `data`.
-                    #[allow(unsafe_code)]
-                    seen(unsafe { std::slice::from_raw_parts(packet.data, len) });
-                }
-            }
-            Err(rsmpeg::error::RsmpegError::EncoderDrainError)
-            | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),
-            Err(e) => return Err(e.into()),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn open_audio(
-    output: &mut AVFormatContextOutput,
-    a: &AudioSettings,
-    global_header: bool,
-) -> Result<AudioTrack, MediaError> {
-    // Opus by libopus: FFmpeg's own Opus encoder is still experimental.
-    let codec = if a.codec == AudioCodec::Opus {
-        AVCodec::find_encoder_by_name(c"libopus")
-    } else {
-        AVCodec::find_encoder(a.codec.codec_id())
-    }
-    .ok_or_else(|| MediaError::Ffmpeg(format!("no {} encoder linked", a.codec.label())))?;
-    let mut ctx = AVCodecContext::new(&codec);
-    let rate =
-        i32::try_from(a.rate).map_err(|_| MediaError::Ffmpeg("audio rate overflows".into()))?;
-    ctx.set_sample_rate(rate);
-    let channels = i32::from(a.channels.clamp(1, 2));
-    ctx.set_ch_layout(AVChannelLayout::from_nb_channels(channels).into_inner());
-    ctx.set_sample_fmt(a.codec.sample_fmt());
-    // PCM has no bitrate to choose — it is exactly rate × channels × depth —
-    // and asking for one confuses the encoder rather than obeying.
-    if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
-        ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
-    }
-    ctx.set_time_base(AVRational { num: 1, den: rate });
-    if global_header {
-        ctx.set_flags(ctx.flags | ffi::AV_CODEC_FLAG_GLOBAL_HEADER as i32);
-    }
-    ctx.open(None).map_err(at("opening the audio encoder"))?;
-    let frame_size = usize::try_from(ctx.frame_size).unwrap_or(0);
-    let frame_size = if frame_size == 0 { 1024 } else { frame_size };
-
-    let stream_index = {
-        let mut stream = output.new_stream();
-        stream.set_codecpar(ctx.extract_codecpar());
-        stream.set_time_base(AVRational { num: 1, den: rate });
-        usize::try_from(stream.index).unwrap_or(1)
-    };
-
-    Ok(AudioTrack {
-        ctx,
-        codec: a.codec,
-        stream_index,
-        rate: a.rate,
-        channels: channels as usize,
-        frame_size,
-        pending: Vec::new(),
-        next_pts: 0,
-    })
-}
-
-/// Encode every whole frame waiting in the track's pending buffer; at EOF
-/// PCM writes the final partial frame as it is, and a compressed codec pads
-/// it with silence to a whole frame (safer than a short last frame there).
-#[cfg(not(target_arch = "wasm32"))]
-fn pump_audio(
-    track: &mut AudioTrack,
-    output: &mut AVFormatContextOutput,
-    at_eof: bool,
-) -> Result<(), MediaError> {
-    let chunk = track.frame_size * track.channels;
-    if at_eof {
-        let partial = track.pending.len() % chunk;
-        if partial != 0 && !track.codec.is_pcm() {
-            track
-                .pending
-                .resize(track.pending.len() + (chunk - partial), 0.0);
-        }
-    }
-    // Take the buffer out for the loop (encode_audio_frame needs the whole
-    // track mutably), then hand back whatever a partial tail leaves over.
-    let pending = std::mem::take(&mut track.pending);
-    let mut consumed = 0;
-    while pending.len() - consumed >= chunk {
-        encode_audio_frame(track, output, &pending[consumed..consumed + chunk])?;
-        consumed += chunk;
-    }
-    if at_eof && consumed < pending.len() {
-        encode_audio_frame(track, output, &pending[consumed..])?;
-        consumed = pending.len();
-    }
-    track.pending = pending;
-    track.pending.drain(..consumed);
-    Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn encode_audio_frame(
-    track: &mut AudioTrack,
-    output: &mut AVFormatContextOutput,
-    interleaved: &[f32],
-) -> Result<(), MediaError> {
-    let chans = track.channels;
-    let n = interleaved.len() / chans.max(1);
-    let mut frame = AVFrame::new();
-    frame.set_format(track.codec.sample_fmt());
-    frame.set_ch_layout(
-        AVChannelLayout::from_nb_channels(i32::try_from(chans).unwrap_or(2)).into_inner(),
-    );
-    frame.set_sample_rate(
-        i32::try_from(track.rate).map_err(|_| MediaError::Ffmpeg("audio rate overflows".into()))?,
-    );
-    frame.set_nb_samples(
-        i32::try_from(n).map_err(|_| MediaError::Ffmpeg("audio frame size overflows".into()))?,
-    );
-    frame
-        .alloc_buffer()
-        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-    match track.codec {
-        AudioCodec::Aac => {
-            for ch in 0..chans {
-                let plane = plane_f32_mut(frame.data[ch], n)?;
-                for (dst, src) in plane
-                    .iter_mut()
-                    .zip(interleaved.iter().skip(ch).step_by(chans))
-                {
-                    *dst = *src;
-                }
-            }
-        }
-        AudioCodec::PcmS16 => {
-            // Packed 16-bit: one plane, L R L R …, each sample scaled and
-            // clamped rather than wrapped — a signal over full scale must
-            // clip, not fold over into the opposite sign.
-            let out = plane_i16_mut(frame.data[0], n * chans)?;
-            for (dst, src) in out.iter_mut().zip(interleaved.iter()) {
-                *dst = f32_to_i16(*src);
-            }
-        }
-        AudioCodec::PcmS24 => {
-            // Packed 32-bit, of which `pcm_s24le` writes the top three bytes:
-            // the same clamp, scaled to the wider full scale.
-            let out = plane_i32_mut(frame.data[0], n * chans)?;
-            for (dst, src) in out.iter_mut().zip(interleaved.iter()) {
-                *dst = f32_to_i32(*src);
-            }
-        }
-        AudioCodec::PcmF32 | AudioCodec::Opus => {
-            let out = plane_f32_mut(frame.data[0], n * chans)?;
-            out.copy_from_slice(&interleaved[..n * chans]);
-        }
-    }
-    frame.set_pts(track.next_pts);
-    track.next_pts += i64::try_from(n).unwrap_or(0);
-    track.ctx.send_frame(Some(&frame))?;
-    drain_packets(&mut track.ctx, output, track.stream_index)
-}
+pub mod prefix;
 
 /// Move every ready packet from `ctx` into the container, interleaved with
 /// the other stream and rescaled from the encoder's timebase to the
@@ -1465,6 +914,7 @@ fn drain_packets(
     ctx: &mut AVCodecContext,
     output: &mut AVFormatContextOutput,
     stream_index: usize,
+    at_eof: bool,
 ) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
@@ -1491,6 +941,7 @@ fn drain_packets(
                     .interleaved_write_frame(&mut packet)
                     .map_err(at("writing to the file"))?;
             }
+            Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),
             Err(e) => return Err(e.into()),
@@ -1519,612 +970,6 @@ fn dict_set(dict: Option<AVDictionary>, key: &str, value: &str) -> Option<AVDict
     })
 }
 
-/// One of the encoder's own options, by name, before it opens. An encoder
-/// without it leaves it unread, which is the answer wanted: the option is
-/// a refinement, never what makes the file.
-#[cfg(not(target_arch = "wasm32"))]
-fn set_private_option(ctx: &mut AVCodecContext, key: &std::ffi::CStr, value: &std::ffi::CStr) {
-    // SAFETY: the context is ours and not yet open, `priv_data` is the
-    // options block `AVCodecContext::new` allocated for this encoder, and both
-    // strings are NUL-terminated and alive for the call, which copies them.
-    #[allow(unsafe_code)]
-    unsafe {
-        let raw = ctx.as_mut_ptr();
-        if !(*raw).priv_data.is_null() {
-            ffi::av_opt_set((*raw).priv_data, key.as_ptr(), value.as_ptr(), 0);
-        }
-    }
-}
-
-/// Write the profile and VBR-peak fields rsmpeg's safe setters do not cover:
-/// one audited raw-struct touch, before `open`, on a context we exclusively
-/// own — the same discipline as the plane helpers below.
-#[cfg(not(target_arch = "wasm32"))]
-fn set_rate_and_profile(ctx: &mut AVCodecContext, profile: Option<i32>, max_rate: Option<i64>) {
-    // SAFETY: `as_mut_ptr` yields the context this wrapper exclusively owns
-    // (no FFmpeg call is running concurrently), and `profile`,
-    // `rc_max_rate`, `rc_buffer_size` are plain integer fields that
-    // `avcodec_open2` reads later.
-    #[allow(unsafe_code)]
-    unsafe {
-        let raw = ctx.as_mut_ptr();
-        if let Some(p) = profile {
-            (*raw).profile = p;
-        }
-        if let Some(peak) = max_rate {
-            (*raw).rc_max_rate = peak;
-            // Decoder buffer: two seconds' worth of peak is the customary
-            // VBV window; clamped because the field is 32-bit.
-            (*raw).rc_buffer_size =
-                i32::try_from(peak.saturating_mul(2).min(i64::from(i32::MAX))).unwrap_or(i32::MAX);
-        }
-    }
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    fn video_settings(codec: VideoCodec, w: u32, h: u32) -> VideoSettings {
-        VideoSettings {
-            codec,
-            width: w,
-            height: h,
-            fps_num: 60,
-            fps_den: 1,
-            bit_rate: None,
-            max_rate: None,
-            cbr: false,
-            colour: ColourTags::Srgb,
-            depth: BitDepth::Eight,
-        }
-    }
-
-    #[test]
-    fn pick_falls_through_hardware_that_fails_to_open() {
-        let candidates = encoder_candidates(VideoCodec::H264);
-        let picked = pick_first_working(candidates, |name| name == "libx264");
-        assert_eq!(picked, Some("libx264"));
-        let picked = pick_first_working(candidates, |name| {
-            name.ends_with("_nvenc") || name.starts_with("libx")
-        });
-        assert_eq!(picked, Some("h264_nvenc"));
-    }
-
-    #[test]
-    fn encoded_file_round_trips_through_our_own_probe_and_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out.mp4");
-        let (w, h, frames) = (320u32, 240u32, 90usize);
-
-        let mut enc = Encoder::open(
-            &path,
-            Some(&video_settings(VideoCodec::H264, w, h)),
-            None,
-            &Metadata::new(),
-        )
-        .unwrap();
-        let mut rgba = vec![0u8; (w * h * 4) as usize];
-        for f in 0..frames {
-            for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
-                let x = (i as u32 % w) as u8;
-                px[0] = x.wrapping_add(f as u8);
-                px[1] = (f * 2) as u8;
-                px[2] = 128;
-                px[3] = 255;
-            }
-            enc.write_rgba(&rgba).unwrap();
-        }
-        enc.finish().unwrap();
-
-        let probe = crate::probe::probe(&path).unwrap();
-        let video = probe.video.unwrap();
-        assert_eq!((video.width, video.height), (w, h));
-        // Container-declared average rate is advisory (rounding-prone);
-        // the frame index's pts-derived estimate is what Lumit trusts.
-        assert!((video.fps() - 60.0).abs() < 1.5, "fps {}", video.fps());
-        assert!((probe.duration_seconds - 1.5).abs() < 0.1);
-
-        let index = crate::index::build_frame_index(&path).unwrap();
-        assert_eq!(index.frame_count(), frames);
-        assert!(!index.vfr);
-        assert!(
-            (index.fps_estimate() - 60.0).abs() < 0.01,
-            "index fps {}",
-            index.fps_estimate()
-        );
-    }
-
-    /// HEVC is a first-class delivery codec now: the ladder must open one
-    /// (hardware or x265) and the result must probe as HEVC, tagged `hvc1`
-    /// so Apple's players open it.
-    #[test]
-    fn hevc_round_trips_through_our_own_probe() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out-hevc.mp4");
-        let mut enc = Encoder::open(
-            &path,
-            Some(&video_settings(VideoCodec::Hevc, 320, 240)),
-            None,
-            &Metadata::new(),
-        )
-        .unwrap();
-        eprintln!("hevc ladder picked: {}", enc.encoder_name());
-        let rgba = vec![90u8; 320 * 240 * 4];
-        for _ in 0..30 {
-            enc.write_rgba(&rgba).unwrap();
-        }
-        enc.finish().unwrap();
-        let probe = crate::probe::probe(&path).unwrap();
-        let video = probe.video.unwrap();
-        assert_eq!(video.codec, "hevc");
-        assert_eq!((video.width, video.height), (320, 240));
-        let input = crate::probe::open_input(&(&path).into()).unwrap();
-        let tag = input.streams()[0].codecpar().codec_tag;
-        assert_eq!(&tag.to_le_bytes(), b"hvc1");
-    }
-
-    /// A file tagged BT.709 holds BT.709 YUV, and reads back as the colour
-    /// that went in. Writing BT.601 under a 709 tag turned red orange in every
-    /// other player while Lumit, reading 601 too, saw nothing wrong.
-    #[test]
-    fn video_is_written_and_read_in_the_matrix_it_states() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("matrix.mp4");
-        let (w, h) = (1280u32, 720u32);
-        let mut enc = Encoder::open(
-            &path,
-            Some(&video_settings(VideoCodec::H264, w, h)),
-            None,
-            &Metadata::new(),
-        )
-        .unwrap();
-        let rgba = [200u8, 60, 40, 255].repeat((w * h) as usize);
-        for _ in 0..4 {
-            enc.write_rgba(&rgba).unwrap();
-        }
-        enc.finish().unwrap();
-
-        let index = crate::index::build_frame_index(&path).unwrap();
-        let mut dec = crate::decode::VideoDecoder::open(&path, index).unwrap();
-        let mid = (h / 2 * w + w / 2) as usize;
-        // The luma tap reads full range: BT.709 luma of (200, 60, 40) is 88,
-        // BT.601's is 100.
-        let y = dec.frame_luma(0).unwrap().luma[mid] * 255.0;
-        assert!((y - 88.0).abs() < 2.0, "stored luma {y}");
-        let px = &dec.frame_rgba(0, None).unwrap().rgba[mid * 4..mid * 4 + 3];
-        for (got, want) in px.iter().zip([200u8, 60, 40]) {
-            assert!(got.abs_diff(want) <= 3, "read back {px:?}");
-        }
-    }
-
-    /// Every ProRes kind opens, writes a .mov with PCM sound, and comes back
-    /// tagged as the profile it claims. The tag is what an editor reads to
-    /// know which ProRes it has, and whether it holds alpha.
-    #[test]
-    fn prores_round_trips_through_our_own_probe() {
-        let dir = tempfile::tempdir().unwrap();
-        for (codec, tag) in [
-            (VideoCodec::ProRes422Proxy, b"apco"),
-            (VideoCodec::ProRes422Lt, b"apcs"),
-            (VideoCodec::ProRes422, b"apcn"),
-            (VideoCodec::ProRes422Hq, b"apch"),
-            (VideoCodec::ProRes4444, b"ap4h"),
-            (VideoCodec::ProRes4444Xq, b"ap4x"),
-        ] {
-            let path = dir.path().join(format!("{}.mov", codec.label()));
-            let mut enc = Encoder::open(
-                &path,
-                Some(&video_settings(codec, 320, 240)),
-                Some(&AudioSettings {
-                    rate: 48_000,
-                    bit_rate: 0,
-                    codec: AudioCodec::PcmS24,
-                    channels: 2,
-                }),
-                &Metadata::new(),
-            )
-            .unwrap();
-            let rgba = vec![90u8; 320 * 240 * 4];
-            for _ in 0..30 {
-                enc.write_rgba(&rgba).unwrap();
-                enc.write_audio(&[0.0; 1600 * 2]).unwrap();
-            }
-            enc.finish().unwrap();
-            let probe = crate::probe::probe(&path).unwrap();
-            let video = probe.video.unwrap();
-            assert_eq!(video.codec, "prores");
-            assert_eq!((video.width, video.height), (320, 240));
-            let input = crate::probe::open_input(&(&path).into()).unwrap();
-            let stream_tag = input.streams()[0].codecpar().codec_tag;
-            assert_eq!(&stream_tag.to_le_bytes(), tag);
-        }
-
-        let path = dir.path().join("deep.mov");
-        let mut v = video_settings(VideoCodec::ProRes422Hq, 320, 240);
-        v.depth = BitDepth::Sixteen;
-        let mut enc = Encoder::open(&path, Some(&v), None, &Metadata::new()).unwrap();
-        let grey = [0x60e0u16, 0x60e0, 0x60e0, 0xffff]
-            .map(u16::to_le_bytes)
-            .concat()
-            .repeat(320 * 240);
-        enc.write_rgba(&grey).unwrap();
-        enc.finish().unwrap();
-        let index = crate::index::build_frame_index(&path).unwrap();
-        let mut dec = crate::decode::VideoDecoder::open(&path, index).unwrap();
-        let frame = dec.frame_rgba(0, None).unwrap();
-        assert_eq!(frame.format, crate::decode::PixelFormat::Srgb16);
-        let red = u16::from_le_bytes([frame.rgba[0], frame.rgba[1]]);
-        assert!(red.abs_diff(0x60e0) <= 160, "read back {red:#x}");
-    }
-
-    #[test]
-    fn webm_and_animation_keep_their_alpha() {
-        let dir = tempfile::tempdir().unwrap();
-        for (codec, name, audio) in [
-            (VideoCodec::Vp9, "vp9", AudioCodec::Opus),
-            (VideoCodec::QtAnimation, "qtrle", AudioCodec::PcmS16),
-        ] {
-            let path = dir.path().join(format!("clip.{}", codec.extension()));
-            let mut enc = Encoder::open(
-                &path,
-                Some(&video_settings(codec, 320, 240)),
-                Some(&AudioSettings {
-                    rate: 48_000,
-                    bit_rate: 128_000,
-                    codec: audio,
-                    channels: 2,
-                }),
-                &Metadata::new(),
-            )
-            .unwrap();
-            let mut rgba = Vec::with_capacity(320 * 240 * 4);
-            for _ in 0..240 {
-                for x in 0..320 {
-                    rgba.extend_from_slice(if x < 160 {
-                        &[120, 120, 120, 255]
-                    } else {
-                        &[0, 0, 0, 0]
-                    });
-                }
-            }
-            for _ in 0..20 {
-                enc.write_rgba(&rgba).unwrap();
-                enc.write_audio(&[0.0; 1600 * 2]).unwrap();
-            }
-            enc.finish().unwrap();
-            let probe = crate::probe::probe(&path).unwrap();
-            let video = probe.video.unwrap();
-            assert_eq!(video.codec, name);
-            assert_eq!((video.width, video.height), (320, 240));
-            assert!(probe.audio.is_some(), "{name} carries its sound");
-        }
-    }
-
-    #[test]
-    fn a_constant_bitrate_h264_opens_and_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("cbr.mp4");
-        let mut v = video_settings(VideoCodec::H264, 320, 240);
-        v.bit_rate = Some(2_000_000);
-        v.cbr = true;
-        let mut enc = Encoder::open(&path, Some(&v), None, &Metadata::new()).unwrap();
-        let rgba = vec![90u8; 320 * 240 * 4];
-        for _ in 0..30 {
-            enc.write_rgba(&rgba).unwrap();
-        }
-        enc.finish().unwrap();
-        assert_eq!(
-            crate::probe::probe(&path).unwrap().video.unwrap().codec,
-            "h264"
-        );
-    }
-
-    /// Every sample rate, sample width and channel layout the export dialog
-    /// offers, opened against the real encoders and read back with our own
-    /// probe. This is the capability table's evidence: the rates and depths
-    /// `lumit_render::export` refuses are refused because the encoders here
-    /// were asked, not because a list was guessed at.
-    #[test]
-    fn every_offered_rate_depth_and_layout_round_trips() {
-        let dir = tempfile::tempdir().unwrap();
-        for (ext, codec, name) in [
-            ("m4a", AudioCodec::Aac, "aac"),
-            ("wav", AudioCodec::PcmS16, "pcm_s16le"),
-            ("wav", AudioCodec::PcmS24, "pcm_s24le"),
-            ("wav", AudioCodec::PcmF32, "pcm_f32le"),
-        ] {
-            for rate in [44_100u32, 48_000, 96_000] {
-                for channels in [1u16, 2] {
-                    let path = dir
-                        .path()
-                        .join(format!("sound-{name}-{rate}-{channels}.{ext}"));
-                    let mut enc = Encoder::open(
-                        &path,
-                        None,
-                        Some(&AudioSettings {
-                            rate,
-                            bit_rate: 320_000,
-                            codec,
-                            channels,
-                        }),
-                        &Metadata::new(),
-                    )
-                    .unwrap_or_else(|e| panic!("{name} at {rate} Hz, {channels} ch: {e}"));
-                    let frames = rate as usize / 2;
-                    let samples: Vec<f32> = vec![0.5; frames * usize::from(channels)];
-                    enc.write_audio(&samples).unwrap();
-                    enc.finish().unwrap();
-
-                    let probe = crate::probe::probe(&path).unwrap();
-                    let audio = probe.audio.expect("it is all sound");
-                    assert_eq!(
-                        (audio.sample_rate as u32, audio.channels as u16),
-                        (rate, channels),
-                        "{name} at {rate} Hz, {channels} ch came back wrong"
-                    );
-                    assert_eq!(audio.codec, name);
-
-                    if codec != AudioCodec::Aac {
-                        let back = crate::audio::decode_all(&path, rate).unwrap();
-                        let mid = back.samples.len() / 2;
-                        // The reader always hands back stereo, so a mono file
-                        // arrives up-mixed — and swresample spreads one
-                        // channel across two at -3 dB, preserving its power.
-                        // That is the opposite direction from our own
-                        // fold-down and is allowed to use the opposite law.
-                        let expect = if channels == 1 {
-                            0.5 / std::f32::consts::SQRT_2
-                        } else {
-                            0.5
-                        };
-                        assert!(
-                            (back.samples[mid] - expect).abs() < 1e-3,
-                            "{name} at {channels} ch came back at {}",
-                            back.samples[mid]
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn audio_round_trips_interleaved_with_video() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("out-av.mp4");
-        let (w, h, fps, frames) = (320u32, 240u32, 60.0f64, 90usize);
-        let rate = 48_000u32;
-        let mut enc = Encoder::open(
-            &path,
-            Some(&video_settings(VideoCodec::H264, w, h)),
-            Some(&AudioSettings {
-                rate,
-                bit_rate: 320_000,
-                codec: AudioCodec::Aac,
-                channels: 2,
-            }),
-            &Metadata::new(),
-        )
-        .unwrap();
-
-        let rgba = vec![64u8; (w * h * 4) as usize];
-        let total_samples = ((frames as f64 / fps) * f64::from(rate)).round() as usize;
-        let sine: Vec<f32> = (0..total_samples)
-            .flat_map(|i| {
-                let s = 0.5
-                    * (2.0 * std::f64::consts::PI * 440.0 * (i as f64) / f64::from(rate)).sin()
-                        as f32;
-                [s, s]
-            })
-            .collect();
-        let mut fed = 0usize;
-        for n in 0..frames {
-            enc.write_rgba(&rgba).unwrap();
-            let upto = (((n + 1) as f64 / fps) * f64::from(rate)).round() as usize;
-            let upto = upto.min(total_samples);
-            enc.write_audio(&sine[fed * 2..upto * 2]).unwrap();
-            fed = upto;
-        }
-        enc.finish().unwrap();
-
-        let probe = crate::probe::probe(&path).unwrap();
-        assert!(probe.video.is_some());
-        let audio = probe.audio.expect("exported file must carry audio");
-        assert_eq!(audio.sample_rate, 48_000);
-        assert_eq!(audio.channels, 2);
-        assert_eq!(audio.codec, "aac");
-        assert!(
-            (probe.duration_seconds - 1.5).abs() < 0.15,
-            "duration {}",
-            probe.duration_seconds
-        );
-
-        let buf = crate::audio::decode_all(&path, rate).unwrap();
-        assert!(
-            (buf.duration_seconds() - 1.5).abs() < 0.15,
-            "audio duration {}",
-            buf.duration_seconds()
-        );
-        let mid = &buf.samples[buf.samples.len() / 4..buf.samples.len() / 2];
-        let rms = (mid
-            .iter()
-            .map(|s| f64::from(*s) * f64::from(*s))
-            .sum::<f64>()
-            / mid.len() as f64)
-            .sqrt();
-        // RMS of a 0.5-amplitude sine is 0.5/√2 ≈ 0.354 (AAC lossy: ±10%).
-        assert!((rms - 0.3535).abs() < 0.035, "rms {rms}");
-    }
-
-    #[test]
-    fn a_png_sequence_writes_one_numbered_file_per_frame() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shot.png");
-        let mut enc = ImageSequenceEncoder::open(
-            &path,
-            ImageFormat::Png,
-            32,
-            18,
-            30,
-            1,
-            BitDepth::Eight,
-            ColourTags::Srgb,
-        )
-        .unwrap();
-        for shade in [0u8, 128, 255] {
-            enc.write_rgba(&vec![shade; 32 * 18 * 4]).unwrap();
-        }
-        enc.finish().unwrap();
-
-        for n in 1..=3 {
-            let frame = sequence_frame_path(&path, n);
-            let bytes =
-                std::fs::read(&frame).unwrap_or_else(|_| panic!("{} missing", frame.display()));
-            assert_eq!(&bytes[1..4], b"PNG", "{} is not a PNG", frame.display());
-        }
-        assert!(
-            !sequence_frame_path(&path, 4).exists(),
-            "no fourth frame was asked for"
-        );
-    }
-
-    /// The point of exporting OpenEXR at all: a value four times white comes
-    /// back out of the file as four times white. Every other still format
-    /// Lumit writes would have clipped it on the way in.
-    ///
-    /// Read back with the OpenEXR reader rather than with ffmpeg, so the test
-    /// checks the *file* rather than a round trip through the same library
-    /// that wrote it.
-    #[test]
-    fn an_exr_sequence_keeps_values_above_white() {
-        for (depth, tolerance) in [(BitDepth::Float, 1e-6), (BitDepth::Half, 0.01)] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("shot.exr");
-            let mut enc = ImageSequenceEncoder::open(
-                &path,
-                ImageFormat::Exr,
-                8,
-                4,
-                30,
-                1,
-                depth,
-                ColourTags::Srgb,
-            )
-            .unwrap();
-            let mut frame = Vec::new();
-            for _ in 0..8 * 4 {
-                for v in [4.0f32, 0.5, 0.0, 1.0] {
-                    frame.extend_from_slice(&v.to_le_bytes());
-                }
-            }
-            enc.write_rgba(&frame).unwrap();
-            enc.finish().unwrap();
-
-            let written = sequence_frame_path(&path, 1);
-            let read = crate::exr::read_channels(
-                &written,
-                &[
-                    Some("R".into()),
-                    Some("G".into()),
-                    Some("B".into()),
-                    Some("A".into()),
-                ],
-            )
-            .unwrap();
-            assert_eq!((read.width, read.height), (8, 4));
-            let px: Vec<f32> = read.rgba[..16]
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes(<[u8; 4]>::try_from(b).unwrap_or([0; 4])))
-                .collect();
-            for (got, want) in px.iter().zip([4.0, 0.5, 0.0, 1.0]) {
-                assert!(
-                    (got - want).abs() < tolerance,
-                    "{} wrote {got}, wanted {want}",
-                    depth.label()
-                );
-            }
-            assert!(px[0] > 1.0, "{} clipped the highlight", depth.label());
-        }
-    }
-
-    #[test]
-    fn frame_len_errors_instead_of_overflowing() {
-        assert!(frame_len(50_000, 50_000, 4).is_err());
-        assert_eq!(frame_len(2, 2, 4).unwrap(), 16);
-        assert_eq!(frame_len(320, 240, 4).unwrap(), 320 * 240 * 4);
-    }
-
-    #[test]
-    fn metadata_round_trips_into_the_container() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("tagged.mp4");
-        let mut meta = Metadata::new();
-        meta.set(Metadata::TITLE, "Scene 1");
-        meta.set(Metadata::AUTHOR, "A Person");
-        meta.set(Metadata::COPYRIGHT, "© 2026");
-        meta.set(Metadata::COMMENT, "exported by Lumit");
-
-        let mut enc = Encoder::open(
-            &path,
-            Some(&video_settings(VideoCodec::H264, 64, 64)),
-            None,
-            &meta,
-        )
-        .unwrap();
-        for _ in 0..10 {
-            enc.write_rgba(&vec![32u8; 64 * 64 * 4]).unwrap();
-        }
-        enc.finish().unwrap();
-
-        let input = crate::probe::open_input(&crate::sequence::MediaSource::file(&path)).unwrap();
-        let dict = input.metadata().expect("the file carries metadata");
-        let got = |key: &str| {
-            dict.get(&CString::new(key).unwrap(), None, 0)
-                .map(|e| e.value().to_string_lossy().into_owned())
-        };
-        assert_eq!(got(Metadata::TITLE).as_deref(), Some("Scene 1"));
-        assert_eq!(got(Metadata::AUTHOR).as_deref(), Some("A Person"));
-        assert_eq!(got(Metadata::COPYRIGHT).as_deref(), Some("© 2026"));
-        assert_eq!(got(Metadata::COMMENT).as_deref(), Some("exported by Lumit"));
-    }
-
-    #[test]
-    fn sixteen_bit_stills_write_wide_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let (w, h) = (16u32, 8u32);
-        let px: Vec<u8> = [0x8000u16, 0x4000, 0x2000, 0xffff]
-            .iter()
-            .flat_map(|s| s.to_le_bytes())
-            .collect();
-        let frame: Vec<u8> = px.repeat((w * h) as usize);
-
-        for (name, format) in [
-            ("wide.png", ImageFormat::Png),
-            ("wide.tiff", ImageFormat::Tiff),
-        ] {
-            let path = dir.path().join(name);
-            let mut enc = ImageSequenceEncoder::open(
-                &path,
-                format,
-                w,
-                h,
-                24,
-                1,
-                BitDepth::Sixteen,
-                ColourTags::Srgb,
-            )
-            .unwrap();
-            enc.write_rgba(&frame).unwrap();
-            assert!(enc.write_rgba(&vec![0u8; (w * h * 4) as usize]).is_err());
-            enc.finish().unwrap();
-
-            let written = std::fs::read(sequence_frame_path(&path, 1)).unwrap();
-            assert!(!written.is_empty(), "{name} has bytes");
-            let probe = crate::probe::probe(sequence_frame_path(&path, 1)).unwrap();
-            let video = probe.video.expect("a still is a one-frame video");
-            assert_eq!((video.width, video.height), (w, h), "{name}");
-        }
-    }
-}
+mod tests;

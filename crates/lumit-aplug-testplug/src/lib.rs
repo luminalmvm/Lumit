@@ -595,9 +595,13 @@ unsafe extern "C" fn plugin_process(
     // call.
     unsafe { this.read_events(p.in_events, block) };
 
-    if this.kind == Kind::Hang && std::env::var_os(HANG_ENV).is_some() {
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+    if this.kind == Kind::Hang {
+        match std::env::var(HANG_ENV).as_deref() {
+            Ok("slow") if block == 0 => std::thread::sleep(std::time::Duration::from_millis(300)),
+            Ok("1") => loop {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            },
+            _ => {}
         }
     }
     if this.kind == Kind::Hang && block == 1 {
@@ -698,6 +702,8 @@ impl Plug {
                 // SAFETY: the host declared at least one input port.
                 Some(unsafe { &*p.audio_inputs })
             };
+        // SAFETY: `plugin_process` refuses any other count of inputs.
+        let key = unsafe { clap_ports::key(self.kind, p) };
         for channel in 0..out.channel_count as usize {
             if out.data32.is_null() {
                 return;
@@ -715,14 +721,12 @@ impl Plug {
                 let plane = unsafe { *buffer.data32.add(channel) };
                 (!plane.is_null()).then_some(plane)
             });
-            // SAFETY: `plugin_process` refuses any other count of inputs.
-            let side = unsafe { clap_ports::side(self.kind, p, channel) };
             for frame in 0..frames {
                 // SAFETY: every plane is `frames_count` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    let side = side.map_or(0.0, |plane| *plane.add(frame));
-                    *dst.add(frame) = value * gain + side;
+                    let reduction = key.map_or(1.0, |plane| 1.0 - *plane.add(frame));
+                    *dst.add(frame) = value * gain * reduction;
                 }
             }
         }

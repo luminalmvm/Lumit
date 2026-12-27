@@ -9,14 +9,16 @@ pub mod moved;
 mod on_disk;
 mod open_claim;
 pub mod pack;
+mod placement_ids;
 pub mod plugins;
+pub mod publication;
 #[cfg(test)]
 mod read_json;
 pub mod template_file;
 pub mod videos;
 
 use lumit_core::model::Document;
-use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
+use lumit_core::model::{Fingerprint, Layer, LayerKind, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use moved::{resolve_among, MovedFiles};
 use serde::{Deserialize, Serialize};
@@ -28,7 +30,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 pub const FORMAT: &str = "lumit-project";
-pub const SCHEMA_VERSION: &str = "0.5.0";
+pub const SCHEMA_VERSION: &str = "0.6.0";
 pub const MIN_READER: &str = "0.1.0";
 
 #[derive(Debug, thiserror::Error)]
@@ -199,6 +201,8 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
         let s = shift_at(0.0);
         let shift = |p: &Property, by: f64| Property {
             animation: match &p.animation {
+                Animation::Layered(_) => lumit_core::anim::remapped(&p.animation, 1.0, -by)
+                    .unwrap_or_else(|| p.animation.clone()),
                 Animation::Static(v) => Animation::Static(v - by),
                 Animation::Keyframed(keys) => Animation::Keyframed(
                     keys.iter()
@@ -418,15 +422,17 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     ));
 
     let result = (|| -> Result<(), ProjectError> {
+        let json = serde_json::to_string(doc)?;
+        let manifest = Manifest::for_document(doc, &json);
         let file = lumit_ingress::files::create(&tmp)?;
         let mut zip = ZipWriter::new(file);
         let opts =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         // Manifest MUST be the first entry.
         zip.start_file("manifest.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(&Manifest::for_document(doc))?.as_bytes())?;
+        zip.write_all(serde_json::to_string_pretty(&manifest)?.as_bytes())?;
         zip.start_file("project.json", opts)?;
-        zip.write_all(serde_json::to_string(doc)?.as_bytes())?;
+        zip.write_all(json.as_bytes())?;
         let file = zip.finish()?;
         #[cfg(target_arch = "wasm32")]
         file.sync_all()?;
@@ -434,6 +440,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         on_disk::sync(&file)?;
         #[cfg(unix)]
         on_disk::keep_marks(path, &tmp);
+        manifest.keep_earlier(Some(&json), path)?;
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(())
     })();
@@ -542,6 +549,40 @@ pub fn open(path: &Path) -> Result<(Document, Manifest), ProjectError> {
     Ok((doc, manifest))
 }
 
+pub fn recover(
+    path: &Path,
+    journal: impl FnOnce(Uuid) -> Result<Vec<Op>, ProjectError>,
+    mut carry_on: impl FnMut(usize, usize) -> bool,
+) -> Result<(Document, usize, usize), ProjectError> {
+    let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
+    let manifest = read_manifest(&mut zip, FORMAT)?;
+    let mut doc = read_document(&mut zip, &manifest)?;
+    let ops = journal(doc.id)?;
+    let mut replay = |doc: &mut Document, mut done: usize| {
+        while let Some(op) = ops.get(done) {
+            if !carry_on(done, ops.len()) || lumit_core::ops::apply(doc, op).is_err() {
+                break;
+            }
+            done += 1;
+        }
+        done
+    };
+    let older = semver_triple(&manifest.schema_version) < semver_triple(SCHEMA_VERSION);
+    let before = older.then(|| doc.clone());
+    bring_up_to_date(&mut doc, &manifest.schema_version);
+    let mut applied = replay(&mut doc, 0);
+    if let Some(mut before) = before.filter(|_| applied < ops.len()) {
+        let earlier = replay(&mut before, 0);
+        bring_up_to_date(&mut before, &manifest.schema_version);
+        let further = replay(&mut before, earlier);
+        if further > applied {
+            applied = further;
+            doc = before;
+        }
+    }
+    Ok((doc, ops.len(), applied))
+}
+
 fn read_manifest<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     format: &str,
@@ -570,6 +611,20 @@ fn read_manifest<R: Read + Seek>(
 }
 
 fn read_project<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    manifest: &Manifest,
+) -> Result<Document, ProjectError> {
+    let mut doc = read_document(zip, manifest)?;
+    bring_up_to_date(&mut doc, &manifest.schema_version);
+    Ok(doc)
+}
+
+fn bring_up_to_date(doc: &mut Document, schema_version: &str) {
+    keep_older_looks(doc, schema_version);
+    lumit_core::captions::titles::upgrade(doc);
+}
+
+fn read_document<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     manifest: &Manifest,
 ) -> Result<Document, ProjectError> {
@@ -611,17 +666,31 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
     }
 }
 
+pub fn keep_older_looks(doc: &mut Document, schema_version: &str) {
+    if semver_triple(schema_version) >= Some((0, 6, 0)) {
+        return;
+    }
+    for item in &mut doc.items {
+        let ProjectItem::Composition(comp) = item else {
+            continue;
+        };
+        let text = |l: &Layer| matches!(l.kind, LayerKind::Text { .. });
+        if !comp.layers.iter().any(text) {
+            continue;
+        }
+        for layer in &mut std::sync::Arc::make_mut(comp).layers {
+            if let LayerKind::Text { document } = &mut layer.kind {
+                lumit_core::text::pivot::keep_letters(document);
+            }
+        }
+    }
+}
+
 /// What every document from outside is put through once it is typed, whatever
 /// schema it was written at. Doing it again changes nothing.
 pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
     for item in &mut doc.items {
-        if let lumit_core::model::ProjectItem::Composition(comp) = item {
-            // A composition's size decides every raster allocation made for it,
-            // and it arrives as two plain integers out of the file's JSON. A
-            // comp declared four billion on a side is a number somebody can
-            // type into a document with a text editor, and everything
-            // downstream would then multiply by it.
-            //
+        if let ProjectItem::Composition(comp) = item {
             // Refused at the door rather than clamped: a project silently opened
             // at a different size than it says would export at that size too,
             // which is a wrong picture delivered quietly — the one failure this
@@ -638,6 +707,7 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
             }
         }
     }
+    placement_ids::repair(doc);
     lumit_core::fx::builtins::migrate_document(doc);
     Ok(())
 }
@@ -898,6 +968,10 @@ pub fn planes_cache_dir() -> Option<PathBuf> {
 pub fn addons_dir() -> Option<PathBuf> {
     let dirs = dirs::project_dirs()?;
     Some(dirs.data_local_dir().join("addons"))
+}
+
+pub fn recordings_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("recordings"))
 }
 
 /// Where installed extensions live: each in a folder named by its id,
@@ -1561,15 +1635,16 @@ pub fn collect_for_sharing(
 #[derive(Clone)]
 pub struct JournalFile {
     path: PathBuf,
+    restore: std::sync::Arc<str>,
 }
 
 impl JournalFile {
     pub fn for_document(doc_id: Uuid) -> Option<Self> {
-        journal_path(doc_id).map(|path| Self { path })
+        journal_path(doc_id).map(Self::at_path)
     }
 
     pub fn for_project(doc_id: Uuid, project: Option<&Path>) -> Option<Self> {
-        journal_path_for(doc_id, project).map(|path| Self { path })
+        journal_path_for(doc_id, project).map(Self::at_path)
     }
 
     #[must_use]
@@ -1592,7 +1667,10 @@ impl JournalFile {
     }
 
     pub fn at_path(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            restore: Default::default(),
+        }
     }
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
@@ -1611,6 +1689,9 @@ impl JournalFile {
         if lumit_ingress::files::exists(&closed) {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
+        }
+        if !self.restore.is_empty() && lumit_ingress::files::len(&self.path).unwrap_or(0) == 0 {
+            lumit_ingress::files::append(&self.path, self.restore.as_bytes())?;
         }
         lumit_ingress::files::append(&self.path, lines)?;
         Ok(())
@@ -1655,25 +1736,7 @@ impl JournalFile {
     /// Drop the first `bytes` of the journal, which a save has just written
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
-        journal_queue::flush();
-        let mut all = match lumit_ingress::files::open(&self.path) {
-            Ok(all) => all,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e.into()),
-        };
-        if bytes >= lumit_ingress::files::len(&self.path)? {
-            drop(all);
-            return self.clear();
-        }
-        // Written beside the journal and moved over it, so a crash part way
-        // leaves the old journal and not half of the new one. Copied across
-        // and never read whole: a long day's journal is a long file.
-        let beside = self.path.with_extension("tmp");
-        all.seek(SeekFrom::Start(bytes))?;
-        std::io::copy(&mut all, &mut lumit_ingress::files::create(&beside)?)?;
-        drop(all);
-        lumit_ingress::files::rename(&beside, &self.path)?;
-        Ok(())
+        self.keep_after(bytes, "")
     }
 
     pub fn keep_first_edits(&self, count: usize) -> Result<(), ProjectError> {
@@ -1744,6 +1807,7 @@ mod tests {
     use lumit_core::ops::apply;
 
     mod journal_file;
+    mod older_files;
     mod refused;
 
     fn footage(name: &str) -> FootageItem {

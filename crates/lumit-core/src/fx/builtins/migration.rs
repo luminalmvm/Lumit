@@ -1,17 +1,19 @@
-use super::{backfill_builtin_params, migrate_percent_to_px, picture_size, schema, wired_in};
+use super::{backfill_builtin_params, migrate_percent_to_px, picture_size, wired_in};
 use crate::anim::Property;
+use crate::fx::registry::installed::Definition;
 use crate::fx::schema::ParamKind;
 use crate::model::{EffectInstance, EffectNamespace, EffectValue};
 use crate::time::FrameRate;
 
 pub(super) fn switches_as_numbers(e: &mut EffectInstance) {
-    let Some(s) =
-        schema(&e.effect.match_name).filter(|_| e.effect.namespace == EffectNamespace::Clap)
-    else {
+    if e.effect.namespace != EffectNamespace::Clap {
+        return;
+    }
+    let Some(definition) = Definition::get(&e.effect.match_name) else {
         return;
     };
     let number = |id: &str| {
-        let row = s.params.iter().find(|row| row.id == id);
+        let row = definition.params().find(|row| row.id == id);
         row.is_some_and(|row| matches!(row.kind, ParamKind::Slider { .. } | ParamKind::Int { .. }))
     };
     for p in &mut e.params {
@@ -50,6 +52,7 @@ pub(super) fn effects_at(
 
 pub(super) fn document(doc: &mut crate::model::Document) {
     use crate::model::{LayerKind, ProjectItem};
+    let empty_puppet = |p: &crate::puppet::PuppetBlock| p.pins.is_empty() && p.extra.is_empty();
     let fresh = crate::fx::effects::particulate::converted::pending(doc);
     let read = &*doc;
     let own: std::collections::HashMap<uuid::Uuid, (f64, f64)> = (read.items.iter())
@@ -78,8 +81,15 @@ pub(super) fn document(doc: &mut crate::model::Document) {
             effects_at(rate, layer.graph_inputs.as_mut_slice(), size, size, &none);
             effects_at(rate, &mut layer.graph.nodes, size, size, &none);
             crate::fx::effects::particulate::converted::prune(&mut layer.graph, &mut layer.effects);
+            layer.graph.prune_rows(&layer.effects);
+            if layer.puppet.as_ref().is_some_and(empty_puppet) {
+                layer.puppet = None;
+            }
             if let LayerKind::Sequence { clips } = &mut layer.kind {
                 for clip in clips {
+                    if clip.puppet.as_deref().is_some_and(empty_puppet) {
+                        clip.puppet = None;
+                    }
                     effects_at(rate, &mut clip.effects, size, size, &none);
                 }
             }

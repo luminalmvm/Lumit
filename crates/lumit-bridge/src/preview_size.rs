@@ -13,7 +13,7 @@ const RECENT: Duration = Duration::from_millis(400);
 const AUTO_LIMIT: u32 = 8;
 const UNMEASURED_PIXELS: u64 = 640 * 360;
 const FILL_DEAR: f64 = 0.1;
-const FILL_NEVER: f64 = 0.25;
+const MEASURE_LIMIT: f64 = 0.25;
 const STALE: Duration = Duration::from_secs(5);
 const EASY: f64 = 0.15;
 const UP: f64 = 0.8;
@@ -212,20 +212,15 @@ pub(crate) fn observe_fill(comp: Uuid, view: u32, scale: f32, revision: u64, cos
     });
 }
 
-pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
+pub(crate) fn fill_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Duration {
     match with(key(comp, view, scale), |b| b.fill) {
-        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
-        Some((r, c)) if r == revision && c > FILL_DEAR => Some(Duration::from_millis(1500)),
-        _ if full_cost(comp, view, scale).is_some_and(|c| c > FILL_NEVER) => None,
-        _ if full_cost(comp, view, scale).is_some_and(|c| c > FILL_DEAR) => {
-            Some(Duration::from_millis(1500))
-        }
-        _ => Some(Duration::from_millis(200)),
+        Some((r, c)) if r == revision && c > FILL_DEAR => Duration::from_millis(1500),
+        _ => Duration::from_millis(200),
     }
 }
 
 pub(crate) fn measured_later(comp: Uuid, view: u32, scale: f32) -> bool {
-    full_cost(comp, view, scale).is_none_or(|c| c <= FILL_NEVER)
+    full_cost(comp, view, scale).is_none_or(|c| c <= MEASURE_LIMIT)
 }
 
 pub(crate) fn observe_measure(comp: Uuid, view: u32, scale: f32, revision: u64, cost: f64) {
@@ -237,7 +232,7 @@ pub(crate) fn observe_measure(comp: Uuid, view: u32, scale: f32, revision: u64, 
 
 pub(crate) fn measure_lull(comp: Uuid, view: u32, scale: f32, revision: u64) -> Option<Duration> {
     match with(key(comp, view, scale), |b| b.measure) {
-        Some((r, c)) if c > FILL_NEVER => (r != revision).then_some(STALE),
+        Some((r, c)) if c > MEASURE_LIMIT => (r != revision).then_some(STALE),
         _ => Some(Duration::ZERO),
     }
 }
@@ -337,11 +332,19 @@ pub(crate) fn observe_scrub(
         let Some(g) = b.gesture.as_mut().filter(|g| g.at == i) else {
             return;
         };
-        g.slow = if fits > i { g.slow + 1 } else { 0 };
+        let avg = b.cost[i].map_or(cost, |c| 0.5 * (c + cost));
+        b.cost[i] = Some(avg);
+        g.slow = if cost > BUDGET { g.slow + 1 } else { 0 };
         if let Some(j) = up {
             g.at = j;
+            g.slow = 0;
         } else if g.slow >= 2 {
-            g.at = fits;
+            let finer = (0..i).find(|&j| b.cost[j].is_some_and(|c| c <= avg * 1.10));
+            if let Some(j) = finer {
+                g.at = j;
+            } else if fits > i && b.cost[fits].is_none_or(|c| avg > c * 1.20) {
+                g.at = fits;
+            }
             g.slow = 0;
         }
     });

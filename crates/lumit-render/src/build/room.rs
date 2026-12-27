@@ -144,7 +144,10 @@ pub(super) fn texels(source: &crate::draw::DrawSource) -> Option<((u32, u32), [u
         crate::draw::DrawSource::Pixels {
             rgba, tex_w, tex_h, ..
         } => Some(((*tex_w, *tex_h), rgba.margin())),
-        crate::draw::DrawSource::Video(src, _) => Some(((src.width(), src.height()), [0; 2])),
+        crate::draw::DrawSource::Resident { texture, .. }
+        | crate::draw::DrawSource::Video(texture, _) => {
+            Some(((texture.width(), texture.height()), [0; 2]))
+        }
         _ => None,
     }
 }

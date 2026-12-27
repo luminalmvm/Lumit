@@ -1,31 +1,14 @@
-// The Effects & presets panel, on the flutter_rust_bridge API.
-//
-// Every built-in effect under its category heading, filtered by a search field,
-// with the selected layer's `.lumfx` save and load beside it. An effect applies
-// by double-click or from its menu, to every selected layer, or by dragging it,
-// which carries an `EffectDragData`: onto a layer's row or bar in the Timeline,
-// or onto the Effect controls panel, where it lands on that panel's one layer.
-//
-// The list is the engine's own, kept by `effectSchema` until the catalogue
-// changes, so the panel never holds a copy of what effects exist. Adding a
-// built-in to the engine puts it here with no Dart change at all. The headings
-// keep the engine's order and the effects under each are sorted by name.
-//
-// **Plugins are in that same list** (docs/12 §2.6). An OFX plugin the
-// engine found on this machine arrives as one more entry, under a heading that
-// is its own declared grouping rather than one of Lumit's ten categories, and
-// it groups, folds, searches, stars and drags exactly as a built-in does. The
-// one difference the spec asks for is a small provenance tag in the row's
-// context menu, which is also where the plugin can be switched off.
-//
-// **Saved presets are grouped by folder.** A group is a folder inside the
-// preset library, nested as deep as the folders go, and folds like a
-// category. Groups are made, renamed and deleted from their right-click menu,
-// and a preset moves by dragging it onto a group or from its own menu.
-//
-// **Graphics templates** head the list, as tiles (effects_presets_templates).
-
+import 'asset_preview_frame.dart';
+import 'cut_kinds.dart';
 import 'dart:io';
+import 'preset_library.dart';
+import 'caption_styles.dart';
+import 'preset_actions.dart';
+import 'dart:async';
+import '../shell/dialog_frame.dart';
+import 'preset_preview_engine.dart';
+import 'viewer_stage.dart' show TransparencyGridPainter;
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -46,9 +29,13 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
+import '../shell/template_save_dialog.dart';
+import '../src/rust/api/composition.dart';
+import '../src/rust/api/project_item.dart';
 import '../state/dock.dart' show Panel;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
+import '../state/effect_target.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
@@ -57,12 +44,15 @@ import '../widgets/edge_fade.dart';
 import 'effect_param_row_frb.dart'
     show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
+import 'graph_groups.dart' show savedGroupsChanged;
 import 'preset_save.dart';
 import 'template_place.dart';
-import 'timeline_extras_frb.dart' show showMenuAt;
+import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, showMenuAt;
 
-part 'effects_presets_pictures.dart';
 part 'effects_presets_templates.dart';
+part 'presets_browser.dart';
+part 'preset_selection.dart';
+part 'preset_previews.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
   /// The preset file seams, injected by tests so no plugin channel opens.
@@ -81,7 +71,9 @@ class EffectsPresetsPanelFrb extends StatefulWidget {
   /// owes is the grouping, the fold and the provenance tag.
   final List<BridgeEffectInfo> Function()? effectsLister;
 
+  final bool library;
   const EffectsPresetsPanelFrb({
+    this.library=false,
     super.key,
     this.savePicker,
     this.loadPicker,
@@ -94,8 +86,25 @@ class EffectsPresetsPanelFrb extends StatefulWidget {
   State<EffectsPresetsPanelFrb> createState() => _EffectsPresetsPanelFrbState();
 }
 
-class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
-    with _TemplateShelf, _PresetPictures {
+class PresetsPanelFrb extends EffectsPresetsPanelFrb {
+  const PresetsPanelFrb({super.key,super.presetsLister,super.groupsLister,super.savePicker,super.loadPicker}):super(library:true);
+}
+
+class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
+  List<BridgeLibraryTemplate> _templates = const [];
+
+  String? _pickedTile;
+
+  LumitUiState? _keysUi;
+  bool Function()? _priorDelete;
+
+  final List<List<LibraryPreset>> _tileGrids = [];
+  final Map<int, int> _gridColumns = {};
+
+  final _selected = <String>{};
+  String? _anchor, _tapKey;
+  DoubleTap _tap = DoubleTap();
+
   final TextEditingController _search = TextEditingController();
 
   /// The search field's focus, owned here so `Ctrl+F` can put the cursor in it
@@ -108,17 +117,36 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
 
   /// The saved-preset library, read once and after each save — not per
   /// rebuild, which would scan a folder on every search keystroke.
-  List<BridgePresetInfo> _presets = const [];
+  PresetLibrary? _library;
+  PresetKind? _kind;
+  int _scope=0;
+  int _readId=0;
+  bool _tiles=true;
+  late final PresetPreviews _previews;
+  bool _compare=false;
+  double _previewSize = 148;
+
+  void _renameItem(LumitUiState ui, LibraryPreset item) {
+    if (item.builtIn) return;
+    if (item.template case final t?) {
+      _renameTemplate(ui, t);
+    } else if (item.file case final fx? when item.kind != PresetKind.nodes) {
+      if (isOwnPreset(fx)) renamePreset(context, ui, fx);
+    } else {
+      _renameOther(ui,item);
+    }
+  }
+  bool _preview=true;
+  late List<BridgeEffectInfo> _catalogue;
+  bool get _inLibrary => widget.library;
 
   List<String> _groups = const [];
 
-  final Set<String> _seenGroups = <String>{};
 
   /// The headings the user has folded shut, by engine category name. Nothing
   /// here goes to the engine: which groups are open is how this panel is being
   /// looked at, not part of the document (the Project panel's `_closedFolders`
   /// keeps its folders the same way).
-  @override
   final Set<String> _shut = <String>{};
 
   /// The saved-preset group's name in [_shut]. No engine category is called
@@ -144,7 +172,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   /// Whether a heading's rows are showing. A live search opens every group
   /// that still has a match in it, without disturbing what was folded — so
   /// clearing the field puts the folds back as they were.
-  @override
   bool _isOpen(String key, String needle) =>
       needle.isNotEmpty || !_shut.contains(key);
 
@@ -155,43 +182,64 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   void initState() {
     super.initState();
     _search.addListener(() => setState(() {}));
-    _readLibrary();
-    // `Ctrl+F` asks the focused panel for its search box; this answers only
-    // while Effects & presets is the focused one.
     _boundUi = Provider.of<LumitUiState>(context, listen: false);
     _boundUi!.panelSearchRequest.addListener(_onSearchRequested);
-    _boundUi!.presetsChanged.addListener(_refreshPresets);
     _boundUi!.extensions.addListener(_extensionsChanged);
-    _bindTileKeys(_boundUi!);
+    if(_inLibrary){
+      _boundUi!.presetsChanged.addListener(_refreshPresets);
+      savedGroupsChanged.addListener(_refreshPresets);
+      _boundUi!.workspace.addListener(_redraw);
+      _bindTileKeys(_boundUi!);
+      _previews=PresetPreviews(_boundUi!);
+      final settings=_boundUi!.workspace.presetBrowser;
+      _compare=settings['compare']==true;
+      _previewSize = (settings['width'] as num?)?.toDouble().clamp(96.0, 320.0) ??
+          [106.0, 148.0, 196.0][(settings['size'] as int? ?? 1).clamp(0, 2)];
+      _tiles=_boundUi!.workspace.presetBrowser['tiles']!=false;
+      _preview=_boundUi!.workspace.presetBrowser['preview']!=false;
+      _refreshPresets();
+    }else{
+
+      _catalogue=widget.effectsLister?.call()??effectSchema.effects;
+    }
   }
 
+  void _redraw(){if(mounted)setState((){});}
   void _extensionsChanged() {
-    if (mounted) setState(() {});
+    refreshTransitions();
+    if (_inLibrary) { _refreshPresets(); return; }
+    if (mounted) setState(() {_catalogue=widget.effectsLister?.call()??effectSchema.effects;});
   }
 
   void _onSearchRequested() {
     if (!mounted) return;
-    if (_boundUi?.searchRequestIsFor(Panel.effectsAndPresets) ?? false) {
+    if (_boundUi?.searchRequestIsFor(_inLibrary?Panel.presets:Panel.effectsAndPresets) ?? false) {
       _searchFocus.requestFocus();
     }
   }
 
-  void _refreshPresets() {
-    if (!mounted) return;
-    setState(_readLibrary);
-  }
-
-  void _readLibrary() {
-    _readTemplates();
-    _presets = (widget.presetsLister ?? listPresets)();
-    _readPictures(_presets);
-    _groups = (widget.groupsLister ??
-        (widget.presetsLister == null
-            ? listPresetGroups
-            : () => const <String>[]))();
-    for (final g in _groups) {
-      final particles = g == 'Particles' || g.startsWith('Particles/');
-      if (_seenGroups.add(g) && particles) _shut.add('$_groupKey$g');
+  Future<void> _refreshPresets() async {
+    final id=++_readId;
+    final lister=widget.presetsLister;
+    try{
+      final PresetLibrary library;
+      if(lister!=null){
+        final effects=lister();
+        library=PresetLibrary(BridgePresetIndex(effects:effects,groups:widget.groupsLister?.call()??const [],nodes:const [],graphs:const [],templates:const []),
+          effects.map((fx)=>LibraryPreset.effect(fx)).toList());
+      }else{
+        library=await PresetLibrary.read(_boundUi!,refresh:true);
+        if(!mounted||id!=_readId)return;
+        await loadCaptionStyles(_boundUi!.workspace);
+      }
+      if(!mounted||id!=_readId)return;
+      setState((){
+        _library=library;
+        _groups=library.index.groups.where((g)=>g!='Film'||library.disk.any((p)=>!p.builtIn&&p.group==g)).toList();
+        _readTemplates(library.index.templates);
+      });
+    }catch(_){
+      if(mounted)Provider.of<LumitState>(context,listen:false).postNotice(l10n.presetBrowserFailed);
     }
   }
 
@@ -199,11 +247,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   void dispose() {
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
     _boundUi?.presetsChanged.removeListener(_refreshPresets);
+    savedGroupsChanged.removeListener(_refreshPresets);
     _boundUi?.extensions.removeListener(_extensionsChanged);
     _search.dispose();
     _searchFocus.dispose();
-    _disposeTemplates();
-    _disposePictures();
+    _boundUi?.workspace.removeListener(_redraw);
+    if(_inLibrary){_previews.dispose();_disposeTemplates();}
     super.dispose();
   }
 
@@ -212,13 +261,24 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
     final needle = _search.text.trim().toLowerCase();
+    if(_inLibrary)return _browser(t,ui,needle);
+    final audio = ui.workspace.audioWorkspace;
+    final ofx = {for(final kind in transitionKinds) if(kind.group==3) kind.matchName};
+    final transitions = [
+      if(!audio) for(final kind in transitionKinds)
+        for(final item in PresetLibrary.transitionItems(kind))
+          if(needle.isEmpty || item.name.toLowerCase().contains(needle) || l10n.presetBrowserTransitions.toLowerCase().contains(needle)) item,
+    ];
+    final catalogue = [
+      for (final effect in _catalogue)
+        if ((!audio || effect.category == 'audio') && !ofx.contains(effect.name)) effect,
+    ];
 
     // Grouped in schema order, so the headings come out in the order the engine
     // declares. Under a heading the effects are sorted by name below.
     final grouped = <String, List<BridgeEffectInfo>>{};
     final headings = <String, String>{};
-    final all = widget.effectsLister?.call() ?? effectSchema.effects;
-    for (final effect in all) {
+    for (final effect in catalogue) {
       // A discovered plugin arrives with its own declared grouping as its
       // category (docs/12 §2.6), so it groups and folds through exactly this
       // map — no second list, no plugin branch. A plugin that declared no
@@ -245,17 +305,9 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     for (final effects in grouped.values) {
       effects.sort(byEffectLabel);
     }
-    _categories = grouped.keys.toList();
-    final anyFavourite =
-        all.any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
-        _presets.any((p) =>
-            ui.workspace.isFavouriteEffect(_presetFavouriteKey(p.name))) ||
-        _anyFavouriteTemplate(ui);
-    if (!anyFavourite) _favouritesOnly = false;
-    // The tiles drawn below, which the arrow keys walk.
-    _tileGrids.clear();
-    _gridColumns.clear();
-
+    _categories = [if (transitions.isNotEmpty) 'transitions', ...grouped.keys];
+    final anyFavourite = catalogue.any((e) => ui.workspace.isFavouriteEffect(e.name));
+    if(!anyFavourite)_favouritesOnly=false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -297,40 +349,14 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                   width: 160,
                 ),
               ),
-              const SizedBox(width: 4),
-              // This panel isn't rebuilt when the selection moves.
-              ValueListenableBuilder<List<LayerReference>>(
-                valueListenable: ui.selectedLayers,
-                builder: (context, layers, _) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _barButton(t, 'preset-load', l10n.loadPresetEllipsis,
-                        LumitIcons.import,
-                        layers.isEmpty ? null : () => _load(layers)),
-                    _barButton(t, 'preset-save', l10n.savePresetEllipsis,
-                        LumitIcons.export,
-                        layers.isEmpty ? null : () => _save(layers)),
-                  ],
-                ),
-              ),
             ],
           ),
           ),
         ),
         Expanded(
-          // The saved-preset library first — a handful of the user's own
-          // things reads better above the forty built-ins than buried
-          // beneath them. The same search field filters it, and a
-          // double-click applies the whole stack. A search that matches a
-          // preset but no effect still shows the preset.
           child: Builder(builder: (context) {
-            final favouriteRows = _favouriteRows(t, ui, grouped, needle);
-            final templateRows =
-                _favouritesOnly ? const <Widget>[] : _templateRows(t, ui, needle);
-            final presetRows = _presetRows(t, ui, needle);
-            if (_favouritesOnly
-                ? favouriteRows.isEmpty
-                : grouped.isEmpty && presetRows.isEmpty && templateRows.isEmpty) {
+            final favouriteRows=_favouriteRows(t,ui,grouped,needle);
+            if(_favouritesOnly?favouriteRows.isEmpty:grouped.isEmpty && transitions.isEmpty){
               return Center(child: Text(l10n.noEffectsMatch, style: t.small));
             }
             return GestureDetector(
@@ -345,8 +371,19 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                     ? favouriteRows
                     : [
                         ...favouriteRows,
-                        ...templateRows,
-                        ...presetRows,
+                        if (transitions.isNotEmpty) ...[
+                          _heading(t,group:'transitions',label:l10n.presetBrowserTransitions,open:_isOpen('transitions',needle)),
+                          if (_isOpen('transitions',needle))
+                            for(final item in transitions)
+                              LiftDraggable<Object>(data: PresetDrag(item,_app,ui),
+                                feedback: FloatSurface(child:Padding(padding:const EdgeInsets.all(6),child:Text(item.name,style:t.small))),
+                                child: HoverMark(builder:(context,lit)=>GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onDoubleTap:()=>applyLibraryPreset(_app,ui,item),
+                                  child:Container(color:t.m.inkAt(.08 * lit),
+                                    padding: const EdgeInsetsDirectional.fromSTEB(24,3,6,3),
+                                    child:Text(item.name,style:t.small,maxLines:1,overflow:TextOverflow.ellipsis))))),
+                        ],
                         for (final entry in grouped.entries) ...[
                           _heading(
                             t,
@@ -359,8 +396,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                               _EffectRow(
                                 key: ValueKey<String>('fx-item-${effect.name}'),
                                 effect: effect,
-                                onApply: () => _apply(ui, effect.name),
-                                canApply: () => _canApply(ui),
+                                onApply: () => _apply(ui, effect),
+                                canApply: () => _canApply(ui, effect),
                                 favourite:
                                     ui.workspace.isFavouriteEffect(effect.name),
                                 onToggleFavourite: () => _star(ui, effect.name),
@@ -377,41 +414,28 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     );
   }
 
-  Widget _barButton(LumitTheme t, String key, String tip, String icon,
-          VoidCallback? onPressed) =>
-      LumitTooltip(
-        message: tip,
-        child: HouseButton(
-          key: ValueKey<String>(key),
-          frameless: true,
-          small: true,
-          padding: const EdgeInsets.all(1),
-          onPressed: onPressed,
-          child: glyph.LumitIcon(icon,
-              size: iconSize,
-              colour: onPressed == null ? t.textDisabled : t.textMuted),
-        ),
-      );
-
-  bool _canApply(LumitUiState ui) =>
-      ui.cutClip.value != null || ui.selectedLayers.value.isNotEmpty;
+  bool _canApply(LumitUiState ui, [BridgeEffectInfo? effect]) =>
+      selectedEffectTargets(ui, ui.selectedLayers.value).any((target) =>
+          effect == null || effect.category == 'audio' || !target.audioOnly(ui));
 
   /// Onto the clip picked in the Cut timeline when there is one, else every
   /// selected layer. With nothing selected it does nothing.
-  Future<void> _apply(LumitUiState ui, String name) =>
-      _land(ui, EffectDragData(name, name));
+  Future<void> _apply(LumitUiState ui, BridgeEffectInfo effect) =>
+      _land(ui, EffectDragData(effect.name, effect.label, audio: effect.category == 'audio'));
 
   Future<void> _land(LumitUiState ui, EffectDragData data) async {
-    final clip = ui.cutClip.value;
-    final layers =
-        clip != null ? [clip.layer] : List.of(ui.selectedLayers.value);
-    if (layers.isEmpty) return;
+    final targets = selectedEffectTargets(ui, ui.selectedLayers.value)
+        .where((target) => data.supportsAudio || !target.audioOnly(ui))
+        .toList();
+    if (targets.isEmpty) return;
     final app = Provider.of<LumitState>(context, listen: false);
-    final project = layers.length > 1 ? app.project : null;
+    final project = targets.length > 1 ? app.project : null;
     project?.beginUndoGroup();
     try {
-      await data.landOnEach(layers,
-          clip: clip?.clip, atFrame: ui.playheadFrame.value);
+      for (final target in targets) {
+        await data.landOn(target.layer,
+            clip: target.clip, atFrame: ui.playheadFrame.value);
+      }
     } finally {
       project?.endUndoGroup();
     }
@@ -430,7 +454,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     ..add(_favouritesKey)
     ..add(_presetsKey)
     ..addAll(_groups.map((g) => '$_groupKey$g'))
-    ..addAll(_templateFoldKeys));
+    ..addAll(PresetKind.values.map((kind)=>'stock:${kind.name}'))
+    ..addAll(_templateGroups.map((g) => '$_groupKey$g')));
 
   List<Widget> _foldRows(void Function(void Function()) run) => [
         MenuRow(
@@ -458,6 +483,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         }
 
         return [
+          if(_inLibrary)...[
+          if(ui.selectedComp case final comp?)
+            MenuRow(onPressed:()=>run(()=>saveGraphicsTemplate(context,comp)),
+              child:Text(l10n.presetSaveComposition)),
           MenuRow(
             key: const ValueKey('fx-ground-new-group'),
             onPressed: () => run(() => _newGroup('')),
@@ -476,6 +505,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             child: MenuLabel(l10n.loadPresetEllipsis, enabled: layers.isNotEmpty),
           ),
           const MenuDivider(),
+          ],
           ..._foldRows(run),
         ];
       },
@@ -493,28 +523,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   }
 
   Future<void> _load(List<LayerReference> layers) async {
-    final path = await (widget.loadPicker ?? pickPresetToOpen)();
-    if (path == null) return;
-    if (!File(path).existsSync()) return;
-    void refuse() {
-      if (!mounted) return;
-      context
-          .read<LumitState>()
-          .postNotice(l10n.presetFileNotPreset, error: true);
-    }
-
-    final String text;
-    try {
-      text = await readEffectPreset(path: path);
-    } catch (_) {
-      return refuse();
-    }
-    try {
-      layers.first.pasteEffects(
-          text: text, atFrame: _boundUi!.playheadFrame.value);
-    } catch (_) {
-      return refuse();
-    }
+    final path=await (widget.loadPicker??pickPresetToOpen)();
+    if(path==null||!mounted)return;
+    await applyLibraryPreset(Provider.of<LumitState>(context,listen:false),_boundUi!,
+      LibraryPreset.effect(BridgePresetInfo(name:File(path).uri.pathSegments.last.replaceFirst(RegExp(r'\.[^.]+$'),''),path:path,group:'',keyed:false)));
     _refreshPresets();
   }
 
@@ -525,7 +537,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   /// A heading over saved presets names its group in [library], empty for the
   /// top of the library: it has the groups' menu, and a preset dropped on it
   /// moves into it.
-  @override
   Widget _heading(
     LumitTheme t, {
     required String group,
@@ -533,6 +544,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     required bool open,
     int depth = 0,
     String? library,
+    int? count,
   }) {
     final strip = HoverMark(
         builder: (context, lit) => GestureDetector(
@@ -555,23 +567,36 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                   ),
                 ),
                 const SizedBox(width: 2),
+                if (library != null && library.isNotEmpty)
+                  Padding(padding: const EdgeInsetsDirectional.only(end: 5),
+                    child: glyph.LumitIcon(LumitIcons.folder, size: 14, colour: t.textMuted)),
                 Expanded(
                   child: Text(label,
-                      style: t.small.copyWith(
-                          color: Color.lerp(t.textMuted, t.textPrimary, lit)),
+                      style: (_inLibrary ? t.body : t.small).copyWith(
+                          color: Color.lerp(_inLibrary ? t.textSecondary : t.textMuted, t.textPrimary, lit)),
                       overflow: TextOverflow.ellipsis),
                 ),
+                if (count != null) Text('$count',style: t.small.copyWith(color:t.textMuted)),
               ],
             ),
           ),
         ),
     );
     if (library == null) return strip;
-    return DragTarget<EffectDragData>(
-      onWillAcceptWithDetails: (d) => d.data.presetPath != null,
-      onAcceptWithDetails: (d) => _changeLibrary(
-          () => movePreset(path: d.data.presetPath!, group: library),
-          l10n.libraryNotMoved(d.data.label)),
+    return DragTarget<Object>(
+      onWillAcceptWithDetails:(d)=> switch(d.data){
+        final List<LibraryPreset> items => items.isNotEmpty && items.every((p)=>!p.builtIn),
+        final data => _dragItem(data)?.builtIn==false || _source(data)!=null,
+      },
+      onAcceptWithDetails:(d){
+        final source = _source(d.data);
+        if (source != null) {
+          saveGraphicsTemplate(context, source, initialGroup: library);
+        } else {
+          final data=d.data;
+          _moveItems(_boundUi!,data is List<LibraryPreset>?data:[_dragItem(data)!],library);
+        }
+      },
       builder: (context, candidate, _) => candidate.isEmpty
           ? strip
           : ColoredBox(color: t.m.drop.withValues(alpha: 0.1), child: strip),
@@ -587,6 +612,11 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         Provider.of<LumitUiState>(context, listen: false).selectedLayers.value;
     final folder = library == null ? null : _libraryFolder(library);
     final own = folder != null && library!.isNotEmpty && folder.existsSync();
+    final ui=_boundUi!;
+    final contents=library==null?<LibraryPreset>[]:_items(ui).where((p){
+      final group=p.folder(ui.workspace);
+      return !p.builtIn&&(library.isEmpty||group==library||group.startsWith('$library/'));
+    }).toList();
     showMenuAt<void>(
       context: context,
       position: at,
@@ -604,6 +634,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                 onPressed: () => run(() => _newGroup(library)),
                 child: Text(l10n.presetNewGroup),
               ),
+            if(contents.isNotEmpty)
+              MenuRow(onPressed:()=>run(()=>_pack(ui,contents)),child:MenuLabel(l10n.presetBrowserPack)),
             if (library.isEmpty) ...[
               MenuRow(
                 key: const ValueKey('preset-group-save'),
@@ -666,7 +698,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
 
   void _presetMenu(Offset at, LumitUiState ui, BridgePresetInfo preset) {
     final own = isOwnPreset(preset);
-    final canApply = _canApply(ui);
+    final canApply = canApplyPreset(ui,LibraryPreset.effect(preset));
     final favourite =
         ui.workspace.isFavouriteEffect(_presetFavouriteKey(preset.name));
     showMenuAt<void>(
@@ -695,6 +727,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           ),
           const MenuDivider(),
           if (own)
+            MenuRow(onPressed:()=>run(()=>_pack(ui,[LibraryPreset.effect(preset)])),child:MenuLabel(l10n.presetBrowserPack)),
+          if (own)
             MenuRow(
               key: const ValueKey('preset-rename'),
               onPressed: () => run(() => renamePreset(context, ui, preset)),
@@ -706,21 +740,13 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             child: MenuLabel(l10n.projectShowInFolder),
           ),
           if (own)
-            presetMoveToRow(
-              preset: preset,
-              groups: _groups,
-              indent: _indent,
-              closeParent: () => close(null),
-              onMove: (group) => _changeLibrary(
-                  () => movePreset(path: preset.path, group: group),
-                  l10n.libraryNotMoved(preset.name)),
-            ),
+            _moveRow(ui,[LibraryPreset.effect(preset)],()=>close(null)),
           if (own) ...[
             const MenuDivider(),
             MenuRow(
               key: const ValueKey('preset-delete'),
-              onPressed: () => run(() => deletePreset(context, ui, preset)),
-              child: MenuLabel(l10n.delete),
+              onPressed: () => run(() => _deleteItems(ui,[LibraryPreset.effect(preset)])),
+              child: MenuLabel(l10n.delete, ticked: false),
             ),
           ],
         ];
@@ -747,12 +773,14 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         suggested: group.substring(group.lastIndexOf('/') + 1),
         confirm: l10n.rename);
     if (name == null) return;
-    _changeLibrary(() => renamePresetGroup(group: group, name: name),
-        l10n.libraryNotRenamed(group.substring(group.lastIndexOf('/') + 1)));
+    _changeLibrary(() {
+      renamePresetGroup(group: group, name: name);
+      _remapFolders(group,group.substring(0,group.lastIndexOf('/')+1)+name.trim());
+    }, l10n.libraryNotRenamed(group.substring(group.lastIndexOf('/') + 1)));
   }
 
   Future<void> _deleteGroup(String group) async {
-    final count = _presets
+    final count = (_library?.disk??const <LibraryPreset>[]).where((p)=>!p.builtIn&&p.template==null&&!p.animatorFile)
         .where((p) => p.group == group || p.group.startsWith('$group/'))
         .length;
     if (count > 0 &&
@@ -763,8 +791,21 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             l10n.delete)) {
       return;
     }
-    _changeLibrary(() => deletePresetGroup(group: group),
-        l10n.libraryNotDeleted(group.substring(group.lastIndexOf('/') + 1)));
+    _changeLibrary(() {
+      deletePresetGroup(group: group);
+      _remapFolders(group,null);
+    }, l10n.libraryNotDeleted(group.substring(group.lastIndexOf('/') + 1)));
+  }
+
+  void _remapFolders(String old,String? next){
+    final ws=_boundUi!.workspace;
+    for(final item in _items(_boundUi!)){
+      if(item.path!=null&&item.template==null&&!item.animatorFile&&!ws.presetBrowser.containsKey('folder:${item.id}')) continue;
+      final g=item.folder(ws);
+      if(g==old||g.startsWith('$old/')){
+        ws.putPreset(item.id,next==null?'':next+g.substring(old.length));
+      }
+    }
   }
 
   /// Change the library on disk, then read it again. A refusal, such as a
@@ -773,15 +814,14 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     try {
       change();
     } catch (_) {
-      context.read<LumitState>().postNotice(refused, error: true);
+      _app.postNotice(refused, error: true);
     }
-    _refreshPresets();
+    savedGroupsChanged.value++;
   }
 
   /// Star something, or take the star off. The workspace saves itself; this
   /// only has to redraw, because the Favourites group above is built from the
   /// same set the star reads.
-  @override
   void _star(LumitUiState ui, String key) {
     ui.workspace.toggleFavouriteEffect(key);
     setState(() {});
@@ -806,15 +846,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         for (final effect in entry.value)
           if (ui.workspace.isFavouriteEffect(effect.name)) effect,
     ];
-    final presets = [
-      for (final preset in _presets)
-        if (ui.workspace.isFavouriteEffect(_presetFavouriteKey(preset.name)) &&
-            (needle.isEmpty || preset.name.toLowerCase().contains(needle)))
-          preset,
-    ];
-    final templates = _favouriteTemplates(ui, needle);
-    if (effects.isEmpty && presets.isEmpty && templates.isEmpty) {
-      return const [];
+    if(effects.isEmpty){      return const [];
     }
     // Narrowed to the favourites, the list is them: no heading, and nothing
     // a fold could hide.
@@ -827,108 +859,16 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           _EffectRow(
             key: ValueKey<String>('fav-item-${effect.name}'),
             effect: effect,
-            onApply: () => _apply(ui, effect.name),
-            canApply: () => _canApply(ui),
+            onApply: () => _apply(ui, effect),
+            canApply: () => _canApply(ui, effect),
             favourite: true,
             onToggleFavourite: () => _star(ui, effect.name),
             onCatalogueChanged: () => setState(() {}),
           ),
-        for (final preset in presets)
-          _PresetRow(
-            key: ValueKey<String>('fav-preset-${preset.path}'),
-            preset: preset,
-            onMenu: (at) => _presetMenu(at, ui, preset),
-            onApply: () => _applyPreset(ui, preset),
-            favourite: true,
-            onToggleFavourite: () =>
-                _star(ui, _presetFavouriteKey(preset.name)),
-          ),
-        if (templates.isNotEmpty) _tileGrid(ui, templates),
       ],
     ];
   }
 
-  List<Widget> _presetRows(LumitTheme t, LumitUiState ui, String needle) {
-    final shown = _presets
-        .where((p) =>
-            needle.isEmpty || _presetId(p).toLowerCase().contains(needle))
-        .toList();
-    final groups = <String>{
-      if (needle.isEmpty) ..._groups,
-      for (final preset in shown) ..._withParents(preset.group),
-    };
-    if (shown.isEmpty && groups.isEmpty) return const [];
-    final open = _isOpen(_presetsKey, needle);
-    return [
-      _heading(t,
-          group: _presetsKey,
-          label: l10n.savedPresets,
-          open: open,
-          library: ''),
-      if (open) ..._groupRows(t, ui, needle, '', groups, shown),
-    ];
-  }
-
-  List<Widget> _groupRows(LumitTheme t, LumitUiState ui, String needle,
-      String parent, Set<String> groups, List<BridgePresetInfo> shown) {
-    final depth = parent.isEmpty ? 0 : '/'.allMatches(parent).length + 1;
-    final inside = groups.where((g) => _parentOf(g) == parent).toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return [
-      for (final group in inside) ...[
-        _heading(t,
-            group: '$_groupKey$group',
-            label: group.substring(group.lastIndexOf('/') + 1),
-            open: _isOpen('$_groupKey$group', needle),
-            depth: depth + 1,
-            library: group),
-        if (_isOpen('$_groupKey$group', needle))
-          ..._groupRows(t, ui, needle, group, groups, shown),
-      ],
-      if (shown.any((p) => p.group == parent && _pictured.contains(p.path)))
-        _presetGrid(
-          [
-            for (final p in shown)
-              if (p.group == parent) p,
-          ],
-          indent: depth * _indent,
-          tile: (preset, width) => _PresetTile(
-            key: ValueKey<String>('preset-tile-${preset.path}'),
-            preset: preset,
-            width: width,
-            picture: _pictures[preset.path],
-            favourite: ui.workspace
-                .isFavouriteEffect(_presetFavouriteKey(preset.name)),
-            onShown: () => _askPicture(preset),
-            onApply: () => _applyPreset(ui, preset),
-            onMenu: (at) => _presetMenu(at, ui, preset),
-            onToggleFavourite: () =>
-                _star(ui, _presetFavouriteKey(preset.name)),
-          ),
-        )
-      else
-        for (final preset in shown)
-          if (preset.group == parent)
-            _PresetRow(
-              key: ValueKey<String>('preset-item-${preset.path}'),
-              preset: preset,
-              indent: depth * _indent,
-              onMenu: (at) => _presetMenu(at, ui, preset),
-              onApply: () => _applyPreset(ui, preset),
-              favourite: ui.workspace
-                  .isFavouriteEffect(_presetFavouriteKey(preset.name)),
-              onToggleFavourite: () =>
-                  _star(ui, _presetFavouriteKey(preset.name)),
-            ),
-    ];
-  }
-
-  /// A preset as its group path and name, which tells apart two presets of
-  /// the same name in different groups.
-  static String _presetId(BridgePresetInfo preset) =>
-      preset.group.isEmpty ? preset.name : '${preset.group}/${preset.name}';
-
-  /// The group [group] sits in, empty at the top of the library.
   static String _parentOf(String group) {
     final at = group.lastIndexOf('/');
     return at < 0 ? '' : group.substring(0, at);
@@ -943,11 +883,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   /// Apply a library preset's whole stack where [_apply] puts an effect. A
   /// file that has gone away just refreshes the listing.
   Future<void> _applyPreset(LumitUiState ui, BridgePresetInfo preset) async {
-    if (!File(preset.path).existsSync()) {
-      _refreshPresets();
-      return;
-    }
-    await _land(ui, EffectDragData.preset(preset.path, preset.name));
+    await applyLibraryPreset(Provider.of<LumitState>(context,listen:false),ui,LibraryPreset.effect(preset));
   }
 }
 
@@ -1000,13 +936,16 @@ Widget _libraryRow(
   required String label,
   required bool favourite,
   required VoidCallback onToggleFavourite,
-  required VoidCallback onApply,
+  VoidCallback? onApply,
   required String starKey,
+  bool picked = false,
   bool keyed = false,
+  String? icon,
 }) {
   final t = ThemeScope.of(context).theme;
   return HoverFill(
     inset: true,
+    selected: picked,
     child: _Hovered(
       builder: (context, hovered) => SizedBox(
         height: 20,
@@ -1017,6 +956,8 @@ Widget _libraryRow(
                 hovered: hovered,
                 onToggle: onToggleFavourite,
                 name: starKey),
+            if(icon!=null) Padding(padding:const EdgeInsetsDirectional.only(end:6),
+              child:glyph.LumitIcon(icon,size:12,colour:t.textMuted)),
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -1068,57 +1009,6 @@ class _HoveredState extends State<_Hovered> {
 
 /// A saved preset's row: the same shape an effect's has, so the two halves of
 /// the panel read as one list.
-class _PresetRow extends StatelessWidget {
-  final BridgePresetInfo preset;
-  final VoidCallback onApply;
-  final bool favourite;
-  final VoidCallback onToggleFavourite;
-
-  final double indent;
-
-  final void Function(Offset at)? onMenu;
-  const _PresetRow({
-    super.key,
-    required this.preset,
-    this.indent = 0,
-    this.onMenu,
-    required this.onApply,
-    required this.favourite,
-    required this.onToggleFavourite,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return LiftDraggable<EffectDragData>(
-      data: EffectDragData.preset(preset.path, preset.name),
-      feedback: FloatSurface(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(preset.name, style: t.small),
-        ),
-      ),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onSecondaryTapDown:
-            onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-        child: Padding(
-          padding: EdgeInsetsDirectional.only(start: indent),
-          child: _libraryRow(
-            keyed: preset.keyed,
-            context,
-            label: preset.name,
-            favourite: favourite,
-            onToggleFavourite: onToggleFavourite,
-            onApply: onApply,
-            starKey: 'preset-star-${preset.name}',
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The `namespace` an entry carries when it came out of an OFX plugin — the
 /// engine's own spelling (`NAMESPACE_OFX`).
 const String _ofxNamespace = 'ofx';
@@ -1264,7 +1154,8 @@ class _EffectRow extends StatelessWidget {
     );
 
     return LiftDraggable<EffectDragData>(
-      data: EffectDragData(effect.name, engineLabel(effect.label)),
+      data: EffectDragData(effect.name, engineLabel(effect.label),
+          audio: effect.category == 'audio'),
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

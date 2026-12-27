@@ -1,16 +1,17 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
 use uuid::Uuid;
 
-use crate::anim::Animation;
+use crate::anim::{Animation, Property};
 use crate::fx::effects::{cloud, particulate::rows::is_scene, smoke};
 use crate::group::{header_live, retime::GroupClocks};
 use crate::model::{
     any_picture_solo, collapse_state, CollapseState, Composition, Document, Layer, LayerKind,
     ShadowMode,
 };
+use crate::sequence::{placement::collapses, Clip, ClipSource};
 
 pub const FEW_CASTERS: usize = 16;
 pub const LAYERS_ROOM: u64 = 384 << 20;
@@ -131,11 +132,15 @@ fn shots(doc: &Document, comp: &Composition, path: &mut Vec<Uuid>) -> Vec<(f64, 
             continue;
         }
         let load = load(doc, comp, layer, shared, path);
-        let (from, to) = (layer.in_point.0.to_f64(), layer.out_point.0.to_f64());
         if !clocks.groups(layer.id).is_empty() {
             now = now.with(load);
-        } else if load != Load::default() && from < to {
-            edges.extend([(from, true, load), (to, false, load)]);
+            continue;
+        }
+        let Some((from, to)) = layer.occupied_span() else {
+            continue;
+        };
+        if load != Load::default() && from < to {
+            edges.extend([(from.0.to_f64(), true, load), (to.0.to_f64(), false, load)]);
         }
     }
     edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
@@ -165,27 +170,42 @@ fn load(
     path: &mut Vec<Uuid>,
 ) -> Load {
     let own = own_load(doc, layer, shared);
-    let LayerKind::Precomp { comp: id } = layer.kind else {
-        return own;
+    let (held, only) = match &layer.kind {
+        _ if !layer.switches.collapse => return own,
+        LayerKind::Precomp { comp } => (HashSet::from([*comp]), true),
+        LayerKind::Sequence { clips } => {
+            let whole = clips.iter().filter(|clip| collapses(layer, clip));
+            let comp = |clip: &Clip| match clip.source {
+                ClipSource::Comp(comp) => Some(comp),
+                _ => None,
+            };
+            (whole.filter_map(comp).collect(), false)
+        }
+        _ => return own,
     };
-    let keyed = matches!(layer.transform.opacity.animation, Animation::Keyframed(_));
-    let spliced = collapse_state(doc, comp, layer, 0.0) == CollapseState::Active;
-    let Some(nested) = doc
-        .comp(id)
-        .filter(|_| spliced || (keyed && layer.switches.collapse))
-        .filter(|_| !path.contains(&id))
-    else {
-        return own;
-    };
-    path.push(id);
-    let inside = shots(doc, nested, path);
-    path.pop();
-    let most = |a: Load, (_, b): (f64, Load)| a.or(b);
-    let inside = inside.into_iter().fold(Load::default(), most);
-    if keyed {
-        inside.or(own)
-    } else {
-        inside
+    let opacity = &layer.transform.opacity.animation;
+    let fades = matches!(opacity, Animation::Keyframed(_) | Animation::Layered(_));
+    let mut shown = layer.clone();
+    if fades {
+        shown.transform.opacity = Property::fixed(100.0);
+    }
+    let mut inside = None;
+    for id in held {
+        shown.kind = LayerKind::Precomp { comp: id };
+        let spliced = collapse_state(doc, comp, &shown, 0.0) == CollapseState::Active;
+        let nested = doc.comp(id).filter(|_| spliced && !path.contains(&id));
+        let Some(nested) = nested else {
+            continue;
+        };
+        path.push(id);
+        let shots = shots(doc, nested, path);
+        path.pop();
+        let most = |a: Load, (_, b): (f64, Load)| a.or(b);
+        inside = Some(shots.into_iter().fold(inside.unwrap_or_default(), most));
+    }
+    match inside {
+        Some(inside) if only && !fades => inside,
+        inside => own.or(inside.unwrap_or_default()),
     }
 }
 

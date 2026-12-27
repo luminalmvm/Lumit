@@ -11,7 +11,9 @@ use wgpu::util::DeviceExt;
 use super::particulate::{ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK};
 use super::particulate_params::ParticulateParams;
 use super::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 const HEAD_BYTES: u64 = 16;
 pub const PART_BYTES: u64 = 48;
@@ -228,7 +230,7 @@ pub(super) struct SimPipelines {
 }
 
 impl SimPipelines {
-    fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
+    pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
         let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-particulate-sim"),
             source: wgpu::ShaderSource::Wgsl(
@@ -310,7 +312,7 @@ impl SimPipelines {
             "fx-particulate-sim-out",
             &[buffer(10, storage(true)), buffer(11, B::Uniform)],
         );
-        let empty = &fx.particles.empty_layout;
+        let empty = &fx.particulate.empty_layout;
         let step_pl = ctx
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -329,24 +331,19 @@ impl SimPipelines {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("fx-particulate-sim-out"),
-                bind_group_layouts: &[&fx.particles.layout, empty, empty, &out_layout],
+                bind_group_layouts: &[&fx.particulate.layout, empty, empty, &out_layout],
                 push_constant_ranges: &[],
             });
         let compute = |entry: &'static str, layout: &wgpu::PipelineLayout| {
-            let (device, layout, module, cache) = (
-                ctx.device.clone(),
-                layout.clone(),
-                module.clone(),
-                ctx.pipeline_cache().cloned(),
-            );
+            let (device, layout, module) = (ctx.device.clone(), layout.clone(), module.clone());
             crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
                     layout: Some(&layout),
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    cache: cache.as_ref(),
+                    cache: None,
                 })
             })
         };
@@ -570,7 +567,7 @@ impl FxEngine {
         });
         let empty = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-particulate-sim-empty"),
-            layout: &self.particles.empty_layout,
+            layout: &self.particulate.empty_layout,
             entries: &[],
         });
         let per_particle = work.cap.div_ceil(EVAL_WORKGROUP);

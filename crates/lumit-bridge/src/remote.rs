@@ -730,6 +730,7 @@ pub(crate) fn kept_bytes() -> u64 {
     remote.kept.load(Ordering::Relaxed)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn job_document(folder: &Path, schema: &str) -> Option<lumit_core::model::Document> {
     worker::read_job_document(folder, schema)
 }

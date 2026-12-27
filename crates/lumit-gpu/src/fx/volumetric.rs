@@ -5,12 +5,14 @@
 //! The maths lives in `lumit_core::haze`, the oracle this kernel is compared
 //! against.
 
+use crate::own_shader::OwnShaders as _;
+
 use super::lighting::casters::{self, ShadowCasters};
 use super::lighting::maps::map_layout;
 use super::lighting::{air_params, LightingLight};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 mod boxes;
 mod embers;
@@ -266,18 +268,21 @@ impl HazeFx {
         });
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                concat!(
-                    include_str!("../fx_noise_core.wgsl"),
-                    include_str!("../light_core.wgsl"),
-                    include_str!("../shadow_core.wgsl"),
-                    include_str!("../environment_core.wgsl"),
-                    include_str!("../fx_lighting.wgsl"),
-                    include_str!("../fx_volumetric.wgsl"),
-                    include_str!("../fx_volumetric_boxes.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    working,
+                    concat!(
+                        include_str!("../fx_noise_core.wgsl"),
+                        include_str!("../light_core.wgsl"),
+                        include_str!("../shadow_core.wgsl"),
+                        include_str!("../environment_core.wgsl"),
+                        include_str!("../fx_lighting.wgsl"),
+                        include_str!("../fx_volumetric.wgsl"),
+                        include_str!("../fx_volumetric_boxes.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         Self {
             apply: haze_pipeline(ctx, &module, &[&apply_layout], "haze_apply"),
@@ -319,8 +324,9 @@ impl HazeFx {
     }
 }
 
-pub(super) fn build(ctx: &GpuContext) {
-    let fx = HazeFx::new(ctx);
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(super) fn build(ctx: &GpuContext, slot: &HazeSlot) {
+    let fx = slot.get(ctx);
     fx.boxes(ctx, false);
     fx.boxes(ctx, true);
     fx.embers(ctx);

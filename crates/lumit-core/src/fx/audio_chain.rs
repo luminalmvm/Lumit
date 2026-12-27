@@ -67,6 +67,8 @@ pub const AUDIO_BLOCK_SAMPLES: usize = AUDIO_BLOCK_FRAMES * AUDIO_CHANNELS;
 /// The splice ramp either side of a dry stretch: 5 ms at 48 kHz.
 pub const AUDIO_SPLICE_FRAMES: usize = 240;
 
+pub type AudioAnalysis = Arc<dyn std::any::Any + Send + Sync>;
+
 const RING_STEP_BLOCKS: usize = 188;
 pub const RING_BLOCKS: usize = RING_STEP_BLOCKS * 15;
 pub const SETTLE_FRAMES: usize = 4096;
@@ -83,6 +85,21 @@ const RING_FALL: f64 = 0.95;
 /// **Never called with a lock held, and never from a rebuild path**: a block
 /// may block on somebody else's code in somebody else's process.
 pub trait AudioProcessor: Send + Sync {
+    fn editor_is_open(&self) -> bool {
+        false
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        _sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process(input, output, values, steady)
+    }
+
     /// One block. `input` and `output` are [`AUDIO_BLOCK_SAMPLES`] of
     /// interleaved stereo, always **separate buffers** — in-place is where
     /// plugin bugs live.
@@ -144,6 +161,24 @@ pub trait AudioProcessor: Send + Sync {
     fn bakes_whole(&self) -> bool {
         false
     }
+
+    fn can_prepare_analysis(&self) -> bool {
+        false
+    }
+
+    fn prepared_analysis(
+        &self,
+        _input: &[f32],
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Option<AudioAnalysis> {
+        None
+    }
+
+    fn use_analysis(&self, _analysis: &AudioAnalysis) -> bool {
+        false
+    }
+
+    fn analysis_position(&self, _frame: i64) {}
 
     /// The whole of this link's input, once, before its first block.
     ///
@@ -235,6 +270,16 @@ pub fn run_chain_until(
     input: &[f32],
     stop: &std::sync::atomic::AtomicBool,
 ) -> Option<ChainOutput> {
+    run_routed_until(chain, input, &[], stop)
+}
+
+#[must_use]
+pub fn run_routed_until(
+    chain: &[ChainLink],
+    input: &[f32],
+    sidechains: &[Option<&[f32]>],
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<ChainOutput> {
     let frames = input.len() / AUDIO_CHANNELS;
     let latency: u32 = chain
         .iter()
@@ -295,10 +340,11 @@ pub fn run_chain_until(
             }
         }
         link.processor.look(&src, &link.values);
+        let sidechain = sidechains.get(li).copied().flatten();
         wet.clear();
-        run_link(link, &src, &mut dst, &mut wet, end, stop)?;
+        run_link(link, &src, sidechain, &mut dst, &mut wet, end, stop)?;
         if link.processor.may_ring_on() {
-            end = ring_on(link, &mut src, &mut dst, &mut wet, end, stop)?;
+            end = ring_on(link, &mut src, sidechain, &mut dst, &mut wet, end, stop)?;
         }
         let dry = wet.iter().filter(|came_back| !**came_back).count();
         dry_blocks += dry;
@@ -327,6 +373,7 @@ pub fn run_chain_until(
 fn run_link(
     link: &ChainLink,
     src: &[f32],
+    sidechain: Option<&[f32]>,
     dst: &mut [f32],
     wet: &mut Vec<bool>,
     end: usize,
@@ -344,7 +391,17 @@ fn run_link(
             .or_else(|| link.values.last())
             .map_or(&[][..], Vec::as_slice);
         let steady = (b * AUDIO_BLOCK_FRAMES) as i64;
-        let came_back = link.processor.process(from, to, values, steady);
+        let mut tail = [0.0; AUDIO_BLOCK_SAMPLES];
+        let key = sidechain.map(|samples| {
+            let rest = samples.get(b * AUDIO_BLOCK_SAMPLES..).unwrap_or_default();
+            rest.get(..AUDIO_BLOCK_SAMPLES).unwrap_or_else(|| {
+                tail[..rest.len()].copy_from_slice(rest);
+                &tail
+            })
+        });
+        let came_back = link
+            .processor
+            .process_with_sidechain(from, key, to, values, steady);
         if !came_back {
             to.copy_from_slice(from);
         }
@@ -356,6 +413,7 @@ fn run_link(
 fn ring_on(
     link: &ChainLink,
     src: &mut Vec<f32>,
+    sidechain: Option<&[f32]>,
     dst: &mut Vec<f32>,
     wet: &mut Vec<bool>,
     from: usize,
@@ -368,7 +426,7 @@ fn ring_on(
         src.resize(next * AUDIO_BLOCK_SAMPLES, 0.0);
         dst.resize(next * AUDIO_BLOCK_SAMPLES, 0.0);
         for b in end..next {
-            run_link(link, src, dst, wet, b + 1, stop)?;
+            run_link(link, src, sidechain, dst, wet, b + 1, stop)?;
             if wet.last() == Some(&false) {
                 break 'ring;
             }

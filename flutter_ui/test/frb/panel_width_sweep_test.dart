@@ -25,7 +25,7 @@ import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/gallery_panel_frb.dart';
 import 'package:lumit_flutter/panels/grade_nodes_frb.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
@@ -135,7 +135,7 @@ void main() {
       final layer = comp.addSolidLayer();
       layer.addEffect(name: 'blur');
       final clip = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: clip, asSequence: false);
+      comp.addFootageLayer(footage: clip);
       p.uiState
         ..setSelectedComp(comp)
         ..selectedLayer.value = layer;
@@ -174,6 +174,11 @@ void main() {
       await sweepWidths(tester,
           panel: Panel.effectsAndPresets,
           build: () => const EffectsPresetsPanelFrb(),
+          state: p.state,
+          uiState: p.uiState);
+      await sweepWidths(tester,
+          panel: Panel.presets,
+          build: () => PresetsPanelFrb(presetsLister: () => const []),
           state: p.state,
           uiState: p.uiState);
     });
@@ -377,13 +382,16 @@ void main() {
       });
     }
 
-    testWidgets('Audio timeline', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.audioTimeline,
-          build: () => const AudioTimelinePanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
+    for (final panel in [Panel.audioTimeline, Panel.cutTimeline]) {
+      testWidgets(panel == Panel.audioTimeline ? 'Audio timeline' : 'NLE timeline',
+          (tester) async {
+        final p = populated();
+        await sweepWidths(tester,
+            panel: panel,
+            build: () => CutTimelinePanelFrb(audio: panel == Panel.audioTimeline),
+            state: p.state,
+            uiState: p.uiState);
+      });
+    }
   }, skip: !engineAvailable);
 }

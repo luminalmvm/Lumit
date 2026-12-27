@@ -66,10 +66,9 @@ pub fn effect_time_on(layer: &Layer, lt: f64) -> f64 {
         return held;
     };
     let hold = fx.iter().find(|e| is_posterize(e));
-    let of_clip = |c: &&crate::sequence::Clip| {
-        c.contains(lt) && hold.is_some_and(|e| c.effects.iter().any(|x| x.id == e.id))
-    };
-    match clips.iter().find(of_clip) {
+    let of_clip =
+        |c: &&crate::sequence::Clip| hold.is_some_and(|e| c.effects.iter().any(|x| x.id == e.id));
+    match clips.playing(lt).find(of_clip) {
         Some(clip) => held.max(clip.place_start.to_f64()),
         None => held,
     }
@@ -740,7 +739,7 @@ pub fn cut_between(layers: &[Layer], a: f64, b: f64) -> bool {
 #[must_use]
 pub fn denoise_cut(
     wants: &[(i32, FlowWant)],
-    clips: &[crate::sequence::Clip],
+    clips: &crate::sequence::list::Clips,
     a: f64,
     b: f64,
 ) -> bool {

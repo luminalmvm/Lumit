@@ -25,6 +25,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../icons/icons.dart';
+import '../icons/lumit_icons.dart';
+import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/share_marks.dart';
 import '../widgets/controls.dart';
@@ -95,6 +97,25 @@ class FxRowHover extends InheritedWidget {
 
   @override
   bool updateShouldNotify(FxRowHover old) => old.over != over;
+}
+
+class FxLabelAction extends InheritedWidget {
+  final Widget? action;
+  final Widget? leading;
+  const FxLabelAction({super.key, this.action, this.leading, required super.child});
+
+  static Widget beside(BuildContext context, Widget name) {
+    final slot = context.dependOnInheritedWidgetOfExactType<FxLabelAction>();
+    if (slot?.action == null) return name;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      if (slot?.leading case final leading?) leading,
+      Flexible(child: FxLabelAction(child: name)),
+      slot!.action!,
+    ]);
+  }
+
+  @override
+  bool updateShouldNotify(FxLabelAction old) => action != old.action || leading != old.leading;
 }
 
 class FxRowHoverRegion extends StatefulWidget {
@@ -392,18 +413,80 @@ class FxSelection {
 /// are not one of several (Source, Transform) and on the ones that take no
 /// part in the selection (a layer style, a group's header effect).
 @immutable
-class FxPick {
+abstract interface class SectionPick {
+  Listenable get selection;
+  bool get picked;
+}
+
+class PropertyPick implements SectionPick {
+  const PropertyPick(this.selection, this.path) : exact = null;
+  const PropertyPick.rows(this.selection, List<String> paths) : exact = paths, path = '';
+  final List<String>? exact;
+
+  @override
+  final ValueListenable<List<String>> selection;
+  final String path;
+
+  @override
+  bool get picked => exact?.any(selection.value.contains) ??
+      selection.value.any((p) => p == path || p.startsWith('$path/'));
+
+  Widget controls(BuildContext context, ValueChanged<List<String>> onPick,
+      Widget child) {
+    final t = ThemeScope.of(context).theme;
+    return _FxPickedFill(
+      pick: this,
+      box: (lit) => propertyRowSurface(t,
+          selected: lit,
+          onPress: () => onPick(exact ?? [path]),
+          child: child),
+    );
+  }
+}
+
+Widget propertyRowSurface(LumitTheme t,
+    {required bool selected,
+    required Widget child,
+    VoidCallback? onPress,
+    bool contains = false,
+    Color? background,
+    double leftInset = 0}) {
+  final surface = Container(
+    margin: EdgeInsets.only(left: leftInset),
+    decoration: BoxDecoration(
+      color: selected ? t.m.fill : contains ? t.m.wash : background,
+      borderRadius: t.tokens.roomed ? BorderRadius.circular(t.m.rSm) : null,
+    ),
+    child: child,
+  );
+  if (onPress == null) return surface;
+  return Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (event) {
+      if (event.buttons == 1) onPress();
+    },
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      child: surface,
+    ),
+  );
+}
+
+class FxPick implements SectionPick {
   const FxPick({
     required this.selection,
     required this.layer,
     required this.effect,
   });
 
+  @override
   final ValueListenable<FxSelection> selection;
 
   final String layer;
   final UuidValue effect;
 
+  @override
   bool get picked => selection.value.holds(layer, effect);
 }
 
@@ -442,7 +525,7 @@ class FxSection extends StatelessWidget {
   ///
   /// The selection is followed here rather than read off a flag, so a pick
   /// recolours the heading and rebuilds nothing above it.
-  final FxPick? pick;
+  final SectionPick? pick;
 
   /// The colours of the other people in a shared project who have this
   /// section picked, or a row inside it in hand. The heading carries a bar
@@ -780,7 +863,7 @@ class _FxRestOnly extends StatelessWidget {
 class _FxPickedFill extends StatefulWidget {
   const _FxPickedFill({required this.pick, required this.box});
 
-  final FxPick pick;
+  final SectionPick pick;
 
   final Widget Function(bool lit) box;
 
@@ -999,8 +1082,8 @@ Widget fxTwoColumnRow({
                           child: keyframeControls),
                 ),
                 const SizedBox(width: 4),
-                RowGround(
-                    child: _labelBox(constraints.maxWidth, name, compactControl)),
+                RowGround(child: _labelBox(constraints.maxWidth,
+                    FxLabelAction.beside(context, name), compactControl)),
                 // A long name ends short of its value rather than against it.
                 Expanded(
                   child: Padding(
@@ -1167,3 +1250,36 @@ Widget fxDragChip(LumitTheme t, String title) => Container(
       ),
       child: Text(title, style: t.small),
     );
+
+class AxisLinkButton extends StatelessWidget {
+  final bool linked;
+  final VoidCallback onToggle;
+
+  const AxisLinkButton({super.key, required this.linked, required this.onToggle});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return LumitTooltip(
+      message: linked ? l10n.tipUnlinkPair : l10n.tipLinkPair,
+      child: HoverMark(
+        swells: true,
+        builder: (context, lit) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onToggle,
+          child: SizedBox.square(
+            dimension: 18,
+            child: Center(
+              child: ToggleGlyph(LumitIcons.link,
+                  on: linked,
+                  size: iconSize,
+                  colour: linked
+                      ? t.textPrimary
+                      : Color.lerp(t.textMuted, t.textPrimary, lit)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

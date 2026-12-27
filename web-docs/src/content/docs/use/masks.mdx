@@ -10,7 +10,16 @@ import Shot from "../../../components/Shot.astro";
 A **mask** is a bezier path on a layer that gates the layer's alpha. Use one to show
 part of a layer and hide the rest.
 
+Select a clip to mask just that picture. Expand the clip in either timeline and open
+**Masks** to change the path, mode or feather. Select the Sequence layer instead to
+mask the whole row. Press **M** to reveal the selected item's masks.
+
 ## Draw a mask
+
+Select a picture clip in either timeline and draw with a shape tool or Pen to mask just that clip. Other clips on the same layer keep their own masks.
+A clip mask follows the source picture through sizing and animation. Select the
+layer to draw a mask on the composition frame after the clips have been placed.
+During a transition each clip keeps its own mask.
 
 <Shot file="mask.png" caption="A mask on a layer, gating its alpha." eager/>
 
@@ -20,6 +29,7 @@ part of a layer and hide the rest.
 
 With no layer selected, the same tools make a [shape layer](/use/shapes/). With a shape
 layer selected they add a shape to it, and `Alt` draws a mask on it instead.
+The cursor shows **Mask** or **Shape** before you draw.
 
 `Shift` keeps a shape tool's width and height equal. A mask drawn with a shape tool is
 named after the shape, and one drawn with the Pen is named **Mask 1**, **Mask 2** and so

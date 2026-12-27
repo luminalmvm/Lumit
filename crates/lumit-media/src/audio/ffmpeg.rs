@@ -61,41 +61,34 @@ pub(super) fn is_lossless(par: &rsmpeg::avcodec::AVCodecParameters) -> bool {
     })
 }
 
-/// Whether a jump in this file can be trusted to land where it says.
-///
-/// Two things have to hold. The container has to place every packet exactly
-/// (QuickTime and MP4 keep a table of them, and uncompressed sound in a WAV or
-/// AIFF is arithmetic). And the sound has to be one unbroken run, because
-/// [`super::decode_all`] counts samples and a landing reads timestamps: a file with a
-/// hole in its sound has the two disagree after the hole. The table is read
-/// here to rule that out, which costs no file access since the demuxer already
-/// holds it.
-pub(super) fn lands_exactly(
+/// First packet of the continuous part of the stream. Some recordings
+/// adjust the AAC clock just after startup. A reader counts that short prefix
+/// by decoding it, then verifies each landing in the continuous tail.
+pub(super) fn continuous_from(
     input: &AVFormatContextInput,
     stream: &rsmpeg::avformat::AVStreamRef<'_>,
     par: &rsmpeg::avcodec::AVCodecParameters,
-) -> bool {
+) -> Option<i64> {
     let container = input.iformat().name().to_string_lossy().into_owned();
     let is = |name: &str| container.split(',').any(|n| n == name);
     let pcm = rsmpeg::avcodec::AVCodec::find_decoder(par.codec_id)
         .is_some_and(|c| c.name().to_string_lossy().starts_with("pcm_"));
     if is("wav") || is("aiff") || is("w64") {
-        return pcm;
+        return pcm.then_some(i64::MIN);
     }
     if is("flac") {
-        return true;
+        return Some(i64::MIN);
     }
     if !is("mov") {
-        return false;
+        return None;
     }
     let (num, den) = (
         i128::from(stream.time_base.num),
         i128::from(stream.time_base.den),
     );
     let rate = i128::from(par.sample_rate);
-    let entries = index_entries(stream);
-    if entries.is_empty() || num <= 0 || den <= 0 || rate <= 0 {
-        return false;
+    if num <= 0 || den <= 0 || rate <= 0 {
+        return None;
     }
     // Bytes to one frame of uncompressed sound. QuickTime leaves the block
     // size unset, so it is worked out from the sample's own width.
@@ -104,17 +97,33 @@ pub(super) fn lands_exactly(
     } else {
         i128::from(bits_per_sample(par.codec_id) / 8) * i128::from(par.ch_layout.nb_channels)
     };
-    entries.windows(2).all(|pair| {
-        let (at, size) = pair[0];
+    let mut entries = index_entries(stream);
+    let mut previous = entries.next()??;
+    let first = previous.0;
+    let mut tail = i64::MIN;
+    for entry in entries {
+        let next = entry?;
         let samples = if par.frame_size > 0 {
             i128::from(par.frame_size)
         } else if pcm && pcm_frame > 0 {
-            i128::from(size) / pcm_frame
+            i128::from(previous.1) / pcm_frame
         } else {
-            return false;
+            return None;
         };
-        (i128::from(pair[1].0) - i128::from(at)) * num * rate == samples * den
-    })
+        let delta = i128::from(next.0) - i128::from(previous.0);
+        if delta * num * rate != samples * den {
+            if par.codec_id != ffi::AV_CODEC_ID_AAC
+                || delta <= 0
+                || (i128::from(next.0) - i128::from(first)) * num
+                    > i128::from(super::MAX_PREFIX_SECONDS) * den
+            {
+                return None;
+            }
+            tail = next.0;
+        }
+        previous = next;
+    }
+    Some(tail)
 }
 
 /// How many bits one sample of this codec takes, or nought for a codec with
@@ -132,20 +141,17 @@ fn bits_per_sample(codec: ffi::AVCodecID) -> i32 {
 /// SAFETY: `stream` is a live stream of an open input for the whole call, the
 /// count comes from the same stream, and each entry pointer is read at once
 /// and not kept: FFmpeg only promises it until the next call that takes the
-/// stream. A null entry is skipped.
+/// stream. A missing entry makes the seek table unusable.
 #[allow(unsafe_code)]
-fn index_entries(stream: &rsmpeg::avformat::AVStreamRef<'_>) -> Vec<(i64, i32)> {
+fn index_entries<'a>(
+    stream: &'a rsmpeg::avformat::AVStreamRef<'_>,
+) -> impl Iterator<Item = Option<(i64, i32)>> + 'a {
     let raw = stream.as_ptr();
     let count = unsafe { ffi::avformat_index_get_entries_count(raw) };
-    (0..count.max(0))
-        .filter_map(|i| {
-            let entry = unsafe { ffi::avformat_index_get_entry(raw.cast_mut(), i) };
-            if entry.is_null() {
-                return None;
-            }
-            Some(unsafe { ((*entry).timestamp, (*entry).size()) })
-        })
-        .collect()
+    (0..count).map(move |i| {
+        let entry = unsafe { ffi::avformat_index_get_entry(raw.cast_mut(), i).as_ref()? };
+        Some((entry.timestamp, entry.size()))
+    })
 }
 
 #[allow(unsafe_code)]

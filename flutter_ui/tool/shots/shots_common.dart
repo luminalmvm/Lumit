@@ -22,8 +22,10 @@ import 'package:lumit_flutter/data/expressions_metadata.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
+import 'package:lumit_flutter/state/export_session.dart';
 import 'package:lumit_flutter/state/faults.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -571,4 +573,24 @@ Future<void> _runScript(
   // ignore: avoid_print
   print('WINDOW ${result.stdout.toString().trim()}'
       '${result.stderr.toString().trim()}');
+}
+
+Future<void> openExportForShots(
+    BuildContext context, CompositionReference comp) async {
+  final own = exportDefaultsGet();
+  exportDefaultsSet(
+    defaults: const BridgeExportDefaults(
+      preset: '',
+      codec: '',
+      filenameTemplate: '{comp}',
+      destination: 'folder',
+      folder: 'D:/Projects/Northern lights',
+    ),
+  );
+  try {
+    await openExportPage(context: context, comp: comp);
+    await pause(2.5);
+  } finally {
+    exportDefaultsSet(defaults: own);
+  }
 }

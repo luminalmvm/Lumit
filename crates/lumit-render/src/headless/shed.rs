@@ -7,46 +7,52 @@ impl HeadlessRenderer {
     }
 
     pub fn shed_vram(&mut self, bytes: u64) -> u64 {
-        let want = usize::try_from(bytes).unwrap_or(usize::MAX);
-        let gone = self.frame_textures.shed(want);
-        if gone > 0 {
+        let before = self.ledger().used(lumit_budget::Tier::Vram);
+        let freed = |renderer: &Self| {
+            before.saturating_sub(renderer.ledger().used(lumit_budget::Tier::Vram))
+        };
+        self.spare_readback = None;
+        self.upload_pool.clear();
+        self.release_preview_buffers();
+        let want = usize::try_from(bytes.saturating_sub(freed(self))).unwrap_or(usize::MAX);
+        if self.frame_textures.shed(want) > 0 {
             self.frame_texture_version += 1;
-            self.demote_evicted(true);
+            self.shed_evictions();
         }
-        if gone < want {
-            let held = self.ledger().held(lumit_budget::Tier::Vram);
+        if freed(self) < bytes {
             if let Some(parts) = self.parts.as_ref() {
                 parts.flow.borrow_mut().let_go_of_pictures();
-                let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
-                if (gone as u64).saturating_add(freed) < bytes {
+                if freed(self) < bytes {
                     parts.fx_cache.borrow_mut().trim_under_pressure();
                 }
                 for fx in parts.fx_all() {
                     fx.drop_kept_flares();
                 }
                 parts.flow.borrow_mut().let_go_of_flow();
-                parts.compositor.drop_attachment();
+                parts.compositor.drop_attachment(&self.gpu);
                 parts.colour.drop_pack_room();
             }
             self.pool.let_go_of_flow();
-            self.upload_pool.clear();
-            let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
-            let more = bytes.saturating_sub((gone as u64).saturating_add(freed));
-            let free = self.ledger().free(lumit_budget::Tier::Vram);
-            let need = free.saturating_add(more);
-            let most = self.ledger().budget(lumit_budget::Tier::Vram);
-            crate::sim::room::free_up(&self.gpu, need.min(most));
-            let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
-            if (gone as u64).saturating_add(freed) < bytes {
+            let need = self
+                .ledger()
+                .free(lumit_budget::Tier::Vram)
+                .saturating_add(bytes.saturating_sub(freed(self)));
+            crate::sim::room::free_up(
+                &self.gpu,
+                need.min(self.ledger().budget(lumit_budget::Tier::Vram)),
+            );
+            if freed(self) < bytes {
                 crate::decode::on_card::card_short();
             }
         }
-        gone as u64
+        freed(self)
     }
 
     #[must_use]
     pub fn frame_texture_fits(&self, bytes: usize) -> bool {
-        self.frame_textures.takes_without_evicting(bytes)
+        self.preview_slots
+            .is_none_or(|slots| self.frame_textures.len() < slots)
+            && self.frame_textures.takes_without_evicting(bytes)
     }
 
     pub fn given_way(&self) -> u64 {
