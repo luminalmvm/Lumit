@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_time.dart' show sampledScalar;
+import '../state/effect_target.dart';
 import '../state/layer_edits.dart';
 import '../widgets/controls.dart';
 import 'clip_curve_clock.dart';
@@ -609,6 +610,16 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
       if (clips.any((c) => !c.clip.retimed))
         row(close, 'retime-clip-menu-enable', l10n.menuEnableRetime,
             () => enableClipRetime(context, clips)),
+      if (clips.length == 1 && canRetimeClip(clips.single.clip))
+        reactionsSubmenu(
+          context,
+          clips.single.layer.forGraph(clips.single.clip.id),
+          l10n.reactionMenu,
+          () => close(null),
+          effect: retimeSubject(),
+          params: const [retimeSpeed],
+          changed: () {},
+        ),
       if (more != null) ...[const MenuDivider(), ...more(() => close(null))],
     ],
   );

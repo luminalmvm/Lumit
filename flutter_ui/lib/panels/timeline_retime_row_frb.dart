@@ -1,6 +1,7 @@
 import 'animation_lanes.dart';
 
 import 'reaction_marks.dart';
+import '../state/effect_target.dart';
 import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -197,13 +198,16 @@ class _RetimeRowState extends State<RetimeRow> {
                                 color: Color.lerp(
                                     t.textMuted, t.textPrimary, lit))),
                       ),
-                      if (widget.placement == null)
-                        ReactionMark(
-                          key: const ValueKey('tl-retime-reacts'),
-                          layer: widget.layer,
-                          effect: retimeSubject(),
-                          params: const [retimeSpeed],
-                        ),
+                      ReactionMark(
+                        key: const ValueKey('tl-retime-reacts'),
+                        layer: switch (widget.placement) {
+                          final placed? =>
+                            widget.layer.forGraph(placed.clip.id),
+                          null => widget.layer,
+                        },
+                        effect: retimeSubject(),
+                        params: const [retimeSpeed],
+                      ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),
                         Text(

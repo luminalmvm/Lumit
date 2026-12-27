@@ -22,6 +22,7 @@ import '../state/dock.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_marks.dart' show carriesSound;
 import 'viewer_strips.dart' show ViewerSpeedPicker;
 
 const Size _opens = Size(560, 580);
@@ -231,7 +232,8 @@ class _ReactionWindowState extends State<ReactionWindow> {
     _queue = _queue.then((_) async {
       var refused = false;
       try {
-        await widget.layer.reactRetime(change: change);
+        await widget.layer.reactRetime(
+            change: change, linked: carriesSound(widget.ui, widget.layer));
       } catch (_) {
         refused = true;
       }
@@ -763,7 +765,8 @@ class _ReactionWindowState extends State<ReactionWindow> {
               onPressed: _writing > 0
                   ? null
                   : () => _write(() => now.retime
-                      ? widget.layer.removeRetimeReaction()
+                      ? widget.layer.removeRetimeReaction(
+                          linked: carriesSound(widget.ui, widget.layer))
                       : widget.layer.removeReaction(
                           effect: now.effect, param: widget.param)),
               child: Text(l10n.reactionRemove),

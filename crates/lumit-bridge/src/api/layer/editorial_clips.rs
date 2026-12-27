@@ -153,6 +153,7 @@ pub(super) fn bridge_clip<'a>(
     };
     BridgeClip {
         id: clip.id,
+        reactions: super::reactions::reacting_clip(clip),
         key_times: times(keys),
         component_link: clip.component_link(),
         source_map: clip.retime.as_ref().map(|map| BridgeSourceMap {

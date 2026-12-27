@@ -13,6 +13,8 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -492,6 +494,55 @@ void main() {
     await choose(tester, ['reaction-remove']);
     expect(clip.getRetimeProperty(), isNull);
     expect(find.byType(ReactionWindow), findsNothing);
+  });
+
+  testWidgets('a clip in a Sequence layer takes a Retime reaction and gives it up',
+      (tester) async {
+    final p = scene();
+    final comp = p.uiState.selectedComp!;
+    final shot = p.state.project!.newComposition(name: 'Shot')..addSolidLayer();
+    final song = p.state.project!.importFootage(path: _tone());
+    await tester.runAsync(() => comp.addAudioLayer(footage: song));
+    final sound = comp
+        .getLayers()
+        .firstWhere((l) => l.internallayerId != p.layer.internallayerId);
+    comp.addSequenceLayer();
+    expect(comp.cutPlaceComp(comp: shot, atFrame: 0), BridgeCutResult.done);
+    p.uiState.model.refresh();
+    final row = p.uiState.model.layers
+        .firstWhere((e) => e.info.clips.isNotEmpty)
+        .layer;
+    BridgeClip clip() =>
+        p.uiState.model.byId(row.internallayerId)!.info.clips.single;
+    await mount(
+        tester,
+        p,
+        Builder(
+            builder: (context) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => showClipRetimeMenu(context, p.uiState,
+                    [(layer: row, clip: clip())], const Offset(40, 40)),
+                child: const SizedBox.expand())));
+    Future<void> settle(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tapAt(const Offset(1200, 700));
+    await tester.pumpAndSettle();
+    const menu = 'param-menu-react-speed';
+    await choose(tester,
+        [menu, '$menu-gate', '$menu-gate-${sound.internallayerId}']);
+    await settle(() => find.byType(ReactionWindow).evaluate().isNotEmpty);
+    expect(clip().retimed, isTrue);
+    expect(clip().reactions.single.reaction, 'gate');
+    await choose(tester, ['reaction-remove']);
+    expect(clip().retimed, isFalse);
+    expect(clip().reactions, isEmpty);
   });
 
   testWidgets('a reaction\'s boxes do not cover each other', (tester) async {

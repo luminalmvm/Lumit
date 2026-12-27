@@ -19,7 +19,14 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 const String retimeSpeed = 'speed';
 
 List<BridgeReacting> reactionsOf(LumitUiState ui, LayerReference layer) =>
-    ui.model.byId(layer.internallayerId)?.info.reactions ?? const [];
+    switch (layer.graphClip) {
+      final clip? => ui.model.placement('$clip')?.clip.reactions,
+      null => ui.model.byId(layer.internallayerId)?.info.reactions,
+    } ??
+    const [];
+
+bool carriesSound(LumitUiState ui, LayerReference layer) =>
+    layer.graphClip != null && ui.carryTiming([layer.graphClip!]);
 
 String reactionName(String? id) =>
     reactions.where((r) => r.$1 == id).firstOrNull?.$2 ?? l10n.reactionCustom;
@@ -31,7 +38,8 @@ Future<void> startRetimeReaction(BuildContext context, LayerReference layer,
   app.postNotice(l10n.reactionWriting);
   try {
     await layer.reactRetime(
-        change: BridgeRetimeChange.react(reaction: reaction, hearing: hearing));
+        change: BridgeRetimeChange.react(reaction: reaction, hearing: hearing),
+        linked: carriesSound(ui, layer));
   } catch (_) {
     app.postNotice(l10n.reactionSilent, error: true);
     return;

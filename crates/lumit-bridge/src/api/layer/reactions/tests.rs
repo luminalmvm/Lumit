@@ -158,7 +158,7 @@ fn a_retime_reaction_is_written_as_keys_tuned_and_taken_off() {
         reaction: "gate".into(),
         hearing: BridgeHearing::Layer(sound.layer_id),
     };
-    clip.react_retime(start).unwrap();
+    clip.react_retime(start, false).unwrap();
     let now = on().unwrap();
     assert!(now.retime && now.hears == Some(sound.layer_id));
     assert_eq!((now.base, now.amount), (Some(100.0), Some(100.0)));
@@ -173,7 +173,7 @@ fn a_retime_reaction_is_written_as_keys_tuned_and_taken_off() {
         dial: BridgeDial::Base,
         value: 0.0,
     };
-    clip.react_retime(still).unwrap();
+    clip.react_retime(still, false).unwrap();
     assert!((shown(1.0) - 1.0).abs() < 0.1, "{}", shown(1.0));
     let high = BridgeRetimeChange::Shape {
         band: BridgeBand {
@@ -183,9 +183,9 @@ fn a_retime_reaction_is_written_as_keys_tuned_and_taken_off() {
         },
         decay: 0.0,
     };
-    clip.react_retime(high).unwrap();
+    clip.react_retime(high, false).unwrap();
     assert!(shown(1.0) < 0.1, "{}", shown(1.0));
-    clip.remove_retime_reaction().unwrap();
+    clip.remove_retime_reaction(false).unwrap();
     let after = clip.item().unwrap();
     assert_eq!((after.retime, after.in_point), (None, before.in_point));
     assert!(on().is_none());

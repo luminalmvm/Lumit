@@ -1026,6 +1026,8 @@ pub struct BridgeClipFade {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeClip {
     pub id: Uuid,
+    #[frb(default = "const []")]
+    pub reactions: Vec<reactions::BridgeReacting>,
     pub key_times: Option<Vec<BridgeRational>>,
     pub source_map: Option<BridgeSourceMap>,
     pub component_link: Option<Uuid>,

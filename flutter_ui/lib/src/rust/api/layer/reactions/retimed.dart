@@ -10,6 +10,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'retimed.freezed.dart';
 
+// These functions are ignored because they are not marked as `pub`: `retime_clip`, `retime_recipe`, `write_clip`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 UuidValue retimeSubject() =>

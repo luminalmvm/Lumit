@@ -3739,7 +3739,9 @@ abstract class BridgeLibApi extends BaseApi {
       required int frame});
 
   Future<void> crateApiLayerLayerReferenceReactRetime(
-      {required LayerReference that, required BridgeRetimeChange change});
+      {required LayerReference that,
+      required BridgeRetimeChange change,
+      required bool linked});
 
   BridgeReaction? crateApiLayerLayerReferenceReactionOn(
       {required LayerReference that,
@@ -3759,7 +3761,7 @@ abstract class BridgeLibApi extends BaseApi {
       required String param});
 
   void crateApiLayerLayerReferenceRemoveRetimeReaction(
-      {required LayerReference that});
+      {required LayerReference that, required bool linked});
 
   void crateApiLayerLayerReferenceRemoveSystem(
       {required LayerReference that, required UuidValue effect});
@@ -31050,12 +31052,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @override
   Future<void> crateApiLayerLayerReferenceReactRetime(
-      {required LayerReference that, required BridgeRetimeChange change}) {
+      {required LayerReference that,
+      required BridgeRetimeChange change,
+      required bool linked}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
         sse_encode_box_autoadd_bridge_retime_change(change, serializer);
+        sse_encode_bool(linked, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 852, port: port_);
       },
@@ -31065,7 +31070,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceReactRetimeConstMeta,
-      argValues: [that, change],
+      argValues: [that, change, linked],
       apiImpl: this,
     ));
   }
@@ -31073,7 +31078,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceReactRetimeConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_react_retime",
-        argNames: ["that", "change"],
+        argNames: ["that", "change", "linked"],
       );
 
   @override
@@ -31195,11 +31200,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @override
   void crateApiLayerLayerReferenceRemoveRetimeReaction(
-      {required LayerReference that}) {
+      {required LayerReference that, required bool linked}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
+        sse_encode_bool(linked, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 857)!;
       },
       codec: SseCodec(
@@ -31208,7 +31214,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceRemoveRetimeReactionConstMeta,
-      argValues: [that],
+      argValues: [that, linked],
       apiImpl: this,
     ));
   }
@@ -31216,7 +31222,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceRemoveRetimeReactionConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_remove_retime_reaction",
-        argNames: ["that"],
+        argNames: ["that", "linked"],
       );
 
   @override
@@ -48046,56 +48052,57 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip dco_decode_bridge_clip(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 46)
-      throw Exception('unexpected arr length: expect 46 but see ${arr.length}');
+    if (arr.length != 47)
+      throw Exception('unexpected arr length: expect 47 but see ${arr.length}');
     return BridgeClip(
       id: dco_decode_Uuid(arr[0]),
-      keyTimes: dco_decode_opt_list_bridge_rational(arr[1]),
-      sourceMap: dco_decode_opt_box_autoadd_bridge_source_map(arr[2]),
-      componentLink: dco_decode_opt_Uuid(arr[3]),
-      placeStart: dco_decode_bridge_rational(arr[4]),
-      placeDuration: dco_decode_bridge_rational(arr[5]),
-      startFrame: dco_decode_CastedPrimitive_i_64(arr[6]),
-      endFrame: dco_decode_CastedPrimitive_i_64(arr[7]),
-      speedPercent: dco_decode_opt_box_autoadd_f_64(arr[8]),
-      everyFrameSpeed: dco_decode_opt_box_autoadd_f_64(arr[9]),
-      retimed: dco_decode_bool(arr[10]),
-      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[11]),
-      reachStartFrame: dco_decode_opt_CastedPrimitive_i_64(arr[12]),
-      reachEndFrame: dco_decode_opt_CastedPrimitive_i_64(arr[13]),
-      fadeIn: dco_decode_bridge_clip_fade(arr[14]),
-      fadeOut: dco_decode_bridge_clip_fade(arr[15]),
-      controlsLoaded: dco_decode_bool(arr[16]),
-      effects: dco_decode_list_bridge_effect_instance_info(arr[17]),
-      fx: dco_decode_bool(arr[18]),
-      gainDb: dco_decode_f_64(arr[19]),
-      gain: dco_decode_bridge_scalar(arr[20]),
-      sourceName: dco_decode_String(arr[21]),
-      opacity: dco_decode_f_64(arr[22]),
-      takes: dco_decode_list_String(arr[23]),
-      transition: dco_decode_opt_String(arr[24]),
-      transitionIn: dco_decode_opt_String(arr[25]),
-      transitionOut: dco_decode_opt_String(arr[26]),
-      link: dco_decode_opt_Uuid(arr[27]),
-      audible: dco_decode_bool(arr[28]),
-      sourceIn: dco_decode_bridge_rational(arr[29]),
-      sourceOut: dco_decode_bridge_rational(arr[30]),
-      sourceIsComp: dco_decode_bool(arr[31]),
-      solid: dco_decode_opt_box_autoadd_bridge_solid_def(arr[32]),
+      reactions: dco_decode_list_bridge_reacting(arr[1]),
+      keyTimes: dco_decode_opt_list_bridge_rational(arr[2]),
+      sourceMap: dco_decode_opt_box_autoadd_bridge_source_map(arr[3]),
+      componentLink: dco_decode_opt_Uuid(arr[4]),
+      placeStart: dco_decode_bridge_rational(arr[5]),
+      placeDuration: dco_decode_bridge_rational(arr[6]),
+      startFrame: dco_decode_CastedPrimitive_i_64(arr[7]),
+      endFrame: dco_decode_CastedPrimitive_i_64(arr[8]),
+      speedPercent: dco_decode_opt_box_autoadd_f_64(arr[9]),
+      everyFrameSpeed: dco_decode_opt_box_autoadd_f_64(arr[10]),
+      retimed: dco_decode_bool(arr[11]),
+      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[12]),
+      reachStartFrame: dco_decode_opt_CastedPrimitive_i_64(arr[13]),
+      reachEndFrame: dco_decode_opt_CastedPrimitive_i_64(arr[14]),
+      fadeIn: dco_decode_bridge_clip_fade(arr[15]),
+      fadeOut: dco_decode_bridge_clip_fade(arr[16]),
+      controlsLoaded: dco_decode_bool(arr[17]),
+      effects: dco_decode_list_bridge_effect_instance_info(arr[18]),
+      fx: dco_decode_bool(arr[19]),
+      gainDb: dco_decode_f_64(arr[20]),
+      gain: dco_decode_bridge_scalar(arr[21]),
+      sourceName: dco_decode_String(arr[22]),
+      opacity: dco_decode_f_64(arr[23]),
+      takes: dco_decode_list_String(arr[24]),
+      transition: dco_decode_opt_String(arr[25]),
+      transitionIn: dco_decode_opt_String(arr[26]),
+      transitionOut: dco_decode_opt_String(arr[27]),
+      link: dco_decode_opt_Uuid(arr[28]),
+      audible: dco_decode_bool(arr[29]),
+      sourceIn: dco_decode_bridge_rational(arr[30]),
+      sourceOut: dco_decode_bridge_rational(arr[31]),
+      sourceIsComp: dco_decode_bool(arr[32]),
+      solid: dco_decode_opt_box_autoadd_bridge_solid_def(arr[33]),
       placementTransform:
-          dco_decode_opt_box_autoadd_bridge_placement_transform(arr[33]),
-      sourceIsAdjustment: dco_decode_bool(arr[34]),
-      transformEffect: dco_decode_opt_Uuid(arr[35]),
-      source: dco_decode_Uuid(arr[36]),
-      blend: dco_decode_opt_box_autoadd_u_32(arr[37]),
-      label: dco_decode_opt_box_autoadd_u_8(arr[38]),
-      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[39]),
-      group: dco_decode_opt_Uuid(arr[40]),
-      startExact: dco_decode_f_64(arr[41]),
-      endExact: dco_decode_f_64(arr[42]),
-      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[43]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[44]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[45]),
+          dco_decode_opt_box_autoadd_bridge_placement_transform(arr[34]),
+      sourceIsAdjustment: dco_decode_bool(arr[35]),
+      transformEffect: dco_decode_opt_Uuid(arr[36]),
+      source: dco_decode_Uuid(arr[37]),
+      blend: dco_decode_opt_box_autoadd_u_32(arr[38]),
+      label: dco_decode_opt_box_autoadd_u_8(arr[39]),
+      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[40]),
+      group: dco_decode_opt_Uuid(arr[41]),
+      startExact: dco_decode_f_64(arr[42]),
+      endExact: dco_decode_f_64(arr[43]),
+      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[44]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[45]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[46]),
     );
   }
 
@@ -62636,6 +62643,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip sse_decode_bridge_clip(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_Uuid(deserializer);
+    var var_reactions = sse_decode_list_bridge_reacting(deserializer);
     var var_keyTimes = sse_decode_opt_list_bridge_rational(deserializer);
     var var_sourceMap =
         sse_decode_opt_box_autoadd_bridge_source_map(deserializer);
@@ -62686,6 +62694,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_decode_opt_list_prim_u_32_strict(deserializer);
     return BridgeClip(
         id: var_id,
+        reactions: var_reactions,
         keyTimes: var_keyTimes,
         sourceMap: var_sourceMap,
         componentLink: var_componentLink,
@@ -79823,6 +79832,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void sse_encode_bridge_clip(BridgeClip self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Uuid(self.id, serializer);
+    sse_encode_list_bridge_reacting(self.reactions, serializer);
     sse_encode_opt_list_bridge_rational(self.keyTimes, serializer);
     sse_encode_opt_box_autoadd_bridge_source_map(self.sourceMap, serializer);
     sse_encode_opt_Uuid(self.componentLink, serializer);

@@ -2,8 +2,9 @@ use super::*;
 use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::ops::Op;
 use lumit_core::reactions::live::{self, Dial};
-use lumit_core::reactions::retime::{self, Recipe};
+use lumit_core::reactions::retime::{self, clip, Recipe};
 use lumit_core::reactions::{self, Ask, Hearing, Reaction};
+use lumit_core::sequence::Clip;
 
 pub mod retimed;
 
@@ -66,8 +67,24 @@ pub struct BridgeReacting {
 
 #[frb(ignore)]
 pub(crate) fn reacting(layer: &Layer) -> Vec<BridgeReacting> {
+    let recipe = layer.retime.as_ref().filter(|_| retime::takes(layer));
+    listed(recipe, &layer.graph, &layer.effects)
+}
+
+#[frb(ignore)]
+pub(crate) fn reacting_clip(clip: &Clip) -> Vec<BridgeReacting> {
+    let none = LayerGraph::default();
+    let graph = clip.graph.as_deref().unwrap_or(&none);
+    listed(clip.retime.as_ref(), graph, &clip.effects)
+}
+
+fn listed(
+    map: Option<&lumit_core::anim::Property>,
+    graph: &LayerGraph,
+    effects: &[EffectInstance],
+) -> Vec<BridgeReacting> {
     let mut found: Vec<BridgeReacting> = Vec::new();
-    let recipe = retime::reacts(layer).then(|| Recipe::of(layer)).flatten();
+    let recipe = map.and_then(Recipe::read);
     if let Some(now) = recipe.and_then(|r| live::live(&r.graph, retime::SUBJECT, retime::SPEED)) {
         found.push(BridgeReacting {
             effect: retime::SUBJECT,
@@ -77,7 +94,7 @@ pub(crate) fn reacting(layer: &Layer) -> Vec<BridgeReacting> {
             adds: true,
         });
     }
-    for edge in &layer.graph.edges {
+    for edge in &graph.edges {
         let InputRef::Param {
             node: NodeRef::Effect(effect),
             port,
@@ -91,14 +108,14 @@ pub(crate) fn reacting(layer: &Layer) -> Vec<BridgeReacting> {
         {
             continue;
         }
-        let Some(target) = layer.effects.iter().find(|e| e.id == *effect) else {
+        let Some(target) = effects.iter().find(|e| e.id == *effect) else {
             continue;
         };
         let tail = match &edge.from {
-            OutputRef::Driver { node, .. } => layer.graph.node(*node),
+            OutputRef::Driver { node, .. } => graph.node(*node),
             _ => None,
         };
-        if let Some(now) = live::live(&layer.graph, *effect, port) {
+        if let Some(now) = live::live(graph, *effect, port) {
             found.push(BridgeReacting {
                 effect: *effect,
                 params: now.rows,
@@ -228,7 +245,7 @@ impl LayerReference {
             return Ok(None);
         };
         let retimed = effect == retime::SUBJECT;
-        let graph = match Recipe::of(&layer) {
+        let graph = match self.retime_recipe()? {
             Some(recipe) if retimed => recipe.graph,
             _ => layer.graph,
         };
@@ -348,7 +365,9 @@ impl LayerReference {
             proj.store.snapshot()
         };
         let layer = self.graph_subject()?;
-        let recipe = Recipe::of(&layer).filter(|r| r.graph.node(band.id).is_some());
+        let recipe = self
+            .retime_recipe()?
+            .filter(|r| r.graph.node(band.id).is_some());
         let doc = match &recipe {
             Some(recipe) => recipe.unheard(&doc, self.comp_id, self.layer_id),
             None => doc,
@@ -357,7 +376,12 @@ impl LayerReference {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let seconds = self.seconds_at(frame)?;
         let lt = lumit_core::time::layer_time(seconds, layer.start_offset.0);
-        let graph = shaped(graph, &band, decay, lt);
+        let mut graph = shaped(graph, &band, decay, lt);
+        let row = self.item()?.start_offset.0;
+        let since = layer.start_offset.0.checked_sub(row);
+        let since = since.map_err(|_| BridgeError::InvalidTime)?;
+        lumit_core::preset::shift_keys(&mut graph.nodes, since);
+        let lt = lumit_core::time::layer_time(seconds, row);
         let node = graph.node(band.id).ok_or(BridgeError::InvalidItem)?;
         let source = source_of(node);
         let whole = source == lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP;
@@ -396,7 +420,6 @@ impl LayerReference {
             inputs: None,
         });
         let probe = uuid::Uuid::nil();
-        let mut graph = graph;
         for port in ["level", "gate"] {
             graph.edges.push(Edge {
                 from: OutputRef::Driver {

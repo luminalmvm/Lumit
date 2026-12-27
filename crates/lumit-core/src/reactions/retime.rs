@@ -14,6 +14,8 @@ use crate::graph::LayerGraph;
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
 use crate::time::{CompTime, FrameRate};
 
+pub mod clip;
+
 pub const SUBJECT: Uuid = Uuid::from_u128(0x7e71_3e00_0000_4000_8000_0000_0000_0001);
 pub const SPEED: &str = "speed";
 
@@ -65,8 +67,16 @@ fn ask(reaction: Reaction, hearing: Hearing) -> Ask {
 impl Recipe {
     #[must_use]
     pub fn of(layer: &Layer) -> Option<Self> {
-        let told = layer.retime.as_ref()?.extra.get(KEY)?;
-        Self::deserialize(told).ok()
+        Self::read(layer.retime.as_ref()?)
+    }
+
+    #[must_use]
+    pub fn read(map: &Property) -> Option<Self> {
+        Self::deserialize(map.extra.get(KEY)?).ok()
+    }
+
+    fn written(&self) -> serde_json::Value {
+        json!({ "graph": self.graph, "was": self.was })
     }
 
     pub fn band(&self) -> Option<Uuid> {
@@ -124,7 +134,12 @@ impl Recipe {
         let mut doc = doc.clone();
         let layers = doc.comp_mut(comp).map(|c| c.layers.iter_mut());
         for own in layers.into_iter().flatten().filter(|l| l.id == layer) {
-            own.retime.clone_from(&self.was);
+            if takes(own) {
+                own.retime.clone_from(&self.was);
+            }
+        }
+        if let Some((comp, band)) = doc.comp_mut(comp).zip(self.band()) {
+            clip::undo_all(comp, band);
         }
         Arc::new(doc)
     }
@@ -138,6 +153,10 @@ impl Recipe {
         audio: &dyn AudioTap,
     ) -> Option<Property> {
         let offset = layer.start_offset.0;
+        let row = doc
+            .comp(comp)
+            .and_then(|c| c.layers.iter().find(|l| l.id == layer.id))
+            .map_or(offset, |l| l.start_offset.0);
         let mut context = Arc::new(ExpressionContext {
             document: Arc::clone(doc),
             comp: Some(comp),
@@ -160,7 +179,7 @@ impl Recipe {
                 &self.graph,
                 SUBJECT,
                 SPEED,
-                lt,
+                time - row.to_f64(),
                 Arc::clone(&context),
                 Some(audio),
             );
@@ -223,10 +242,7 @@ impl Recipe {
         }
         let mut map = layer.retime.clone().unwrap_or_else(Property::zero);
         map.animation = Animation::Keyframed(keys);
-        map.extra.insert(
-            KEY.to_owned(),
-            json!({ "graph": self.graph, "was": self.was }),
-        );
+        map.extra.insert(KEY.to_owned(), self.written());
         Some(map)
     }
 }

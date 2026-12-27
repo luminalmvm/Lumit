@@ -31539,11 +31539,13 @@ fn wire__crate__api__layer__layer_reference_react_retime_impl(
                 <crate::api::layer::reactions::retimed::BridgeRetimeChange>::sse_decode(
                     &mut deserializer,
                 );
+            let api_linked = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
-                    let output_ok =
-                        crate::api::layer::LayerReference::react_retime(&api_that, api_change)?;
+                    let output_ok = crate::api::layer::LayerReference::react_retime(
+                        &api_that, api_change, api_linked,
+                    )?;
                     Ok(output_ok)
                 })())
             }
@@ -31725,10 +31727,12 @@ fn wire__crate__api__layer__layer_reference_remove_retime_reaction_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
+            let api_linked = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
-                let output_ok =
-                    crate::api::layer::LayerReference::remove_retime_reaction(&api_that)?;
+                let output_ok = crate::api::layer::LayerReference::remove_retime_reaction(
+                    &api_that, api_linked,
+                )?;
                 Ok(output_ok)
             })())
         },
@@ -50537,6 +50541,8 @@ impl SseDecode for crate::api::layer::BridgeClip {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_id = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_reactions =
+            <Vec<crate::api::layer::reactions::BridgeReacting>>::sse_decode(deserializer);
         let mut var_keyTimes =
             <Option<Vec<crate::api::effect::BridgeRational>>>::sse_decode(deserializer);
         let mut var_sourceMap =
@@ -50591,6 +50597,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
         let mut var_waveformStreams = <Option<Vec<u32>>>::sse_decode(deserializer);
         return crate::api::layer::BridgeClip {
             id: var_id,
+            reactions: var_reactions,
             key_times: var_keyTimes,
             source_map: var_sourceMap,
             component_link: var_componentLink,
@@ -71940,6 +71947,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeClip {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.id.into_into_dart().into_dart(),
+            self.reactions.into_into_dart().into_dart(),
             self.key_times.into_into_dart().into_dart(),
             self.source_map.into_into_dart().into_dart(),
             self.component_link.into_into_dart().into_dart(),
@@ -87738,6 +87746,7 @@ impl SseEncode for crate::api::layer::BridgeClip {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <uuid::Uuid>::sse_encode(self.id, serializer);
+        <Vec<crate::api::layer::reactions::BridgeReacting>>::sse_encode(self.reactions, serializer);
         <Option<Vec<crate::api::effect::BridgeRational>>>::sse_encode(self.key_times, serializer);
         <Option<crate::api::layer::BridgeSourceMap>>::sse_encode(self.source_map, serializer);
         <Option<uuid::Uuid>>::sse_encode(self.component_link, serializer);

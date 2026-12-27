@@ -33,15 +33,42 @@ pub fn retime_subject() -> uuid::Uuid {
 }
 
 impl LayerReference {
-    pub fn react_retime(&self, change: BridgeRetimeChange) -> Result<(), BridgeError> {
-        if self.graph_clip.is_some() {
-            return Err(BridgeError::NotRetimeable);
-        }
+    #[frb(ignore)]
+    fn retime_clip(&self) -> Result<Option<(Layer, Clip)>, BridgeError> {
+        let row = self.item()?;
+        let clip = match (&row.kind, self.graph_clip) {
+            (lumit_core::model::LayerKind::Sequence { clips }, Some(id)) => {
+                clips.iter().find(|c| c.id == id).cloned()
+            }
+            _ => None,
+        };
+        Ok(clip.map(|clip| (row, clip)))
+    }
+
+    #[frb(ignore)]
+    pub(super) fn retime_recipe(&self) -> Result<Option<Recipe>, BridgeError> {
+        Ok(match self.retime_clip()? {
+            Some((_, clip)) => clip.retime.as_ref().and_then(Recipe::read),
+            None => Recipe::of(&self.item()?),
+        })
+    }
+
+    pub fn react_retime(
+        &self,
+        change: BridgeRetimeChange,
+        linked: bool,
+    ) -> Result<(), BridgeError> {
         let doc = self.document()?;
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let own = |l: &&Layer| l.id == self.layer_id;
         let layer = comp.layers.iter().find(own);
-        let layer = layer.ok_or(BridgeError::InvalidItem)?;
+        let row = layer.ok_or(BridgeError::InvalidItem)?;
+        let held = self.retime_clip()?.map(|(_, clip)| clip);
+        let shown = match &held {
+            Some(own) => clip::as_layer(row, own).ok_or(BridgeError::NotRetimeable)?,
+            None => row.clone(),
+        };
+        let layer = &shown;
         if !retime::takes(layer) {
             return Err(BridgeError::NotRetimeable);
         }
@@ -82,6 +109,11 @@ impl LayerReference {
                 &tap as &dyn AudioTap,
             )
             .ok_or(BridgeError::InvalidTime)?;
+        if let Some(held) = held {
+            return self.write_clip(&held, linked, |next| {
+                clip::put(next, map).map_err(|_| BridgeError::InvalidTime)
+            });
+        }
         let now = self.item()?;
         let same = now.retime == layer.retime
             && now.in_point == layer.in_point
@@ -98,7 +130,14 @@ impl LayerReference {
     }
 
     #[frb(sync)]
-    pub fn remove_retime_reaction(&self) -> Result<(), BridgeError> {
+    pub fn remove_retime_reaction(&self, linked: bool) -> Result<(), BridgeError> {
+        if let Some((_, held)) = self.retime_clip()? {
+            let before = clip::undo(&held).ok_or(BridgeError::InvalidItem)?;
+            return self.write_clip(&held, linked, |next| {
+                *next = before;
+                Ok(())
+            });
+        }
         let layer = self.item()?;
         let recipe = Recipe::of(&layer).ok_or(BridgeError::InvalidItem)?;
         if recipe.was.is_none() {
@@ -110,5 +149,17 @@ impl LayerReference {
             layer: self.layer_id,
             retime: recipe.was,
         })
+    }
+
+    #[frb(ignore)]
+    fn write_clip(
+        &self,
+        held: &Clip,
+        linked: bool,
+        change: impl FnOnce(&mut Clip) -> Result<(), BridgeError>,
+    ) -> Result<(), BridgeError> {
+        let comp =
+            crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
+        comp.retime_clip(held, linked, change)
     }
 }

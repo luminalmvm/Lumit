@@ -177,3 +177,43 @@ fn a_rows_own_keys_stay_and_the_sound_adds_to_them() {
         assert!((got.unwrap() - want).abs() < 1e-3, "{t}: {got:?}");
     }
 }
+
+#[test]
+fn a_clips_reaction_survives_cuts_and_gives_the_clip_back() {
+    use super::clip::{as_layer, put, undo};
+    use crate::sequence::{Clip, ClipSource};
+    let mut comp = scene();
+    let r = |n: i64| Rational::new(n, 1).unwrap();
+    let source = ClipSource::Footage(Uuid::now_v7());
+    let plain = Clip::new(source, r(10), r(14), r(1), r(4));
+    let mut row = bare_layer(LayerKind::Sequence {
+        clips: vec![plain.clone()].into(),
+    });
+    row.out_point = CompTime(comp.duration.0);
+    comp.layers.push(row.clone());
+    let again = |clip: &Clip, change: Change<'_>| {
+        let layer = as_layer(&row, clip).unwrap();
+        let recipe = changed(&layer, &comp, change);
+        let mut made = clip.clone();
+        put(&mut made, baked(&recipe, &comp, &layer).retime.unwrap()).unwrap();
+        made
+    };
+    let made = again(&plain, Change::React(Reaction::Gate, Hearing::Comp));
+    assert!((made.source_time(1.0) - 10.0).abs() < 0.03);
+    assert!(made.source_time(4.9) > plain.source_time(4.9) + 0.1);
+    let back = undo(&made).unwrap();
+    assert_eq!(
+        (back.retime.as_ref(), back.source_in),
+        (None, plain.source_in)
+    );
+    assert_eq!(back.source_out, plain.source_out);
+
+    let (left, right) = made.cut(r(3)).unwrap();
+    for (half, at) in [(&left, 2.0), (&right, 3.5), (&right, 4.5)] {
+        let same = again(half, Change::Again);
+        let (got, want) = (same.source_time(at), made.source_time(at));
+        assert!((got - want).abs() < 0.03, "{at}: {got} for {want}");
+    }
+    let half = undo(&right).unwrap();
+    assert_eq!((half.retime.as_ref(), half.source_in), (None, r(12)));
+}
