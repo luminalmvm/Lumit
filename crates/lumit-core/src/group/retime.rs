@@ -170,6 +170,18 @@ impl<'a> GroupClocks<'a> {
     }
 }
 
+pub(crate) fn feed_beyond(comp: &Composition, reader: Uuid, layer: Uuid, h: &mut blake3::Hasher) {
+    let clocks = GroupClocks::new(comp);
+    if clocks.is_empty() {
+        return;
+    }
+    for id in std::iter::once(layer).chain(crate::model::layer_parent_chain(comp, layer)) {
+        for group in clocks.groups_beyond(Some(reader), id) {
+            crate::feed_json::feed_json(h, &(id, &group.retime));
+        }
+    }
+}
+
 #[must_use]
 pub fn on_own_clock(comp: &Composition, layer: Uuid) -> Cow<'_, Composition> {
     let clocks = GroupClocks::new(comp);

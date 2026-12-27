@@ -197,3 +197,6 @@ section below, and when the release note is written the lines move into it.
 - Centred or right-aligned text whose words come from an expression, a number or keys is drawn as sharply as typed text, where it could look slightly soft.
 - Captions made from a clip in a retimed layer group show when its words are heard, where they kept to the clip's own speed.
 - The Layer points node reads a layer in a retimed layer group at the speed of the group, where it kept to the speed of the layer.
+- A 3D shape, a model and extruded text in a retimed layer group play at the speed of the group, where they kept to their own while the layer moved with the group.
+- A Smoke or Cloud layer that moves in a retimed layer group stays where the layer is, where the speed of the group was counted twice.
+- Particles and smoke hit, follow and are pushed by a layer in a retimed layer group where it is drawn. They read it at its own speed.

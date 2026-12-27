@@ -1,5 +1,5 @@
 use crate::camera::Place;
-use crate::expression::ExpressionContext;
+use crate::expression::{space, ExpressionContext};
 use crate::fx::points::Contact;
 use crate::mask::MaskPolyline;
 use crate::model::{Composition, Document, Layer, LayerKind};
@@ -62,7 +62,9 @@ impl Collider {
         always_surface: bool,
     ) -> Self {
         use crate::fx::drivers::measure;
-        let lt = crate::time::layer_time(t, target.start_offset.0);
+        let at = space::clock(comp, context.layer, t);
+        let shown = at(target);
+        let lt = crate::time::layer_time(shown, target.start_offset.0);
         let mut lines: Vec<MaskPolyline> = target
             .masks
             .iter()
@@ -72,7 +74,7 @@ impl Collider {
             lines.push(crate::shape::outline_at(contents, lt));
         }
         if lines.iter().all(MaskPolyline::is_empty) {
-            if let Some([l, t0, r, b]) = measure::layer_rect(doc, comp, target, t, context) {
+            if let Some([l, t0, r, b]) = measure::layer_rect(doc, comp, target, shown, context) {
                 let points = [[l, t0], [r, t0], [r, b], [l, b], [l, t0]];
                 let points: Vec<[f32; 2]> =
                     points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
@@ -85,10 +87,8 @@ impl Collider {
                 });
             }
         }
-        let read = crate::expression::space::reader(context, comp.id, |_| t);
-        let world = |l: &Layer| {
-            crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
-        };
+        let read = space::reader(context, comp.id, &at);
+        let world = |l: &Layer| space::space(&context.document, comp, l, &at, &read).world;
         let owner = world(owner);
         let Some(back) = owner.invert() else {
             return Collider::new(Vec::new(), owner, false);
@@ -177,9 +177,9 @@ impl Collider {
         context: &ExpressionContext,
         y: f64,
     ) -> Self {
-        let read = crate::expression::space::reader(context, comp.id, |_| t);
-        let world =
-            crate::expression::space::space(&context.document, comp, owner, &|_| t, &read).world;
+        let at = space::clock(comp, context.layer, t);
+        let read = space::reader(context, comp.id, &at);
+        let world = space::space(&context.document, comp, owner, &at, &read).world;
         let floor = Place {
             m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
             t: (0.0, y, 0.0),

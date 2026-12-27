@@ -15,6 +15,7 @@ mod matte_place;
 mod patch_prop;
 mod proximity;
 mod puppet_reference;
+mod slowed_group;
 mod text_points;
 
 // Regression: under auto res a footage layer decodes at a reduced size that
