@@ -29,6 +29,7 @@ class MulticamState {
     required this.project,
     required this.comp,
     required this.playhead,
+    required this.destinationEnd,
     required this.linked,
     required this.notice,
     required this.edited,
@@ -38,6 +39,7 @@ class MulticamState {
   final ProjectReference? Function() project;
   final CompositionReference? Function() comp;
   final int Function() playhead;
+  final int? Function(CompositionReference) destinationEnd;
 
   final bool Function() linked;
 
@@ -232,15 +234,9 @@ class MulticamState {
     final at = under.value;
     if (c == null || at == null || !at.plain) return;
     final from = playhead();
-    // Not after the playhead, which the engine reads as the clip's end.
-    var to = from;
-    try {
-      final marked = c.getWorkArea();
-      if (marked != null) {
-        final out = c.frameAtTime(time: marked.outPoint);
-        if (out > from) to = out;
-      }
-    } catch (_) {}
+    final end = destinationEnd(c);
+    // An end at the playhead tells the engine to use the clip's end.
+    final to = end != null && end > from ? end : from;
     _apply(
         () => c.cutOverwriteAngle(atFrame: from, toFrame: to, angle: angle),
         angle,

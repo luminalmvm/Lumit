@@ -11,7 +11,7 @@ use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
     MotionBlur,
 };
-use lumit_core::sequence::{shown_at, Clip, ClipSource, Shown};
+use lumit_core::sequence::{shown_at, ClipSource, Shown};
 use uuid::Uuid;
 
 use super::{below_draws_cloned, repeats, shared_moments};
@@ -150,7 +150,7 @@ pub(super) fn over_clips(
             seen[match clip.source {
                 ClipSource::Comp(_) => 0,
                 ClipSource::Footage(_) => 1,
-                ClipSource::Solid(_) => 2,
+                ClipSource::Solid(_) | ClipSource::Adjustment => 2,
             }] = true;
         }
     }
@@ -159,7 +159,7 @@ pub(super) fn over_clips(
 
 pub(super) fn clips(
     (doc, comp): (&Arc<Document>, &Composition),
-    (layer, clips, matte): (&Layer, &[Clip], LayerInputDraw),
+    (layer, clips, matte): (&Layer, &lumit_core::sequence::list::Clips, LayerInputDraw),
     (shutter, now): (Shutter, (f64, f64)),
     keys: Option<&dyn NestedKeyer>,
     mut build: impl FnMut((f64, f64), f64, Option<MotionBlur>) -> Sample,

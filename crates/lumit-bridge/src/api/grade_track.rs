@@ -20,9 +20,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
-use lumit_core::model::{
-    Document, EffectInstance, EffectValue, LayerKind, ProjectItem, TransformGroup,
-};
+use lumit_core::model::{Document, EffectInstance, EffectValue, LayerKind, TransformGroup};
 use lumit_core::sequence::ClipSource;
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::track::{LumaFrames, Requested};
@@ -72,6 +70,7 @@ enum Source {
 
 /// Everything a window track needs once it is under way.
 struct Plan {
+    base: Arc<Document>,
     job: WindowJob,
     /// The comp frame of each step.
     frames: Vec<i64>,
@@ -95,6 +94,7 @@ impl LayerReference {
         status: StreamSink<BridgeWindowTrackStatus>,
     ) -> Result<(), BridgeError> {
         let Plan {
+            base,
             job,
             frames,
             keys_at,
@@ -121,7 +121,7 @@ impl LayerReference {
                 failure: None,
             });
         };
-        let layer = *self;
+        let layer = self.clone();
         let finished = move |outcome: Result<WindowRun, lumit_render::track::AnalysisError>| {
             let total = count(frames.len());
             let report = match outcome {
@@ -140,9 +140,14 @@ impl LayerReference {
                         .flatten();
                     // The start frame alone is no track: nothing is written.
                     let wrote = if done >= 2 {
-                        layer.with_instances(home, |effects| {
-                            write_keys(effects, effect, slot, &keys_at, &run.boxes)
-                        })
+                        layer
+                            .stack_op(&base, home, |effects| {
+                                write_keys(effects, effect, slot, &keys_at, &run.boxes)
+                            })
+                            .and_then(|change| match change {
+                                Some((op, _)) => layer.commit_stack(&base, op),
+                                None => Ok(()),
+                            })
                     } else {
                         Ok(())
                     };
@@ -239,7 +244,9 @@ impl LayerReference {
                 let source = match c.source {
                     ClipSource::Footage(item) => Source::Footage(item),
                     ClipSource::Comp(nested) => Source::Comp(nested),
-                    ClipSource::Solid(_) => return Err(BridgeError::NotFootage),
+                    ClipSource::Solid(_) | ClipSource::Adjustment => {
+                        return Err(BridgeError::NotFootage)
+                    }
                 };
                 (&c.effects, zero, source, InstanceHome::Clip(c.id))
             }
@@ -299,24 +306,16 @@ impl LayerReference {
                 (f64::from(inner.width), f64::from(inner.height))
             }
             (None, Source::Footage(item)) => {
-                let footage = doc
-                    .items
-                    .iter()
-                    .find_map(|i| match i {
-                        ProjectItem::Footage(f) if f.id == *item => Some(f),
-                        _ => None,
-                    })
-                    .ok_or(BridgeError::InvalidItem)?;
-                let proj = self.project()?;
-                let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                let (_, w, h) =
-                    crate::api::composition::CompositionReference::footage_span_and_size(
-                        &state, footage, comp,
-                    );
-                (w, h)
+                let (w, h) = crate::editorial_placement::sources::picture_size(
+                    self.project_id,
+                    &doc,
+                    comp,
+                    *item,
+                )?;
+                (f64::from(w), f64::from(h))
             }
         };
-        let own = own_pixels(&doc, self.comp_id, self.layer_id, raster);
+        let own = own_pixels(&doc, self.comp_id, self.layer_id, clip, raster);
         let picture = NodeLuma {
             doc: Arc::new(own),
             comp: self.comp_id,
@@ -335,6 +334,7 @@ impl LayerReference {
                 .map(|p| Box::new(p) as Box<dyn LumaFrames>)
         });
         Ok(Plan {
+            base: doc,
             job: WindowJob {
                 effect,
                 open,
@@ -367,13 +367,26 @@ const TRACK_EDGE: u32 = 1280;
 /// `doc` with the shot drawn in its stack's own pixels: the comp the size of
 /// `raster` and the layer unmoved, unparented and flat, so a pixel of the
 /// picture is a pixel of the window's rows.
-pub(crate) fn own_pixels(doc: &Document, comp: Uuid, layer: Uuid, raster: (f64, f64)) -> Document {
+pub(crate) fn own_pixels(
+    doc: &Document,
+    comp: Uuid,
+    layer: Uuid,
+    clip: Option<Uuid>,
+    raster: (f64, f64),
+) -> Document {
     let mut own = doc.clone();
     if let Some(c) = own.comp_mut(comp) {
         c.width = raster.0.round().max(1.0) as u32;
         c.height = raster.1.round().max(1.0) as u32;
         c.groups.iter_mut().for_each(|g| g.retime = None);
         if let Some(l) = c.layers.iter_mut().find(|l| l.id == layer) {
+            if let (Some(id), LayerKind::Sequence { clips }) = (clip, &mut l.kind) {
+                clips.retain(|c| c.id == id);
+                if let Some(c) = clips.first_mut() {
+                    c.effects
+                        .retain(|fx| !lumit_core::sequence::effect_stack::is_intrinsic(fx));
+                }
+            }
             l.transform = TransformGroup::default();
             l.parent = None;
             l.switches.three_d = false;
@@ -481,8 +494,8 @@ fn write_keys(
         else {
             continue;
         };
-        let mut keys = match &property.animation {
-            Animation::Expression(_) => continue,
+        let mut keys = match property.animation.base() {
+            Animation::Layered(_) | Animation::Expression(_) => continue,
             Animation::Static(_) => Vec::new(),
             Animation::Keyframed(keys) => keys
                 .iter()
@@ -497,7 +510,7 @@ fn write_keys(
             interp_out: SideInterp::Linear,
         }));
         keys.sort_by_key(|k| k.time);
-        property.animation = Animation::Keyframed(keys);
+        *property.animation.base_mut() = Animation::Keyframed(keys);
     }
     Ok(())
 }

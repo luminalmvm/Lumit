@@ -548,6 +548,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
   /// The in-row face: 16 tall with a 10px label, for a picker that sits inside
   /// a Timeline row rather than in a dialog or a bar (§12A.6).
   final bool dense;
+  final bool dim;
 
   const BareLazyDropdown({
     super.key,
@@ -556,6 +557,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
     required this.options,
     required this.onChanged,
     this.dense = false,
+    this.dim = false,
   });
 
   static const Object _byLabel = Object();
@@ -596,7 +598,7 @@ class BareLazyDropdown<T> extends StatelessWidget {
         );
         if (picked != null) onChanged(picked.$1);
       },
-      face: dropdownFace(t, label),
+      face: dropdownFace(t, label,dim:dim),
     );
   }
 }

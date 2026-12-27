@@ -125,7 +125,7 @@ fn every_rule_in_the_format_refuses_by_name() {
 /// The catalogue is a second repository and nothing in either tree reads
 /// the other's files, so this is the only place a block written one way
 /// and a struct written another are ever put together.
-const PUBLISHED: [(&str, Task); 6] = [
+const PUBLISHED: [(&str, Task); 8] = [
     (
         r#""task": "synthesis", "arch": "rife", "file": "rife.onnx",
            "img0": "img0", "img1": "img1", "timestep": "timestep",
@@ -172,9 +172,13 @@ const PUBLISHED: [(&str, Task); 6] = [
            "decoder": "decoder_model_merged_fp16.onnx",
            "tokenizer": "tokenizer.json", "generation": "generation_config.json",
            "config": "config.json", "translates": false,
-           "vad": "silero_vad.onnx",
-           "voices": "voices.onnx""#,
+           "vad": "silero_vad.onnx""#,
         Task::Speech,
+    ),
+    (r#""task":"alignment","arch":"nemotron""#, Task::Alignment),
+    (
+        r#""task":"diarization","arch":"diarization""#,
+        Task::Diarization,
     ),
 ];
 

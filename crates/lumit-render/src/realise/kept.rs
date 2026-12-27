@@ -169,7 +169,13 @@ impl Realiser<'_> {
                 h.update(&tex_h.to_le_bytes());
                 h.update(format!("{format:?}").as_bytes());
             }
-            DrawSource::Video(src, _) => {
+            DrawSource::Video(src, _)
+            | DrawSource::Resident {
+                texture: src,
+                colour_space: None,
+                coverage: None,
+                ..
+            } => {
                 h.update(b"vid");
                 h.update(&src.width().to_le_bytes());
                 h.update(&src.height().to_le_bytes());
@@ -225,7 +231,7 @@ impl Realiser<'_> {
         let inputs = named_inputs(&l.dof_inputs)?;
         let mattes = named_inputs(&l.mattes)?;
         let tables = self.load_tables(&l.colour_tables);
-        crate::fxops::op_keys(
+        crate::fxops::keys::op_keys(
             input,
             0,
             0,
@@ -245,8 +251,8 @@ impl Realiser<'_> {
         .flatten()
     }
 
-    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32)) -> Option<u128> {
-        let plain = d.place.is_none()
+    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32), of: (f32, f32)) -> Option<u128> {
+        let plain = d.resident.is_none()
             && d.graph_fx.is_empty()
             && d.roto_mattes.iter().all(Option::is_none)
             && d.planes.iter().all(Option::is_none)
@@ -264,7 +270,7 @@ impl Realiser<'_> {
                 |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
             n.key.map(named).or_else(below)?
         } else {
-            let size = (d.tex_w, d.tex_h);
+            let size = d.rgba.dimensions((d.tex_w, d.tex_h));
             let stacked = !d.fx.is_empty();
             let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
             self.kept_name(&picture)?
@@ -272,7 +278,7 @@ impl Realiser<'_> {
         let made = if d.fx.is_empty() {
             source
         } else {
-            crate::fxops::op_keys(
+            crate::fxops::keys::op_keys(
                 source,
                 0,
                 0,
@@ -292,8 +298,11 @@ impl Realiser<'_> {
             .flatten()?
         };
         let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
+        let place = d.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let lie = format!("{:?}", (place, d.natural, d.room(), of));
         let working = format!("{:?}", self.ctx.working());
         let made = crate::cache::folded(b"moment/", made, &sizes);
+        let made = crate::cache::folded(b"place/", made, lie.as_bytes());
         Some(crate::cache::folded(b"working/", made, working.as_bytes()))
     }
 
@@ -301,9 +310,10 @@ impl Realiser<'_> {
         &self,
         d: &DofInputDraw,
         size: (u32, u32),
+        of: (f32, f32),
         make: impl FnOnce() -> LayerInput,
     ) -> LayerInput {
-        let named = (!self.timing()).then(|| self.moment_name(d, size));
+        let named = (!self.timing()).then(|| self.moment_name(d, size, of));
         let Some(name) = named.flatten() else {
             return make();
         };
@@ -342,7 +352,7 @@ impl Realiser<'_> {
         self.segment_key(name, camera, size, background, layers.get(start..)?)
     }
 
-    fn timing(&self) -> bool {
+    pub(super) fn timing(&self) -> bool {
         self.profiler
             .is_some_and(crate::profile::FrameProfiler::timing)
     }

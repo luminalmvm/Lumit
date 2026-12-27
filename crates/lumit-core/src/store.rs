@@ -33,7 +33,8 @@ struct JournalEntry {
     name: Cow<'static, str>,
     /// The store revision this step was made at. A shared project compares it
     /// with when someone else last changed the same part of the document.
-    at: u64,
+    pub at: u64,
+    pub playhead: Option<(uuid::Uuid, i64, i64)>,
 }
 
 /// Who a remote edit came from, as whoever delivered it names them.
@@ -149,6 +150,7 @@ pub const MAX_UNDO_DEPTH: usize = 500;
 /// op to an on-disk journal as it is committed, independently of the cap.
 #[derive(Default)]
 struct Journal {
+    restore_playhead: Option<(uuid::Uuid, i64)>,
     undo: Vec<JournalEntry>,
     redo: Vec<JournalEntry>,
     /// The **undo group** in flight, if one is open: the entries committed
@@ -481,9 +483,18 @@ impl DocumentStore {
                     .first()
                     .map_or(Cow::Borrowed("Several changes"), |e| e.name.clone());
                 let at = held.first().map_or(0, |e| e.at);
+                let mut moves = held.iter().filter_map(|entry| entry.playhead);
+                let playhead = moves.next().map(|(comp, before, after)| {
+                    (
+                        comp,
+                        before,
+                        moves.rfind(|(id, _, _)| *id == comp).map_or(after, |m| m.2),
+                    )
+                });
                 let (ops, inverses): (Vec<_>, Vec<_>) =
                     held.into_iter().map(|e| (e.op, e.inverse)).unzip();
                 JournalEntry {
+                    playhead,
                     op: Packed::batch(ops),
                     inverse: Packed::batch(inverses.into_iter().rev()),
                     name,
@@ -569,74 +580,20 @@ impl DocumentStore {
         Ok(())
     }
 
-    pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None, false)
-    }
-
-    pub fn commit_apart(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None, true)
-    }
-
-    /// [`Self::commit`] for an edit made against an older document, such as
-    /// one a merge held back. Only what its author changed from `was` is
-    /// written ([`land`]).
-    pub fn commit_over(&self, op: Op, was: &Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, Some(was), false)
-    }
-
-    fn commit_as(&self, op: Op, was: Option<&Op>, apart: bool) -> Result<Arc<Document>, OpError> {
-        if self.staging.take(&op) {
-            return Ok(self.snapshot());
-        }
-        let op = crate::finite::finite(op)?;
+    pub fn remember_playhead(&self, comp: uuid::Uuid, before: i64, after: i64) {
         let mut journal = self.journal.lock();
-        let mut arc = journal.spares.take(self.snapshot());
-        let doc = Arc::make_mut(&mut arc);
-        let (mut op, inverse) = match was {
-            Some(_) => land(doc, &op, was)?,
-            None => {
-                let inverse = apply(doc, &op)?;
-                (op, inverse)
-            }
-        };
-
-        let name = op.name().into();
-        journal.moved_locally(&op, &inverse);
-        let at = self.revision() + 1;
-        // Inside a group the entry waits to be folded; outside one it is the
-        // step. Redo is cleared either way — the document has moved, so the
-        // forward history is gone whether or not a gesture is still running.
-        // A group keeps it aside until it folds, in case it is taken back.
-        if changes_nothing(&op, &inverse) {
-            journal.unrecorded = at;
+        let entry = if let Some(group) = journal.group.as_mut() {
+            group.last_mut()
         } else {
-            let inverse = Packed::new(inverse, journal.latest());
-            let entry = JournalEntry {
-                op: Packed::copy(&mut op, [&inverse]),
-                inverse,
-                name,
-                at,
-            };
-            match journal.group {
-                Some(ref mut held) if !apart => held.push(entry),
-                _ => journal.push_step(entry),
-            }
-            if apart {
-                journal.group_redo = None;
-            } else if journal.group.is_some() && journal.group_redo.is_none() {
-                journal.group_redo = Some(std::mem::take(&mut journal.redo));
-            }
-            journal.redo.clear();
+            journal.undo.last_mut()
+        };
+        if let Some(entry) = entry {
+            entry.playhead = Some((comp, before, after));
         }
-        if was.is_none() && journal.group.is_some() {
-            journal.spares.keep(&arc, &op);
-        }
-        self.current.store(arc.clone());
-        self.bump_revision();
-        drop(journal);
-        self.notify(op, true);
+    }
 
-        Ok(arc)
+    pub fn take_history_playhead(&self) -> Option<(uuid::Uuid, i64)> {
+        self.journal.lock().restore_playhead.take()
     }
 
     pub fn undo(&self) -> Result<Option<Arc<Document>>, OpError> {
@@ -669,7 +626,11 @@ impl DocumentStore {
             }
         };
         journal.moved_locally(&applied, &op);
+        if let Some((comp, before, _)) = entry.playhead {
+            journal.restore_playhead = Some((comp, before));
+        }
         journal.redo.push(JournalEntry {
+            playhead: entry.playhead,
             op: Packed::new(op, [&entry.op, &entry.inverse]),
             inverse: Packed::copy(&mut applied, [&entry.inverse, &entry.op]),
             name: entry.name,
@@ -709,7 +670,11 @@ impl DocumentStore {
             }
         };
         journal.moved_locally(&applied, &inverse);
+        if let Some((comp, _, after)) = entry.playhead {
+            journal.restore_playhead = Some((comp, after));
+        }
         journal.undo.push(JournalEntry {
+            playhead: entry.playhead,
             op: Packed::copy(&mut applied, [&entry.op, &entry.inverse]),
             inverse: Packed::new(inverse, [&entry.inverse, &entry.op]),
             name: entry.name,
@@ -1088,11 +1053,13 @@ impl DocumentStore {
     }
 }
 
+pub mod commit;
 mod history;
 mod journal;
 mod packed;
 mod spare;
 mod stage;
+pub mod timeline;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1109,6 +1076,7 @@ mod tests {
     mod shared_project;
     mod spare_documents;
     mod staged_edits;
+    mod transcription;
 
     /// **The arrangement is carried, not edited**. Moving a panel is not
     /// work done to the project, so recording it must not put a step on the undo
@@ -1805,7 +1773,7 @@ mod tests {
                     id: seq_id,
                     name: "Seq".into(),
                     kind: LayerKind::Sequence {
-                        clips: vec![one.clone()],
+                        clips: vec![one.clone()].into(),
                     },
                     in_point: CompTime(r(0)),
                     out_point: CompTime(r(4)),
@@ -2200,6 +2168,7 @@ mod tests {
         let routed = crate::routes::AudioRoutes {
             output: Some(bus_id),
             sends: Vec::new(),
+            ..Default::default()
         };
         store
             .commit(Op::SetLayerRoutes {
@@ -2219,6 +2188,7 @@ mod tests {
                     routes: crate::routes::AudioRoutes {
                         output: Some(layer_id),
                         sends: Vec::new(),
+                        ..Default::default()
                     },
                 })
                 .is_err(),

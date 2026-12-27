@@ -3,17 +3,20 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::Property;
-use lumit_core::model::{Layer, LayerKind, ProjectItem};
+use lumit_core::model::{Layer, LayerKind};
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Duration, Rational};
 
+use crate::api::footage::{BridgeSourceDrag, FootageReference};
+use crate::api::project::ProjectReference;
 use crate::api::{
     composition::{insert_row, CompositionReference},
-    footage::FootageReference,
     layer::LayerReference,
+    project_item::ItemReference,
     streams::BridgeStreamsArrival,
     BridgeError,
 };
+use crate::frb_generated::RustOpaque;
 
 /// What marks the Key light a first 3D model brought.
 pub(crate) const AUTO_KEY: &str = "auto_key_light";
@@ -22,43 +25,81 @@ pub(crate) const AUTO_KEY: &str = "auto_key_light";
 /// drop gives one.
 const STILL_SECONDS: i64 = 5;
 
+#[derive(Default)]
+#[frb(non_opaque)]
+pub struct BridgeLayerPlacement {
+    pub row: Option<u32>,
+    pub start_frame: Option<i64>,
+    pub position: Option<(f64, f64)>,
+    pub arrival: Option<BridgeStreamsArrival>,
+    pub light_names: Option<Vec<String>>,
+    #[frb(default = false)]
+    pub end_to_end: bool,
+    #[frb(default = false)]
+    pub audio_only: bool,
+    pub source_drags: Option<Vec<BridgeSourceDrag>>,
+}
+
 impl CompositionReference {
-    /// Place `footage` in this composition as new layers, the first given on
-    /// top, as one undo step.
-    ///
-    /// They start at frame `start_frame`, the drop's time or the playhead, held
-    /// inside the comp; `None` is frame 0. `end_to_end` lays them one after
-    /// another from there, each starting where the one before it ends, as
-    /// Premiere and Vegas lay a multi-item drop. The composition grows to the
-    /// last one's end if it runs past it, as a cut does. Without it they all
-    /// start together, as After Effects stacks them. A still outside such a
-    /// run ends with the comp.
-    ///
-    /// Each layer is what [`Self::add_footage_layer`] makes of its item, with
-    /// `as_sequence` and `arrival` as there. The first 3D model in a comp with
-    /// no lights brings an Ambient light and a Key light with it, in the same
-    /// undo step, named by `light_names` (ambient, then key) when given.
-    /// Answers the layers made from the items.
-    #[allow(clippy::too_many_arguments)]
     #[frb(sync)]
-    pub fn add_footage_layers(
+    pub fn add_precomp_layer(
         &self,
-        footage: Vec<FootageReference>,
-        as_sequence: bool,
+        comp: &CompositionReference,
         row: Option<u32>,
-        arrival: Option<BridgeStreamsArrival>,
-        end_to_end: bool,
-        light_names: Option<Vec<String>>,
         start_frame: Option<i64>,
+    ) -> Result<LayerReference, BridgeError> {
+        self.place_items(
+            vec![ItemReference::Composition(comp.clone())],
+            BridgeLayerPlacement {
+                row,
+                start_frame,
+                ..Default::default()
+            },
+        )?
+        .into_iter()
+        .next()
+        .ok_or(BridgeError::InvalidLayer)
+    }
+
+    #[frb(sync)]
+    pub fn place_items(
+        &self,
+        items: Vec<ItemReference>,
+        placement: BridgeLayerPlacement,
     ) -> Result<Vec<LayerReference>, BridgeError> {
+        let BridgeLayerPlacement {
+            row,
+            start_frame,
+            position,
+            arrival,
+            light_names,
+            end_to_end,
+            audio_only,
+            source_drags,
+        } = placement;
+        if source_drags.as_ref().is_some_and(|drags| {
+            drags.len() != items.len()
+                || !items.iter().all(|i| matches!(i, ItemReference::Footage(_)))
+        }) {
+            return Err(BridgeError::InvalidItem);
+        }
+        if position.is_some_and(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            return Err(BridgeError::InvalidParam);
+        }
+        if items.iter().any(|item| item.project_id() != self.project) {
+            return Err(BridgeError::InvalidItem);
+        }
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
         let proj = self.project()?;
-        let comp = self.composition()?;
-        let mut index = insert_row(row, comp.layers.len());
-        let last = comp.frame_rate.frame_at(CompTime(comp.duration.0)) - 1;
+        let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = p.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(p.path.clone());
+        drop(p);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let index = insert_row(row, comp.layers.len());
         let origin = comp
             .frame_rate
-            .time_of_frame(start_frame.unwrap_or(0).min(last).max(0))
+            .time_of_frame(start_frame.unwrap_or(0).max(0))
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
         let mut start = origin;
@@ -68,68 +109,121 @@ impl CompositionReference {
             .time_of_frame(comp.frame_rate.nearest_frame_at(CompTime(five)))
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
-        let mut ops = Vec::new();
-        let mut placed = Vec::new();
-        {
-            let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = p.store.snapshot();
-            for item in &footage {
-                let (layer, beside) =
-                    Self::footage_layers(&p, &doc, &comp, item.id(), as_sequence, false, arrival)?;
-                let fills = match doc.item(item.id()) {
-                    Some(ProjectItem::Footage(f)) => {
-                        lumit_scene::is_model(f.media.on_disk())
-                            || (Self::has_picture(&p, f) && !Self::runs_as_video(&p, f))
+        let footage = items
+            .iter()
+            .filter(|item| matches!(item, ItemReference::Footage(_)))
+            .count();
+        let mut layers = Vec::<Layer>::with_capacity(items.len());
+        for (i, item) in items.into_iter().enumerate() {
+            match item {
+                ItemReference::Footage(item) => {
+                    let (layer, beside) = Self::footage_layers_for_drop(
+                        &mut sources,
+                        &doc,
+                        comp,
+                        item.id(),
+                        audio_only,
+                        arrival,
+                        source_drags.as_ref().and_then(|d| d.get(i)).copied(),
+                    )?;
+                    let fills = matches!(&layer.kind, LayerKind::Model { .. })
+                        || (!layer.audio_only
+                            && !sources
+                                .get(&doc, lumit_core::sequence::ClipSource::Footage(item.id()))
+                                .runs());
+                    let by = if end_to_end { start } else { origin };
+                    let length = if fills
+                        && (end_to_end && footage > 1
+                            || by >= comp.duration.0
+                            || comp.automatic_duration())
+                    {
+                        still
+                    } else if fills {
+                        comp.duration
+                            .0
+                            .checked_sub(by)
+                            .map_err(|_| BridgeError::InvalidTime)?
+                    } else {
+                        layer
+                            .out_point
+                            .0
+                            .checked_sub(layer.in_point.0)
+                            .map_err(|_| BridgeError::InvalidTime)?
+                    };
+                    for mut layer in std::iter::once(layer).chain(beside) {
+                        if fills {
+                            layer.out_point = layer
+                                .in_point
+                                .add_dur(Duration(length))
+                                .map_err(|_| BridgeError::InvalidTime)?;
+                        }
+                        shift(&mut layer, Duration(by))?;
+                        layers.push(layer);
                     }
-                    _ => false,
-                };
-                let held = end_to_end && footage.len() > 1 && fills;
-                let by = if end_to_end { start } else { origin };
-                let natural = layer
-                    .out_point
-                    .0
-                    .checked_sub(layer.in_point.0)
-                    .map_err(|_| BridgeError::InvalidTime)?;
-                let left = comp
-                    .duration
-                    .0
-                    .checked_sub(by)
-                    .map_err(|_| BridgeError::InvalidTime)?;
-                let trim = if held {
-                    Some(still)
-                } else {
-                    (fills && left > Rational::ZERO).then_some(left)
-                };
-                let length = trim.unwrap_or(natural);
-                for mut layer in std::iter::once(layer).chain(beside) {
-                    if trim.is_some() {
-                        layer.out_point = layer
-                            .in_point
-                            .add_dur(Duration(length))
+                    if end_to_end {
+                        start = by
+                            .checked_add(length)
                             .map_err(|_| BridgeError::InvalidTime)?;
                     }
-                    shift(&mut layer, Duration(by))?;
-                    placed.push(LayerReference::new(self.project, self.id, layer.id));
-                    ops.push(Op::AddLayer {
-                        comp: self.id,
-                        index,
-                        layer: Box::new(layer),
-                    });
-                    index += 1;
                 }
-                start = start
-                    .checked_add(length)
-                    .map_err(|_| BridgeError::InvalidTime)?;
+                ItemReference::Composition(item) if !audio_only => {
+                    let inner = doc.comp(item.id).ok_or(BridgeError::InvalidComp)?;
+                    let mut layer = crate::edits::precomp_layer(&doc, comp, inner);
+                    if comp.automatic_duration() {
+                        layer.out_point = CompTime(inner.duration.0);
+                    }
+                    shift(&mut layer, Duration(origin))?;
+                    let name = lumit_core::edits::layers::track_name(
+                        comp.layers.iter().chain(&layers).map(|l| l.name.as_str()),
+                        true,
+                    );
+                    let (picture, sound) =
+                        crate::editorial_placement::separate_precomp_sound(&doc, layer, name)?;
+                    layers.push(picture);
+                    layers.extend(sound);
+                }
+                ItemReference::Solid(item) if !audio_only => {
+                    let solid = doc.solid(item.id).ok_or(BridgeError::InvalidItem)?;
+                    let mut layer = crate::edits::base_layer(
+                        solid.name.clone(),
+                        LayerKind::Solid { def: solid.id },
+                        comp.duration.0,
+                        crate::edits::centred_transform(
+                            f64::from(solid.width),
+                            f64::from(solid.height),
+                            comp.width,
+                            comp.height,
+                        ),
+                    );
+                    shift(&mut layer, Duration(origin))?;
+                    layers.push(layer);
+                }
+                _ => return Err(BridgeError::InvalidItem),
             }
         }
-        if ops.is_empty() {
-            return Ok(placed);
+        if layers.is_empty() {
+            return Ok(Vec::new());
         }
-        let model = ops.iter().any(|op| {
-            matches!(op, Op::AddLayer { layer, .. } if matches!(layer.kind, LayerKind::Model { .. }))
-        });
+        let model = layers
+            .iter()
+            .any(|l| matches!(l.kind, LayerKind::Model { .. }));
+        let mut placed = Vec::with_capacity(layers.len());
+        let mut ops = Vec::with_capacity(layers.len());
+        for (offset, mut layer) in layers.into_iter().enumerate() {
+            crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
+            if let Some((x, y)) = position.filter(|_| !layer.audio_only) {
+                layer.transform.position_x = Property::fixed(x);
+                layer.transform.position_y = Property::fixed(y);
+            }
+            placed.push(LayerReference::new(self.project, self.id, layer.id));
+            ops.push(Op::AddLayer {
+                comp: self.id,
+                index: index + offset,
+                layer: Box::new(layer),
+            });
+        }
         if model {
-            for light in Self::first_lights(&comp, light_names.as_deref()) {
+            for light in Self::first_lights(comp, light_names.as_deref()) {
                 ops.push(Op::AddLayer {
                     comp: self.id,
                     index: 0,
@@ -137,21 +231,19 @@ impl CompositionReference {
                 });
             }
         }
-        if end_to_end && start > comp.duration.0 {
-            ops.push(Op::SetCompSettings {
-                comp: self.id,
-                name: comp.name.clone(),
-                width: comp.width,
-                height: comp.height,
-                frame_rate: comp.frame_rate,
-                duration: Duration(start),
-                background: comp.background,
-            });
-        }
+        let op = if ops.len() == 1 {
+            ops.pop().ok_or(BridgeError::InvalidLayer)?
+        } else {
+            Op::Batch { ops }
+        };
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(Op::Batch { ops })
-            .map_err(BridgeError::OpError)?;
+        if !proj
+            .store
+            .commit_if_current(&doc, op)
+            .map_err(BridgeError::OpError)?
+        {
+            return Err(BridgeError::StaleEdit);
+        }
         Ok(placed)
     }
 
@@ -317,10 +409,133 @@ pub(crate) fn stage_rows(
 }
 
 /// Move a layer and what it holds later by `by`.
-fn shift(layer: &mut Layer, by: Duration) -> Result<(), BridgeError> {
+pub(super) fn shift(layer: &mut Layer, by: Duration) -> Result<(), BridgeError> {
     let at = |t: CompTime| t.add_dur(by).map_err(|_| BridgeError::InvalidTime);
     layer.in_point = at(layer.in_point)?;
     layer.out_point = at(layer.out_point)?;
     layer.start_offset = at(layer.start_offset)?;
     Ok(())
+}
+
+pub struct PendingMedia {
+    pub(crate) items: Vec<PendingFile>,
+}
+
+pub(crate) struct PendingFile {
+    pub(crate) item: lumit_core::model::FootageItem,
+    #[cfg(feature = "media")]
+    pub(crate) info: std::sync::Arc<lumit_media::probe::MediaProbe>,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeTimelineMedia {
+    pub pending: RustOpaque<crate::api::place::PendingMedia>,
+    pub seconds: Vec<f64>,
+    pub sources: Vec<BridgeSourceDrag>,
+}
+
+pub fn prepare_timeline_media(
+    paths: Vec<String>,
+    sources: Vec<BridgeSourceDrag>,
+) -> Result<Option<BridgeTimelineMedia>, BridgeError> {
+    if paths.is_empty() || paths.len() != sources.len() {
+        return Err(BridgeError::InvalidItem);
+    }
+    #[cfg(not(feature = "media"))]
+    return Ok(None);
+    #[cfg(feature = "media")]
+    {
+        let mut files = Vec::new();
+        let mut seconds = Vec::new();
+        let mut inputs = Vec::new();
+        let mut runs = std::collections::HashSet::new();
+        let mut listing = crate::listing::Listing::default();
+        for (path, source) in paths.into_iter().zip(sources) {
+            let item = ProjectReference::footage_listed(&path, &mut listing)?;
+            if item.sequence.is_some() && !runs.insert(item.media.absolute_path.clone()) {
+                continue;
+            }
+            let file =
+                FootageReference::source_file(item.media.absolute_path.clone().into(), &item);
+            let Some(info) = crate::probe::ensure_probed(file) else {
+                return Ok(None);
+            };
+            let marks = source.trim.read()?;
+            let span = crate::probe::editorial_span(&info);
+            let start = marks.in_point.unwrap_or(Rational::ZERO);
+            let length = marks
+                .out_point
+                .or_else(|| span.duration())
+                .map(|end| end.to_f64() - start.to_f64());
+            seconds.push(length.unwrap_or(0.0));
+            files.push(PendingFile { item, info });
+            inputs.push(source);
+        }
+        Ok(Some(BridgeTimelineMedia {
+            pending: RustOpaque::new(PendingMedia { items: files }),
+            seconds,
+            sources: inputs,
+        }))
+    }
+}
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn begin_timeline_drop(
+        &self,
+        pending: RustOpaque<crate::api::place::PendingMedia>,
+    ) -> Result<Vec<FootageReference>, BridgeError> {
+        use lumit_core::model::ProjectItem;
+        let project = self.state()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let mut ops = Vec::new();
+        let mut refs = Vec::new();
+        let key = |p: &std::path::Path| {
+            let s = p.to_string_lossy();
+            if cfg!(windows) {
+                s.replace('/', "\\").to_lowercase()
+            } else {
+                s.into_owned()
+            }
+        };
+        let mut known = std::collections::HashMap::new();
+        for entry in &doc.items {
+            if let ProjectItem::Footage(f) = entry {
+                if f.source_layer.is_none() {
+                    if let Some(path) = FootageReference::stored_path(state.path.as_deref(), f) {
+                        known
+                            .entry((key(&path), f.sequence.is_some()))
+                            .or_insert(f.id);
+                    }
+                }
+            }
+        }
+        for file in &pending.items {
+            let item = &file.item;
+            let id = *known
+                .entry((
+                    key(std::path::Path::new(&item.media.absolute_path)),
+                    item.sequence.is_some(),
+                ))
+                .or_insert_with(|| {
+                    ops.push(Op::AddItem {
+                        index: doc.items.len() + ops.len(),
+                        item: Box::new(ProjectItem::Footage(item.clone())),
+                    });
+                    item.id
+                });
+            refs.push(FootageReference::new(self.id, id));
+        }
+        if !state.store.begin_own_undo_group() {
+            return Err(BridgeError::StaleEdit);
+        }
+        if !ops.is_empty() {
+            if let Err(e) = state.store.commit(Op::Batch { ops }) {
+                state.store.end_undo_group();
+                return Err(BridgeError::OpError(e));
+            }
+        }
+        Ok(refs)
+    }
 }

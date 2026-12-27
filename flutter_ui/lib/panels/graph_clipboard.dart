@@ -443,6 +443,7 @@ Future<bool> pasteKeysAtPlayhead({
   required int fpsDen,
   ProjectReference? project,
   void Function(List<PastedKey> pasted)? onPasted,
+  void Function()? onNonKeyText,
 }) async {
   if (channels.isEmpty) return false;
 
@@ -466,7 +467,10 @@ Future<bool> pasteKeysAtPlayhead({
     final text = await Clipboard.getData(Clipboard.kTextPlain)
         .then((data) => data?.text, onError: (Object _) => null);
     final parsed = text == null ? null : parseClipboardText(text);
-    if (parsed == null) return false;
+    if (parsed == null) {
+      onNonKeyText?.call();
+      return false;
+    }
     // The table's frames are in whatever rate it was written at; carry them
     // across as real time rather than as frame numbers.
     for (final group in parsed.groups) {
@@ -808,9 +812,13 @@ class _Paste {
       void Function(List<PastedKey> pasted)? onPasted,
       {void Function()? before}) {
     var pathed = false;
+    var wrote = false;
     asOneUndoStep(project, () {
       before?.call();
-      if (_edits.isNotEmpty) commitChannelEdits(_edits);
+      if (_edits.isNotEmpty) {
+        wrote = commitChannelEdits(_edits);
+        if (!wrote) return;
+      }
       for (final (layer, path, id, had, i) in _paths) {
         final clip = clips![i];
         final shapes = clip.shapes;
@@ -844,7 +852,7 @@ class _Paste {
         }
       }
     });
-    if (_edits.isEmpty && !pathed && !added) return false;
+    if (!wrote && (_edits.isNotEmpty || (!pathed && !added))) return false;
     onPasted?.call(_landed);
     return true;
   }
@@ -913,6 +921,7 @@ bool pasteEaseOnSelection({
     edits[channel] = BridgeScalar.keyframed(keysWithCopiedEase(keys, picked));
   }
   if (edits.isEmpty) return false;
-  asOneUndoStep(project, () => commitChannelEdits(edits));
-  return true;
+  var wrote = false;
+  asOneUndoStep(project, () => wrote = commitChannelEdits(edits));
+  return wrote;
 }

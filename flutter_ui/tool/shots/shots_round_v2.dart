@@ -66,7 +66,6 @@ Future<void> main() async {
   for (final file in ['Music.wav', 'Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   project.importFootage(path: '$fixtures/Logo.png');
@@ -158,7 +157,6 @@ Future<void> main() async {
   // double-clicking the row is how the program opens their view.
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Gameplay.mp4'),
-    asSequence: true,
   );
   final cut = comp.getLayers().first;
   cut.rename(name: 'Cut');

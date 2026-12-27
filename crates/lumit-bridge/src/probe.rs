@@ -254,7 +254,7 @@ fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
 /// `lumit_media::probe::probe`.
 #[cfg(feature = "media")]
 fn probe_now(src: &MediaSource) -> Probed {
-    match lumit_media::probe::probe(src) {
+    match lumit_render::media_index::probe(src) {
         Ok(info) => Probed::Ready(Arc::new(info)),
         Err(_) => Probed::Unreadable,
     }
@@ -445,29 +445,21 @@ pub(crate) fn last_known(src: &MediaSource) -> Option<Probed> {
     (matches!(known, Probed::Ready(_)) || jobs().is_some()).then_some(known)
 }
 
-pub(crate) fn drawn_length(
-    state: &crate::api::state::LumitBridgeState,
-    doc: &lumit_core::model::Document,
-    source: lumit_core::sequence::ClipSource,
-) -> Option<lumit_core::time::Rational> {
-    #[cfg(feature = "media")]
-    if let lumit_core::sequence::ClipSource::Footage(id) = source {
-        let lumit_core::model::ProjectItem::Footage(f) = doc.item(id)? else {
-            return None;
-        };
-        let place = FootageReference::stored_path(state.path.as_deref(), f)?;
-        let stored = FootageReference::source_at(place, f);
-        let found = match last_known(&stored) {
-            Some(Probed::Unreadable) => None,
-            Some(Probed::Ready(info)) if !f.media.absolute_path.is_empty() => Some(info),
-            _ => FootageReference::resolve_source(state, f).and_then(held_or_probed),
-        };
-        if found.is_none() {
-            request(stored);
-        }
-        return lumit_core::time::Rational::from_f64_on_grid(found?.duration_seconds, 1000).ok();
+#[cfg(feature = "media")]
+pub(crate) fn drawn(
+    project: Option<&std::path::Path>,
+    f: &lumit_core::model::FootageItem,
+) -> Option<Arc<lumit_media::probe::MediaProbe>> {
+    let stored = FootageReference::source_file(FootageReference::stored_path(project, f)?, f);
+    let found = match last_known(&stored) {
+        Some(Probed::Unreadable) => None,
+        Some(Probed::Ready(info)) if !f.media.absolute_path.is_empty() => Some(info),
+        _ => FootageReference::source_at(project, f).and_then(held_or_probed),
+    };
+    if found.is_none() {
+        request(stored);
     }
-    crate::api::layer::clip_source_duration(state, doc, source)
+    found
 }
 
 #[cfg(feature = "media")]
@@ -506,6 +498,50 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
     held.by_path
         .get(&MediaSource::file(path))
         .map(|e| e.off_thread)
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn editorial_span(
+    info: &lumit_media::probe::MediaProbe,
+) -> lumit_core::sequence::placement::SourceSpan {
+    use lumit_core::sequence::placement::SourceSpan;
+    if info.has_picture() && !info.runs_as_video() && info.audio.is_none() {
+        SourceSpan::Open
+    } else {
+        duration(info).map_or(SourceSpan::Unknown, SourceSpan::Finite)
+    }
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn duration(
+    info: &lumit_media::probe::MediaProbe,
+) -> Option<lumit_core::time::Rational> {
+    use lumit_core::time::{CompTime, FrameRate, Rational};
+    let length = Rational::from_f64_on_grid(info.duration_seconds, Rational::FLICK_DEN).ok()?;
+    let video = info
+        .video
+        .as_ref()
+        .and_then(|v| FrameRate::new(v.fps_num.try_into().ok()?, v.fps_den.try_into().ok()?).ok());
+    let audio = info
+        .audio
+        .as_ref()
+        .and_then(|a| FrameRate::new(a.sample_rate.try_into().ok()?, 1).ok());
+    let unit = Rational::new(1, 1_000_000).ok()?;
+    for grid in video.into_iter().chain(audio) {
+        let n = grid.nearest_frame_at(CompTime(length));
+        if n > 0 {
+            if let Ok(CompTime(exact)) = grid.time_of_frame(n) {
+                if exact
+                    .max(length)
+                    .checked_sub(exact.min(length))
+                    .is_ok_and(|gap| gap <= unit)
+                {
+                    return Some(exact);
+                }
+            }
+        }
+    }
+    Some(length)
 }
 
 #[cfg(all(test, feature = "media"))]

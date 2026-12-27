@@ -31,3 +31,8 @@ flutter_ui/lib/src/rust/**                linguist-generated=true
 
 # Vendored third-party build tooling, not ours to review.
 flutter_ui/rust_builder/cargokit/**  linguist-vendored=true
+
+# A unified diff contains a space on blank context lines.
+crates/lumit-media/src/decode/vulkan/*.patch whitespace=-blank-at-eol
+scripts/crate-patches/*.patch whitespace=-blank-at-eol
+flutter_ui/native/vulkan/*.patch whitespace=-blank-at-eol

@@ -1,6 +1,8 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
@@ -47,10 +49,9 @@ impl LazyAudioSpectrum {
             let working = ctx.working();
             let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-audio-spectrum"),
-                source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                    working,
-                    include_str!("../fx_audio_spectrum.wgsl"),
-                )),
+                source: wgpu::ShaderSource::Wgsl(
+                    super::at_depth(working, include_str!("../fx_audio_spectrum.wgsl")).into(),
+                ),
             });
             let bgl = bind_layout(
                 device,
@@ -64,13 +65,19 @@ impl LazyAudioSpectrum {
                 ],
                 wgpu::ShaderStages::COMPUTE,
             );
-            let layout = ctx.effect_layout("fx-audio-spectrum", &[&bgl]);
-            let pipe = ctx.compute_pipeline(
-                "fx-audio-spectrum",
-                Some(&layout),
-                &module,
-                "audio_spectrum",
-            );
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("fx-audio-spectrum"),
+                bind_group_layouts: &[&bgl],
+                push_constant_ranges: &[],
+            });
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("fx-audio-spectrum"),
+                layout: Some(&layout),
+                module: &module,
+                entry_point: Some("audio_spectrum"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
             (bgl, pipe)
         })
     }

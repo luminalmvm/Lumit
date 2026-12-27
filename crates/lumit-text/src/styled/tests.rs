@@ -697,6 +697,96 @@ fn vertical_type_runs_down_in_columns_from_the_right() {
 }
 
 #[test]
+fn emoji_ink_and_clusters() {
+    let paragraph = ParagraphStyle::default();
+    let mut colours = Vec::new();
+    let mut families = vec!["", "Fluent Emoji Flat", "Noto Emoji"];
+    if crate::fonts::families()
+        .iter()
+        .any(|f| f == "Apple Color Emoji")
+    {
+        families.push("Apple Color Emoji");
+    }
+    for family in families {
+        let style = TextStyle {
+            emoji_family: family.into(),
+            ..TextStyle::default()
+        };
+        let raster = crate::rasterise(&block("✨", &style, &paragraph), &[]);
+        assert!(ink(&raster) > 5000, "{family} empty");
+        let colour = raster
+            .rgba
+            .chunks_exact(4)
+            .any(|p| p[3] > 128 && p[0] != p[2]);
+        assert_eq!(colour, family != "Noto Emoji", "{family} palette");
+        let window = crate::window::Window {
+            scale: 1.,
+            corner: (0., 0.),
+            size: (512, 256),
+        };
+        for deep in [false, true] {
+            let px = crate::window::rasterise(
+                &block("A\u{2728}B", &style, &paragraph),
+                &[],
+                None,
+                [0; 4],
+                &window,
+                deep,
+            );
+            if family != "Noto Emoji" {
+                assert!(
+                    px.chunks_exact(if deep { 8 } else { 4 }).any(|p| if deep {
+                        p[7] > 128 && p[1] != p[5]
+                    } else {
+                        p[3] > 128 && p[0] != p[2]
+                    }),
+                    "{family} missing from window"
+                );
+            }
+        }
+        colours.push(raster.rgba);
+        let b = block("a👩‍💻b", &style, &paragraph);
+        let laid = lay(&b, &face_of(&b));
+        assert_eq!(
+            laid.glyphs.iter().map(|g| g.ch).collect::<Vec<_>>(),
+            [0, 1, 4],
+            "{family}"
+        );
+        assert!(laid.glyphs[1].emoji.is_some());
+    }
+    assert_ne!(colours[0], colours[1]);
+    if let Some(apple) = colours.get(3) {
+        assert_ne!(&colours[0], apple);
+    }
+}
+
+#[test]
+fn text_set_in_an_emoji_font_keeps_that_font() {
+    let paragraph = ParagraphStyle::default();
+    let face = crate::fonts::emoji("Noto Emoji");
+    let picked = |family: &str| TextStyle {
+        family: "Noto Emoji".into(),
+        emoji_family: family.into(),
+        ..TextStyle::default()
+    };
+    for (style, own) in [(picked(""), true), (picked("Noto Color Emoji"), false)] {
+        let laid = lay(&block("✨", &style, &paragraph), &face);
+        assert_eq!(laid.glyphs[0].emoji.is_none(), own);
+    }
+    let style = TextStyle::default();
+    let laid = lay(&block("✨", &style, &paragraph), &crate::fonts::builtin());
+    assert!(laid.glyphs[0].emoji.is_some());
+}
+
+#[test]
+fn an_emoji_is_decoded_once() {
+    let face = crate::fonts::emoji("");
+    let first = super::emoji::art(&face, 5).expect("a glyph");
+    let again = super::emoji::art(&face, 5).expect("a glyph");
+    assert!(std::sync::Arc::ptr_eq(&first, &again));
+}
+
+#[test]
 fn a_letter_on_a_rising_path_leans_with_it() {
     let (style, paragraph) = (kerned(), ParagraphStyle::default());
     let path = MaskPolyline {

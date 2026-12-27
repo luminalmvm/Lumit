@@ -9,10 +9,11 @@
 // ordinary animated property and never needed one.
 //
 // A pin is renamed inline like a mask, and deleted from the same right-click
-// menu. The **extent** — how far a starch, overlap or bend pin reaches — is the
-// one number on a pin that cannot be animated: which vertices a pin reaches is
-// a fact about the mesh at rest, and that is what lets the solver factor its
-// matrices once.
+// menu. The **extent** — how far a starch, overlap or bend pin reaches — sits in
+// the value column on the pin's own row, where a mask keeps its opacity, because
+// it is the one number on a pin that cannot be animated: which vertices a pin
+// reaches is a fact about the mesh at rest, and that is what lets the solver
+// factor its matrices once.
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -23,6 +24,7 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
@@ -37,6 +39,7 @@ LumitIcon puppetPinIcon(BridgePuppetPinKind kind) => switch (kind) {
     };
 
 class PuppetPinRow extends StatelessWidget {
+  final ClipArtworkBinding? artwork;
   final LayerReference layer;
   final BridgePuppetPin pin;
   final ValueColumn valueColumn;
@@ -48,11 +51,17 @@ class PuppetPinRow extends StatelessWidget {
     required this.pin,
     required this.valueColumn,
     required this.onChanged,
+    this.artwork,
   });
 
   void _write(BridgePuppetPin next) {
     try {
-      layer.setPuppetPin(pin: next);
+      if (artwork case final binding?) {
+        binding.editToolItem(pin.id, (layer, id) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: id)));
+      } else {
+        layer.setPuppetPin(pin: next);
+      }
       onChanged();
     } catch (_) {
     }
@@ -72,7 +81,11 @@ class PuppetPinRow extends StatelessWidget {
         onRename: (name) => _write(puppetPinCopy(pin, name: name)),
         onDelete: () {
           try {
-            layer.deletePuppetPin(id: pin.id);
+            if (artwork case final binding?) {
+              binding.editToolItem(pin.id, (layer, id) => layer.deletePuppetPin(id: id));
+            } else {
+              layer.deletePuppetPin(id: pin.id);
+            }
             onChanged();
           } catch (_) {
           }
@@ -131,27 +144,39 @@ class _ExtentFieldState extends State<_ExtentField> {
 /// One of a pin's animatable numbers — where it stands, how much it stiffens,
 /// the turn and the size it makes.
 ///
+/// The same shape as the mask and stroke value rows beside it, and for the same
+/// reasons: the value is staged while it is dragged, the release commits one op,
+/// and an edit on an animated one lands on the key under the playhead rather
+/// than flattening the curve.
+///
 /// **No live preview while it drags**, like the text animator rows: a puppet has
 /// no preview call of its own, so the picture catches up when the drag is let
 /// go. The op, the undo step and the committed value are the same either way.
 class PuppetPinValueRow extends StatefulWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final BridgePuppetPin pin;
   final PuppetValue value;
   final ValueColumn valueColumn;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
+  final String? nameGroup;
+
   const PuppetPinValueRow({
+    this.nameGroup,
     super.key,
     required this.comp,
     required this.layer,
     required this.pin,
     required this.value,
     required this.valueColumn,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
+    this.artwork,
   });
 
   @override
@@ -182,9 +207,13 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      widget.layer.setPuppetPin(
-        pin: puppetPinWithScalar(widget.pin, widget.value, v),
-      );
+      final next = puppetPinWithScalar(widget.pin, widget.value, v);
+      if (widget.artwork case final artwork?) {
+        artwork.editToolItem(next.id, (layer, id) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: id)));
+      } else {
+        widget.layer.setPuppetPin(pin: next);
+      }
       widget.onChanged();
     } catch (_) {
     }
@@ -201,6 +230,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       comp: widget.comp,
       onSeek: widget.onSeek,
       rowKey: _rowKey,
+      playheadOverride: widget.artwork?.playhead,
       navigatorApart: true,
     );
     return ParamRowMenu(
@@ -215,8 +245,10 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
           keys,
           const SizedBox(width: 4),
           Expanded(
-            child: Text(t.propertyCase(puppetValueLabel(widget.value)),
-                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
+            child: Row(children: [
+              propertyLabel(t, widget.nameGroup, Text(t.propertyCase(puppetValueLabel(widget.value)),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
+            ]),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(
@@ -240,6 +272,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       return contentExpressionField(scalar,
           layer: widget.layer,
           comp: widget.comp,
+          frame: widget.playheadFrame,
           onWrite: _write);
     }
     if (scalar is! BridgeScalar_Keyframed) {
@@ -266,6 +299,7 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
       max: max,
       suffix: suffix,
       onWrite: _write,
+      playheadOverride: widget.artwork?.playhead,
     );
   }
 }

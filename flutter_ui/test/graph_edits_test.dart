@@ -41,7 +41,8 @@ void main() {
           kind: BridgeDynamicKind.bounce,
           direction: BridgeEaseDirection.out,
           amplitude: 1,
-          period: 0.3)),
+          period: 0.3,
+          damping: 10)),
     ]) {
       expect(keyHandlesSplit(after(first), 1), isFalse);
     }

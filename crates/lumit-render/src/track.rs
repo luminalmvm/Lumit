@@ -278,10 +278,6 @@ fn feed_region(h: &mut blake3::Hasher, region: &ExclusionMask) {
     }
 }
 
-/// One keyframe side's contribution: which of the four it is, and the two
-/// numbers that shape it. `Auto` carries a remembered ease that does not
-/// evaluate, and it goes in anyway — it is cheap, and a key that ignored a
-/// stored field would have to be revisited the day the field starts mattering.
 fn feed_side(h: &mut blake3::Hasher, side: lumit_core::anim::SideInterp) {
     use lumit_core::anim::SideInterp;
     let (tag, speed, influence) = match side {
@@ -293,11 +289,14 @@ fn feed_side(h: &mut blake3::Hasher, side: lumit_core::anim::SideInterp) {
             speed,
             influence,
         } => (if clamped { 3 } else { 4 }, speed, influence),
-        SideInterp::Dynamic(ease) => (
-            5 + 3 * ease.kind as u8 + ease.direction as u8,
-            ease.amplitude,
-            ease.period,
-        ),
+        SideInterp::Dynamic(ease) => {
+            h.update(&ease.damping.to_le_bytes());
+            (
+                5 + 3 * ease.kind as u8 + ease.direction as u8,
+                ease.amplitude,
+                ease.period,
+            )
+        }
     };
     h.update(&[tag]);
     h.update(&speed.to_le_bytes());
@@ -2027,7 +2026,7 @@ impl MediaLuma {
     /// file is seen, which is why this is called on the analysis thread.
     #[must_use]
     pub fn open(path: &lumit_media::sequence::MediaSource) -> Option<Self> {
-        let video = lumit_media::probe::probe(path).ok()?.video?;
+        let video = crate::media_index::probe(path).ok()?.video?;
         let index = crate::media_index::load_or_build_index(path).ok()?;
         let frames = index.frame_count();
         let decoder = lumit_media::decode::VideoDecoder::open(path, index).ok()?;

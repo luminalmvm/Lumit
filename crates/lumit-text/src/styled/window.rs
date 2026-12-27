@@ -178,6 +178,54 @@ fn to_window(window: &Window) -> impl Fn(Transform) -> Transform + '_ {
     }
 }
 
+fn draw_emoji<I: Ink<N>, const N: usize>(
+    pen: &mut Pen<'_>,
+    image: &super::emoji::Art,
+    matrix: Transform,
+    opacity: f32,
+    blur: f32,
+    tile: &mut Vec<u8>,
+    scratch: &mut Vec<u8>,
+) {
+    let Some([l, t, r, b]) = image.bounds(matrix) else {
+        return;
+    };
+    let (w, h) = pen.size;
+    let pad = crate::blur::spread(blur) + 1.;
+    let left = ((l - pad) as u32).min(w);
+    let top = ((t - pad) as u32).min(h);
+    let width = ((r + pad).ceil() as u32).min(w).saturating_sub(left);
+    let height = ((b + pad).ceil() as u32).min(h).saturating_sub(top);
+    if width == 0 || height == 0 {
+        return;
+    }
+    tile.clear();
+    tile.resize(width as usize * height as usize * 4, 0);
+    image.draw(
+        tile,
+        scratch,
+        (width, height),
+        matrix.then_translate(-(left as f32), -(top as f32)),
+        opacity,
+        blur,
+    );
+    for (y, row) in tile.chunks_exact(width as usize * 4).enumerate() {
+        let start = ((top as usize + y) * w as usize + left as usize) * N;
+        for (src, dst) in row
+            .chunks_exact(4)
+            .zip(pen.rgba[start..].chunks_exact_mut(N))
+        {
+            if src[3] != 0 {
+                I::over(
+                    dst,
+                    I::colour([0, 1, 2].map(|i| f32::from(src[i]) / 255.)),
+                    f32::from(src[3]) / 255.,
+                );
+            }
+        }
+    }
+}
+
 fn draw<I: Ink<N>, const N: usize>(
     block: &TextBlock<'_>,
     face: &Face,
@@ -230,6 +278,8 @@ fn draw<I: Ink<N>, const N: usize>(
         mirrored: false,
     };
     let place = to_window(window);
+    let mut tile = Vec::new();
+    let mut scratch = Vec::new();
     let mut shaped: Vec<Command> = Vec::new();
     let mut whole: Vec<u8> = Vec::new();
     for &(lower, upper) in passes {
@@ -243,9 +293,39 @@ fn draw<I: Ink<N>, const N: usize>(
                 continue;
             };
             let matrix = place(matrix);
-            let path = paths
-                .entry((glyph.glyph, glyph.place))
-                .or_insert_with(|| glyph_path(&outlines, laid, glyph, location));
+            let art;
+            let path = if let Some(face) = &glyph.emoji {
+                art = super::emoji::art(face, glyph.glyph);
+                let Some(image) = art.as_deref() else {
+                    continue;
+                };
+                match image {
+                    super::emoji::Art::Mono(path) => path,
+                    _ => {
+                        if fill_now && style.fill_on {
+                            pen.settle::<I, N>();
+                            if N == 4 && x.blur * zoom < 0.5 {
+                                image.colour(pen.rgba, size, matrix, x.opacity);
+                            } else {
+                                draw_emoji::<I, N>(
+                                    &mut pen,
+                                    image,
+                                    matrix,
+                                    x.opacity,
+                                    x.blur * zoom,
+                                    &mut tile,
+                                    &mut scratch,
+                                );
+                            }
+                        }
+                        continue;
+                    }
+                }
+            } else {
+                paths
+                    .entry((glyph.glyph, glyph.place))
+                    .or_insert_with(|| glyph_path(&outlines, laid, glyph, location))
+            };
             let blur = x.blur * zoom;
             let blurred = blur.is_finite() && blur >= 0.5;
             let soft = blurred.then(|| Soft::of(blur));

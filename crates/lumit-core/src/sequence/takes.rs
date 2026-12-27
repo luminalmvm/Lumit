@@ -22,10 +22,26 @@ pub struct Take {
 }
 
 impl Clip {
+    #[must_use]
+    pub fn replace_source(&self, source: ClipSource, shift: Rational) -> Option<Clip> {
+        let mut next = if shift.is_zero() {
+            self.clone()
+        } else {
+            self.slip(shift)?
+        };
+        for take in &mut next.takes {
+            take.offset = take.offset.checked_sub(shift).ok()?;
+        }
+        next.source = source;
+        Some(next)
+    }
+
     /// Every source the clip holds: the take shown, then the rest. What a
     /// project counts as in use, and what a removed item is taken out of.
     pub fn sources(&self) -> impl Iterator<Item = ClipSource> + '_ {
-        std::iter::once(self.source).chain(self.takes.iter().map(|t| t.source))
+        std::iter::once(self.source)
+            .chain(self.takes.iter().map(|t| t.source))
+            .chain(self.adjustment_coverage.map(ClipSource::Comp))
     }
 
     /// This clip showing its take number `n`, by the numbering above. Its place,
@@ -34,25 +50,16 @@ impl Clip {
     /// start before the top of the take's media.
     #[must_use]
     pub fn showing_take(&self, n: usize) -> Option<Clip> {
-        let chosen = self.takes.get(n.checked_sub(1)?)?;
+        let index = n.checked_sub(1)?;
+        let chosen = self.takes.get(index)?;
         let by = chosen.offset;
-        let mut clip = self.slip(by)?;
-        clip.source = chosen.source;
-        let shown = Take {
+        let mut clip = self.replace_source(chosen.source, by)?;
+        *clip.takes.get_mut(index)? = Take {
             source: self.source,
-            offset: Rational::ZERO,
+            offset: Rational::ZERO.checked_sub(by).ok()?,
             extra: serde_json::Map::new(),
         };
-        let after = self.takes.iter().skip(n);
-        let before = self.takes.iter().take(n - 1);
-        let mut takes = Vec::with_capacity(self.takes.len());
-        for take in after.chain([&shown]).chain(before) {
-            takes.push(Take {
-                offset: take.offset.checked_sub(by).ok()?,
-                ..take.clone()
-            });
-        }
-        clip.takes = takes;
+        clip.takes.rotate_left(n);
         Some(clip)
     }
 

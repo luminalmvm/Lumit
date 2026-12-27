@@ -161,15 +161,15 @@ pub(crate) fn clouds(
     comp.layers
         .iter()
         .map(|l| (l, clocks.comp_time(l.id, t)))
-        .filter(|(l, t)| is_cloud_at(comp, l, *t))
-        .flat_map(|(l, t)| cloud_layers((doc, comp, l), t, sun))
+        .filter(|(l, own)| is_cloud_at(comp, l, *own))
+        .flat_map(|(l, own)| cloud_layers((doc, comp, l), (t, own), sun))
         .take(MAX_CLOUDS)
         .collect()
 }
 
 fn cloud_layers(
     (doc, comp, l): (&Arc<Document>, &Composition, &Layer),
-    t: f64,
+    (shown, t): (f64, f64),
     sun: Option<Sun>,
 ) -> Vec<(uuid::Uuid, CloudLayer, Option<uuid::Uuid>)> {
     let read = || {
@@ -189,7 +189,7 @@ fn cloud_layers(
     if !cloud::shows_gas(&rows, opacity) {
         return Vec::new();
     }
-    let place = crate::sim::smoke::box_place(&src, t);
+    let place = crate::sim::smoke::box_place(&src, comp, shown);
     let map = cloud::coverage_map(comp, l, inst).map(|m| m.id);
     let material = &l.transform.material;
     let low = CloudLayer {

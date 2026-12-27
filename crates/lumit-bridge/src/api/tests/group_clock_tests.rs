@@ -7,7 +7,7 @@ fn second_at(second: i64) -> Rational {
     Rational::new(second, 1).expect("a time")
 }
 
-fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
+pub(super) fn keyed(interp: SideInterp, pairs: [(i64, f64); 2]) -> Property {
     let keys = pairs.map(|(second, value)| Keyframe {
         time: second_at(second),
         value,
@@ -25,7 +25,7 @@ fn what_is_done_at_the_playhead_reads_a_slowed_groups_moment() {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let inner = project.new_composition("Inner".into(), None).expect("comp");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let shot = comp.add_precomp_layer(&inner, None).expect("nested");
+    let shot = comp.add_precomp_layer(&inner, None, None).expect("nested");
     let camera = comp.add_camera_layer(None).expect("a camera");
     let words = comp.add_text_layer(None).expect("a text layer");
 
@@ -63,13 +63,13 @@ fn what_is_done_at_the_playhead_reads_a_slowed_groups_moment() {
     let (frame, shown) = (second / 2 * 3, second / 2 * 3 / 2);
     let at = rate.time_of_frame(shown).expect("time").0.to_f64();
 
-    let source = crate::api::roto::roto_source_frame(shot, frame).expect("a frame");
+    let source = crate::api::roto::roto_source_frame(shot.clone(), frame).expect("a frame");
     assert_eq!(source, shown, "a brush stroke's frame");
     assert_eq!(shot.nested_entry_frame(frame).expect("entry"), Some(shown));
 
     let playhead = u64::try_from(frame).expect("a frame");
     let use_frame = "use_frame".to_owned();
-    crate::api::track::fire_effect_action(shot, effect, use_frame, Some(playhead))
+    crate::api::track::fire_effect_action(shot.clone(), effect, use_frame, Some(playhead))
         .expect("pressed");
     let item = shot.item().expect("layer");
     let Some(EffectValue::Float(reference)) = item.effects[0].param("reference") else {
@@ -164,7 +164,6 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
             2 * length,
             insert,
             true,
-            false,
             None,
         );
         assert_eq!(done.expect("placed"), Done);
@@ -186,6 +185,98 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     };
     let first = clips[0].id;
 
+    let transition = crate::api::cut::selection::BridgeSelectionEdit::TransitionAt {
+        layers: vec![slow.id(), plain.id()],
+        frame: 2 * length,
+        frames: 10,
+        kind: None,
+        linked: false,
+    };
+    let before = (row_clips(&slow), row_clips(&plain));
+    let edited = comp.edit_selection(transition, None).expect("edit");
+    assert_eq!(edited.result, Done);
+    assert_eq!(
+        row_frames(&slow),
+        [(0, length + 5), (length - 5, 2 * length)]
+    );
+    assert_ne!(row_clips(&plain), before.1);
+    project.undo().expect("undo");
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
+    {
+        let _clipboard = clipboard();
+        let done = comp.cut_edit_region(length, length + 12, false, true, true, true);
+        assert_eq!(done.expect("cut"), Done);
+        let paste = comp.cut_ripple_paste(length, Some(slow.clone()));
+        assert_eq!(paste.expect("pasted").result, Done);
+        assert_eq!(starts(&slow), [0, length / 2, length / 2 + 6, length]);
+        assert_eq!(starts(&plain), [2 * length]);
+        let pasted = row_clips(&slow);
+        let piece = pasted
+            .iter()
+            .find(|c| c.place_start == second_at(1))
+            .expect("pasted piece");
+        assert_eq!(piece.source_in, second_at(2));
+        project.undo().expect("undo paste");
+        project.undo().expect("undo cut");
+        assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+    }
+
+    let at = 4 * length + 12;
+    let added = comp
+        .cut_insert_adjustment(Some(slow.id()), at, Some(at + 24))
+        .expect("adjustment");
+    assert_eq!(added.layer.id(), slow.id());
+    assert_eq!(row_frames(&slow)[2], (at / 2, at / 2 + 12));
+    project.undo().expect("undo adjustment");
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
+    let tied = Uuid::now_v7();
+    slow.set_clip_group(clips[1].id, Some(tied)).expect("group");
+    plain
+        .set_clip_group(before.1[0].id, Some(tied))
+        .expect("group");
+    let next = clips[1].id;
+    let how = crate::api::cut::BridgeCutMove {
+        overlap: false,
+        ripple: false,
+        nudge_ticks: 0,
+        transition: None,
+    };
+    let done = comp.cut_move(vec![next], next, 6, None, true, how);
+    assert_eq!(done.expect("moved"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo move");
+    let done = comp.cut_slide(next, 6, true);
+    assert_eq!(done.expect("slid"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo slide");
+    let done = comp.cut_trim(next, length + 6, 2 * length, false, true, false, None);
+    assert_eq!(done.expect("trimmed"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo trim");
+    let done = comp.cut_roll(next, false, length + 6, true);
+    assert_eq!(done.expect("rolled"), Done);
+    assert_eq!(starts(&slow), [0, length + 6]);
+    assert_eq!(starts(&plain), [2 * length + 12]);
+    project.undo().expect("undo roll");
+
+    let cut = 2 * length + 12;
+    let done = comp.cut_razor(vec![slow.clone()], cut, true);
+    assert_eq!(done.expect("split"), Done);
+    assert_eq!(starts(&slow), [0, length, length + 6]);
+    assert_eq!(starts(&plain), [2 * length, cut]);
+    let tail = row_clips(&slow)[2].group;
+    assert!(tail.is_some() && tail != Some(tied));
+    assert_eq!(row_clips(&plain)[1].group, tail);
+    for _ in 0..3 {
+        project.undo().expect("undo");
+    }
+    assert_eq!((row_clips(&slow), row_clips(&plain)), before);
+
     let done = comp.cut_trim(first, 0, length - 6, true, false, false, None);
     assert_eq!(done.expect("trimmed"), Done);
     assert_eq!(starts(&slow), [0, length - 6]);
@@ -205,7 +296,7 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     project.undo().expect("undo");
     project.undo().expect("undo");
 
-    place(Some(slow), true);
+    place(Some(slow.clone()), true);
     assert_eq!(starts(&slow), [0, length, 2 * length]);
     assert_eq!(starts(&plain), [4 * length]);
 }
@@ -253,7 +344,7 @@ fn learn_and_a_window_track_read_a_slowed_groups_own_time() {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let inner = project.new_composition("Inner".into(), None).expect("comp");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
-    let shot = comp.add_precomp_layer(&inner, None).expect("nested");
+    let shot = comp.add_precomp_layer(&inner, None, None).expect("nested");
     let group = comp
         .group_layers(vec![shot.layer_id], "Slow".into())
         .expect("grouped");
@@ -296,7 +387,7 @@ fn learn_and_a_window_track_read_a_slowed_groups_own_time() {
     assert_eq!((listed.start_frame, listed.end_frame), (20, 80));
 
     let doc = shot.document().expect("a document");
-    let own = crate::api::grade_track::own_pixels(&doc, comp.id, shot.layer_id, (64.0, 64.0));
+    let own = crate::api::grade_track::own_pixels(&doc, comp.id, shot.layer_id, None, (64.0, 64.0));
     let still = own.comp(comp.id).expect("comp");
     assert_eq!(
         lumit_core::group::retime::shown_frame(still, shot.layer_id, 30),

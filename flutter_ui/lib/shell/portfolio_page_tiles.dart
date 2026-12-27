@@ -266,8 +266,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
                 Positioned(
                   top: 12,
                   right: 12,
-                  child: AnimatedOpacity(
-                    opacity: _over ? 1 : 0,
+                  child: MotionVisibility(
+                    visible: _over,
                     duration: (_over
                             ? scope.motion.hoverIn
                             : scope.motion.hoverOut)
@@ -376,6 +376,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
             ),
             alignment: Alignment.center,
             child: AnimatedSwitcher(
+              transitionBuilder: glyphSwap,
+              reverseDuration: Duration.zero,
               duration: ThemeScope.of(context).motion.glyph.duration,
               child: glyph.LumitIcon(mark,
                   key: ValueKey<String>(mark),

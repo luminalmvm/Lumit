@@ -64,6 +64,13 @@ pub struct Ports {
 }
 
 impl Ports {
+    pub fn sidechain(&self) -> Option<&PortInfo> {
+        let main = self.main_input()?;
+        self.inputs
+            .iter()
+            .find(|port| port.id != main.id && !port.main && matches!(port.channels, 1 | 2))
+    }
+
     /// The main input, or the first input where none says it is main.
     #[must_use]
     pub fn main_input(&self) -> Option<&PortInfo> {
@@ -184,7 +191,9 @@ pub enum Rejection {
     Instrument,
     #[error("it declares no audio ports")]
     NoAudioPorts,
-    #[error("its main ports are {inputs} in and {outputs} out, and this host is stereo")]
+    #[error(
+        "its main ports are {inputs} in and {outputs} out, and this host supports mono or stereo"
+    )]
     NotStereo { inputs: u32, outputs: u32 },
     /// Two rows would land on the same schema id — the silent collision
     /// docs/impl/effect-registry.md §5 warns about, made loud because a
@@ -199,8 +208,9 @@ pub struct Refusal {
     pub reason: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct ScanReport {
+    pub deferred: Vec<crate::module::ModuleEntry>,
     pub described: Vec<PluginDescriptor>,
     pub rejected: Vec<Refusal>,
 }
@@ -226,6 +236,7 @@ pub fn describe_module_except(module: &AnyModule, disabled: &BTreeSet<String>) -
     let mut report = ScanReport::default();
     for entry in module.entries() {
         if disabled.contains(&entry.id) {
+            report.deferred.push(entry.clone());
             continue;
         }
         match describe(module, &entry.id) {
@@ -248,7 +259,18 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         .clone();
 
     let mut instance = module.create(plugin_id)?;
-    let ports = instance.ports();
+    let advertised = instance.ports();
+    let supported = |ports: &Ports| {
+        let inputs = ports.main_input().map_or(0, |port| port.channels);
+        let outputs = ports.main_output().map_or(0, |port| port.channels);
+        inputs == outputs && matches!(outputs, 1 | STEREO)
+    };
+    let ports = match &instance {
+        crate::abi::AnyInstance::Vst3(plugin) if !supported(&advertised) => {
+            plugin.describe_compatible_ports().unwrap_or(advertised)
+        }
+        _ => advertised,
+    };
     if ports.inputs.is_empty() && ports.outputs.is_empty() {
         return Err(Rejection::NoAudioPorts);
     }
@@ -256,7 +278,7 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         return Err(Rejection::Instrument);
     };
     let outputs = ports.main_output().map_or(0, |port| port.channels);
-    if input.channels != STEREO || outputs != STEREO {
+    if !supported(&ports) {
         return Err(Rejection::NotStereo {
             inputs: input.channels,
             outputs,

@@ -221,3 +221,18 @@ fn an_effect_after_a_blur_measures_the_layer() {
         assert!(off.fold(0.0, f32::max) < 0.02, "grid {room} {grow}");
     }
 }
+
+#[test]
+fn a_moving_energy_line_moves_with_the_picture_at_every_moment() {
+    use lumit_core::fx::effects::energy_line::{EnergyLine, EnergyLineDef};
+    use lumit_core::fx::params::{Params, Value};
+    let entries = [
+        (EnergyLine::DERIVED_PX_SCALE, Value::Float(0.5)),
+        (
+            EnergyLine::DERIVED_SAMPLE_LINE[3],
+            Value::Vec4([10.0, 20.0, 30.0, 40.0]),
+        ),
+    ];
+    let moved = crate::fxops::framed::places_moved(&EnergyLineDef, Params::new(&entries), [8, 4]);
+    assert_eq!(moved[1].1, Value::Vec4([26.0, 28.0, 46.0, 48.0]));
+}

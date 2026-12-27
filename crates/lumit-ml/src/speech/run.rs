@@ -11,17 +11,20 @@
 //! listens to what it is handed and writes down only the windows that filled
 //! while it did; [`Run::finish`] writes the rest.
 
+pub(super) mod native;
+
 use super::{
     align::{self, Attention},
-    decode,
+    decode, identify,
     mel::{RATE, WINDOW},
     vad::{Stretch, Tracker, CHUNK},
-    voices, Heard, HeardWord, Options, Run, Speakers, Voice,
+    Heard, HeardWord, Options, Run,
 };
 use crate::error::MlError;
 
 /// Padding each side of a stretch of speech: 200 ms.
-const PAD: usize = RATE / 5;
+pub(super) const PAD: usize = RATE / 5;
+
 /// How far back a stretch too long for one window may be cut: ten seconds.
 const CUT_BACK: usize = 10 * RATE;
 /// A voice heard for this long with no word over it is a filler.
@@ -33,25 +36,9 @@ const VOICED: f32 = 0.5;
 const SHORT: usize = 5 * RATE;
 /// A pause this long starts a paragraph.
 const PARAGRAPH: f64 = 1.0;
-/// Each fingerprint hears this much: 1.5 s.
-const PRINT: usize = 3 * RATE / 2;
-/// And the next starts this much later: 0.75 s.
-const PRINT_HOP: usize = 3 * RATE / 4;
 /// The most prompt pieces Whisper takes: half its reach, less the start of
 /// prompt token.
 const PROMPT: usize = 223;
-/// A piece shorter than this gives no fingerprint: 0.5 s.
-const PRINT_SHORTEST: usize = RATE / 2;
-/// Fingerprints further apart than this are different voices. Measured with
-/// ERes2Net on three synthetic voices, 0.6 split one voice into several and
-/// 0.9 joined two women's voices, and 0.7 to 0.8 told all three apart.
-const BETWEEN_PRINTS: f32 = 0.75;
-/// Stretches of one voice further apart than this are different speakers,
-/// on the same measurement.
-pub(super) const BETWEEN_STRETCHES: f32 = 0.75;
-/// A run of one speaker's words shorter than this, inside another's, is
-/// taken as the other's: 0.5 s.
-const FLIP: f64 = 0.5;
 /// A word's edge further than this from the speech it belongs to has slid
 /// into the quiet beside it: 130 ms.
 const ADRIFT: usize = RATE * 13 / 100;
@@ -81,22 +68,18 @@ struct Word {
     opens: bool,
 }
 
-#[derive(Debug, Clone)]
-struct Print {
-    start: f64,
-    end: f64,
-    print: Vec<f32>,
-}
-
 #[derive(Debug)]
 pub(super) struct State {
     options: Options,
+    pub(super) batch: native::Batch,
+    lead: usize,
+    detector: super::giga::Stream,
     vocabulary: Vec<u32>,
-    language: Option<String>,
+    pub(super) language: Option<String>,
     /// Samples from `base` on that something still needs.
     audio: Vec<f32>,
     base: usize,
-    received: usize,
+    pub(super) received: usize,
     chunks: usize,
     /// Each chunk's probability, from chunk `chance_base` on.
     chances: Vec<f32>,
@@ -108,19 +91,22 @@ pub(super) struct State {
     written_to: usize,
     /// Every run of chunks heard as speech, in samples, short pauses and
     /// all left out.
-    voiced: Vec<(usize, usize)>,
+    pub(super) voiced: Vec<(usize, usize)>,
     pending: Vec<Piece>,
     windows: usize,
     words: Vec<Word>,
-    prints: Vec<Print>,
+    reported: usize,
 }
 
 impl State {
-    pub(super) fn new(options: Options, vocabulary: Vec<u32>) -> Self {
+    pub(super) fn new(options: Options, vocabulary: Vec<u32>, lead: usize) -> Self {
         State {
             vocabulary,
+            lead,
+            detector: super::giga::Stream::default(),
             language: options.language.clone(),
             options,
+            batch: native::Batch::default(),
             audio: Vec::new(),
             base: 0,
             received: 0,
@@ -134,7 +120,7 @@ impl State {
             pending: Vec::new(),
             windows: 0,
             words: Vec::new(),
-            prints: Vec::new(),
+            reported: 0,
         }
     }
 
@@ -176,7 +162,12 @@ impl State {
             }
             _ => {
                 let floor = self.pending.last().map_or(self.written_to, |last| last.end);
-                piece.start = piece.start.max(floor);
+                piece.start = if after_cut {
+                    start
+                } else {
+                    start.saturating_sub(self.lead)
+                }
+                .max(floor);
                 if piece.end > piece.start {
                     self.pending.push(piece);
                 }
@@ -232,12 +223,12 @@ impl State {
     }
 
     fn forget(&mut self) {
-        let mut keep = (self.chunks * CHUNK).saturating_sub(PAD);
+        let mut keep = (self.chunks * CHUNK).saturating_sub(self.lead);
         if let Some(first) = self.pending.first() {
             keep = keep.min(first.start);
         }
         if let Some(open) = self.tracker.open() {
-            keep = keep.min((open * CHUNK).saturating_sub(PAD));
+            keep = keep.min((open * CHUNK).saturating_sub(self.lead));
         }
         if keep > self.base {
             let drop = (keep - self.base).min(self.audio.len());
@@ -263,6 +254,26 @@ impl Run<'_> {
     ///
     /// Whatever a model refuses.
     pub fn feed(&mut self, samples: &[f32]) -> Result<(), MlError> {
+        self.feed_with_progress(samples, &mut |_, _| Ok(()))
+    }
+
+    pub fn feed_with_progress(
+        &mut self,
+        samples: &[f32],
+        progress: &mut super::Report<'_>,
+    ) -> Result<(), MlError> {
+        if !self.hears_windows() {
+            for block in samples.chunks(RATE) {
+                self.check_cancel()?;
+                self.state
+                    .batch
+                    .reserve(self.state.audio.len() + block.len())?;
+                self.state.audio.extend_from_slice(block);
+                self.state.received += block.len();
+                self.native(false, progress)?;
+            }
+            return Ok(());
+        }
         self.state.audio.extend_from_slice(samples);
         self.state.received += samples.len();
         while (self.state.chunks + 1) * CHUNK <= self.state.received {
@@ -273,7 +284,21 @@ impl Run<'_> {
                 .hear(self.state.audio.get(from..from + CHUNK).unwrap_or(&[]))?;
             self.listened(chance)?;
         }
+        let seconds = self.heard();
+        progress(
+            seconds,
+            self.passage((seconds * RATE as f64).round() as usize),
+        )?;
         Ok(())
+    }
+
+    /// Whether this pass writes Whisper's windows down, rather than working
+    /// through what another model or an earlier pass found.
+    pub(super) fn hears_windows(&self) -> bool {
+        matches!(self.speech.primary.arch, super::Arch::Whisper(_))
+            && self
+                .step
+                .is_none_or(|s| s.phase != super::stages::Phase::Alignment)
     }
 
     fn listened(&mut self, chance: f32) -> Result<(), MlError> {
@@ -288,7 +313,7 @@ impl Run<'_> {
         // is waiting is written first. Speech going on for longer than a
         // window holds on its own is cut where it was least like speech.
         if let Some(open) = state.tracker.open() {
-            let open_from = (open * CHUNK).saturating_sub(PAD);
+            let open_from = (open * CHUNK).saturating_sub(state.lead);
             let now = state.chunks * CHUNK;
             if state.waiting() + now.saturating_sub(open_from) >= WINDOW {
                 if state.pending.is_empty() {
@@ -312,18 +337,38 @@ impl Run<'_> {
     #[must_use]
     pub fn heard(&self) -> f64 {
         let state = &self.state;
+        if !self.hears_windows() {
+            return state.base as f64 / RATE as f64;
+        }
         let mut done = state.chunks * CHUNK;
         if let Some(first) = state.pending.first() {
             done = done.min(first.start);
         }
         if let Some(open) = state.tracker.open() {
-            done = done.min((open * CHUNK).saturating_sub(PAD));
+            done = done.min((open * CHUNK).saturating_sub(state.lead));
         }
         done as f64 / RATE as f64
     }
 
-    pub fn finish(mut self) -> Result<Heard, MlError> {
-        // The last partial chunk, padded with silence.
+    pub fn finish(self) -> Result<Heard, MlError> {
+        self.finish_with_progress(&mut |_, _| Ok(()))
+    }
+
+    pub fn finish_with_progress(
+        mut self,
+        progress: &mut super::Report<'_>,
+    ) -> Result<Heard, MlError> {
+        self.check_cancel()?;
+        if self.hears_windows() {
+            self.write_rest()?;
+        } else {
+            self.native(true, progress)?;
+            self.check_cancel()?;
+        }
+        Ok(self.result(0, 0..usize::MAX))
+    }
+
+    pub(super) fn write_rest(&mut self) -> Result<(), MlError> {
         let heard_to = self.state.chunks * CHUNK;
         if self.state.received > heard_to {
             let mut last = vec![0.0f32; CHUNK];
@@ -346,11 +391,34 @@ impl Run<'_> {
         while !self.state.pending.is_empty() {
             self.write_window()?;
         }
+        Ok(())
+    }
 
-        let state = self.state;
-        let mut words = state.words;
+    fn checkpoint(&mut self, heard: std::ops::Range<usize>) -> Option<Heard> {
+        let words = self.state.reported;
+        if words >= self.state.words.len()
+            || self.state.pending.first().is_some_and(|piece| piece.again)
+        {
+            return None;
+        }
+        self.state.reported = self.state.words.len();
+        Some(self.result(words, heard))
+    }
+
+    /// The words from the `first` on, and an "um" wherever a voice in the
+    /// samples `heard` has none over it.
+    fn result(&self, first: usize, heard: std::ops::Range<usize>) -> Heard {
+        let state = &self.state;
+        let mut words = state.words[first..].to_vec();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
-        let mut words = fillers(words, &state.voiced);
+        let voiced: Vec<_> = state
+            .voiced
+            .iter()
+            .map(|&(from, to)| (from.max(heard.start), to.min(heard.end)))
+            .filter(|(from, to)| from < to)
+            .collect();
+        let mut words = fillers(words, &voiced);
+
         for at in 1..words.len() {
             let before = words[at - 1].end;
             if words[at].start < before {
@@ -360,13 +428,17 @@ impl Run<'_> {
                 words[at].end = words[at].start;
             }
         }
-        let mut heard: Vec<HeardWord> = words
+        let heard: Vec<HeardWord> = words
             .iter()
             .enumerate()
             .map(|(at, word)| {
-                let paragraph = at == 0
-                    || word.start - words[at - 1].end >= PARAGRAPH
-                    || (word.opens && word.window != words[at - 1].window);
+                let preceding = at
+                    .checked_sub(1)
+                    .and_then(|i| words.get(i))
+                    .or_else(|| first.checked_sub(1).and_then(|i| state.words.get(i)));
+                let paragraph = preceding.is_none_or(|last| {
+                    word.start - last.end >= PARAGRAPH || (word.opens && word.window != last.window)
+                });
                 HeardWord {
                     text: word.text.clone(),
                     start: word.start,
@@ -377,16 +449,18 @@ impl Run<'_> {
                 }
             })
             .collect();
-        let voices = match state.options.speakers {
-            Speakers::Off => Vec::new(),
-            Speakers::Detect => speakers(&mut heard, &state.prints, None),
-            Speakers::Count(n) => speakers(&mut heard, &state.prints, Some(n.max(1) as usize)),
-        };
-        Ok(Heard {
-            language: state.language.unwrap_or_default(),
+        Heard {
+            language: state
+                .language
+                .clone()
+                .or_else(|| {
+                    let words = state.words.iter().map(|w| w.text.as_str());
+                    identify::language(words).map(str::to_owned)
+                })
+                .unwrap_or_default(),
             words: heard,
-            voices,
-        })
+            voices: Vec::new(),
+        }
     }
 
     fn write_window(&mut self) -> Result<(), MlError> {
@@ -406,7 +480,14 @@ impl Run<'_> {
         let window = self.state.windows;
         self.state.windows += 1;
         let mut pieces = pieces;
-        if let Some((from, to)) = self.words_of(&samples, &pieces, window)? {
+        let skipped = match self.words_of(&samples, &pieces, window) {
+            Err(error) => {
+                self.speech.recover(error)?;
+                self.words_of(&samples, &pieces, window)?
+            }
+            Ok(skipped) => skipped,
+        };
+        if let Some((from, to)) = skipped {
             // Five seconds of speech with no word over it is Whisper having
             // skipped some of the window, which it does now and then, rather
             // than anybody falling silent: silence never got this far. That
@@ -414,9 +495,6 @@ impl Run<'_> {
             // its own, once.
             let skipped = take(&mut pieces, from, to);
             self.state.pending.splice(0..0, skipped);
-        }
-        if self.state.options.speakers != Speakers::Off {
-            self.prints_of(&pieces)?;
         }
         self.state.forget();
         Ok(())
@@ -431,7 +509,9 @@ impl Run<'_> {
         pieces: &[Piece],
         window: usize,
     ) -> Result<Option<(usize, usize)>, MlError> {
-        let model = &mut self.speech.whisper;
+        let super::Engine::Whisper(model) = self.speech.engine()? else {
+            return Err(MlError::PackUnreadable);
+        };
         let hidden = model.encode(samples)?;
         let language = match &self.state.language {
             Some(code) => code.clone(),
@@ -534,43 +614,6 @@ impl Run<'_> {
         }
         let first_try = !on_retry(pieces, gap.0);
         Ok((gap.1 - gap.0 >= SHORT && first_try).then_some(gap))
-    }
-
-    fn prints_of(&mut self, pieces: &[Piece]) -> Result<(), MlError> {
-        let Some(model) = self.speech.voices.as_mut() else {
-            return Ok(());
-        };
-        let mut spans: Vec<(usize, &[f32])> = Vec::new();
-        for piece in pieces {
-            let len = piece.end - piece.start;
-            if len < PRINT_SHORTEST {
-                continue;
-            }
-            let mut starts: Vec<usize> =
-                (0..=len.saturating_sub(PRINT)).step_by(PRINT_HOP).collect();
-            if let Some(last) = starts.last() {
-                if len > PRINT && last + PRINT < len {
-                    starts.push(len - PRINT);
-                }
-            }
-            for offset in starts {
-                let from = piece.start + offset - self.state.base;
-                if let Some(heard) = self.state.audio.get(from..from + PRINT.min(len)) {
-                    spans.push((piece.start + offset, heard));
-                }
-            }
-        }
-        let audio: Vec<&[f32]> = spans.iter().map(|(_, heard)| *heard).collect();
-        let prints = model.fingerprints(&audio)?;
-        for ((start, heard), print) in spans.iter().zip(prints) {
-            let start = *start as f64 / RATE as f64;
-            self.state.prints.push(Print {
-                start,
-                end: start + heard.len() as f64 / RATE as f64,
-                print,
-            });
-        }
-        Ok(())
     }
 }
 
@@ -729,119 +772,6 @@ fn fillers(words: Vec<Word>, voiced: &[(usize, usize)]) -> Vec<Word> {
         opens: false,
     }));
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
-    out
-}
-
-fn speakers(words: &mut [HeardWord], prints: &[Print], count: Option<usize>) -> Vec<Voice> {
-    if prints.is_empty() || words.is_empty() {
-        return Vec::new();
-    }
-    let refs: Vec<&[f32]> = prints.iter().map(|p| p.print.as_slice()).collect();
-    let groups = voices::group(&refs, count, BETWEEN_PRINTS);
-    let speakers = groups.iter().copied().max().map_or(0, |m| m as usize + 1);
-
-    // Each word takes the voice heard most over it, or the nearest one.
-    let mut label: Vec<usize> = words
-        .iter()
-        .map(|word| {
-            let mut votes = vec![0.0f64; speakers];
-            for (print, group) in prints.iter().zip(&groups) {
-                let overlap = word.end.min(print.end) - word.start.max(print.start);
-                if overlap > 0.0 {
-                    votes[*group as usize] += overlap;
-                }
-            }
-            let best = votes
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(&a.0)));
-            match best {
-                Some((group, votes)) if *votes > 0.0 => group,
-                _ => {
-                    let middle = (word.start + word.end) / 2.0;
-                    prints
-                        .iter()
-                        .zip(&groups)
-                        .min_by(|a, b| {
-                            let d = |p: &Print| ((p.start + p.end) / 2.0 - middle).abs();
-                            d(a.0).total_cmp(&d(b.0))
-                        })
-                        .map_or(0, |(_, group)| *group as usize)
-                }
-            }
-        })
-        .collect();
-
-    // A short run of one voice inside another's is the other's.
-    let mut at = 0;
-    while at < label.len() {
-        let mut end = at;
-        while end + 1 < label.len() && label[end + 1] == label[at] {
-            end += 1;
-        }
-        let short = words[end].end - words[at].start < FLIP;
-        let neighbour = if at > 0 {
-            Some(label[at - 1])
-        } else {
-            label.get(end + 1).copied()
-        };
-        if let (true, Some(other)) = (short, neighbour) {
-            for slot in &mut label[at..=end] {
-                *slot = other;
-            }
-        }
-        at = end + 1;
-    }
-
-    // Each run of one voice is one stretch, fingerprinted by the mean of
-    // what was heard during it, or of everything that voice said.
-    let mean_of = |chosen: &mut dyn Iterator<Item = &Print>| {
-        let mut sum: Vec<f32> = Vec::new();
-        for print in chosen {
-            if sum.is_empty() {
-                sum = vec![0.0; print.print.len()];
-            }
-            for (slot, value) in sum.iter_mut().zip(&print.print) {
-                *slot += value;
-            }
-        }
-        voices::unit(sum)
-    };
-    let mut out: Vec<Voice> = Vec::new();
-    let mut at = 0;
-    while at < words.len() {
-        let mut end = at;
-        while end + 1 < words.len() && label[end + 1] == label[at] {
-            end += 1;
-        }
-        let (start, stop, group) = (words[at].start, words[end].end, label[at]);
-        let mut during = prints
-            .iter()
-            .zip(&groups)
-            .filter(|(p, g)| **g as usize == group && p.end > start && p.start < stop)
-            .map(|(p, _)| p)
-            .peekable();
-        let embedding = if during.peek().is_some() {
-            mean_of(&mut during)
-        } else {
-            mean_of(
-                &mut prints
-                    .iter()
-                    .zip(&groups)
-                    .filter(|(_, g)| **g as usize == group)
-                    .map(|(p, _)| p),
-            )
-        };
-        for word in &mut words[at..=end] {
-            word.voice = Some(out.len());
-        }
-        out.push(Voice {
-            start,
-            end: stop,
-            embedding,
-        });
-        at = end + 1;
-    }
     out
 }
 

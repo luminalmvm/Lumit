@@ -98,7 +98,7 @@ fn a_spectrum_box_draws_what_the_effect_draws_on_the_layer() {
             return;
         }
     };
-    let Some((mut base, comp_id)) = audio_driven_doc(SOURCE_THIS_COMP) else {
+    let Some((_file, mut base, comp_id)) = audio_driven_doc(SOURCE_THIS_COMP) else {
         eprintln!("no ffmpeg CLI: the audio spectrum row is skipped");
         return;
     };
@@ -178,7 +178,7 @@ fn a_spectrum_in_a_graph_of_its_own_hears_the_graphs_reads() {
             return;
         }
     };
-    let Some((mut doc, _)) = audio_driven_doc(SOURCE_THIS_COMP) else {
+    let Some((_file, mut doc, _)) = audio_driven_doc(SOURCE_THIS_COMP) else {
         eprintln!("no ffmpeg CLI: the audio spectrum row is skipped");
         return;
     };
@@ -216,7 +216,7 @@ fn a_shadow_above_a_spectrum_leaves_the_bars_their_height() {
             return;
         }
     };
-    let Some((mut doc, comp_id)) = audio_driven_doc(SOURCE_THIS_COMP) else {
+    let Some((_file, mut doc, comp_id)) = audio_driven_doc(SOURCE_THIS_COMP) else {
         eprintln!("no ffmpeg CLI: the audio spectrum row is skipped");
         return;
     };

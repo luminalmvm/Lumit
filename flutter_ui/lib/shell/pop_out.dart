@@ -206,6 +206,8 @@ abstract final class NativeWindows {
     }
   }
 
+  static Future<int?> mainHandle() => _call<int>('mainHandle');
+
   /// Make [window] one of Lumit's floating windows: kept above the main
   /// window and minimised with it, drawn with Lumit's own title line when
   /// [ownTitle] is set, and watched, so a move is told back as `windowMoved`.

@@ -5,7 +5,9 @@
 //! draws at rest.
 
 use super::{GpuModel, MeshFx, Part, Vertex};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use glam::Mat4;
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -298,7 +300,7 @@ impl MeshFx {
                 label: Some("mesh-deform"),
                 source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_deform.wgsl").into()),
             });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("mesh-deform"),
                 layout: Some(
                     &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

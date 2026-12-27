@@ -119,15 +119,17 @@ pub fn instantiated(preset: &EffectPreset) -> Vec<EffectInstance> {
 #[must_use]
 pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rational> {
     let mut earliest: Option<crate::time::Rational> = None;
-    for_each_property(effects, &mut |property| {
-        let first = match &property.animation {
-            crate::anim::Animation::Keyframed(keys) => keys.first().map(|k| k.time),
-            _ => (property.keys_under_expression()).and_then(|keys| Some(keys.first()?.time)),
-        };
-        if let Some(first) = first {
-            earliest = Some(earliest.map_or(first, |held| held.min(first)));
-        }
-    });
+    for param in effects.iter().flat_map(|e| &e.params) {
+        param.for_each_property(|property| {
+            let mut visit = |time| {
+                earliest = Some(earliest.map_or(time, |old| old.min(time)));
+            };
+            property.animation.visit_times(&mut visit);
+            if let Some(keys) = property.keys_under_expression() {
+                keys.into_iter().for_each(|k| visit(k.time));
+            }
+        });
+    }
     earliest
 }
 
@@ -140,103 +142,29 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     if delta.is_zero() {
         return;
     }
-    let shift = |keys: &mut [crate::anim::Keyframe]| {
+    for param in effects.iter_mut().flat_map(|e| &mut e.params) {
+        param.for_each_property_mut(|property| {
+            let _ = shift_property(property, delta);
+        });
+    }
+}
+
+pub(crate) fn shift_property(
+    property: &mut crate::anim::Property,
+    delta: crate::time::Rational,
+) -> Option<()> {
+    let move_keys = |keys: &mut [crate::anim::Keyframe]| {
         for key in keys {
-            if let Ok(moved) = key.time.checked_add(delta) {
-                key.time = moved;
-            }
+            key.time = key.time.checked_add(delta).ok()?;
         }
+        Some(())
     };
-    for_each_property_mut(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-            shift(keys);
-        } else if let Some(mut keys) = property.keys_under_expression() {
-            shift(&mut keys);
-            property.set_keys_under_expression(&keys);
-        }
-    });
-}
-
-/// Visit every animatable [`crate::anim::Property`] in `effects`.
-///
-/// **Exhaustive on purpose**, like `fx::rescale_px`: a new `EffectValue`
-/// variant must decide here whether it carries animation, so a parameter added
-/// later cannot quietly stop being shifted by a paste.
-fn for_each_property(effects: &[EffectInstance], visit: &mut impl FnMut(&crate::anim::Property)) {
-    for effect in effects {
-        for param in &effect.params {
-            if let Some(keys) = &param.seed_keys {
-                visit(keys);
-            }
-            match &param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
-                    }
-                }
-                crate::model::EffectValue::File(f) => visit(&f.index),
-                // Carry no animation: a bool, a dropdown choice, a random
-                // seed (its keys sit beside it), a layer reference, a clip
-                // reference, a mask-path reference, a tone
-                // curve and a colour name are all static in v1 (docs/03 §8).
-                // A mask path's *shape* animates, but it animates on the mask,
-                // not here - this value is only which mask; a curve's shape is
-                // right here and still does not animate, because a list that
-                // grows has nothing to interpolate.
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
-            }
-        }
+    property.animation.map_clock(&mut |k| move_keys(k))?;
+    if let Some(mut keys) = property.keys_under_expression() {
+        move_keys(&mut keys)?;
+        property.set_keys_under_expression(&keys);
     }
-}
-
-fn for_each_property_mut(
-    effects: &mut [EffectInstance],
-    visit: &mut impl FnMut(&mut crate::anim::Property),
-) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if let Some(keys) = &mut param.seed_keys {
-                visit(keys);
-            }
-            match &mut param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
-                    }
-                }
-                crate::model::EffectValue::File(f) => visit(&mut f.index),
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
-            }
-        }
-    }
+    Some(())
 }
 
 /// One preset shown in the Effects & Presets browser (docs/07-UI-SPEC.md §7):

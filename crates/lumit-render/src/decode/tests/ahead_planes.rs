@@ -12,8 +12,6 @@ fn raw(bytes: usize) -> Planes {
         down: 2,
         wide: false,
         planes: [vec![1; bytes], Vec::new(), Vec::new()],
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        video: None,
         matrix: [0; 7],
     })
 }

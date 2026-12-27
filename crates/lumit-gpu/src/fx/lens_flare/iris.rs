@@ -1,10 +1,12 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 
 use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance, STAR_LEVELS};
 use crate::fx::lens_blur::{bind_layout, Slot};
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 const SIDE: u32 = 256;
 const FIELDS: u32 = 8;
@@ -103,7 +105,7 @@ impl IrisFx {
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

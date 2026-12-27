@@ -27,20 +27,24 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show timeOfFrame;
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
+import 'artwork_target.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep, shapeItemWith, stillColour;
 import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart';
+import 'viewer_artwork.dart';
 import 'viewer_menus.dart' show PathEnd, ViewerMenuHost, viewerRow;
 import 'viewer_tool_cursor.dart';
 import '../widgets/drag_escape.dart';
@@ -71,6 +75,8 @@ class ViewerShapeLayer extends StatefulWidget {
   /// Every layer with its box, top first — for the layer being masked and the
   /// map that turns the pointer into layer coordinates.
   final List<LayerBox> boxes;
+  final ViewerArtworkBox? artwork;
+  final bool clipSelected;
 
   final CompositionReference comp;
 
@@ -92,6 +98,8 @@ class ViewerShapeLayer extends StatefulWidget {
     required this.state,
     required this.uiState,
     required this.boxes,
+    this.artwork,
+    this.clipSelected = false,
     required this.comp,
     required this.fitted,
     required this.compSize,
@@ -169,6 +177,10 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void didUpdateWidget(ViewerShapeLayer old) {
     super.didUpdateWidget(old);
+    if (old.artwork?.scope.target != widget.artwork?.scope.target) {
+      _clearDraft();
+      _from = _to = _handleFrom = _handleTo = null;
+    }
     final penGone = (old.active || _carrying != null) &&
         old.tool == ToolMode.pen &&
         (!_live || widget.tool != ToolMode.pen);
@@ -383,16 +395,24 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return _space.toScreen(last.x, last.y);
   }
 
-  LayerBox? get _target => _placing || !_draft.isEmpty
-      ? widget.boxes.where((b) => b.id == _begunOn).firstOrNull
-      : primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+  LayerBox? get _target {
+    if (_placing || !_draft.isEmpty) return widget.boxes.where((b) => b.id == _begunOn).firstOrNull;
+    if (widget.artwork case final artwork?) return artwork.box;
+    if (widget.clipSelected) return widget.boxes.where((b) => b.clipId != null).firstOrNull;
+    final target = primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+    return target != null && (!viewerEditsClips(widget.uiState) ||
+        HardwareKeyboard.instance.isAltPressed ||
+        viewerRowCanMask(widget.uiState, target.id))
+        ? target : null;
+  }
 
   /// Whether what is drawn is art rather than a mask: with nothing selected,
   /// or on a shape layer unless Alt is held.
   bool get _drawsArt {
     final box = _target;
     return box == null ||
-        (box.isShape && !HardwareKeyboard.instance.isAltPressed);
+        ((widget.artwork?.scope.isShape ?? box.isShape) &&
+            !HardwareKeyboard.instance.isAltPressed);
   }
 
   ShapePaint get _paint {
@@ -420,7 +440,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_live) return const SizedBox.shrink();
+    if (!_live || widget.clipSelected && _target == null) {
+      return const SizedBox.shrink();
+    }
     final t = ThemeScope.of(context).theme;
     // A carried path is already on the picture, so its draft is outline only.
     final art = _drawsArt && _carrying == null;
@@ -490,8 +512,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                 ToolPointer(
                   at: _pointer,
                   tool: widget.tool,
-                  mark: t.textPrimary,
-                  outline: t.surface0,
+                  caption: _drawsArt ? l10n.toolShape : l10n.shapeMask,
+                  mark: _drawsArt ? t.m.ink : widget.accent,
+                  outline: t.m.sunk,
                 ),
               ]),
             ),
@@ -626,7 +649,11 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool _startCarrying(Offset at) {
     final box = _target;
     if (box == null) return false;
-    final hit = pathPointAt([box], at);
+    final paths = widget.uiState.selectedProperties.value;
+    final only = pathBeingEdited(
+        box.placement?.editTarget.toLayerPaths(paths) ?? paths, boxes: [box]);
+    final hit = pathPointAt([box], at, only: only);
+
     final PathEnd? end = hit == null
         ? _artOpenEnd(box, at)
         : (layer: box.id, path: hit.pathId, index: hit.index, shape: hit.shape);
@@ -721,12 +748,15 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       {BridgeShapePrimitive? primitive, bool closed = true}) {
     if (path.length < 2) return;
     try {
-      final layer = widget.comp.addShapeLayer(
-        name: shapeMaskName(tool),
-        contents: [_item(tool, path, primitive, closed)],
+      final made = widget.comp.createArtwork(
+        artwork: BridgeArtwork.shape(
+          name: shapeMaskName(tool),
+          contents: [_item(tool, path, primitive, closed)],
+        ),
+        span: viewerArtworkSpan(widget.uiState),
       );
-      widget.uiState.setSelection([layer]);
       widget.onChanged();
+      selectArtwork(widget.uiState, made);
     } catch (_) {
       widget.state.postNotice(l10n.couldNotAddShapeLayer, error: true);
     }
@@ -781,14 +811,16 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       return;
     }
     try {
-      box.layer.addMask(
-        mask: shapeMask(
-          vertices: path,
-          name: maskName(tool, box.masks.length),
-          closed: closed,
-        ),
+      final mask = shapeMask(
+        vertices: path,
+        name: maskName(tool, box.masks.length),
+        closed: closed,
       );
-      widget.onChanged();
+      if (box.edit(widget.uiState, (layer) => layer.addMask(mask: mask))) {
+        widget.onChanged();
+        final key = '${box.propertyRoot}/masks/${mask.id}';
+        widget.uiState.focusPictureProperty(box.placement?.editTarget.propertyPath(key) ?? key);
+      }
     } catch (_) {
       // The layer went away, or the engine refused the path. Nothing on
       // screen: the same calm refusal every other tool gives.
@@ -798,31 +830,41 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _carryOn(LayerBox box, _Carrying carrying, List<BridgeVertex> path,
       bool closed) {
     final points = carrying.turned ? _turned(path) : path;
-    final at = widget.uiState.timeOn(box.layer, widget.comp);
+    final at = timeOfFrame(box.compositionIn(widget.comp),
+        box.frameIn(widget.uiState.playheadFrame.value));
+    void close(LayerReference layer, UuidValue id) {
+      if (closed) layer.setPathClosed(id: id, closed: true);
+    }
+
     try {
-      asOneUndoStep(widget.state.project, () {
-      if (carrying.shape) {
-        final art = _shifted(points, box.artOrigin);
-        box.layer.setShapeContents(contents: [
-          for (final entry in box.shapeContents)
-            if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
-                when item.id == carrying.id)
-              BridgeShapeEntry(
-                  depth: entry.depth,
-                  kind: BridgeShapeEntryKind.item(
-                      shapeItemWith(item, vertices: art, closed: closed)))
-            else
-              entry,
-        ], at: at);
-      } else {
-        final mask = box.masks.firstWhere((m) => m.id == carrying.id);
-        box.layer.setMask(
-          mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
-              closed: closed),
-          at: at,
-        );
-      }
-      if (closed) box.layer.setPathClosed(id: carrying.id, closed: true);
+      asOneUndoStep(box.placement == null ? widget.state.project : null, () {
+        if (carrying.shape) {
+          final art = _shifted(points, box.artOrigin);
+          box.edit(widget.uiState, (layer) {
+            box.writeShapes(layer, [
+              for (final entry in box.shapeContents)
+                if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
+                    when item.id == carrying.id)
+                  BridgeShapeEntry(
+                      depth: entry.depth,
+                      kind: BridgeShapeEntryKind.item(
+                          shapeItemWith(item, vertices: art, closed: closed)))
+                else
+                  entry,
+            ], at: at);
+            close(layer, box.member(layer, carrying.id));
+          });
+        } else {
+          final mask = box.masks.firstWhere((m) => m.id == carrying.id);
+          box.editMask(widget.uiState, mask.id, (layer, id) {
+            layer.setMask(
+              mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
+                  id: id, closed: closed),
+              at: at,
+            );
+            close(layer, id);
+          });
+        }
       });
       widget.onChanged();
     } catch (_) {
@@ -839,7 +881,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     BridgeScalar moved(BridgeScalar s, double by) =>
         BridgeScalar.static_((s as BridgeScalar_Static).field0 + by);
     try {
-      box.layer.addShapeItem(
+      _editLayer(box, (layer) => layer.addShapeItem(
         item: _item(tool, _shifted(path, o), switch (primitive) {
           null => null,
           final p => BridgeShapePrimitive(
@@ -857,11 +899,15 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
               innerRoundness: p.innerRoundness,
             ),
         }, closed),
-      );
-      widget.onChanged();
+      ));
     } catch (_) {
       // The layer went away between the press and the release.
     }
+  }
+
+  void _editLayer(LayerBox box, void Function(LayerReference) write) {
+    box.edit(widget.uiState, write);
+    widget.onChanged();
   }
 }
 

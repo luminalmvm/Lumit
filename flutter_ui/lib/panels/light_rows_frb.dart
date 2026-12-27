@@ -12,6 +12,7 @@ import '../state/ui_state.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
+import 'clip_artwork_binding.dart';
 import 'fx_section.dart';
 import 'param_row_menu.dart';
 import 'transform_rows_frb.dart';
@@ -142,14 +143,14 @@ List<LayerSetting> layerSettings({
 
 /// Whether layer [l] has a picture an Environment light can read. A model, a
 /// light or an adjustment doesn't, whatever else it draws.
-bool canSurround(BridgeLayerEntry l) => switch (l.info.kind) {
+bool canSurround(LumitUiState ui, BridgeLayerEntry l) => switch (l.info.kind) {
       BridgeLayerKind.footage ||
       BridgeLayerKind.sequence ||
       BridgeLayerKind.solid ||
       BridgeLayerKind.precomp ||
       BridgeLayerKind.text ||
       BridgeLayerKind.shape =>
-        l.layer.hasPicture(),
+        ui.model.media.hasPicture(l),
       _ => false,
     };
 
@@ -219,6 +220,7 @@ BridgeLightSettings lightSettingsWith(
 /// One choice row. Each pick is one op, so one undo step.
 class LayerSettingRowFrb extends StatelessWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final LayerSetting setting;
   final BridgeLightSettings? light;
   final BridgeMaterialSettings? material;
@@ -237,6 +239,7 @@ class LayerSettingRowFrb extends StatelessWidget {
   const LayerSettingRowFrb({
     super.key,
     required this.layer,
+    this.artwork,
     required this.setting,
     required this.light,
     this.material,
@@ -254,26 +257,32 @@ class LayerSettingRowFrb extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final s = light ?? plainLight;
     final m = material ?? plainMaterial;
+    void edit(void Function(LayerReference) write) {
+      final binding = artwork;
+      if (binding == null) {
+        write(layer);
+      } else {
+        binding.edit(write);
+      }
+      onChanged();
+    }
     void shadows(
         {BridgeShadowMode? casts, BridgeShadowMode? accepts, bool? holdout}) {
-      layer.setMaterialSettings(
+      edit((target) => target.setMaterialSettings(
         settings: BridgeMaterialSettings(
           castsShadows: casts ?? m.castsShadows,
           acceptsShadows: accepts ?? m.acceptsShadows,
           holdout: holdout ?? m.holdout,
         ),
-      );
-      onChanged();
+      ));
     }
 
     void write(BridgeLightSettings next) {
-      layer.setLightSettings(settings: next);
-      onChanged();
+      edit((target) => target.setLightSettings(settings: next));
     }
 
     void lights(bool on) {
-      layer.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on);
-      onChanged();
+      edit((target) => target.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on));
     }
 
     final key = ValueKey<String>('$keyPrefix-${setting.name}');
@@ -299,10 +308,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           orientChoices(threeD: threeD, kind: kind, now: orient),
           orient,
           orientLabel,
-          (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          (o) => edit((target) => target.setOrient(orient: o)),
           BridgeOrient.off),
       LayerSetting.lightType => menuOf(BridgeLightKind.values, s.kind,
           lightKindLabel, (k) => write(lightSettingsWith(s, kind: k)),
@@ -346,10 +352,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: orient,
           options: orientChoices(threeD: threeD, kind: kind, now: orient),
           label: orientLabel,
-          onChanged: (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          onChanged: (o) => edit((target) => target.setOrient(orient: o)),
         ),
       LayerSetting.lightType => BareDropdown<BridgeLightKind>(
           key: key,
@@ -368,7 +371,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: s.source,
           empty: l10n.none,
           missing: l10n.missingLayer,
-          offered: canSurround,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
           onChanged: (id) => write(lightSettingsWith(s, source: (id,))),
         ),
       LayerSetting.lightBackground => Align(
@@ -388,7 +391,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: s.backgroundSource,
           empty: l10n.none,
           missing: l10n.missingLayer,
-          offered: canSurround,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
           onChanged: (id) =>
               write(lightSettingsWith(s, backgroundSource: (id,))),
         ),

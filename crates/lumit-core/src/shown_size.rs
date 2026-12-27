@@ -75,7 +75,7 @@ fn most(p: &Property) -> Option<f64> {
     match &p.animation {
         Animation::Static(v) => Some(v.abs()),
         Animation::Keyframed(keys) => keys.iter().map(|k| k.value.abs()).reduce(f64::max),
-        Animation::Expression(_) => None,
+        Animation::Layered(_) | Animation::Expression(_) => None,
     }
 }
 
