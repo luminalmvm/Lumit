@@ -1,4 +1,4 @@
-use lumit_core::connections::{computer, set_known};
+use lumit_core::connections::{computer, key, set_known};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -49,7 +49,7 @@ pub fn picked<'a>(paths: impl IntoIterator<Item = &'a str>) -> io::Result<bool> 
     let names: BTreeSet<_> = paths
         .into_iter()
         .filter_map(computer)
-        .map(|host| host.name.to_lowercase())
+        .map(|host| key(&host.name))
         .collect();
     if names.is_empty() {
         return Ok(false);
@@ -77,7 +77,7 @@ pub fn forget(name: &str) -> io::Result<Vec<String>> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-    match fs::remove_file(record(&folder, &name.to_lowercase())) {
+    match fs::remove_file(record(&folder, &key(name))) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         other => other?,
     }

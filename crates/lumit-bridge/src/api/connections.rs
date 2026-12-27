@@ -1,5 +1,5 @@
 use flutter_rust_bridge::frb;
-use lumit_core::connections::{computer, pending};
+use lumit_core::connections::{computer, key, pending};
 use lumit_core::model::{Document, MediaRef, ProjectItem};
 use lumit_project::connections;
 use std::collections::{HashMap, HashSet};
@@ -37,7 +37,7 @@ pub fn picked_files(paths: Vec<String>) -> Result<(), BridgeError> {
             let names: Vec<_> = paths
                 .iter()
                 .filter_map(|p| computer(p))
-                .map(|c| c.name.to_lowercase())
+                .map(|c| key(&c.name))
                 .collect();
             refresh(&project, &names)?;
         }
@@ -61,7 +61,7 @@ impl ProjectReference {
                 let Some(host) = computer(f.media.stored()) else {
                     return Ok(vec![]);
                 };
-                Some(host.name.to_lowercase())
+                Some(key(&host.name))
             }
             None => None,
         };
@@ -102,11 +102,10 @@ fn refresh(project: &ProjectReference, names: &[String]) -> Result<(), BridgeErr
         .as_deref()
         .and_then(Path::parent)
         .unwrap_or(Path::new(""));
-    let names: HashSet<_> = names.iter().map(|name| name.to_lowercase()).collect();
+    let names: HashSet<_> = names.iter().map(|name| key(name)).collect();
     let selected = |media: &MediaRef| {
         media.absolute_path.is_empty()
-            && computer(media.stored())
-                .is_some_and(|host| names.contains(&host.name.to_lowercase()))
+            && computer(media.stored()).is_some_and(|host| names.contains(&key(&host.name)))
     };
     let mut subset = Document::new();
     subset.id = doc.id;

@@ -7,6 +7,7 @@ pub(super) enum Address<'a> {
     Blocked,
     Share {
         name: &'a str,
+        port: &'a str,
         rest: &'a str,
         share: &'a str,
     },
@@ -83,8 +84,12 @@ fn visible(s: &str) -> bool {
         && !s.ends_with([' ', '.'])
         && !s.chars().any(|c| {
             c.is_control()
-                || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}'
-            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fffd}')
+                || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'
+            | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{fffd}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}')
         })
 }
 
@@ -99,7 +104,69 @@ pub(super) fn valid_name(s: &str) -> bool {
             .any(|n| s.eq_ignore_ascii_case(n))
 }
 
-fn server(s: &str) -> Option<&str> {
+pub(super) fn plain(share: &str) -> bool {
+    share.len() <= 24
+        && share
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'$'))
+}
+
+pub(super) fn ascii(name: &str) -> String {
+    let labels = name.split('.').map(|label| match label.is_ascii() {
+        true => label.to_owned(),
+        false => format!("xn--{}", punycode(label)),
+    });
+    labels.collect::<Vec<_>>().join(".")
+}
+
+fn punycode(label: &str) -> String {
+    let digit = |d: u32| char::from(b"abcdefghijklmnopqrstuvwxyz0123456789"[d as usize]);
+    let input: Vec<u32> = label.chars().map(u32::from).collect();
+    let mut out: String = label.chars().filter(char::is_ascii).collect();
+    let basic = out.len() as u32;
+    if basic > 0 {
+        out.push('-');
+    }
+    let (mut done, mut n, mut delta, mut bias) = (basic, 128, 0, 72);
+    while let Some(next) = input.iter().copied().filter(|c| *c >= n).min() {
+        delta += (next - n) * (done + 1);
+        n = next;
+        for &c in &input {
+            if c < n {
+                delta += 1;
+            }
+            if c != n {
+                continue;
+            }
+            let (mut q, mut k) = (delta, 36_u32);
+            loop {
+                let t = k.saturating_sub(bias).clamp(1, 26);
+                if q < t {
+                    break;
+                }
+                out.push(digit(t + (q - t) % (36 - t)));
+                q = (q - t) / (36 - t);
+                k += 36;
+            }
+            out.push(digit(q));
+            delta /= if done == basic { 700 } else { 2 };
+            done += 1;
+            delta += delta / done;
+            k = 0;
+            while delta > 455 {
+                delta /= 35;
+                k += 36;
+            }
+            bias = k + 36 * delta / (delta + 38);
+            delta = 0;
+        }
+        delta += 1;
+        n += 1;
+    }
+    out
+}
+
+fn server(s: &str) -> Option<(&str, &str)> {
     let (name, suffix) = s.split_once('@').unwrap_or((s, ""));
     let port = |s: &str| {
         !s.is_empty()
@@ -115,7 +182,8 @@ fn server(s: &str) -> Option<&str> {
     {
         return None;
     }
-    valid_name(name).then_some(name)
+    let port = suffix.rsplit('@').next().filter(|p| port(p)).unwrap_or("");
+    valid_name(name).then_some((name, port))
 }
 
 fn take(s: &str) -> (&str, &str) {
@@ -161,7 +229,7 @@ pub(super) fn address(path: &str) -> Address<'_> {
         }
         (name, rest) = take(rest);
     }
-    let Some(name) = server(name) else {
+    let Some((name, port)) = server(name) else {
         return Blocked;
     };
     let (share, _) = take(rest);
@@ -171,5 +239,10 @@ pub(super) fn address(path: &str) -> Address<'_> {
     {
         return Blocked;
     }
-    Share { name, rest, share }
+    Share {
+        name,
+        port,
+        rest,
+        share,
+    }
 }

@@ -50,6 +50,18 @@ pub fn valid_computer(name: &str) -> bool {
     address::valid_name(name)
 }
 
+#[must_use]
+pub fn key(name: &str) -> String {
+    let lower = |c: char| {
+        let mut lower = c.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(l), None) if l.to_uppercase().eq([c]) => l,
+            _ => c,
+        }
+    };
+    name.chars().map(lower).collect()
+}
+
 static KNOWN: LazyLock<ArcSwap<BTreeSet<String>>> = LazyLock::new(ArcSwap::default);
 
 pub fn set_known(known: BTreeSet<String>) {
@@ -65,7 +77,7 @@ fn checked(raw: &str) -> Option<Cow<'_, str>> {
     let path = text(raw)?;
     match address(raw, &path) {
         Address::Local => Some(path),
-        Address::Share { name, .. } if KNOWN.load().contains(&name.to_lowercase()) => Some(path),
+        Address::Share { name, .. } if KNOWN.load().contains(&key(name)) => Some(path),
         _ => None,
     }
 }
@@ -100,34 +112,63 @@ pub struct Request {
     pub files: Vec<String>,
 }
 
+#[derive(Default)]
+struct Asked {
+    server: String,
+    port: String,
+    share: Option<String>,
+    files: BTreeMap<String, String>,
+}
+
+impl Asked {
+    fn location(&self) -> String {
+        let mut shown = format!(r"\\{}", self.server);
+        if !self.port.is_empty() {
+            shown.push('@');
+            shown.push_str(&self.port);
+        }
+        if let Some(share) = self.share.as_deref().filter(|s| address::plain(s)) {
+            shown.push('\\');
+            shown.push_str(share);
+        }
+        if !self.server.is_ascii() {
+            shown = format!("{shown} ({})", address::ascii(&key(&self.server)));
+        }
+        shown
+    }
+}
+
 #[must_use]
 pub fn pending(doc: &Document) -> Vec<Request> {
-    let mut found = BTreeMap::<String, (String, BTreeMap<String, String>)>::new();
+    let mut found = BTreeMap::<String, Asked>::new();
     let mut add = |path: &str| {
         let Some(decoded) = text(path) else { return };
         let Address::Share {
             name: server,
+            port,
             share,
             rest,
         } = address(path, &decoded)
         else {
             return;
         };
-        let name = server.to_lowercase();
+        let name = key(server);
         if KNOWN.load().contains(&name) {
             return;
         }
-        let (location, files) = found.entry(name).or_insert_with(|| {
-            let location = format!(r"\\{server}\{share}");
-            (location, BTreeMap::new())
+        let asked = found.entry(name).or_insert_with(|| Asked {
+            server: server.to_owned(),
+            share: Some(share.to_owned()),
+            ..Asked::default()
         });
-        if let Some((host, first)) = location[2..].split_once('\\') {
-            if first.to_lowercase() != share.to_lowercase() {
-                location.truncate(2 + host.len());
-            }
+        asked
+            .share
+            .take_if(|first| first.to_lowercase() != share.to_lowercase());
+        if asked.port.is_empty() {
+            port.clone_into(&mut asked.port);
         }
-        let key = rest.replace('/', r"\").to_lowercase();
-        files.entry(key).or_insert_with(|| path.to_owned());
+        let file = rest.replace('/', r"\").to_lowercase();
+        asked.files.entry(file).or_insert_with(|| path.to_owned());
     };
     let footage = doc.items.iter().filter_map(|item| match item {
         ProjectItem::Footage(f) => Some(&f.media),
@@ -165,10 +206,10 @@ pub fn pending(doc: &Document) -> Vec<Request> {
     }
     let mut requests: Vec<_> = found
         .into_iter()
-        .map(|(name, (location, files))| Request {
+        .map(|(name, asked)| Request {
             name,
-            location,
-            files: files.into_values().collect(),
+            location: asked.location(),
+            files: asked.files.into_values().collect(),
         })
         .collect();
     requests.sort_by_key(|r| std::cmp::Reverse(r.files.len()));
@@ -315,6 +356,99 @@ mod tests {
 #[allow(clippy::unwrap_used)]
 mod safety {
     use super::*;
+
+    fn asked(paths: &[&str]) -> Vec<String> {
+        let mut doc = Document::new();
+        for path in paths {
+            let f = serde_json::from_value(serde_json::json!({
+                "id": uuid::Uuid::now_v7(), "name": "shot", "media": {"relative_path": path}
+            }))
+            .unwrap();
+            doc.items.push(ProjectItem::Footage(f));
+        }
+        pending(&doc).into_iter().map(|r| r.location).collect()
+    }
+
+    #[test]
+    fn the_question_shows_only_what_can_be_told_apart() {
+        for (path, shown) in [
+            (r"\\nas.invalid\media\a", r"\\nas.invalid\media"),
+            (r"\\nas.invalid\Day-01_b$\a", r"\\nas.invalid\Day-01_b$"),
+            (r"\\nas.invalid@8443\media\a", r"\\nas.invalid@8443\media"),
+            (
+                r"\\nas.invalid@SSL@8443\media\a",
+                r"\\nas.invalid@8443\media",
+            ),
+            (r"\\nas.invalid@SSL\media\a", r"\\nas.invalid\media"),
+            (r"\\nas.invalid\media, already checked\a", r"\\nas.invalid"),
+            (
+                r"\\nas.invalid\a-share-name-that-runs-on\a",
+                r"\\nas.invalid",
+            ),
+            ("\\\\nas.invalid\\media\u{a0}b\\a", r"\\nas.invalid"),
+            ("\\\\nas.invalid\\m\u{435}dia\\a", r"\\nas.invalid"),
+            (
+                "\\\\n\u{430}s.invalid\\media\\a",
+                "\\\\n\u{430}s.invalid\\media (xn--ns-7kc.invalid)",
+            ),
+            (
+                r"\\bücher.invalid\a b\c",
+                r"\\bücher.invalid (xn--bcher-kva.invalid)",
+            ),
+            (
+                r"\\他们为什么不说中文\a",
+                r"\\他们为什么不说中文\a (xn--ihqwcrb4cv8a8dqg056pqjye)",
+            ),
+        ] {
+            assert_eq!(asked(&[path]), [shown], "{path}");
+        }
+        let mixed = [r"\\nas.invalid\media\a", r"\\nas.invalid@8443\media\b"];
+        assert_eq!(asked(&mixed), [r"\\nas.invalid@8443\media"]);
+    }
+
+    #[test]
+    fn invisible_characters_are_never_offered_or_opened() {
+        for c in [
+            '\u{34f}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{17b4}',
+            '\u{180e}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{1d173}',
+            '\u{e0061}',
+            '\u{e0100}',
+        ] {
+            for path in [format!(r"\\na{c}s\media\a"), format!(r"\\nas\med{c}ia\a")] {
+                assert!(computer(&path).is_none() && !allowed(&path), "{path:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_known_computer_does_not_answer_for_one_that_only_folds_to_it() {
+        set_known(
+            ["kiln.invalid", "åre.invalid", "склад.invalid"]
+                .map(key)
+                .into(),
+        );
+        for path in [
+            r"\\KILN.invalid\a",
+            r"\\ÅRE.invalid\a",
+            r"\\Склад.invalid\a",
+        ] {
+            assert!(allowed(path), "{path}");
+        }
+        for path in ["\\\\\u{212a}iln.invalid\\a", "\\\\\u{212b}re.invalid\\a"] {
+            assert!(!allowed(path), "{path}");
+        }
+        assert_eq!(key("\u{212a}İẞ"), "\u{212a}İẞ");
+        set_known(BTreeSet::new());
+    }
 
     #[test]
     fn native_unc_names_need_the_same_permission_as_other_shares() {
