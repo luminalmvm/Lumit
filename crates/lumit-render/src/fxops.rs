@@ -20,6 +20,8 @@ pub mod layer_input;
 mod named;
 mod nested;
 mod op_clock;
+mod recurring;
+pub(crate) use recurring::bytes_of;
 mod repeats;
 
 type Tex = wgpu::Texture;
@@ -297,6 +299,7 @@ pub struct FxCache {
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
     ahead_meta: nested::AheadMeta,
+    recurring: recurring::Recurring,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
     ///
@@ -336,6 +339,7 @@ impl FxCache {
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
             ahead_meta: nested::AheadMeta::default(),
+            recurring: recurring::Recurring::default(),
             planes: std::collections::HashMap::new(),
             runs: 0,
             hits: 0,
@@ -392,6 +396,9 @@ impl FxCache {
     /// happen; this gates inserts to committed, non-playback frames.
     pub fn keep_outputs(&mut self, keep: bool) {
         self.keep = keep;
+        if keep {
+            self.recurring.clear();
+        }
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
@@ -407,6 +414,7 @@ impl FxCache {
         self.carried.clear();
         self.ahead.clear();
         self.ahead_meta.empty();
+        self.recurring.clear();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -440,7 +448,8 @@ impl FxCache {
         self.ahead.clear();
         self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
-        self.lru.evict_cold_half() || carried || sliced
+        let recurring = self.recurring.clear();
+        self.lru.evict_cold_half() || carried || sliced || recurring
     }
 
     /// `(used_bytes, budget_bytes, entries)`.
@@ -713,7 +722,7 @@ pub fn run_ops(
     mask_paths: &[lumit_core::mask::MaskPolyline],
     points_schedules: &[lumit_core::fx::points::schedule::PointsSchedule],
     side: &Side<'_>,
-    graphs: &[&dyn Fn(Tex, u32, u32) -> Tex],
+    graphs: &[&dyn Fn(Tex, [u32; 4]) -> Tex],
     mut timings: Option<&mut Vec<f32>>,
     cache: Option<(&std::cell::RefCell<FxCache>, u128)>,
 ) -> Tex {
@@ -731,8 +740,9 @@ pub fn run_ops(
     // How many texels the ops so far have spread or grown the picture by on
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
-    let mut moved = moved_by;
-    let mut tiled = [0, 0];
+    let laid = ops.laid();
+    let (inset, lean) = (laid.inset, laid.lean());
+    let (mut moved, mut tiled) = ([0, 1].map(|k| moved_by[k] + inset[k]), [0, 0]);
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output: the input's name, the raster, the flare
     // substitution count, then op after op. `None` from the first op that binds
@@ -1080,6 +1090,7 @@ pub fn run_ops(
                 spread_h,
                 moved,
                 tiled,
+                laid,
             );
             let slid = places_moved(resolved.def, resolved.params, moved);
             let [gw, gh] = resolved.def.grows(
@@ -1127,10 +1138,10 @@ pub fn run_ops(
         let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
             Some([0, 0]) => [0, 0],
             Some(most) => {
-                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled);
-                [0, 1].map(|k| room[k].min(most[k].saturating_sub(moved[k])))
+                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid);
+                [0, 1].map(|k| room[k].min((most[k] + inset[k]).saturating_sub(moved[k])))
             }
-            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled),
+            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
@@ -1184,9 +1195,10 @@ pub fn run_ops(
         };
         // A points op's places are read through the camera, which has moved.
         let (by, flat) = lines_in(&resolved, slot.is_none(), moved, unroomed, (w, h));
-        let moved_places = (by != [0, 0] && slides(resolved.def, flat)).then(|| {
+        let placed_in = by != [0, 0] || lean != [0, 0];
+        let moved_places = (placed_in && slides(resolved.def, flat)).then(|| {
             let mut entries = places_moved(resolved.def, resolved.params, by);
-            let frame = frame_of(resolved.def.schema(), by, tiled, w, h);
+            let frame = frame_of(resolved.def.schema(), by, tiled, (w, h), laid);
             framed_in(&mut entries, frame);
             entries
         });
@@ -1405,7 +1417,7 @@ pub fn run_ops(
                 resolved.instance,
                 resolved.lt,
             )
-            .from_corner(ops.corner());
+            .from_corner(ops.laid().corner);
             // Asked before the op draws, because its points are read off the
             // picture it is handed.
             if let Some(slot) = slot.filter(|s| late_wanted.contains(s)) {
@@ -1461,7 +1473,7 @@ pub fn run_ops(
                 .clamp(0.0, 1.0);
             let seam = mode != 0 || mix < 1.0;
             let input = seam.then(|| tex.clone());
-            let out = run(tex, w, h);
+            let out = run(tex, framed::within(moved, (w, h), lean));
             tex = match input {
                 Some(input) => fx.blend_mix(ctx, &input, &out, w, h, mode, mix),
                 None => out,
@@ -1755,12 +1767,9 @@ pub(crate) fn op_keys(
     h.update(&w.to_le_bytes());
     h.update(&h_px.to_le_bytes());
     h.update(&flare_substitutions.to_le_bytes());
-    if ops.corner() != [0, 0] {
-        h.update(b"corner/");
-        for n in ops.corner() {
-            h.update(&n.to_le_bytes());
-        }
-    }
+    ops.laid().feed(&mut |bytes| {
+        h.update(bytes);
+    });
     let (mut lut_i, mut dof_i, mut flare_i, mut matte_i, mut path_i) = (0, 0, 0, 0, 0);
     let mut sched_i = 0usize;
     let (mut roto_i, mut plane_i) = (0usize, 0usize);

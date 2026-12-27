@@ -36,8 +36,15 @@ impl Realiser<'_> {
     /// A Precomp layer read as another's input: its comp with the strokes on
     /// the layer itself over it and its masks cutting it.
     pub(super) fn painted_input(&self, n: &crate::draw::NestedInputDraw) -> wgpu::Texture {
-        let nested =
-            self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws);
+        let nested = self.realise_nested(
+            n.key,
+            None,
+            n.camera,
+            n.width,
+            n.height,
+            n.background,
+            &n.draws,
+        );
         let (w, h) = (f64::from(n.width), f64::from(n.height));
         let painted = self.paint_over(nested, w, h, &n.paint, n.paint_time);
         self.cut(painted, n.mask_cov.as_ref())
@@ -220,15 +227,30 @@ impl Realiser<'_> {
                 let at = self.magnified(*scale);
                 let marks = self.nested_marks();
                 let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
-                    at.realise_nested(None, *camera, *width, *height, *background, &[])
+                    at.realise_nested(None, None, *camera, *width, *height, *background, &[])
                 } else if l.flow_below.is_empty() && !held {
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
+                    at.realise_nested(
+                        *key,
+                        Some(l.layer),
+                        *camera,
+                        *width,
+                        *height,
+                        *background,
+                        draws,
+                    )
                 } else {
                     at.realise_shown(*key, *camera, (*width, *height), *background, draws)
                 };
                 if let Some(f) = flow {
-                    let then =
-                        at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
+                    let then = at.realise_nested(
+                        f.key,
+                        None,
+                        f.camera,
+                        *width,
+                        *height,
+                        *background,
+                        &f.draws,
+                    );
                     let whole = !crate::cancel::requested() && self.nested_marks() == marks;
                     let name = |k| crate::fxops::nested_texture_key(k, at.render_scale, at.samples);
                     let names = key.zip(f.key).filter(|_| whole);
@@ -255,7 +277,7 @@ impl Realiser<'_> {
             DrawSource::Graph(plan) => {
                 let (gw, gh) =
                     lumit_gpu::composite::scaled_size(plan.width, plan.height, self.render_scale);
-                self.realise_graph(plan, None, gw, gh, self.render_scale)
+                self.realise_graph(plan, None, (gw, gh), self.render_scale)
             }
             DrawSource::Model(m) => {
                 match self.model_picture(l, m, camera, (width, height), shadows) {
@@ -405,7 +427,7 @@ impl Realiser<'_> {
             // instance and calls the k-th where the k-th such op would
             // have dispatched a kernel.
             let plans = self.graph_closures(l, w);
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+            let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                 plans.iter().map(|f| &**f).collect();
             let planes: Vec<Option<wgpu::Texture>> = l
                 .planes

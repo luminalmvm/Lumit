@@ -712,7 +712,7 @@ class _StrokeBlendPicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final modes = _modes ??= listBlendModes();
     return SizedBox(
-      width: 96,
+      width: choiceCellWidth,
       child: BareDropdown<int>(
         key: ValueKey<String>('tl-stroke-blend-${stroke.id}'),
         value: stroke.blend < modes.length ? stroke.blend : 0,
@@ -800,7 +800,7 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
             width: widget.valueColumn.width,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: SizedBox(width: 72, child: _field()),
+              child: SizedBox(width: valueCellWidth, child: _field()),
             ),
           ),
           SizedBox(width: widget.valueColumn.rightInset),
@@ -975,7 +975,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(width: 72, child: _field()),
+                  SizedBox(width: valueCellWidth, child: _field()),
                   if (textAnimatorAxisIndex(widget.value) != null)
                     HouseButton(
                       key: ValueKey<String>('$_rowKey-remove'),
@@ -1368,7 +1368,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
                       )
                 : _isColour
                     ? _swatch(context)
-                    : SizedBox(width: 72, child: _field()),
+                    : SizedBox(width: valueCellWidth, child: _field()),
           ),
         ),
         SizedBox(width: widget.valueColumn.rightInset),
@@ -1686,7 +1686,7 @@ class ShapePaintRow extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: switch (which) {
               ShapePaint.combine => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: item.combine <= 4 ? item.combine : 0,
@@ -1702,7 +1702,7 @@ class ShapePaintRow extends StatelessWidget {
                   ),
                 ),
               ShapePaint.gradient => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: const [1, 2, 4].contains(item.gradient)
@@ -1720,7 +1720,7 @@ class ShapePaintRow extends StatelessWidget {
                 ),
               // The outline's, with along the path, which only a line has.
               ShapePaint.strokeGradient => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: switch (item.strokeGradient?.kind) {
@@ -1748,7 +1748,7 @@ class ShapePaintRow extends StatelessWidget {
               ShapePaint.gradientMixing ||
               ShapePaint.strokeGradientMixing =>
                 SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: _view(item).gradientMixing.clamp(0, 3),
@@ -1764,7 +1764,7 @@ class ShapePaintRow extends StatelessWidget {
                   ),
                 ),
               ShapePaint.deformMode => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: switch (modifier?.kind) {
@@ -1785,7 +1785,7 @@ class ShapePaintRow extends StatelessWidget {
                   ),
                 ),
               ShapePaint.taperScope => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: item.taper?.scope == 1 ? 1 : 0,
@@ -1798,7 +1798,7 @@ class ShapePaintRow extends StatelessWidget {
                   ),
                 ),
               ShapePaint.lineCap => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: item.strokeEnds?.cap ?? 0,
@@ -1813,7 +1813,7 @@ class ShapePaintRow extends StatelessWidget {
                   ),
                 ),
               ShapePaint.lineJoin => SizedBox(
-                  width: 96,
+                  width: choiceCellWidth,
                   child: BareDropdown<int>(
                     key: ValueKey<String>(key),
                     value: item.strokeEnds?.join ?? 0,
@@ -1925,7 +1925,7 @@ class AnimatorSettingRow extends StatelessWidget {
           width: valueColumn.width,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: SizedBox(width: 130, child: _control(context)),
+            child: SizedBox(width: choiceCellWidth, child: _control(context)),
           ),
         ),
         SizedBox(width: valueColumn.rightInset),
@@ -1977,7 +1977,7 @@ class AnimatorLinkRow extends StatelessWidget {
     final a = animator;
     final name = offset ? 'link-offset' : 'link';
     final control = offset
-        ? DragValueField(
+        ? ValueCell(child: DragValueField(
             key: ValueKey<String>('tl-anim-$index-$name'),
             value: a.followOffset,
             min: -60,
@@ -1987,7 +1987,7 @@ class AnimatorLinkRow extends StatelessWidget {
             suffix: ' s',
             resetTo: 0,
             onChanged: (v) => _put(animatorWith(a, followOffset: v.toDouble())),
-          )
+          ))
         : BareDropdown<String?>(
             key: ValueKey<String>('tl-anim-$index-$name'),
             value: a.follow,
@@ -2021,7 +2021,7 @@ class AnimatorLinkRow extends StatelessWidget {
           width: valueColumn.width,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: SizedBox(width: 130, child: control),
+            child: SizedBox(width: choiceCellWidth, child: control),
           ),
         ),
         SizedBox(width: valueColumn.rightInset),

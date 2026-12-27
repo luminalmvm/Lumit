@@ -7,6 +7,17 @@ impl Bounds {
         Self { x: 0, y: 0, w, h }
     }
 
+    pub(super) fn evened(self, frame: Self) -> Self {
+        let even = |at: i32, size: u32, n: u32| {
+            let before = at.min(0).unsigned_abs();
+            let room = before.max(size.saturating_sub(before).saturating_sub(n));
+            (-room.cast_signed(), n + room * 2)
+        };
+        let (x, w) = even(self.x, self.w, frame.w);
+        let (y, h) = even(self.y, self.h, frame.h);
+        Self { x, y, w, h }
+    }
+
     /// `[left, top, right, bottom]`, as [`lumit_core::fx::registry::EffectDef::bounds`]
     /// takes it.
     pub(super) fn rect(self) -> [f32; 4] {
@@ -112,5 +123,24 @@ impl Bounds {
             w: self.w as f32,
             h: self.h as f32,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Bounds;
+
+    #[test]
+    fn an_even_picture_has_the_frame_in_its_middle() {
+        let frame = Bounds::frame(100, 50);
+        let edges = |b: Bounds| (b.x, b.y, b.w, b.h);
+        assert_eq!(edges(frame.evened(frame)), (0, 0, 100, 50));
+        let leaning = Bounds {
+            x: -10,
+            y: -30,
+            w: 150,
+            h: 85,
+        };
+        assert_eq!(edges(leaning.evened(frame)), (-40, -30, 180, 110));
     }
 }

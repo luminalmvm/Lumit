@@ -638,7 +638,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
               ? const SizedBox.shrink()
               : Align(
                   alignment: Alignment.centerLeft,
-                  child: SizedBox(width: 72, child: _field()),
+                  child: SizedBox(width: valueCellWidth, child: _field()),
                 ),
         ),
         SizedBox(width: widget.valueColumn.rightInset),
@@ -984,11 +984,10 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
           SizedBox(
             width: widget.valueColumn.width,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 if (widget.opacity case final opacity?)
                   SizedBox(
-                    width: 56,
+                    width: valueCellWidth,
                     child: DragValueField(
                       key: ValueKey<String>(
                           '${widget.keyPrefix}-opacity-${widget.id}'),
@@ -1006,6 +1005,8 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
               ],
             ),
           ),
+          if (widget.opacity != null)
+            SizedBox(width: widget.valueColumn.rightInset),
         ],
       ),
     );

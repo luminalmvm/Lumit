@@ -105,7 +105,6 @@ double logSliderTravel(double value, double min, double max) {
   return (math.log(at / min) / math.log(max / min)).clamp(0.0, 1.0).toDouble();
 }
 
-const double effectCellWidth = 78;
 
 const double colourSwatchWidth = 28;
 const double colourSwatchGap = 6;
@@ -1115,7 +1114,7 @@ class EffectParamRowFrb extends StatelessWidget {
           BridgeEffectValue_Float(field0: final s)
         )
             when s is! BridgeScalar_Expression && !asTick =>
-          effectCellWidth + unitRiderWidth(t, param.unit),
+          valueCellWidth + unitRiderWidth(t, param.unit),
         _ => null,
       };
 
@@ -1262,7 +1261,7 @@ class EffectParamRowFrb extends StatelessWidget {
       );
       if (!twoColumn || valueColumn != null) return readout;
       return Container(
-        width: effectCellWidth,
+        width: valueCellWidth,
         padding: const EdgeInsetsDirectional.only(end: 7),
         child: readout,
       );
@@ -1516,7 +1515,7 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Bool():
         if (value case BridgeEffectValue_Bool(:final field0)) {
           return SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: HouseCheckbox(
@@ -1562,13 +1561,13 @@ class EffectParamRowFrb extends StatelessWidget {
                   onChanged: (i) => _setChoice(i, index, frame),
                 );
           if (!options.any((o) => o.length > _longChoice)) {
-            return SizedBox(width: effectCellWidth + 40, child: picker);
+            return SizedBox(width: choiceCellWidth, child: picker);
           }
           return LayoutBuilder(
             builder: (context, box) => SizedBox(
               width: box.maxWidth.isFinite
-                  ? math.min(box.maxWidth, effectCellWidth * 4)
-                  : effectCellWidth + 40,
+                  ? math.min(box.maxWidth, valueCellWidth * 4)
+                  : choiceCellWidth,
               child: picker,
             ),
           );
@@ -1578,7 +1577,7 @@ class EffectParamRowFrb extends StatelessWidget {
       case BridgeParamKind_Seed():
         if (value case BridgeEffectValue_Seed(:final field0)) {
           return SizedBox(
-            width: effectCellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: ValueKey<String>('fx-seed-$id-${param.id}'),
               value: scalarValueAt(field0, comp, frame)?.round() ?? 0,
@@ -1632,7 +1631,7 @@ class EffectParamRowFrb extends StatelessWidget {
         }
         if (value case BridgeEffectValue_Text(:final field0)) {
           return SizedBox(
-            width: effectCellWidth + 60,
+            width: choiceCellWidth,
             child: _EffectTextField(
               key: ValueKey<String>('fx-text-$id-${param.id}'),
               text: field0,
@@ -1652,7 +1651,7 @@ class EffectParamRowFrb extends StatelessWidget {
           // hour. A set row grows a clear button, because a File value's
           // neutral state is "none" and there was no way back to it.
           return SizedBox(
-            width: effectCellWidth + 60,
+            width: choiceCellWidth,
             child: Row(
               children: [
                 Flexible(
@@ -1757,7 +1756,7 @@ class EffectParamRowFrb extends StatelessWidget {
           _ => null,
         };
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareDropdown<String>(
         key: ValueKey<String>('fx-colour-name-$id-${param.id}'),
         value: current,
@@ -1833,7 +1832,7 @@ class EffectParamRowFrb extends StatelessWidget {
     if (scalar case BridgeScalar_Keyframed()) {
       final sampled = sampledScalar(scalar, timeOfFrame(comp, frame));
       return SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: KeyedValueField(
           fieldKey: ValueKey<String>('fx-float-$keyName'),
           resetTo: resetTo,
@@ -1874,7 +1873,7 @@ class EffectParamRowFrb extends StatelessWidget {
     }
 
     return SizedBox(
-      width: effectCellWidth,
+      width: valueCellWidth,
       child: DragValueField(
         key: ValueKey<String>('fx-float-$keyName'),
         value: (scalar as BridgeScalar_Static).field0,
@@ -2064,7 +2063,7 @@ class EffectParamRowFrb extends StatelessWidget {
       ],
     );
     return LayoutBuilder(builder: (context, box) {
-      final room = box.maxWidth - effectCellWidth - 6;
+      final room = box.maxWidth - valueCellWidth - 6;
       return room < 60 ? field : both(math.min(room, 78));
     });
   }
@@ -2116,7 +2115,7 @@ class EffectParamRowFrb extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) => box.maxWidth < TurnsAndDegreesField.width
           ? SizedBox(
-              width: effectCellWidth,
+              width: valueCellWidth,
               child: DragValueField(
                 key: ValueKey<String>('angle-whole-$keyName'),
                 value: shown,
@@ -2207,7 +2206,7 @@ class EffectParamRowFrb extends StatelessWidget {
     }
 
     return SizedBox(
-      width: effectCellWidth + 22,
+      width: valueCellWidth + 22,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2287,7 +2286,7 @@ class EffectParamRowFrb extends StatelessWidget {
   Widget _layerPicker(BuildContext context, UuidValue id, UuidValue? current) {
     final sound = param.id == 'audio';
     return SizedBox(
-      width: riders.isEmpty ? effectCellWidth + 40 : null,
+      width: riders.isEmpty ? choiceCellWidth : null,
       child: LayerPicker(
         key: ValueKey<String>('fx-layer-$id-${param.id}'),
         layers: ownerLayers,
@@ -2361,7 +2360,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // the layer picker's own numbering is.
     String named(BridgeClip c) => '${c.sourceName} · ${c.startFrame}';
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareLazyDropdown<UuidValue?>(
         key: ValueKey<String>('fx-clip-$id-${param.id}'),
         value: current,
@@ -2409,7 +2408,7 @@ class EffectParamRowFrb extends StatelessWidget {
             .firstOrNull ??
         const <BridgeMask>[];
     return SizedBox(
-      width: effectCellWidth + 40,
+      width: choiceCellWidth,
       child: BareLazyDropdown<UuidValue?>(
         key: ValueKey<String>('fx-mask-$id-${param.id}'),
         value: current,
@@ -2501,7 +2500,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 ? null
                 : wrapped
                     ? room
-                    : math.max(20.0, room - effectCellWidth - 2),
+                    : math.max(20.0, room - valueCellWidth - 2),
           ),
         ],
       ];
@@ -2947,7 +2946,7 @@ class EffectPointRowFrb extends StatelessWidget {
       if (scalar case BridgeScalar_Keyframed()) {
         final sampled = sampledScalar(scalar, timeOfFrame(comp, frame));
         return SizedBox(
-          width: effectCellWidth,
+          width: valueCellWidth,
           child: KeyedValueField(
             fieldKey: ValueKey<String>('fx-float-$id-${param.id}'),
             resetTo: kind.default_,
@@ -2962,7 +2961,7 @@ class EffectPointRowFrb extends StatelessWidget {
         );
       }
       return SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: DragValueField(
           key: ValueKey<String>('fx-float-$id-${param.id}'),
           value: (scalar as BridgeScalar_Static).field0,
@@ -2988,16 +2987,21 @@ class EffectPointRowFrb extends StatelessWidget {
     }
 
     final pickPixels = _pickPixels;
-    // In the Effect controls the two wells give way when the column is too
-    // narrow for both at full width with the chain, unit and dropper. The
-    // Timeline's fold-out gives the row all the width it asks for.
+    final needs = 2 * valueCellWidth +
+        (onToggleLink == null ? effectRiderGap : 18) +
+        unitRiderWidth(t, xParam.unit) +
+        (pickPixels == null ? 0 : dropperWidth + effectRiderGap);
+    // In the Effect controls the unit goes first when the column is too
+    // narrow, then the two wells give way. The Timeline's fold-out gives the
+    // row all the width it asks for.
     Widget well(Widget w) => twoColumn ? Flexible(child: w) : w;
-    final control = Row(
+    Widget pair({required bool roomy}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         well(field(xParam, sx)),
-        if (onToggleLink != null) ...[
-          const SizedBox(width: effectRiderGap),
+        if (onToggleLink == null)
+          const SizedBox(width: effectRiderGap)
+        else
           LumitTooltip(
             message: linked ? l10n.tipUnlinkPair : l10n.tipLinkPair,
             child: HoverMark(
@@ -3023,18 +3027,16 @@ class EffectPointRowFrb extends StatelessWidget {
               ),
             ),
           ),
-        ],
-        const SizedBox(width: effectRiderGap),
         well(field(yParam, sy)),
         // **One rider for the pair**, after both wells, as the mockup draws
         // it: x and y are two halves of one measurement, and stating the unit
         // twice would read as two.
-        if (unitRiderText(xParam.unit) case final unit?) ...[
+        if (unitRiderText(xParam.unit) case final unit? when roomy) ...[
           const SizedBox(width: effectRiderGap),
           Text(unit, style: unitRiderStyle(t)),
         ],
         if (pickPixels != null) ...[
-          const SizedBox(width: effectRiderGap),
+          SizedBox(width: roomy ? effectRiderGap : 2),
           DropperButton(
             id: 'fx-$id-${xParam.id}',
             glyph: LumitIcons.pointPicker,
@@ -3115,6 +3117,10 @@ class EffectPointRowFrb extends StatelessWidget {
         ],
       ],
     );
+    final control = twoColumn
+        ? LayoutBuilder(
+            builder: (context, box) => pair(roomy: box.maxWidth >= needs))
+        : pair(roomy: true);
 
     final playhead =
         rowPlayhead(context);
@@ -3184,11 +3190,7 @@ class EffectPointRowFrb extends StatelessWidget {
         child: fxTwoColumnRow(
           context: context,
           name: label,
-          controlNeeds: 2 * effectCellWidth +
-              (onToggleLink == null ? 0 : 18 + effectRiderGap) +
-              effectRiderGap +
-              unitRiderWidth(t, xParam.unit) +
-              (pickPixels == null ? 0 : dropperWidth + effectRiderGap),
+          controlNeeds: needs,
           keyframeControls: keyframes == null ? null : greyed(keyframes),
           control: greyed(control),
           lane: sx == null || sy == null
@@ -4525,7 +4527,7 @@ class _PartsFieldState extends State<_PartsField> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: effectCellWidth + 60,
+          width: choiceCellWidth,
           child: Builder(
             builder: (context) => dropdownButton(
               t: t,

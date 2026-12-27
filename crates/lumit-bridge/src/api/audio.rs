@@ -146,6 +146,7 @@ impl CompositionReference {
             let buckets = buckets.min(crate::api::layer::MAX_PEAK_BUCKETS);
             let peaks = crate::audio::mix_peaks::mix_peaks(
                 self.id,
+                &document,
                 bus,
                 start_seconds,
                 end_seconds,

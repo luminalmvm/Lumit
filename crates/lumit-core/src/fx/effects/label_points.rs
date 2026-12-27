@@ -517,6 +517,13 @@ impl LabelPoints {
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
 
     #[must_use]
+    pub fn paced(p: Params<'_>) -> Self {
+        let mut own = Self::read(p);
+        own.scramble_rate = crate::fx::drivers::pace::pace(p, own.scramble_rate);
+        own
+    }
+
+    #[must_use]
     pub fn time_of(p: Params<'_>) -> f64 {
         f64::from(p.float(Self::DERIVED_TIME, 0.0))
     }
@@ -714,7 +721,7 @@ impl LabelPoints {
         // shows something other than the resting text.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let step = if self.scramble_rate > 0.0 {
-            (lt * f64::from(self.scramble_rate)).floor().max(0.0) as u32 + 1
+            crate::time::ticks(lt, f64::from(self.scramble_rate)).max(0.0) as u32 + 1
         } else {
             1
         };
@@ -765,6 +772,7 @@ impl EffectDef for LabelPointsDef {
         push(LabelPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         #[allow(clippy::cast_possible_truncation)]
         push(LabelPoints::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "scramble_rate", push);
     }
 }
 
