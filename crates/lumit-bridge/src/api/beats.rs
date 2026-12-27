@@ -108,6 +108,16 @@ pub struct BridgeBeatGrid {
     pub by_hand: bool,
 }
 
+#[frb(ignore)]
+pub(crate) fn read_grid(grid: lumit_core::markers::BeatGrid) -> BridgeBeatGrid {
+    BridgeBeatGrid {
+        bpm: grid.bpm,
+        phase_seconds: grid.phase.to_f64(),
+        beats_per_bar: grid.beats_per_bar,
+        by_hand: grid.by_hand,
+    }
+}
+
 impl CompositionReference {
     /// Detect beats and replace this comp's beat markers.
     ///
@@ -258,12 +268,7 @@ impl CompositionReference {
     /// with a tempo has run — what the beat band numbers bars from.
     #[frb(sync)]
     pub fn get_beat_grid(&self) -> Result<Option<BridgeBeatGrid>, BridgeError> {
-        Ok(self.composition()?.beat_grid.map(|g| BridgeBeatGrid {
-            bpm: g.bpm,
-            phase_seconds: g.phase.to_f64(),
-            beats_per_bar: g.beats_per_bar,
-            by_hand: g.by_hand,
-        }))
+        Ok(self.composition()?.beat_grid.map(read_grid))
     }
 
     /// Remove every detected beat marker, keeping the ones a person made —

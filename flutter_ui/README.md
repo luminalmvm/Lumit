@@ -7,7 +7,8 @@ Lumit's interface. It talks to the engine through `crates/lumit-bridge`.
 
 ## Running
 
-Requires the Flutter SDK (stable, `mise.toml` has the version CI uses) and
+Windows and Linux require a [Vulkan shell](native/vulkan/README.md) for the build mode.
+Use the Flutter SDK pinned by `scripts/desktop-runtime.json` and
 everything the Rust build needs, as `flutter run` builds the engine too. Set up
 FFmpeg and LLVM first, from "Building from source" in the
 [top-level README](../README.md). On Windows it's the same VS 2022 C++ tools

@@ -438,6 +438,7 @@ Map<String, String> get _built => {
       "Ghost": l10n.fxGhost,
       "Orbs": l10n.fxOrbs,
       "Picture": l10n.fxPicture,
+      "Picture below": l10n.adjustmentPictureBelow,
       "Solid": l10n.fxSolid,
       "Mixed": l10n.fxMixed,
       "Rainbow": l10n.fxRainbow,
@@ -3465,6 +3466,8 @@ Map<String, String> get _built => {
       "Noise dissolve": l10n.fxNoiseDissolve,
       "Soft iris": l10n.fxSoftIris,
       "Play or pause": l10n.keyPlayOrPause,
+      "Fine shuttle backwards": l10n.keyShuttleFineBackwards,
+      "Fine shuttle forwards": l10n.keyShuttleFineForwards,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
       "Stop and keep the playhead there": l10n.keyStopAndKeepThePlayheadThere,
@@ -3494,6 +3497,7 @@ Map<String, String> get _built => {
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
       "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
       "Ripple delete": l10n.keyRippleDelete,
+      "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,
       "Cut clips with the razor": l10n.keyCutClipsWithTheRazor,
       "Ripple trim": l10n.keyRippleTrim,
@@ -3545,8 +3549,7 @@ Map<String, String> get _built => {
       "Turn automatic crossfades on or off":
           l10n.keyTurnAutomaticCrossfadesOnOrOff,
       "Turn quantise to frames on or off": l10n.keyTurnQuantiseToFramesOnOrOff,
-      "Lift the work area": l10n.keyLiftTheWorkArea,
-      "Extract the work area": l10n.keyExtractTheWorkArea,
+      "Lift selection": l10n.keyLiftSelection,
       "Match frame": l10n.keyMatchFrame,
       "Add the default transition": l10n.keyAddTheDefaultTransition,
       "Duplicate the picked clips": l10n.keyDuplicateThePickedClips,
@@ -3585,6 +3588,8 @@ Map<String, String> get _built => {
       "Zoom tool": l10n.keyZoomTool,
       "Anchor point tool": l10n.keyAnchorPointTool,
       "Razor tool": l10n.keyRazorTool,
+      "Ripple paste": l10n.cutRipplePaste,
+      "Hold to scrub the playhead with the cursor": l10n.cutHoldPlayheadCursor,
       "Shape tool": l10n.keyShapeTool,
       "Pen tool": l10n.keyPenTool,
       "Rotation tool": l10n.keyRotationTool,
@@ -3708,6 +3713,8 @@ Map<String, String> get _built => {
       "Full resolution": l10n.keyFullResolution,
       "Half resolution": l10n.keyHalfResolution,
       "Quarter resolution": l10n.keyQuarterResolution,
+      "Show or hide guides": l10n.keyShowGuides,
+      "Paste last attributes": l10n.pasteLastAttributes,
       "Show or hide the rulers": l10n.keyShowOrHideTheRulers,
       "Show or hide the transparency grid": l10n.keyShowOrHideTheGrid,
       "Open another Viewer": l10n.keyOpenAnotherViewer,
@@ -3766,7 +3773,7 @@ Map<String, String> get _built => {
       "Graph editor": l10n.keyGraphEditor,
       "Panels": l10n.keyPanels,
       "Effect controls": l10n.keyEffectControls,
-      "Cut timeline": l10n.keyCutTimeline,
+      "NLE timeline": l10n.keyNleTimeline,
       "Captions panel": l10n.keyCaptionsPanel,
       "Split the caption at the playhead": l10n.keySplitTheCaptionAtThePlayhead,
       "Join the selected captions": l10n.keyJoinTheSelectedCaptions,
@@ -3914,6 +3921,8 @@ Map<String, String> get _built => {
       "Paste words": l10n.histPasteWords,
       "Move words": l10n.histMoveWords,
       "Restore words": l10n.histRestoreWords,
+      "Delete pauses": l10n.histDeletePauses,
+      "Lift pauses": l10n.histLiftPauses,
       "Shorten pauses": l10n.histShortenPauses,
       "Delete filler words": l10n.histDeleteFillerWords,
       "Correct words": l10n.histCorrectWords,
@@ -4017,6 +4026,7 @@ Map<String, String> get _built => {
       "Set audio streams": l10n.histSetAudioStreams,
       "Move master fader": l10n.histMoveMasterFader,
       "Edit gain": l10n.histEditGain,
+      "Change audio channel layout": l10n.audioChannelFormatHistory,
       "Set automation mode": l10n.histSetAutomationMode,
       "Solo safe switch": l10n.histSoloSafeSwitch,
       "Edit lower behind": l10n.histEditLowerBehind,
@@ -4496,6 +4506,10 @@ String addonTask(String task) {
       return l10n.addonTaskSegmentation;
     case 'speech':
       return l10n.addonTaskSpeech;
+    case 'alignment':
+      return l10n.speechWordTiming;
+    case 'diarization':
+      return l10n.transcriptStageSpeakers;
     case 'voice':
       return l10n.addonTaskVoice;
     default:

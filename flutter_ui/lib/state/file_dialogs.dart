@@ -190,6 +190,10 @@ Future<List<String>> droppedPaths(List<XFile> files) async {
   return paths;
 }
 
+Future<String?> pickOtioToOpen() async => (await openFile(
+      acceptedTypeGroups: [XTypeGroup(label: l10n.otioFileType, extensions: ['otio'])],
+    ))?.path;
+
 /// Choose where to save an exported video, defaulting the name to the
 /// resolver's [suggestedName] (the egui exporter's `set_file_name`), or null
 /// when cancelled. The generic save seam the export dialogue and the share

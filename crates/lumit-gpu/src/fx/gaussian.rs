@@ -313,7 +313,6 @@ impl FxEngine {
             [w.div_ceil(LINES), h.div_ceil(TILE)]
         };
         let params = bytemuck::bytes_of(p);
-        ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, &self.blur, src, orig, matte, dst, groups, params);
     }
     pub(super) fn gaussian_part(
@@ -325,9 +324,6 @@ impl FxEngine {
         mut p: BlurParams,
     ) {
         (p.from_x, p.field[2][3]) = (x0 as f32, y0 as f32);
-        if [x0, y0] == [0, 0] {
-            ctx.fills(dst, x1, y1, &[src, orig]);
-        }
         let groups = if p.dir[0] > 0.5 {
             [(x1 - x0).div_ceil(TILE), (y1 - y0).div_ceil(LINES)]
         } else {

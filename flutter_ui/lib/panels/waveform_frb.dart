@@ -1,20 +1,3 @@
-// Drawing a waveform: the single wave, the multiwave stack, and the rule that
-// decides which stretch of audio to ask the engine for.
-//
-// In plain terms: the engine hands back a *summary* of a stretch of sound —
-// for each bucket, how far the signal swung down, how far it swung up, and how
-// much energy it carried. This file turns that into pixels, and works out what
-// to ask for in the first place.
-//
-// Two things make it more than a for-loop over buckets.
-//
-// **The resolution follows the zoom.** A summary is only ever as detailed as
-// the window it was taken over, so a lane asks for the stretch it is actually
-// showing, at one bucket per pixel column. Zoom in and it asks again over a
-// shorter stretch, and the wave gains detail instead of growing blocky.
-// [WaveformRequest] is that ask, and it deliberately rounds itself off so that
-// nudging the scrollbar does not send a fresh request per pointer move.
-//
 // **The multiwave.** One wave says how loud a moment is and nothing about what
 // is in it: a mastered track is a solid block whether it is a kick, a snare or
 // a vocal. So the engine can split the sound into three bands and summarise
@@ -58,6 +41,7 @@
 // painting reaches up; the row is the height it always was, so nothing in the
 // outline or the lane stack moves.
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -69,9 +53,10 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/clip_peaks.dart';
 import 'package:provider/provider.dart';
 
+import '../state/settings.dart' show InterfaceSettings, WaveformScale;
 import '../state/app_state.dart' show LumitState;
-import '../state/settings.dart' show WaveformScale;
 import '../theme/theme.dart';
+import 'waveform_reveal.dart';
 
 String waveSource(BuildContext context, BridgeLayerEntry entry,
     [BridgeClip? clip]) {
@@ -142,6 +127,49 @@ class WaveformRequest {
       '|${endSeconds.toStringAsFixed(4)}|$buckets';
 }
 
+/// Keep the newest waiting viewport per lane. A running bridge call can finish
+/// on its worker while intermediate wheel and scroll positions are replaced.
+class WaveformReads {
+  final _pending = <String, Future<void> Function()>{};
+  final _running = <String>{};
+
+  void request<T>(String lane, Future<T> Function() read, void Function(T) apply,
+      {required VoidCallback onError}) {
+    _pending[lane] = () async {
+      late T result;
+      try {
+        result = await read();
+      } catch (_) {
+        onError();
+        return;
+      }
+      apply(result);
+    };
+    _pump();
+  }
+
+  bool forget(String lane) => _pending.remove(lane) != null;
+
+  void clear() => _pending.clear();
+
+  void _pump() {
+    while (_running.length < 2) {
+      final lane = _pending.keys.where((id) => !_running.contains(id)).firstOrNull;
+      if (lane == null) return;
+      final read = _pending.remove(lane)!;
+      _running.add(lane);
+      unawaited(Future.sync(read).whenComplete(() {
+        _running.remove(lane);
+        _pump();
+      }));
+    }
+  }
+}
+
+/// Poll a mix that's still preparing promptly, backing off for a silent bus.
+Duration waveMixRetry(int attempt) =>
+    Duration(milliseconds: 32 << (attempt - 1).clamp(0, 6));
+
 /// The rate the engine takes a wave's samples at, as it takes its peaks.
 const double waveSampleRate = 48000;
 
@@ -173,7 +201,7 @@ Future<BridgeAudioPeaks> withSamples(
 /// The height a level is drawn at on [scale], its sign kept, so the curve is
 /// the same either side of silence. Logarithmic puts -60 dB at the centre and
 /// 0 dB at the edge.
-double _level(double v, WaveformScale scale) {
+double waveformAmplitude(double v, WaveformScale scale) {
   final a = v.abs();
   final h = switch (scale) {
     WaveformScale.linear => a,
@@ -220,6 +248,7 @@ class WaveformStyle {
   /// *either* way, so the whole row's height carries signal rather than half
   /// of it mirroring the other half.
   final bool fromBottom;
+  final bool combined;
 
   /// How the height follows the level. A mix sits well below full scale for
   /// most of its length, so a linear wave spends the box on room nothing
@@ -227,9 +256,19 @@ class WaveformStyle {
   /// rides through, so a centred wave still swings both ways.
   final WaveformScale scale;
 
+  factory WaveformStyle.fromSettings(InterfaceSettings settings,
+          {bool? multiwave}) =>
+      WaveformStyle(
+        multiwave: multiwave ?? settings.multiwaveWaveforms,
+        fromBottom: settings.waveformsFromBottom,
+        combined: settings.combineWaveformChannels,
+        scale: settings.waveformScale,
+      );
+
   const WaveformStyle({
     this.multiwave = true,
     this.fromBottom = false,
+    this.combined = false,
     this.scale = WaveformScale.linear,
   });
 
@@ -243,25 +282,13 @@ class WaveformStyle {
       other is WaveformStyle &&
       other.multiwave == multiwave &&
       other.fromBottom == fromBottom &&
+      other.combined == combined &&
       other.scale == scale;
 
   @override
-  int get hashCode => Object.hash(multiwave, fromBottom, scale);
-}
+  int get hashCode => Object.hash(multiwave, fromBottom, combined, scale);
 
-/// One channel of [peaks] alone, for a lane that draws them stacked.
-BridgeAudioPeaks peaksChannel(BridgeAudioPeaks peaks, int channel) {
-  final size = peaks.bands * peaks.buckets * 3;
-  return BridgeAudioPeaks(
-    durationSeconds: peaks.durationSeconds,
-    startSeconds: peaks.startSeconds,
-    endSeconds: peaks.endSeconds,
-    bands: peaks.bands,
-    buckets: peaks.buckets,
-    values: Float32List.sublistView(
-        peaks.values, channel * size, (channel + 1) * size),
-    channels: 1,
-  );
+  int rows(int channels) => channels == 2 && !combined ? 2 : 1;
 }
 
 /// The waveform of one span of audio, drawn a pixel column at a time.
@@ -271,8 +298,57 @@ BridgeAudioPeaks peaksChannel(BridgeAudioPeaks peaks, int channel) {
 /// canvas x to that clock: `time(x) = originSeconds + x * secondsPerPixel`.
 /// Both callers are straight lines in x, which is what lets a bar be dragged
 /// or a clip slid with the wave following it and nothing refetched.
+typedef _WaveStroke = ({Float32List points, Paint paint, double anchor});
+
+/// The cached vertical lines are ordered by x, including sparse peak and
+/// overload bands. Only copy the handful of lines still unfolding.
+void _drawGrowingStroke(Canvas canvas, _WaveStroke stroke, Wavefront front) {
+  final points = stroke.points;
+  if (front.head <= points.first) return;
+  if (front.tail >= points[points.length - 4]) {
+    canvas.drawRawPoints(ui.PointMode.lines, points, stroke.paint);
+    return;
+  }
+  final count = points.length ~/ 4;
+  int firstAt(double x) {
+    var low = 0, high = count;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (points[mid * 4] < x) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low * 4;
+  }
+
+  final first = firstAt(front.tail);
+  if (first > 0) {
+    canvas.drawRawPoints(ui.PointMode.lines,
+        Float32List.sublistView(points, 0, first), stroke.paint);
+  }
+  final end = firstAt(front.head);
+  if (end <= first) return;
+  final growing = points.sublist(first, end);
+  final anchor = stroke.anchor;
+  for (var i = 0; i < growing.length; i += 4) {
+    final growth = front.growthAt(growing[i]);
+    growing[i + 1] = anchor + (growing[i + 1] - anchor) * growth;
+    growing[i + 3] = anchor + (growing[i + 3] - anchor) * growth;
+  }
+  canvas.drawRawPoints(ui.PointMode.lines, growing,
+      front.ink(stroke.paint.color)..strokeWidth = stroke.paint.strokeWidth);
+}
+
+/// A playhead or hover repaint commonly carries the same peaks and geometry.
+/// The cache belongs to the peaks, so replacing a window releases its drawing.
+final _strokesOf = Expando<({Object key, List<_WaveStroke> strokes})>('waveform strokes');
+
 class WaveformPainter extends CustomPainter {
   final BridgeAudioPeaks? peaks;
+  /// Distance travelled by the leading edge, in logical pixels.
+  final Animation<double>? reveal;
 
   /// The peaks' own clock at canvas x = 0.
   final double originSeconds;
@@ -311,6 +387,7 @@ class WaveformPainter extends CustomPainter {
 
   const WaveformPainter({
     required this.peaks,
+    this.reveal,
     required this.originSeconds,
     required this.secondsPerPixel,
     required this.left,
@@ -320,9 +397,8 @@ class WaveformPainter extends CustomPainter {
     this.inset = 1,
     this.height,
     this.gainDb = 0,
-    this.full,
-    this.centre,
-  });
+    this.full,this.centre,
+  }) : super(repaint: reveal);
 
   /// The bands to draw, back to front: which slice of the answer each one is,
   /// and what colour it takes.
@@ -351,35 +427,19 @@ class WaveformPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final held = peaks;
     if (held == null) return;
+    if (centre case final rule? when !style.fromBottom) {
+      final rows = style.rows(held.channels);
+      for(var channel=0;channel<rows;channel++){
+        final y=(((channel+1)*size.height-(height??size.height)/2)/rows).floorToDouble()+0.5;
+        canvas.drawLine(Offset(math.max(0.0,left),y),Offset(math.min(size.width,right),y),Paint()..color=rule);
+      }
+    }
     final samples = _samplesOf[held];
     if (samples != null && waveWantsSamples(secondsPerPixel)) {
       _paintSamples(canvas, size, samples);
       return;
     }
     if (held.buckets == 0 || held.values.isEmpty) return;
-    if (held.channels == 2) {
-      final half = Size(size.width, size.height / 2);
-      for (var c = 0; c < 2; c++) {
-        canvas.save();
-        canvas.translate(0, half.height * c);
-        WaveformPainter(
-          peaks: peaksChannel(held, c),
-          originSeconds: originSeconds,
-          secondsPerPixel: secondsPerPixel,
-          left: left,
-          right: right,
-          colours: colours,
-          style: style,
-          inset: inset,
-          height: height == null ? null : height! / 2,
-          gainDb: gainDb,
-          full: full,
-          centre: centre,
-        ).paint(canvas, half);
-        canvas.restore();
-      }
-      return;
-    }
     if (!(held.endSeconds > held.startSeconds)) return;
     // No zoom is no mapping from a column to a moment, so there is no wave to
     // draw — the spectral lane refuses the same reading.
@@ -389,13 +449,47 @@ class WaveformPainter extends CustomPainter {
     // each side; the bar it sits in can be dozens of screenfuls wide once the
     // zoom is in, and walking all of that to fill one screenful is most of the
     // work a close-in lane was doing.
+    final clip = canvas.getLocalClipBounds();
     final from = math.max(
-        math.max(0.0, left), (held.startSeconds - originSeconds) / secondsPerPixel);
+        math.max(math.max(0.0, left), clip.left), (held.startSeconds - originSeconds) / secondsPerPixel);
     final to = math.min(
-        math.min(size.width, right),
+        math.min(math.min(size.width, right), clip.right),
         (held.endSeconds - originSeconds) / secondsPerPixel);
     if (!(to > from)) return;
 
+    final key = (from, to, originSeconds, secondsPerPixel, size.height, height,
+        inset, gainDb, style, colours.rest, colours.low, colours.mid, colours.high, full);
+    var drawing = _strokesOf[held];
+    if (drawing == null || drawing.key != key) {
+      final strokes = <_WaveStroke>[];
+      final rows = style.rows(held.channels);
+      if (held.channels < 1 || held.values.length < held.channels * held.bands * held.buckets * 3) return;
+      for (var c = 0; c < rows; c++) {
+        _buildStrokes(held, from, to, size.height, c, rows, strokes);
+      }
+      drawing = (key: key, strokes: strokes);
+      _strokesOf[held] = drawing;
+    }
+    canvas.save();
+    final area = Rect.fromLTRB(from, size.height - (height ?? size.height), to, size.height);
+    canvas.clipRect(area);
+    final distance = reveal?.value;
+    if (distance != null && !(reveal?.isCompleted ?? true) &&
+        distance < area.width + waveFeatherPixels) {
+      final front = Wavefront(from + distance, waveFeatherPixels);
+      for (final stroke in drawing.strokes) {
+        _drawGrowingStroke(canvas, stroke, front);
+      }
+    } else {
+      for (final stroke in drawing.strokes) {
+        canvas.drawRawPoints(ui.PointMode.lines, stroke.points, stroke.paint);
+      }
+    }
+    canvas.restore();
+  }
+
+  void _buildStrokes(BridgeAudioPeaks held, double from, double to,
+      double laneHeight, int channel, int rows, List<_WaveStroke> strokes) {
     final bands = _bandOrder;
     // One lane, whichever this is: the stack is drawn *through* the wave, not
     // beside it.
@@ -403,17 +497,12 @@ class WaveformPainter extends CustomPainter {
     // The band the wave is drawn in: as tall as [height] asks for, standing on
     // the bottom of the row and reaching up from there. Equal to the row
     // itself unless a lane has borrowed the empty row above it.
-    final tall = height ?? size.height;
-    final top = size.height - tall;
+    final tall = (height ?? laneHeight) / rows;
+    final top = (channel + 1) * laneHeight / rows - tall;
     // Centred about silence, or stood on the floor of the band. Standing on the
     // floor spends the whole height on one rectified half, so `reach` is twice
     // what a centred wave's is.
     final baseline = style.fromBottom ? top + tall - inset : top + tall / 2;
-    if (centre case final rule? when !style.fromBottom) {
-      final y = baseline.floorToDouble() + 0.5;
-      canvas.drawLine(Offset(math.max(0.0, left), y),
-          Offset(math.min(size.width, right), y), Paint()..color = rule);
-    }
     // How far each band from the floor sits above the one behind it, and how
     // much room that costs the wave. Proportional to the band so a tall clip
     // fans wider than a 22 px lane, and capped at both ends: below a pixel the
@@ -435,58 +524,76 @@ class WaveformPainter extends CustomPainter {
     // thousand calls a frame, which is what made the Audio workspace crawl.
     // The picture is the same one, said in a way the rasteriser can take in a
     // single bite.
-    final room = (to.ceil() - from.floor() + 1) * 4;
-    final bodyLines = Float32List(room);
-    final coreLines = stacked ? null : Float32List(room);
+    // A cached overview can cover millions of virtual pixels for the frame
+    // between zooming and receiving detail. Draw each old bucket at most once
+    // when it is this wide; no buffer scales with the virtual canvas width.
+    final width = math.max(1.0, (to - from) / buckets);
+    final columns = ((to - from) / width).ceil().clamp(1, buckets);
+    final room = columns * 4;
     final fullColour = full;
-    final fullLines = fullColour == null ? null : Float32List(room);
 
     for (var drawn = 0; drawn < bands.length; drawn++) {
+      final bodyLines = Float32List(room);
+      final coreLines = stacked ? null : Float32List(room);
+      final fullLines = fullColour == null ? null : Float32List(room);
       final band = bands[drawn].band;
       final colour = bands[drawn].colour;
       final floor = baseline - step * drawn;
+      final anchor = style.fromBottom ? floor : top + tall * .86;
       // The single wave keeps its softened envelope and its solid energy core
       // — the shape people already read. A band in the stack is drawn solid
       // and coreless instead: three softened envelopes over one another blend
       // into a wash, where three solid ones let the brightest reach through.
       final body = Paint()
         ..color = stacked ? colour : colour.withValues(alpha: colour.a * 0.8)
-        ..strokeWidth = 1;
+        ..strokeWidth = width;
       final core = Paint()
         ..color = colour
-        ..strokeWidth = 1;
+        ..strokeWidth = width;
       var bodyAt = 0;
       var coreAt = 0;
       var fullAt = 0;
 
-      for (var x = from.floorToDouble(); x < to; x += 1) {
-        final seconds = originSeconds + (x + 0.5) * secondsPerPixel;
-        final at = (seconds - held.startSeconds) / span * buckets;
-        if (at < 0 || at >= buckets) continue;
-        final bucket = at.floor();
-        final base = 3 * (band * buckets + bucket);
-        if (base + 2 >= held.values.length) continue;
-        final rawLo = held.values[base] * gain;
-        final rawHi = held.values[base + 1] * gain;
-        final lo = _level(rawLo.clamp(-1.0, 1.0), curved);
-        final hi = _level(rawHi.clamp(-1.0, 1.0), curved);
-        final rms =
-            _level((held.values[base + 2] * gain).clamp(0.0, 1.0), curved);
+      final offset = (channel * held.bands + band) * buckets;
+      for (var column = 0; column < columns; column++) {
+        final x = from + column * width;
+        final begin = (originSeconds + x * secondsPerPixel - held.startSeconds) * buckets / span;
+        final end = (originSeconds + math.min(to, x + width) * secondsPerPixel - held.startSeconds) * buckets / span;
+        final first = begin.floor().clamp(0, buckets - 1);
+        final last = end.ceil().clamp(first + 1, buckets);
+        var rawLo = double.infinity, rawHi = double.negativeInfinity;
+        var squares = 0.0;
+        final count = style.combined ? held.channels : 1;
+        for (var c = 0; c < count; c++) {
+          var base = 3 * (offset + c * held.bands * buckets + first);
+          for (var i = first; i < last; i++, base += 3) {
+            rawLo = math.min(rawLo, held.values[base]);
+            rawHi = math.max(rawHi, held.values[base + 1]);
+            final rms = held.values[base + 2];
+            squares += rms * rms;
+          }
+        }
+        squares /= count;
+        rawLo *= gain;
+        rawHi *= gain;
+        final lo = waveformAmplitude(rawLo.clamp(-1.0, 1.0), curved);
+        final hi = waveformAmplitude(rawHi.clamp(-1.0, 1.0), curved);
+        final rms = waveformAmplitude((gain * math.sqrt(squares / (last - first))).clamp(0.0, 1.0), curved);
         if (lo == 0 && hi == 0 && rms == 0) continue;
         // A column that reaches full scale once gained is drawn whole in
         // [full], the error colour its callers pass, core and all.
         final over = fullLines != null && (rawHi >= 1 || rawLo <= -1);
         final lines = over ? fullLines : bodyLines;
         var n = over ? fullAt : bodyAt;
-        lines[n++] = x + 0.5;
+        lines[n++] = x + width / 2;
         if (style.fromBottom) {
           final amp = math.max(hi.abs(), lo.abs());
           lines[n++] = floor;
-          lines[n++] = x + 0.5;
+          lines[n++] = x + width / 2;
           lines[n++] = floor - amp * reach;
         } else {
           lines[n++] = floor - hi * reach;
-          lines[n++] = x + 0.5;
+          lines[n++] = x + width / 2;
           lines[n++] = floor - lo * reach;
         }
         if (over) {
@@ -498,41 +605,35 @@ class WaveformPainter extends CustomPainter {
         // spike that happens to reach the same height. The stack says that
         // with its own brightness, so only the single wave draws it.
         if (coreLines != null && rms > 0) {
-          coreLines[coreAt++] = x + 0.5;
+          coreLines[coreAt++] = x + width / 2;
           coreLines[coreAt++] = floor - rms * reach;
-          coreLines[coreAt++] = x + 0.5;
+          coreLines[coreAt++] = x + width / 2;
           coreLines[coreAt++] =
               style.fromBottom ? floor : floor + rms * reach;
         }
       }
       if (bodyAt > 0) {
-        canvas.drawRawPoints(ui.PointMode.lines,
-            Float32List.view(bodyLines.buffer, 0, bodyAt), body);
+        strokes.add((points: Float32List.sublistView(bodyLines, 0, bodyAt), paint: body, anchor: anchor));
       }
       if (coreLines != null && coreAt > 0) {
-        canvas.drawRawPoints(ui.PointMode.lines,
-            Float32List.view(coreLines.buffer, 0, coreAt), core);
+        strokes.add((points: Float32List.sublistView(coreLines, 0, coreAt), paint: core, anchor: anchor));
       }
       if (fullLines != null && fullColour != null && fullAt > 0) {
-        canvas.drawRawPoints(
-            ui.PointMode.lines,
-            Float32List.view(fullLines.buffer, 0, fullAt),
-            Paint()
-              ..color = fullColour
-              ..strokeWidth = 1);
+        strokes.add((points: Float32List.sublistView(fullLines, 0, fullAt),
+            paint: Paint()..color = fullColour..strokeWidth = width, anchor: anchor));
       }
     }
   }
 
   /// Past one sample per pixel: the samples joined by a line, each a dot
   /// once they are more than four pixels apart. Placed and gained as the
-  /// summary is, two channels left over right.
+  /// summary is, with both channels sharing a baseline when combined.
   void _paintSamples(Canvas canvas, Size size, BridgeAudioSamples samples) {
     final n = samples.frames;
     final step = (samples.endSeconds - samples.startSeconds) / n;
     if (n == 0 || !(step > 0)) return;
-    final rows = samples.channels == 2 ? 2 : 1;
-    if (samples.values.length < n * rows) return;
+    final rows = style.rows(samples.channels);
+    if (samples.channels < 1 || samples.values.length < n * samples.channels) return;
     final x0 = math.max(0.0, left);
     final x1 = math.min(size.width, right);
     if (!(x1 > x0)) return;
@@ -559,8 +660,8 @@ class WaveformPainter extends CustomPainter {
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round;
     final fullColour = full;
-    for (var c = 0; c < rows; c++) {
-      final top = row * (c + 1) - tall;
+    for (var c = 0; c < samples.channels; c++) {
+      final top = row * (c % rows + 1) - tall;
       final baseline = style.fromBottom ? top + tall - inset : top + tall / 2;
       final reach =
           math.max(0.5, style.fromBottom ? tall - inset * 2 : tall / 2 - inset);
@@ -569,7 +670,7 @@ class WaveformPainter extends CustomPainter {
       var k = 0;
       for (var i = first; i <= last; i++) {
         final raw = samples.values[c * n + i] * gain;
-        final h = _level(raw.clamp(-1.0, 1.0), style.scale);
+        final h = waveformAmplitude(raw.clamp(-1.0, 1.0), style.scale);
         final x =
             (samples.startSeconds + i * step - originSeconds) / secondsPerPixel;
         final y = style.fromBottom ? baseline - h.abs() * reach : baseline - h * reach;
@@ -594,6 +695,7 @@ class WaveformPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(WaveformPainter old) =>
+      old.reveal != reveal ||
       !identical(old.peaks, peaks) ||
       old.originSeconds != originSeconds ||
       old.secondsPerPixel != secondsPerPixel ||

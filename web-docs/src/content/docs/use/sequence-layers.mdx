@@ -21,16 +21,12 @@ so the timeline remains clean.
 
 ## Make one
 
-- **Layer ▸ New ▸ Sequence**, `Ctrl+Alt+Shift+S`, adds an empty Sequence layer.
-- **Convert to sequence layer**, on a Footage layer's right-click menu and in the **Layer**
-  menu, turns the layer into a Sequence layer holding one clip of what it showed. A retimed
-  layer is **refused**.
-- **Convert to footage layer** turns a Sequence layer of one clip back. A layer of several
-  clips, or one whose clip plays a composition, is **refused**.
-- With **Settings ▸ Timeline ▸ Video arrives as a Sequence layer** on, footage with a
-  moving picture is placed as a Sequence layer of one clip. A still is placed as a Footage
-  layer.
-- Footage placed in the [Cut workspace](/use/cutting/) lands on Sequence layers.
+- Choose **Insert video track** in the Layer menu or press `Ctrl+Alt+Shift+S`.
+- Place video in a composition. Even silent video starts as a clip. Sound arrives
+  on a separate audio track linked to the picture. Placing an audio file gives
+  you a sound clip directly.
+- A still placed as a layer keeps its own source. To cut older footage, edit it
+  directly. There is no conversion step.
 
 An audio-only Sequence layer holds sound clips. See the
 [Audio timeline](/panels/audio/#audio-timeline).
@@ -48,34 +44,69 @@ crossfade on an audio-only one. A gap between clips is transparent, or silent.
 
 ## Edit clips
 
-To edit a Sequence layer's clips or their speed, double-click the Sequence layer in the
-Timeline. The row opens in place, with the clips across the top and their speed envelope
-below. Double-click the layer's name again, or the row's ground beside the clips, to shut
-it.
+Use **Clips** beside a Sequence layer's name in the Compositing Timeline. The compact
+overview becomes an editable clip strip on the same row. Double-clicking the layer name
+also opens or closes the strip. A light outline in a dark theme or a dark outline in a
+light theme marks the selected clip. An audio clip has room for its waveform below
+the name.
 
-<Shot file="sequence-layers-open.webp" caption="A Sequence layer open in place: three clips, and under them the speed envelope, with the middle clip ramped down." />
+When you move the last clip off a video or audio layer, the empty row stays available
+for another clip. Its bar disappears and the playhead stops snapping to its old ends.
+Layer markers and keyframes keep their positions.
+
+A chain at the right of a clip name marks a link to another clip. The chain hides
+when the clip is too narrow.
+
+Opening an unselected clip's chevron selects it and shows its properties. Use the layer's chevron to show the layer's
+properties. Each effect opens directly under its owner. Press `U` for a compact list of
+keyed properties. After half a second, press it again to return to your previous rows.
+When clip properties are open, selecting another clip on the same layer switches
+the rows to that clip. The layer's own controls stay independent.
+
+Select several clips on that layer and press `U` to line up matching animated
+properties on one row. Click a property name to select its keys across those
+clips. Drag between the outer keys to move the selection together.
+
+The tint marks each clip's duration. Keys beyond a clip's ends stay visible
+and editable, with a line back to the clip. When two animations overlap,
+their keys sit above and below each other on the same row. Hover over a key
+to see which clip owns it and where that clip starts.
+
+Open any selected clip's chevron to see their common Transform and effect
+controls. Changing a shared animated value edits the same offset from each
+clip's start. Close any selected chevron to fold the controls away.
+Closing **Clips** hides the strip and its clip properties together.
+
+<Shot file="sequence-layers-open.webp" caption="A Sequence layer with the speed envelope turned on and the middle clip ramped down." />
 
 - Click a clip to select it. [Effect controls](/panels/effect-controls/) shows that clip's
   own effects, and `Delete` removes the clip and leaves a gap. `Esc` lets it go.
-- Drag a clip's edge to trim it. A trimmed clip keeps a faint outline of its full source.
+- Point at either edge of a clip to highlight it and see the trim cursor. Drag the
+  edge to trim. A trimmed clip keeps a faint outline of its full source.
 - Trim an edge over the neighbouring clip and the two overlap in a dissolve. It draws as a
   cross with a handle at each end. Drag a handle to trim that clip's edge, which lengthens
   or shortens the dissolve.
 - Drag a clip along the row to move it. It overwrites what it lands on.
+- Linked picture and sound clips move and trim together. Use `Alt`+click for an independent
+  edit, or right-click for **Unlink clips**. To link them again, select both clips and
+  choose **Link clips**. Any timing offset stays in place.
+
+Picture strips fit on one row. Audio strips use a sound tint and make room for each
+clip's waveform. Linked clips show a link symbol in the header when there is room.
+Audio rows show sound controls in their properties.
+Trimmed source reach appears during a clip drag.
 - With the [Razor](/panels/toolbar/) armed, click a clip to cut it there. `Shift`+click
   cuts every layer at that frame. A cut between two clips is an **edit point**.
-- Right-click a clip for the menu it has in the [Cut timeline](/use/cutting/), with **Copy
+- Right-click a clip for the menu it has in the [NLE timeline](/use/cutting/), with **Copy
   the layer's cuts** and **Paste the layer's cuts** for its [shape](#sequence-shapes).
 - Right-click the row's empty ground for **Paste**, **Close gap**, the same two rows and
   **Close Sequence view**.
 - `Ctrl+,` and `Ctrl+.` move the playhead to the previous and the next edit point.
 
-<Shot file="sequence-layers-dissolve.webp" caption="Two clips overlapping in a dissolve: the cross, with a handle at each end, and the second clip selected." />
-
-Under the clips is the **speed envelope**, a line per clip in per cent. See
-[Speed on a clip](/use/retime/#speed-on-a-clip). Drag the divider below it to make it
-taller or shorter. Double-click the divider, or right-click it for **Reset height**, to put
-it back.
+Right-click a clip and choose **Retime ▸ Speed envelope** to show or hide the lines under
+the clips. The strip's empty area also offers **Speed envelope**. See [Speed on a clip](/use/retime/#speed-on-a-clip).
+Drag the divider at the bottom to resize the envelope. Double-click it, or right-click it
+for **Reset height**, to return to the default height.
 
 Editing a clip's speed never moves its start or changes its length.
 
@@ -113,7 +144,7 @@ A Sequence layer chosen as a matte, or in an effect's layer picker, shows a clip
 a composition or a solid, with its fades and dissolves, as a Precomp layer does.
 
 A clip also carries an effect stack and a blend mode of its own, set in the
-[Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).
+[NLE workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).
 
 **Layer ▸ Retime ▸ Enable Retime** is greyed on a Sequence layer, and the layer's
 right-click menu has no **Retime** submenu.

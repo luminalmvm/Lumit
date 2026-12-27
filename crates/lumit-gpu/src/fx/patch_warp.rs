@@ -161,7 +161,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &MeshWarpOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-mesh-warp-out");
+        let out = super::overwrite_texture(ctx, w, h, "fx-mesh-warp-out");
         let count = ((op.rows + 1) * (op.columns + 1)) as usize;
         let frame = if op.frame[2] > 0.0 {
             op.frame
@@ -194,11 +194,16 @@ impl FxEngine {
                 params.pts[i * 2 + 1] = [v[0], v[1], 0.0, 0.0];
             }
         }
+        let field = self.warp_coordinates(ctx, src, [w, h], &params);
+        let (pipeline, coords) = match &field {
+            Some(map) => (&self.mesh_sample, map),
+            None => (&self.mesh_warp, src),
+        };
         self.dispatch_matted(
             ctx,
-            &self.mesh_warp,
+            pipeline,
             src,
-            src,
+            coords,
             matte,
             &out,
             w,
@@ -207,4 +212,92 @@ impl FxEngine {
         );
         out
     }
+
+    fn warp_coordinates(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        size: [u32; 2],
+        params: &MeshWarpParams,
+    ) -> Option<wgpu::Texture> {
+        const BUDGET: u64 = 192 * 1024 * 1024;
+        const LIMIT: usize = 16;
+        let bytes = crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, size[0], size[1]);
+        if ctx.vram_pressure().should_trim() {
+            *self.mesh_fields.lock().ok()? = Fields::default();
+            return None;
+        }
+        if bytes > BUDGET || params.count as usize > MESH_WARP_MAX_VERTICES {
+            return None;
+        }
+        let key = Geometry {
+            size,
+            mesh: [params.rows, params.cols, params.steps, params.count],
+            frame: params.frame.map(f32::to_bits),
+            points: params.pts[..params.count as usize * 2].into(),
+        };
+        {
+            let mut fields = self.mesh_fields.lock().ok()?;
+            if let Some(i) = fields.maps.iter().position(|m| m.key == key) {
+                let map = fields.maps.remove(i)?;
+                let texture = map.texture.clone();
+                fields.maps.push_back(map);
+                return Some(texture);
+            }
+            if !fields.recent.contains(&key) {
+                if fields.recent.len() >= LIMIT {
+                    fields.recent.pop_front();
+                }
+                fields.recent.push_back(key);
+                return None;
+            }
+            while fields.maps.len() >= LIMIT
+                || fields.maps.iter().map(|m| m.room.bytes()).sum::<u64>() + bytes > BUDGET
+            {
+                fields.maps.pop_front()?;
+            }
+        }
+        let room = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes)?;
+        let texture = self.dispatch_field(
+            ctx,
+            src,
+            size,
+            &self.mesh_field,
+            bytemuck::bytes_of(params),
+            "fx-mesh-field",
+        );
+        if let Ok(mut fields) = self.mesh_fields.lock() {
+            if fields.maps.len() < LIMIT
+                && fields.maps.iter().map(|m| m.room.bytes()).sum::<u64>() + bytes <= BUDGET
+                && !fields.maps.iter().any(|m| m.key == key)
+            {
+                fields.maps.push_back(Map {
+                    key,
+                    texture: texture.clone(),
+                    room,
+                });
+            }
+        }
+        Some(texture)
+    }
+}
+
+#[derive(PartialEq)]
+struct Geometry {
+    size: [u32; 2],
+    mesh: [u32; 4],
+    frame: [u32; 4],
+    points: Box<[[f32; 4]]>,
+}
+
+struct Map {
+    key: Geometry,
+    texture: wgpu::Texture,
+    room: lumit_budget::Reservation,
+}
+
+#[derive(Default)]
+pub(super) struct Fields {
+    recent: std::collections::VecDeque<Geometry>,
+    maps: std::collections::VecDeque<Map>,
 }

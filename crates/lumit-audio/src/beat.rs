@@ -60,7 +60,8 @@ pub struct BandAnalysis {
     window: usize,
     hop: usize,
     /// Positive spectral flux per step.
-    pub flux: [Vec<f32>; 3],
+    flux: [Vec<f32>; 3],
+    scales: [OnsetScale; 3],
     /// RMS level per step.
     pub level: [Vec<f32>; 3],
 }
@@ -81,19 +82,33 @@ impl BandAnalysis {
             return Vec::new();
         };
         let env_fps = f64::from(self.rate) / self.hop as f64;
-        pick_onsets_by(env, env_fps, self.window, self.hop, until, delta)
+        pick_onsets_by(
+            env,
+            self.scales[band],
+            env_fps,
+            self.window,
+            self.hop,
+            until,
+            delta,
+        )
     }
 }
 
 #[must_use]
 pub fn analyse_bands(mono: &[f32], rate: u32) -> BandAnalysis {
+    analyse_band_samples(mono.iter().copied(), rate)
+}
+
+#[must_use]
+pub fn analyse_band_samples(mono: impl IntoIterator<Item = f32>, rate: u32) -> BandAnalysis {
     let (window, hop) = window_hop(rate);
     let mut pass = SpectralPass::new(window, hop, rate);
-    pass.push(mono.iter().copied());
+    pass.push(mono.into_iter());
     BandAnalysis {
         rate,
         window,
         hop,
+        scales: pass.flux.each_ref().map(|band| onset_scale(band)),
         flux: pass.flux,
         level: pass.level,
     }
@@ -110,6 +125,8 @@ struct SpectralPass {
     fft: Arc<dyn RealToComplex<f32>>,
     input: Vec<f32>,
     spectrum: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+    log: Vec<f32>,
     waiting: Vec<f32>,
     prev_log: Vec<f32>,
     flux: [Vec<f32>; 3],
@@ -139,6 +156,8 @@ impl SpectralPass {
             norm,
             input: fft.make_input_vec(),
             spectrum: fft.make_output_vec(),
+            scratch: fft.make_scratch_vec(),
+            log: Vec::new(),
             fft,
             waiting: Vec::with_capacity(window),
             prev_log: Vec::new(),
@@ -158,12 +177,22 @@ impl SpectralPass {
     }
 
     fn step(&mut self) {
+        let bands = if self.rate > 0 { 3 } else { 1 };
+        if self.waiting.iter().all(|v| *v == 0.0) {
+            self.prev_log.clear();
+            self.prev_log.resize(self.spectrum.len(), 0.0);
+            let level = self.level.iter_mut().filter(|_| bands == 3);
+            for out in self.flux.iter_mut().take(bands).chain(level) {
+                out.push(0.0);
+            }
+            return;
+        }
         for (i, w) in self.hann.iter().enumerate() {
             self.input[i] = self.waiting[i] * w;
         }
         if self
             .fft
-            .process(&mut self.input, &mut self.spectrum)
+            .process_with_scratch(&mut self.input, &mut self.spectrum, &mut self.scratch)
             .is_err()
         {
             return;
@@ -178,11 +207,9 @@ impl SpectralPass {
                 _ => None,
             }
         };
-        let cur: Vec<f32> = self
-            .spectrum
-            .iter()
-            .map(|c| (1.0 + 100.0 * c.norm()).ln())
-            .collect();
+        let log = self.spectrum.iter().map(|c| (1.0 + 100.0 * c.norm()).ln());
+        self.log.clear();
+        self.log.extend(log);
         if rate > 0 {
             let weight = |k: usize| if k == 0 || k == bins - 1 { 1.0 } else { 2.0 };
             let mut energy = [0f32; 3];
@@ -200,7 +227,7 @@ impl SpectralPass {
         // The first frame has no predecessor to difference against, and is
         // nought (else it reads as one giant false onset).
         let mut sums = [0f32; 3];
-        for (k, (now, before)) in cur.iter().zip(&self.prev_log).enumerate() {
+        for (k, (now, before)) in self.log.iter().zip(&self.prev_log).enumerate() {
             let d = now - before;
             if d > 0.0 {
                 sums[0] += d;
@@ -209,20 +236,37 @@ impl SpectralPass {
                 }
             }
         }
-        self.prev_log = cur;
-        let bands = if rate > 0 { 3 } else { 1 };
+        std::mem::swap(&mut self.prev_log, &mut self.log);
         for (out, s) in self.flux.iter_mut().zip(sums).take(bands) {
             out.push(s);
         }
     }
 }
 
-fn percentile(sorted: &[f32], frac: f64) -> f32 {
-    if sorted.is_empty() {
-        return 0.0;
+#[derive(Clone, Copy, Debug, Default)]
+struct OnsetScale {
+    lambda: f32,
+    peak: f32,
+}
+
+fn onset_scale(env: &[f32]) -> OnsetScale {
+    if env.is_empty() {
+        return OnsetScale::default();
     }
-    let idx = ((frac * (sorted.len() as f64 - 1.0)).round() as usize).min(sorted.len() - 1);
-    sorted[idx]
+    let mut values = env.to_vec();
+    let idx = (0.9 * (values.len() - 1) as f64).round() as usize;
+    let (_, p90, rest) = values.select_nth_unstable_by(idx, f32::total_cmp);
+    // λ is the small additive term that keeps a near-flat envelope from
+    // peaking, and it needs an absolute floor as well as a relative one: over
+    // digital silence every flux is exactly zero, so the local-max test passes
+    // everywhere (0 ≥ 0), the adaptive mean is zero, and a purely relative
+    // threshold is a threshold of nothing. Measured, the flux of real audio
+    // runs in the hundreds even for a signal at a single 16-bit LSB, so a floor
+    // this far below that rejects silence and nothing else.
+    OnsetScale {
+        lambda: (0.05 * *p90).max(1e-3),
+        peak: rest.iter().copied().fold(*p90, f32::max).max(1e-9),
+    }
 }
 
 /// Peak-pick onsets from the envelope with an adaptive threshold
@@ -235,13 +279,22 @@ fn pick_onsets(
     hop: usize,
     sensitivity: f32,
 ) -> Vec<Onset> {
-    pick_onsets_by(env, env_fps, window, hop, f64::INFINITY, &|_| sensitivity)
+    pick_onsets_by(
+        env,
+        onset_scale(env),
+        env_fps,
+        window,
+        hop,
+        f64::INFINITY,
+        &|_| sensitivity,
+    )
 }
 
 /// [`pick_onsets`] with δ read at each candidate's own time, stopping past
 /// `until` seconds.
 fn pick_onsets_by(
     env: &[f32],
+    scale: OnsetScale,
     env_fps: f64,
     window: usize,
     hop: usize,
@@ -252,18 +305,6 @@ fn pick_onsets_by(
     if n < 8 {
         return Vec::new();
     }
-    let mut sorted = env.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    // λ is the small additive term that keeps a near-flat envelope from
-    // peaking, and it needs an absolute floor as well as a relative one: over
-    // digital silence every flux is exactly zero, so the local-max test passes
-    // everywhere (0 ≥ 0), the adaptive mean is zero, and a purely relative
-    // threshold is a threshold of nothing. Measured, the flux of real audio
-    // runs in the hundreds even for a signal at a single 16-bit LSB, so a floor
-    // this far below that rejects silence and nothing else.
-    let lambda = (0.05 * percentile(&sorted, 0.9)).max(1e-3);
-    let max_env = sorted[n - 1].max(1e-9);
-
     let local = 3usize; // ±32 ms local-max window
     let win = ((0.46 * env_fps).round() as usize).max(1); // ±460 ms adaptive window
     let debounce = 3usize;
@@ -274,7 +315,7 @@ fn pick_onsets_by(
     let mut onsets = Vec::new();
     let mut last: Option<usize> = None;
     for i in local..n.saturating_sub(local) {
-        if !(i - local..=i + local).all(|j| env[i] >= env[j]) {
+        if env[i] < scale.lambda || !(i - local..=i + local).all(|j| env[i] >= env[j]) {
             continue;
         }
         let lo = i.saturating_sub(win);
@@ -286,7 +327,7 @@ fn pick_onsets_by(
             break;
         }
         let delta = sensitivity(at).max(0.1);
-        if env[i] < mean * delta + lambda {
+        if env[i] < mean * delta + scale.lambda {
             continue;
         }
         if let Some(l) = last {
@@ -307,7 +348,7 @@ fn pick_onsets_by(
         }
         onsets.push(Onset {
             time,
-            confidence: (env[i] / max_env).clamp(0.0, 1.0),
+            confidence: (env[i] / scale.peak).clamp(0.0, 1.0),
         });
         last = Some(i);
     }

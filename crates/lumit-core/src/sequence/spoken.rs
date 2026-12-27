@@ -140,7 +140,7 @@ pub fn heard(doc: &Document, comp: &Composition) -> Vec<Heard> {
 /// Sequence layers, and Footage layers with no Retime, which convert when an
 /// edit reaches them. A soloed layer that makes a sound leaves only the
 /// soloed ones heard, as the mixer has it.
-fn heard_layers(comp: &Composition) -> impl Iterator<Item = (usize, &Layer)> {
+pub(crate) fn heard_layers(comp: &Composition) -> impl Iterator<Item = (usize, &Layer)> {
     let solo = comp.layers.iter().any(|l| l.switches.solo && sounding(l));
     comp.layers.iter().enumerate().filter(move |(_, l)| {
         let kind = match &l.kind {
@@ -284,6 +284,7 @@ fn footage_words(
     words
         .iter()
         .zip(range)
+        .filter(|(w, _)| w.end.0 > from)
         .map(|(w, index)| Said {
             item,
             index,
@@ -333,7 +334,7 @@ fn clip_words(doc: &Document, clip: &Clip, depth: u8, nested: &mut Nested) -> Ve
                 .copied()
                 .collect()
         }
-        ClipSource::Solid(_) => return Vec::new(),
+        ClipSource::Solid(_) | ClipSource::Adjustment => return Vec::new(),
     };
     let (start, end) = (clip.place_start, clip.place_end());
     let mut out = Vec::with_capacity(words.len());
@@ -645,7 +646,7 @@ fn transcribed(doc: &Document, source: ClipSource, streams: &[u32]) -> bool {
                 .iter()
                 .any(|i| doc.transcripts.contains_key(i))
         }),
-        ClipSource::Solid(_) => false,
+        ClipSource::Solid(_) | ClipSource::Adjustment => false,
     }
 }
 
@@ -671,7 +672,7 @@ pub fn source_tokens(doc: &Document, item: Uuid, rate: FrameRate, look: &Look) -
             end: w.end.0,
         })
         .collect();
-    let Some(last) = heard.last().map(|h| h.end) else {
+    let Some(last) = heard.iter().map(|h| h.end).max() else {
         return Vec::new();
     };
     let whole = [(Rational::ZERO, last)];
@@ -736,10 +737,16 @@ fn edge_toward(rate: FrameRate, t: Rational, up: bool) -> Option<Rational> {
     }
 }
 
-/// The stretches to take out so every pause whose whole silence, word end to
-/// word start, is longer than `longer_than` keeps `keep` of it, each centred in
-/// its silence and inside it on `rate`'s frame edges, in order. A break is
-/// never shortened this way: it is not a silence of one clip.
+fn pause_span(rate: FrameRate, from: Rational, to: Rational) -> Option<(Rational, Rational)> {
+    let a = edge_toward(rate, from, true)?;
+    let b = edge_toward(rate, to, false)?;
+    (a < b).then_some((a, b))
+}
+
+/// Shorten the whole silence between words towards `keep`. Round its signed
+/// change once, so a half-frame tie leaves more silence. Centre the cut
+/// within the pause's whole frames, never reaching into a word.
+/// A break is never shortened this way.
 #[must_use]
 pub fn shorten_pauses(
     tokens: &[Token],
@@ -747,40 +754,30 @@ pub fn shorten_pauses(
     keep: Rational,
     rate: FrameRate,
 ) -> Vec<(Rational, Rational)> {
-    let mut out = Vec::new();
-    for token in tokens {
-        if token.kind != TokenKind::Pause {
-            continue;
-        }
-        let Some((from, to)) = token.heard else {
-            continue;
-        };
-        let Ok(silence) = to.checked_sub(from) else {
-            continue;
-        };
-        if silence <= longer_than || silence <= keep {
-            continue;
-        }
-        let Ok(half) = silence
-            .checked_sub(keep)
-            .and_then(|cut| cut.checked_div(Rational::new(2, 1)?))
-        else {
-            continue;
-        };
-        let centre = middle(from, to);
-        let (Ok(a), Ok(b)) = (centre.checked_sub(half), centre.checked_add(half)) else {
-            continue;
-        };
-        // In on the frame at or after, out on the one at or before, so the
-        // cut never reaches a word.
-        let (Some(a), Some(b)) = (edge_toward(rate, a, true), edge_toward(rate, b, false)) else {
-            continue;
-        };
-        if a < b {
-            out.push((a, b));
-        }
-    }
-    out
+    tokens
+        .iter()
+        .filter(|t| t.kind == TokenKind::Pause)
+        .filter_map(|t| {
+            let (from, to) = t.heard?;
+            let silence = to.checked_sub(from).ok()?;
+            if silence <= longer_than || silence <= keep {
+                return None;
+            }
+            let change = keep.checked_sub(silence).ok()?;
+            let frames = rate.nearest_frame_at(CompTime(change)).checked_neg()?;
+            if frames <= 0 {
+                return None;
+            }
+            let width = rate.time_of_frame(frames).ok()?.0;
+            let latest = t.end.checked_sub(width).ok()?;
+            if latest <= t.start {
+                return Some((t.start, t.end));
+            }
+            let centred = middle(from, to.checked_sub(width).ok()?);
+            let start = edge(rate, centred).clamp(t.start, latest);
+            Some((start, start.checked_add(width).ok()?))
+        })
+        .collect()
 }
 
 #[must_use]
@@ -795,4 +792,16 @@ pub fn merged(mut spans: Vec<(Rational, Rational)>) -> Vec<(Rational, Rational)>
         }
     }
     out
+}
+
+pub fn clip_references(
+    doc: &Document,
+    clips: &[Clip],
+) -> std::collections::BTreeSet<(Uuid, usize)> {
+    let mut nested = BTreeMap::new();
+    clips
+        .iter()
+        .flat_map(|clip| clip_words(doc, clip, 0, &mut nested))
+        .map(|said| (said.item, said.index))
+        .collect()
 }

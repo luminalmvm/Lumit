@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../widgets/window_drag.dart';
+
 const double pressReach = 4;
 
 class SteadyPress {
@@ -57,11 +59,13 @@ class SteadyPress {
   }
 }
 
-class LumitBinding extends WidgetsFlutterBinding {
+class LumitBinding extends WidgetsFlutterBinding with DragHitTesting {
   final SteadyPress _press = SteadyPress();
 
   static void ensureInitialized() {
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
+    if (!kIsWeb && (defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux)) {
       LumitBinding();
     } else {
       WidgetsFlutterBinding.ensureInitialized();
@@ -76,7 +80,8 @@ class LumitBinding extends WidgetsFlutterBinding {
 
   @override
   void handlePointerEvent(PointerEvent event) {
-    final admitted = _press.admit(event);
+    final admitted = defaultTargetPlatform == TargetPlatform.macOS
+        ? _press.admit(event) : event;
     if (admitted != null) super.handlePointerEvent(admitted);
   }
 }

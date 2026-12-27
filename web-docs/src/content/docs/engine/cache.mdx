@@ -20,15 +20,14 @@ preventing the need to re-render a frame.
 The picture a text or shape layer is drawn as is kept too. Moving, turning or fading the
 layer reuses it, and a change of scale draws it again.
 
-The picture each effect makes and each Precomp layer's frame are kept on the graphics card,
-in a quarter of the VRAM budget. A change to the last effect on a layer runs that effect
-alone.
+Lumit can keep the output of an effect or a Precomp layer on the graphics card.
+When you change the last effect on a layer, Lumit can reuse the results of earlier effects.
 
 ## Cache tiers
 
-There are three tiers to the cache. The cache works on a least recently used approach.
-When a cache is filled, it removes the frame used longest ago, and the frame is demoted to
-the next cache. If the frame is demoted out of the disk cache, it is deleted.
+On a desktop with a dedicated graphics card and a memory cache, Lumit saves finished
+preview frames in RAM while the Viewer displays them. It keeps a short playback buffer
+on the graphics card and can save the same frames to disk for later sessions.
 
 Caches can be cleared by clicking on the cache in Lumit's top line, with **Edit ▸ Clear**,
 or within settings. Clearing the disk cache asks first.
@@ -38,29 +37,30 @@ or within settings. Clearing the disk cache asks first.
 Each tier's budget is set on the **Preview and cache** page of the settings window. See
 [Settings](/use/settings/#preview-and-cache).
 
-:::note
-In practice, we actually try to perform a calculation of a frame's render time, against
-how old it is, to find what frame to remove.
-:::
-
 ### VRAM
 
-The VRAM cache stores cached frames directly on the GPU. These allow for the fastest
-loading of files to display, and the most recently cached frames are stored on it.
-When Lumit closes, these cached frames are cleared.
+The graphics memory setting limits how much space Lumit can use for cached pictures.
+On a dedicated graphics card, the playback buffer holds the current frame and a few
+upcoming frames. This leaves room for effects and compositing. On systems with shared
+memory, Lumit can keep a larger set of finished pictures directly in the graphics cache.
 
 ### RAM
 
-The RAM cache remains relatively fast to load a preview frame. 
-When Lumit closes, these cached frames are cleared. When the computer runs short of
-memory, Lumit gives back the least recently used half of this cache.
+On supported dedicated Vulkan graphics cards, Lumit compresses finished previews
+before saving them in RAM. Each frame is independent, so you can jump straight to
+it. Compression is lossless and preserves every colour and alpha value in the
+preview. How many frames fit depends on the picture as well as the resolution.
+
+As you play, Lumit sends upcoming frames to the graphics card and unpacks them
+ahead of time. If the computer runs
+short of memory, Lumit gives back the least recently used half of the RAM cache.
+Closing Lumit clears the RAM and graphics caches.
 
 ### Disk
 
-The disk cache is the slowest, but remains faster for intensive compositions.
-When Lumit closes, these cached frames do not clear, meaning they can fill up the RAM
-and VRAM caches upon loading. While using Lumit, the other caches will send cached 
-frames to the disk cache to keep them across sessions.
+Lumit saves preview frames to disk in the background. It can reuse the compressed
+picture from RAM and further compress repeated data on disk. When you reopen the project,
+it can load matching frames from disk even after the memory caches have cleared.
 
 The disk budget is shared by every project cached in the same folder. Opening a project
 empties the least recently used ones until they fit, and the cache always leaves 10 GB free

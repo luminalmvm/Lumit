@@ -9,16 +9,19 @@
 
 use std::sync::Arc;
 
+use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_core::group::retime::GroupClocks;
-use lumit_core::model::{CameraPose, Document, EffectInstance, Layer, LayerKind};
+use lumit_core::model::CameraPose;
+use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use lumit_core::sequence::effect_stack::is_intrinsic;
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
 use lumit_media::decode::PixelFormat;
 use uuid::Uuid;
 
-use crate::build::read_draw;
+use crate::build::{clip_placement, read_draw};
 use crate::decode::{CompJob, CompLayerPixels, Cut};
 use crate::draw::{CompLayerDraw, DrawSource};
 
@@ -66,6 +69,7 @@ pub(crate) fn natural(
             lumit_core::multicam::nested_for(doc, clip).map(|n| (n.width, n.height))
         }
         ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+        ClipSource::Adjustment => None,
     }
 }
 
@@ -116,7 +120,7 @@ pub(crate) fn neighbours(
             || lumit_core::sequence::active_clip(clips, now)
                 .is_some_and(|clip| cut_inside(doc, clip, now, then))
     };
-    crate::plan::rebuild_offsets(layer, lt(0), dt, crosses)
+    crate::plan::moments::rebuild_offsets(layer, lt(0), dt, crosses)
 }
 
 fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
@@ -134,11 +138,13 @@ pub(crate) fn own_neighbours(
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
-    let mut own = layer.clone();
-    (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
+    let effects = transition::stack_of(doc, layer, clip);
+    if effects.is_empty() {
+        return Vec::new();
+    }
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
-    let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
+    let mut offsets = crate::plan::moments::stack_offsets(&effects, true, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets
 }
@@ -151,6 +157,14 @@ pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
     })
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(crate) fn separate_picture(job: &CompJob) -> Option<(f64, &CompJob)> {
+    match job.cuts.as_slice() {
+        [Cut::Moment(at, Some(under))] if *at == ACROSS => Some((*at, under)),
+        _ => None,
+    }
+}
+
 pub(crate) fn dissolve(
     rgba: &mut Arc<Vec<u8>>,
     (width, height, format): (u32, u32, PixelFormat),
@@ -160,28 +174,29 @@ pub(crate) fn dissolve(
     use lumit_core::pixels;
     use lumit_media::decode::depth;
     let under_format = below.map_or(format, |p| p.format);
-    let below = below.map(|p| {
-        let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
-        if (w, h) == (width, height) {
-            Arc::clone(&p.rgba)
-        } else if p.format == PixelFormat::Srgb8 {
-            Arc::new(pixels::letterbox_resize(&p.rgba, w, h, width, height, fast))
-        } else if p.format == PixelFormat::Srgb16 {
-            let codes: Vec<_> = p
-                .rgba
-                .chunks_exact(2)
-                .map(|b| u16::from_le_bytes([b[0], b[1]]))
-                .collect();
-            let fitted = pixels::letterbox_resize(&codes, w, h, width, height, fast);
-            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
-        } else {
-            let floats: Vec<f32> = (0..p.rgba.len() / 16)
-                .flat_map(|n| pixels::f32_px(&p.rgba, n))
-                .collect();
-            let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
-            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
-        }
-    });
+    let below = below
+        .and_then(|p| Some((p, p.source.host()?)))
+        .map(|(p, rgba)| {
+            let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
+            if (w, h) == (width, height) {
+                Arc::clone(rgba)
+            } else if p.format == PixelFormat::Srgb8 {
+                Arc::new(pixels::letterbox_resize(rgba, w, h, width, height, fast))
+            } else if p.format == PixelFormat::Srgb16 {
+                let codes: Vec<_> = rgba
+                    .chunks_exact(2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                    .collect();
+                let fitted = pixels::letterbox_resize(&codes, w, h, width, height, fast);
+                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
+            } else {
+                let floats: Vec<f32> = (0..rgba.len() / 16)
+                    .flat_map(|n| pixels::f32_px(rgba, n))
+                    .collect();
+                let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
+                Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
+            }
+        });
     let below = below.as_ref().map(|p| p.as_slice());
     let rgba = Arc::make_mut(rgba);
     if let Some(under) = below {
@@ -204,7 +219,7 @@ pub(crate) fn source(layer: &Layer, lp: &CompLayerPixels, lt: f64) -> Option<Arc
     let Shown::Two { gain, .. } = lumit_core::sequence::shown_at(clips, lt) else {
         return None;
     };
-    let mut rgba = Arc::clone(&lp.rgba);
+    let mut rgba = Arc::clone(lp.source.host()?);
     dissolve(
         &mut rgba,
         (lp.width, lp.height, lp.format),
@@ -247,7 +262,7 @@ pub(crate) fn part(layer: &Layer, (source, size): Picture, natural: (f32, f32)) 
 /// layer's across the overlap as it is where two footage clips are mixed. A mix
 /// has no name of its own, and each composition inside it keeps the one it was
 /// given.
-fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
+pub(crate) fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
     (
         DrawSource::Nested {
             width: natural.0 as u32,
@@ -279,33 +294,43 @@ pub(crate) fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
 }
 
 pub(crate) fn mixed(
-    (doc, layer): (&Document, &Layer),
+    (doc, comp, layer): (&Document, &Composition, &Layer),
     going: (Picture, f64),
     coming: (Picture, f64),
     apart: Option<(Option<&EffectInstance>, (&Clip, &Clip), f64)>,
-    lt: f64,
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
     run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     match apart {
         Some((Some(effect), clips, gain)) => wiped(
-            (doc, layer, lt),
-            (going.0, coming.0),
+            (doc, comp, layer),
+            going.0,
+            coming.0,
             effect,
             clips,
             gain,
+            (lt, frame_lt),
+            context,
             run,
         ),
         _ => {
             let own = apart.map(|(_, clips, _)| clips);
-            dissolved((doc, layer, lt), going, coming, own, run)
+            dissolved(
+                (doc, comp, layer),
+                (lt, frame_lt, context),
+                going,
+                coming,
+                own,
+                run,
+            )
         }
     }
 }
 
 pub(crate) fn seen(
-    (doc, layer): (&Document, &Layer),
-    clips: &[Clip],
-    lt: f64,
+    (doc, comp, layer): (&Document, &Composition, &Layer),
+    clips: &lumit_core::sequence::list::Clips,
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
     natural: (f32, f32),
     mut then: impl FnMut(&Clip) -> Option<Picture>,
 ) -> Option<(Vec<CompLayerDraw>, Option<CameraPose>)> {
@@ -323,11 +348,11 @@ pub(crate) fn seen(
             ..
         } => match (then(outgoing), then(incoming)) {
             (Some(going), Some(coming)) => Some(mixed(
-                (doc, layer),
+                (doc, comp, layer),
                 (going, 1.0 - gain),
                 (coming, gain),
                 None,
-                lt,
+                (lt, frame_lt, context),
                 |_, _, _| {},
             )),
             (Some(p), None) => Some(faded(layer, p, 1.0 - gain, lt)),
@@ -355,14 +380,56 @@ pub(crate) fn faded(layer: &Layer, picture: Picture, share: f64, lt: f64) -> Pic
 /// [`Blend::Plus`], as `lumit_core::pixels::dissolve_rgba` mixes two footage
 /// clips, so two whole pictures sum to a whole one. Drawn apart, each clip's
 /// own stack runs on its own picture first, as it does where it shows alone.
+fn canvas(
+    comp: &Composition,
+    (outgoing, incoming): (&Clip, &Clip),
+    size: (f32, f32),
+) -> (f32, f32) {
+    let placed = |c: &&Clip| c.placement.is_some() || c.effects.iter().any(is_intrinsic);
+    if [outgoing, incoming].iter().any(placed) {
+        (comp.width as f32, comp.height as f32)
+    } else {
+        size
+    }
+}
+
+fn clip_coverage(draw: &mut CompLayerDraw, clip: &Clip, lt: f64) {
+    if !clip.masks.is_empty() {
+        let (w, h) = draw.natural_size;
+        draw.mask_cov = Some(crate::build::kept_raster::coverage(
+            &clip.masks,
+            (w as u32, h as u32),
+            lt - clip.place_start.to_f64(),
+        ));
+    }
+}
+
+fn place_part(
+    clip: &Clip,
+    draw: &mut CompLayerDraw,
+    own: &mut Layer,
+    comp: &Composition,
+    times: (f64, f64),
+    context: &Arc<ExpressionContext>,
+) {
+    if let Some(placement) =
+        clip_placement::take(clip, own, comp, times, context, |_| Default::default())
+    {
+        draw.position = draw.anchor;
+        draw.scale = (100.0, 100.0);
+        placement.apply(draw);
+    }
+}
+
 fn dissolved(
-    (doc, layer, lt): (&Document, &Layer, f64),
+    (doc, comp, layer): (&Document, &Composition, &Layer),
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
     (going, away): (Picture, f64),
     (coming, here): (Picture, f64),
     apart: Option<(&Clip, &Clip)>,
     mut run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
-    let natural = coming.1;
+    let natural = apart.map_or(coming.1, |pair| canvas(comp, pair, coming.1));
     let mut under = part(layer, going, natural);
     under.opacity = (away * 100.0) as f32;
     let mut over = part(layer, coming, natural);
@@ -370,12 +437,14 @@ fn dissolved(
     over.blend = Blend::Plus;
     if let Some((outgoing, incoming)) = apart {
         for (draw, clip) in [(&mut under, outgoing), (&mut over, incoming)] {
+            clip_coverage(draw, clip, lt);
             let stack = transition::stack_of(doc, layer, clip);
             if stack.is_empty() {
                 continue;
             }
             let mut own = layer.clone();
-            (own.effects, own.styles) = (stack, Vec::new());
+            (own.effects, own.styles, own.switches.fx) = (stack.into_owned(), Vec::new(), true);
+            place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
             run(&own, clip, draw);
         }
     }
@@ -387,16 +456,20 @@ fn dissolved(
 /// clips runs it on the incoming clip too, and a Peak kind dissolves the two.
 /// Spatial rows are px@comp, and each stack runs on its clip's own picture, as
 /// a layer's does. The effect's keys are stored from the incoming clip's start.
+#[allow(clippy::too_many_arguments)]
 fn wiped(
-    (doc, layer, lt): (&Document, &Layer, f64),
-    (going, coming): (Picture, Picture),
+    (doc, comp, layer): (&Document, &Composition, &Layer),
+    going: Picture,
+    coming: Picture,
     effect: &EffectInstance,
     (outgoing, incoming): (&Clip, &Clip),
     u: f64,
-    mut run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
+    (lt, frame_lt): (f64, f64),
+    context: Arc<ExpressionContext>,
+    mut prepare: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     let (going, coming) = (whole(layer, going, lt), whole(layer, coming, lt));
-    let natural = coming.1;
+    let natural = canvas(comp, (outgoing, incoming), coming.1);
     let size = going.1;
     let local = lt - incoming.place_start.to_f64();
     let swept = |side, (w, h): (f32, f32)| {
@@ -411,31 +484,45 @@ fn wiped(
         lumit_core::preset::shift_keys(&mut swept, incoming.place_start);
         swept
     };
-    // The layer's fx switch stops the clips' effects and never the transition.
-    let worn = |clip| match layer.switches.fx {
-        true => transition::stack_of(doc, layer, clip),
-        false => Vec::new(),
-    };
-    let mut gone = worn(outgoing);
-    gone.extend(swept(Side::Out, size));
-    let mut come = worn(incoming);
+    let mut gone = transition::stack_of(doc, layer, outgoing).into_owned();
+    let pair = transition::edge::plugin(&effect.effect.match_name).is_some();
+    if !pair {
+        gone.extend(swept(Side::Out, size));
+    }
+    let mut come = transition::stack_of(doc, layer, incoming).into_owned();
     let sweep = transition::kind(&effect.effect.match_name).map(|k| k.sweep);
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
-        come.extend(swept(Side::In, natural));
+        come.extend(swept(Side::In, coming.1));
     }
-    let mut run = |draw: &mut CompLayerDraw, clip: &Clip, stack: Vec<EffectInstance>| {
+    let mut run = |draw: &mut CompLayerDraw, stack: Vec<EffectInstance>, clip: &Clip| {
         let mut own = layer.clone();
+        clip_coverage(draw, clip, lt);
         (own.effects, own.styles, own.switches.fx) = (stack, Vec::new(), true);
-        run(&own, clip, draw);
+        place_part(clip, draw, &mut own, comp, (lt, frame_lt), &context);
+        prepare(&own, clip, draw);
     };
     let mut coming = part(layer, coming, natural);
-    run(&mut coming, incoming, come);
+    run(&mut coming, come, incoming);
     let mut going = part(layer, going, natural);
-    run(&mut going, outgoing, gone);
+    run(&mut going, gone, outgoing);
+    if pair {
+        return (
+            DrawSource::Transition(Box::new(crate::draw::TransitionDraw {
+                effect: effect.clone(),
+                local,
+                frame: lt / frame_lt.max(1e-9),
+                progress: u,
+                size: (natural.0 as u32, natural.1 as u32),
+                from: going,
+                to: coming,
+            })),
+            natural,
+        );
+    }
     let draws = match transition::share(effect, u) {
         Some(here) => {
-            going.opacity = ((1.0 - here) * 100.0) as f32;
-            coming.opacity = (here * 100.0) as f32;
+            going.opacity *= (1.0 - here) as f32;
+            coming.opacity *= here as f32;
             coming.blend = Blend::Plus;
             vec![going, coming]
         }

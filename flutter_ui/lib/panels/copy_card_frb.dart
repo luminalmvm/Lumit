@@ -86,6 +86,7 @@ class CopyCardFrb extends StatefulWidget {
     required this.isGroupOpen,
     required this.onToggleGroup,
     required this.allLayers,
+    required this.playheadFrame,
     required this.onSeek,
     required this.onLive,
     required this.onChanged,
@@ -103,6 +104,7 @@ class CopyCardFrb extends StatefulWidget {
   final bool Function(String path, bool collapsedByDefault) isGroupOpen;
   final void Function(String path, bool collapsedByDefault) onToggleGroup;
   final List<BridgeLayerEntry> allLayers;
+  final int playheadFrame;
   final ValueChanged<int> onSeek;
 
   /// A drag tick on a row: preview it, do not commit it.
@@ -653,20 +655,31 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
     for (final entry in groups.entries) {
       final path = _groupPath(entry.key);
       final open = needle.isNotEmpty || widget.isGroupOpen(path, false);
-      rows.add(Column(
-        key: ValueKey<String>(path),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          fxGroupHeaderRow(
-            context,
-            label: entry.key,
-            open: open,
-            onToggle: () => widget.onToggleGroup(path, false),
-          ),
-          if (open)
-            for (final c in entry.value) ..._controlRows(context, draw, c),
-        ],
-      ));
+      rows.add(
+        Column(
+          key: ValueKey<String>(path),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fxGroupHeaderRow(
+              context,
+              label: entry.key,
+              open: open,
+              onToggle: () => widget.onToggleGroup(path, false),
+            ),
+            OpenReveal(
+              open: open,
+              child: Builder(
+                builder: (_) => Column(
+                  children: [
+                    for (final c in entry.value)
+                      ..._controlRows(context, draw, c),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     final intro = params[copyPlayIntro];
     final outro = params[copyPlayOutro];
@@ -847,6 +860,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
           comp: widget.comp,
           ownerLayerId: _first.layer.internallayerId,
           ownerLayers: widget.allLayers,
+          playheadFrame: widget.playheadFrame,
           onSeek: widget.onSeek,
           onWrite: _write,
           onLive: widget.onLive,
@@ -897,6 +911,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
               xValue: draw.shown(x.id),
               yValue: draw.shown(y.id),
               comp: widget.comp,
+              playheadFrame: widget.playheadFrame,
               onSeek: widget.onSeek,
               onWrite: _write,
               onLive: widget.onLive,

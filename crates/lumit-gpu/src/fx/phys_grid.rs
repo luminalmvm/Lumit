@@ -1,10 +1,11 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 
 use super::kept::{Kept, KeptPool};
 use super::phys_pipes::{PhysCollider, PhysColliders, MOST_COLLIDERS};
 use crate::compiling::Compiling;
 use crate::lent::Lent;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub mod flow;
 mod press;

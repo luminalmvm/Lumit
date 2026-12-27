@@ -1512,6 +1512,8 @@ class _ItemRow extends StatelessWidget {
                 child: Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: AnimatedSwitcher(
+                    transitionBuilder: glyphSwap,
+                    reverseDuration: Duration.zero,
                     duration: scope.motion.mark.duration,
                     switchInCurve: scope.motion.mark.curve,
                     switchOutCurve: scope.motion.mark.curve,
@@ -2157,7 +2159,7 @@ class _ConflictBlock extends StatelessWidget {
   }
 }
 
-/// [child] fading out and folding up over [spec], then gone. Under a still
+/// [child] folding up over [spec], then gone. Under a still
 /// spec it goes at once.
 class _Leave extends StatefulWidget {
   final MotionSpec spec;
@@ -2191,8 +2193,8 @@ class _LeaveState extends State<_Leave> {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: AnimatedOpacity(
-          opacity: _gone ? 0 : 1,
+        child: MotionVisibility(
+          visible: !_gone,
           duration: widget.spec.duration,
           curve: widget.spec.curve,
           child: AnimatedSize(

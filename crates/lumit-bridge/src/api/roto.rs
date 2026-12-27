@@ -27,6 +27,7 @@
 use flutter_rust_bridge::frb;
 use lumit_core::model::LayerKind;
 use lumit_core::roto::{RotoBlock, RotoPrompt, RotoStroke, RotoStrokeKind, ROTO_BRUSH};
+pub mod clip;
 use uuid::Uuid;
 
 use crate::api::{effect::BridgeEffectInstance, layer::LayerReference, BridgeError};

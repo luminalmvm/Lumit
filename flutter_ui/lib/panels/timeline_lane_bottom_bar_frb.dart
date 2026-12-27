@@ -36,6 +36,7 @@ class LaneBottomBar extends StatelessWidget {
 
   /// A zoom asked for in one step — a tap on the track — which flies.
   final ValueChanged<double> onZoom;
+  final VoidCallback? onFit;
 
   /// A zoom asked for continuously, while the handle is dragged. The drag is
   /// the motion, so this one arrives at once.
@@ -61,6 +62,7 @@ class LaneBottomBar extends StatelessWidget {
     required this.maxZoom,
     required this.hScroll,
     required this.onZoom,
+    this.onFit,
     required this.onZoomLive,
     this.onZoomDragStart,
     this.onZoomDragEnd,
@@ -121,8 +123,8 @@ class LaneBottomBar extends StatelessWidget {
               child: MenuLabel(label, action: action, enabled: enabled),
             );
         return [
-          row(l10n.keyZoomToFit, 'timeline.zoom.fit', zoom > 1,
-              () => onZoom(1)),
+          row(l10n.keyZoomToFit, 'timeline.zoom.fit', onFit != null || zoom > 1,
+              onFit ?? () => onZoom(1)),
           row(l10n.keyZoomIn, 'timeline.zoom.in', zoom < maxZoom,
               () => nudge(true)),
           row(l10n.keyZoomOut, 'timeline.zoom.out', zoom > 1,

@@ -4,14 +4,17 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/audio_editor.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_presets.dart'
     show listPresetsFor;
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
@@ -21,12 +24,14 @@ import 'package:uuid/uuid.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/clipboard.dart';
+import '../state/effect_target.dart';
 import '../state/external_links.dart';
 import '../state/layer_bounds.dart' show geometryOptionsNames;
 import '../state/workspace.dart' show writeWhole;
 import '../widgets/controls.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'effect_param_row_frb.dart';
+import 'graph_instance_actions.dart' show detachGraph;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'param_row_menu.dart' show menuGroups;
 import 'preset_save.dart' show askPresetName, presetPathFor;
@@ -51,9 +56,9 @@ class EffectCommands {
     this.inputs = false,
     this.material = false,
     this.group,
-    this.clip,
     this.picked,
-  });
+    UuidValue? clip,
+  }) : _clip = clip;
 
   final BridgeEffectInstanceInfo info;
 
@@ -73,11 +78,30 @@ class EffectCommands {
   final bool material;
 
   final UuidValue? group;
-  final UuidValue? clip;
+  final UuidValue? _clip;
+  UuidValue? get clip => _clip ?? layer.graphClip;
 
   final List<PickedEffect> Function()? picked;
 
   bool get onStack => !style && !inputs && group == null && clip == null;
+
+  bool get canOpenNativeEditor =>
+      !kIsWeb && const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
+      (onStack || clip != null) &&
+      (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
+
+  void openNativeEditor(BuildContext context) {
+    if (!canOpenNativeEditor) return;
+    final theme = ThemeScope.of(context).theme;
+    final chrome = BridgeAudioEditorChrome(
+      surface: theme.m.panel.toARGB32(),
+      text: theme.m.ink.toARGB32(),
+      border: theme.m.lineStrong.toARGB32(),
+      pressed: theme.m.over(theme.m.panel, theme.m.press.a).toARGB32(),
+      closeLabel: l10n.close,
+    );
+    context.read<LumitUiState>().audioPluginEditors.open(comp, layer, info.id, clip, chrome);
+  }
 
   List<BridgeEffectInstance> instances() {
     if (clip case final c?) {
@@ -91,18 +115,18 @@ class EffectCommands {
     };
   }
 
-  /// This effect and the ones picked with it, from [picked] where the surface
-  /// picks across layers. The Inputs, a group's and a clip's are never in a run.
+  /// This effect and the rest of the picked run it's part of, in stack order.
+  /// A style, the Inputs and a group's or a clip's effect are never in a run.
   List<PickedEffect> _run(BuildContext context, {bool here = false}) {
     final held = here ? const <PickedEffect>[] : picked?.call() ?? const [];
     if (held.any((p) => p.info.id == info.id)) return held;
     final alone = [(layer: layer, info: info, style: style)];
-    if (!onStack) return alone;
+    if (!onStack && clip==null) return alone;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final ids = ui.effectsToCopy(layer, info.id);
     final entry = ui.model.byId(layer.internallayerId);
     final run = [
-      for (final e in entry?.info.effects ?? const <BridgeEffectInstanceInfo>[])
+      for (final e in clip!=null ? instances().map((fx)=>fx.getInfo()) : entry?.info.effects ?? const <BridgeEffectInstanceInfo>[])
         if (ids.contains(e.id)) (layer: layer, info: e, style: false),
     ];
     return run.any((p) => p.info.id == info.id) ? run : alone;
@@ -111,6 +135,7 @@ class EffectCommands {
   List<(LayerReference, BridgeEffectInstance)> _handles(BuildContext context,
       {bool here = false}) {
     final run = _run(context, here: here);
+    if(clip!=null) return [for(final e in instances())if(run.any((p)=>p.info.id==e.id()))(layer,e)];
     if (run.length == 1) {
       return [
         for (final e in instances())
@@ -322,7 +347,7 @@ class EffectCommands {
           ? materialPreset(
               material: instances().firstWhere((e) => e.id() == info.id),
               name: name)
-          : layer.savePreset(name: name, only: info.id));
+          : layer.forGraph(clip).savePreset(name: name, only: info.id));
     } catch (_) {
       if (context.mounted) {
         Provider.of<LumitState>(context, listen: false)
@@ -346,14 +371,15 @@ class EffectCommands {
     final run = ui.effectsToCopy(layer, info.id).toSet();
     try {
       asOneUndoStep(project, () {
-        final before = layer.getEffects();
+        final target = (layer: layer, clip: clip);
+        final before = target.instances();
         final was = {for (final e in before) e.id()};
         var to = 0;
         for (final (i, e) in before.indexed) {
           if (run.contains(e.id())) to = i + 1;
         }
-        layer.pasteEffects(text: text, atFrame: atFrame);
-        for (final e in layer.getEffects()) {
+        target.paste(text, atFrame);
+        for (final e in target.instances()) {
           if (was.contains(e.id())) continue;
           layer.reorderEffect(effect: e, newIndex: to);
           to += 1;
@@ -367,8 +393,9 @@ class EffectCommands {
   void duplicate(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
-      ui.setEffectSelection(layer,
-          layer.duplicateEffects(effects: ui.effectsToCopy(layer, info.id)));
+      final target = (layer: layer, clip: clip);
+      asOneUndoStep(context.read<LumitState>().project, () => ui.setEffectSelection(layer,
+          target.duplicate(ui.effectsToCopy(layer, info.id)), clip: clip));
     } catch (_) {
       return;
     }
@@ -406,6 +433,12 @@ class EffectCommands {
     final (first, last) = (picks.first, picks.last);
     final locked =
         ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false;
+    BridgeSidechainOptions? sidechain;
+    if (onStack && info.audio && !locked) {
+      try {
+        sidechain = layer.audioSidechainOptions(effect: info.id);
+      } catch (_) {}
+    }
     final presets = [
       for (final instance in stack)
         if (instance.id() == info.id) ...instance.presetNames(),
@@ -415,7 +448,7 @@ class EffectCommands {
         : style || inputs
             ? const <BridgePresetInfo>[]
             : listPresetsFor(name: info.name);
-    final pastable = onStack && ui.clipboard.kind == ClipboardKind.effects;
+    final pastable = (onStack || clip != null) && ui.clipboard.kind == ClipboardKind.effects;
     // Whether the effect is on, as a control of the composition's graphics
     // template. Only an effect of the layer's own stack or styles can be
     // named, and nothing inside a node graph.
@@ -486,6 +519,11 @@ class EffectCommands {
                   row('bypass', l10n.fxBypass,
                       () => setEnabled(context, !info.enabled),
                       ticked: !info.enabled, enabled: !locked),
+                if (sidechain case final options?)
+                  _sidechainMenu(context, done, options),
+                if (canOpenNativeEditor)
+                  row('native-editor', l10n.audioPluginWindow,
+                      () => openNativeEditor(context), enabled: !locked),
                 if (onStartRename case final start?)
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
@@ -511,7 +549,7 @@ class EffectCommands {
                   row('copy', l10n.menuCopy, () => _copy(context),
                       action: 'edit.copy'),
                 ],
-                if (onStack) ...[
+                if (onStack || clip != null) ...[
                   row(
                     'paste',
                     l10n.menuPaste,
@@ -625,13 +663,18 @@ class EffectCommands {
               ],
               [
                 ...?extra?.view,
-                if (onStack && !style && !material && !inputs)
+                if (box == null && !inputs && group == null && info.nodeGraphComp != null)
+                  row('independent', l10n.graphMakeIndependent,
+                      () => detachGraph(context, comp, layer.forGraph(clip), id),
+                      enabled: !locked, ticked: false),
+                if ((onStack || clip != null) && !style && !material && !inputs)
                   box == null
                       ? row(
                           'reveal-graph',
                           l10n.fxMenuRevealGraph,
                           () => ui.revealBox(
-                              layer, BridgeNodeRef.effect(info.id)))
+                              layer.forGraph(clip), BridgeNodeRef.effect(info.id)),
+                          ticked: false)
                       : row('reveal-controls', l10n.graphRevealEffect,
                           () => ui.revealEffectCard(layer, info.id)),
               ],
@@ -667,7 +710,81 @@ class EffectCommands {
       },
     );
   }
+
+  Widget _sidechainMenu(
+      BuildContext context, VoidCallback close, BridgeSidechainOptions options) =>
+    audioSidechainMenu(
+      context: context, close: close, options: options, comp: comp,
+      layer: layer, effect: info.id, onChanged: onStackChanged,
+    );
 }
+
+Widget audioSidechainMenu({
+  required BuildContext context,
+  required VoidCallback close,
+  required BridgeSidechainOptions options,
+  required CompositionReference comp,
+  required LayerReference layer,
+  required UuidValue effect,
+  required VoidCallback onChanged,
+}) {
+    final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
+    return SubmenuRow(
+      key: ValueKey('fx-menu-sidechain-$effect'),
+      closeParent: close,
+      child: MenuLabel(l10n.audioSidechain, ticked: options.selected != null),
+      submenu: (dismiss) {
+        Widget sourceRow(UuidValue? id, String label, bool allowed) => MenuRow(
+              key: ValueKey('fx-sidechain-${id ?? "none"}'),
+              enabled: allowed,
+              onPressed: () {
+                dismiss();
+                try {
+                  layer.setAudioSidechain(effect: effect, source: id);
+                  ui.sidechainMonitorChanged.value++;
+                  comp.audioPrepare();
+                  onChanged();
+                  app.notifyDocumentChanged();
+                } catch (_) {
+                  app.postNotice(l10n.audioSidechainRefused, error: true);
+                }
+              },
+              child: MenuLabel(label, ticked: options.selected == id, enabled: allowed),
+            );
+        return FloatSurface(
+          width: 220,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 380),
+            child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (options.selected != null)
+                  MenuRow(
+                    key: ValueKey('fx-sidechain-listen-$effect'),
+                    onPressed: () {
+                      dismiss();
+                      try {
+                        layer.listenAudioSidechain(effect: effect, listen: !options.listening);
+                        ui.sidechainMonitorChanged.value++;
+                      } catch (_) {
+                        app.postNotice(l10n.audioSidechainRefused, error: true);
+                      }
+                    },
+                    child: MenuLabel(l10n.listenToSidechain, ticked: options.listening),
+                  ),
+                if (options.selected != null) const MenuDivider(),
+                sourceRow(null, l10n.none, true),
+                for (final source in options.sources)
+                  sourceRow(source.id, source.name, source.allowed),
+              ],
+            )),
+          ),
+        );
+      },
+    );
+  }
 
 /// The rows only an effect's box on the layer's graph has, each list in its
 /// place in the effect's menu: [own] after Bypass, Rename and Reset,

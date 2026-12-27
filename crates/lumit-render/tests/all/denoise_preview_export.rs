@@ -298,7 +298,14 @@ fn a_cut_inside_one_source_is_not_averaged_across() {
         let mut later = clip(second, 10);
         later.place_start = at(4);
         let clips = vec![clip(first, 0), later];
-        let row = layer(&doc, comp, LayerKind::Sequence { clips }, vec![denoise(0)]);
+        let row = layer(
+            &doc,
+            comp,
+            LayerKind::Sequence {
+                clips: clips.into(),
+            },
+            vec![denoise(0)],
+        );
         add(&mut doc, comp, row);
         shown(&Arc::new(doc), comp, 3)
     };

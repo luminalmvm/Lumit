@@ -395,8 +395,7 @@ impl FootageReference {
             let video = probe.video.as_ref()?;
             let facts = lumit_media::probe::facts(&raw).unwrap_or_default();
             let seconds =
-                lumit_core::time::Rational::from_f64_on_grid(probe.duration_seconds, 1000)
-                    .unwrap_or(lumit_core::time::Rational::ZERO);
+                crate::probe::duration(&probe).unwrap_or(lumit_core::time::Rational::ZERO);
             file.has_picture = true;
             file.is_still = !probe.runs_as_video();
             file.has_alpha = facts.has_alpha;
@@ -494,7 +493,7 @@ impl FootageReference {
         match doc.item(self.id) {
             Some(ProjectItem::Footage(f)) => {
                 let path = Self::resolve_in(project.as_deref(), f);
-                Ok(path.map(|path| Self::source_at(path, f)))
+                Ok(path.map(|path| Self::source_file(path, f)))
             }
             _ => Err(BridgeError::InvalidItem),
         }

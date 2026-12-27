@@ -232,7 +232,7 @@ pub fn save_packed(
     sources: &[PackSource],
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let manifest = Manifest::for_document(doc);
+    let manifest = Manifest::for_document(doc, &serde_json::to_string(doc)?);
     save_packed_with(
         doc,
         path,
@@ -366,6 +366,7 @@ pub(crate) fn save_packed_with(
         // The old file may be the one being replaced, and Windows will not
         // rename over a file somebody has open.
         drop(zips);
+        manifest.keep_earlier(None, path)?;
         lumit_ingress::files::rename(&tmp, path)?;
         Ok(Packed {
             packed,

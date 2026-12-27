@@ -33,6 +33,31 @@ Workspace _workspace(String name) {
 Workspace _reopened() => Workspace()..loadUserWorkspaces();
 
 void main() {
+  test('Cut retains reordered panels across page switches and reopening', () {
+    final w = _workspace('cut-reopen')..applyWorkspacePreset(WorkspacePreset.cut);
+    setPanelVisible(w.dock, Panel.captions, true);
+    final captions = panesIn(w.dock).firstWhere((p) => p.panel == Panel.captions);
+    final transcript = panesIn(w.dock).firstWhere((p) => p.panel == Panel.transcript);
+    movePanel(w.dock, captions, transcript, DropPosition.stack, afterTab: false);
+    final order = groupOf(w.dock, transcript)!.children.map((c) => c.id).toList();
+    expect(order.indexOf(captions), order.indexOf(transcript) - 1);
+    w.applyWorkspacePreset(WorkspacePreset.edit);
+    final next = Workspace()..applyJson(w.toJson());
+    next.applyWorkspacePreset(WorkspacePreset.cut);
+    expect(groupOf(next.dock, transcript)!.children.map((c) => c.id), order);
+    next.moveWorkspace(next.workspaceTabs.first, next.workspaceTabs.last);
+    next.applyWorkspacePreset(WorkspacePreset.edit);
+    setPanelVisible(next.dock, Panel.transcript, true);
+    next.resetWorkspaceLayout(WorkspacePreset.cut);
+    expect(panelVisible(next.dock, Panel.captions), false);
+    final restored = Workspace()..applyJson(next.toJson());
+    expect(restored.workspaceTabs.last.preset, WorkspacePreset.edit);
+    expect(restored.switchToWorkspaceSlot(restored.workspaceTabs.length), isTrue);
+    expect(panelVisible(restored.dock, Panel.transcript), isTrue);
+    restored.applyWorkspacePreset(WorkspacePreset.cut);
+    expect(panelVisible(restored.dock, Panel.captions), isFalse);
+  });
+
   group('saving one of the user\'s own', () {
     test('a saved workspace survives a restart', () {
       final w = _workspace('user-workspace-roundtrip');
@@ -70,6 +95,15 @@ void main() {
       expect(w.renameUserWorkspace('Mine', 'MINE'), 'MINE');
       expect(_reopened().userWorkspaces.map((s) => s.name),
           ['MINE', 'Mine 2', 'mine 3']);
+    });
+
+    test('a failed change of capitals keeps the saved workspace', () {
+      final w = _workspace('user-workspace-rename');
+      w.saveWorkspaceAs('Mine');
+      Directory('${Workspace.userWorkspaceFile('MINE').path}.next').createSync();
+      expect(w.renameUserWorkspace('Mine', 'MINE'), 'Mine');
+      expect(w.activeUserWorkspace, 'Mine');
+      expect(_reopened().userWorkspaces.single.name, 'Mine');
     });
 
     test('dragging the panels writes back to the workspace in force', () {

@@ -20,9 +20,11 @@
 //! comes back as a *reason*, never as a sentence: the words are Dart's, from the
 //! arb, the way an import report's reasons are.
 
+mod action;
+
 use flutter_rust_bridge::frb;
 use lumit_core::fx::{registry::PressFrame, settle};
-use lumit_core::model::{Composition, EffectNamespace, Fingerprint, LayerKind, ProjectItem};
+use lumit_core::model::{Composition, Fingerprint, LayerKind, ProjectItem};
 use lumit_core::track::LinkState;
 use uuid::Uuid;
 
@@ -374,170 +376,7 @@ pub fn fire_effect_action(
     param: String,
     frame: Option<u64>,
 ) -> Result<(), BridgeError> {
-    // The clean-up effects' Learn, on the layer's stack or one of its clips'.
-    if let Some(pressed) = crate::api::denoise::try_press(&layer, effect, &param, frame) {
-        return pressed;
-    }
-    let item = layer.item()?;
-    use lumit_core::planes::sources;
-    let fx = sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
-    let shown = sources::behind(&item, effect);
-    let shown = shown.as_deref();
-    // What the effect's Frames row limits an analysis to, if it has one.
-    let span = layer
-        .composition()
-        .ok()
-        .and_then(|comp| lumit_core::planes::source_span(fx, Some(&item), &comp));
-    if fx.effect.match_name == lumit_core::fx::effects::stabilise::MATCH_NAME {
-        return crate::api::stabilise::press(&layer, &item, fx, &param, frame);
-    }
-    // The Roto brush's two go the same way, and so do the Planar
-    // track's four: one doorway, so a press is one crossing whichever effect
-    // made it.
-    if fx.effect.match_name == lumit_core::roto::ROTO_BRUSH {
-        let source = crate::api::roto::source_of(layer.project_id, shown);
-        let range = crate::api::roto::analysis_range(&source, span);
-        return crate::api::roto::press(source, fx, &param, range);
-    }
-    // Extract channels' one button, through the same doorway (docs/08 §3.97):
-    // read the layer's file again and rebuild the four dropdowns from what it
-    // says now.
-    if fx.effect.match_name == "extract_channels" {
-        return match param.as_str() {
-            "reload" => layer.reload_extract_channels(effect),
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // The Planar track's four buttons go the same way as the Camera track's
-    // two: one doorway, so a press is one crossing whichever effect made it.
-    if fx.effect.match_name == lumit_core::track::PLANAR_TRACK {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            PIN => create_corner_pin(layer, effect),
-            TRANSFORM_KEYS => create_transform_keys(layer, effect),
-            ANALYSE => {
-                // A footage layer's file, or a Precomp layer's nested comp,
-                // whose frames are rendered rather than decoded.
-                let item = shown.ok_or(BridgeError::NotFootage)?;
-                let job = match item.kind {
-                    LayerKind::Footage { item: media } => {
-                        let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::planar_job_for(item, path, &fingerprint, true)
-                    }
-                    _ => {
-                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, item, true)
-                    }
-                }
-                .ok_or(BridgeError::NotFootage)?;
-                match lumit_render::track::request(job.within(span)) {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // Track points' two, filed under the instance as the Planar track's are.
-    if fx.effect.match_name == lumit_core::fx::effects::track_points::MATCH_NAME {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            ANALYSE => {
-                let item = shown.ok_or(BridgeError::NotFootage)?;
-                let job = match item.kind {
-                    LayerKind::Footage { item: media } => {
-                        let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::points_job_for(item, fx, path, &fingerprint, true)
-                    }
-                    _ => lumit_render::track::points_job_for_precomp(
-                        &snapshot(&layer)?,
-                        item,
-                        fx,
-                        true,
-                    ),
-                }
-                .ok_or(BridgeError::NotFootage)?;
-                match lumit_render::track::request(job.within(span)) {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // Bake points' two, and a simulation's. The bake reads the document as it stands now.
-    if lumit_core::fx::effects::smoke::bakes_a_walk(&fx.effect.match_name) {
-        return match param.as_str() {
-            CANCEL => {
-                lumit_render::track::cancel(effect);
-                Ok(())
-            }
-            "bake" => {
-                let project = layer.project()?;
-                let doc = project
-                    .read()
-                    .map_err(|_| BridgeError::ReadFailed)?
-                    .store
-                    .snapshot();
-                let asked = crate::project_cache::press(
-                    &project,
-                    doc,
-                    layer.comp_id,
-                    layer.layer_id,
-                    effect,
-                );
-                match asked {
-                    lumit_render::track::Requested::Started => Ok(()),
-                    _ => Err(BridgeError::AnalysisBusy),
-                }
-            }
-            _ => Err(BridgeError::InvalidParam),
-        };
-    }
-    // And the planes tier's two, on the one predicate `lumit_core::planes`
-    // owns rather than a list of names here (docs/impl/addons.md §6.1).
-    if lumit_core::planes::task_of(fx).is_some() {
-        let source = crate::api::roto::source_of(layer.project_id, shown);
-        let range = crate::api::roto::analysis_range(&source, span);
-        return crate::api::planes::press(source, fx, &param, range);
-    }
-    if matches!(fx.effect.namespace, EffectNamespace::Ofx) {
-        return press_plugin(layer, effect, param, frame.unwrap_or(0));
-    }
-    if fx.effect.match_name != lumit_core::track::CAMERA_TRACK {
-        return Err(BridgeError::InvalidParam);
-    }
-    // A Camera track names its source: a footage item, or — on a Precomp
-    // layer — the nested composition, whose frames are rendered rather than
-    // decoded.
-    let media = lumit_core::track::tracked_source_id(&item).ok_or(BridgeError::NotFootage)?;
-    match param.as_str() {
-        CANCEL => {
-            lumit_render::track::cancel(media);
-            Ok(())
-        }
-        ANALYSE => {
-            let item = shown.ok_or(BridgeError::NotFootage)?;
-            let job = match item.kind {
-                LayerKind::Footage { .. } => {
-                    let (path, fingerprint) = media_source(&layer, media)?;
-                    lumit_render::track::job_for(item, path, &fingerprint, true)
-                }
-                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, item, true),
-            }
-            .ok_or(BridgeError::NotFootage)?;
-            match lumit_render::track::request(job.within(span)) {
-                lumit_render::track::Requested::Started => Ok(()),
-                _ => Err(BridgeError::AnalysisBusy),
-            }
-        }
-        _ => Err(BridgeError::InvalidParam),
-    }
+    action::press(layer, effect, param, frame)
 }
 
 /// The document `layer` is in, as it stands now: what an analysis of a nested

@@ -1,14 +1,14 @@
-//! Exact-frame video decoding (docs/impl/media-io.md Â§3-Â§4).
+//! Exact-frame video decoding (docs/impl/media-io.md §3-§4).
 //!
 //! In plain terms: to show frame N, we jump to the nearest keyframe at or
 //! before N (from the frame index), then decode forward, discarding frames
 //! until the exact timestamp matches. "Close enough" comparisons are the
-//! classic off-by-one-frame scrubbing bug â€” we compare pts exactly against
+//! classic off-by-one-frame scrubbing bug — we compare pts exactly against
 //! the index, which came from the same container.
 //!
-//! Decoding itself takes the fastest path the machine offers (Â§4's v1
+//! Decoding itself takes the fastest path the machine offers (§4's v1
 //! baseline): the bitstream is decoded by the graphics card's fixed-function
-//! unit (D3D11VA on Windows, CUDA or VA-API on Linux, VideoToolbox on macOS) and
+//! video hardware when the codec and profile support it, and
 //! the finished picture transferred back to ordinary memory, where the same
 //! conversion the software path uses turns it into RGBA. No hardware, an
 //! unsupported codec or a frame that won't come back falls back to software
@@ -23,15 +23,13 @@ use crate::undated::Count;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
-use rsmpeg::avcodec::{AVCodec, AVCodecContext};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVPacket};
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextInput;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avutil::AVFrame;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::ffi;
-#[cfg(not(target_arch = "wasm32"))]
-use rsmpeg::swscale::SwsContext;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::UnsafeDerefMut;
 
@@ -40,20 +38,30 @@ mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
-mod float;
-#[cfg(not(target_arch = "wasm32"))]
 mod hw;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod planes;
-#[cfg(lumit_ffmpeg_vulkan)]
-mod video;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod vulkan;
 #[cfg(not(target_arch = "wasm32"))]
 use fields::{field_planes, weave_planes};
 pub mod depth;
 #[cfg(not(target_arch = "wasm32"))]
+mod float;
+#[cfg(not(target_arch = "wasm32"))]
 mod scaler;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod thumbnail;
 
 /// How wide a decoded frame's samples are, and what they already mean.
+///
+/// **In plain terms.** Most footage arrives as one byte a channel with the
+/// sRGB curve baked in, and the graphics card undoes that curve on upload. A
+/// few formats do not: an OpenEXR frame is float and already scene-linear, and
+/// rounding it into bytes throws away both the range above white and the
+/// precision a depth pass is made of. This says which of the two a frame is,
+/// so the buffer beside it can stay one `Vec<u8>` either way — the bytes are
+/// the same bytes, there are just four times as many of them per pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PixelFormat {
     /// Four bytes a pixel, sRGB-encoded, straight alpha. Every eight-bit
@@ -104,7 +112,7 @@ pub struct DecodedFrame {
 pub struct LumaFrame {
     pub width: u32,
     pub height: u32,
-    /// Row-major, `width Â· height` long, 0..1.
+    /// Row-major, `width · height` long, 0..1.
     pub luma: Vec<f32>,
 }
 
@@ -118,28 +126,30 @@ pub struct VideoDecoder {
     decoder: AVCodecContext,
     device: Option<std::sync::Arc<hw::Shared>>,
     stream_index: i32,
+    passes_over: bool,
     index: FrameIndex,
     next_sequential: Option<usize>,
     damage: damaged::Damage,
     undated: bool,
     seek_lead: i64,
+    resume_threads_at: Option<usize>,
     /// The picture handed out last, with its pts. A conformed variable frame
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
     last: Option<(i64, AVFrame)>,
+    reference_packet: Option<AVPacket>,
     /// How many times this decoder has had to seek. Exposed by [`Self::seeks`]
     /// because seeking is the difference between realtime playback and a
     /// slideshow, and "did that need a seek?" is a far steadier thing to assert
     /// than "was that fast?".
     seeks: usize,
-    resume_threads_at: Option<usize>,
-    passes_over: bool,
     /// Whether the last frame handed out came from the graphics card's video
-    /// unit (docs/impl/media-io.md Â§4). Diagnostic. The pixels and the pts
+    /// unit (docs/impl/media-io.md §4). Diagnostic. The pixels and the pts
     /// logic are identical either way.
     hardware: bool,
-    #[cfg(lumit_ffmpeg_vulkan)]
-    video_verified: bool,
+    keep_surface: bool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    _media_device: Option<vulkan::renderer_device::MediaDevice>,
     /// What this reads, for the software decoder that checks a device.
     src: MediaSource,
     /// The last frames copied back from the graphics card, filled again once
@@ -164,41 +174,49 @@ pub struct VideoDecoder {
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REACH: usize = 30;
 
-/// Build and open a codec context for `codec`/`par`, with a hardware device
-/// attached when `device` names one and it suits the stream. A context that
-/// fails to open is unusable, which is why the caller retries with a fresh
-/// one in software rather than reusing this one.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_codec_ctx(
     codec: &AVCodec,
     par: &rsmpeg::avcodec::AVCodecParameters,
-    device: Option<hw::HwKind>,
+    device: Option<hw::HwKind<'_>>,
     single_frame: bool,
 ) -> Result<(AVCodecContext, Option<std::sync::Arc<hw::Shared>>), MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
-    let device = device.and_then(|kind| hw::attach(codec, par, &mut ctx, kind));
-    let several = !single_frame && crate::undated::threads_keep_its_colour(par.codec_id);
-    let threads = if several && ctx.hw_device_ctx.is_null() {
-        thread_cap(par.width, par.height)
-    } else {
-        1
+    let inline_video = cfg!(all(
+        feature = "desktop-vulkan",
+        any(windows, target_os = "linux")
+    )) && matches!(
+        device,
+        Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_)))
+    ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
+    let several =
+        !single_frame && !inline_video && crate::undated::threads_keep_its_colour(par.codec_id);
+    let shared = match device {
+        Some(kind) => hw::attach(codec, par, &mut ctx, kind)?,
+        None => None,
     };
-    // Library-default libav is SINGLE-threaded (unlike the ffmpeg CLI), so this
-    // asks for threads: 0 for one a core, fewer where a frame is big enough
-    // that a picture in flight per thread costs more than the speed is worth.
-    // SAFETY: plain field write on the owned, not-yet-opened context â€” the
-    // same pattern rsmpeg's own setters use.
+    // A platform decoder keeps its own pictures in flight, so threads only add to them.
+    let platform = shared.is_some();
+    // Frame threading reads beyond the requested timestamp before libavcodec
+    // returns it. The video engine schedules references itself, and a
+    // single-frame reference check has no use for that lead.
+    // SAFETY: this context is owned, not yet opened, and only its thread
+    // count is written.
     #[allow(unsafe_code)]
     unsafe {
-        ctx.deref_mut().thread_count = threads;
+        ctx.deref_mut().thread_count = if several && !platform {
+            thread_cap(par.width, par.height)
+        } else {
+            1
+        };
     }
     if ctx.hw_device_ctx.is_null() && par.codec_id == ffi::AV_CODEC_ID_HEVC {
         crate::alpha::ask_for_it(&mut ctx);
     }
     ctx.open(None)
-        .inspect_err(|_| hw::retire(device.as_deref()))?;
-    Ok((ctx, device))
+        .inspect_err(|_| hw::retire(shared.as_deref()))?;
+    Ok((ctx, shared))
 }
 
 /// How many decode threads a frame this size may have, or 0 to leave it to
@@ -238,6 +256,10 @@ pub fn set_hardware_decode(allow: bool) {
     HARDWARE_DECODE.store(allow, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub fn hardware_decode_enabled() -> bool {
+    HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static HARDWARE_REPORT: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
 
 /// Send hardware decode's diagnostic lines to `sink`. The bridge sets it, so
@@ -249,8 +271,7 @@ pub fn report_hardware_to(sink: fn(&str)) {
 #[cfg(not(target_arch = "wasm32"))]
 impl VideoDecoder {
     pub fn open(src: impl Into<MediaSource>, index: FrameIndex) -> Result<Self, MediaError> {
-        let allow = HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed);
-        Self::open_with(src, index, allow)
+        Self::open_with(src, index, hardware_decode_enabled())
     }
 
     /// As [`Self::open`], with hardware decode refusable. What the hw/sw
@@ -260,97 +281,155 @@ impl VideoDecoder {
         index: FrameIndex,
         allow_hardware: bool,
     ) -> Result<Self, MediaError> {
-        Self::open_on(src, index, allow_hardware.then_some(hw::HwKind::Platform))
+        Self::open_platform_reader(src, index, allow_hardware, None).map(|(reader, _)| reader)
     }
 
-    #[cfg(windows)]
-    pub fn open_on_adapter(
+    fn open_platform_reader(
         src: impl Into<MediaSource>,
         index: FrameIndex,
-        adapter: fn() -> Option<u32>,
-    ) -> Result<Self, MediaError> {
-        let allow = HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed);
-        Self::open_on(src, index, allow.then_some(hw::HwKind::Adapter(adapter)))
+        allow_hardware: bool,
+        width: Option<u32>,
+    ) -> Result<(Self, bool), MediaError> {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if let Some(device) = allow_hardware
+            .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
+            .flatten()
+        {
+            let reference = device.reference();
+            let kind = Some(hw::HwKind::Readback(Some(&reference)));
+            let (mut reader, reduced) = Self::open_reader(src, index, kind, width, false)?;
+            reader._media_device = Some(device);
+            return Ok((reader, reduced));
+        }
+        Self::open_reader(
+            src,
+            index,
+            allow_hardware.then_some(hw::HwKind::Readback(None)),
+            width,
+            false,
+        )
     }
 
-    #[cfg(all(windows, feature = "vulkan-video"))]
-    pub fn open_on_video(
-        src: impl Into<MediaSource>,
-        index: FrameIndex,
-        adapter: fn() -> Option<u32>,
-        device: std::sync::Arc<lumit_gpu::video::VideoDevice>,
-    ) -> Result<Self, MediaError> {
-        #[cfg(lumit_ffmpeg_vulkan)]
-        {
-            let allow = HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed);
-            Self::open_on(
-                src,
-                index,
-                allow.then_some(hw::HwKind::Video(device, adapter)),
-            )
-        }
-        #[cfg(not(lumit_ffmpeg_vulkan))]
-        {
-            drop(device);
-            Self::open_on_adapter(src, index, adapter)
-        }
-    }
-
+    #[cfg(any(windows, target_os = "linux", test))]
     fn open_on(
         src: impl Into<MediaSource>,
         index: FrameIndex,
-        device: Option<hw::HwKind>,
+        device: Option<hw::HwKind<'_>>,
     ) -> Result<Self, MediaError> {
+        Self::open_reader(src, index, device, None, false).map(|(reader, _)| reader)
+    }
+
+    fn open_reader(
+        src: impl Into<MediaSource>,
+        index: FrameIndex,
+        device: Option<hw::HwKind<'_>>,
+        thumbnail_width: Option<u32>,
+        single_frame: bool,
+    ) -> Result<(Self, bool), MediaError> {
         let src = src.into();
         // The source says how its frames are read, whoever built the index.
         let mut index = index;
         index.interpret = src.interpret;
-        let input = crate::known::open(&src)?;
-        let (stream_index, par, codec) = crate::undated::picture(&input)
+        let mut input = crate::known::open(&src)?;
+        let (stream_index, time_base, par, codec, alpha) = crate::undated::picture(&input)
             .and_then(|at| input.streams().get(at))
-            .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
+            .map(|s| {
+                let alpha = crate::alpha::beside_the_picture(&src, s);
+                (
+                    s.index,
+                    s.time_base,
+                    s.codecpar().clone(),
+                    crate::alpha::decoder(s),
+                    alpha,
+                )
+            })
             .ok_or(MediaError::NoStreams)?;
-        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        let device = device.filter(|_| !crate::alpha::in_a_layer(&src, &par));
-        // Hardware first; a context that fails to open with the device attached
-        // is rebuilt fresh in software (fallback, not error â€” Â§4).
-        let (decoder, device) = open_codec_ctx(&codec, &par, device, false)
-            .or_else(|_| open_codec_ctx(&codec, &par, None, false))?;
+        let keep_surface = matches!(device, Some(hw::HwKind::Vulkan(_)));
+        if alpha && keep_surface {
+            return Err(MediaError::Ffmpeg(
+                "the card reads no alpha kept beside the picture".into(),
+            ));
+        }
+        let device = device.filter(|_| !alpha);
         let coded = (
             u32::try_from(par.width).unwrap_or(0),
             u32::try_from(par.height).unwrap_or(0),
         );
+        for stream in input.streams_mut() {
+            if stream.index != stream_index {
+                #[allow(clippy::unnecessary_cast)]
+                stream.set_discard(ffi::AVDISCARD_ALL as i32);
+            }
+        }
         let own = crate::probe::stand_in_size(input.metadata(), coded);
         let turns = crate::exif::quarter_turns(&src, &par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
+        let small = thumbnail_width
+            .filter(|_| {
+                matches!(device, Some(hw::HwKind::Readback(None)))
+                    && src.interpret.is_plain()
+                    && own.is_none()
+                    && run.is_none()
+            })
+            .and_then(|width| thumbnail::reduced_decoder(&par, time_base, width));
+        let reduced = small.is_some();
+        let (decoder, shared) = match small {
+            Some(decoder) => (decoder, None),
+            None => {
+                let codec =
+                    codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+                let alternate = match device {
+                    Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_))) => {
+                        hw::vulkan_decoder(&codec)
+                    }
+                    _ => None,
+                };
+                let preferred = alternate.as_ref().unwrap_or(&codec);
+                match open_codec_ctx(preferred, &par, device, single_frame) {
+                    Err(_) if !keep_surface && device.is_some() => {
+                        let platform = matches!(device, Some(hw::HwKind::Readback(Some(_))))
+                            .then_some(hw::HwKind::Readback(None));
+                        open_codec_ctx(&codec, &par, platform, single_frame)
+                            .or_else(|_| open_codec_ctx(&codec, &par, None, single_frame))?
+                    }
+                    result => result?,
+                }
+            }
+        };
         let undated = crate::undated::is_undated(&input, par.codec_id);
         let seek_lead = crate::undated::seek_lead(&input, &par, index.median_delta);
-        Ok(Self {
-            input,
-            decoder,
-            device,
-            stream_index,
-            index,
-            next_sequential: Some(0),
-            damage: Default::default(),
-            undated,
-            seek_lead,
-            last: None,
-            seeks: 0,
-            resume_threads_at: None,
-            passes_over: !undated
-                && matches!(par.codec_id, ffi::AV_CODEC_ID_H264 | ffi::AV_CODEC_ID_HEVC),
-            hardware: false,
-            #[cfg(lumit_ffmpeg_vulkan)]
-            video_verified: false,
-            own,
-            turns,
-            stored: own.unwrap_or(coded),
-            run,
-            src,
-            spare: Vec::new(),
-            scalers: Default::default(),
-        })
+        Ok((
+            Self {
+                resume_threads_at: None,
+                damage: Default::default(),
+                undated,
+                seek_lead,
+                input,
+                decoder,
+                device: shared,
+                stream_index,
+                passes_over: !reduced
+                    && !undated
+                    && matches!(par.codec_id, ffi::AV_CODEC_ID_H264 | ffi::AV_CODEC_ID_HEVC),
+                index,
+                next_sequential: Some(0),
+                last: None,
+                reference_packet: None,
+                seeks: 0,
+                hardware: false,
+                keep_surface,
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                _media_device: None,
+                own,
+                turns,
+                stored: own.unwrap_or(coded),
+                run,
+                src,
+                spare: Vec::new(),
+                scalers: Default::default(),
+            },
+            reduced,
+        ))
     }
 
     pub fn frame_count(&self) -> usize {
@@ -361,8 +440,6 @@ impl VideoDecoder {
         self.seeks
     }
 
-    /// Let go of the RGBA frame kept only to make the next frame sooner, for
-    /// a decoder that sits idle. Nothing it hands back changes.
     pub fn let_go_of_rgba(&mut self) {
         self.scalers.let_go_of_rgba();
     }
@@ -372,7 +449,7 @@ impl VideoDecoder {
     }
 
     /// Decode exactly frame `n`, optionally scaled to `target_width`
-    /// (aspect-preserving) â€” true raster downsampling for preview resolution.
+    /// (aspect-preserving) — true raster downsampling for preview resolution.
     ///
     /// `n` counts the source's frames as it is interpreted
     /// (`crate::interpret`): a field, a film frame with its pulldown removed,
@@ -457,8 +534,8 @@ impl VideoDecoder {
         Ok(finish(frame, &it))
     }
 
-    /// Decode exactly frame `n` as luma at the file's own raster size â€” the
-    /// tracker's tap (docs/impl/tracking.md Â§1: source raster pixels, no
+    /// Decode exactly frame `n` as luma at the file's own raster size — the
+    /// tracker's tap (docs/impl/tracking.md §1: source raster pixels, no
     /// comp scaling).
     ///
     /// Deliberately unscaled: the tracker measures sub-pixel motion in *source*
@@ -474,20 +551,22 @@ impl VideoDecoder {
             return Ok(luma_of(&self.frame_rgba(n, None)?));
         }
         let brightness = |frame: &AVFrame| {
-            if is_float(frame.format) {
+            if scaler::is_float(frame.format) {
                 let read = finish(convert_rgba(frame, None, None)?, &it);
                 return Ok(luma_of(&read));
             }
-            convert_luma(frame)
+            scaler::convert_luma(frame)
         };
         if it.is_plain() {
-            return brightness(&self.frame_exact(n)?);
+            let frame = self.frame_exact(n)?;
+            return brightness(&frame);
         }
         // A reading that only renumbers the file's frames, or changes what
         // their alpha or their numbers mean, has the same brightness in the
         // same place: the file's own frame is the answer, at its own size.
         if let (Pick::Whole(raw), None) = (it.pick(n, self.index.entries.len()), it.pixel_aspect) {
-            return brightness(&self.frame_exact(raw)?);
+            let frame = self.frame_exact(raw)?;
+            return brightness(&frame);
         }
         let frame = self.frame_rgba(n, None)?;
         Ok(luma_of(&frame))
@@ -511,17 +590,6 @@ impl VideoDecoder {
     /// read, as a dropped frame of a game capture often is, draws the nearest
     /// earlier frame that does, or at the start of the run the next one.
     fn frame_exact(&mut self, n: usize) -> Result<AVFrame, MediaError> {
-        let frame = self.frame_for_planes(n)?;
-        #[cfg(lumit_ffmpeg_vulkan)]
-        if frame.format == ffi::AV_PIX_FMT_VULKAN {
-            return self
-                .download(n, frame)
-                .or_else(|e| self.again_in_software(n, e));
-        }
-        Ok(frame)
-    }
-
-    fn frame_for_planes(&mut self, n: usize) -> Result<AVFrame, MediaError> {
         let failed = match self.decode_exact(n) {
             Ok(frame) => {
                 self.note_frame(n, false);
@@ -561,7 +629,9 @@ impl VideoDecoder {
     /// in software, and that error is the one returned.
     fn decode_exact(&mut self, n: usize) -> Result<AVFrame, MediaError> {
         match self.decode_exact_once(n) {
-            Err(e) if !self.decoder.hw_device_ctx.is_null() => self.again_in_software(n, e),
+            Err(e) if !self.keep_surface && !self.decoder.hw_device_ctx.is_null() => {
+                self.again_in_software(n, e)
+            }
             done => done,
         }
     }
@@ -569,14 +639,19 @@ impl VideoDecoder {
     /// Decode exactly frame `n` and hand back the picture both taps convert
     /// from, hardware frames transferred to system memory and brought to the
     /// samples software gives ([`hw::to_software_layout`]).
-    fn walk_to(&mut self, n: usize) -> Result<Option<AVFrame>, MediaError> {
+    fn walk_to(
+        &mut self,
+        n: usize,
+        interrupted: &impl Fn() -> bool,
+    ) -> Result<Option<AVFrame>, MediaError> {
         let want_pts = self
             .index
             .pts_of_frame(n)
             .ok_or_else(|| MediaError::Ffmpeg(format!("frame {n} out of range")))?;
 
         // The same picture as last time, which the decoder cannot give twice.
-        // The decoder has not moved, so it reads on from where it was.
+        // The decoder itself has not moved, so where it reads on from is left
+        // as it was.
         if let Some((pts, frame)) = &self.last {
             if *pts == want_pts {
                 return Ok(Some(frame.clone()));
@@ -585,21 +660,21 @@ impl VideoDecoder {
 
         #[cfg(windows)]
         self.detach_if_moved()?;
-        let key = self.sound_keyframe(n);
+        let (key, key_pts) = self.sound_keyframe(n)?;
 
         // **Seek only when it actually saves work.** The decoder is already
         // positioned somewhere; a seek costs a backwards jump *and* a
         // `flush_buffers`, after which the frames between the keyframe and `n`
         // have to be decoded anyway. So it only pays when the keyframe is ahead
-        // of where we already are â€” otherwise decoding forward from here is
+        // of where we already are — otherwise decoding forward from here is
         // strictly less work.
         //
         // **Why this matters far more than it looks.** Playing forward while
-        // dropping frames â€” which is exactly what adaptive playback does the
-        // moment it falls behind â€” asks for n, then n+2, then n+3, and the old
+        // dropping frames — which is exactly what adaptive playback does the
+        // moment it falls behind — asks for n, then n+2, then n+3, and the old
         // condition (`next_sequential != Some(n)`) called every one of those a
         // seek. Measured on 1080p60: 4.4 ms a frame decoding sequentially
-        // (227 fps), 92 ms a frame when every request seeks (11 fps) â€” twenty
+        // (227 fps), 92 ms a frame when every request seeks (11 fps) — twenty
         // times slower. So the first dropped frame made decoding twenty times
         // more expensive, which dropped more frames, which seeked further. The
         // whole collapse followed from one frame arriving late.
@@ -622,15 +697,12 @@ impl VideoDecoder {
             }
         }
         if need_seek || restart {
-            let key_pts = self
-                .index
-                .pts_of_frame(key)
-                .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
             let target = (key_pts - self.seek_lead).max(key_pts.min(0));
             if !self.seek_to(key, target)? {
                 return Ok(None);
             }
             self.decoder.flush_buffers();
+            self.reference_packet = None;
             self.next_sequential = Some(key);
             self.seeks += 1;
             self.damage.sought();
@@ -641,8 +713,9 @@ impl VideoDecoder {
         let from = self.next_sequential.filter(|_| self.undated);
         let mut arriving = Count::new(&self.index, from, may_be_leftover);
         loop {
-            let frame = match self.next_decoded_frame(want_pts) {
+            let frame = match self.next_decoded_frame(want_pts, interrupted) {
                 Ok(frame) => frame,
+                Err(MediaError::Interrupted) => return Err(MediaError::Interrupted),
                 Err(_) if self.stop_passing_over() => return Ok(None),
                 Err(e) => return self.past_damage(n, key, walk, Err(e)),
             };
@@ -653,19 +726,8 @@ impl VideoDecoder {
             } else {
                 counted.unwrap_or(frame.best_effort_timestamp)
             };
-            if self.missed_keyframe(key, &mut walk, pts) {
+            if self.missed_keyframe(key, key_pts, &mut walk, pts) {
                 return Ok(None);
-            }
-            #[cfg(lumit_ffmpeg_vulkan)]
-            if frame.format == ffi::AV_PIX_FMT_VULKAN && !self.video_verified {
-                if self.index.pts_of_frame(key) == Some(pts) {
-                    self.download(key, frame.clone())?;
-                    self.video_verified = true;
-                } else if pts == want_pts {
-                    return Err(MediaError::Ffmpeg(
-                        "missing Vulkan verification keyframe".into(),
-                    ));
-                }
             }
             if pts == want_pts {
                 self.next_sequential = Some(n + 1);
@@ -711,64 +773,6 @@ impl VideoDecoder {
             };
         }
     }
-}
-
-/// The luma tap: the same swscale call the RGBA path makes, asking for gray8 at
-/// the source's own size, then a byte-to-0..1 map.
-///
-/// One conversion for every pixel format rather than a fast path for planar YUV
-/// and a fallback for the rest: for yuv420p â€” which is what the software and the
-/// repacked hardware path both produce â€” swscale's gray8 output *is* the Y
-/// plane, so the branch would buy nothing but a second thing to keep correct.
-#[cfg(not(target_arch = "wasm32"))]
-fn convert_luma(frame: &AVFrame) -> Result<LumaFrame, MediaError> {
-    let (w, h) = (frame.width, frame.height);
-    let mut sws = SwsContext::get_context(
-        w,
-        h,
-        frame.format,
-        w,
-        h,
-        ffi::AV_PIX_FMT_GRAY8,
-        ffi::SWS_POINT,
-        None,
-        None,
-        None,
-    )
-    .ok_or_else(|| MediaError::Ffmpeg("gray8 context creation failed".into()))?;
-    let mut out = AVFrame::new();
-    out.set_width(w);
-    out.set_height(h);
-    out.set_format(ffi::AV_PIX_FMT_GRAY8);
-    out.alloc_buffer()
-        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-    sws.scale_frame(frame, 0, h, &mut out)?;
-
-    let stride = usize::try_from(out.linesize[0]).unwrap_or(0);
-    let width = u32::try_from(w).unwrap_or(0);
-    let height = u32::try_from(h).unwrap_or(0);
-    let row_bytes = width as usize;
-    let buf_len = stride
-        .checked_mul(height as usize)
-        .ok_or_else(|| MediaError::Ffmpeg("luma frame buffer size overflow".into()))?;
-    let data = unsafe_data_slice(&out, buf_len)?;
-    let tight = copy_tight_rows(data, stride, row_bytes, height as usize)?;
-    Ok(LumaFrame {
-        width,
-        height,
-        luma: tight.iter().map(|v| f32::from(*v) / 255.0).collect(),
-    })
-}
-
-/// Whether this pixel format carries float samples â€” an OpenEXR frame, and
-/// anything else ffmpeg hands back as float.
-///
-/// Read off libav's own descriptor rather than matched against a list of
-/// format constants, so a float format nobody here has heard of is still
-/// recognised as one.
-#[cfg(not(target_arch = "wasm32"))]
-fn is_float(format: i32) -> bool {
-    crate::probe::pix_fmt_flag(format, ffi::AV_PIX_FMT_FLAG_FLOAT)
 }
 
 /// The size a frame is converted to: `target_width` wide if that is narrower
@@ -921,7 +925,7 @@ fn unsafe_plane_slice(frame: &AVFrame, plane: usize, len: usize) -> Result<&[u8]
 /// Copy tight rows out of a stride-padded buffer into a packed `Vec`. A
 /// well-behaved swscale output always satisfies `stride >= row_bytes` and
 /// `data.len() >= stride * height`, but we never trust that with a bare
-/// slice index (docs/14-ENGINEERING-RULES.md Â§4: no panics) â€” an
+/// slice index (docs/14-ENGINEERING-RULES.md §4: no panics) — an
 /// inconsistency here becomes a typed error instead of an out-of-bounds
 /// read.
 #[cfg(not(target_arch = "wasm32"))]

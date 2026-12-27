@@ -190,7 +190,7 @@ class LibraryConflict {
 const int _largest = 95000000;
 
 const Map<LibraryKind, Set<String>> _extensions = {
-  LibraryKind.presets: {'.lumfx', '.lummat', '.lumgrp', '.lumngrp'},
+  LibraryKind.presets: {'.lumfx', '.lummat', '.lumgrp', '.lumngrp', '.lumprop'},
   LibraryKind.styles: {'.lumstyle'},
   LibraryKind.themes: {'.lumtheme'},
   LibraryKind.fonts: {'.ttf', '.otf', '.ttc', '.otc'},

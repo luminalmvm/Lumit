@@ -75,7 +75,14 @@ fn layer(doc: &mut Document, comp: Uuid, kind: LayerKind, audio_only: bool) -> U
 }
 
 fn row(doc: &mut Document, comp: Uuid, clips: Vec<Clip>) -> Uuid {
-    layer(doc, comp, LayerKind::Sequence { clips }, true)
+    layer(
+        doc,
+        comp,
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
+        true,
+    )
 }
 
 fn clip(item: Uuid, source_in: i64, source_out: i64, place: i64) -> Clip {
@@ -127,7 +134,7 @@ fn a_cut_says_the_words_its_heard_clips_play() {
         &mut doc,
         c,
         LayerKind::Sequence {
-            clips: vec![picture],
+            clips: vec![picture].into(),
         },
         false,
     );
@@ -184,7 +191,7 @@ fn retimed_clips_say_their_words_where_the_map_puts_them() {
         extra: serde_json::Map::new(),
     });
     if let LayerKind::Sequence { clips } = &mut layer_mut(&mut doc, c, r).kind {
-        *clips = vec![ramp.clone()];
+        *clips = vec![ramp.clone()].into();
     }
     let words = said(&doc, c);
     assert_eq!(
@@ -199,7 +206,7 @@ fn retimed_clips_say_their_words_where_the_map_puts_them() {
         extra: serde_json::Map::new(),
     });
     if let LayerKind::Sequence { clips } = &mut layer_mut(&mut doc, c, r).kind {
-        *clips = vec![ramp];
+        *clips = vec![ramp].into();
     }
     assert!(said(&doc, c).is_empty());
 }
@@ -282,8 +289,8 @@ const PLAN: &[(&str, i64, i64, f32)] = &[
 ];
 
 /// **The layout edits take.** Tokens tile the cut on frame edges with no
-/// hole, a long silence inside a clip is a pause that leaves each word its
-/// lead, fillers are marked, and shortening a pause takes the middle of the
+/// hole, a pause includes only whole silent
+/// frames, fillers are marked, and shortening a pause takes the middle of the
 /// silence. A hole or an overlap here would delete media nobody selected.
 #[test]
 fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
@@ -303,7 +310,12 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
     let kinds: Vec<TokenKind> = tokens.iter().map(|t| t.kind).collect();
     use TokenKind::{Pause, Word};
     assert_eq!(kinds, [Word, Word, Word, Pause, Word, Word, Word, Word]);
-    assert_eq!((tokens[3].start, tokens[3].end), (ms(1040), ms(1840)));
+    assert_eq!((tokens[3].start, tokens[3].end), (ms(920), ms(2000)));
+    let rate = FrameRate::new(25, 1).unwrap();
+    assert_eq!(
+        shorten_pauses(&tokens, ms(500), ms(0), rate),
+        [(tokens[3].start, tokens[3].end)]
+    );
     let fillers: Vec<Option<Filler>> = tokens.iter().map(|t| t.filler).collect();
     assert_eq!(
         fillers,
@@ -319,7 +331,7 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
         ]
     );
 
-    let cut = shorten_pauses(&tokens, ms(500), ms(200), FrameRate::new(25, 1).unwrap());
+    let cut = shorten_pauses(&tokens, ms(500), ms(200), rate);
     assert_eq!(cut, [(ms(1000), ms(1880))]);
     assert_eq!(
         merged(vec![(ms(0), ms(40)), (ms(40), ms(80)), (ms(200), ms(120))]),
@@ -329,6 +341,26 @@ fn tokens_tile_the_cut_and_mark_pauses_and_fillers() {
     let own = source_tokens(&doc, item, FrameRate::new(25, 1).unwrap(), &Look::default());
     assert_eq!(own.iter().filter(|t| t.kind == Pause).count(), 1);
     assert!(own.iter().all(|t| t.row.is_none()));
+
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[
+            ("take", 0, 194, 1.),
+            ("a", 194, 204, 1.),
+            ("seat", 204, 480, 1.),
+        ],
+    );
+    let own = source_tokens(&doc, item, rate, &Look::default());
+    let placed = super::tokens(&doc, doc.comp(c).unwrap(), &Look::default());
+    for words in [&own[..], &placed[..]] {
+        assert_eq!(words[1].heard, Some((ms(194), ms(204))));
+        assert_eq!((words[1].start, words[1].end), (ms(160), ms(200)));
+        assert!(words[1].tight);
+        assert!(words.windows(2).all(|p| p[0].end == p[1].start));
+        assert!(words.iter().all(|t| t.start < t.end));
+    }
 }
 
 #[test]
@@ -499,7 +531,7 @@ fn two_microphones_pause_between_speakers_and_restore_once() {
         &mut doc,
         c,
         LayerKind::Sequence {
-            clips: vec![broll, after],
+            clips: vec![broll, after].into(),
         },
         false,
     );
@@ -524,12 +556,82 @@ fn two_microphones_pause_between_speakers_and_restore_once() {
         !tokens[1].edit_before,
         "the b-roll cut is not an edit point here"
     );
+    assert!(tokens[3].edit_before);
     let restored = tokens[2].word.unwrap();
     assert_eq!(
         (restored.item, restored.index),
         (bo, 0),
         "the surer of the two"
     );
+}
+
+#[test]
+fn shortening_chooses_the_nearest_safe_duration_before_centring() {
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[
+            ("a", 0, 70, 0.9),
+            ("b", 400, 2300, 0.9),
+            ("c", 2880, 4040, 0.9),
+            ("d", 4180, 4500, 0.9),
+        ],
+    );
+    let c = comp(&mut doc, 30);
+    row(&mut doc, c, vec![clip(item, 0, 4500, 0)]);
+    let rate = FrameRate::new(30, 1).unwrap();
+    let look = Look {
+        pause: ms(0),
+        show_removed: false,
+    };
+    let tokens = tokens(&doc, doc.comp(c).unwrap(), &look);
+    let at = |frame| rate.time_of_frame(frame).unwrap().0;
+    let cuts = shorten_pauses(&tokens, ms(50), ms(100), rate);
+    assert_eq!(
+        cuts,
+        [(at(4), at(11)), (at(71), at(85)), (at(123), at(124))]
+    );
+    assert_eq!(shorten_pauses(&tokens, ms(330), ms(100), rate), [cuts[1]]);
+    assert_eq!(
+        shorten_pauses(&tokens, ms(0), ms(320), rate),
+        [(at(74), at(82))]
+    );
+}
+
+#[test]
+fn closing_a_pause_once_leaves_no_more_frames_to_cut() {
+    let mut doc = Document::new();
+    let item = footage(&mut doc);
+    transcribe(
+        &mut doc,
+        item,
+        "en",
+        &[("one", 0, 205, 0.9), ("two", 395, 600, 0.9)],
+    );
+    let c = comp(&mut doc, 25);
+    row(&mut doc, c, vec![clip(item, 0, 600, 0)]);
+    let look = Look {
+        pause: ms(50),
+        show_removed: false,
+    };
+    let before = tokens(&doc, doc.comp(c).unwrap(), &look);
+    let pause = before.iter().find(|t| t.kind == TokenKind::Pause).unwrap();
+    assert_eq!((pause.start, pause.end), (ms(240), ms(360)));
+
+    let cut = comp(&mut doc, 25);
+    row(
+        &mut doc,
+        cut,
+        vec![clip(item, 0, 240, 0), clip(item, 360, 600, 240)],
+    );
+    let after = tokens(&doc, doc.comp(cut).unwrap(), &look);
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().all(|t| t.kind == TokenKind::Word));
+    assert_eq!(after[0].heard.unwrap().1, ms(205));
+    assert_eq!(after[1].heard.unwrap().0, ms(275));
 }
 
 #[test]
