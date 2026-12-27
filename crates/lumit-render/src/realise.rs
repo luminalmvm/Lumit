@@ -43,9 +43,9 @@ pub(crate) mod dof;
 pub(crate) mod scene;
 
 /// One `node_graph` op's own walk, as [`crate::fxops::run_ops`] calls it: the
-/// picture in, its raster, and the picture out. Borrowed for as long as the
+/// picture in, where the frame lies in it, and the picture out. Borrowed for as long as the
 /// draw the plan came from.
-type GraphClosure<'a> = Box<dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture + 'a>;
+type GraphClosure<'a> = Box<dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture + 'a>;
 
 /// Where a node graph box's picture sits, in raster pixels from the frame's
 /// top-left corner.
@@ -426,7 +426,7 @@ impl Realiser<'_> {
             // closures are built here exactly as they are for a layer's own
             // stack.
             let plans = self.graph_closures(l, tw);
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+            let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                 plans.iter().map(|f| &**f).collect();
             // The adjustment's own stack, coverage and blend all run on the
             // ACTUAL raster: `adjust_blend` reads its three inputs texel by

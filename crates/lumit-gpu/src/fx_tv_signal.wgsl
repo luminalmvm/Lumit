@@ -157,8 +157,8 @@ fn forward(u: u32, v: u32) -> vec2<i32> {
         let du = f32(u) + 0.5 - f32(p.i[2].x) * 0.5;
         let dv = f32(v) + 0.5 - f32(p.i[2].y) * 0.5;
         pt = vec2<f32>(
-            f32(wh.x) * 0.5 + du * p.f[1].x - dv * p.f[1].y,
-            f32(wh.y) * 0.5 + du * p.f[1].y + dv * p.f[1].x,
+            p.f[3].x + du * p.f[1].x - dv * p.f[1].y,
+            p.f[3].y + du * p.f[1].y + dv * p.f[1].x,
         );
     } else {
         var r = v;
@@ -182,12 +182,11 @@ fn forward(u: u32, v: u32) -> vec2<i32> {
 }
 
 fn inverse(x: i32, y: i32) -> vec2<i32> {
-    let wh = size();
     let path = p.i[1].x;
     var uv: vec2<f32>;
     if (path == 0) {
-        let dx = f32(x) + 0.5 - f32(wh.x) * 0.5;
-        let dy = f32(y) + 0.5 - f32(wh.y) * 0.5;
+        let dx = f32(x) + 0.5 - p.f[3].x;
+        let dy = f32(y) + 0.5 - p.f[3].y;
         uv = floor(vec2<f32>(
             f32(p.i[2].x) * 0.5 + dx * p.f[1].x + dy * p.f[1].y,
             f32(p.i[2].y) * 0.5 - dx * p.f[1].y + dy * p.f[1].x,
@@ -672,13 +671,14 @@ fn tv_jpeg(
 ) {
     let wh = size();
     let s = p.i[0].z;
-    let x0 = i32(wg.x) * s;
-    let y0 = i32(wg.y) * s;
-    let x1 = min(x0 + s, wh.x);
-    let y1 = min(y0 + s, wh.y);
+    let corner = vec2<i32>(wg.xy) * s - p.i[2].xy;
+    let x0 = max(corner.x, 0);
+    let y0 = max(corner.y, 0);
+    let x1 = min(corner.x + s, wh.x);
+    let y1 = min(corner.y + s, wh.y);
     let tx = i32(lid.x);
     let ty = i32(lid.y);
-    let hit = nc_hash01(bitcast<u32>(p.i[1].x), 13u, i32(wg.x), i32(wg.y), p.i[1].y) < p.f[0].x;
+    let hit = nc_hash01(bitcast<u32>(p.i[1].x), 13u, i32(wg.x) - p.i[2].z, i32(wg.y) - p.i[2].w, p.i[1].y) < p.f[0].x;
     if (!hit) {
         for (var y = y0 + ty; y < y1; y = y + 8) {
             for (var x = x0 + tx; x < x1; x = x + 8) {
@@ -757,7 +757,7 @@ fn grain_at(x: i32, y: i32) -> f32 {
     var sum = 0.0;
     var total = 0.0;
     for (var o = 0; o < p.i[0].z; o = o + 1) {
-        let n = nc_perlin3(seed, u32(o), (f32(x) + 0.5) * f, (f32(y) + 0.5) * f, p.f[0].z, p.i[1].x);
+        let n = nc_perlin3(seed, u32(o), (f32(x - p.i[2].x) + 0.5) * f, (f32(y - p.i[2].y) + 0.5) * f, p.f[0].z, p.i[1].x);
         sum = sum + n * a;
         total = total + a;
         f = f * 2.0;

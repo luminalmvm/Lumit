@@ -392,6 +392,7 @@ impl SpriteFlare {
     /// untouched input.
     pub fn frame(p: Params<'_>) -> Frame {
         let s = Self::read(p);
+        let flicker_speed = crate::fx::drivers::pace::pace(p, s.flicker_speed);
         let px_scale = p.float(Self::DERIVED_PX_SCALE, 1.0).max(1e-6);
         let time = p.float(Self::DERIVED_TIME, 0.0);
         let mix = (s.mix / 100.0).clamp(0.0, 1.0);
@@ -400,7 +401,7 @@ impl SpriteFlare {
                 * value3(
                     s.flicker_seed.max(0) as u32,
                     0,
-                    time * s.flicker_speed,
+                    time * flicker_speed,
                     0.0,
                     0.0,
                     0,
@@ -872,6 +873,7 @@ impl EffectDef for SpriteFlareDef {
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(SpriteFlare::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         push(SpriteFlare::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "flicker_speed", push);
         let mode = match cx.inst.param("light_from") {
             Some(EffectValue::Choice(c)) => *c,
             _ => POINT,

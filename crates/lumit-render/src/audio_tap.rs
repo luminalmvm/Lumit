@@ -407,16 +407,18 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
         &self,
         layer: Option<Uuid>,
         clip: Option<Uuid>,
+        by: f64,
         half: f64,
         out: &mut Vec<f32>,
     ) -> Option<f64> {
-        if half <= 0.0 || half.is_nan() || !self.t_comp.is_finite() {
+        let centre = self.t_comp + by;
+        if half <= 0.0 || half.is_nan() || !centre.is_finite() {
             return None;
         }
         let rate = f64::from(TAP_RATE);
         let (first, last) = (
-            ((self.t_comp - half) * rate).ceil() as i64,
-            ((self.t_comp + half) * rate).ceil() as i64,
+            ((centre - half) * rate).ceil() as i64,
+            ((centre + half) * rate).ceil() as i64,
         );
         let mixed = self.sum(layer, clip, first, last)?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
@@ -790,7 +792,7 @@ mod tests {
 
         let read = |layer, clip| {
             let mut out = Vec::new();
-            let rate = tap.strip(layer, clip, 0.05, &mut out);
+            let rate = tap.strip(layer, clip, 0.0, 0.05, &mut out);
             (rate, out)
         };
         let (rate, whole) = read(None, None);
@@ -798,7 +800,7 @@ mod tests {
         assert!(loudest(&whole) > 0.01, "the two tones are heard");
 
         let mut mixed = Vec::new();
-        assert_eq!(tap.mix(0.05, &mut mixed), rate);
+        assert_eq!(tap.mix(0.0, 0.05, &mut mixed), rate);
         assert_eq!(mixed, whole, "mix is strip with neither filter set");
 
         let (loud_rate, loud) = read(Some(rows[0]), None);
@@ -864,7 +866,7 @@ mod tests {
             let doc = Arc::new(doc.clone());
             let comp = doc.comp(comp).expect("comp");
             let mut out = Vec::new();
-            DocumentAudio::new(&doc, comp, 1.5).strip(None, None, 0.05, &mut out);
+            DocumentAudio::new(&doc, comp, 1.5).strip(None, None, 0.0, 0.05, &mut out);
             (loudest(&out), mix_fingerprint(&doc, comp))
         };
 

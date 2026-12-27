@@ -219,9 +219,9 @@ fn plan(project: Uuid, items: &[Uuid], options: &BridgeTranscribeOptions) -> Vec
         .into_iter()
         .map(|found| {
             let found = found?;
-            let fingerprint = found
-                .fingerprint
-                .or_else(|| lumit_project::fingerprint_path(&found.path).ok());
+            let fingerprint = lumit_project::fingerprint_path(&found.path)
+                .ok()
+                .or(found.fingerprint);
             Some(Plan {
                 item: found.item,
                 seconds: seconds_of(found.source).max(0.0),

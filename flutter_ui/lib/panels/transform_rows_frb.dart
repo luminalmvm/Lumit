@@ -58,10 +58,6 @@ import 'expression_editor.dart'
     show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
 
-/// How wide one value cell is. Fixed rather than flexible so the columns line
-/// up down the card, which is what makes a stack of numbers readable.
-const double transformCellWidth = 74;
-
 class TransformAxis {
   final BridgeTransformProp prop;
   final String? suffix;
@@ -643,9 +639,8 @@ class TransformRowFrb extends StatefulWidget {
   final EdgeInsets rowPadding;
 
   /// When set (the Timeline's fold-out), the value cells share this fixed
-  /// span — aligned to both its edges — instead of each taking
-  /// [transformCellWidth], so the values sit exactly under the render-switch
-  /// column group whatever order the groups are dragged into (docs/07 §4.3).
+  /// span, starting at its left edge, so the values sit exactly under the
+  /// render-switch column group whatever order the groups are dragged into (docs/07 §4.3).
   final ValueColumn? valueColumn;
 
   /// Clicking the property's *name* selects it for the graph editor
@@ -930,7 +925,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         ),
         trailing: _linkMark(group, transform),
         controlNeeds:
-            cells.length * transformCellWidth + (cells.length - 1) * 6,
+            cells.length * valueCellWidth + (cells.length - 1) * 6,
       );
       final height = widget.rowHeight;
       return LinkDrop(
@@ -946,6 +941,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // stay where the columns above put them.
     final mark =
         widget.valueColumn == null ? null : _linkMark(group, transform);
+    final words = cells
+        .any((axis) => read(transform, axis.prop) is BridgeScalar_Expression);
     final row = Padding(
       padding: widget.rowPadding,
       child: Row(
@@ -958,7 +955,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
           if (mark != null) mark,
           if (widget.valueColumn case final col?) ...[
             SizedBox(
-              width: _valueAreaWidth(col, cells.length),
+              width: _valueAreaWidth(col, cells.length, words),
               child: Row(
                 children: [
                   for (var i = 0; i < cells.length; i++) ...[
@@ -973,7 +970,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             SizedBox(
                 width: col.width +
                     col.rightInset -
-                    _valueAreaWidth(col, cells.length)),
+                    _valueAreaWidth(col, cells.length, words)),
           ] else
             for (final axis in cells) ...[
               const SizedBox(width: 6),
@@ -996,8 +993,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// How much room the row's value boxes take in the Timeline's fold-out.
   ///
-  /// **The Modes column is a minimum, not a cage.** One box fills the column
-  /// exactly. A row of more than one asks for [transformCellWidth] each, and
+  /// **The Modes column is a minimum, not a cage.** Every box asks for
+  /// [valueCellWidth], and an expression, which is words, fills the column.
+  /// A row of more than one
   /// **runs on to the right** rather than squeezing — into room a property row
   /// has going spare anyway, since it draws no matte, no blend and no parent
   /// under those columns. Half the column each is narrower than a value well
@@ -1007,10 +1005,10 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// Capped at what the outline actually holds ([ValueColumn.rightInset] is
   /// everything to the right of the Modes column), so a narrow outline gives
   /// back the squeeze rather than pushing the boxes off the panel.
-  double _valueAreaWidth(ValueColumn col, int cells) {
-    final wanted = cells * transformCellWidth + (cells - 1) * 4;
-    if (wanted <= col.width) return col.width;
-    return math.min(wanted, col.width + col.rightInset);
+  double _valueAreaWidth(ValueColumn col, int cells, bool words) {
+    final wanted = cells * valueCellWidth + (cells - 1) * 4;
+    return math.min(
+        words ? math.max(wanted, col.width) : wanted, col.width + col.rightInset);
   }
 
   Widget _cell(BridgeTransform transform, TransformAxis axis, int frame,
@@ -1064,7 +1062,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         );
       }
       return SizedBox(
-        width: fixed ? transformCellWidth : null,
+        width: fixed ? valueCellWidth : null,
         child: DragValueField(
           key: ValueKey<String>('${widget.keyPrefix}-${axis.prop.name}'),
           value: static_,
@@ -1117,7 +1115,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       );
     }
     return SizedBox(
-      width: fixed ? transformCellWidth : null,
+      width: fixed ? valueCellWidth : null,
       child: KeyedValueField(
         fieldKey: ValueKey<String>('${widget.keyPrefix}-${axis.prop.name}'),
         value: sampled,
