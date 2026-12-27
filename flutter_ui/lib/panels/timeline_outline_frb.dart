@@ -987,7 +987,7 @@ Widget timelinePropertyRow({
     return ValueListenableBuilder<int>(
       valueListenable: ui.playheadFrame,
       builder: (_, frame, __) {
-        final active = owner.atFrame(row, frame);
+        final active = owner.atFrame(row, ui.frameOn(owner.entry.layer, frame));
         if (current == null || last != active) {
           last = active;
           final child = controls(active ?? row, frame, outside: active == null && keyed);
