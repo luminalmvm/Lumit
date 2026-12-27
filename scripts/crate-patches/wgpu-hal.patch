@@ -22,6 +22,22 @@ index ecff2b7..1b0d1c4 100644
              },
              queue: super::Queue {
                  raw: Arc::new(Mutex::new(queue)),
+diff --git a/src/metal/command.rs b/src/metal/command.rs
+index a66349c..dedcfb3 100644
+--- a/src/metal/command.rs
++++ b/src/metal/command.rs
+@@ -455,6 +455,11 @@ impl crate::CommandEncoder for super::CommandEncoder {
+ 
+             // Ensure we didn't already have a blit open.
+             self.leave_blit();
++            // Of several stamps waiting on one pass, Apple's cards write only the
++            // last, and a fifth aborts. So each gets a pass of its own.
++            if !support.contains(TimestampQuerySupport::ON_BLIT_ENCODER) {
++                self.enter_blit();
++            }
+         };
+     }
+ 
 diff --git a/src/metal/device.rs b/src/metal/device.rs
 index b2e514b..4995db4 100644
 --- a/src/metal/device.rs
