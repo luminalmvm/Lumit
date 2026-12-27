@@ -302,12 +302,10 @@ fn ops(
 
         let mut media = item.media.clone();
         media.absolute_path = found.file.to_string_lossy().into_owned();
-        if let Some(relative) = project
+        media.relative_path = project
             .and_then(Path::parent)
             .and_then(|dir| lumit_project::relative_between(dir, &found.file))
-        {
-            media.relative_path = relative;
-        }
+            .unwrap_or_else(|| media.absolute_path.clone());
         media.fingerprint.clone_from(&found.fingerprint);
         media.extra.remove(MediaRef::SENT_BY_NAME);
 

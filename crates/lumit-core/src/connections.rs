@@ -5,9 +5,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
 use crate::model::{Document, MediaRef, ProjectItem};
-use address::{address, text, Address};
+use address::{text, Address};
 
 mod address;
+
+fn address<'a>(raw: &str, decoded: &'a str) -> Address<'a> {
+    let parsed = address::address(decoded);
+    if cfg!(unix)
+        && raw.starts_with("//")
+        && !raw.contains('\\')
+        && !address::device(raw)
+        && matches!(parsed, Address::Share { .. })
+    {
+        return Address::Local;
+    }
+    parsed
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct Computer {
@@ -17,8 +30,8 @@ pub struct Computer {
 
 #[must_use]
 pub fn computer(path: &str) -> Option<Computer> {
-    let path = text(path)?;
-    let Address::Share { name, share, .. } = address(&path) else {
+    let decoded = text(path)?;
+    let Address::Share { name, share, .. } = address(path, &decoded) else {
         return None;
     };
     Some(Computer {
@@ -29,7 +42,7 @@ pub fn computer(path: &str) -> Option<Computer> {
 
 #[must_use]
 pub fn local(path: &str) -> bool {
-    text(path).is_some_and(|path| matches!(address(&path), Address::Local))
+    text(path).is_some_and(|decoded| matches!(address(path, &decoded), Address::Local))
 }
 
 #[must_use]
@@ -48,9 +61,9 @@ pub fn allowed(path: &str) -> bool {
     checked(path).is_some()
 }
 
-fn checked(path: &str) -> Option<Cow<'_, str>> {
-    let path = text(path)?;
-    match address(&path) {
+fn checked(raw: &str) -> Option<Cow<'_, str>> {
+    let path = text(raw)?;
+    match address(raw, &path) {
         Address::Local => Some(path),
         Address::Share { name, .. } if KNOWN.load().contains(&name.to_lowercase()) => Some(path),
         _ => None,
@@ -96,7 +109,7 @@ pub fn pending(doc: &Document) -> Vec<Request> {
             name: server,
             share,
             rest,
-        } = address(&decoded)
+        } = address(path, &decoded)
         else {
             return;
         };
@@ -104,10 +117,15 @@ pub fn pending(doc: &Document) -> Vec<Request> {
         if KNOWN.load().contains(&name) {
             return;
         }
-        let (_, files) = found.entry(name).or_insert_with(|| {
+        let (location, files) = found.entry(name).or_insert_with(|| {
             let location = format!(r"\\{server}\{share}");
             (location, BTreeMap::new())
         });
+        if let Some((host, first)) = location[2..].split_once('\\') {
+            if first.to_lowercase() != share.to_lowercase() {
+                location.truncate(2 + host.len());
+            }
+        }
         let key = rest.replace('/', r"\").to_lowercase();
         files.entry(key).or_insert_with(|| path.to_owned());
     };
@@ -192,18 +210,16 @@ impl MediaRef {
     }
 
     #[must_use]
-    pub fn hold_for_connection(&mut self) -> bool {
-        if !self.waiting() {
-            return false;
-        }
-        if !self.absolute_path.is_empty() {
-            if self.relative_path.is_empty() {
-                self.relative_path = std::mem::take(&mut self.absolute_path);
-            } else {
-                self.absolute_path.clear();
-            }
-        }
-        true
+    pub fn has_relative_alternative(&self) -> bool {
+        !self.absolute_path.is_empty()
+            && !self.by_name_only()
+            && local(&self.relative_path)
+            && self.relative_path.contains(['/', '\\'])
+    }
+
+    #[must_use]
+    pub fn resolved(&self) -> Option<&str> {
+        (!self.absolute_path.is_empty() && !self.waiting()).then_some(self.absolute_path.as_str())
     }
 
     #[must_use]
@@ -221,6 +237,7 @@ mod tests {
     fn computer_names_are_read_without_asking_the_file_system() {
         for path in [
             r"\\nas\media\a",
+            #[cfg(not(unix))]
             "//nas/media/a",
             r"\\?\UNC\nas\media\a",
             r"\\.\unc\nas\media",
@@ -271,7 +288,7 @@ mod tests {
         for path in [
             r"\\nas.local\media\one",
             r"\\NAS\media\one",
-            "//nas/media/ONE",
+            r"\\nas/media/ONE",
             r"\\?\UNC\Nas\media\one",
             r"\\nas\other\two",
             r"Z:\three",
@@ -286,6 +303,7 @@ mod tests {
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].name, "nas");
         assert_eq!(requests[0].files.len(), 2);
+        assert_eq!(requests[0].location, r"\\NAS");
         assert_eq!(requests[1].name, "nas.local");
         assert!(crate::model::FileParam::single(r"\\nas\colour\look.cube")
             .path_at(0.0)

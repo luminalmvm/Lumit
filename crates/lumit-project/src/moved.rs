@@ -28,7 +28,7 @@ fn resolve_with(
     moved: &mut MovedFiles,
     mut is_file: impl FnMut(&Path) -> bool,
 ) -> Resolved {
-    if media.waiting() {
+    if media.waiting() && !media.has_relative_alternative() {
         return Resolved::Missing;
     }
     let Some(rel) = lumit_core::connections::joined(project_dir, &media.relative_path) else {

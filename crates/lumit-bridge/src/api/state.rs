@@ -896,9 +896,7 @@ pub(crate) fn adopt(
         .items
         .iter()
         .filter_map(|item| match item {
-            lumit_core::model::ProjectItem::Footage(f) if !f.media.absolute_path.is_empty() => {
-                Some(PathBuf::from(&f.media.absolute_path))
-            }
+            lumit_core::model::ProjectItem::Footage(f) => f.media.resolved().map(PathBuf::from),
             _ => None,
         })
         .collect();

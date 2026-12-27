@@ -166,7 +166,7 @@ fn find(media: &mut MediaRef, had: Option<&MediaRef>, root: Option<&Path>, moved
         };
         if same && !had.absolute_path.is_empty() {
             media.absolute_path.clone_from(&had.absolute_path);
-            if Path::new(&had.absolute_path).is_file() {
+            if had.resolved().is_some_and(|p| Path::new(p).is_file()) {
                 return;
             }
         }

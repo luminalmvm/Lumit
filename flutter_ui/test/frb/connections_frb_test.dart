@@ -75,6 +75,7 @@ void main() {
     await openFiles(tester, p.state, path);
     expect(asked.single.name, 'cut.invalid');
     expect(asked.single.count, 2);
+    expect(asked.single.location, r'\\cut.invalid');
     unawaited(p.state.offerConnections());
     await settleFrb(tester);
     expect(asked, hasLength(1));
@@ -134,6 +135,47 @@ void main() {
     expect(await tester.runAsync(knownComputers), contains('stage.invalid'));
   }, skip: !engineAvailable || Platform.isWindows);
 
+  testWidgets('an imported file survives removal, save, reopen and relink',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final folder = Directory.systemTemp.createTempSync('lumit-import');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = '${folder.path}/scene.lum';
+    const file = r'\\archive.invalid\media\shot.wav';
+    await tester.runAsync(() => pickedFiles(paths: [file]));
+    addTearDown(() => forgetComputer(name: 'archive.invalid'));
+    project.importFootage(path: file);
+    await tester.runAsync(() => forgetComputer(name: 'archive.invalid'));
+    await tester.runAsync(() => project.save(path: path));
+    final requests = <BridgeConnection>[];
+    p.state.askConnection = (request) async {
+      requests.add(request);
+      return false;
+    };
+    await p.state.newProject(ask: false, blank: true);
+    await openFiles(tester, p.state, path);
+    expect(requests.single.location, r'\\archive.invalid\media');
+    final item = p.state.project!
+        .getItems()
+        .whereType<ItemReference_Footage>()
+        .single
+        .field0;
+    final sound = File(silentWavFile())
+        .copySync(folder.uri.resolve('local.wav').toFilePath());
+    await tester.runAsync(() => item.relink(path: sound.path));
+    await tester.runAsync(() => p.state.project!.save(path: path));
+    await p.state.newProject(ask: false, blank: true);
+    await openFiles(tester, p.state, path);
+    expect(requests, hasLength(1));
+    final again = p.state.project!
+        .getItems()
+        .whereType<ItemReference_Footage>()
+        .single
+        .field0;
+    expect(await tester.runAsync(again.getStatus), LumitMediaStatus.ready);
+  }, skip: !engineAvailable || Platform.isWindows);
+
   testWidgets('Settings removes a computer chosen in the file picker',
       (tester) async {
     final p = freshProject();
@@ -141,7 +183,7 @@ void main() {
     await tester.runAsync(() => pickedFiles(paths: [
           r'\\Stage.invalid\footage\river.wav',
           r'\\STAGE.invalid\sound',
-          '//$longName/footage/river.wav',
+          '\\\\$longName\\footage\\river.wav',
         ]));
     addTearDown(() => forgetComputer(name: 'stage.invalid'));
     addTearDown(() => forgetComputer(name: longName));

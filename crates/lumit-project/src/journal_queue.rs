@@ -73,7 +73,7 @@ pub(crate) fn line(mut op: Op) -> Result<String, serde_json::Error> {
 pub(crate) fn find_media(op: &mut Op) {
     let cache = crate::cache_dir();
     each_media(op, &mut |media| {
-        if media.hold_for_connection() {
+        if media.waiting() {
             return;
         }
         let path = Path::new(&media.absolute_path);

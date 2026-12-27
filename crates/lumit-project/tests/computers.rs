@@ -10,7 +10,7 @@ fn opening_a_project_and_picking_files_remember_only_the_chosen_computers() {
     let footage = format!("{}.invalid", uuid::Uuid::now_v7());
     let file = format!(r"\\{footage}\clips\sunrise.mov");
     assert!(!allowed(&file));
-    opening(Path::new(&format!("//{project}/work/shot.lum")));
+    opening(Path::new(&format!(r"\\{project}/work/shot.lum")));
     assert!(allowed(&format!(
         r"\\{}\sound\rain.wav",
         project.to_uppercase()
@@ -34,13 +34,13 @@ fn opening_a_project_and_picking_files_remember_only_the_chosen_computers() {
     ] {
         assert!(!allowed(&bad));
     }
-    assert!(!allowed(&format!("//{footage}.local/work")));
+    assert!(!allowed(&format!(r"\\{footage}.local/work")));
     forget(&footage.to_uppercase()).unwrap();
     assert!(!allowed(&file));
     assert!(!allowed(&uri));
-    assert!(allowed(&format!("//{project}/archive")));
+    assert!(allowed(&format!(r"\\{project}/archive")));
     forget(&project).unwrap();
-    assert!(!allowed(&format!("//{project}/archive")));
+    assert!(!allowed(&format!(r"\\{project}/archive")));
 }
 
 #[test]

@@ -24,7 +24,7 @@ pub fn known_computers() -> Vec<String> {
 pub fn forget_computer(name: String) -> Result<Vec<String>, BridgeError> {
     let list = connections::forget(&name).map_err(|_| BridgeError::WriteFailed)?;
     if let Some(project) = LumitBridgeState::get_current_project()? {
-        refresh(&project, &[name])?;
+        invalidate(&project, HashMap::new())?;
     }
     Ok(list)
 }
@@ -104,7 +104,9 @@ fn refresh(project: &ProjectReference, names: &[String]) -> Result<(), BridgeErr
         .unwrap_or(Path::new(""));
     let names: HashSet<_> = names.iter().map(|name| name.to_lowercase()).collect();
     let selected = |media: &MediaRef| {
-        computer(media.stored()).is_some_and(|host| names.contains(&host.name.to_lowercase()))
+        media.absolute_path.is_empty()
+            && computer(media.stored())
+                .is_some_and(|host| names.contains(&host.name.to_lowercase()))
     };
     let mut subset = Document::new();
     subset.id = doc.id;
@@ -133,6 +135,14 @@ fn refresh(project: &ProjectReference, names: &[String]) -> Result<(), BridgeErr
             (before != *next).then(|| (id, (before, next.clone())))
         })
         .collect();
+    invalidate(project, changed)
+}
+
+fn invalidate(
+    project: &ProjectReference,
+    changed: HashMap<Uuid, (MediaRef, MediaRef)>,
+) -> Result<(), BridgeError> {
+    let state = project.state()?;
     {
         let mut state = state.write().map_err(|_| BridgeError::WriteFailed)?;
         state.store.update_media(changed);

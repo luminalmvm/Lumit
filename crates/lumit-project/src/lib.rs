@@ -615,9 +615,6 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
 /// What every document from outside is put through once it is typed, whatever
 /// schema it was written at. Doing it again changes nothing.
 pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
-    for (_, media) in doc.media_references_mut() {
-        let _ = media.hold_for_connection();
-    }
     for item in &mut doc.items {
         if let lumit_core::model::ProjectItem::Composition(comp) = item {
             // A composition's size decides every raster allocation made for it,
@@ -1172,25 +1169,28 @@ pub fn keep_original_paths(doc: &mut Document) {
 /// where none was held. A reference whose file cannot be found keeps pointing
 /// where it was, so saving never loses the information a later relink needs.
 fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
-    let Some(rel) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
-        return;
-    };
-    if media.waiting()
-        || media
-            .relative_path
-            .get(..5)
-            .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
-    {
-        return;
-    }
+    use lumit_core::connections::{computer, joined, target};
+
     let abs = Path::new(&media.absolute_path);
     let there = lumit_ingress::files::is_file;
-    let located = if !media.absolute_path.is_empty() && there(abs) {
-        abs.to_path_buf()
-    } else if there(&rel) {
+    let Some(abs) = target(abs) else {
+        if computer(&media.absolute_path).is_some() && computer(&media.relative_path).is_none() {
+            media.relative_path.clone_from(&media.absolute_path);
+        }
+        return;
+    };
+    let located = if !media.absolute_path.is_empty() && there(&abs) {
+        abs.into_owned()
+    } else if media
+        .relative_path
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
+    {
+        return;
+    } else if let Some(rel) = joined(project_dir, &media.relative_path).filter(|p| there(p)) {
         rel
     } else {
-        abs.to_path_buf()
+        abs.into_owned()
     };
     // A copy read out of a packed project lives in this machine's cache. The
     // path the file keeps is still the original's, which is where an unpacked
@@ -1217,9 +1217,7 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
     }
     // On another drive, or in a browser's own folders, it keeps its whole path.
     media.relative_path = relative_between(project_dir, &located)
-        .filter(|relative| {
-            lumit_core::connections::joined(project_dir, relative).is_some_and(|p| there(&p))
-        })
+        .filter(|relative| joined(project_dir, relative).is_some_and(|p| there(&p)))
         .or_else(|| {
             relative_between(
                 &fs::canonicalize(project_dir).ok()?,
@@ -1244,7 +1242,14 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
     let known = Path::new(&media.absolute_path)
         .parent()
         .is_some_and(|folder| lumit_core::connections::permits(folder) && folder.is_dir());
-    if known || path.is_empty() || whole || media.by_name_only() {
+    if known
+        || path.is_empty()
+        || whole
+        || media.by_name_only()
+        || path
+            .get(..5)
+            .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    {
         return;
     }
     let mut place = PathBuf::new();
@@ -1262,6 +1267,14 @@ fn keep_place(media: &mut MediaRef, project_dir: &Path) {
     if place.is_absolute() && lumit_core::connections::permits(&place) {
         media.absolute_path = place.to_string_lossy().into_owned();
     }
+}
+
+fn ready_to_resolve(media: &MediaRef, project_dir: &Path) -> bool {
+    let Some(relative) = lumit_core::connections::joined(project_dir, &media.relative_path) else {
+        return false;
+    };
+    !media.waiting()
+        || (media.has_relative_alternative() && lumit_ingress::files::is_file(&relative))
 }
 
 /// Wire the docs/10 §2 resolver over a whole opened document: every footage
@@ -1295,13 +1308,13 @@ pub fn resolve_all_media(
         // A packed item `restore_packed` has already placed stays where it
         // was put. The relative path may name a different file of the same
         // name on this machine.
-        if f.media.hold_for_connection()
-            || lumit_core::connections::joined(project_dir, &f.media.relative_path).is_none()
+        if doc.packed.contains_key(&f.id)
+            && f.media.resolved().is_some_and(|p| Path::new(p).is_file())
         {
-            missing.push(f.name.clone());
             continue;
         }
-        if doc.packed.contains_key(&f.id) && Path::new(&f.media.absolute_path).is_file() {
+        if !ready_to_resolve(&f.media, project_dir) {
+            missing.push(f.name.clone());
             continue;
         }
         // An image sequence imported from After Effects arrives pointing at the
@@ -1383,10 +1396,10 @@ pub fn resolve_all_media(
     let packed = &doc.packed;
     let placed = |id: Uuid, media: &MediaRef| {
         packed.contains_key(&lumit_core::model::packed_id(id))
-            && Path::new(&media.absolute_path).is_file()
+            && media.resolved().is_some_and(|p| Path::new(p).is_file())
     };
     for (item, proxy) in &mut doc.proxies {
-        if proxy.media.hold_for_connection() || placed(*item, &proxy.media) {
+        if placed(*item, &proxy.media) || !ready_to_resolve(&proxy.media, project_dir) {
             continue;
         }
         if let Resolved::Found { path, .. } =
@@ -1402,7 +1415,7 @@ pub fn resolve_all_media(
     // through the built-in family until the file comes back. Opening the
     // relink dialogue over it would be a lie about what is wrong.
     if let Some(config) = doc.colour.config.as_mut() {
-        if config.hold_for_connection() || placed(doc.id, config) {
+        if placed(doc.id, config) || !ready_to_resolve(config, project_dir) {
             return (relinked, missing);
         }
         if let Resolved::Found { path, .. } =

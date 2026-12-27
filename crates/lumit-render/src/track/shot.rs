@@ -45,17 +45,12 @@ fn warm_file(
     }) else {
         return;
     };
-    let (Some(fingerprint), false) = (
-        footage.media.fingerprint.as_ref(),
-        footage.media.absolute_path.is_empty(),
-    ) else {
+    let (Some(fingerprint), Some(path)) =
+        (footage.media.fingerprint.as_ref(), footage.media.resolved())
+    else {
         return;
     };
-    let (path, fingerprint) = crate::source::analysed(
-        footage,
-        PathBuf::from(&footage.media.absolute_path),
-        fingerprint,
-    );
+    let (path, fingerprint) = crate::source::analysed(footage, PathBuf::from(path), fingerprint);
     let fingerprint = &fingerprint;
     // One planar job per **effect instance**, because
     // two quads on one shot are two answers, so there is

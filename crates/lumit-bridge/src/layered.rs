@@ -470,7 +470,9 @@ pub(crate) fn remember_ids(doc: &mut Document) {
         let ProjectItem::Footage(f) = item else {
             continue;
         };
-        let path = Path::new(&f.media.absolute_path);
+        let Some(path) = f.media.resolved().map(Path::new) else {
+            continue;
+        };
         let Some(layer) = f.source_layer.as_mut().filter(|l| l.id.is_none()) else {
             continue;
         };

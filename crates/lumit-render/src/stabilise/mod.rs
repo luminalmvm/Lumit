@@ -238,12 +238,9 @@ fn job_in(
                 _ => None,
             })?;
             let fingerprint = footage.media.fingerprint.as_ref()?;
-            if footage.media.absolute_path.is_empty() {
-                return None;
-            }
             let (path, fingerprint) = crate::source::analysed(
                 footage,
-                PathBuf::from(&footage.media.absolute_path),
+                PathBuf::from(footage.media.resolved()?),
                 fingerprint,
             );
             job_for(layer, fx, path, &fingerprint, false, reads)

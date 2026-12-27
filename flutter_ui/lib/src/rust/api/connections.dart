@@ -7,7 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `notify`, `refresh`
+// These functions are ignored because they are not marked as `pub`: `invalidate`, `notify`, `refresh`
 
 Future<List<String>> knownComputers() =>
     BridgeLib.instance.api.crateApiConnectionsKnownComputers();
