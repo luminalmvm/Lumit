@@ -23,7 +23,7 @@ index ecff2b7..1b0d1c4 100644
              queue: super::Queue {
                  raw: Arc::new(Mutex::new(queue)),
 diff --git a/src/metal/device.rs b/src/metal/device.rs
-index b2e514b..e9789f6 100644
+index b2e514b..4995db4 100644
 --- a/src/metal/device.rs
 +++ b/src/metal/device.rs
 @@ -2,10 +2,13 @@ use parking_lot::Mutex;
@@ -132,13 +132,14 @@ index b2e514b..e9789f6 100644
          self.counters.buffers.sub(1);
      }
  
-@@ -432,7 +459,16 @@ impl crate::Device for super::Device {
+@@ -432,7 +459,17 @@ impl crate::Device for super::Device {
              descriptor.set_usage(conv::map_texture_usage(desc.format, desc.usage));
              descriptor.set_storage_mode(metal::MTLStorageMode::Private);
  
 -            let raw = self.shared.device.lock().new_texture(&descriptor);
 +            let shape = Shape::of(desc);
-+            let spare = self.shared.spare.lock().take(&shape);
++            let device = self.shared.device.lock().clone();
++            let spare = self.shared.spare.lock().take(&shape, &descriptor, &device);
 +            let raw = spare.unwrap_or_else(|| {
 +                let raw = self.shared.device.lock().new_texture(&descriptor);
 +                if !raw.as_ptr().is_null() {
@@ -150,7 +151,7 @@ index b2e514b..e9789f6 100644
              if raw.as_ptr().is_null() {
                  return Err(crate::DeviceError::OutOfMemory);
              }
-@@ -449,16 +485,22 @@ impl crate::Device for super::Device {
+@@ -449,16 +486,22 @@ impl crate::Device for super::Device {
                  mip_levels: desc.mip_level_count,
                  array_layers: desc.array_layer_count(),
                  copy_size: desc.copy_extent(),
@@ -176,7 +177,7 @@ index b2e514b..e9789f6 100644
      }
  
      unsafe fn create_texture_view(
-@@ -1233,9 +1275,7 @@ impl crate::Device for super::Device {
+@@ -1233,9 +1276,7 @@ impl crate::Device for super::Device {
              }
  
              let raw = self
@@ -187,7 +188,7 @@ index b2e514b..e9789f6 100644
                  .new_render_pipeline_state(&descriptor)
                  .map_err(|e| {
                      crate::PipelineError::Linkage(
-@@ -1313,9 +1353,7 @@ impl crate::Device for super::Device {
+@@ -1313,9 +1354,7 @@ impl crate::Device for super::Device {
              }
  
              let raw = self
@@ -198,7 +199,7 @@ index b2e514b..e9789f6 100644
                  .new_compute_pipeline_state(&descriptor)
                  .map_err(|e| {
                      crate::PipelineError::Linkage(
-@@ -1428,7 +1466,10 @@ impl crate::Device for super::Device {
+@@ -1428,7 +1467,10 @@ impl crate::Device for super::Device {
              None
          };
          Ok(super::Fence {
@@ -210,7 +211,7 @@ index b2e514b..e9789f6 100644
              pending_command_buffers: Vec::new(),
              shared_event,
          })
-@@ -1439,7 +1480,9 @@ impl crate::Device for super::Device {
+@@ -1439,7 +1481,9 @@ impl crate::Device for super::Device {
      }
  
      unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
@@ -221,7 +222,7 @@ index b2e514b..e9789f6 100644
          for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
              if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
                  max_value = value;
-@@ -1453,7 +1496,8 @@ impl crate::Device for super::Device {
+@@ -1453,7 +1497,8 @@ impl crate::Device for super::Device {
          wait_value: crate::FenceValue,
          timeout_ms: u32,
      ) -> DeviceResult<bool> {
@@ -231,7 +232,7 @@ index b2e514b..e9789f6 100644
              return Ok(true);
          }
  
-@@ -1469,16 +1513,15 @@ impl crate::Device for super::Device {
+@@ -1469,16 +1514,15 @@ impl crate::Device for super::Device {
              }
          };
  
@@ -404,13 +405,17 @@ index 7e74ce3..ae56f3a 100644
                  max_value = value;
 diff --git a/src/metal/spare.rs b/src/metal/spare.rs
 new file mode 100644
-index 0000000..af61692
+index 0000000..854cf16
 --- /dev/null
 +++ b/src/metal/spare.rs
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,211 @@
 +use std::time::{Duration, Instant};
 +
++use metal::foreign_types::{ForeignType as _, ForeignTypeRef as _};
++use objc::{msg_send, sel, sel_impl};
++
 +const KEEP: Duration = Duration::from_secs(2);
++const LARGE: u64 = 1 << 20;
 +
 +#[derive(Clone, Debug, PartialEq)]
 +pub(super) struct Shape {
@@ -435,8 +440,18 @@ index 0000000..af61692
 +    }
 +}
 +
++fn heap_of(raw: &metal::TextureRef) -> Option<metal::Heap> {
++    let heap: *mut metal::MTLHeap = unsafe { msg_send![raw, heap] };
++    (!heap.is_null()).then(|| unsafe { metal::HeapRef::from_ptr(heap) }.to_owned())
++}
++
++fn fits(room: u64, need: u64) -> bool {
++    (need..=need + need / 2).contains(&room)
++}
++
 +struct Kept {
 +    raw: metal::Texture,
++    heap: Option<metal::Heap>,
 +    shape: Shape,
 +    bytes: u64,
 +    since: Instant,
@@ -446,7 +461,8 @@ index 0000000..af61692
 +///
 +/// macOS zeroes the memory of every new texture, which at 1080p costs more
 +/// than most passes that write to one. wgpu clears a texture before anything
-+/// can read what it held.
++/// can read what it held. A large one has a heap to itself, so a texture of
++/// another shape can have its memory.
 +pub(super) struct Spare {
 +    kept: Vec<Kept>,
 +    bytes: u64,
@@ -462,21 +478,51 @@ index 0000000..af61692
 +        }
 +    }
 +
-+    pub(super) fn take(&mut self, shape: &Shape) -> Option<metal::Texture> {
-+        let i = self.kept.iter().rposition(|k| k.shape == *shape)?;
++    pub(super) fn take(
++        &mut self,
++        shape: &Shape,
++        desc: &metal::TextureDescriptorRef,
++        device: &metal::DeviceRef,
++    ) -> Option<metal::Texture> {
++        if let Some(i) = self.kept.iter().rposition(|k| k.shape == *shape) {
++            return Some(self.remove(i).raw);
++        }
++        let need = device.heap_texture_size_and_align(desc).size;
++        if need < LARGE {
++            return None;
++        }
++        let roomy = |k: &Kept| k.heap.is_some() && fits(k.bytes, need);
++        let nearest = (0..self.kept.len())
++            .filter(|&i| roomy(&self.kept[i]))
++            .min_by_key(|&i| self.kept[i].bytes);
++        let heap = nearest.and_then(|i| self.remove(i).heap).or_else(|| {
++            let room = metal::HeapDescriptor::new();
++            room.set_heap_type(metal::MTLHeapType::Placement);
++            room.set_storage_mode(metal::MTLStorageMode::Private);
++            room.set_hazard_tracking_mode(metal::MTLHazardTrackingMode::Tracked);
++            room.set_size(need);
++            let heap = device.new_heap(&room);
++            (!heap.as_ptr().is_null()).then_some(heap)
++        })?;
++        heap.new_texture_with_offset(desc, 0)
++    }
++
++    fn remove(&mut self, i: usize) -> Kept {
 +        let kept = self.kept.remove(i);
 +        self.bytes -= kept.bytes;
-+        Some(kept.raw)
++        kept
 +    }
 +
 +    pub(super) fn put(&mut self, raw: metal::Texture, shape: Shape) {
-+        let bytes = raw.allocated_size();
++        let heap = heap_of(&raw);
++        let bytes = (heap.as_ref()).map_or_else(|| raw.allocated_size(), |h| h.size());
 +        if bytes > self.most {
 +            return;
 +        }
 +        self.bytes += bytes;
 +        self.kept.push(Kept {
 +            raw,
++            heap,
 +            shape,
 +            bytes,
 +            since: Instant::now(),
@@ -557,7 +603,12 @@ index 0000000..af61692
 +
 +#[cfg(test)]
 +mod tests {
-+    use super::Room;
++    use super::{fits, Room};
++
++    #[test]
++    fn a_texture_takes_room_no_more_than_half_as_big_again() {
++        assert_eq!([99, 100, 150, 151].map(|room| fits(room, 100)), [false, true, true, false]);
++    }
 +
 +    #[test]
 +    fn a_buffer_gets_a_room_it_fits_in() {
@@ -687,7 +738,7 @@ index 8c6c528..243fd34 100644
              let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
              let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
 diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
-index fdf1f3e..f2cba16 100644
+index fdf1f3e..9b55d86 100644
 --- a/src/vulkan/device.rs
 +++ b/src/vulkan/device.rs
 @@ -314,6 +314,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
@@ -823,7 +874,7 @@ index fdf1f3e..f2cba16 100644
          };
  
          self.counters.texture_memory.add(block.size() as isize);
-@@ -1198,6 +1261,7 @@ impl crate::Device for super::Device {
+@@ -1198,6 +1264,7 @@ impl crate::Device for super::Device {
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -831,7 +882,7 @@ index fdf1f3e..f2cba16 100644
              raw: image.raw,
              drop_guard: None,
              external_memory: None,
-@@ -1378,12 +1442,15 @@ impl crate::Device for super::Device {
+@@ -1378,12 +1445,15 @@ impl crate::Device for super::Device {
          self.counters.command_encoders.add(1);
  
          Ok(super::CommandEncoder {
@@ -847,7 +898,7 @@ index fdf1f3e..f2cba16 100644
              discarded: Vec::new(),
              rpass_debug_marker_active: false,
              end_of_pass_timer_query: None,
-@@ -2071,10 +2138,8 @@ impl crate::Device for super::Device {
+@@ -2071,10 +2141,8 @@ impl crate::Device for super::Device {
                  .render_pass(raw_pass)
          }];
  
@@ -860,7 +911,7 @@ index fdf1f3e..f2cba16 100644
  
          let mut raw_vec = {
              profiling::scope!("vkCreateGraphicsPipelines");
-@@ -2133,10 +2198,8 @@ impl crate::Device for super::Device {
+@@ -2133,10 +2201,8 @@ impl crate::Device for super::Device {
                  .stage(compiled.create_info)
          }];
  
@@ -873,7 +924,7 @@ index fdf1f3e..f2cba16 100644
  
          let mut raw_vec = {
              profiling::scope!("vkCreateComputePipelines");
-@@ -2179,6 +2242,10 @@ impl crate::Device for super::Device {
+@@ -2179,6 +2245,10 @@ impl crate::Device for super::Device {
          profiling::scope!("vkCreatePipelineCache");
          let raw = unsafe { self.shared.raw.create_pipeline_cache(&info, None) }
              .map_err(super::map_host_device_oom_err)?;
@@ -884,7 +935,7 @@ index fdf1f3e..f2cba16 100644
  
          Ok(super::PipelineCache { raw })
      }
-@@ -2186,6 +2253,10 @@ impl crate::Device for super::Device {
+@@ -2186,6 +2256,10 @@ impl crate::Device for super::Device {
          Some(self.shared.pipeline_cache_validation_key)
      }
      unsafe fn destroy_pipeline_cache(&self, cache: super::PipelineCache) {
@@ -896,10 +947,11 @@ index fdf1f3e..f2cba16 100644
      }
      unsafe fn create_query_set(
 diff --git a/src/vulkan/instance.rs b/src/vulkan/instance.rs
-index 2c88013..28a0678 100644
+index 2c88013..af4ab6a 100644
 --- a/src/vulkan/instance.rs
 +++ b/src/vulkan/instance.rs
-@@ -814,4 +814,10 @@
+@@ -813,6 +813,12 @@ impl crate::Instance for super::Instance {
+ 
                  validation_features = vk::ValidationFeaturesEXT::default()
                      .enabled_validation_features(&validation_feature_list);
 +                #[cfg(windows)]
@@ -910,6 +962,7 @@ index 2c88013..28a0678 100644
 +                }
                  create_info = create_info.push_next(&mut validation_features);
              }
+ 
 @@ -1092,6 +1098,7 @@ impl crate::Surface for super::Surface {
          let texture = super::SurfaceTexture {
              index,
