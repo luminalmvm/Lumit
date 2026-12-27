@@ -46,7 +46,7 @@ import '../widgets/controls.dart';
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
 import 'fx_section.dart';
 import 'graph_clipboard.dart' show easeClipboard, keysWithCopiedEase;
-import 'graph_edits.dart' show keyHandlesSplit, keyWithHandlesJoined;
+import 'graph_edits.dart' show keyHandlesSplit;
 import 'graph_maths.dart'
     show
         axisKeyIndex,
@@ -54,6 +54,7 @@ import 'graph_maths.dart'
         keyEaseOf,
         keyIdsAfter,
         keyWithEase,
+        keyWithOneSpeed,
         keysApartInOrder,
         keysWithKeyOnCurve,
         rationalSeconds,
@@ -599,7 +600,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         },
         canSpeed: ease != null,
         onJoinHandles: () => _rewrite((keys, i) =>
-            keyHandlesSplit(keys, i) ? keyWithHandlesJoined(keys, i) : keys[i]),
+            keyHandlesSplit(keys, i) ? keyWithOneSpeed(keys, i) : keys[i]),
         canJoinHandles: picked
             .any((row) => row.$2.any((i) => keyHandlesSplit(row.$1, i))),
         onCopyEase: () {

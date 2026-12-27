@@ -78,12 +78,28 @@ Every control and gesture is listed under [Graph editor](/panels/graph-editor/).
 2. Press **Easing…** at the bottom of the graph editor, on the value graph.
 3. Click a shape in the [Easing panel](/panels/easing/), or draw one and press **Apply**.
 
+## The speed graph
+
+In the speed graph a keyframe is one point while the speed coming in and the speed going out
+are the same. Dragging it up or down changes both, and sideways moves the keyframe in time.
+
+- Right-click a point and choose **Separate in and out** to split it into two halves: the left
+  half is the speed coming in, the right half the speed going out. Each moves without the other.
+- Drag a half level with the other, or choose **Separate in and out** again, to make them one.
+- Hold `Alt` as a drag begins to split a point or join one without the menu.
+- Drag a selected point's handle to set how far its speed reaches towards the next keyframe.
+
+A half stays on its frame until it is pulled well to one side.
+
 ## The acceleration graph
 
-In the acceleration graph each keyframe has an in dot and an out dot. Dragging a dot up or
-down changes that side's influence and keeps its speed, as far as the influence can reach.
-Dragging it sideways moves the keyframe in time. `Shift` keeps the drag to one of the two. A
-selected keyframe's handle sets that side's influence and keeps its speed.
+The acceleration graph works the same way. Most keyframes start as two halves there, because
+the curve usually bends differently on each side. **Separate in and out** joins them where one
+acceleration fits both sides.
+
+Dragging a half up or down changes that side's influence and keeps its speed, as far as the
+influence can reach. On a linear side it changes the speed. A selected keyframe's handle sets
+that side's influence and keeps its speed.
 
 Hollow rings in the speed and acceleration graphs mark where a curve turns. The acceleration
 graph reads each curve's acceleration at the playhead in its corner.

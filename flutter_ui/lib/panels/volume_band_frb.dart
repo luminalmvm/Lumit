@@ -1143,7 +1143,7 @@ List<BridgeKeyframe> _withCurve(
     SpeedCurve.smooth => (easyEase, easyEase),
     SpeedCurve.sharp => (steep, steep),
     SpeedCurve.fast => (steep, easyEase),
-    SpeedCurve.slow => (easyEase, steep),
+    _ => (easyEase, steep),
   };
   return _reshaped([
     for (var i = 0; i < keys.length; i++)

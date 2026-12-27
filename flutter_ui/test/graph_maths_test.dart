@@ -584,4 +584,116 @@ void envelopeTests() {
 }
 
 void envelopeShapeTests() {
+  final keys = [key(0, 1, 0.0), key(4, 1, 8.0), key(8, 1, 12.0)];
+  final base = envelopeToKeys(keys, [100, 300, 100],
+      curves: const [SpeedCurve.linear, SpeedCurve.linear]);
+
+  double at(List<BridgeKeyframe> k, double t) => evaluateKeysSpeed(k, t) * 100;
+
+  test('a handle holds its point\'s speed for longer and never overshoots', () {
+    for (final reach in [0.05, 0.34, 0.6, 0.9]) {
+      final out = setEnvelopeReach(base, 0, reach, isOut: true);
+      expect(envelopeSpeeds(out), [
+        closeTo(100, 1e-6),
+        closeTo(300, 1e-6),
+        closeTo(100, 1e-6),
+      ]);
+      expect(out.first.value, 0);
+      final curve = envelopeCurves(out).first;
+      expect(curve.out, closeTo(reach, 0.006));
+      expect(curve.out + curve.into, lessThanOrEqualTo(1 + 1e-9));
+      for (var t = 0.05; t < 4; t += 0.05) {
+        expect(at(out, t), inInclusiveRange(at(out, t - 0.04) - 1e-6, 300.0001));
+      }
+      expect(envelopeCurves(setEnvelopeSpeed(out, 2, 50)).first.out,
+          closeTo(curve.out, 1e-9),
+          reason: 'editing another point leaves the handle where it is');
+    }
+    expect(at(setEnvelopeReach(base, 0, 0.9, isOut: true), 2),
+        lessThan(at(base, 2) - 50));
+    expect(at(setEnvelopeReach(base, 1, 0.9, isOut: false), 2),
+        greaterThan(at(base, 2) + 50));
+  });
+
+  test('a named curve\'s handles start from the shape it has', () {
+    for (final curve in SpeedCurve.values) {
+      if (curve == SpeedCurve.hold) continue;
+      final named = setEnvelopeCurve(base, 0, curve);
+      final nudged =
+          setEnvelopeReach(named, 0, curve.out + 0.004, isOut: true);
+      for (var t = 0.2; t < 4; t += 0.2) {
+        expect(at(nudged, t), closeTo(at(named, t), 6), reason: '$curve at $t');
+      }
+    }
+  });
+
+  test('a point planted on a shaped span leaves its speed alone', () {
+    final shaped = setEnvelopeReach(
+        setEnvelopeReach(base, 0, 0.7, isOut: true), 1, 0.2,
+        isOut: false);
+    final planted = envelopeWithPoint(shaped, rat(5, 2));
+    expect(planted, hasLength(4));
+    final again = envelopeToKeys(planted, envelopeSpeeds(planted));
+    for (var t = 0.1; t < 8; t += 0.1) {
+      expect(at(planted, t), closeTo(at(shaped, t), 1e-6));
+      expect(at(again, t), closeTo(at(shaped, t), 1e-3));
+    }
+  });
+
+  test('a speed point parts where it stands, drags by halves and joins', () {
+    final apart = setEnvelopeApart(base, 1, true);
+    expect(envelopeApart(base, 1), isFalse);
+    expect(envelopeApart(apart, 1), isTrue);
+    for (var t = 0.1; t < 8; t += 0.1) {
+      expect(at(apart, t), closeTo(at(base, t), 1e-3));
+    }
+    final jump = setEnvelopeSpeed(apart, 1, 50, isOut: true);
+    expect(envelopeArrivals(jump)[1], closeTo(300, 1e-6));
+    expect(envelopeSpeeds(jump)[1], closeTo(50, 1e-6));
+    expect(at(jump, 3.999), closeTo(300, 0.1));
+    expect(at(jump, 4.001), closeTo(50, 0.1));
+    expect(evaluateKeys(jump, 4), closeTo(evaluateKeys(base, 4), 1e-9));
+    for (final kept in [
+      setEnvelopeSpeed(jump, 0, 200),
+      moveEnvelopePoint(jump, 1, rat(5, 1)),
+      setEnvelopeReach(jump, 1, 0.5, isOut: false),
+      thinEnvelope(jump),
+    ]) {
+      expect(envelopeArrivals(kept)[1], closeTo(300, 1e-6));
+      expect(envelopeSpeeds(kept)[1], closeTo(50, 1e-6));
+    }
+    final joined = setEnvelopeApart(jump, 1, false);
+    expect(envelopeApart(joined, 1), isFalse);
+    expect(envelopeSpeeds(joined)[1], closeTo(175, 1e-6));
+  });
+
+  test('a key\'s two sides part and join on speed and on acceleration', () {
+    const ease = BridgeSideInterp.bezier(
+        BridgeBezierSide(speed: 20, influence: 0.4));
+    final eased = [
+      key(0, 1, 0),
+      key(2, 1, 100, interpIn: ease, interpOut: ease),
+      key(5, 1, 130),
+    ];
+    List<BridgeKeyframe> withKey(BridgeKeyframe k) => [eased[0], k, eased[2]];
+    expect(sidesTogether(eased, 1), isTrue);
+    final parted = withKey(keyWithSidesApart(eased, 1));
+    expect(sidesTogether(parted, 1), isFalse);
+    expect(evaluateKeys(parted, 3), closeTo(evaluateKeys(eased, 3), 1e-6));
+    expect(sidesTogether(withKey(keyWithOneSpeed(parted, 1)), 1), isTrue);
+
+    expect(sidesTogether(eased, 1, acceleration: true), isFalse);
+    final met = withKey(keyWithOneAcceleration(eased, 1)!);
+    expect(sidesTogether(met, 1, acceleration: true), isTrue);
+    expect(sidesTogether(met, 1), isTrue, reason: 'one speed as well');
+    final now = sideAccelerationAtKey(met, 1, isOut: true);
+    final moved = withKey(keyWithAcceleration(met, 1, now * 3)!);
+    for (final isOut in [false, true]) {
+      expect(sideAccelerationAtKey(moved, 1, isOut: isOut),
+          closeTo(now * 3, now.abs() * 1e-6));
+    }
+    final alone = withKey(keyWithSidesApart(met, 1, acceleration: true));
+    expect(sidesTogether(alone, 1, acceleration: true), isFalse);
+    expect(evaluateKeys(alone, 3), closeTo(evaluateKeys(met, 3), 1e-3));
+  });
 }
