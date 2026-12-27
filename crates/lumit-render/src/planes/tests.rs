@@ -575,10 +575,60 @@ fn closing_stops_an_unfinished_depth_analysis() {
     forget(&[instance]);
     assert!(flag.load(Ordering::Relaxed));
     let (run, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
-    worker::store(instance, run, true, &flag);
+    worker::store(instance, Arc::new(run), true, &flag);
     finish(instance, Some(Progress::Done), true);
     assert!(analysed(instance).is_none());
     assert!(progress(instance).is_none());
+}
+
+#[test]
+fn copies_of_an_effect_hold_one_analysis_between_them() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let key = PlaneKey::new(&fingerprint(), settings());
+    let file = |frames| {
+        let mut model = Written { reads: 0 };
+        let (made, _) = analyse(job(frames), None, &mut model, &never(), &|_| {}).expect("a run");
+        write_sidecar(dir.path(), key, &made);
+    };
+    let ids = [301, 302, 303, 304].map(Uuid::from_u128);
+    let read = |instance, analyse| {
+        let copy = PlaneJob {
+            instance,
+            analyse,
+            ..job(4)
+        };
+        run(copy, &never());
+        analysed(instance).expect("a run")
+    };
+
+    file(4);
+    let (first, second) = (read(ids[0], false), read(ids[1], true));
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!(steady::of(ids[0], 2), steady::of(ids[1], 2));
+
+    let path = dir.path().join(key.file_name());
+    let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
+    assert!(shared::read(dir.path(), key).is_none());
+
+    file(6);
+    let (third, fourth) = (read(ids[2], false), read(ids[3], false));
+    assert!(Arc::ptr_eq(&third, &fourth));
+    assert_eq!((first.last_frame, third.last_frame), (3, 5));
+    assert_eq!(content(ids[0]), Some(first.content));
+
+    forget(&ids);
+    set_test_cache_dir(None);
 }
 
 fn project(

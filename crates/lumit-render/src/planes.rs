@@ -58,9 +58,7 @@ use crate::sidecar;
 mod models;
 use models::{depth_family, matte_arch, open_model};
 mod records;
-#[cfg(test)]
-use records::decode;
-use records::{content_of, encode, expand, plane_out, read_sidecar, record_of};
+use records::{content_of, decode, encode, expand, plane_out, read_sidecar, record_of};
 mod keys;
 mod worker;
 use folder::Folder;
@@ -506,7 +504,10 @@ pub fn plane(instance: Uuid, frame: i64) -> Option<PlaneRead> {
 /// the guard as a number, so nothing is cloned to answer it.
 #[must_use]
 pub fn content(instance: Uuid) -> Option<u64> {
-    Some(analysed(instance)?.content)
+    crate::retained::EXPORT.read(
+        |export| Some(export.planes.get(&instance)?.content),
+        || Some(runs().read().ok()?.get(&instance)?.content),
+    )
 }
 
 #[must_use]
@@ -940,6 +941,7 @@ pub mod blend;
 pub(crate) mod filed;
 mod folder;
 mod lazy;
+mod shared;
 pub mod steady;
 
 #[cfg(test)]

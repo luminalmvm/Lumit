@@ -61,7 +61,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     let found = dir
         .as_deref()
         .and_then(|d| Some((d, filed::filed(d, &job)?)));
-    if let Some(hit) = found.and_then(|(d, key)| read_sidecar(d, key)) {
+    if let Some(hit) = found.and_then(|(d, key)| shared::read(d, key)) {
         // A whole run answers anybody, and a partial one answers a warm pass.
         // An **Analyse** over a partial run falls through instead, which is the
         // resume a cancelled run is owed.
@@ -85,7 +85,9 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         // of what makes a plane what it is, so they are offered to the run that
         // carries on from them. What may actually be kept is [`analyse`]'s to
         // say. A comp's are not offered, for the reason above.
-        resume = (!rendered && key == found.map(|(_, key)| key)).then_some(hit);
+        resume = found
+            .filter(|(_, named)| !rendered && key == Some(*named))
+            .and_then(|(d, key)| shared::own(d, key, hit));
     }
     if !job.analyse {
         // A warm pass found nothing. That is not a failure and must not look
@@ -102,6 +104,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         report(instance, step);
     }) {
         Ok((run, ended)) => {
+            let run = Arc::new(run);
             // Written before the store is filled, so a run the interface can
             // see is a run the next time the project is opened will find. A
             // **cancelled** run is cached like any other: its frames are
@@ -132,7 +135,7 @@ fn closed(held: &Jobs, instance: Uuid) -> bool {
         && !held.progress.contains_key(&instance)
 }
 
-pub(super) fn store(instance: Uuid, run: PlaneRun, owns_slot: bool, cancel: &AtomicBool) {
+pub(super) fn store(instance: Uuid, run: Arc<PlaneRun>, owns_slot: bool, cancel: &AtomicBool) {
     run.fit.get_or_init(|| steady::fit(&run.records));
     let Ok(mut held) = jobs().lock() else {
         return;
