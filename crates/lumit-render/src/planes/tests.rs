@@ -556,7 +556,12 @@ fn copies_of_an_effect_hold_one_analysis_between_them() {
     let mut bytes = std::fs::read(&path).unwrap();
     bytes[0] ^= 1;
     std::fs::write(&path, &bytes).unwrap();
-    std::fs::File::options().write(true).open(&path).unwrap().set_modified(stamp).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(stamp)
+        .unwrap();
     assert!(shared::read(dir.path(), key).is_none());
 
     file(6);

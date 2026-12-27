@@ -12,7 +12,10 @@ pub(super) fn read(dir: &Path, key: PlaneKey) -> Option<Arc<PlaneRun>> {
     let digest = blake3::hash(&bytes);
     let held = || {
         let read = READ.lock().ok()?;
-        read.iter().find(|(of, hash, _)| *of == key && *hash == digest)?.2.upgrade()
+        read.iter()
+            .find(|(of, hash, _)| *of == key && *hash == digest)?
+            .2
+            .upgrade()
     };
     if let Some(run) = held() {
         return Some(run);
