@@ -61,12 +61,6 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-impl Cue {
-    pub(crate) fn is_still(&self, was: &Self) -> bool {
-        self.item == was.item && self.start == was.start && self.end == was.end
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SpeakerLabels {
     #[default]

@@ -41,7 +41,14 @@ use crate::{
 
 use cues::{Cue, Limits};
 
-pub use files::{space_before, words_of};
+#[must_use]
+pub fn words_of(line: &str) -> Vec<String> {
+    files::words_of(line)
+}
+
+pub fn space_before(words: &mut [String], from: usize) {
+    files::space_before(words, from);
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Captions {
@@ -443,6 +450,33 @@ mod tests {
             both(retyped("theirs"), retyped("mine")).unwrap(),
             "c1 c2 c3 c4 c5 mine c7"
         );
+        let moved = edit(5, vec![cue("c6", 6050, 6950)]);
+        let corrected = retyped("corrected");
+        for (theirs, mine) in [
+            (moved.clone(), corrected.clone()),
+            (corrected.clone(), moved.clone()),
+        ] {
+            let was = crate::ops::apply(&mut doc.clone(), &mine).unwrap();
+            let mut met = doc.clone();
+            crate::ops::apply(&mut met, &theirs).unwrap();
+            let away = crate::shared::plan_merge(&doc, met.clone(), &[(mine.clone(), was.clone())]);
+            assert!(away.refused.is_empty());
+            assert_eq!(away.conflicts.len(), 1);
+            let (landed, inverse) = crate::shared::land(&mut met, &mine, Some(&was)).unwrap();
+            assert_eq!(landed, edit(5, vec![cue("corrected", 6050, 6950)]));
+            assert_eq!(inverse, theirs);
+        }
+        let append = Op::EditCaptions {
+            comp,
+            layer,
+            edit: Box::new(CaptionsEdit::Cues {
+                at: 7,
+                remove: 0,
+                cues: vec![cue("last", 8000, 8900)],
+            }),
+        };
+        assert_eq!(both(gone(0), append).unwrap(), "c2 c3 c4 c5 c6 c7 last");
+
         let split = edit(5, vec![cue("left", 6000, 6400), cue("right", 6400, 6900)]);
         assert_eq!(both(split.clone(), gone(5)), Err(OpError::BadIndex));
         assert_eq!(both(split.clone(), split), Err(OpError::BadIndex));

@@ -560,96 +560,7 @@ fn fit(doc: &mut Document, op: &Op) -> Result<(Op, Op), OpError> {
     }
 }
 
-fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<(Op, Op)>, OpError> {
-    let place = match (op, was) {
-        (Op::EditCaptions { comp, layer, edit }, Op::EditCaptions { edit: was, .. }) => {
-            let (CaptionsEdit::Cues { at, remove, cues }, CaptionsEdit::Cues { cues: gone, .. }) =
-                (&**edit, &**was)
-            else {
-                return Ok(None);
-            };
-            let mut layers = doc.comp(*comp).into_iter().flat_map(|c| &c.layers);
-            let captions = match layers.find(|l| l.id == *layer).map(|l| &l.kind) {
-                Some(LayerKind::Text { document }) => document.captions.as_ref(),
-                _ => None,
-            };
-            captions.map(|here| run_of(&here.cues, (*at, *remove), gone, cues, Cue::is_still))
-        }
-        (Op::EditTranscript { item, edit }, Op::EditTranscript { edit: was, .. }) => {
-            let (
-                TranscriptEdit::Words { at, remove, words },
-                TranscriptEdit::Words { words: gone, .. },
-            ) = (&**edit, &**was)
-            else {
-                return Ok(None);
-            };
-            let transcript = doc.transcripts.get(item);
-            transcript.map(|here| run_of(&here.words, (*at, *remove), gone, words, Word::is_still))
-        }
-        _ => None,
-    };
-    Ok(match place {
-        Some(Place::Moved(to)) => Some((spliced_at(op, to), spliced_at(was, to))),
-        Some(Place::Gone) => return Err(OpError::BadIndex),
-        Some(Place::Same) | None => None,
-    })
-}
-
-enum Place {
-    Same,
-    Moved(usize),
-    Gone,
-}
-
-fn run_of<T: PartialEq>(
-    here: &[T],
-    (at, remove): (usize, usize),
-    gone: &[T],
-    added: &[T],
-    still: fn(&T, &T) -> bool,
-) -> Place {
-    if gone.len() != remove {
-        return Place::Gone;
-    }
-    if gone.is_empty() {
-        return if !added.is_empty() && here.windows(added.len()).any(|run| run == added) {
-            Place::Gone
-        } else {
-            Place::Same
-        };
-    }
-    let locate = |same: fn(&T, &T) -> bool| {
-        let mut matches = here
-            .windows(gone.len())
-            .enumerate()
-            .filter_map(|(to, run)| run.iter().zip(gone).all(|(a, b)| same(a, b)).then_some(to));
-        let first = matches.next()?;
-        Some(matches.next().is_none().then_some(first))
-    };
-    match locate(T::eq).or_else(|| locate(still)).flatten() {
-        Some(to) if to == at => Place::Same,
-        Some(to) => Place::Moved(to),
-        None => Place::Gone,
-    }
-}
-
-fn spliced_at(op: &Op, to: usize) -> Op {
-    let mut op = op.clone();
-    match &mut op {
-        Op::EditCaptions { edit, .. } => {
-            if let CaptionsEdit::Cues { at, .. } = &mut **edit {
-                *at = to;
-            }
-        }
-        Op::EditTranscript { edit, .. } => {
-            if let TranscriptEdit::Words { at, .. } = &mut **edit {
-                *at = to;
-            }
-        }
-        _ => {}
-    }
-    op
-}
+mod timed;
 
 /// Apply an edit to a document other people may have changed since it was
 /// made. Answers the op as it was applied, and its inverse. The document is
@@ -702,14 +613,12 @@ pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), O
         inverses.reverse();
         return Ok((Op::Batch { ops: landed }, Op::Batch { ops: inverses }));
     }
-    let moved = match was {
-        Some(was) => followed(doc, op, was)?,
-        None => None,
-    };
-    let (op, was) = match &moved {
-        Some((op, was)) => (op, Some(was)),
-        None => (op, was),
-    };
+    if let Some(was) = was {
+        if let Some(moved) = timed::followed(doc, op, was)? {
+            let inverse = apply(doc, &moved)?;
+            return Ok((moved, inverse));
+        }
+    }
     let (applied, now) = fit(doc, op)?;
     let merged = was
         .filter(|was| **was != now)
