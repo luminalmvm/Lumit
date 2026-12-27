@@ -14,6 +14,8 @@ use super::{AudioSpectrum, BANDS_MAX, SHAPE_LINE, SHAPE_RING, SHAPE_WAVEFORM};
 /// row reaches, and a bar lands on it wherever it falls.
 const CIRCLE_SIDES: usize = 180;
 
+const PEAK_THICK: f32 = 0.35;
+
 #[derive(Debug, Clone, Default)]
 pub struct Laid {
     /// Three per piece: `(ax, ay, bx, by)`, then `(r, g, b, width)` at a and at b.
@@ -98,6 +100,14 @@ fn narrowed(s: &AudioSpectrum, u: f32) -> f32 {
     (u.min(1.0 - u) / taper).clamp(0.0, 1.0)
 }
 
+fn split<'a>(s: &AudioSpectrum, levels: &'a [f32]) -> (&'a [f32], &'a [f32]) {
+    if s.peaks {
+        levels.split_at(levels.len() / 2)
+    } else {
+        (levels, &[])
+    }
+}
+
 /// Where each band goes, in raster pixels. A closed base shares its last gap with
 /// its first, and an open one starts and ends half a gap in.
 pub(super) fn places(
@@ -156,6 +166,7 @@ pub fn laid_out(
     h: u32,
 ) -> Laid {
     let count = s.bands.clamp(2, BANDS_MAX) as usize;
+    let (levels, tops) = split(s, levels);
     let at = |i: usize| -> f32 {
         if levels.is_empty() {
             return 0.0;
@@ -216,6 +227,28 @@ pub fn laid_out(
             if s.mirror {
                 piece(p.point, tip(p, -reach), near, far);
             }
+            if tops.is_empty() {
+                continue;
+            }
+            let top = tops[(i * tops.len() / count).min(tops.len() - 1)];
+            if top <= 0.0 {
+                continue;
+            }
+            let mut colour = heat(p, top);
+            colour[3] *= PEAK_THICK;
+            let across = s.thickness.max(0.0) * far[3] * (1.0 - PEAK_THICK) / 2.0;
+            let side = [p.out[1] * across, -p.out[0] * across];
+            let reach = top * height * narrowed(s, p.u) + s.thickness.max(0.0) * far[3];
+            let both: &[f32] = if s.mirror { &[1.0, -1.0] } else { &[1.0] };
+            for way in both {
+                let c = tip(p, reach * way);
+                piece(
+                    [c[0] - side[0], c[1] - side[1]],
+                    [c[0] + side[0], c[1] + side[1]],
+                    colour,
+                    colour,
+                );
+            }
         }
     }
     let half = s.thickness.max(0.0) / 2.0;
@@ -251,6 +284,7 @@ pub fn tips(
         ..PointsStream::default()
     };
     let height = s.height.max(0.0);
+    let (levels, _) = split(s, levels);
     for (i, p) in places(s, 1.0, count, path).iter().enumerate() {
         let level = levels
             .get(i * levels.len().max(1) / count)

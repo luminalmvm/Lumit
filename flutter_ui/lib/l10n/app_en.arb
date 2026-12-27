@@ -6543,6 +6543,10 @@
   "@fxFade": {
     "description": "Effect controls — a control on Flash."
   },
+  "fxFall": "Fall",
+  "@fxFall": {
+    "description": "Effect controls: a control on Audio spectrum. How long a bar takes to drop from full height to nothing after a loud moment."
+  },
   "fxFalloff": "Falloff",
   "@fxFalloff": {
     "description": "Effect controls — a control on Glow."
@@ -7190,6 +7194,14 @@
   "fxParticulate": "Particulate",
   "@fxParticulate": {
     "description": "Effect controls — the name of the particle effect, in the Add-effect menu and at the top of its controls."
+  },
+  "fxPeaks": "Peaks",
+  "@fxPeaks": {
+    "description": "Effect controls: a switch on Audio spectrum. Draws a small mark above each bar at the height it last reached."
+  },
+  "fxPeakHold": "Peak hold",
+  "@fxPeakHold": {
+    "description": "Effect controls: a control on Audio spectrum. How long a peak mark waits before it falls."
   },
   "fxPeak": "Peak",
   "@fxPeak": {

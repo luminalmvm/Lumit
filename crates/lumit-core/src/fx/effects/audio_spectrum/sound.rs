@@ -23,9 +23,12 @@ const WINDOW: usize = 4096;
 /// How far below full scale a band still shows, in dB. Quieter draws nothing.
 const FLOOR_DB: f32 = -60.0;
 
+const PEAK_FALL: f64 = 1.5;
+const MOST_LOOKS: f64 = 60.0;
+
 #[must_use]
 pub fn silence(s: &AudioSpectrum) -> Vec<f32> {
-    vec![0.0; s.bands.max(1) as usize]
+    vec![0.0; s.bands.max(1) as usize * if s.peaks { 2 } else { 1 }]
 }
 
 /// This frame's reading of the instance's sound: `bands` numbers, nought to one
@@ -48,20 +51,25 @@ pub fn reading(
             .unwrap_or(or)
     };
     let bands = (row("bands", 64.0).round() as i64).clamp(2, i64::from(BANDS_MAX)) as usize;
-    let quiet = vec![0.0; bands];
+    let wave = matches!(
+        inst.param("shape"),
+        Some(EffectValue::Choice(SHAPE_WAVEFORM))
+    );
+    let peaks = inst.bool_of("peaks").unwrap_or(false);
+    let quiet = vec![0.0; if peaks { bands * 2 } else { bands }];
     let Some(tap) = tap else {
         return quiet;
     };
     let frames = row("smoothing", 2.0).round().clamp(0.0, 120.0) as usize;
     let step = 1.0 / tap.fps().unwrap_or(fps).max(1.0);
-    let wave = matches!(
-        inst.param("shape"),
-        Some(EffectValue::Choice(SHAPE_WAVEFORM))
-    );
+    let fall = row("fall", 0.0).clamp(0.0, 5.0);
+    let hold = row("peak_hold", 0.4).clamp(0.0, 5.0);
+    let kept = if peaks { hold + PEAK_FALL } else { 0.0 };
+    let back = fall.max(kept);
     let half = if wave {
         step * (1 + frames) as f64 / 2.0
     } else {
-        step * frames as f64 + WINDOW as f64 / 48_000.0
+        (step * frames as f64).max(back) + WINDOW as f64 / 48_000.0
     };
     let channel = match inst.param("channel") {
         Some(EffectValue::Choice(CHANNEL_LEFT)) => Channel::Left,
@@ -77,7 +85,7 @@ pub fn reading(
             }
             _ => Reach::Around(half),
         };
-        let mut peaks = Vec::with_capacity(bands);
+        let mut found = Vec::with_capacity(bands);
         let heard = layer.is_some_and(|layer| {
             tap.peaks(
                 Stretch {
@@ -87,11 +95,14 @@ pub fn reading(
                     channel,
                 },
                 bands,
-                &mut peaks,
+                &mut found,
             )
         });
-        return if heard && peaks.len() == bands {
-            peaks
+        return if heard && found.len() == bands {
+            if peaks {
+                found.resize(bands * 2, 0.0);
+            }
+            found
         } else {
             quiet
         };
@@ -118,16 +129,22 @@ pub fn reading(
     let high = row("end_frequency", 16000.0).max(low + 1.0);
     let edges = band_edges(bands, low, high);
     let mid = samples.len() / 2;
-    let back = (step * rate).round() as usize;
+    let floor = row("floor", f64::from(FLOOR_DB)) as f32;
+    let ceiling = (row("ceiling", 0.0) as f32).max(floor + 1.0);
+    let measure = |centre: usize| {
+        let bins = magnitudes(&samples, centre);
+        let edges = edges.windows(2);
+        edges.map(move |e| band_level(&bins, e[0], e[1], rate, (floor, ceiling)))
+    };
+    let apart = (step * rate).round() as usize;
     let mut sum = vec![0.0f32; bands];
     let mut count = 0.0f32;
     for k in 0..=frames {
-        let Some(centre) = mid.checked_sub(k * back) else {
+        let Some(centre) = mid.checked_sub(k * apart) else {
             break;
         };
-        let bins = magnitudes(&samples, centre);
-        for (band, level) in sum.iter_mut().enumerate() {
-            *level += band_level(&bins, edges[band], edges[band + 1], rate);
+        for (level, now) in sum.iter_mut().zip(measure(centre)) {
+            *level += now;
         }
         count += 1.0;
     }
@@ -136,6 +153,32 @@ pub fn reading(
             *level /= count;
         }
     }
+    if back <= 0.0 {
+        return sum;
+    }
+    let mut tops = if peaks { sum.clone() } else { Vec::new() };
+    let look = step.max(back / MOST_LOOKS);
+    let now = context.comp_time;
+    let mut at = (now / look - 1e-6).floor() * look;
+    while now - at <= back {
+        let age = now - at;
+        at -= look;
+        let Some(centre) = mid.checked_sub((age * rate).round() as usize) else {
+            break;
+        };
+        for (band, then) in measure(centre).enumerate() {
+            if fall > 0.0 {
+                sum[band] = sum[band].max(then - (age / fall) as f32);
+            }
+            if let Some(top) = tops.get_mut(band) {
+                *top = top.max(then - ((age - hold).max(0.0) / PEAK_FALL) as f32);
+            }
+        }
+    }
+    for (top, level) in tops.iter_mut().zip(&sum) {
+        *top = top.max(*level);
+    }
+    sum.extend(tops);
     sum
 }
 
@@ -189,7 +232,7 @@ fn magnitudes(samples: &[f32], centre: usize) -> Vec<f32> {
 
 /// The loudest bin between two pitches, as nought to one in dB. A band too narrow
 /// to hold a bin, as the low ones are, reads the bin it falls in.
-fn band_level(bins: &[f32], low: f64, high: f64, rate: f64) -> f32 {
+fn band_level(bins: &[f32], low: f64, high: f64, rate: f64, (floor, ceiling): (f32, f32)) -> f32 {
     let per_bin = rate / WINDOW as f64;
     let last = bins.len().saturating_sub(1);
     let from = ((low / per_bin).floor() as usize).min(last);
@@ -201,7 +244,7 @@ fn band_level(bins: &[f32], low: f64, high: f64, rate: f64) -> f32 {
     if peak <= 0.0 {
         return 0.0;
     }
-    ((20.0 * peak.log10() - FLOOR_DB) / -FLOOR_DB).clamp(0.0, 1.0)
+    ((20.0 * peak.log10() - floor) / (ceiling - floor)).clamp(0.0, 1.0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

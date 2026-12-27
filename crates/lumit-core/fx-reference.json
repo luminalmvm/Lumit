@@ -16211,6 +16211,28 @@
           "hard_min": 1.0
         },
         {
+          "id": "floor",
+          "label": "Floor",
+          "kind": "float",
+          "unit": "raw",
+          "default": -60.0,
+          "slider_min": -90.0,
+          "slider_max": 0.0,
+          "hard_min": -120.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "ceiling",
+          "label": "Ceiling",
+          "kind": "float",
+          "unit": "raw",
+          "default": 0.0,
+          "slider_min": -90.0,
+          "slider_max": 0.0,
+          "hard_min": -120.0,
+          "hard_max": 0.0
+        },
+        {
           "id": "span",
           "label": "Span",
           "kind": "choice",
@@ -16399,6 +16421,35 @@
           "hard_max": 120.0
         },
         {
+          "id": "fall",
+          "label": "Fall",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 5.0
+        },
+        {
+          "id": "peaks",
+          "label": "Peaks",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "peak_hold",
+          "label": "Peak hold",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.4,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0,
+          "hard_max": 5.0
+        },
+        {
           "id": "composite_on_original",
           "label": "Composite on original",
           "kind": "bool",
@@ -16529,6 +16580,52 @@
         {
           "label": "",
           "params": [
+            "floor",
+            "ceiling"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "fall"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
+            "peaks",
+            "peak_hold"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "shape",
+            "values": [
+              0,
+              2
+            ]
+          }
+        },
+        {
+          "label": "",
+          "params": [
             "from_x",
             "from_y",
             "to_x",
@@ -16583,6 +16680,12 @@
           "on": "span",
           "cond": "choice_is",
           "value": 2
+        },
+        {
+          "param": "peak_hold",
+          "on": "peaks",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"

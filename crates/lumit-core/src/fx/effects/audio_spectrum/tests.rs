@@ -249,3 +249,73 @@ fn a_smaller_preview_draws_it_smaller_in_the_same_place() {
         }
     }
 }
+
+struct Hit;
+
+impl AudioTap for Hit {
+    fn samples(&self, _: uuid::Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn strip(
+        &self,
+        _: Option<uuid::Uuid>,
+        _: Option<uuid::Uuid>,
+        half: f64,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        let rate = 48_000.0;
+        let n = (half * rate) as i64;
+        out.extend((-n..n).map(|i| {
+            let t = 1.0 + i as f64 / rate;
+            if (0.0..0.2).contains(&t) {
+                (std::f64::consts::TAU * 1000.0 * t).sin() as f32
+            } else {
+                0.0
+            }
+        }));
+        Some(rate)
+    }
+}
+
+#[test]
+fn a_bar_falls_after_a_hit_and_its_peak_waits_above_it() {
+    let mut e = instance();
+    set(&mut e, "bands", 32.0);
+    let second = Arc::new(ExpressionContext {
+        comp_time: 1.0,
+        ..(*context()).clone()
+    });
+    let read = |e: &EffectInstance| {
+        let found = reading(e, 1.0, 30.0, &second, Some(&Hit));
+        let top = |part: &[f32]| part.iter().copied().fold(0.0f32, f32::max);
+        (top(&found[..32]), top(&found[32..]), found.len())
+    };
+    assert_eq!(read(&e), (0.0, 0.0, 32), "gone 0.8 s after the hit");
+    set(&mut e, "fall", 2.0);
+    let (bar, _, _) = read(&e);
+    assert!((0.5..0.75).contains(&bar), "{bar}");
+    for p in e.params.iter_mut().filter(|p| p.id == "peaks") {
+        p.value = EffectValue::Bool(true);
+    }
+    set(&mut e, "peak_hold", 1.0);
+    let (bar, peak, count) = read(&e);
+    assert!(peak > 0.9 && bar < peak, "{bar} under {peak}");
+    assert_eq!(count, 64);
+}
+
+#[test]
+fn floor_and_ceiling_open_up_a_quiet_sound() {
+    let mut e = instance();
+    set(&mut e, "bands", 32.0);
+    let loudest = |e: &EffectInstance| {
+        let found = reading(e, 0.0, 30.0, &context(), Some(&Tone(1000.0, None)));
+        found.iter().copied().fold(0.0f32, f32::max)
+    };
+    let plain = loudest(&e);
+    set(&mut e, "ceiling", -20.0);
+    assert_eq!(loudest(&e), 1.0);
+    set(&mut e, "ceiling", 0.0);
+    set(&mut e, "floor", -6.0);
+    assert!(loudest(&e) <= plain);
+}

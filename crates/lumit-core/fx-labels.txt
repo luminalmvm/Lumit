@@ -964,6 +964,7 @@ Fade patch size
 Fade power
 Failing light
 Fair weather
+Fall
 Falloff
 Fan
 Fan depth
@@ -1934,6 +1935,8 @@ Pattern phase
 Pattern seed
 Pattern size (mm)
 Peak
+Peak hold
+Peaks
 Per
 Per clone
 Per-axis wobble
