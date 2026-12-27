@@ -834,6 +834,12 @@ void main() {
       expect(item().gradientStops.last.position, before);
 
       final end = Offset(box.right - 14, box.center.dy);
+      final click = await tester.startGesture(end);
+      await click.moveBy(const Offset(-1, 0));
+      await click.up();
+      await tester.pumpAndSettle();
+      expect(item().gradientEndPosition, const BridgeScalar.static_(100),
+          reason: 'a click is not a drag');
       final slide = await tester.startGesture(end);
       await slide.moveBy(Offset(-box.width * 0.05, 60));
       await slide.up();

@@ -254,6 +254,9 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   late _Stop _selected;
 
   final DragEscape _escape = DragEscape();
+  Offset _pressedAt = Offset.zero;
+  _Stop? _pressed;
+  _Stop? _pressedBefore;
   final GlobalKey<ColourPickerTapState> _picker = GlobalKey();
   bool _sliding = false;
 
@@ -363,6 +366,8 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   }
 
   void _grab(Offset local) {
+    _pressedAt = local;
+    (_pressed, _pressedBefore) = (null, _pressed);
     _Stop? best;
     var bestD = _grabRadius;
     for (final s in [_start, _end, ..._between]) {
@@ -373,7 +378,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     }
     if (best != null) {
       setState(() {
-        _selected = best!;
+        _selected = _pressed = best!;
         _dragging = best;
         _grip = _xOf(best) - local.dx;
         _pulledOff = false;
@@ -391,7 +396,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
         _sampled((local.dx - _bar.left) / _bar.width * 100);
     setState(() {
       _between.add(made);
-      _selected = made;
+      _selected = _pressed = made;
       _dragging = made;
       _grip = 0;
       _pulledOff = false;
@@ -403,7 +408,11 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
 
   void _drag(Offset local) {
     final held = _dragging;
-    if (held == null || !_escape.running) return;
+    if (held == null ||
+        !_escape.running ||
+        !_dirty && (local - _pressedAt).distance < 3) {
+      return;
+    }
     final away = math.max(_bar.top - local.dy, local.dy - _stripHeight);
     setState(() {
       held.position =
@@ -430,7 +439,11 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   }
 
   void _pickColour() {
-    if (_isEnd(_selected) && widget.fixedEnds) return;
+    if (_pressed == null ||
+        !identical(_pressed, _pressedBefore) ||
+        _isEnd(_selected) && widget.fixedEnds) {
+      return;
+    }
     WidgetsBinding.instance
       ..addPostFrameCallback((_) => _picker.currentState?.open())
       ..scheduleFrame();

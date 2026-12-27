@@ -11,6 +11,7 @@ use uuid::Uuid;
 mod axis_modes;
 mod blend_mode;
 pub mod blending;
+mod kept_param;
 mod light;
 mod light_file;
 mod material;
@@ -1487,13 +1488,12 @@ pub enum EffectValue {
 
 /// One named parameter on an effect instance. `id` is the stable snake_case
 /// identifier (expressions address it; the UI shows the declared label).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "kept_param::Read")]
 pub struct EffectParam {
     pub id: String,
     pub value: EffectValue,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_keys: Option<Property>,
-    #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 

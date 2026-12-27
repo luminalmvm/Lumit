@@ -116,7 +116,7 @@ impl<'a> Ramp<'a> {
             .filter(|(at, _)| at.is_finite())
             .map(|(at, s)| {
                 let [r, g, b, a] = colour(&s.colour);
-                (at.clamp(0.0, 1.0), ([r, g, b], a * faded(&s.opacity)))
+                (at, ([r, g, b], a * faded(&s.opacity)))
             })
             .collect();
         let end = |[r, g, b, a]: [f64; 4], i: usize| {
@@ -124,8 +124,11 @@ impl<'a> Ramp<'a> {
             (along(self.position[i]), shown)
         };
         let to = self.to.map_or(LinearColour::BLACK.0.map(f64::from), colour);
-        let moves = |p: &Property| !matches!(p.animation, Animation::Static(_));
-        let edges = self.position.into_iter().any(moves);
+        let [from_at, to_at] = self.position.map(|p| match p.animation {
+            Animation::Static(at) => Some(at),
+            _ => None,
+        });
+        let edges = (from_at, to_at) != (Some(0.0), Some(100.0));
         gradient::laid([end(colour(self.from), 0), end(to, 1)], between, edges)
             .into_iter()
             .map(|(at, (c, a))| (at, c, a))

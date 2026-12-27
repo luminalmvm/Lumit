@@ -35,12 +35,11 @@ impl From<Kept> for ColourRamp {
 
 impl From<ColourRamp> for Kept {
     fn from(ramp: ColourRamp) -> Self {
-        let ColourRamp { start, end, stops } = ramp;
-        if start == 0.0 && end == 100.0 {
-            Self::Stops(stops)
-        } else {
-            Self::Ramp { start, end, stops }
+        if ramp.ends_rest() {
+            return Self::Stops(ramp.stops);
         }
+        let ColourRamp { start, end, stops } = ramp;
+        Self::Ramp { start, end, stops }
     }
 }
 
@@ -56,8 +55,13 @@ impl From<Vec<GradientStop>> for ColourRamp {
 
 impl ColourRamp {
     #[must_use]
+    pub fn ends_rest(&self) -> bool {
+        self.start == 0.0 && self.end == 100.0
+    }
+
+    #[must_use]
     pub fn is_plain(&self) -> bool {
-        self.stops.is_empty() && self.start == 0.0 && self.end == 100.0
+        self.stops.is_empty() && self.ends_rest()
     }
 }
 
@@ -276,6 +280,40 @@ mod tests {
             crate::oklab::RGB,
         );
         assert_ne!(hash(&read), hash(&one));
+    }
+
+    #[test]
+    fn moved_ends_are_kept_beside_a_list_an_older_lumit_reads() {
+        use crate::model::{EffectParam, EffectValue};
+        let ramp = |start: f64, end: f64| ColourRamp {
+            start,
+            end,
+            stops: vec![stop(50.0, [0.0, 1.0, 0.0, 1.0], 100.0)],
+        };
+        let saved = |ramp: ColourRamp| {
+            let param = EffectParam {
+                id: "colour_over_life".into(),
+                value: EffectValue::Gradient(ramp),
+                seed_keys: None,
+                extra: serde_json::Map::new(),
+            };
+            let text = serde_json::to_value(&param).unwrap();
+            let back: EffectParam = serde_json::from_value(text.clone()).unwrap();
+            assert_eq!(back, param);
+            text
+        };
+        let (still, moved) = (saved(ramp(0.0, 100.0)), saved(ramp(20.0, 80.0)));
+        assert_eq!(moved["value"], still["value"]);
+        assert!(still.get("gradient_ends").is_none());
+        assert_eq!(moved["gradient_ends"], serde_json::json!([20.0, 80.0]));
+        let hash = |r: &ColourRamp| {
+            let mut bytes = Vec::new();
+            ColourStops::of(r, 0.0, crate::oklab::RGB)
+                .feed_hash(&mut |b| bytes.extend_from_slice(b));
+            bytes
+        };
+        assert_ne!(hash(&ramp(20.0, 80.0)), hash(&ramp(20.0, 70.0)));
+        assert_ne!(hash(&ramp(20.0, 80.0)), hash(&ramp(0.0, 100.0)));
     }
 
     /// The baked ramp runs from one end to the other through the stops, with

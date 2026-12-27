@@ -119,7 +119,7 @@ pub struct StrokeGradient {
 
 pub fn laid<C: Clone>(
     [start, end]: [(f64, C); 2],
-    between: Vec<(f64, C)>,
+    mut between: Vec<(f64, C)>,
     edges: bool,
 ) -> Vec<(f64, C)> {
     let held = |(at, colour): (f64, C), rest: f64| {
@@ -127,8 +127,9 @@ pub fn laid<C: Clone>(
         (at.clamp(0.0, 1.0), colour)
     };
     let mut points = Vec::with_capacity(between.len() + 4);
+    between.sort_by(|a, b| a.0.total_cmp(&b.0));
     points.push(held(start, 0.0));
-    points.extend(between);
+    points.extend(between.into_iter().map(|stop| held(stop, 0.0)));
     points.push(held(end, 1.0));
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, first)) = points.first().filter(|p| edges || p.0 > 0.0).cloned() {
@@ -261,6 +262,17 @@ impl Field {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use serde_json::json;
+
+    #[test]
+    fn stops_past_an_edge_keep_the_order_of_their_places() {
+        let order = |edges| {
+            let stops = vec![(1.8, 'r'), (0.4, 'm'), (1.2, 'b')];
+            let laid = super::laid([(0.0, 'a'), (1.0, 'z')], stops, edges);
+            laid.into_iter().map(|(_, c)| c).collect::<String>()
+        };
+        assert_eq!(order(false), "ambrz");
+        assert_eq!(order(true), "aambrzz");
+    }
 
     /// Along the line runs from the stroke colour where the line starts to
     /// the end colour where it ends, and a trim measures the part showing.

@@ -695,7 +695,7 @@ Script: `lumit.effect.set({ ... })`. MCP tool: `effect_set`.
 | `enabled` | boolean |  |  |
 | `name` | string or null |  | The name it shows, or null for the effect's own |
 | `param` | string |  | A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does |
-| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity. A curve takes a list of [x, y] points from 0 to 1, an outline one from -1 to 1 across its box |
+| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity, or an object of start, end and those stops to move its two ends as well. A curve takes a list of [x, y] points from 0 to 1, an outline one from -1 to 1 across its box |
 | `keys` | list |  |  |
 | `keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `keys[].value` | number or list of 1 to 4 numbers | yes |  |

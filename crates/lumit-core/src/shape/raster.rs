@@ -553,7 +553,7 @@ impl RampSource<'_> {
             .map(|(at, stop)| {
                 let c = colour::at(&stop.colour, t).0;
                 let alpha = c[3] * faded(&stop.opacity);
-                (at.clamp(0.0, 1.0), [c[0], c[1], c[2], alpha])
+                (at, [c[0], c[1], c[2], alpha])
             })
             .collect();
         let ends = [
