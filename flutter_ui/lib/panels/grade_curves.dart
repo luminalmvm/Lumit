@@ -24,7 +24,9 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
   final GlobalKey<GradeHueCurveState> _hueCurve = GlobalKey();
   String? _hueShown;
 
-  static const double _plotMax = 300;
+  static const double _plotMax = 420;
+
+  static const double _softHeight = 56;
 
   static const double _softWidth = 280;
 
@@ -45,9 +47,10 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
           final column = channelColumnWidth(labels) + channelColumnGap;
           final inner = box.maxWidth - gradeInset * 2;
           if (room != null) {
-            final plot = (room.height - 6).clamp(96.0, _plotMax).toDouble();
-            final side = plot + column + 16 + _softWidth + 16;
-            if (inner >= side + plot * 2) {
+            final most = (inner - column - 32 - _softWidth) / 3;
+            final tall = (room.height - 6).clamp(96.0, _plotMax).toDouble();
+            if (most >= math.min(tall, 300)) {
+              final plot = math.min(tall, most);
               final hue = _curveMode ?? _hueCurves.first;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(gradeInset, 6, gradeInset, 0),
@@ -89,15 +92,19 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                     height: tall == null ? null : tall - _swatchRow)
               else
                 () {
-                  final plot = math
-                      .min(inner - column, tall ?? _plotMax)
+                  var plot = math
+                      .min(inner - column, tall ?? 300)
                       .clamp(48.0, _plotMax)
                       .toDouble();
+                  final beside = inner >= plot + column + 16 + _softWidth;
+                  if (tall != null && !beside && tall - _softHeight >= 200) {
+                    plot = math.min(plot, tall - _softHeight);
+                  }
                   final curve = Padding(
                     padding: const EdgeInsetsDirectional.only(start: gradeInset),
                     child: _customCurve(t, enabled, labels, plot),
                   );
-                  if (inner >= plot + column + 16 + _softWidth) {
+                  if (beside) {
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
