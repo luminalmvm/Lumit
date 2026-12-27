@@ -20,11 +20,10 @@ use super::motion::{mul, Mat3};
 use super::path::{sigma_frames, Model};
 use super::plan::{zoom, FrameMap, PlanRows, Smoothness};
 use super::shown::shown;
+use super::span::{held_on, in_pieces};
 use crate::anim::Animation;
 use crate::expression::ExpressionContext;
-use crate::fx::effects::stabilise::{
-    blend, dropped, EDGES_DEFAULT, EDGES_FILL, METHOD_DEFAULT, RESULT_NO_MOTION,
-};
+use crate::fx::effects::stabilise::{blend, dropped_in, EDGES_DEFAULT, EDGES_FILL, METHOD_DEFAULT};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
 
 #[must_use]
@@ -105,9 +104,15 @@ impl Reader<'_> {
             1 => Model::Similarity,
             _ => Model::Perspective,
         };
-        let lock = (choice(inst, "result", 0) == RESULT_NO_MOTION).then(|| {
-            let src = self.layer.source_time_at(self.float("reference", 0.0, 0.0));
-            crate::pixels::nearest_frame(src, rate) as i64
+        let shown = shown_span(self.layer, self.comp_fps(), rate, a, inst.id);
+        let lock = held_on(self).map(|at| {
+            let src = self.layer.source_time_at(at);
+            let frame = crate::pixels::nearest_frame(src, rate) as i64;
+            if at == 0.0 && in_pieces(inst) {
+                frame.clamp(a.first + shown.0 as i64, a.first + shown.1 as i64)
+            } else {
+                frame
+            }
         });
         let edges = match choice(inst, "edges", EDGES_DEFAULT) {
             0 => Edges::Show,
@@ -128,8 +133,8 @@ impl Reader<'_> {
                 smooth_more: pct("steady_crop", 100.0).clamp(0.0, 1.0),
                 fps: rate,
             },
-            shown: shown_span(self.layer, self.comp_fps(), rate, a, inst.id),
-            dropped: dropped(inst, &filed.points),
+            shown,
+            dropped: dropped_in(inst, filed),
         }
     }
 

@@ -93,8 +93,8 @@ class RackSection extends StatelessWidget {
   });
 
   Widget _rows(BridgeLayerEntry e) => sends
-      ? SendRows(scope: scope, entry: e, width: width)
-      : InsertRows(scope: scope, entry: e, width: width);
+      ? SendRows(scope: scope, entry: e)
+      : InsertRows(scope: scope, entry: e);
 
   @override
   Widget build(BuildContext context) {
@@ -211,13 +211,8 @@ Widget _addRow(String key, String tip, void Function(BuildContext row) onTap) =>
 class InsertRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const InsertRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const InsertRows({super.key, required this.scope, required this.entry});
 
   /// The live handle for [id], read at the moment of the gesture.
   BridgeEffectInstance? _instance(UuidValue id) {
@@ -259,21 +254,16 @@ class InsertRows extends StatelessWidget {
 
     final up = to(-1);
     final down = to(1);
-    Widget row(String key, String label, VoidCallback? act, {bool? ticked}) =>
-        MenuRow(
-          key: ValueKey<String>('insert-menu-$key'),
-          enabled: act != null,
-          onPressed: act ?? () {},
-          child:
-              MenuLabel(label, ticked: ticked, enabled: act != null),
-        );
     showMenuAt<void>(
       context: context,
       position: at,
       width: 160,
       rows: (close) {
+        Widget row(String key, String label, VoidCallback? act,
+                {bool? ticked}) =>
+            commandRow(label, act, () => close(null),
+                id: 'insert-menu-$key', ticked: ticked);
         void run(void Function(BridgeEffectInstance e) write) {
-          close(null);
           final e = _instance(effect.id);
           if (e != null) _edit(() => write(e));
         }
@@ -345,13 +335,8 @@ class InsertRows extends StatelessWidget {
 class SendRows extends StatelessWidget {
   final RackScope scope;
   final BridgeLayerEntry entry;
-  final double width;
 
-  const SendRows(
-      {super.key,
-      required this.scope,
-      required this.entry,
-      required this.width});
+  const SendRows({super.key, required this.scope, required this.entry});
 
   void _routes(List<BridgeSend> sends) {
     try {
@@ -366,19 +351,16 @@ class SendRows extends StatelessWidget {
   }
 
   void _menu(BuildContext context, Offset at, BridgeSend send) {
-    Widget row(String key, String label, VoidCallback act, {bool? ticked}) =>
-        MenuRow(
-          key: ValueKey<String>('send-menu-$key'),
-          onPressed: act,
-          child: MenuLabel(label, ticked: ticked),
-        );
     showMenuAt<void>(
       context: context,
       position: at,
       width: 160,
       rows: (close) {
+        Widget row(String key, String label, VoidCallback act,
+                {bool? ticked}) =>
+            commandRow(label, act, () => close(null),
+                id: 'send-menu-$key', ticked: ticked);
         void pre(bool on) {
-          close(null);
           if (send.pre == on) return;
           try {
             writeSend(entry.layer, send.bus, pre: on);
@@ -394,7 +376,6 @@ class SendRows extends StatelessWidget {
               ticked: !send.pre),
           const MenuDivider(),
           row('mute', l10n.audioSendMute, () {
-            close(null);
             try {
               writeSend(entry.layer, send.bus, muted: !send.muted);
             } catch (_) {
@@ -402,17 +383,14 @@ class SendRows extends StatelessWidget {
             }
             scope.onChanged();
           }, ticked: send.muted),
-          row('remove', l10n.mixerSendRemove, () {
-            close(null);
-            _routes([
-              for (final s in entry.info.sends)
-                if (s.bus != send.bus) s,
-            ]);
-          }),
-          row('show', l10n.mixerShowBus, () {
-            close(null);
-            scope.showBus(send.bus);
-          }),
+          row(
+              'remove',
+              l10n.mixerSendRemove,
+              () => _routes([
+                    for (final s in entry.info.sends)
+                      if (s.bus != send.bus) s,
+                  ])),
+          row('show', l10n.mixerShowBus, () => scope.showBus(send.bus)),
         ];
       },
     );

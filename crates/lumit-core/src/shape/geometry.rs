@@ -281,10 +281,8 @@ pub(super) fn rotated(points: &[(f64, f64)], shift: f64) -> Vec<(f64, f64)> {
 /// `(x, y)` to `(a x + c y + e, b x + d y + f)` — the order every 2-D graphics
 /// library writes it in.
 ///
-/// Six numbers rather than a matrix type from somewhere: this is the only place
-/// in the crate that composes transforms in the *art's* own space, and a
-/// dependency for six multiplications would be a dependency for six
-/// multiplications.
+/// Six numbers rather than a matrix type from somewhere: a dependency for six
+/// multiplications would be a dependency for six multiplications.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Affine(pub [f64; 6]);
 

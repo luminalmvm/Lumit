@@ -226,7 +226,7 @@ impl Svg<'_> {
         );
         let opacity = self
             .value(scope, layer, &[&m.opacity], &[tolerance::PERCENT])
-            .map(|_, v| v.clamp(0.0, 100.0) / 100.0);
+            .bent(&self.span.grid, 1e-4, |v| v.clamp(0.0, 100.0) / 100.0);
         let unit = |v: &[f64]| anim::num(v.first().copied().unwrap_or(1.0), 4);
         if !matches!(&opacity, Value::Still(v) if v.first().is_some_and(|o| *o >= 1.0)) {
             self.attr(&mut out, "fill-opacity", &opacity, &unit);
@@ -287,7 +287,10 @@ impl Svg<'_> {
             self.px(region.3)
         );
         if !none(&m.expansion) {
-            let grow = self.value(scope, layer, &[&m.expansion], &[tolerance::PIXELS]);
+            let way = if m.inverted { -1.0 } else { 1.0 };
+            let grow = self
+                .value(scope, layer, &[&m.expansion], &[tolerance::PIXELS])
+                .map(|_, v| v * way);
             // Shrinking erodes and growing dilates, switching wherever the
             // expansion crosses zero.
             let mut steps: Vec<(f64, String)> = Vec::new();
@@ -302,7 +305,7 @@ impl Svg<'_> {
                 }
             }
             let operator = steps.first().map_or("dilate", |(_, op)| op.as_str());
-            let radius = grow.map(|_, v| v.abs());
+            let radius = grow.bent(&self.span.grid, tolerance::PIXELS, f64::abs);
             f.push_str(&format!("<feMorphology operator=\"{operator}\""));
             self.attr(&mut f, "radius", &radius, &|v| {
                 self.px(v.first().copied().unwrap_or(0.0))
@@ -318,7 +321,9 @@ impl Svg<'_> {
         if !none(&m.feather) {
             let sigma = self
                 .value(scope, layer, &[&m.feather], &[tolerance::PIXELS])
-                .map(|_, v| v.max(0.0) * FEATHER_SIGMA);
+                .bent(&self.span.grid, tolerance::PIXELS, |v| {
+                    v.max(0.0) * FEATHER_SIGMA
+                });
             f.push_str("<feGaussianBlur");
             self.attr(&mut f, "stdDeviation", &sigma, &|v| {
                 self.px(v.first().copied().unwrap_or(0.0))

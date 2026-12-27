@@ -36,11 +36,8 @@ use lumit_fx_macros::Effect;
 pub struct Lut {
     /// The `.cube` file; animatable only by stepping between paths with
     /// hold keys, since two files cannot be blended.
-    ///
-    /// **Always `None` here, by design.** A file slot is decided by the caller —
-    /// only the render knows which cube actually loaded — so `resolve_into_arena`
-    /// carries no `Value::File`, and the cube arrives at the GPU pass as its aux
-    /// slot instead. The row exists because the panel needs it.
+    /// Decided by the render, so always `None` here: the cube arrives at the GPU
+    /// pass as its aux slot.
     #[file(filter = ["cube"], filter_name = "Cube LUT")]
     pub file: Option<u32>,
 
@@ -80,8 +77,6 @@ impl Lut {
     }
 }
 
-/// LUT's behaviour: the cube is not in the bag, so `apply_cpu` keeps its
-/// identity default — the passthrough the old `Resolved::Lut` arm was.
 pub struct LutDef;
 
 impl EffectDef for LutDef {

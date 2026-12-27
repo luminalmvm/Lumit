@@ -1,10 +1,5 @@
 // The Hierarchy panel, on the flutter_rust_bridge API.
 //
-// The front composition's layers as a tree, with precomp layers expandable to
-// show what is inside them. Clicking a row selects that layer; clicking into a
-// precomp fronts it, which is how you get from "this shot uses that comp" to
-// editing that comp.
-//
 // **The recursion has a depth limit, and it is not paranoia.** A precomp cycle
 // is an invalid document state the engine guards at insertion, but a panel that
 // walks the tree has to survive one anyway: a document written by a newer Lumit,

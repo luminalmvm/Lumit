@@ -260,6 +260,7 @@ fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
             paint_time: lt,
             flow: None,
             scale: 1.0,
+            held: false,
         },
         natural,
     )

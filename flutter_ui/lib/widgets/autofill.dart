@@ -75,13 +75,6 @@ class ExpressionAutofillGenerator {
     int start = cursor;
     int end = cursor;
 
-    if (start > 0 &&
-        (start == text.length || !isWordChar.hasMatch(text[start])) &&
-        isWordChar.hasMatch(text[start - 1])) {
-      start--;
-      end--;
-    }
-
     while (start > 0 && isWordChar.hasMatch(text[start - 1])) {
       start--;
     }

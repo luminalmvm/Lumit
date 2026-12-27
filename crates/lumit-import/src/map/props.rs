@@ -1,20 +1,8 @@
 //! Properties and keyframes: the value copy.
 //!
-//! # In plain terms
-//!
 //! Lumit's keyframes are deliberately the same mathematics as After Effects'
 //! (a cubic described by a *speed* and an *influence* on each side of every
-//! key), so nothing here re-computes a curve — it copies one. What this module
-//! actually does is unpick the four ways After Effects can present the same
-//! animation:
-//!
-//! - a plain still value;
-//! - a list of keyframes, where a two- or three-dimensional property packs all
-//!   its axes into one key and Lumit keeps an axis per lane;
-//! - a *separated* property, where the animation is not on the property at all
-//!   but on one follower per axis — read the property itself and you import a
-//!   moving layer as a frozen one;
-//! - an expression, which drives the property instead of its keys.
+//! key), so nothing here re-computes a curve — it copies one.
 //!
 //! Two of AE's per-key flags are deliberately *not* carried, and both for the
 //! same reason: the capture already contains the answer they describe.

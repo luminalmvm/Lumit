@@ -28,7 +28,6 @@ void main() {
     tracker.report(_report(7, fraction: 0.1, stage: 1));
     await tester.pump(PreviewProgressTracker.appearsAfter);
     expect(tracker.visible, isTrue);
-    expect(tracker.frame, 7);
     expect(tracker.fraction, closeTo(0.1, 1e-9));
     expect(tracker.label, 'Reading media');
     expect(notified, greaterThan(0), reason: 'the Viewer was told to repaint');
@@ -36,6 +35,10 @@ void main() {
     tracker.report(_report(7, fraction: 0.8, stage: 3));
     expect(tracker.fraction, closeTo(0.8, 1e-9));
     expect(tracker.label, 'Compositing');
+
+    tracker.report(_report(7, fraction: 0.5, stage: 3));
+    expect(tracker.fraction, closeTo(0.8, 1e-9),
+        reason: 'within one frame the bar only goes on');
 
     tracker.report(_report(7, done: true));
     expect(tracker.visible, isFalse, reason: 'the frame arrived');

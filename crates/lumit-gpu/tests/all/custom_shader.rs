@@ -637,6 +637,44 @@ fn a_nan_returned_by_a_shader_never_leaves_the_effect() {
 }
 
 #[test]
+fn a_shader_never_covers_more_than_all_of_a_pixel() {
+    let source = "fn first(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(3.0); }\n\
+         fn shade(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(0.5, 2.0, 0.0, uv.x * 4.0 - 1.0); }\n";
+    let wide = "3.4e38, 3.4e38, 3.4e38, 3.4e38)";
+    let passes = shader::build_passes(source, &["first", "shade"]).expect("a program");
+    assert!(passes.passes[0].1.contains(wide) && !passes.passes[1].1.contains(wide));
+    for (_, text) in &passes.passes {
+        validate(text).expect("both passes compile");
+    }
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (8u32, 8u32);
+    let tex = upload_linear_f32(&ctx, &picture(w, h), w, h);
+    let p = program(source);
+    let (pipeline, _) = fx
+        .shader_pipeline(&ctx, 3, &p.assembled)
+        .expect("it compiles");
+    let out = fx.custom_shader(
+        &ctx,
+        &pipeline,
+        &tex,
+        &tex,
+        None,
+        None,
+        w,
+        h,
+        &header(w, h),
+        &p.pack(lumit_core::fx::params::Params::new(&[])),
+    );
+    let back = readback_linear_f32(&ctx, &out, w, h).expect("readback");
+    assert_eq!(&back[..4], &[0.5, 2.0, 0.0, 0.0]);
+    assert_eq!(&back[28..32], &[0.5, 2.0, 0.0, 1.0]);
+}
+
+#[test]
 fn a_broken_edit_keeps_the_last_good_pipeline_interactively_and_never_on_export() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();

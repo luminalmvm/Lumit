@@ -256,8 +256,6 @@ impl PointsField {
     }
 }
 
-/// Points field's behaviour.
-///
 /// No CPU reference through the trait, as with every points effect: the
 /// stream rides beside the op, not in the bag. The oracle is
 /// [`PointsField::draw`].

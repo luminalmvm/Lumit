@@ -234,6 +234,18 @@ void main() {
         reason: 'a comp on show was marked, which is an undo step for looking '
             'at it:\n${calls.ranking()}');
 
+    await tester.tap(find.byKey(const ValueKey('atl-master-twirl')));
+    await settleFrb(tester, minRounds: 3);
+    await tester
+        .tap(find.byKey(const ValueKey('atl-lane-value-master/volume')));
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await settleFrb(tester, minRounds: 3);
+    expect(p.comp.soundMix(), isFalse,
+        reason: 'Enter in a number left as it was is not an edit');
+    await tester.tap(find.byKey(const ValueKey('atl-master-twirl')));
+    await settleFrb(tester, minRounds: 3);
+
     await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
     await settleFrb(tester, minRounds: 3);
     expect(p.comp.soundMix(), isTrue,

@@ -1,12 +1,6 @@
 // Denoise's own display: the patch the noise was measured in, and what was
 // measured there.
 //
-// **In plain terms.** Every slider under it is a share of the noise this
-// card shows, so the card is where to look first: the square of the shot that
-// was read, blown up so its grain can be seen, and the noise it holds as bars,
-// fine to broad, for brightness and for colour. Underneath, one line says how
-// far the reading can be trusted, or that one is being taken.
-//
 // **Presentation only.** The bars are drawn from the effect's own rows, the
 // ones under the Noise by size twirl; the picture and the quality come from
 // the engine's last measure of this effect, which a press of Learn or a move

@@ -609,7 +609,13 @@ mixin _GradeModel on State<GradePanelFrb> {
         : all
             ? _targets
             : [if (shown != null) shown];
+    final rests = onto == null &&
+        values.entries.every((e) => _atRest(e.key, e.value(null)));
+    if (rests && _touchAdded && _touches == 1 && shots.length == 1) {
+      return _touchCancel();
+    }
     for (final s in shots) {
+      if (rests && !_wearsNode(s)) continue;
       final id = onto?.$2 ?? _ensureOn(s);
       if (id == null) continue;
       final list = onto?.$3;
@@ -752,6 +758,18 @@ mixin _GradeModel on State<GradePanelFrb> {
       }
     }, name: name);
     _tell();
+  }
+
+  bool _atRest(String id, BridgeEffectValue value) {
+    final kind = _kind(id);
+    return kind != null && value == defaultEffectValue(kind);
+  }
+
+  bool _wearsNode(GradeShot s) {
+    final shown = _shot;
+    return shown != null && s.same(shown)
+        ? _node != null
+        : _stackOf(s).any((e) => e.name == _nodeName);
   }
 
   /// The current node on [s], by [_ensureOn]'s rule, without adding one. A

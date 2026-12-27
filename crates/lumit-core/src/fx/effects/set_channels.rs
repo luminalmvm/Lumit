@@ -132,10 +132,6 @@ impl SetChannels {
     }
 }
 
-/// Set channels' behaviour. Unlike Set matte and Texturize, this effect does
-/// real work without its layer row — the four `This layer` picks are a shuffle
-/// of the picture the dispatcher already has — so `apply_cpu` runs the oracle
-/// with an empty source rather than keeping the identity default.
 pub struct SetChannelsDef;
 
 impl EffectDef for SetChannelsDef {

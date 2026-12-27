@@ -889,7 +889,7 @@ class BackupState extends ChangeNotifier {
   Future<void> _drain() async {
     while (_waiting.isNotEmpty && !_gone) {
       final save = _waiting.remove(_waiting.keys.first)!;
-      if (!await _send(save)) break;
+      if (!await _send(save) && _waiting.containsKey(save.id)) break;
     }
   }
 

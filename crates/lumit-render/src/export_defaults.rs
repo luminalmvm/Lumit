@@ -1,33 +1,14 @@
 //! What the export dialogue opens on, remembered between sessions (docs/07 §15).
 //!
-//! # In plain terms
-//!
-//! Most people export the same way most of the time: the same preset, into the
-//! same folder, under names built the same way. Until now the dialogue forgot
-//! all of that the moment it closed — it opened on the first built-in preset
-//! with no destination at all, every time, in every session.
-//!
-//! This is the small file that remembers four answers:
-//!
-//! - **preset** — the named preset the dialogue starts from;
-//! - **codec** — the output format, kept separately because a person may want
-//!   their preset's settings in a different container;
-//! - **filename template** — the pattern a suggested file name is built from,
-//!   in the tokens the exporter already understands (`{comp}`, `{preset}`,
-//!   `{date}`); blank means each preset's own suggested name;
-//! - **destination** — whether to ask every time, write beside the project, or
-//!   always write into one chosen folder.
-//!
 //! It is **not** part of a project. It is a preference about how this person
 //! exports, so it sits beside the export-preset library in the application's
 //! own data area and follows the user between projects.
 //!
-//! Like the preset library, the file is a convenience and never a correctness
-//! matter: a missing or damaged one reads as "nothing has been said", which is
-//! exactly the behaviour Lumit had before the file existed. It is written with
-//! `serde(default)` and unknown fields ignored, so a file written by a newer
-//! Lumit still opens here — the answers this version understands are kept and
-//! the rest are simply not read.
+//! The codec is kept separately because a person may want their preset's
+//! settings in a different container.
+//!
+//! The file is written with `serde(default)` and unknown fields ignored, so a
+//! file written by a newer Lumit still opens here.
 
 use std::path::{Path, PathBuf};
 

@@ -12,12 +12,10 @@ const KEEP: usize = 8;
 /// Rows of one part, by the bits of its inputs.
 pub(super) type Memo = Mutex<Vec<(Vec<u64>, Vec<[f32; 4]>)>>;
 
-/// An empty memo, for a `static`.
 pub(super) const fn memo() -> Memo {
     Mutex::new(Vec::new())
 }
 
-/// The bits of `inputs`, as a key.
 pub(super) fn key(inputs: &[f64]) -> Vec<u64> {
     inputs.iter().map(|v| v.to_bits()).collect()
 }

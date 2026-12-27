@@ -155,7 +155,7 @@ impl BakedPlace {
         let mut total = 0.0f32;
         for (i, p) in points.iter().enumerate() {
             if let Some(before) = i.checked_sub(1) {
-                if path.arc.get(i) != path.arc.get(before) {
+                if !path.starts_path(i) {
                     total += (p[0] - points[before][0]).hypot(p[1] - points[before][1]);
                 }
             }

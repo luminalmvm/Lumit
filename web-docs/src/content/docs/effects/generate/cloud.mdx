@@ -19,7 +19,8 @@ the clouds replace its picture. On a Model layer the 3D model stays visible.
 
 The layer's transform places the box. On a Solid layer the box is as wide and tall as
 the picture. On other layers it is as wide and tall as the comp. Its depth is the
-shorter of the two. Its height sets the thickness of the deck.
+shorter of the two. Its height sets the thickness
+of the deck, unless **Height** does.
 
 A 3D layer or 3D model can stand inside a cloud. Only the cloud in front of each
 pixel covers it. Up to four Cloud layers add together in a comp.
@@ -28,6 +29,25 @@ the layer's motion blur switch is on. The camera's depth of field blurs them.
 
 The comp's topmost **Parallel** light is the sun. With none, **Sun direction** and
 **Sun elevation** place it.
+
+## Cloud types
+
+The effect's preset menu sets every control for a type of sky. A preset keeps the
+**Seed** and the **Coverage map**.
+
+| Preset | What it draws |
+| --- | --- |
+| **Fair weather** | Small, separate white clouds |
+| **Towering cumulus** | Tall heaped clouds |
+| **Storm** | Dark towers with tops that spread out |
+| **Stratocumulus** | A low, broken layer of long rolls |
+| **Mackerel sky** | Rows of small puffs, high up |
+| **Cirrus** | Thin, bright streaks, high up |
+| **Stratus** | A flat grey layer over the whole sky |
+| **Sunset** | Broken clouds under streaks of high cloud, lit orange by a low sun |
+
+The presets light the clouds with **Sun direction** and **Sun elevation**. A **Parallel**
+light in the comp replaces both, and **Sun colour** tints it.
 
 ## Shadows from clouds
 
@@ -50,10 +70,14 @@ several seconds per Cloud layer. The **Viewer** shows simpler lighting until it 
 then updates. An export waits for it. With **Evolution** or the sun's direction animated,
 it waits on every frame.
 
+On integrated graphics, clouds take much longer. Thick types such as **Towering cumulus**
+and **Storm** take two to three seconds for each 1080p frame, and their soft light can take up to
+ten minutes the first time.
+
 | Soft light | What changes |
 | --- | --- |
-| Worked out again | Any **Shape** row, **Evolution**, **Quality**, **Endless**, the layer's box or **Opacity**, the sun's direction, the **Environment** light's picture or rotation, wind with **Endless** off |
-| Kept | The camera, colours, light intensities, **Sky light**, **Silver lining**, **Softness**, **Fade distance**, wind with **Endless** on |
+| Worked out again | Any **Clouds**, **Shape** or **Pattern** row, **High cloud** and its height, **Evolution**, **Quality**, **Endless**, the layer's box or **Opacity**, the sun's direction, the **Environment** light's picture or rotation, wind with **Endless** off |
+| Kept | The camera, colours, light intensities, **Sun colour**, **Contrast**, **Sky light**, **Silver lining**, **Softness**, **Fade distance**, wind with **Endless** on |
 
 :::note[Limits]
 Only a **Parallel** light casts shadows from clouds, and clouds take no shadows from
@@ -69,35 +93,59 @@ A **Scene pass** shows no clouds.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Coverage** | Slider | 0 to 100 | 50 | Per cent |
-| **Coverage map** | Layer | Any layer in the composition | None | - |
 | **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
+| **Height** | Slider | 0 to 20000; higher | 0 | Pixels at composition size |
+| **Altitude** | Slider | 0 to 40000; higher | 0 | Pixels at composition size |
+| **Density** | Slider | 0 to 200; higher | 50 | - |
 | **Towering** | Slider | 0 to 100 | 50 | Per cent |
+| **Height variety** | Slider | 0 to 100 | 0 | Per cent |
 | **Rounding** | Slider | 0 to 100 | 60 | Per cent |
 | **Billows** | Slider | 0 to 100 | 60 | Per cent |
 | **Hardness** | Slider | 0 to 100 | 50 | Per cent |
+| **Soft base** | Slider | 0 to 100 | 0 | Per cent |
+| **Anvil** | Slider | 0 to 100 | 0 | Per cent |
+| **Wisps** | Slider | 0 to 100 | 0 | Per cent |
 | **Detail** | Slider | 0 to 100 | 35 | Per cent |
 | **Detail size** | Slider | 10 to 4000; down to 1 and higher | 400 | Pixels at composition size |
-| **Density** | Slider | 0 to 200; higher | 50 | - |
+| **Fine detail** | Slider | 0 to 100 | 0 | Per cent |
+| **Coverage map** | Layer | Any layer in the composition | None | - |
+| **Patchiness** | Slider | 0 to 100 | 70 | Per cent |
+| **Ripples** | Slider | 0 to 100 | 0 | Per cent |
+| **Streaks** | Slider | 0 to 100 | 0 | Per cent |
+| **Streak direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Seed** | Slider, whole numbers | 0 to 9999; higher | 0 | - |
-| **Wind speed** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
-| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Evolution** | Slider | 0 to 100; any value by typing | 0 | - |
+| **High cloud** | Slider | 0 to 100 | 0 | Per cent |
+| **High cloud height** | Slider | 0 to 40000; higher | 8000 | Pixels at composition size |
 | **Sun direction** | Dial | Any angle; snaps every 15° while a modifier is held | 20° | Degrees |
 | **Sun elevation** | Slider | -10 to 90; down to -90 | 20 | - |
+| **Sun colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Contrast** | Slider | 0 to 100 | 0 | Per cent |
 | **Sky light** | Slider | 0 to 200; higher | 100 | Per cent |
 | **Sky colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.17, 0.28, 1 | - |
 | **Silver lining** | Slider | 0 to 100 | 50 | Per cent |
 | **Softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Wind speed** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
+| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Evolution** | Slider | 0 to 100; any value by typing | 0 | - |
 | **Quality** | Dropdown | Draft · Normal · High · Ultra | Normal | - |
 | **Endless** | Checkbox | On or off | On | - |
 | **Fade distance** | Slider | 0 to 200000; higher | 0 | Pixels at composition size |
 
 In the Effect Controls panel:
 
-- **Shape** groups **Coverage**, **Coverage map**, **Cloud size**, **Towering**, **Rounding**, **Billows**, **Hardness**, **Detail**, **Detail size**, **Density**, **Seed**.
-- **Motion** groups **Wind speed**, **Wind direction**, **Evolution**.
-- **Light** groups **Sun direction**, **Sun elevation**, **Sky light**, **Sky colour**, **Silver lining**, **Softness**.
-- **Quality** groups **Quality**, **Endless**, **Fade distance**.
+- **Clouds** groups **Coverage**, **Cloud size**, **Height**, **Altitude**, **Density**.
+- **Shape** groups **Towering**, **Height variety**, **Rounding**, **Billows**, **Hardness**, **Soft base**, **Anvil**, **Wisps**, **Detail**, **Detail size**, **Fine detail**, and starts closed.
+- **Pattern** groups **Coverage map**, **Patchiness**, **Ripples**, **Streaks**, **Streak direction**, **Seed**, and starts closed.
+- **High cloud** groups **High cloud**, **High cloud height**, and starts closed.
+- **Light** groups **Sun direction**, **Sun elevation**, **Sun colour**, **Contrast**.
+- **Sky light** groups **Sky light**, **Sky colour**, **Silver lining**, **Softness**, and starts closed.
+- **Motion** groups **Wind speed**, **Wind direction**, **Evolution**, and starts closed.
+- **Quality** groups **Quality**, **Endless**, **Fade distance**, and starts closed.
+- **Height** is editable while **Endless** is on.
+- **Altitude** is editable while **Endless** is on.
+- **High cloud** is editable while **Endless** is on.
+- **High cloud height** is editable while **High cloud** is not 0.
+- **Streak direction** is editable while **Streaks** is not 0.
 
 {/* END GENERATED */}
 
@@ -115,13 +163,32 @@ In the Effect Controls panel:
 - **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
 - **Detail** breaks up the edges of the billows and leaves their cores whole.
 - **Detail size** sets the size of those breaks.
+- **Fine detail** adds small, crisp bumps that catch the sun. It takes longer to draw.
 - **Density** sets how much light the cloud blocks.
+- **Height** sets the thickness of the deck. At 0 the deck is as thick as the box. It needs
+  **Endless** on.
+- **Altitude** raises the base of the deck above the bottom of the box. It needs
+  **Endless** on.
+- **Height variety** makes some clouds tall and others low, and thins them towards their
+  sides.
+- **Soft base** thins the underside of the clouds. At 0 they have flat, firm bases.
+- **Anvil** spreads the tops of the tallest clouds out sideways.
+- **Wisps** breaks the clouds into thin, curved threads.
+- **Patchiness** sets how much the cover differs from one part of the sky to another.
+- **Ripples** breaks the cover into rows of small puffs.
+- **Streaks** draws the clouds out along **Streak direction**.
+- **High cloud** adds a thin, streaky layer above the clouds and sets how much of the sky it
+  covers. It needs **Endless** on and counts as one of the comp's four Cloud layers.
+- **High cloud height** sets how far the high cloud is above the base of the clouds.
 - **Seed** picks the pattern of clouds.
 - **Wind speed** sets how fast the clouds cross the deck in comp pixels a second.
 - **Wind direction** sets which way they move.
 - **Evolution** changes the shape of the billows in place.
 - **Sun direction** sets the sun's angle round the deck.
 - **Sun elevation** sets the sun's angle above the horizon in degrees.
+- **Sun colour** sets the colour and strength of the sunlight. It tints a **Parallel** light.
+- **Contrast** brightens the sunlit sides, darkens the bases and folds, and keeps the
+  brightest parts from turning flat white.
 - **Sky light** scales the light from the comp's **Environment** light or **Sky colour**.
 - **Sky colour** lights the clouds from every direction when the comp has no
   **Environment** light. The shaded side of a cloud takes this colour.

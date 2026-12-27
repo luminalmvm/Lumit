@@ -665,7 +665,6 @@ void main() {
             kind: entry.info.kind,
             material: entry.info.material,
             axisModes: entry.info.axisModes,
-            playheadFrame: 0,
             onSeek: (_) {},
             onChanged: () {},
           ),

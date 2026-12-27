@@ -1,5 +1,4 @@
-//! Chorus and flanger: a copy of the sound whose delay will not sit still
-//! (docs/impl/audio-effects.md §4).
+//! Chorus and flanger: a copy of the sound whose delay will not sit still.
 //!
 //! # In plain terms
 //!
@@ -171,8 +170,6 @@ struct ChorusState {
 
 struct ChorusAudio {
     rate: f64,
-    /// Behind a mutex because `process` takes `&self`; uncontended by
-    /// construction, since one instance is driven by one bake.
     state: Mutex<ChorusState>,
 }
 

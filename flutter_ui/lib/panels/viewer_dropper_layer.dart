@@ -21,10 +21,7 @@ import 'viewer_gizmo.dart' show LayerBox;
 /// gesture: every move stages the sample under the pointer and previews it, so
 /// a colour is *swept* and a point is *slid* into place while the picture
 /// answers; the release commits that last sample once, which is the one undo
-/// step. Escape puts back what the drag was previewing. This is the same
-/// stage/preview/commit every value field uses — a pick that wrote on
-/// mouse-down was the one gesture in the application that decided before you
-/// could see what you had chosen.
+/// step. Escape puts back what the drag was previewing.
 ///
 /// **Why it lives here.** The pixels being picked are the Viewer's, and only
 /// this panel knows where the picture actually sits on screen at the current
@@ -131,15 +128,10 @@ class _DropperLayerState extends State<DropperLayer> {
     super.dispose();
   }
 
-  /// Armed or disarmed: forget where the pointer was.
-  ///
-  /// Without this the *previous* pick's last pointer position survived, so
-  /// arming the tool again put the magnifier on screen straight away, sitting
-  /// wherever the last pick happened — before the pointer had gone anywhere
-  /// near the Viewer. The magnifier belongs to the pointer being over the
-  /// picture, and nothing else.
   String? _armedId;
 
+  /// Armed or disarmed: forget where the pointer was. The magnifier belongs to
+  /// the pointer being over the picture, and nothing else.
   void _onArmChanged() {
     final id = widget.uiState.dropper.value?.id;
     final same = id != null && id == _armedId;
@@ -172,8 +164,7 @@ class _DropperLayerState extends State<DropperLayer> {
     // The picture moved under the pointer (a zoom, a pan, the panel resized):
     // which pixel is under the pointer has changed, so the magnifier has to be
     // redrawn — but AFTER this build, never during it. Marking an overlay entry
-    // dirty from inside a build is the "setState() called during build" error,
-    // and it is what an ordinary scroll over the Viewer used to do.
+    // dirty from inside a build is the "setState() called during build" error.
     if (old.fitted != widget.fitted) _refreshViewfinderAfterFrame();
   }
 
@@ -393,11 +384,8 @@ class _DropperLayerState extends State<DropperLayer> {
   /// Nothing is written here. The press only stages what is under it, so that a
   /// click that never moves still has a value to commit on release.
   ///
-  /// **A press is a position too.** The magnifier used to be put up by the
-  /// hover alone, which is fine for a mouse and nothing at all for a pointer
-  /// that has no hover — a touch, a stylus, or a pointer that arrives over the
-  /// picture already down. The pick then ran with no grid to aim by. The press
-  /// says where it is like any other movement does.
+  /// **A press is a position too.** A touch or a stylus has no hover, so the
+  /// press says where it is like any other movement does.
   void _pressed(DropperArm arm, Offset local, Offset global) {
     if (arm.reads != DropperReads.position && !widget.fitted.contains(local)) {
       widget.uiState.disarmDropper();

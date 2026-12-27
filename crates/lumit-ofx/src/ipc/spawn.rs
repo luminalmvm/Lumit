@@ -1,8 +1,5 @@
 //! The process side of the supervisor: naming a broker, starting it with no
-//! console, and reading what it says. Split out of [`crate::ipc::broker`],
-//! which keeps the conversation.
-//!
-//! The reading thread holds no lock and takes none.
+//! console, and reading what it says.
 
 use std::path::PathBuf;
 use std::process::Child;
@@ -32,15 +29,11 @@ pub(crate) enum Incoming {
 /// A name no other pipe or ring on this machine will have, and none of them can
 /// work out in advance.
 ///
-/// This used to be the host's process id and a counter. That is unique, which
-/// is all a name needs to be to keep two brokers apart — and it is also
-/// something any other program on the machine can compute, which is not all a
-/// name needs to be when the endpoint it names is one somebody could connect to
-/// instead of the broker. The programs best placed to do the computing are the
-/// *other* brokers, each of which is running a third party's compiled code.
+/// A name another program can compute is one it could connect to instead of the
+/// broker, and the *other* brokers each run a third party's compiled code.
 ///
 /// A failure here is a broker that does not start, deliberately: there is no
-/// fallback to a counter, because a guessable name is the thing being fixed.
+/// fallback to a counter, because that name could be guessed.
 pub(crate) fn fresh_identifier() -> Result<String, BrokerError> {
     Ok(lumit_peer::Token::generate()
         .map_err(BrokerError::Peer)?

@@ -1,5 +1,5 @@
 use super::{DemotedFrame, FrameProvenance, HeadlessRenderer};
-use lumit_gpu::{GpuError, MappedReadback, PendingReadback};
+use lumit_gpu::{GpuContext, GpuError, MappedReadback, PendingReadback};
 
 type Pixels = Result<Vec<u8>, GpuError>;
 
@@ -52,7 +52,7 @@ impl Copies {
         }
     }
 
-    fn poll(&self, demotion: &mut Demotion) -> Option<Pixels> {
+    fn poll(&self, gpu: &GpuContext, demotion: &mut Demotion) -> Option<Pixels> {
         #[cfg(windows)]
         if let Some((queue, _)) = &self.worker {
             use std::sync::mpsc::{sync_channel, TryRecvError, TrySendError};
@@ -65,7 +65,7 @@ impl Copies {
                     }
                 };
             }
-            let pixels = match demotion.pending.take_mapped()? {
+            let pixels = match demotion.pending.take_mapped(gpu)? {
                 Ok(pixels) => pixels,
                 Err(error) => return Some(Err(error)),
             };
@@ -82,7 +82,7 @@ impl Copies {
         }
         demotion
             .pending
-            .take_mapped()
+            .take_mapped(gpu)
             .map(|pixels| pixels.and_then(MappedReadback::copy))
     }
 }
@@ -112,7 +112,7 @@ impl HeadlessRenderer {
         let mut still_running = Vec::with_capacity(self.demotions.len());
         for mut demotion in std::mem::take(&mut self.demotions) {
             let (width, height) = demotion.pending.size();
-            match self.demotion_copies.poll(&mut demotion) {
+            match self.demotion_copies.poll(&self.gpu, &mut demotion) {
                 None => still_running.push(demotion),
                 Some(Ok(rgba)) => {
                     drop(demotion.room.take());

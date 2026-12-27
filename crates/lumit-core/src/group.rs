@@ -68,16 +68,9 @@ pub fn supports_pass_through(name: &str) -> bool {
 /// The members a group **actually draws over**: the longest unbroken run of
 /// its layers in the stack, starting at the topmost one it names.
 ///
-/// **Why a run, rather than "every member still present".** The group is a
-/// band in the outline with rows folded under it. A band can only cover layers
-/// that sit together: if a member is dragged out to the bottom of a stack of
-/// forty, there is no honest way to draw one header over both halves, and
-/// folding would hide rows from the middle of the comp while leaving their
-/// neighbours showing. So the run is what the header spans, and a member that
-/// has drifted out of it simply draws as the ungrouped layer it now looks
-/// like. Drag it back and it is in the group again, with nothing to repair and
-/// no edit recorded — which is why no reorder anywhere has to know that groups
-/// exist.
+/// A member that has drifted out of the run draws as an ungrouped layer. Drag
+/// it back and it is in the group again, with nothing to repair and no edit
+/// recorded.
 ///
 /// `stack` is the composition's layer ids, topmost first; the answer comes
 /// back in that same order. Empty when the group names no layer that is still
@@ -98,11 +91,7 @@ pub fn drawn_members(stack: &[Uuid], group: &LayerGroup) -> Vec<Uuid> {
 /// Which group a layer is drawn inside, if any — the reverse of
 /// [`drawn_members`].
 ///
-/// A layer can be named by two groups at once only if an edit put it there;
-/// the first group in list order wins, and the loser reads as one member
-/// short. `Op::GroupLayers` declining a layer that is already in a group is
-/// what keeps that from arising, so this is the belt to that op's braces
-/// rather than a rule of its own.
+/// If two groups name the layer, the first group in list order wins.
 #[must_use]
 pub fn group_of(stack: &[Uuid], groups: &[LayerGroup], layer: Uuid) -> Option<Uuid> {
     groups

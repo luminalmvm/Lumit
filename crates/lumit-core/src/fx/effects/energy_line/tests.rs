@@ -87,6 +87,39 @@ fn a_line_draws_a_hot_core_inside_its_glow() {
 }
 
 #[test]
+fn a_thin_core_keeps_its_light_and_a_soft_one_its_whole_edge() {
+    let (w, h) = (96u32, 96u32);
+    let across = |size: f64, softness: f64, y: f64| {
+        let mut e =
+            crate::fx::builtins::instantiate("energy_line").unwrap_or_else(|| unreachable!());
+        for (id, v) in [
+            ("start_x", 0.0),
+            ("start_y", y),
+            ("end_x", 96.0),
+            ("end_y", y),
+            ("core_size", size),
+            ("core_softness", softness),
+            ("halo", 0.0),
+            ("glow_intensity", 0.0),
+        ] {
+            set(&mut e, id, v);
+        }
+        let rgba = drawn(&e, w, h, 0.0);
+        (0..h)
+            .map(|y| rgba[((y * w + 48) * 4 + 3) as usize])
+            .collect::<Vec<f32>>()
+    };
+    for (size, y) in [(0.3, 48.0), (0.3, 48.3), (0.8, 48.5), (1.0, 48.2)] {
+        let lit: f32 = across(size, 0.0, y).iter().sum();
+        assert!((lit - size as f32).abs() < 0.01, "{size} at {y}: {lit}");
+    }
+    let soft = across(40.0, 100.0, 48.0);
+    let step = soft.windows(2).map(|v| (v[1] - v[0]).abs());
+    let step = step.fold(0.0, f32::max);
+    assert!(step < 0.06, "the soft edge fades out: {step}");
+}
+
+#[test]
 fn a_run_of_paths_draws_on_in_turn_or_together() {
     use crate::mask::MaskPolyline;
     let run = MaskPolyline {

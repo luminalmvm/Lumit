@@ -10,10 +10,7 @@
 // cannot drift apart.
 //
 // **What a row can say.** Every engine-backed item calls straight through a
-// reference handle. An item with no action yet stays in the tree as a
-// [MenuEntry.todo] and is left off the menus until it is built, so a menu
-// offers only what works and nobody has to guess whether a listed command is
-// missing or broken. An item whose command needs something that is not there —
+// reference handle. An item whose command needs something that is not there —
 // no project, no composition, no selected layer — greys out rather than failing
 // when pressed: an item you can see is disabled tells you the state of the
 // document, where one that does nothing when pressed does not.
@@ -129,7 +126,7 @@ import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
-    show cutInsertRows, insertSolid, insertTitle, openTypeEdit;
+    show insertSolid, insertTitle, openTypeEdit;
 import '../panels/insert_footage.dart' show insertFootage;
 import '../state/template_library.dart' show TemplateUpdates;
 import 'light_settings_dialog.dart';
@@ -154,7 +151,7 @@ import 'settings_window_frb.dart';
 import 'share_dialog_frb.dart';
 import 'theme_name_dialog.dart';
 import 'status_line_frb.dart'
-    show LineBubble, LineMark, ProjectMark, lineMarks, lineMarksKept;
+    show LineMark, ProjectMark, lineMarks, lineMarksKept;
 import '../state/tools.dart' show ToolsState;
 import 'tool_bar_frb.dart'
     show
@@ -349,8 +346,7 @@ Future<void> showMenuEntries(
 /// One row of a menu: a label with an action, a submenu, or a divider.
 ///
 /// [action] is a keymap action id, not a callback — the chord beside the row is
-/// looked up from the live keymap when the bar is built. [todo] marks a command
-/// that is specified but not built; neither renderer shows it ([shown]).
+/// looked up from the live keymap when the bar is built.
 /// [checked] makes the row a toggle, drawn with a tick column.
 class MenuEntry {
   final String? label;
@@ -358,7 +354,6 @@ class MenuEntry {
   final List<MenuEntry>? children;
   final bool isDivider;
   final String? action;
-  final bool todo;
 
   /// A row for Lumit Pro, to an account that has not got it: an ordinary
   /// row with the Pro badge where the chord would be. It opens, on the way
@@ -394,7 +389,6 @@ class MenuEntry {
     this.icon,
   })  : isDivider = false,
         children = null,
-        todo = false,
         _checked = checked,
         _checkedNow = null,
         live = null,
@@ -416,7 +410,6 @@ class MenuEntry {
       {this.action, required bool Function() checked})
       : isDivider = false,
         children = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = checked,
@@ -440,7 +433,6 @@ class MenuEntry {
       {this.action, required bool Function() checked})
       : isDivider = false,
         children = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = checked,
@@ -455,7 +447,6 @@ class MenuEntry {
         children = null,
         isDivider = true,
         action = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -468,20 +459,6 @@ class MenuEntry {
       : onPressed = null,
         isDivider = false,
         action = null,
-        todo = false,
-        pro = null,
-        _checked = null,
-        _checkedNow = null,
-        live = null,
-        rebuild = null,
-        tip = null,
-        icon = null;
-
-  MenuEntry.todo(this.label, {this.action})
-      : onPressed = null,
-        children = null,
-        isDivider = false,
-        todo = true,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -506,7 +483,6 @@ class MenuEntry {
         children = null,
         isDivider = false,
         action = null,
-        todo = false,
         pro = null,
         _checked = null,
         _checkedNow = null,
@@ -527,12 +503,7 @@ class MenuEntry {
 
   MenuEntry get current => rebuild == null ? this : rebuild!();
 
-  String get text => todo ? l10n.notImplemented(label ?? '') : (label ?? '');
-
-  /// The rows of [items] a menu draws: all but the commands not built yet.
-  /// Both renderers ask here, so an unbuilt row is hidden in one place.
-  static List<MenuEntry> shown(List<MenuEntry> items) =>
-      items.where((item) => !item.todo).toList();
+  String get text => label ?? '';
 
   /// Whether pressing this row does anything. A submenu is never "pressed" but
   /// is still live, so it counts as enabled when it has children.
@@ -981,8 +952,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                           if (side >= (onRail ? 640 : 460)) ...[
                             const SizedBox(width: 8),
                             const Flexible(
-                                child: ProjectMark(
-                                    maxWidth: 200, wrap: LineBubble.new)),
+                                child: ProjectMark(maxWidth: 200)),
                           ],
                         ]
                       : [
@@ -1004,8 +974,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     if (onRail && room >= 1600) ...[
                       const SizedBox(width: 8),
                       const Flexible(
-                          child: ProjectMark(
-                              maxWidth: 140, wrap: LineBubble.new)),
+                          child: ProjectMark(maxWidth: 140)),
                     ],
                   ],
                 ),
@@ -1016,8 +985,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                     ? const LumitTopLineToolsFrb()
                     : mac != null
                         ? const SizedBox.shrink()
-                        : const ProjectMark(
-                            maxWidth: 360, wrap: LineBubble.new),
+                        : const ProjectMark(maxWidth: 360),
               ),
               if (onRail) ...[
                 LayoutId(
@@ -1068,7 +1036,6 @@ class LumitMenuBarFrb extends StatelessWidget {
         final row = raw.current;
         // The palette's own row, never offered from inside it.
         if (row.isDivider ||
-            row.todo ||
             row.action == 'palette.open' ||
             row is PickListEntry) {
           continue;
@@ -1523,9 +1490,7 @@ List<MenuSection> lumitMenus(
                       : () => unpackProjectFrb(app, ui)),
             ]),
             MenuEntry.divider(),
-            // Import footage stands in the menu proper (owner, 2026-08-25,
-            // superseding the one-Import-home grouping of 2026-08-21): it is the
-            // everyday act, and a submenu hop for it earned its promotion.
+            // Import footage stands in the menu proper: it is the everyday act.
             MenuEntry(
                 l10n.menuImportFootage,
                 project == null
@@ -1549,12 +1514,9 @@ List<MenuSection> lumitMenus(
                   comp == null
                       ? null
                       : () => unawaited(importCaptionsFrb(context))),
-              // The After Effects route. The Bridge-bundle entry is gone
-              // (owner, repeatedly): the bundle format itself remains
-              // supported for anything that already produced one, just not
-              // offered here. Not gated on a project: an import *replaces*
-              // whatever is loaded, the way opening a `.lum` does, so it is
-              // offered with none.
+              // Not gated on a project: an import *replaces* whatever is
+              // loaded, the way opening a `.lum` does, so it is offered with
+              // none.
               MenuEntry(
                   l10n.menuImportAe,
                   () => importAeBundleFrb(context, app,
@@ -1749,8 +1711,7 @@ List<MenuSection> lumitMenus(
                 action: 'comp.new'),
             // Beside it, because the two make the same kind of thing by the
             // same dialogue and differ only in what is inside
-            // (docs/impl/node-graph-comp.md §4.4). No chord: the keymap has
-            // none to teach.
+            // (docs/impl/node-graph-comp.md §4.4).
             MenuEntry(l10n.menuNewNodeGraph,
                 project == null ? null : () => app.newNodeGraph(context)),
             MenuEntry(l10n.multicamNew, newMulticamAction(context, ui)),
@@ -2058,7 +2019,6 @@ List<MenuSection> lumitMenus(
             transitionMenu(app, comp, selectedEntries(ui)),
             MenuEntry.submenu(l10n.menuMarkers, markerRows(app, ui)),
             MenuEntry.divider(),
-            MenuEntry.todo(l10n.menuPreserveTransparency),
             // The two steps sit under the modes they step through, so the
             // menu fits a short window.
             MenuEntry.submenu(l10n.menuBlendingMode, [
@@ -2108,7 +2068,6 @@ List<MenuSection> lumitMenus(
               editInBlenderRow(ui),
               modelLayersRow(app, ui),
             ]),
-            MenuEntry.todo(l10n.menuAutoOutline),
             MenuEntry.divider(),
             // Pre-compose… is live only with a comp open and something selected in
             // it — the menu says so by greying out rather than by failing.
@@ -2190,7 +2149,6 @@ List<MenuSection> lumitMenus(
                 l10n.menuSeparateDimensions, axisModeRows(app, ui)),
             trackCameraRow(app, ui),
             stabiliseRow(app, ui),
-            MenuEntry.todo(l10n.menuTrackMotion),
             MenuEntry.divider(),
             // The Reveal family: `U`'s own machinery under the menu's words, each
             // row a wider rule than the one above it. They act on the selection,
@@ -2745,13 +2703,6 @@ void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
   app.notifyDocumentChanged();
 }
 
-Widget effectFlyout(LumitState app, LumitUiState ui, LayerReference layer,
-        VoidCallback close) =>
-    _MenuList(
-        items: _effectMenu(app, ui, [layer]),
-        close: close,
-        path: l10n.menuEffect);
-
 Widget menuEntriesFlyout(List<MenuEntry> items, VoidCallback close) =>
     _MenuList(items: items, close: close);
 
@@ -3008,58 +2959,6 @@ Future<LayerReference?> _newBus(
   return bus;
 }
 
-/// The right-click menu on the empty ground under the Cut and Audio
-/// timelines' rows, Vegas's own three. The Audio timeline holds sound only,
-/// so it offers the Audio layer alone.
-Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
-    CompositionReference comp, Offset position,
-    {required bool picture, required VoidCallback onDone}) {
-  final t = ThemeScope.of(context).theme;
-  final rows = [
-    ('layer.new.audio', l10n.insertAudioLayer),
-    if (!picture) ('layer.new.bus', l10n.insertBus),
-    if (picture) ...[
-      ('layer.new.sequence', l10n.insertVideoLayer),
-      ('layer.new.adjustment', l10n.insertAdjustmentLayer),
-    ],
-  ];
-  return showMenuAt<void>(
-    context: context,
-    position: position,
-    width: 230,
-    rows: (close) => [
-      if (picture) ...[
-        ...cutInsertRows(context, ui, comp,
-            close: () => close(null),
-            frame: ui.playheadFrame.value,
-            row: newLayerRow(ui, comp),
-            onDone: onDone),
-        const MenuDivider(),
-      ],
-      for (final (action, label) in rows)
-        MenuRow(
-          key: ValueKey<String>('insert-$action'),
-          onPressed: () {
-            close(null);
-            insertEmptyLayer(ui, comp, action);
-            onDone();
-          },
-          child: Row(children: [
-            Expanded(child: Text(label)),
-            if (ui.keymap.chordFor(action) case final chord?)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 16),
-                child:
-                    Text(chord,
-                        textDirection: TextDirection.ltr,
-                        style: t.small.copyWith(color: t.textMuted)),
-              ),
-          ]),
-        ),
-    ],
-  );
-}
-
 /// Whether this layer can carry a Retime at all. A row of clips cannot: its
 /// clips each have one of their own, and an audio row is such a one even
 /// though it answers Audio (docs/impl/audio-timeline.md §8).
@@ -3092,8 +2991,6 @@ String _retimeLabel(LayerReference? layer) {
 // Free functions, not methods, because the keyboard runs the same commands the
 // menu does (dispatch lives in main.dart) and a shortcut that took a different
 // path than its menu item would be two implementations to keep honest.
-// [saveProjectFrb] was the first of these; the rest followed when the menu
-// grew shortcuts.
 
 /// Follow a Help-menu link, and say so in the status line when the desktop
 /// would not take it — a machine with no browser registered leaves a menu row
@@ -3174,9 +3071,8 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
 
 /// Import an After Effects project, then show its report (docs/11 §9).
 ///
-/// One function for both File ▸ Import rows: the `.aep` picker and the Bridge
-/// bundle folder picker hand it a path, and which route the path takes is the
-/// engine's decision from the bytes.
+/// The path is an `.aep` or a Lumit Bridge bundle, and which route it takes is
+/// the engine's decision from the bytes.
 ///
 /// The report is shown whatever it says — an import that adjusted nothing still
 /// opens the window, because "everything came across untouched" is the answer
@@ -3377,10 +3273,6 @@ bool _somethingSelected(LumitUiState ui) =>
 /// else the picked effects, else the selected layer. Returns whether anything
 /// was copied, so the keyboard can leave the chord unhandled when there was
 /// nothing to take.
-///
-/// One function for the Edit menu and the `Mod+C` chord, because a menu row and
-/// a shortcut that disagreed about what "the selection" is would be the bug
-/// this fixes, one layer down.
 bool copySelectionFrb(LumitUiState ui) {
   if (ui.inShaderGraph) return false;
   if (ui.copyClaim?.call() ?? false) return true;
@@ -3458,13 +3350,6 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   return true;
 }
 
-/// What Paste does with whatever is on the clipboard, or `null` when there is
-/// nothing to paste — or nowhere to put it.
-///
-/// A layer goes into the composition on screen: at the playhead by default, or
-/// at the time it was copied from when Settings → Interface says so. An effect
-/// goes onto the selected layer, always with its first keyframe at the
-/// playhead.
 /// Paste for the `Mod+V` chord: a panel holding keyframes takes it first
 /// (the same claim Delete uses), else the clipboard's layer or effects go in.
 /// Returns whether anything was pasted.
@@ -3643,11 +3528,9 @@ Future<Uint8List?> Function() projectThumbnailCapture = captureViewerPicturePng;
 ///
 /// **The Viewer first, the engine after.** A Viewer that is up has already
 /// painted the frame, so photographing it costs nothing and shows exactly what
-/// the user was looking at. A Viewer that is not — a headless save, an After
-/// Effects conversion, the welcome screen's own New project card before the
-/// shell exists, a workspace with the panel closed — used to end here with no
-/// picture at all, which is what made the feature read as removed. [comp] is
-/// what the engine draws instead, at [frame].
+/// the user was looking at. Where there is none (a headless save, an After
+/// Effects conversion, a workspace with the panel closed), [comp] is what the
+/// engine draws instead, at [frame].
 Future<void> fileProjectThumbnail(String path,
     {CompositionReference? comp, int frame = 0}) async {
   Uint8List? png;
@@ -3847,14 +3730,6 @@ MenuEntry updateMenuEntry(
 /// a leading mark in the label, since Flutter's platform-menu API has no
 /// checked state of its own. For the same reason a row for Lumit Pro, which
 /// the in-app menu marks with the Pro badge, says "(Pro)" after its name.
-///
-/// **The tick is a character here and only here.** Flutter's platform-menu API
-/// hands macOS a label and nothing else — [PlatformMenuItem] has no checked
-/// state and no leading widget — so there is no channel to put a glyph down.
-/// The in-app renderer below draws the set's tick like every other menu; this
-/// one prefixes `✓ ` to the label and pads the untick to match. The ceiling is
-/// exactly that API: when `PlatformMenuItem` gains a checked state, or when
-/// Lumit draws its own bar on macOS, this branch loses its reason to exist.
 List<PlatformMenuItem> platformMenusFor(
     BuildContext context, List<MenuSection> menus) {
   final keymap = context.read<LumitUiState>().keymap;
@@ -3900,7 +3775,7 @@ List<PlatformMenuItem> platformMenusFor(
       group = [];
     }
 
-    for (final raw in MenuEntry.shown(items)) {
+    for (final raw in items) {
       if (raw.isDivider) {
         flush();
         continue;
@@ -4358,7 +4233,7 @@ class _MenuList extends StatefulWidget {
 class _MenuListState extends State<_MenuList> {
   @override
   Widget build(BuildContext context) {
-    final items = MenuEntry.shown(widget.items);
+    final items = widget.items;
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;

@@ -69,20 +69,6 @@ class LaneBottomBar extends StatelessWidget {
     this.viewButtons = const [],
   });
 
-  /// The zoom slider between its two landscapes, and the magnet — the run this
-  /// bar carries in **every** view, at the left edge of the lane area in every
-  /// view (owner, desktop testing).
-  ///
-  /// The zoom is a slider between a small landscape and a large one (owner,
-  /// 2026-08-06) — the pair After Effects flanks its own zoom slider with. The
-  /// far left is the whole composition; the far right is twenty frames across
-  /// the lanes, whatever the comp's length. It replaced − / + / Fit: the two
-  /// ends *are* Fit and full zoom, and a slider says where you are between
-  /// them, which three buttons never did.
-  ///
-  /// Painter-drawn and small, both deliberately: the pair only says
-  /// "less / more" if the sizes plainly differ, and a stroked glyph under 16px
-  /// crunches, so these are filled shapes with no stroke to lose.
   /// One end of the slider: the landscape, and **a click on it nudges the
   /// zoom one step** (§6.5). The pair had been decoration — a picture of what
   /// the two ends mean — while every other icon in this bar does something,
@@ -143,14 +129,9 @@ class LaneBottomBar extends StatelessWidget {
               () => nudge(false)),
           if (magnet case final on?) ...[
             const MenuDivider(),
-            MenuRow(
-              key: const ValueKey('tl-lane-bar-snap'),
-              onPressed: () {
-                close(null);
-                onToggleMagnet?.call();
-              },
-              child: MenuLabel(l10n.cutSnap, ticked: on),
-            ),
+            commandRow(
+                l10n.cutSnap, () => onToggleMagnet?.call(), () => close(null),
+                id: 'tl-lane-bar-snap', ticked: on),
           ],
         ];
       },

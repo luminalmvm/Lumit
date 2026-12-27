@@ -17,7 +17,6 @@ import '../l10n/strings.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/cut.dart';
 import '../src/rust/api/cut/multicam.dart';
-import '../src/rust/api/layer.dart';
 import '../src/rust/api/multicam.dart';
 import '../src/rust/api/multicam/grid.dart';
 import '../src/rust/api/multicam/make.dart';
@@ -148,16 +147,15 @@ class MulticamState {
 
   /// Cut the multicam clip under the playhead there and switch the piece
   /// after the cut to [angle]. A sound angle is reached by the sound alone.
-  void cutTo(UuidValue angle, {int? frame, LayerReference? row}) {
+  void cutTo(UuidValue angle) {
     final c = comp();
     if (c == null) return;
-    final at = frame ?? playhead();
+    final at = playhead();
     _apply(
         () => c.cutToAngle(
             atFrame: at,
             angle: angle,
             switch_: _modeFor(angle),
-            row: row,
             linked: linked()),
         angle,
         at,

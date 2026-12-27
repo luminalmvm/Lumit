@@ -3,9 +3,7 @@
 //
 // One widget rather than two because the two rows differ only in *where* the
 // value lives — a transform property or an effect parameter — and not at all in
-// what keying it means. Each caller hands over the scalar and a way to write a
-// new one; everything else is the same on both sides, which is what stops the
-// two drifting into slightly different ideas of what the diamond does.
+// what keying it means.
 //
 // **What the controls do** (docs/07 §5, matching After Effects):
 //
@@ -21,13 +19,8 @@
 //   Amber when the playhead sits on a key, muted when it does not — the set has
 //   one weight and no filled variants (§5), so the state is said in colour.
 //
-// All four are drawn from Lumit's own icon set; the arrowheads used to
-// be bare Unicode characters, which §5 forbids outright.
-//
 // Every one of these is a single write of the whole animation, so each is one
-// undo step — the reason the frb API takes a whole `BridgeScalar` rather than
-// v0's granular add/remove/shift ops, where a key drag that moved time *and*
-// value cost two.
+// undo step.
 
 import 'dart:async';
 
@@ -239,14 +232,6 @@ List<Widget> flatGroupPrefix(LumitTheme t, String? group) => group == null
 
 /// A value field for a scalar that is **keyframed**: it shows the value under
 /// the playhead and an edit writes the key sitting there (docs/07 §4.3).
-///
-/// The drag is staged in Dart and committed exactly once, on release — which
-/// is the whole point of it existing. [DragValueField] falls back to
-/// `onChanged` for every tick when no `onChangeLive` is given, so a keyframed
-/// drag was writing one op per pixel: the undo stack filled with a step per
-/// tick and a single undo moved the value back by one hair instead of undoing
-/// the gesture. A drag that plants a *new* key was worse — it planted one per
-/// tick.
 class KeyedValueField extends StatefulWidget {
   final Key fieldKey;
 
@@ -264,11 +249,9 @@ class KeyedValueField extends StatefulWidget {
   /// The finished edit: a released drag, or a typed value. Called once.
   final ValueChanged<double> onCommit;
 
-  /// Each tick of a drag, if the caller wants to show it. A keyed drag stages
-  /// in Dart and commits once, which left the picture standing still
-  /// until the release — the same complaint the graph editor's drags drew, for
-  /// the same reason. Optional: a caller with nothing to preview passes
-  /// nothing and behaves exactly as before.
+  /// Each tick of a drag, if the caller wants to show it: a keyed drag stages
+  /// in Dart and commits once, which leaves the picture standing still until
+  /// the release.
   final ValueChanged<double>? onLive;
 
   /// The gesture beginning, before any value has moved. A caller that keys on
@@ -331,7 +314,6 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
   Widget build(BuildContext context) => DragValueField(
         key: widget.fieldKey,
         value: _staged ?? widget.value,
-        keyed: true,
         min: widget.min,
         max: widget.max,
         speed: widget.speed,

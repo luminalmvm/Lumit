@@ -14,6 +14,7 @@
 //! the files it is asked for. A guest has one more that keeps its link up.
 
 use crate::wire::{Receiver, Sender};
+use crate::Person;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -378,6 +379,17 @@ impl Hub {
     pub(crate) fn holds(&self, peer: u32, items: Vec<Held>) {
         self.holds.lock().insert(peer, items);
         self.footage.told(News::Holders);
+    }
+
+    pub(crate) fn only_here(&self, people: &[Person]) {
+        let mut holds = self.holds.lock();
+        let before = holds.len();
+        holds.retain(|peer, _| people.iter().any(|p| p.id == *peer));
+        let changed = holds.len() != before;
+        drop(holds);
+        if changed {
+            self.footage.told(News::Holders);
+        }
     }
 
     pub(crate) fn all_holds(&self) -> Vec<(u32, Vec<Held>)> {

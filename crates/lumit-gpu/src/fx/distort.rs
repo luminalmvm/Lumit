@@ -61,7 +61,6 @@ struct TurbulentDisplaceParams {
     cycle: i32,
     mix_amt: f32,
     matte_on: f32,
-    /// Was Invert; the seam applies it once instead. Always 0.
     _pad1: f32,
     bulge: f32,
     frame: [f32; 4],
@@ -545,10 +544,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Corner pin (docs/08 §3.48) to a linear working texture,
-    /// returning a new texture of the same size. One matrix multiply, one divide
-    /// and one bilinear tap a pixel — the projective derivation happened
-    /// host-side.
     pub fn corner_pin(
         &self,
         ctx: &GpuContext,
@@ -582,10 +577,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Displacement map (docs/08 §3.49) to a linear working texture,
-    /// returning a new texture of the same size. One map read and one bilinear
-    /// tap a pixel.
-    ///
     /// **The matte IS the map**, so it goes into the kernel and no
     /// dissolve runs beside this op. With none bound the kernel is a
     /// passthrough — the labelled no-op every layer-input effect follows.
@@ -737,10 +728,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Turbulent displace (docs/08 §3.38) to a linear working texture,
-    /// returning a new texture of the same size. One pass: two fractal sums and
-    /// one bilinear tap a pixel.
-    ///
     /// **The matte scales the displacement**, so it goes into the kernel
     /// and no dissolve runs beside this op. With none bound the kernel takes the
     /// branch it always takes and the vector is used exactly as the field gave it.
@@ -867,12 +854,7 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Mirror (docs/08 §3.41) to a linear working texture, returning a
-    /// new texture of the same size. `normal` is the host-computed `(cos, sin)`
-    /// of Angle — the kernel runs no trigonometry.
-    ///
-    /// Three scalars rather than an op struct, like [`Self::offset`]: an effect
-    /// with two points and a mix does not need a named bundle to be read.
+    /// `normal` is the host-computed `(cos, sin)` of Angle.
     #[allow(clippy::too_many_arguments)]
     pub fn mirror(
         &self,

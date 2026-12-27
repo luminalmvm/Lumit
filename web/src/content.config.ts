@@ -5,9 +5,6 @@ import { z } from "astro/zod";
 // Release notes, in the shape Astro's Starlog example uses: one Markdown file
 // per release under src/content/releases, named for its version (0.1.0.md), with
 // the version and date in frontmatter and the notes themselves as the body.
-//
-// The collection is deliberately empty for now - the notes are written by hand,
-// and both the index and the per-release page build fine with nothing in it.
 const releases = defineCollection({
   // The [!_] prefix keeps _template.md out of the collection: it is the example
   // to copy, not a release.

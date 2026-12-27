@@ -384,9 +384,7 @@ class GraphNodeCard extends StatelessWidget {
         child: Row(
           children: [
             // **Enable tick, twirl, name** — the order an Effect controls
-            // heading reads in, because on a node card it is the same
-            // grammar and, for the tick, the same control. What the box *is
-            // doing* comes before what the header does to what is under it.
+            // heading reads in.
             if (_card.tick) ...[
               _enable(t),
               const SizedBox(width: 2),
@@ -399,14 +397,8 @@ class GraphNodeCard extends StatelessWidget {
               _twirl(t),
               const SizedBox(width: 2),
             ],
-            // **The name takes every pixel the marks leave** (owner, desk
-            // test). It used to be a `Flexible` name beside a `Spacer`, and a
-            // `Spacer` is an `Expanded` of flex 1: the two shared the header's
-            // free space half each, so a name ellipsised with half the strip
-            // standing empty beside it. One `Expanded` holding the names puts
-            // the whole remainder at their disposal — the controls are
-            // fixed-width — so a name cuts only when it is genuinely out of
-            // room.
+            // **The name takes every pixel the marks leave**, so it cuts only
+            // when it is genuinely out of room.
             Expanded(child: renaming ? _editor(t) : _names(t)),
             // **Nothing wired in**. A driver that reads a stream and
             // has none answers its documented no-op — a distance so large it
@@ -436,10 +428,9 @@ class GraphNodeCard extends StatelessWidget {
   }
 
   /// The box's type name and, where the user has given it one, their own name
-  /// beside it. **Double-click either to rename the box** (owner, desk test):
-  /// the derived boxes are left out, since the Source shows the layer's name
-  /// and the Out is the layer's own end — neither is a thing with a name of
-  /// its own to give.
+  /// beside it. **Double-click either to rename the box**: the derived boxes
+  /// are left out, since neither the Source nor the Out has a name of its own
+  /// to give.
   Widget _names(LumitTheme t) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onDoubleTap: _card.rename ? onStartRename : null,
@@ -474,10 +465,6 @@ class GraphNodeCard extends StatelessWidget {
         ),
       );
 
-  /// The inline rename, opened with the current name selected and committing
-  /// on Enter or on clicking away — the contract every inline rename in the
-  /// application has, and the one the Effect controls heading's own
-  /// editor keeps.
   Widget _editor(LumitTheme t) => GraphNameField(
         key: ValueKey<String>('graph-node-rename-$_key'),
         initial: _card.customName ?? '',
@@ -498,11 +485,8 @@ class GraphNodeCard extends StatelessWidget {
       },
       child: child);
 
-  /// **The enable tick**, left of the name — the Effect controls heading's own
-  /// switch face ([fxEnableMark]), because a box's enable and its effect
-  /// card's switch are one control drawn on two surfaces. Off, the box's
-  /// border goes dashed and its name goes quiet (15-DESIGN §12A.7): a bypassed
-  /// box is not a fault, it is the one box deliberately doing nothing.
+  /// Off, the box's border goes dashed and its name goes quiet (15-DESIGN
+  /// §12A.7): a bypassed box is not a fault.
   Widget _enable(LumitTheme t) => _claim(SizedBox(
         width: graphEnableSize,
         height: graphEnableSize,
@@ -515,11 +499,8 @@ class GraphNodeCard extends StatelessWidget {
         ),
       ));
 
-  /// **The twirl**, which opens the box up. Shut, an effect draws the
-  /// picture's own sockets and whatever is already wired; open, it draws a
-  /// socket for every parameter it has (`LayerGraph::exposed`). The same mark
-  /// and the same reading as the twirl on an Effect controls heading — what is
-  /// under the header, shown or folded away.
+  /// Shut, an effect draws the picture's own sockets and whatever is already
+  /// wired; open, a socket for every parameter it has (`LayerGraph::exposed`).
   Widget _twirl(LumitTheme t) => _claim(HoverMark(
         builder: (context, lit) => GestureDetector(
           key: ValueKey<String>('graph-twirl-$_key'),

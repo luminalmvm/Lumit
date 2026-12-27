@@ -7,10 +7,8 @@
 //! measured at, and none at all for a frame that is no use to it.
 //!
 //! **One measurement per offset asked for**. Motion blur and Datamosh want
-//! opposite directions, so a single shared field was never something both
-//! could read; the layer used to carry one and the first effect in stack order
-//! silently took it. They are separate entries in the flow cache, keyed by the
-//! frame pair, so a stack with only one of them measures exactly once.
+//! opposite directions. They are separate entries in the flow cache, keyed by
+//! the frame pair, so a stack with only one of them measures exactly once.
 //!
 //! **Denoise measures neighbours and chains them.** Its motion to the frame
 //! two along is its motion to the next frame, then that frame's motion on

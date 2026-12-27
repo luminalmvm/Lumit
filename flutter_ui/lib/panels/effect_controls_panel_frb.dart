@@ -1414,7 +1414,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         isGroupOpen: _isGroupOpen,
         onToggleGroup: _toggleGroup,
         allLayers: ui.model.layers,
-        playheadFrame: playhead,
         onSeek: ui.scrubTo,
         onLive: (effect, param, value) => setState(() {
           _effects.live(comp, layer, effect, param, value,
@@ -1879,7 +1878,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         acceptsLights: info.switches.acceptsLights,
                         material: info.material,
                         corrected: info.trackCorrected,
-                        playheadFrame: playhead,
                         onSeek: ui.scrubTo,
                         onChanged: ui.model.refresh,
                         open: _isOpen('transform'),
@@ -3769,7 +3767,6 @@ class _EffectSection extends StatelessWidget {
         comp: comp,
         ownerLayerId: layer.internallayerId,
         ownerLayers: allLayers,
-        playheadFrame: playheadFrame,
         onSeek: onSeek,
         onWrite: onWrite,
         onLive: onLive,
@@ -3822,7 +3819,6 @@ class _EffectSection extends StatelessWidget {
                 _ => curveIdentity,
               },
           ],
-          resetTip: l10n.tipResetCurve,
           rests: [
             for (final p in run)
               if (p.kind case BridgeParamKind_Curve(:final default_))
@@ -3889,7 +3885,6 @@ class _EffectSection extends StatelessWidget {
             xValue: stagedValue(id, param.id) ?? values[param.id],
             yValue: stagedValue(id, next.id) ?? values[next.id],
             comp: comp,
-            playheadFrame: playheadFrame,
             onSeek: onSeek,
             onWrite: onWrite,
             onLive: onLive,
@@ -4320,7 +4315,6 @@ class TransformCard extends StatelessWidget {
   bool get isCamera => kind == BridgeLayerKind.camera;
 
   final bool corrected;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final bool open;
@@ -4339,7 +4333,6 @@ class TransformCard extends StatelessWidget {
     required this.acceptsLights,
     required this.material,
     required this.corrected,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
     required this.open,
@@ -4367,7 +4360,6 @@ class TransformCard extends StatelessWidget {
       acceptsLights: acceptsLights,
       material: material,
       axisModes: axisModes,
-      playheadFrame: playheadFrame,
       onSeek: onSeek,
       onChanged: onChanged,
       twoColumn: true,

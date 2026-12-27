@@ -18,10 +18,6 @@
 // register / mark-frame-available dance — follows the MIT-licensed
 // `flutter_wgpu_texture` package as a reference. We borrow the pattern, not its
 // code (it owns its own renderer/scene architecture we do not want).
-//
-// NOTE: this file compiles only as part of `flutter build windows` on a real
-// machine (the sandbox that authored it cannot run the Windows toolchain). It is
-// written against the actual flutter_windows / texture-registrar headers.
 
 #ifndef RUNNER_VIEWER_TEXTURE_BRIDGE_H_
 #define RUNNER_VIEWER_TEXTURE_BRIDGE_H_
@@ -37,8 +33,6 @@
 #include <map>
 #include <memory>
 
-// Registers engine-created shared textures with Flutter and drives their
-// frame-available notifications, over the 'lumit/viewer_texture' channel.
 class ViewerTextureBridge {
  public:
   // Builds the bridge over the plugin registrar the engine hands out (see

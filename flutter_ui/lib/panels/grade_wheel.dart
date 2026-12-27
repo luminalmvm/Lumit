@@ -77,10 +77,8 @@ class GradeWheel extends StatefulWidget {
   /// What the colour is at rest: the master every channel sits at.
   final double neutral;
 
-  /// How much chroma the disc's rim stands for.
+  /// How much chroma the disc's rim stands for, and the master's run each way.
   final double reach;
-
-  final double masterSpan;
 
   /// The disc's diameter in logical pixels.
   final double size;
@@ -106,7 +104,6 @@ class GradeWheel extends StatefulWidget {
     required this.rgb,
     required this.neutral,
     required this.reach,
-    required this.masterSpan,
     required this.size,
     this.bar = true,
     required this.enabled,
@@ -174,10 +171,10 @@ class _GradeWheelState extends State<GradeWheel> {
     final delta = at - _at;
     _at = at;
     if (_onBar) {
-      final per = widget.masterSpan / _dragRadius;
+      final per = widget.reach / _dragRadius;
       _master = (_liveMaster - delta.dy * per * _rate).clamp(
-          math.min(_from, widget.neutral - widget.masterSpan),
-          math.max(_from, widget.neutral + widget.masterSpan));
+          math.min(_from, widget.neutral - widget.reach),
+          math.max(_from, widget.neutral + widget.reach));
     } else {
       var next = _liveDot + Offset(delta.dx, -delta.dy) / _dragRadius * _rate;
       if (next.distance > 1) next = next / next.distance;
@@ -264,7 +261,7 @@ class _GradeWheelState extends State<GradeWheel> {
             child: CustomPaint(
               size: Size(10, size),
               painter: _BarPainter(
-                at: ((master - widget.neutral) / widget.masterSpan)
+                at: ((master - widget.neutral) / widget.reach)
                     .clamp(-1.0, 1.0),
                 knob: knob,
                 track: t.hairlineStrong,

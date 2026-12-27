@@ -28,8 +28,6 @@ pub const CHROMATIC_ABERRATION_ENABLED_WHEN: &[EnabledWhen] =
     // declared statically across every comp resolution; full-frame is the safe
     // static bound.
     roi = FullFrame,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Amount per pixel: white fringes at the full Amount, grey less, \
@@ -38,13 +36,7 @@ pub const CHROMATIC_ABERRATION_ENABLED_WHEN: &[EnabledWhen] =
 )]
 pub struct ChromaticAberration {
     /// px@comp (§2.3): peak channel offset, reached at the corner distance from
-    /// the frame centre. Open above. This effect has only the radial
-    /// shape and one purpose, so "how many pixels of fringe" is the honest
-    /// unit. Declared `Px`, so the resolve step scales it by the
-    /// §2.3 preview factor and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size —
-    /// exactly what the old arm and `rescale_px` did between them.
+    /// the frame centre. Open above.
     #[slider(
         min = 0.0,
         max = 20.0,

@@ -19,14 +19,8 @@
 // its offset in Dart and commits one `set_span` on release: one op, one undo
 // step, even when the gesture moved the in point and the start offset together.
 //
-// **What is left in this file** is the panel and the one state that holds the
-// whole of it: what is twirled open, what is selected, the zoom and the two
-// scroll positions, the keyboard, and the three build methods the halves are
-// laid out in. Everything it draws with lives beside it, a file per piece —
-// the shared numbers in timeline_metrics_frb.dart, then the toolbar, the
-// outline and its row, the fold rows, the lane area, one lane, the key block,
-// the bar and the bottom bar. This file re-exports the lot, so every name that
-// was reachable through it before the split still is.
+// **What is in this file** is the panel and the one state that holds the whole
+// of it. Everything it draws with lives beside it, a file per piece.
 
 import '../state/os_keys.dart';
 import 'dart:async';
@@ -176,11 +170,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       Provider.of<LumitUiState>(context, listen: false).folds;
 
   /// Whether [id]'s twirl is down.
-  ///
-  /// One set now: the flat-sheet twirl set went with Keys mode and with the
-  /// graph's own outline — both views that opened every layer by default, and
-  /// neither of which exists now. Both remaining views are the Layers outline,
-  /// where shut-by-default is the right answer.
   bool _isOpen(String id) =>
       _underReveal(id) ? !_revealShut.contains(id) : _open.contains(id);
 
@@ -336,12 +325,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Fetch peaks for every layer whose Waveform twirl is open, over the stretch
   /// of audio the lanes are showing right now.
   ///
-  /// **This is what makes the resolution follow the zoom.** The old lane asked
-  /// once for 2 048 buckets across the whole source and kept them for the
-  /// session, so zooming in stretched the same coarse summary until it was a
-  /// staircase. Now the window is the visible one and the buckets are the
-  /// visible pixel columns, so a wave has as much detail as there is room to
-  /// show, at any zoom.
+  /// The window is the visible one and the buckets are the visible pixel
+  /// columns, so a wave has as much detail as there is room to show, at any
+  /// zoom.
   ///
   /// Called from the build *and* from the lanes' scroll, because scrolling
   /// moves the window without changing anything the panel rebuilds for. The
@@ -528,7 +514,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           !_lengthAsks.due(context, entry)) {
         continue;
       }
-      // Claim the slot first, so a rebuild mid-probe does not probe twice.
       _footageFrames[id] = null;
       footageInfoOf(entry, asked)?.then((info) {
         if (!mounted) return;
@@ -563,18 +548,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         entry.layer.internallayerId.toString():
             _boundsOf(entry, fpsNum, fpsDen),
     };
-    // The Flow group's parameters and the Volume scalar, for the fold-out's
-    // rows: neither is in the read model, so they are read here — once per
-    // document revision, on the same bargain as the bounds — and ride down on
-    // the rows rather than being asked for per rebuild.
+    // The Flow group's parameters, for the fold-out's rows: they are not in
+    // the read model, so they are read here — once per document revision, on
+    // the same bargain as the bounds — and ride down on the rows rather than
+    // being asked for per rebuild.
     final flowParams = <String, BridgeFlowParams>{};
-    final volumeDb = <String, BridgeScalar>{};
     final driven = <String, Map<String, DrivenParam>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       try {
         if (entry.info.flow) flowParams[id] = entry.layer.getFlowParams();
-        if (_hasAudio[id] ?? false) volumeDb[id] = entry.info.volumeDb;
         // Which parameters a wire is deciding, so a fold-out
         // row draws its *driven* mark where its stopwatch would be. Only a
         // layer with an effect stack can have one, and the answer rides down
@@ -594,12 +577,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     _flowParams = flowParams;
-    _volumeDb = volumeDb;
     _driven = driven;
   }
 
   Map<String, BridgeFlowParams> _flowParams = {};
-  Map<String, BridgeScalar> _volumeDb = {};
   Map<String, Map<String, DrivenParam>> _driven = {};
 
   ({int start, int end, bool whole})? _workArea;
@@ -627,26 +608,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   BarBounds _boundsOf(BridgeLayerEntry entry, int fpsNum, int fpsDen) {
     final info = entry.info;
-    // Retime frees both ends (docs/04-RETIMING.md). One question now, not two:
-    // the Retime property is the only map, so the read model's own field is
-    // the whole answer and the bar no longer crosses the bridge to ask a
-    // second time.
+    // Retime frees both ends (docs/04-RETIMING.md).
     final retimed = info.retime != null;
     int? sourceFrames;
-    try {
-      switch (info.kind) {
-        case BridgeLayerKind.footage:
-          sourceFrames = _footageFrames[entry.layer.internallayerId.toString()];
-        case BridgeLayerKind.precomp:
-          sourceFrames = info.sourceFrames;
-        default:
-          // Every generated kind: nothing to run out of, both ends free.
-          sourceFrames = null;
-      }
-    } catch (_) {
-      // A layer that has gone, or a source that cannot be read: free ends
-      // rather than a bar pinned to a guess.
-      return BarBounds.free;
+    switch (info.kind) {
+      case BridgeLayerKind.footage:
+        sourceFrames = _footageFrames[entry.layer.internallayerId.toString()];
+      case BridgeLayerKind.precomp:
+        sourceFrames = info.sourceFrames;
+      default:
+        // Every generated kind: nothing to run out of, both ends free.
+        sourceFrames = null;
     }
     return barBounds(
       startOffsetFrame: frameOfTime(info.span.startOffset, fpsNum, fpsDen),
@@ -779,29 +751,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     });
   }
 
-  /// Select a layer by click: plain replaces, Ctrl toggles, Shift extends the
-  /// range down the stack — the same three rules a property row follows
-  /// ([_selectProperty]), because a selection that behaved one way for rows
-  /// and another for layers would be two selections to learn.
-  ///
-  /// The list is the shell's, so this hands the work to
-  /// [LumitUiState.setSelection] and [LumitUiState.toggleSelected] rather than
-  /// keeping a second idea of what is selected: the Viewer's boxes, Delete and
-  /// the split all read that one list.
-  ///
-  /// A layer's properties are not selected with it: a click on a layer's name
-  /// means "this layer", and leaving a property of the layer before it lit is
-  /// a highlight belonging to nothing on screen.
-  ///
-  /// **Published, not `setState`** (docs/impl/ui-performance.md §4.4). A layer
-  /// click used to redraw the whole panel to move one row's lit state: measured
-  /// at one 39–67 ms build frame on the owner's comp, which is four frames of
-  /// the 8.3 ms budget for a click that changes the shading of two blocks. The
-  /// rows and the bars listen for their own slice of [TimelineSelection]
-  /// instead, so what redraws is the layer let go of and the layer taken up.
-  /// Graph mode is the exception the property paths already carve out: the
-  /// picked properties *are* its curves, and dropping them gives it a new
-  /// picture to draw.
   /// Everything a **layer group's** two rows can be asked to do, built
   /// once per build and handed to both halves so the header and its combined
   /// bar act on one set rather than two that agree.
@@ -831,13 +780,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           // The header is now the Effect controls panel's subject —
           // after setSelection for the same clears-then-sets reason above.
           ui.selectedGroupHeader.value = g.id;
-          // Published, not `setState` — [_selectLayer]'s own rule (WP-2): the
-          // rows and bars listen for their slice of [TimelineSelection], so
-          // what redraws is the band lit and the layers let go. The header
-          // click used to rebuild the whole panel on top of the publish,
-          // which is why choosing a group was "far slower than selecting any
-          // other layer" (owner, 2026-08-31). Graph mode keeps the rebuild
-          // the layer path keeps: the picked properties are its picture.
           _publishRowSelection();
           _publishLaneKeys();
           if (_graph) setState(() {});
@@ -898,6 +840,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         },
       );
 
+  /// Select a layer by click: plain replaces, Ctrl toggles, Shift extends the
+  /// range down the stack — the same three rules a property row follows
+  /// ([_selectProperty]), because a selection that behaved one way for rows
+  /// and another for layers would be two selections to learn.
+  ///
+  /// The list is the shell's, so this hands the work to
+  /// [LumitUiState.setSelection] and [LumitUiState.toggleSelected] rather than
+  /// keeping a second idea of what is selected: the Viewer's boxes, Delete and
+  /// the split all read that one list.
+  ///
+  /// A layer's properties are not selected with it: a click on a layer's name
+  /// means "this layer", and leaving a property of the layer before it lit is
+  /// a highlight belonging to nothing on screen.
+  ///
+  /// **Published, not `setState`** (see [TimelineSelection]).
   void _selectLayer(LumitUiState ui, LayerReference? layer,
       {List<BridgeLayerEntry> among = const []}) {
     _aimLayerSelection(ui, layer, among);
@@ -1024,12 +981,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       if (!soundingLayerKinds.contains(kind)) continue;
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
-        setState(() {
-          _hasAudio[id] = has;
-          // A layer with sound has a Volume scalar to fetch, and the document
-          // has not moved: forget the revision so the next build reads it.
-          _boundsRevision = null;
-        });
+        setState(() => _hasAudio[id] = has);
       });
     }
   }
@@ -1175,11 +1127,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   double _resizedWidth(TimelineGroup group, double delta) =>
       snapGroupWidth(group, (_groupWidths[group] ?? 0) + delta);
 
-  /// Widen (or narrow) one group — and not at all for a fixed-width group (the
-  /// render-time readout, sized for its own number).
+  /// Widen (or narrow) one group.
   void _resizeGroup(TimelineGroup group, double delta) => setState(() {
         _liveResize.value = null;
-        if (groupIsFixedWidth(group)) return;
         _groupWidths = {..._groupWidths, group: _resizedWidth(group, delta)};
         _saveColumns();
       });
@@ -1188,7 +1138,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// written to [_groupWidths] until the hand lets go, so a cancelled drag
   /// leaves the column where it was.
   void _liveResizeGroup(TimelineGroup group, double? delta) =>
-      _liveResize.value = delta == null || groupIsFixedWidth(group)
+      _liveResize.value = delta == null
           ? null
           : MapEntry(group, _resizedWidth(group, delta));
 
@@ -1423,12 +1373,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return out..add((y, 1e7));
   }
 
-  /// What a double-click on a layer opens: a Sequence layer's view,
-  /// in place, or the comp a Precomp draws — fronted the way the outline's
-  /// name, the Project panel and the Hierarchy already front it. The lane
-  /// bar reaches here too (owner, 2026-08-31: "if I double click a precomp
-  /// in the lane area, please can it open the precomp"). Any other kind is
-  /// left alone until it has a window of its own to open.
+  /// What a double-click on a layer opens: a Sequence layer's view, in place,
+  /// or the comp a Precomp draws — fronted the way the outline's name, the
+  /// Project panel and the Hierarchy already front it. The lane bar reaches
+  /// here too. Any other kind is left alone until it has a window of its own to
+  /// open.
   void _openLayerView(BridgeLayerEntry entry) {
     if (entry.info.kind == BridgeLayerKind.precomp) {
       final ItemReference? source;
@@ -1514,13 +1463,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   ///
   /// The stopwatch and the value well are not this gesture: they animate and
   /// they edit, and neither re-aims the selection.
-  /// **Published, not `setState`.** A click on a name lights a row and fills
-  /// that row's diamonds, and nothing else on screen can say anything about
-  /// either — so the two halves of the table listen for their own share and
-  /// redraw that (measured: 1144 widgets down to a fraction of it). Graph view
-  /// is the exception, as it is for an effect picked over in the Effect
-  /// controls panel: the picked properties *are* its curves, so it has a new
-  /// picture to draw.
+  /// **Published, not `setState`** (see [TimelineSelection]). Graph view is the
+  /// exception: the picked properties *are* its curves, so it has a new picture
+  /// to draw.
   void _selectProperty(String path) {
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed) {
@@ -1589,11 +1534,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ..addAll(wanted);
     _graphKeySelection.clear();
     if (owner != null) _highlighted = owner;
-    // **Published, not `setState`.** An effect picked over in the Effect
-    // controls panel changes which rows are lit and nothing else, so the rows
-    // whose lighting changed are what redraws (measured: 858 widgets down to a
-    // handful). Graph view is the exception — the picked properties *are* its
-    // curves, so it has a new picture to draw.
     _publishRowSelection();
     if (_graph) setState(() {});
   }
@@ -1643,8 +1583,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _graphKeySelection.clear();
     _highlighted = layerIdOfPath(path) ?? _highlighted;
     _publishPropertySelection();
-    // Published, not `setState`, for the same reason [_selectOnEdit] is: a row
-    // arriving lit is two rows' shading, not a new panel.
     _publishRowSelection();
     if (_graph) setState(() {});
   }
@@ -1708,11 +1646,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Editing a value or keying a property selects it too (docs/07 §4.3) —
   /// quietly: an already-selected property stays where it is in the order.
   ///
-  /// Published rather than `setState` for the same reason [_selectProperty] is,
-  /// and it matters here as much: a plain click on a property's name *is* this
-  /// gesture first — the press picks the row before the tap does — so
-  /// leaving it a panel-wide redraw would have left the click costing one
-  /// anyway.
+  /// A plain click on a property's name *is* this gesture first — the press
+  /// picks the row before the tap does.
   ///
   /// In the layer view a press on a row with picked keys narrows everything to
   /// that row, so a value edit there moves those keys and no others.
@@ -1823,16 +1758,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// lanes kept whatever the razor was when the panel last drew, and arming it
   /// from the toolbar — or from this panel's own menu — changed nothing until
   /// something else happened to rebuild.
-  ToolsState? _boundTools;
-
   void _onToolChanged() {
     if (mounted) setState(() {});
-  }
-
-  void _bindTools(LumitUiState ui) {
-    if (identical(_boundTools, ui.tools)) return;
-    _boundTools?.removeListener(_onToolChanged);
-    _boundTools = ui.tools..addListener(_onToolChanged);
   }
 
   /// Cut at [frame]: the layer that was clicked, or — with Shift — every layer
@@ -1895,15 +1822,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             startOffset: span.startOffset,
           );
   }
-
-  /// `Ctrl+Shift+D`: cut every selected layer at the playhead (docs/07 §4.4).
-  ///
-  /// A command, not a tool — it does not care which tool is armed, and it cuts
-  /// where the playhead is rather than where the pointer is. The rules are the
-  /// razor's, and they are read from the razor rather than written a second
-  /// time: [razorTargets] says what a cut at that frame can land on (strictly
-  /// inside the layer), [razorCut] makes it, and a cut the engine refuses is
-  /// silence.
 
   /// `[` and `]`: move the selected layers so that end lands on the playhead;
   /// with `Alt`, trim that end to it instead (docs/07 §4.4).
@@ -2327,10 +2245,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// (docs/07 §4.6). The Viewer's magnification flies too, and this is the
   /// same helper, so the two read as one application rather than two.
   ///
-  /// Only the **lane side** rebuilds when it moves: the whole panel used to,
-  /// sixty times a second through a flight, which put the outline's every row —
-  /// and the work-area and cache reads that come with it — inside the zoom.
-  /// Nothing left of the seam depends on the zoom.
+  /// Only the **lane side** rebuilds when it moves: nothing left of the seam
+  /// depends on the zoom.
   late final SmoothZoom _zoomMotion;
 
   /// What the flight is holding still: the frame that was under the pointer (or
@@ -2400,13 +2316,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Layers a reveal opened onto **the rows it named alone**, and which rule
   /// each was opened by.
   ///
-  /// The reveal cycle used to open a layer's *groups* — Transform, the effects,
-  /// Audio — and a group opens whole, so revealing one keyed Intensity also
-  /// unrolled every other parameter on that effect and every transform property
-  /// beside a keyed one. `U` names the property, not the heading, so it filters
-  /// the rows the way the Animated strip does and stops at the keys. The menu's
-  /// three Reveal rows are the same machinery under a wider rule each, which is
-  /// why the filter is stored per layer rather than the layer merely marked.
+  /// `U` names the property, not the heading, so it filters the rows the way
+  /// the Animated strip does and stops at the keys. The menu's three Reveal
+  /// rows are the same machinery under a wider rule each, which is why the
+  /// filter is stored per layer rather than the layer merely marked.
   ///
   /// Dropped per layer by [_setOpen] and [_shutLayerDeep] when the layer's own
   /// twirl turns, by hand or by another reveal key. The headings inside it
@@ -2459,6 +2372,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // is kept, not looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.tools.addListener(_onToolChanged);
     // Folds and picks follow the animators through undo and redo too.
     watchAnimatorOrder(_ui!);
     final columns = columnsFromJson(_ui!.workspace.timelineColumns);
@@ -2632,11 +2546,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// `ListenableBuilder`), or the measuring switch flipping, which takes the
   /// whole column away or puts it back — a layout change, and the one case
   /// the panel rebuilds for.
-  ///
-  /// It used to rebuild for both. With measuring on by default, every
-  /// composited frame rebuilt two hundred rows for one column of milliseconds
-  /// — the second wave the rebuild-budget gate caught on Linux CI, where the
-  /// software renderer lands the first frame inside the counting window.
   void _onTimingsChanged() {
     final measuring = _ui?.renderTimings.measuring ?? _measuringWas;
     if (measuring == _measuringWas) return;
@@ -2654,9 +2563,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _primary = now;
     if (!mounted) return;
     _dropLayerLocalSelection();
-    // Published rather than `setState`, for [_selectLayer]'s reason: this is
-    // the same click arriving from somewhere else — the Viewer's picture, a
-    // keyboard command — and it lights the same two blocks.
     _publishRowSelection();
     _publishLaneKeys();
     if (_graph) setState(() {});
@@ -2788,21 +2694,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The channels a **key command** acts on: the rows the key selection sits
   /// on where there is one, and the picked properties otherwise.
   ///
-  /// One resolution for every key command. Copy and Paste used to ask
-  /// [_channelsNow] instead — the *picked properties*, which is a different
-  /// question in the lane views, where the selection speaks in row paths. The
-  /// two answers agree while nothing has changed the property selection since
-  /// the keys were picked, and part ways the moment anything has: editing a
-  /// value on another row, picking an effect in the Effect controls panel, or
-  /// any other route that re-aims [_selectedProperties] without touching
-  /// [_laneKeySelection]. Copy then looked for the selected keys among
-  /// channels they were not on, found none, and — this is the part that made
-  /// it read as broken — **claimed the chord anyway**, leaving whatever was
-  /// copied last on the clipboard for Paste to put down again.
-  ///
-  /// The interpolation buttons, the tangent modes and the Ease popover have
-  /// always resolved it this way ([_selectionChannels]); Copy and Paste
-  /// now do too, which is why they behave the way the rest of the strip does.
+  /// One resolution for every key command. Not [_channelsNow], the *picked
+  /// properties*, which is a different question in the lane views, where the
+  /// selection speaks in row paths.
   List<GraphChannel> _commandChannels(LumitUiState ui,
       {bool stillPaths = false}) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
@@ -3491,18 +3385,14 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       return false;
     }
     // What this chord means in the Timeline — or in the graph editor while it
-    // is open, which has bindings of its own. The engine answers;
-    // nothing here compares keys at all. Copy and paste were the last two
-    // comparisons, and they are bound actions now like everything else.
+    // is open, which has bindings of its own.
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // Over a node graph this panel draws the canvas, which has keys of its own.
     if (ui.model.isNodeGraph) return false;
     // This panel is one surface with two views, so a chord bound in either
     // context works in both — the view's own context first, the other as the
-    // fallback. It used to fall back one way only (graph → timeline), which is
-    // why the F9 family did nothing in lane view: easing is bound in the graph
-    // context (docs/07 §15) while keyframes are selectable in both, so F9 over
-    // the lanes looked up no action at all.
+    // fallback: easing is bound in the graph context (docs/07 §15) while
+    // keyframes are selectable in both.
     final action = ui.keymap.actionFor(
           _graph ? BridgeKeyContext.graph : BridgeKeyContext.timeline,
           event,
@@ -3643,15 +3533,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ui.model.refresh();
       return true;
     }
-    // Delete with a mask row selected is not handled here: every one of these
-    // handlers runs, in registration order, so a `true` from this one would not
-    // stop the shell's Delete removing the layer as well. The Timeline claims
-    // the key through [LumitUiState.deleteClaim] instead, which the shell asks
-    // *before* it deletes anything — and the graph pane's own keys are
-    // on that claim for the same reason. Copy and paste are claimed the same
-    // way: they used to be compared against `Ctrl+C`/`Ctrl+V` here,
-    // which was fine while the shell had no copy of its own and became a
-    // double action the moment it did.
 
     if (!_graph) return false;
 
@@ -3670,14 +3551,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     return false;
   }
 
-  /// Delete every selected mask row, returning whether there was one.
-  ///
-  /// The shell's Delete calls this before it deletes the selected layers, so a
-  /// picked mask row is what the key acts on — the mask sits *on* the selected
-  /// layer, and deleting the layer instead is the opposite of what was asked.
-  ///
-  /// The same call the row's own context menu makes, so there is one way a mask
-  /// is deleted. One op per mask, as deleting several layers is one op each.
   /// Copy claims the chord when keyframes are selected — and when whole
   /// property *rows* are, with no individual keys picked, in which case it
   /// copies those rows: every key of an animated one, the plain value of one
@@ -3692,8 +3565,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final selection = _actionKeySelection(channels);
     // The answer, not an assumption: a copy that took nothing must not claim
     // the chord, or `Ctrl+C` is swallowed and the clipboard still holds
-    // whatever was copied before — which is the shape "Copy does nothing" took
-    // on the owner's desktop.
+    // whatever was copied before.
     final copied = selection.isEmpty
         ? copyChannels(comp: comp, channels: channels, fps: ui.model.fps)
         : copySelectedKeys(
@@ -3849,14 +3721,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// engine's, and it is asked afresh on each tap — the answer depends on the
   /// document, and the document may have changed between taps.
   ///
-  /// **The first tap stops at the keys**. It used to open the *groups*
-  /// holding animation, and a group opens whole: one keyed Intensity unrolled
-  /// the whole of Glow, and one keyed Position unrolled every transform
-  /// property beside it, so "reveal animated properties" reliably showed rows
-  /// with nothing on them. It now filters to the keyed rows themselves, keeping
-  /// the headings above them — the Animated strip's own arithmetic
-  /// ([animatedFoldRows]), asked of these layers rather than of the comp.
-  /// `UU` is where everything still opens.
+  /// **The first tap stops at the keys**. It filters to the keyed rows
+  /// themselves, keeping the headings above them — the Animated strip's own
+  /// arithmetic ([revealFoldRows]), asked of these layers rather than of the
+  /// comp. `UU` is where everything still opens.
   bool _revealTap() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // With nothing selected the reveal is the whole composition's:
@@ -3864,9 +3732,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // about one layer, and refusing to answer it unless something was selected
     // made the commonest use of the key the one it did not serve.
     //
-    // **The whole selection, not its primary**: reading `selectedLayer`
-    // meant `Ctrl+A` then `U` revealed the top layer alone, and looked like a
-    // dead key whenever that one layer carried no keys.
+    // **The whole selection, not its primary**, which may carry no keys.
     final selected = ui.selectedLayers.value;
     final layers = selected.isNotEmpty
         ? selected
@@ -4058,7 +3924,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         flowParams: _flowParams,
-        volumeDb: _volumeDb,
         driven: _driven,
         reveal: {
           for (final entry in entries)
@@ -4180,7 +4045,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     }
     _ui?.selectedEffects.removeListener(_onEffectSelectionChanged);
     _ui?.playheadFrame.removeListener(_edgeFollow);
-    _boundTools?.removeListener(_onToolChanged);
+    _ui?.tools.removeListener(_onToolChanged);
     _summaries.dispose();
     _zoomMotion.dispose();
     _barDrag.dispose();
@@ -4329,8 +4194,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
       for (final key in layerKeys(
         entry: entry,
-        flowParams: entry.info.flow ? entry.layer.getFlowParams() : null,
-        volumeDb: entry.info.volumeDb,
+        hasAudio: true,
       )) {
         final frame = keyFrame(key, ui.model.fps);
         first = min(first ?? frame, frame);
@@ -4454,7 +4318,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         entry: entry,
         open: everyFoldPath,
         hasAudio: true,
-        volumeDb: entry.info.volumeDb,
       )) {
         if (laneKeysOf(row).isNotEmpty ||
             foldRowScalar(row) is BridgeScalar_Expression) {
@@ -4589,15 +4452,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   ///
   /// Every tick, because the lanes are growing the whole way through the flight
   /// — hold the offset still instead and the anchor slides out from under the
-  /// cursor. The scroll applies it while it is being laid out, so the offset and
-  /// the width it belongs to are never out of step (see
-  /// `widgets/zoom_anchored_scroll.dart`); this used to jump the controller from
-  /// here, which is what made the scrollbar's thumb twitch through a zoom.
+  /// cursor. The scroll applies it while it is being laid out, so the offset
+  /// and the width it belongs to are never out of step (see
+  /// `widgets/zoom_anchored_scroll.dart`).
   ///
   /// **No `setState`.** The lane side listens to [_zoomMotion] itself, so a
-  /// tick rebuilds the lanes and nothing else; calling `setState` here rebuilt
-  /// the outline's every row, and the bridge reads that come with it, once per
-  /// animation frame.
+  /// tick rebuilds the lanes and nothing else.
   void _onZoomTick() {
     if (_laneFrames <= 0) return;
     _hLane.hold(ZoomAnchor(
@@ -4708,7 +4568,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // ruler, which is exactly what `density.ruler` is. Both are taken off, or
     // a drop lands a row above where it was let go.
     final y = box.globalToLocal(global).dy -
-        density.navigatorBand -
+        DensityTokens.navigatorBand -
         density.ruler +
         (_vLane.hasClients ? _vLane.offset : 0);
     return layerDropSlot(heights, y);
@@ -4831,7 +4691,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final box = _dropArea.currentContext?.findRenderObject();
     if (box is! RenderBox) return null;
     final y = box.globalToLocal(global).dy -
-        density.navigatorBand -
+        DensityTokens.navigatorBand -
         density.ruler +
         (_vLane.hasClients ? _vLane.offset : 0);
     if (y < 0) return null;
@@ -4899,7 +4759,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Widget build(BuildContext context) {
     _builds++;
     final ui = Provider.of<LumitUiState>(context);
-    _bindTools(ui);
     // Read once, into a field, so the toggles that consume it do not each
     // look it up as the pointer moves over the bar.
     _chromeLabels = ui.workspace.interface.chromeLabels;
@@ -4967,7 +4826,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                         comp: comp,
                         axis: axis,
                         fps: ui.model.fps,
-                        height: t.density.ruler,
                         work: work,
                         onSeek: (f) => ui
                             .scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
@@ -5071,12 +4929,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _refreshPeaks(layers);
     // What each layer is, decided **once for the whole panel** and read by
     // everything below — the outline, the lanes, the drag maths and the row
-    // seams alike. It used to be worked out four times over from the same
-    // three inputs, once per reader.
-    //
-    // **One answer for both views**: the graph's own filtered outline is gone
-    // and its outline is the Layers outline, identical — so there is no second
-    // row model to keep in step with this one.
+    // seams alike.
     final stackLayers = ui.model.layers;
     final depths = <String, int>{};
     var depth = 0;
@@ -5095,7 +4948,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         sequenceExtra: _sequenceExtra,
         captionLayers: _captions.ids,
         flowParams: _flowParams,
-        volumeDb: _volumeDb,
         driven: _driven,
         busNames: {
           for (final l in ui.model.layers)
@@ -5370,11 +5222,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   // How wide the lanes are is how many buckets a waveform wants.
                   // Measured here because this is where it is known; acted
                   // on after the frame, since a build must not start one.
-                  //
-                  // The axis and the work area's pixels are *not* worked out
-                  // here any more: they belong to the zoom, and the zoom only
-                  // rebuilds the lane side, so they are worked out
-                  // inside that half's builder below.
                   if (_laneViewport != laneViewport) {
                     _laneViewport = laneViewport;
                     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -5382,13 +5229,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                     });
                   }
 
-                  // **Not** wrapped in a playhead listener. Every layer row and
-                  // every bar used to rebuild each time the playhead moved —
-                  // sixty times a second during playback, growing with the layer
-                  // count, and asking the engine for each layer's name and span
-                  // again every time. Only two things actually care where the
-                  // playhead is: the line itself, and the razor (which reads it
-                  // when clicked). Both listen for themselves now.
+                  // **Not** wrapped in a playhead listener. Only two things
+                  // actually care where the playhead is, the line itself and
+                  // the razor (which reads it when clicked), and both listen
+                  // for themselves.
                   //
                   // **The trackpad is the exception, and it has to be**: a
                   // two-finger scroll on a Mac arrives as a pan *gesture*, not
@@ -5422,14 +5266,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // **The outline redraws under a seam drag** (T4): while
-                        // a seam is in hand this half is built at the live
-                        // width, so the Layers column's names widen with the
-                        // gesture and a switch column's cells go away as the
-                        // seam passes them. Only this half listens — nothing
-                        // right of the seam depends on a column width, and
-                        // rebuilding the lanes and bars per pointer move is
-                        // what made this drag lag when it was tried before.
                         ValueListenableBuilder<
                             MapEntry<TimelineGroup, double>?>(
                           valueListenable: _liveResize,
@@ -5457,10 +5293,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                 child: ListenableBuilder(
                                   listenable: _zoomMotion,
                                   builder: (context, _) {
-                                    // The axis spans the lane viewport times the
-                                    // zoom: at 1 the whole comp fits the panel (the
-                                    // Viewer's fit-to-panel habit); zoomed in, the
-                                    // lanes scroll under the bottom bar's scrollbar.
                                     final axis = TimelineAxis(
                                         frames: frames,
                                         width: laneViewport * _zoom,
@@ -5493,7 +5325,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                         half,
                                         if (rows.isEmpty)
                                           Positioned(
-                                            top: t.density.navigatorBand +
+                                            top: DensityTokens.navigatorBand +
                                                 t.density.ruler,
                                             left: 12,
                                             right: scrollGutterWidth + 12,
@@ -5569,16 +5401,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // halves give their rows the same viewport and scroll
       // the same distance.
       //
-      // **That reservation is not decoration**: the two
-      // halves are one table, and a viewport shorter on one
-      // side can be scrolled further than the other. The
-      // lanes could run past the outline's last row by
-      // exactly the bottom bar's height, and the halves came
-      // apart at the bottom of a long stack — reported as
-      // "the lane area can scroll up more than the layer
-      // area". Reserving it keeps both viewports the same
-      // height, which is what keeps `maxScrollExtent` the
-      // same on both.
+      // **That reservation is not decoration**: the two halves are one table,
+      // and a viewport shorter on one side can be scrolled further than the
+      // other.
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -5697,11 +5522,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                       },
                                       child: SingleChildScrollView(
                                           controller: _vOutline,
-                                          // **One outline, in both views**:
-                                          // Graph mode's colour-ticked filtered list
-                                          // is gone and the graph shows exactly this,
-                                          // so a property is picked the same way
-                                          // wherever the panel is looked at.
                                           child: Outline(
                                             comp: comp,
                                             rows: rows,
@@ -5726,8 +5546,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             keysPickedOn: _keysPickedOn,
                                             onToggle: _toggle,
                                             onFoldPaths: _foldPaths,
-                                            playheadFrame:
-                                                ui.playheadFrame.value,
                                             onSeek: ui.scrubTo,
                                             onSelect: (l) => _selectLayer(ui, l,
                                                 among: layers),
@@ -5758,7 +5576,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       // would start a band above the rows it scrolls.
                       Container(
                           height: t.density.timelineChromeRow +
-                              t.density.navigatorBand,
+                              DensityTokens.navigatorBand,
                           color: t.surface1),
                       Container(
                           height: t.density.timelineHeaderRow,
@@ -5769,7 +5587,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               ),
               Positioned(
                 key: const ValueKey<String>('tl-heading-rule'),
-                top: t.density.navigatorBand + t.density.ruler - 1,
+                top: DensityTokens.navigatorBand + t.density.ruler - 1,
                 left: 0,
                 right: 0,
                 height: 1,
@@ -5780,7 +5598,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // phased by the scroll so they travel with the
               // rows they separate.
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 left: 0,
                 right: 0,
                 bottom: 0,
@@ -5840,7 +5658,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 ),
               ),
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 left: 0,
                 right: scrollGutterWidth,
                 bottom: 0,
@@ -5859,7 +5677,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (_graph)
                 Positioned(
                   top: t.density.timelineChromeRow +
-                      t.density.navigatorBand +
+                      DensityTokens.navigatorBand +
                       t.density.timelineHeaderRow,
                   right: 0,
                   width: scrollGutterWidth,
@@ -5867,7 +5685,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   child: GutterScrollbar(controller: _vOutline),
                 ),
               Positioned(
-                top: t.density.navigatorBand + t.density.ruler,
+                top: DensityTokens.navigatorBand + t.density.ruler,
                 right: 0,
                 width: scrollGutterWidth,
                 bottom: 0,
@@ -5894,7 +5712,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               // to run on into: the card ends with the outline.
               if (!_graph)
                 Positioned(
-                  top: t.density.navigatorBand + t.density.ruler,
+                  top: DensityTokens.navigatorBand + t.density.ruler,
                   right: 0,
                   // A pixel over the columns' edge: the two stretches meet on
                   // a fractional pixel at any interface scale but 1, and
@@ -5937,7 +5755,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             ValueListenableBuilder(
               valueListenable: ui.playheadFrame,
               builder: (context, frame, _) => SoundMixOutlineRow(
-              comp: comp,
               folded: folded,
               open: _mixPeek,
               onToggleOpen: () => setState(() => _mixPeek = !_mixPeek),
@@ -6077,15 +5894,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               comp: comp,
                               axis: axis,
                               fps: ui.model.fps,
-                              height: t.density.ruler,
                               work: work,
                               onWorkArea: (span) {
                                 comp.setWorkArea(span: span);
                                 setState(() {});
                               },
-                              // No `setState`: the grounds listen for
-                              // themselves, so an edge drag repaints the band
-                              // and rebuilds nothing.
                               onWorkPreview: (span) =>
                                   _workPreview.value = span,
                               onMarkersChanged: () => setState(() {}),
@@ -6292,7 +6105,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Widget _liftCorner(LumitTheme t, {required bool live}) => Positioned(
         left: 0,
         width: t.m.timeline.trayRadius,
-        top: t.density.navigatorBand + t.density.ruler,
+        top: DensityTokens.navigatorBand + t.density.ruler,
         bottom: t.m.timeline.trayInset,
         child: IgnorePointer(
           child: !live

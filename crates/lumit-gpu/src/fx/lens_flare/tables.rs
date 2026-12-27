@@ -107,8 +107,7 @@ pub struct LensFlareOp {
 /// crate does not depend on lumit-core. The geometry is traced once at
 /// [`Self::traced_nm`]; the energy is carried at the eight sub-samples,
 /// each reading the baked reflectance table at its own wavelength. The
-/// caller folds the ghost energy gain and Ghost intensity into
-/// [`Self::sub_rgb`].
+/// caller folds Ghost intensity into [`Self::sub_rgb`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlareBand {
     /// The wavelength the geometry is traced at (dispersion-scaled).
@@ -269,15 +268,12 @@ pub(super) struct GpuCombo {
     /// band's eight sub-samples carry the colour the combo used to.
     pub(super) band: u32,
     /// The third and fourth bounces of a four-bounce path, or
-    /// `NO_BOUNCE` for the two-bounce ghosts that were all this struct held
-    /// until then. They took two of the padding slots, so the layout — and
-    /// every stride around it — is unchanged.
+    /// `NO_BOUNCE` for the two-bounce ghosts.
     pub(super) bounce3: u32,
     pub(super) bounce4: u32,
     /// This ghost's own **Fresnel number**, which sets how fine the
     /// diffraction fringes on its rim are; `0` leaves the plain analytic
-    /// polygon. It took the struct's last padding slot, so the layout — and
-    /// every stride around it — is again unchanged.
+    /// polygon.
     pub(super) ring_fresnel: f32,
 }
 

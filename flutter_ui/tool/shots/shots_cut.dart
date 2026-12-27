@@ -1,14 +1,12 @@
 // Manual screenshots, sweep: the Cut workspace on a staged cut.
 //
-// cut-workspace · cut-timeline · cut-dissolve-before · cut-dissolve-middle ·
-// cut-dissolve-after · cut-source-view
+// cut-workspace · cut-timeline
 //
 // Staged rather than opened from a project: a main track cut from the source
 // view with its linked sound under it, a title dissolved in over the first
 // clip, a second picture track with one clip turned into a composition, and a
 // music track. The fixtures are the ones every other sweep uses plus Talk.mp4,
-// a short test picture with a tone, and Plate.mp4, eight seconds of one flat
-// colour, both made with ffmpeg beside them.
+// a short test picture with a tone, made with ffmpeg beside them.
 //
 //   cargo build -p lumit_bridge
 //   cd flutter_ui
@@ -20,7 +18,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -200,60 +197,6 @@ Future<void> main() async {
 
   await captureUi('cut-workspace.png');
   await captureUi('cut-timeline.png', crop: panelCrop(CutTimelinePanelFrb));
-  // The Viewer draws bare, with no tab strip over it, so its own box is the
-  // picture wanted.
-  await captureUi('cut-source-view.png', crop: boxOfType(ViewerPanelFrb));
-
-  // A dissolve into a flat plate, photographed before, in the middle and
-  // after, so the mix can be read off the picture. Not for the manual.
-  final plate = project.importFootage(path: '$fixtures/Plate.mp4');
-  for (var i = 0; i < 40 && ui.itemFacts(plate) == null; i++) {
-    await pause(0.25);
-  }
-  // Clear of the track above, and with the last clip's fade taken off so the
-  // only thing mixing is the dissolve.
-  report(
-      'fade off',
-      comp.cutTransition(
-          clip: main.getClips().last.id,
-          endEdge: true,
-          frames: 0,
-          linked: true));
-  report(
-      'plate',
-      comp.cutPlace(
-        target: main,
-        footage: plate,
-        sourceIn: seconds(2),
-        sourceOut: seconds(5),
-        atFrame: frames(15),
-        insert: false,
-        linked: false,
-        withPicture: false,
-      ));
-  ui.model.refresh();
-  clips = main.getClips();
-  final plateClip = clips.firstWhere((c) => c.startFrame == frames(15));
-  report(
-      'plate dissolve',
-      comp.cutTransition(
-          clip: plateClip.id, endEdge: false, frames: frames(1), linked: false));
-  ui.model.refresh();
-  clips = main.getClips();
-  final into = clips.firstWhere((c) => c.id == plateClip.id);
-  final before = clips.lastWhere((c) => c.startFrame < into.startFrame);
-  say('plate dissolve runs ${into.startFrame} to ${before.endFrame}');
-  for (final (name, frame) in [
-    ('before', into.startFrame - 2),
-    ('middle', (into.startFrame + before.endFrame) ~/ 2),
-    ('after', before.endFrame + 2),
-  ]) {
-    ui.scrubTo(frame);
-    WidgetsBinding.instance.scheduleFrame();
-    await pause(4);
-    say('playhead at ${ui.playheadFrame.value} for $name');
-    await captureUi('cut-dissolve-$name.png', crop: boxOfType(ViewerPanelFrb));
-  }
 
   say('done');
   exit(0);

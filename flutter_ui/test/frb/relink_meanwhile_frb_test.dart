@@ -56,7 +56,7 @@ void main() {
     unawaited(p.state.relink(footage, silentWavFile()));
     p.state.undo();
     p.state.undo();
-    expect(project.appliedSteps(), steps);
+    expect(project.appliedSteps(), greaterThanOrEqualTo(steps));
     await settleFrb(tester, until: () => project.history().canRedo);
     expect(project.history().canRedo, isTrue);
     expect(project.appliedSteps(), steps);

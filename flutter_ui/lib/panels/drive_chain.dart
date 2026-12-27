@@ -150,22 +150,18 @@ bool stageDrive({
   return true;
 }
 
-/// The Audio panel's templates: Audio level, Remap and Smooth into [target],
-/// listening to [listenTo] or the whole composition. [inverted] is the duck,
-/// silence in to 0 dB out and loud in to a bed 18 dB under.
+/// The Audio panel's template: Audio level, Remap and Smooth into [target],
+/// listening to the whole composition.
 bool stageAudioChain({
   required LayerReference layer,
   required BridgeInputRef target,
-  required bool inverted,
-  UuidValue? listenTo,
 }) =>
     stageDrive(
       layer: layer,
       target: target,
       kind: DriveKind.audioLevel,
-      listenTo: listenTo,
       outLow: 0,
-      outHigh: inverted ? -18 : 100,
+      outHigh: 100,
     );
 
 /// Take the wire off [target], and with it every driver that fed only that

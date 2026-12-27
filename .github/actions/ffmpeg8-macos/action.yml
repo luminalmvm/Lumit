@@ -9,11 +9,8 @@
 #
 # An extracted formula has no bottle - nobody publishes binaries for a private
 # tap - so the build is real, and on this runner class that is twenty to forty
-# minutes. It is therefore cached, keyed on the version and the runner's
-# architecture. The FIRST run on a given architecture pays the build in every
-# macOS job at once (they all miss, all build, and all try to save the same
-# key; the losers log a benign "cache already exists"). Every run after that
-# restores a keg and takes about a minute.
+# minutes. It is therefore kept as an artifact, named for the version and the
+# runner's architecture. Every run after the first restores it in about a minute.
 #
 # A restored keg can go stale. Its runtime dependencies (x264, x265, lame and
 # the rest) are not cached with it, they are reinstalled from today's bottles,
@@ -21,9 +18,7 @@
 # Homebrew bumps one of them the keg links fine and then aborts at load, in the
 # first test binary that touches FFmpeg. So a restored keg is checked with
 # otool before anything uses it: if a dylib it names is missing, the keg is
-# thrown away, rebuilt, and saved under a fresh key. The key ends in the run id
-# and the restore matches on the prefix, which is what lets a rebuilt keg
-# replace a stale one without anyone bumping cache-bump.
+# thrown away, rebuilt and kept again.
 #
 # Intel is the exception. Homebrew no longer builds bottles for it, so most of
 # those dependencies come from source as well, which makes the first run far
@@ -54,7 +49,7 @@ inputs:
     description: >
       Bump this to discard every cached keg - after changing what this action
       builds, or when a keg is suspected of being broken. It is part of the
-      cache key and nothing else. A keg whose dependencies moved under it does
+      artifact's name and nothing else. A keg whose dependencies moved under it does
       not need this; the load check below catches that on its own.
     required: false
     default: "1"
@@ -97,8 +92,7 @@ outputs:
 runs:
   using: composite
   steps:
-    # actions/cache needs its path before anything is installed, and the Cellar
-    # differs by architecture (/opt/homebrew on Apple Silicon, /usr/local on
+    # The Cellar differs by architecture (/opt/homebrew on Apple Silicon, /usr/local on
     # Intel), so ask brew rather than hardcode either.
     - name: Where the keg will live
       id: paths
@@ -109,18 +103,26 @@ runs:
         echo "cellar=$cellar" >> "$GITHUB_OUTPUT"
         echo "Cellar directory for this keg: $cellar"
 
-    # The primary key never matches (it ends in this run's id), so the restore
-    # always goes through restore-keys and picks up the newest keg saved under
-    # the prefix. That is deliberate: a keg rebuilt below is saved under the
-    # primary key, and the next run finds it ahead of the stale one.
-    - name: Restore the built keg
+    # An artifact rather than a cache: a tag's run can't read what another tag's
+    # cached, and the 10 GB the caches share pushed Intel's out between releases,
+    # which cost a release 100 minutes. A fork's are never used, and this file is in
+    # the name, so a keg built by another recipe isn't either.
+    - name: Fetch the built keg
       id: cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.paths.outputs.cellar }}
-        key: ffmpeg-8.1.2-${{ runner.os }}-${{ runner.arch }}-bump${{ inputs.cache-bump }}-${{ github.run_id }}
-        restore-keys: |
-          ffmpeg-8.1.2-${{ runner.os }}-${{ runner.arch }}-bump${{ inputs.cache-bump }}-
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NAME: ffmpeg-8.1.2-${{ runner.os }}-${{ runner.arch }}-bump${{ inputs.cache-bump }}-${{ hashFiles('.github/actions/ffmpeg8-macos/action.yml') }}
+      run: |
+        echo "name=$NAME" >> "$GITHUB_OUTPUT"
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=20&name=$NAME" --jq '
+          [.artifacts[] | select(.expired | not) | .workflow_run
+            | select(.head_repository_id == .repository_id)][0].id // empty') || run=
+        if [ -n "$run" ] && gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$NAME" -D "$RUNNER_TEMP/keg"; then
+          mkdir -p "$(dirname "${{ steps.paths.outputs.cellar }}")"
+          tar -xf "$RUNNER_TEMP/keg/keg.tar.gz" -C "$(dirname "${{ steps.paths.outputs.cellar }}")"
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+        fi
 
     # Cache hit: the keg is back, but its runtime dependencies (x264, x265, lame
     # and the rest) are not - those live in their own kegs, which were never
@@ -140,7 +142,7 @@ runs:
     # so there is nothing to check.
     - name: Reinstall the cached keg's runtime dependencies and check it loads
       id: check
-      if: steps.cache.outputs.cache-matched-key != ''
+      if: steps.cache.outputs.hit == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -208,7 +210,7 @@ runs:
     # a directory that does not exist. Build it.
     - name: Build FFmpeg 8.1.2 from an extracted formula
       id: build
-      if: steps.cache.outputs.cache-matched-key == '' || steps.check.outputs.usable == 'false'
+      if: steps.cache.outputs.hit != 'true' || steps.check.outputs.usable == 'false'
       shell: bash
       run: |
         set -euo pipefail
@@ -276,14 +278,21 @@ runs:
           cp -a "$(cd "$(brew --prefix)/opt/$dep" && pwd -P)" "$keg/deps/$dep/"
         done
 
-    # Only a keg built in this run is saved, under this run's key, so the next
-    # run's prefix restore finds it first.
-    - name: Save the built keg
-      if: steps.build.outcome == 'success'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # The newest one is fetched first, so a rebuilt keg takes a stale one's place.
+    # Only releases use Intel's, so each of them keeps it for another 90 days.
+    - name: Pack the keg
+      if: steps.build.outcome == 'success' || runner.arch == 'X64'
+      shell: bash
+      run: tar -czf "$RUNNER_TEMP/keg.tar.gz" -C "$(dirname "${{ steps.paths.outputs.cellar }}")" "ffmpeg@8.1.2"
+    - name: Keep the keg
+      if: steps.build.outcome == 'success' || runner.arch == 'X64'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        path: ${{ steps.paths.outputs.cellar }}
-        key: ${{ steps.cache.outputs.cache-primary-key }}
+        name: ${{ steps.cache.outputs.name }}
+        path: ${{ runner.temp }}/keg.tar.gz
+        compression-level: 0
+        retention-days: 90
+        overwrite: true
 
     # Both paths converge here. The opt symlink is what `brew link` would have
     # made; making it directly means the cache-hit path needs no tap and no

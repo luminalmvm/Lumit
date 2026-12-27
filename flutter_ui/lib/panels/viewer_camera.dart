@@ -11,32 +11,6 @@
 // selected, because the camera is the thing you are looking through rather than
 // a thing you are editing.
 //
-// **What the camera's numbers mean here.** A camera is an eye, three rotations
-// and a *zoom* (the focal distance, in composition pixels). The layer's
-// position is the eye, and the plane `zoom` in front of it along the camera's
-// own forward axis renders 1:1 and centred. A camera can also be **two-node**:
-// it is aimed at a point of interest rather than by its rotation rows, and the
-// aim is composed into the pose the tools read.
-//
-// The **pivot** is what a drag turns around: the point of interest on a
-// two-node camera, and `eye + zoom · forward` on a one-node one. Both sit dead
-// centre of the frame, which is where the gizmo's mark goes.
-//
-// * **Orbit** swings the eye round the pivot. A one-node camera takes the new
-//   angles and its eye moves to keep the pivot in front at `zoom`; a two-node
-//   camera's eye circles the point of interest at the distance it already had,
-//   and its rotation rows are left alone, because the aim follows the eye.
-// * **Track** slides the eye along its own right and up axes, taking a two-node
-//   camera's point of interest with it, so the framing moves rather than the
-//   aim.
-// * **Dolly** slides the eye along forward. The point of interest stays, so a
-//   dolly changes the distance to it.
-//
-// In a view other than Active camera the same drags move the **view** rather
-// than any layer. The six fixed views track and dolly but never turn: orbiting
-// one carries it into the last custom view and turns that, as After Effects
-// does.
-//
 // The same drags need no tool at all with Alt held in a 3D scene (left
 // orbits, middle tracks, right dollies, the wheel dollies), as in After
 // Effects, and in a 3D viewport with no key: the right button orbits round
@@ -1147,9 +1121,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   /// Held, because this layer rebuilds on every movement of the pointer — the
   /// drawn pointer has to follow it — and finding the camera is **not** free:
   /// the evaluated pose and the composition's rate are both reads across the
-  /// bridge. Moving the mouse over the picture with a camera tool in hand was
-  /// making both of them, dozens of times a second, to re-answer a question
-  /// only an edit or the playhead can change.
+  /// bridge.
   ({LayerReference layer, CameraPose pose, BridgeTransform transform})? _held;
   int? _heldRevision;
   int? _heldFrame;
@@ -1170,10 +1142,9 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       // or the playhead moving, and this costs nothing to build.
       return (layer: null, pose: poseOfView(pose));
     }
-    // The **held** revision, not a checked one. Reading the checking
-    // getter asks the engine whether the document has moved — and this runs on
-    // every rebuild, which for a tool that draws its own pointer means every
-    // movement of the mouse. That was the whole of the camera tools' chatter.
+    // The **held** revision, not a checked one. Reading the checking getter
+    // asks the engine whether the document has moved — and this runs on every
+    // movement of the mouse.
     final revision = widget.uiState.model.heldRevision;
     final frame = widget.uiState.playheadFrame.value;
     if (_heldRevision != revision || _heldFrame != frame) {
@@ -2123,13 +2094,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     }
     // A press that moved the view is not also the picture's menu.
     if (_navigating) widget.uiState.viewerNavigated = true;
-    // The pointer is pinned where it was pressed for as long as the drag lasts.
-    // Moving a camera is a gesture with no *place* — nothing on the picture is
-    // being aimed at — so a pointer that wanders out of the Viewer, and finally
-    // into the corner of the screen where it stops moving at all, is a drag
-    // that ends before the user does. It reappears where it started when the
-    // button comes up, which is what every 3D application does. [_hold] took
-    // it at the press, and [at] is the press too.
+    // The pointer is pinned where it was pressed for as long as the drag lasts:
+    // one that wanders out of the Viewer, and finally into the corner of the
+    // screen where it stops moving at all, is a drag that ends before the user
+    // does. [_hold] took it at the press, and [at] is the press too.
     _anchor = at;
     // Everything under the pointer is found through the pose the boxes were
     // drawn with, before an orbit carries a fixed view anywhere.

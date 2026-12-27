@@ -1,24 +1,9 @@
 //! What the mix is doing, as numbers a panel can draw (docs/09-AUDIO.md §3.1).
 //!
-//! # In plain terms
-//!
-//! A mixing desk has a row of bouncing bars beside each fader. They are not
-//! part of making the sound: they are how a person sees that a layer is too
-//! loud, or that a track everybody swore was playing is in fact silent. This
-//! module is the numbers behind those bars: for every node of the mix, and
-//! for the master, the loudest sample of the last buffer (**peak**) and the
-//! average energy of it (**RMS**) after the fader, how far a duck or the
-//! limiter pulled it down (**gain reduction**), plus a sticky flag saying it
-//! went over (**clip**). The master also carries its loudness, which
-//! [`crate::loudness`] measures.
-//!
-//! **The realtime callback is the only writer**, and it is sacred: no locks,
-//! no allocation, no waiting. So the meters are a fixed bank of plain atomics
-//! that the callback *overwrites* once per buffer, never a queue, a ring the
-//! reader must drain, or anything that can fill up. The panel loads whatever
-//! is there whenever it repaints, and if it misses a buffer it has missed ten
-//! milliseconds of a bar that is about to move again. That is what a meter
-//! is: the newest reading wins, and there is no backlog to fall behind on.
+//! **The realtime callback is the only writer**: no locks, no allocation, no
+//! waiting. So the meters are a fixed bank of plain atomics that the callback
+//! *overwrites* once per buffer, never a queue, a ring the reader must drain, or
+//! anything that can fill up. The newest reading wins.
 //!
 //! **Peak hold is the panel's**, not this module's: the little line that
 //! rests above the bar for a few seconds is a drawing decision, and keeping

@@ -791,9 +791,7 @@ impl FxEngine {
     ///
     /// Three passes: the shared §3.8 gaussian twice over the source, then one
     /// combine that reads the softened alpha at the offset and composites the
-    /// shadow *underneath*. The blur is taken where the shape stands because a
-    /// translation and a convolution commute — one gaussian instead of a
-    /// gaussian plus a resample.
+    /// shadow *underneath*.
     pub fn drop_shadow(
         &self,
         ctx: &GpuContext,

@@ -188,11 +188,8 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
     return Positioned.fill(
-      // The system pointer is hidden and replaced below: `zoomIn` and
-      // `zoomOut` are in Flutter's list of pointers but not in the Windows
-      // embedder's, where an unknown one silently becomes the ordinary arrow —
-      // so the Zoom tool looked like no tool at all. A drawn magnifier is the
-      // only one there is.
+      // The system pointer is hidden and replaced below: see
+      // [MagnifierPointer].
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(

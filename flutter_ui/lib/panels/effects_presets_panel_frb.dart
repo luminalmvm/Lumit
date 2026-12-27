@@ -18,23 +18,6 @@
 // one difference the spec asks for is a small provenance tag in the row's
 // context menu, which is also where the plugin can be switched off.
 //
-// **Favourites** (owner, desk test). A star on the row under the pointer and
-// on every row already starred, and the ones starred gather under a
-// Favourites heading above everything else: the effects you
-// reach for are four or five of the forty, and hunting them down their
-// categories every time is the panel's oldest annoyance. A star is a
-// *preference*, so it lives in the workspace and survives a restart, not in
-// this widget beside the folds.
-//
-// **Every heading twirls.** A category — and the saved-preset group above them
-// — folds its rows away behind the set's triangle, the same one the Timeline
-// and the Project panel fold with: right is shut, down is open. Which headings
-// are shut is *view* state, so it lives in this widget and dies with the
-// session rather than crossing the bridge. A search overrides it: while the
-// field has something in it every match shows, whatever was folded, because a
-// search that hides what it found is a trap. Clearing the field puts the folds
-// back exactly as they were.
-//
 // **Saved presets are grouped by folder.** A group is a folder inside the
 // preset library, nested as deep as the folders go, and folds like a
 // category. Groups are made, renamed and deleted from their right-click menu,
@@ -284,9 +267,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             least: 140,
             child: Row(
             children: [
-              // The star by the search box narrows the list to the favourites.
-              // Nothing to narrow to until something is starred, and starring
-              // the last one off lets go of it.
               LumitTooltip(
                 message: l10n.tipFavouritesOnly,
                 child: HouseButton(

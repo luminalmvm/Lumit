@@ -1,5 +1,6 @@
 use crate::index::FrameIndex;
-use rsmpeg::{avformat::AVFormatContextInput, ffi};
+use rsmpeg::avformat::{AVFormatContextInput, AVStreamRef};
+use rsmpeg::ffi;
 
 fn keeps_own_order(codec: ffi::AVCodecID) -> bool {
     matches!(
@@ -8,8 +9,34 @@ fn keeps_own_order(codec: ffi::AVCodecID) -> bool {
     )
 }
 
+pub(crate) fn threads_keep_its_colour(codec: ffi::AVCodecID) -> bool {
+    !matches!(
+        codec,
+        ffi::AV_CODEC_ID_THEORA | ffi::AV_CODEC_ID_VP3 | ffi::AV_CODEC_ID_VP4
+    )
+}
+
 fn is(input: &AVFormatContextInput, format: &str) -> bool {
     input.iformat().name().to_string_lossy() == format
+}
+
+pub(crate) fn picture(input: &AVFormatContextInput) -> Option<usize> {
+    let video = |s: &AVStreamRef<'_>| {
+        let par = s.codecpar();
+        (par.codec_type == ffi::AVMEDIA_TYPE_VIDEO).then_some((par.width, par.height))
+    };
+    let cover = |s: &AVStreamRef<'_>| s.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
+    let streams = input.streams();
+    let first = streams
+        .iter()
+        .position(|s| video(s).is_some() && !cover(s))
+        .or_else(|| streams.iter().position(|s| video(s).is_some()))?;
+    let still = streams.get(first).filter(|s| s.nb_frames == 1);
+    let plays = still.and_then(|still| {
+        let runs = |s: &AVStreamRef<'_>| s.nb_frames > 1 && video(s) == video(still);
+        streams.iter().position(runs)
+    });
+    Some(plays.unwrap_or(first))
 }
 
 pub(crate) fn fill_in(input: &mut AVFormatContextInput) {
@@ -37,16 +64,25 @@ pub(crate) fn seek_lead(
     par: &ffi::AVCodecParameters,
     frame: i64,
 ) -> i64 {
+    const PAST_A_SHARED_PACK: i32 = 30;
     let least = match input.iformat().name().to_bytes() {
         b"avi" if !is_undated(input, par.codec_id) => 0,
-        b"mpeg" | b"mpegts" => 1,
+        b"mpeg" => PAST_A_SHARED_PACK,
+        b"mpegts" => 1,
         _ => return 0,
     };
     i64::from(par.video_delay.max(least)) * frame.max(0)
 }
 
 pub(crate) fn rate(input: &AVFormatContextInput, stream: &ffi::AVStream) -> ffi::AVRational {
-    let guessed = stream.avg_frame_rate;
+    const ONLY_A_CLOCK: f64 = 1000.0;
+    let fps = |r: ffi::AVRational| f64::from(r.num) / f64::from(r.den.max(1));
+    let (mean, spaced) = (stream.avg_frame_rate, stream.r_frame_rate);
+    let usable = fps(spaced) > 0.0 && fps(spaced) < ONLY_A_CLOCK;
+    let guessed = match usable && (fps(mean) <= 0.0 || fps(mean) > 1.5 * fps(spaced)) {
+        true => spaced,
+        false => mean,
+    };
     let tick = stream.time_base;
     if !is(input, "gif") || stream.nb_frames < 2 || stream.duration <= 0 || tick.num <= 0 {
         return guessed;
@@ -108,6 +144,109 @@ pub(crate) fn counted_length(input: &mut AVFormatContextInput) -> Option<f64> {
         lasts.into_iter().fold(0.0, f64::max)
     };
     (packets > 1 && length > 0.0).then_some(length)
+}
+
+pub(crate) fn rate_of(shown: &[i64], tick: (i32, i32)) -> Option<(i32, i32)> {
+    const USUAL: [i32; 13] = [12, 15, 24, 25, 30, 48, 50, 60, 72, 90, 120, 144, 240];
+    let mut steps: Vec<i64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+    steps.sort_unstable();
+    let middle = steps.get(steps.len() / 2).copied()?;
+    steps.retain(|&step| step * 2 >= middle && step * 2 <= middle * 3);
+    let step = steps.iter().sum::<i64>() as f64 / steps.len().max(1) as f64;
+    let seconds = step * f64::from(tick.0) / f64::from(tick.1.max(1));
+    if seconds <= 0.0 {
+        return None;
+    }
+    let measured = 1.0 / seconds;
+    let off = |fps: i32| (f64::from(fps) / measured - 1.0).abs();
+    let near = USUAL.into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b)));
+    let whole = measured.round().clamp(1.0, 1000.0) as i32;
+    Some((near.filter(|&fps| off(fps) < 0.05).unwrap_or(whole), 1))
+}
+
+pub(crate) fn measured_rate(input: &mut AVFormatContextInput) -> Option<(i32, i32)> {
+    let at = picture(input)?;
+    let tick = input.streams().get(at)?.time_base;
+    let mut shown = Vec::new();
+    while let Ok(Some(packet)) = input.read_packet() {
+        if usize::try_from(packet.stream_index) == Ok(at) && packet.pts != ffi::AV_NOPTS_VALUE {
+            shown.push(packet.pts);
+        }
+    }
+    shown.sort_unstable();
+    shown.dedup();
+    rate_of(&shown, (tick.num, tick.den))
+}
+
+pub(crate) fn from_the_picture(input: &mut AVFormatContextInput) -> Option<f64> {
+    let whole = f64::from(ffi::AV_TIME_BASE);
+    if input.duration <= 0 || input.start_time == ffi::AV_NOPTS_VALUE {
+        return None;
+    }
+    let undated = is(input, "mpeg");
+    let from_nought = is(input, "matroska,webm");
+    let at = picture(input)?;
+    let starts = {
+        let stream = input.streams().get(at)?;
+        let still = stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0;
+        if still || stream.start_time == ffi::AV_NOPTS_VALUE {
+            return None;
+        }
+        stream.start_time as f64 * seconds(stream.time_base)
+    };
+    let first = input.start_time as f64 / whole;
+    let stated = input.duration as f64 / whole + if from_nought { 0.0 } else { first };
+    let late = starts - if from_nought { 0.0 } else { first };
+    let ends = if undated || from_nought && late > 0.0 {
+        last_shown(input, stated)?
+    } else {
+        stated
+    };
+    let sound = (ends - starts > 0.0 && ends < stated + 2.0).then_some(ends - starts);
+    sound.filter(|_| undated || late > 0.0)
+}
+
+fn seconds(tick: ffi::AVRational) -> f64 {
+    f64::from(tick.num) / f64::from(tick.den.max(1))
+}
+
+fn last_shown(input: &mut AVFormatContextInput, stated: f64) -> Option<f64> {
+    let whole = f64::from(ffi::AV_TIME_BASE);
+    let first = input.start_time;
+    let tail = first.max(((stated - 3.0) * whole) as i64);
+    let back = ffi::AVSEEK_FLAG_BACKWARD as i32;
+    input.seek(-1, tail, back).ok()?;
+    let streams: Vec<_> = input
+        .streams()
+        .iter()
+        .map(|s| {
+            let par = s.codecpar();
+            let picture = par.codec_type == ffi::AVMEDIA_TYPE_VIDEO;
+            let plays = picture || par.codec_type == ffi::AVMEDIA_TYPE_AUDIO;
+            let frame = rate(input, s);
+            let frame = match picture && frame.num > 0 {
+                true => f64::from(frame.den) / f64::from(frame.num),
+                false => 0.0,
+            };
+            let delay = f64::from(par.video_delay) * frame;
+            (plays, seconds(s.time_base), frame, delay)
+        })
+        .collect();
+    let mut ends = None;
+    while let Ok(Some(packet)) = input.read_packet() {
+        let at = usize::try_from(packet.stream_index).unwrap_or(usize::MAX);
+        let Some((true, tick, frame, delay)) = streams.get(at) else {
+            continue;
+        };
+        let shown = match (packet.pts, packet.dts) {
+            (ffi::AV_NOPTS_VALUE, ffi::AV_NOPTS_VALUE) => continue,
+            (ffi::AV_NOPTS_VALUE, dts) => dts as f64 * tick + delay,
+            (pts, _) => pts as f64 * tick,
+        };
+        let lasts = frame.max(packet.duration.max(0) as f64 * tick);
+        ends = Some(ends.map_or(shown + lasts, |e: f64| e.max(shown + lasts)));
+    }
+    ends
 }
 
 pub(crate) struct Count {
@@ -177,6 +316,164 @@ mod tests {
             assert_eq!(probe.runs_as_video(), name.ends_with("mkv"), "{name}");
             let again = crate::probe::probe(&path).unwrap();
             assert_eq!(again.duration_seconds, length, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_browser_recording_plays_at_the_rate_its_frames_keep() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("recording.webm");
+        let made = std::process::Command::new(bin)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("color=black:s=64x64:r=30:d=2,format=gray,geq=lum='16+3*N'")
+            .args(["-vf", "settb=1/1000,setpts='33*N+mod(7*N\\,11)'"])
+            .args(["-fps_mode", "passthrough", "-enc_time_base", "1:1000"])
+            .args(["-c:v", "libvpx", "-b:v", "1M", "-live", "1"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        if !made.success() {
+            eprintln!("skipping: this ffmpeg cannot write a WebM");
+            return;
+        }
+        let mut bytes = std::fs::read(&path).unwrap();
+        let states_a_rate = [0x23, 0xe3, 0x83, 0x84];
+        let at = bytes.windows(4).position(|w| w == states_a_rate).unwrap();
+        bytes[at..at + 8].copy_from_slice(&[0xec, 0x86, 0, 0, 0, 0, 0, 0]);
+        std::fs::write(&path, bytes).unwrap();
+        let probe = crate::probe::probe(&path).unwrap();
+        assert!(probe.runs_as_video());
+        assert!((probe.duration_seconds - 2.0).abs() < 0.05);
+        let rate = probe.video.map(|v| (v.fps_num, v.fps_den));
+        assert_eq!(rate, Some((30, 1)));
+        let index = build_frame_index(&path).unwrap();
+        assert!(index.frame_count().abs_diff(60) < 2);
+        let mut dec = VideoDecoder::open_with(&path, index, false).unwrap();
+        let shown = dec.frame_rgba(30, None).unwrap().rgba[0];
+        assert!(shown.abs_diff(105) < 8, "{shown}");
+    }
+
+    #[test]
+    fn a_webm_lumit_writes_says_its_frame_rate() {
+        use crate::encode::{Encoder, Metadata, VideoCodec, VideoSettings};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("quick.webm");
+        let settings = VideoSettings {
+            width: 32,
+            height: 32,
+            fps_num: 144,
+            fps_den: 1,
+            codec: VideoCodec::Vp9,
+            bit_rate: None,
+            max_rate: None,
+            cbr: false,
+            colour: Default::default(),
+            depth: Default::default(),
+        };
+        let mut enc = Encoder::open(&path, Some(&settings), None, &Metadata::new()).unwrap();
+        for _ in 0..12 {
+            enc.write_rgba(&[90; 32 * 32 * 4]).unwrap();
+        }
+        enc.finish().unwrap();
+        let input = crate::known::open(&crate::sequence::MediaSource::file(&path)).unwrap();
+        let stated = input.streams().first().unwrap().avg_frame_rate;
+        assert_eq!((stated.num, stated.den), (144, 1));
+    }
+
+    #[test]
+    fn a_clip_runs_to_its_end_whatever_its_file_leaves_unsaid() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        for (name, args) in [
+            ("prores.mxf", "-c:v prores_ks -pix_fmt yuv422p10le"),
+            ("theora.ogv", "-c:v libtheora -q:v 8 -pix_fmt yuv420p"),
+            ("mpeg1.mpg", "-c:v mpeg1video -g 12 -q:v 2 -pix_fmt yuv420p"),
+            ("mpeg2.vob", "-c:v mpeg2video -bf 2 -q:v 2 -pix_fmt yuv420p"),
+            (
+                "moving.avif",
+                "-c:v libaom-av1 -cpu-used 8 -crf 10 -pix_fmt yuv420p",
+            ),
+            (
+                "late.mkv",
+                "-vf setpts=PTS+5/TB -copyts -c:v mpeg4 -q:v 2 -pix_fmt yuv420p",
+            ),
+            (
+                "ticks.avi",
+                "-enc_time_base 1:600 -c:v libx264 -bf 0 -qp 4 -pix_fmt yuv420p",
+            ),
+        ] {
+            let path = dir.path().join(name);
+            let made = std::process::Command::new(bin)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("color=black:s=160x128:r=30:d=2,format=gray,geq=lum='16+3*N'")
+                .args(args.split_whitespace())
+                .arg(&path)
+                .status()
+                .unwrap();
+            if !made.success() {
+                eprintln!("skipping {name}: this ffmpeg cannot write it");
+                continue;
+            }
+            let probe = crate::probe::probe(&path).unwrap();
+            assert!(probe.runs_as_video(), "{name}");
+            let length = probe.duration_seconds;
+            assert!((length - 2.0).abs() < 0.01, "{name}: {length}");
+            let rate = probe.video.as_ref().map(|v| (v.fps_num, v.fps_den));
+            assert_eq!(rate, Some((30, 1)), "{name}");
+            let index = build_frame_index(&path).unwrap();
+            assert_eq!(index.frame_count(), 60, "{name}");
+            let mut dec = VideoDecoder::open_with(&path, index, false).unwrap();
+            let mut shown = |n| {
+                let frame = dec.frame_rgba(n, None).unwrap();
+                i32::from(frame.rgba[frame.format.bytes_per_px() / 4 - 1])
+            };
+            for n in [59, 30, 45, 0, 58] {
+                let (got, made) = (shown(n), 16 + 3 * n as i32);
+                assert!((got - made).abs() <= 1, "{name} {n}: {got} for {made}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_theora_clip_keeps_its_colour_in_every_frame() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy.ogv");
+        let made = std::process::Command::new(bin)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(
+                "color=gray:s=640x368:r=30:d=2,format=yuv420p,\
+                 geq=lum='70+mod(floor(X/16)*7+floor(Y/16)*13+N*31\\,101)'\
+                 :cb='90+70*mod(floor(N/6)\\,2)':cr='160-70*mod(floor(N/6)\\,2)'",
+            )
+            .args(["-c:v", "libtheora", "-q:v", "8"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        if !made.success() {
+            eprintln!("skipping: this ffmpeg cannot write Theora");
+            return;
+        }
+        let index = build_frame_index(&path).unwrap();
+        for _ in 0..4 {
+            let mut dec = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+            for n in 0..60 {
+                let frame = dec.frame_rgba(n, None).unwrap();
+                let blue = if n / 6 % 2 == 0 { -112 } else { 110 };
+                let off = |p: &[u8]| (i32::from(p[2]) - i32::from(p[0]) - blue).abs() > 25;
+                let wrong = frame.rgba.chunks_exact(4).filter(|p| off(p)).count();
+                assert_eq!(wrong, 0, "frame {n}");
+            }
         }
     }
 

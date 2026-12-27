@@ -224,12 +224,22 @@ void main() {
       ..account = const CloudAccount(
           id: 'a', email: 'a@example.com', name: 'A', pro: true);
     addTearDown(account.dispose);
-    final backup = BackupState(p.state, account, p.uiState.profiles,
+    final profiles = p.uiState.profiles;
+    File('${Workspace.storeFile().parent.path}/profiles'
+        '/${profiles.current.id}.backup.json')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({
+        'account': 'a',
+        'projects': {
+          'gone': {'path': '$path.gone', 'owed': true},
+        },
+      }));
+    await project.save(path: path);
+    final backup = BackupState(p.state, account, profiles,
         looking: () => (null, 0));
     addTearDown(backup.dispose);
 
     backup.stamp('{}', path);
-    await project.save(path: path);
     backup.saved(path);
     while (backup.status != BackupStatus.backedUp) {
       await Future<void>.delayed(const Duration(milliseconds: 10));

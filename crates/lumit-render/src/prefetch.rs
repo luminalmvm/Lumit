@@ -11,12 +11,10 @@
 //! for up to two seconds, and a render waits for a read already lined up here
 //! rather than decode the same frame twice.
 //!
-//! **One thread for each file being read**, as docs/05 §2 has it. There was
-//! one thread for all of them, and a cut showed why that is not enough. Three
-//! picture rows at 1080p60 kept it busy most of every frame just decoding, and
-//! opening the next clip's file takes about as long as six frames last, so
-//! each new file stalled the rows that were already playing behind it. With a
-//! thread apiece, a file being opened holds up nothing but itself.
+//! **One thread for each file being read**, as docs/05 §2 has it. Opening the
+//! next clip's file takes about as long as six frames last at 60 fps, and on
+//! one shared thread that stalled the rows already playing. With a thread
+//! apiece, a file being opened holds up nothing but itself.
 //!
 //! Correctness is carried by the cache key, not by trust: a result is filed
 //! under (item, source frame, decode width), the same key the render's own

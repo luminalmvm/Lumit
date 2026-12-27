@@ -27,7 +27,6 @@ import Closing from "../components/home/Closing.astro";
 
   <Stage />
 
-  {/* ---------- the page below the hero, a section to a component ---------- */}
   <Showcase />
   <Features />
   <Workspaces />
@@ -37,7 +36,6 @@ import Closing from "../components/home/Closing.astro";
   <Reel />
   <Closing />
 
-  {/* ---------- a screenshot, brought forward ---------- */}
   <dialog class="lightbox" data-lightbox aria-label="Screenshot, enlarged">
     <div class="veil" data-veil></div>
   </dialog>
@@ -155,17 +153,12 @@ import Closing from "../components/home/Closing.astro";
 </style>
 
 <script>
-  import { hero } from "../scripts/hero-state";
   import { eachPage, until } from "../scripts/page";
 
   // Point the download buttons straight at the installer for the visitor's
   // platform. Pure enhancement: each ships pointing at /download, and every
   // failure here leaves it be. A button's *words* are set inline beside it
   // instead, because changing them after this module loads would move the layout.
-  //
-  // No platform is "coming": release.yml builds a Windows .exe, a macOS .dmg
-  // and a Linux .flatpak on every tag and every job gates the release,
-  // so all three exist whenever any of them does.
   const ASSET: Record<string, RegExp> = {
     Windows: /windows.*\.exe$/i,
     Linux: /linux.*\.flatpak$/i,
@@ -384,10 +377,9 @@ import Closing from "../components/home/Closing.astro";
         const laid = getComputedStyle(here);
         const pw = parseFloat(laid.width);
         const ph = parseFloat(laid.height);
-        const phone = innerWidth < 640;
         grow = Math.min(
           1.5,
-          (innerWidth * (phone ? 0.94 : 0.8)) / pw,
+          (innerWidth * 0.8) / pw,
           (innerHeight * 0.9) / ph,
           Number(shot.dataset.w) / small.offsetWidth,
         );
@@ -397,7 +389,7 @@ import Closing from "../components/home/Closing.astro";
         // the middle of the window stays put, so it grows towards the middle.
         // One that sits near the middle grows evenly instead. Then it moves
         // only as far as it takes to be wholly in the window.
-        const pad = phone ? 12 : 24;
+        const pad = 24;
         const within = (at: number, size: number, room: number) =>
           Math.max(Math.min(at, room - pad - size), Math.min(pad, (room - size) / 2));
         // How much of the growth goes to the near side: none of it out at the
@@ -420,7 +412,6 @@ import Closing from "../components/home/Closing.astro";
         box.showModal();
         box.classList.add("open");
         here.style.visibility = "hidden";
-        hero.paused = true;
         root.classList.add("lens");
         stopped = [...document.querySelectorAll<HTMLVideoElement>("[data-clip]")].filter((v) => !v.paused);
         for (const v of stopped) v.pause();
@@ -468,7 +459,6 @@ import Closing from "../components/home/Closing.astro";
           root.classList.remove("lens");
           for (const v of stopped) v.play().catch(() => {});
           stopped = [];
-          hero.paused = false;
           closing = false;
         };
       }

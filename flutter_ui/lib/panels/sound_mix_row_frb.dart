@@ -19,7 +19,6 @@
 // for.
 
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart';
@@ -36,13 +35,10 @@ import 'waveform_frb.dart';
 const int soundMixRows = 2;
 
 class SoundMixOutlineRow extends StatelessWidget {
-  final CompositionReference comp;
-
-  /// How many Audio layers the fold holds. Zero draws no twirl, for a caller
-  /// that folds nothing away.
+  /// How many Audio layers the fold holds.
   final int folded;
   final bool open;
-  final VoidCallback? onToggleOpen;
+  final VoidCallback onToggleOpen;
 
   /// The master fader in dB, read by the panel off the document each
   /// revision - never a bridge call in this build.
@@ -65,7 +61,6 @@ class SoundMixOutlineRow extends StatelessWidget {
 
   const SoundMixOutlineRow({
     super.key,
-    required this.comp,
     required this.folded,
     required this.open,
     required this.onToggleOpen,
@@ -80,7 +75,6 @@ class SoundMixOutlineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final twirl = onToggleOpen != null;
     return Container(
       key: const ValueKey('tl-sound-mix-row'),
       height: t.density.laneRow * soundMixRows,
@@ -91,35 +85,32 @@ class SoundMixOutlineRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Row(
         children: [
-          if (twirl)
-            LumitTooltip(
-              message: open ? l10n.tipSoundMixFold : l10n.tipSoundMixUnfold,
-              child: HoverMark(
-                builder: (context, lit) => GestureDetector(
-                  key: const ValueKey('tl-sound-mix-twirl'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onToggleOpen,
-                  child: SizedBox(
-                    width: 16,
-                    height: t.density.laneRow,
-                    child: Center(
-                      child: TwirlTurn(
-                        open: open,
-                        child: glyph.LumitIcon(
-                          open ? LumitIcons.collapse : LumitIcons.expand,
-                          size: iconSize,
-                          colour: open
-                              ? t.textPrimary
-                              : Color.lerp(t.textMuted, t.textPrimary, lit),
-                        ),
+          LumitTooltip(
+            message: open ? l10n.tipSoundMixFold : l10n.tipSoundMixUnfold,
+            child: HoverMark(
+              builder: (context, lit) => GestureDetector(
+                key: const ValueKey('tl-sound-mix-twirl'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onToggleOpen,
+                child: SizedBox(
+                  width: 16,
+                  height: t.density.laneRow,
+                  child: Center(
+                    child: TwirlTurn(
+                      open: open,
+                      child: glyph.LumitIcon(
+                        open ? LumitIcons.collapse : LumitIcons.expand,
+                        size: iconSize,
+                        colour: open
+                            ? t.textPrimary
+                            : Color.lerp(t.textMuted, t.textPrimary, lit),
                       ),
                     ),
                   ),
                 ),
               ),
-            )
-          else
-            const SizedBox(width: 16),
+            ),
+          ),
           const SizedBox(width: 4),
           // The row's two gestures reach over the icon, the name and the
           // count, and no further. Over the twirl the double click would hold

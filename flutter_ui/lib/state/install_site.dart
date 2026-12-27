@@ -1,23 +1,8 @@
 // Where this copy of Lumit lives, and whether it is allowed to replace itself.
 //
-// # In plain terms
-//
-// Chrome, VS Code and Discord update without ever showing you an installer.
-// The trick is not clever patching — it is *where they live*. They install into
-// your own user folder, which you can write to without an administrator, so the
-// application can simply put the new files down beside the old ones and swap
-// them over. An application in `Program Files` cannot: replacing anything there
-// needs elevation, which is why it has to hand the job to an installer that
-// asks for it.
-//
-// So Lumit installs per user now, and this file is the part that knows:
-//
-//   1. **Where the application is** — the folder on Windows and Linux, the
-//      `Lumit.app` bundle on macOS.
-//   2. **Whether it can be replaced from inside** — a Flatpak cannot, by design:
-//      the sandbox is read-only and updating is Flatpak's job, not ours.
-//   3. **How the swap is done** — the whole new version is unpacked *beside* the
-//      old one and then two renames put it in place.
+// Lumit installs per user, into a folder you can write to without an
+// administrator. An application in `Program Files` cannot replace itself:
+// replacing anything there needs elevation.
 //
 // **Why two renames rather than copying files over the top.** Renaming a folder
 // is one filesystem operation: either it happened or it did not. Copying a few
@@ -32,14 +17,6 @@
 // The old folder is left behind deliberately: its files are still open in the
 // running process, and Windows will not delete a loaded DLL. It is swept up on
 // the next launch, from the new copy, when nothing is holding it.
-//
-// **One trap, and it is not the one you would expect**. Renaming the
-// folder a running application lives in is fine on Windows — its executable and
-// libraries are mapped images and do not mind the path moving. What Windows
-// will not do is rename a folder that some process is *standing in*, and Lumit
-// stands in its own install folder, because that is where its shortcut starts
-// it. So the swap steps out to the temporary folder first. Without that, every
-// in-place update failed at the first rename.
 
 import 'dart:io' hide Platform;
 import 'package:lumit_flutter/state/platform.dart'
@@ -266,11 +243,9 @@ void swapInStagedUpdate(InstallSite site) {
   // directory, and Lumit's own current directory is its install folder: the
   // Start Menu shortcut Inno writes takes `WorkingDir` from `{app}` by default,
   // and the relaunch after an update passes it explicitly. So the very first
-  // rename below failed every time, on every Windows machine, and an in-place
-  // update could never finish — it downloaded, offered a restart, and the
-  // restart did nothing because the swap had already thrown.
+  // rename below would fail.
   //
-  // Nothing else about the swap was wrong. A folder can be renamed with the
+  // A folder can be renamed with the
   // application's own executable and libraries running out of it — Windows
   // keeps those as mapped images and does not mind the path moving underneath
   // them. It is only the working directory that holds the folder open.

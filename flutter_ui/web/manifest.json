@@ -7,7 +7,6 @@
     "theme_color": "#0d0f13",
     "description": "The motion graphics and compositing editor, in your browser.",
     "orientation": "any",
-    "prefer_related_applications": false,
     "icons": [
         {
             "src": "icons/Icon-192.png",

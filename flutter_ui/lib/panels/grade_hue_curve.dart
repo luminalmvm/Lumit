@@ -111,14 +111,12 @@ class GradeHueCurve extends StatefulWidget {
   final double width, height;
   final bool enabled;
 
-  final bool keyed;
   final ValueChanged<List<List<double>>> onLive;
   final ValueChanged<List<List<double>>> onCommit;
 
   final List<List<double>> rest;
 
   final VoidCallback onCancel;
-  final List<Widget> Function(VoidCallback close)? moreRows;
 
   const GradeHueCurve({
     super.key,
@@ -127,12 +125,10 @@ class GradeHueCurve extends StatefulWidget {
     required this.width,
     required this.height,
     required this.enabled,
-    required this.keyed,
     required this.onLive,
     required this.onCommit,
     required this.onCancel,
     required this.rest,
-    this.moreRows,
   });
 
   bool get periodic => input == HueCurveInput.hue;
@@ -334,7 +330,6 @@ class GradeHueCurveState extends State<GradeHueCurve> {
       position: global,
       builder: (close) {
         void done() => close(null);
-        final more = widget.moreRows?.call(done) ?? const <Widget>[];
         return FloatSurface(
           child: IntrinsicWidth(
             child: Column(
@@ -362,7 +357,6 @@ class GradeHueCurveState extends State<GradeHueCurve> {
                   },
                   child: MenuLabel(l10n.tipResetCurve, enabled: bent),
                 ),
-                if (more.isNotEmpty) ...[const MenuDivider(), ...more],
               ],
             ),
           ),
@@ -399,11 +393,7 @@ class GradeHueCurveState extends State<GradeHueCurve> {
         ground: t.m.sunk,
         grid: t.hairline,
         middle: t.hairlineStrong,
-        line: !widget.enabled
-            ? t.textDisabled
-            : widget.keyed
-                ? t.animated
-                : t.textPrimary,
+        line: widget.enabled ? t.textPrimary : t.textDisabled,
         knob: widget.enabled ? t.textPrimary : t.textDisabled,
         enabled: widget.enabled,
       ),

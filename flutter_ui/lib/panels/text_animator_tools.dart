@@ -45,8 +45,6 @@ import 'layer_fold_frb.dart' show animatorsPath;
 import 'text_animator_rows_frb.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
 
-// ---- Selectors ------------------------------------------------------------
-
 /// A fresh selector of [kind]: every number where it changes nothing.
 BridgeRangeSelector freshSelector(
         [BridgeSelectorKind kind = BridgeSelectorKind.range]) =>
@@ -55,7 +53,7 @@ BridgeRangeSelector freshSelector(
       end: const BridgeScalar.static_(100),
       offset: const BridgeScalar.static_(0),
       basis: BridgeSelectorBasis.characters,
-      // A Proximity selector starts Smooth, as [animatorWithSelectorKind].
+      // A Proximity selector starts Smooth, as [selectorWithKind].
       shape: kind == BridgeSelectorKind.proximity
           ? BridgeSelectorShape.smooth
           : BridgeSelectorShape.square,
@@ -88,14 +86,12 @@ BridgeRangeSelector freshSelector(
       bounceLast: false,
     );
 
-/// How many selectors [a] has, the first counted.
 int selectorCount(BridgeTextAnimator a) => 1 + a.selectors.length;
 
 /// [a]'s selector [k], the first being 0.
 BridgeRangeSelector selectorAt(BridgeTextAnimator a, int k) =>
     k <= 0 || k > a.selectors.length ? a.selector : a.selectors[k - 1];
 
-/// [a] with its selector [k] replaced.
 BridgeTextAnimator animatorWithSelectorAt(
         BridgeTextAnimator a, int k, BridgeRangeSelector s) =>
     k <= 0
@@ -246,8 +242,6 @@ String selectorKindLabel(BridgeSelectorKind k) => switch (k) {
       BridgeSelectorKind.stagger => l10n.textAnimatorSelectorStagger,
     };
 
-// ---- Bounce presets -------------------------------------------------------
-
 /// A Stagger's bounce in one pick: amplitude, frequency and decay.
 enum BouncePreset {
   none(0, 2, 3),
@@ -298,8 +292,6 @@ BridgeRangeSelector selectorWithBounce(
             bounceAmplitude: BridgeScalar.static_(p.amplitude),
             bounceFrequency: BridgeScalar.static_(p.frequency),
             bounceDecay: BridgeScalar.static_(p.decay));
-
-// ---- A selector's rows ----------------------------------------------------
 
 /// A text animator's selector choices, which have no curve.
 enum AnimatorSetting {
@@ -451,7 +443,7 @@ bool selectorItemIdle(BridgeRangeSelector s, SelectorItem item) {
 }
 
 /// The choice control of [setting] on selector [s] (number [k]), writing
-/// through [put]. [fps] turns a Delay shown in frames.
+/// through [put].
 Widget animatorSettingControl(
   BuildContext context, {
   required LayerReference layer,
@@ -652,8 +644,6 @@ void toggleAdvanced(String key) {
   if (!next.remove(key)) next.add(key);
   advancedOpen.value = next;
 }
-
-// ---- The curve preview ----------------------------------------------------
 
 /// The per-letter curve a selector draws, small, beside its Shape (or a
 /// Stagger's Amount): weight up, the letters (or, for a Stagger, Amount's
@@ -886,8 +876,6 @@ class _CurvePainter extends CustomPainter {
   }
 }
 
-// ---- The staggered copies in the graph editor -----------------------------
-
 /// The seconds each unit of a Stagger [s] starts after the first, distinct
 /// ones only, for a text of [units] units: the faint copies the graph
 /// editor draws of Amount's curve.
@@ -937,8 +925,6 @@ int unitCount(String text, BridgeSelectorBasis basis) {
   };
 }
 
-// ---- Copy, paste, duplicate, out --------------------------------------------
-
 /// The animators Copy kept, for Paste on any Text layer.
 List<BridgeTextAnimator> copiedAnimators = const [];
 
@@ -952,7 +938,6 @@ String freeAnimatorName(List<BridgeTextAnimator> animators, String name) {
   }
 }
 
-/// [a] with every key moved by [by] seconds' worth of [comp]'s frames.
 BridgeScalar shiftedScalar(BridgeScalar v, BridgeRational Function(BridgeRational) move) =>
     switch (v) {
       BridgeScalar_Keyframed(:final field0) => BridgeScalar.keyframed([
@@ -1036,8 +1021,6 @@ BridgeTextAnimator outAnimator(
   return animatorWith(animatorMapped(reversed, (v) => shiftedScalar(v, move)),
       name: freeAnimatorName(others, l10n.textAnimatorOutName(a.name)));
 }
-
-// ---- User presets -----------------------------------------------------------
 
 /// Where the user's text animator presets are kept: a folder of `.json`
 /// files beside the effect presets' folder, not inside it, so the Effects &
@@ -1124,8 +1107,6 @@ Future<List<BridgeTextAnimator>> loadAnimatorPreset(
     return const [];
   }
 }
-
-// ---- An animator's heading ---------------------------------------------------
 
 /// Which animator's name is being edited, as `<layer id>/<index>`, shared so
 /// the Timeline and the Effect controls panel agree.
@@ -1285,28 +1266,16 @@ class AnimatorHeading extends StatelessWidget {
     final layerId = layer.internallayerId.toString();
     // The panel's own: a rename opens where it was asked for.
     final renameKey = '$renameScope:${layer.internallayerId}/$index';
-    final name = ValueListenableBuilder<String?>(
-      valueListenable: animatorRenaming,
-      builder: (context, renaming, _) => renaming == renameKey
-          ? FxRenameField(
-              initial: a.name,
-              onDone: (next) {
-                animatorRenaming.value = null;
-                write(animatorsRenamed(animators, index, next));
-              },
-              onCancel: () => animatorRenaming.value = null,
-            )
-          : LumitTooltip(
-              // The whole name, which a narrow column cuts short.
-              message: '${a.name}\n${l10n.textAnimatorRename}',
-              child: DoubleClickListener(
-                key: ValueKey<String>('text-animator-name-$index'),
-                onDoubleClick: () => animatorRenaming.value = renameKey,
-                child: Text(t.kickerCase(a.name),
-                    style: a.enabled ? t.kickerOn : t.kicker,
-                    overflow: TextOverflow.ellipsis),
-              ),
-            ),
+    final name = LumitTooltip(
+      // The whole name, which a narrow column cuts short.
+      message: '${a.name}\n${l10n.textAnimatorRename}',
+      child: DoubleClickListener(
+        key: ValueKey<String>('text-animator-name-$index'),
+        onDoubleClick: () => animatorRenaming.value = renameKey,
+        child: Text(t.kickerCase(a.name),
+            style: a.enabled ? t.kickerOn : t.kicker,
+            overflow: TextOverflow.ellipsis),
+      ),
     );
     final heading = fxTwoColumnRow(
       context: context,
@@ -1769,20 +1738,6 @@ List<int?> animatorMoves(
     }
   }
   return out;
-}
-
-/// [key] with the animator index right after [stem] moved as [moves] says;
-/// null when that animator is gone. A key about no animator comes back as it
-/// is.
-String? movedAnimatorKey(String key, String stem, List<int?> moves) {
-  if (!key.startsWith(stem)) return key;
-  final rest = key.substring(stem.length);
-  final cut = rest.indexOf('/');
-  final index = int.tryParse(cut < 0 ? rest : rest.substring(0, cut));
-  if (index == null || index >= moves.length) return key;
-  final to = moves[index];
-  if (to == null) return null;
-  return '$stem$to${cut < 0 ? '' : rest.substring(cut)}';
 }
 
 /// Keep what the panels show about [layer]'s animators on the animators

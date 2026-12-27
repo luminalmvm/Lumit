@@ -131,8 +131,9 @@ void main() {
       text.setText(
         document: document.copyWith(animators: [
           animatorWith(
-            animatorWithSelectorKind(freshTextAnimator('Animator 1'),
-                BridgeSelectorKind.proximity),
+            freshTextAnimator('Animator 1'),
+            selector: selectorWithKind(
+                freshSelector(), BridgeSelectorKind.proximity),
             axes: const [
               BridgeAnimatorAxis(tag: 'wght', value: BridgeScalar.static_(700)),
             ],

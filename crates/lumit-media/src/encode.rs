@@ -47,6 +47,8 @@ pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
+mod sound;
+#[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
 #[cfg(not(target_arch = "wasm32"))]
@@ -822,21 +824,6 @@ impl Encoder {
         Self::open_with_sound(path, video, audio, 0, metadata)
     }
 
-    /// As [`Self::open`], with `more_sound` further audio streams after the
-    /// first, each opened as `audio` says. For a file that has to carry what
-    /// a recording with several audio streams carries: a comp's export is one
-    /// mix and never asks. Each stream is written by its place
-    /// ([`Self::write_audio_stream`]), and none is added without a first.
-    pub fn open_with_sound(
-        path: &Path,
-        video: Option<&VideoSettings>,
-        audio: Option<&AudioSettings>,
-        more_sound: usize,
-        metadata: &Metadata,
-    ) -> Result<Self, MediaError> {
-        subtitles::open(path, video, None, audio, more_sound, &[], metadata)
-    }
-
     /// The FFmpeg name of the video encoder actually in use (e.g.
     /// "h264_nvenc"); the audio codec's own name on an audio-only export.
     pub fn encoder_name(&self) -> &'static str {
@@ -1067,10 +1054,8 @@ fn open_video(
         }
         let mut stream = output.new_stream();
         stream.set_codecpar(par);
-        stream.set_time_base(AVRational {
-            num: video.fps_den,
-            den: video.fps_num,
-        });
+        stream.set_time_base(ctx.time_base);
+        stream.set_avg_frame_rate(ctx.framerate);
     }
 
     let width = i32::try_from(video.width)
@@ -1345,7 +1330,7 @@ fn open_audio(
     // PCM has no bitrate to choose — it is exactly rate × channels × depth —
     // and asking for one confuses the encoder rather than obeying.
     if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
-        ctx.set_bit_rate(a.bit_rate);
+        ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
     }
     ctx.set_time_base(AVRational { num: 1, den: rate });
     if global_header {

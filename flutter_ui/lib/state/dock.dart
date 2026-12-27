@@ -1,5 +1,4 @@
-// The dock layout model, ported from crates/lumit-ui/src/shell/dock.rs
-// (which leans on egui_tiles). A serialisable tree of splits, tab groups and
+// The dock layout model. A serialisable tree of splits, tab groups and
 // panes; the widget layer renders it and the model owns the invariants.
 //
 // In plain terms: the workspace is a tree. A *split* lays its children side by
@@ -156,10 +155,8 @@ String paneTitle(PaneId pane) => pane.panel == Panel.extension
 
 /// Which pane, when a panel can be in the arrangement more than once.
 ///
-/// The dock used to identify a pane by its [Panel] alone, and kept the
-/// invariant that every panel appears exactly once. The Viewer broke that: a
-/// comp in one picture and its precomp in another is two Viewer panes
-/// (docs/impl/multi-viewer.md §3.1). So a pane is its panel plus an instance
+/// A comp in one picture and its precomp in another is two Viewer panes
+/// (docs/impl/multi-viewer.md §3.1), so a pane is its panel plus an instance
 /// number, and only the Viewer is ever given one above zero.
 ///
 /// Instance 0 is what every panel that appears once has, and it is left out of
@@ -181,12 +178,9 @@ sealed class DockNode {
   /// one — and its parent drops it.
   ///
   /// **A folded-away panel must not cost anyone their arrangement.** Panels do
-  /// go: the Node preview became a chip on the Viewer's own picture.
-  /// Every workspace saved while it existed still names it, and reading that
-  /// as a fault would have thrown on the way in — a stored layout taking the
-  /// settings down with it, which is the worst way to learn a panel was
-  /// removed. Dropped, the arrangement opens as it was minus the panel that
-  /// has gone, which is exactly what it now means.
+  /// go, and every workspace saved while one existed still names it. Read as a
+  /// fault, that stored layout would take the settings down with it. Dropped,
+  /// the arrangement opens as it was minus the panel that has gone.
   static DockNode? fromJson(Map<String, dynamic> j) => switch (j['kind']) {
         'pane' => switch (Panel.values.asNameMap()[j['panel']]) {
             // A missing or nonsense instance is the first one, which is what
@@ -301,8 +295,7 @@ class DockPane extends DockNode {
       };
 }
 
-/// A tab group. Children are panes (egui_tiles allows nesting, but the
-/// shipped frontend only ever tabs panes — the port models what ships).
+/// A tab group. Children are panes.
 ///
 /// **A group can be drawn as a stack instead** ([stacked]): its panels one
 /// above another, each under a header that twirls it open or shut, the way
@@ -605,15 +598,9 @@ class DockWindow {
 /// Stagger shut beneath it, each one click away. Viewer and Timeline sit
 /// alone and render bare. Scopes is Colour's and Effects', not Edit's.
 ///
-/// **The Debug panel is in no shipped arrangement either**: it is a
-/// developer's readout, and the owner took it out of every default when the
-/// arrangements were measured off their own screen. Like Hierarchy it is one
-/// tick away in the Window menu.
-///
-/// **The Hierarchy panel is in no shipped arrangement**: it is the
-/// parenting tree, which is a thing you go and look at rather than a thing
-/// you work beside, and a tab nobody opens is a tab in everybody's way. It
-/// is one tick away in the Window menu, like Easing, Graph and Node.
+/// **The Debug and Hierarchy panels are in no shipped arrangement**: one is a
+/// developer's readout, and the other is a thing you go and look at rather than
+/// a thing you work beside. Both are one tick away in the Window menu.
 DockSplit defaultLayout() => DockSplit(
       DockAxis.vertical,
       [
@@ -692,12 +679,10 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       // Project and Effect controls (fronted) tabbed on the left; the Easing
       // panel full height beside the Viewer; then a stack at the right edge
       // with Effects & presets open, and Expressions, Scopes and Graphics
-      // template shut. The Timeline is Edit's height exactly: the owner
-      // asked for one timeline height across Edit, Effects, Nodes and
-      // Colour, so that changing workspace does not move the lanes under
-      // the pointer. The
-      // stack is the owner's own measured width — wide enough to work
-      // in rather than as narrow as an exactly 16:9 Viewer would need.
+      // template shut. The Timeline is Edit's height exactly, so that changing
+      // workspace does not move the lanes under the pointer. The stack is wide
+      // enough to work in rather than as narrow as an exactly 16:9 Viewer would
+      // need.
       WorkspacePreset.effects => DockSplit(
           DockAxis.vertical,
           [
@@ -729,15 +714,13 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
         ),
       // Nodes: the graph as the main surface, and the one
       // preset whose root splits **across** rather than down — the Timeline
-      // runs under the Graph panel only, not under the small viewer, which is
-      // what the approved Nodes-workspace drawing shows. The proportions are
-      // the owner's own, measured off their screen and superseding the
-      // drawing's: 0.76/0.24 across; the graph column 0.68/0.32, so
-      // the Timeline stands at the height every other arrangement gives it
-      // rather than the drawing's short strip; the right column 0.32 Viewer —
-      // whole bar kept — to 0.68 for a stack with the Node panel open, the
-      // parameter rows being what this workspace is for, and Effects &
-      // presets and Expressions shut under it, one click from the graph.
+      // runs under the Graph panel only, not under the small viewer, and stands
+      // at the height every other arrangement gives it. The right column is the
+      // Viewer, whole bar kept, over a stack with the Node panel open, the
+      // parameter rows being what this workspace is for, and Effects & presets
+      // and Expressions shut under it, one click from the graph. The proportions
+      // are the owner's own, measured off their screen and superseding the
+      // approved Nodes-workspace drawing's.
       WorkspacePreset.nodes => DockSplit(
           DockAxis.horizontal,
           [
@@ -1024,13 +1007,13 @@ DockTabs? _firstTabs(DockNode node, {bool stacked = false}) {
   }
 }
 
-/// The group holding [pane], or null when it sits alone or is absent. What a
-/// group's own menu and a stack's headers act on.
 bool shownMaximised(DockNode root, PaneId? maximised, PaneId pane) =>
     maximised != null &&
     (maximised == pane ||
         (groupOf(root, pane)?.children.any((c) => c.id == maximised) ?? false));
 
+/// The group holding [pane], or null when it sits alone or is absent. What a
+/// group's own menu and a stack's headers act on.
 DockTabs? groupOf(DockNode node, PaneId pane) {
   switch (node) {
     case DockPane():
@@ -1146,7 +1129,7 @@ bool activatePanelTab(DockNode node, Panel panel, {PaneId? pane}) {
 enum DropPosition { left, right, above, below, stack }
 
 /// Move `dragged` so it lands relative to `target`'s pane per `pos`, then
-/// simplify (dock.rs::dock_simplification_options). A panel dropped onto
+/// simplify. A panel dropped onto
 /// itself is a no-op, unless it lands on an edge of the group it is in. After
 /// the move every panel still appears exactly once, each shares list matches its children length, and all shares are positive.
 ///
@@ -1298,8 +1281,7 @@ void _removeSplitChild(DockSplit split, int i) {
   }
 }
 
-/// The dock's simplification rules, mirroring egui_tiles' options in
-/// dock.rs::dock_simplification_options: prune empty tabs and splits, unwrap a
+/// The dock's simplification rules: prune empty tabs and splits, unwrap a
 /// single-child tab group to a bare pane and a single-child split to
 /// its child, and join a nested split into a same-axis parent (scaling the
 /// nested child's shares by its own share). The root always stays a DockSplit;

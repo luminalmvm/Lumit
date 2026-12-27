@@ -23,7 +23,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/library.dart'
     show libraryFolders, libraryUseHome;
@@ -241,9 +240,6 @@ Object? _mergeNamed(Object? base, Object? local, Object? remote) {
 }
 
 bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
-
-String _hash(Object? data) =>
-    sha256.convert(utf8.encode(jsonEncode(data))).toString();
 
 /// Whether a file name from a profile's settings stays in its folder. These
 /// names may have come from the server.
@@ -908,11 +904,6 @@ class ProfilesState extends ChangeNotifier {
       _again = false;
     }
   }
-
-  /// A fingerprint of every synced group as it stands, for a test to tell
-  /// whether two machines hold the same settings.
-  @visibleForTesting
-  String get fingerprint => _hash(_export());
 
   @override
   void dispose() {

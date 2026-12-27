@@ -5,6 +5,7 @@ mod clip_cadence;
 mod clip_effects;
 mod clip_wipes;
 mod cloud_in_the_scene;
+mod cloud_while_dragging;
 mod collapse_motion_blur;
 mod colour_depths;
 mod content_expressions;

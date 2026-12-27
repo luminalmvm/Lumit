@@ -30,11 +30,8 @@ import '../widgets/controls.dart';
 /// The column header: what the **whole frame** cost, which is the number the
 /// rows below add up to — or the word "Time" while nothing is being measured.
 ///
-/// **A readout, not a control.** It was a control once, and that is precisely
-/// how the feature was reported broken: a header that says Time over a column
-/// of dashes gives no hint that the header is a button, so the column simply
-/// looked like it did not work. The switch now lives in the Timeline's bottom
-/// bar beside the column switches, and in the View menu.
+/// **A readout, not a control.** The switch lives in the Timeline's bottom bar
+/// beside the column switches, and in the View menu.
 ///
 /// Three readings, three states: `Time` (not measuring), `…` (measuring, no
 /// measured frame back yet), a number (measured — so a dash on a row below
@@ -94,15 +91,6 @@ class TimingsHeaderCell extends StatelessWidget {
   }
 }
 
-/// One measured cost, right-aligned so a column of them reads as numbers.
-///
-/// [layerId] and [effectId] are alternatives — a layer row gives the first, an
-/// effect's heading the second.
-///
-/// Nothing at all while the clock in the bottom bar is off: the Timeline drops
-/// the whole column then, and an effect's heading goes back to the shape it had
-/// before this existed. Blank *while measuring* means the last measured frame
-/// had no such row — it was hidden, outside its span, or inside a Precomp.
 TextSpan _twoTone(String reading, Color ink) {
   final cut = reading.lastIndexOf(' ');
   if (cut < 0) return TextSpan(text: reading, style: TextStyle(color: ink));
@@ -113,6 +101,13 @@ TextSpan _twoTone(String reading, Color ink) {
   ]);
 }
 
+/// One measured cost, right-aligned so a column of them reads as numbers.
+///
+/// [layerId] and [effectId] are alternatives — a layer row gives the first, an
+/// effect's heading the second.
+///
+/// Blank *while measuring* means the last measured frame had no such row — it
+/// was hidden, outside its span, or inside a Precomp.
 class TimingsCell extends StatelessWidget {
   final String? layerId;
   final String? effectId;

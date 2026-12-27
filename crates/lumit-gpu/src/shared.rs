@@ -382,7 +382,7 @@ impl SharedTexture {
                     let _ = tx.send(r);
                 });
                 gpu.device.poll(wgpu::Maintain::Wait);
-                if !matches!(rx.recv(), Ok(Ok(()))) {
+                if !matches!(rx.recv(), Ok(Ok(()))) || gpu.device_lost() {
                     note!("lumit-gpu: shared texture: the frame could not be read back; showing the last one");
                     return;
                 }

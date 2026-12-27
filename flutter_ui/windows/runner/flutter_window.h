@@ -12,10 +12,8 @@
 #include "viewer_texture_bridge.h"
 #include "win32_window.h"
 
-// A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:
-  // Creates a new FlutterWindow hosting a Flutter view running |project|.
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
@@ -31,10 +29,8 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
-  // The project to run.
   flutter::DartProject project_;
 
-  // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
   // The zero-copy Viewer texture bridge, created once the engine is up.
@@ -51,7 +47,6 @@ class FlutterWindow : public Win32Window {
   // premultiplied RGBA, |width| by |height|. False if it could not.
   bool ShowSplash(int width, int height, const std::vector<uint8_t>& rgba);
 
-  // Take the splash down.
   void CloseSplash();
 
   // The splash's window while it is up. The main window waits for it to go.

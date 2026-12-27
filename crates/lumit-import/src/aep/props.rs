@@ -15,10 +15,7 @@
 //! Three things about it are worth knowing before the code makes sense.
 //!
 //! - **The file only stores what is not at its default.** A layer nobody moved
-//!   has no Position box at all. That is not damage and it is not something to
-//!   guess around: the property is simply absent from the capture, exactly as
-//!   it is absent from the file, and the mapping layer already treats an absent
-//!   property as "use the default" — the same thing After Effects does.
+//!   has no Position box at all.
 //! - **The stored numbers are not the numbers After Effects reports.** Opacity
 //!   is a fraction on disk and a percentage in the DOM; a colour is A,R,G,B in
 //!   0–255 on disk and R,G,B,A in 0–1 in the DOM; an effect's point is a
@@ -392,9 +389,9 @@ pub(super) fn read_node(
             false,
         ));
     }
-    // A node type from a newer After Effects lands here.
-    // Either way the property is named and marked rather than dropped, which is
-    // what lets the import report say what was lost.
+    // A node type from a newer After Effects lands here, named and marked
+    // rather than dropped, which is what lets the import report say what was
+    // lost.
     let kind = chunks.first().and_then(|chunk| chunk.list_type)?;
     Some((
         unreadable_node(
@@ -901,9 +898,6 @@ fn read_leaf(
         return node;
     }
 
-    // What the effect said this slot is. A topic heading and a declared-empty
-    // slot are not parameters at all, and the zero the file stores in each is
-    // not a value — scripting reports both as unreadable, and so does this.
     let declared = ctx.params.and_then(|table| table.get(match_name));
     if let Some(label) = declared
         .map(|param| &param.label)
@@ -930,10 +924,6 @@ fn read_leaf(
         return node;
     }
 
-    // An arbitrary-data parameter — Curves' point list, Levels' histogram. The
-    // DOM cannot read it at all, but the bytes *are* in the file, so
-    // they are carried as hex beside a note saying what they are. Decoding them
-    // is a stretch goal, not a promise.
     let animated = u8_at(m, tdb4::ANIMATED).is_some_and(|flag| flag != 0);
     if no_value || declared == Some(PARAM_ARBITRARY) {
         if let Some(blob) = run.iter().find(|chunk| chunk.is_list(b"aRbs")) {
@@ -1043,12 +1033,7 @@ fn read_leaf(
 ///   the layer's own raster and the file normalises it against that raster —
 ///   the same rule the anchor point and the mask path below already follow,
 ///   they being the only other normalised values in the format. Reading it
-///   against the *composition* agrees exactly while a layer is the comp's size,
-///   which is why it went unseen: put a 2560 × 1088 precomp in a 1920 × 816
-///   comp and a Transform effect's Position arrives at 0.75 of where After
-///   Effects has it while its Anchor Point — absent from the file, so written
-///   in at the layer's centre by the mapping layer — arrives at the right
-///   place, which shifts a picture nobody moved.
+///   against the *composition* agrees only while a layer is the comp's size;
 /// - an **anchor point** is a fraction of the *layer's source* — but only when
 ///   the layer has one. A shape, text or null layer stores it in raw pixels,
 ///   and scaling that by anything at all moves the layer's pivot.

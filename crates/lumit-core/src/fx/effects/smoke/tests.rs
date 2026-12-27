@@ -75,6 +75,57 @@ fn looks_and_moves_keep_the_walk_and_physics_rename_it() {
 }
 
 #[test]
+fn a_walk_is_renamed_by_what_its_expressions_read() {
+    use crate::anim::{Animation, Property};
+    let layer = |name: &str| {
+        crate::edits::base_layer(
+            name.into(),
+            LayerKind::Null,
+            crate::time::Rational::new(1, 1).unwrap(),
+            Default::default(),
+        )
+    };
+    let read = Property {
+        animation: Animation::Expression("thisComp.layer(3).transform.rotation".into()),
+        ..Property::fixed(0.0)
+    };
+    let (mut c, doc) = (comp(), Document::new());
+    c.layers = vec![layer("Emitter"), layer("Wall"), layer("Control")];
+    for effect in [MATCH_NAME, "particulate"] {
+        let mut e = crate::fx::builtins::instantiate(effect).unwrap();
+        let hits = match effect {
+            MATCH_NAME => "collide_with",
+            _ => "physical_collide_with",
+        };
+        let wall = EffectValue::Layer(Some(c.layers[1].id));
+        e.params.iter_mut().find(|p| p.id == hits).unwrap().value = wall;
+        let renamed = |c: &Composition| {
+            let name = |c: &Composition| match effect {
+                MATCH_NAME => definition(&doc, c, &c.layers[0], &e),
+                _ => crate::fx::points::stepped::sim::definition(&doc, c, &c.layers[0], &e),
+            };
+            let mut turned = c.clone();
+            turned.layers[2].transform.rotation = Property::fixed(30.0);
+            name(c) != name(&turned)
+        };
+        assert!(!renamed(&c), "{effect}: nothing reads the control");
+        let mut placed = c.clone();
+        placed.layers[1].transform.position_x = read.clone();
+        assert!(renamed(&placed), "{effect}: the wall follows it");
+    }
+    let mut e = crate::fx::builtins::instantiate(MATCH_NAME).unwrap();
+    let row = e.params.iter_mut().find(|p| p.id == "buoyancy").unwrap();
+    row.value = EffectValue::Float(read);
+    let was = definition(&doc, &c, &c.layers[0], &e);
+    c.layers[2].transform.rotation = Property::fixed(30.0);
+    assert_ne!(
+        was,
+        definition(&doc, &c, &c.layers[0], &e),
+        "a row reads it"
+    );
+}
+
+#[test]
 fn the_collision_rows_find_what_the_gas_goes_round() {
     let layer = |kind| {
         let start = crate::time::Rational::new(1, 1).unwrap();

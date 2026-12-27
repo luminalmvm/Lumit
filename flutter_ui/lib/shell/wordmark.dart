@@ -23,7 +23,7 @@
 // theme would not be the wordmark. The letters are only lettering, and lettering
 // that cannot be read is worse than lettering in the wrong grey — so they are
 // chosen against the surface the mark is standing on: dark letters on a light
-// ground, light on a dark one, and light when there is no ground to judge.
+// ground, light on a dark one.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -41,12 +41,9 @@ const double lumitWordmarkAspect = 253.82 / 71.55;
 ///
 /// Relative luminance, the ordinary sRGB one Flutter already computes, against
 /// the middle of the range: over half means a light surface, which wants dark
-/// letters. A null ground is a surface nobody can judge — an unfinished custom
-/// theme, a caller with nothing to say — and takes the light letters, because
-/// Lumit is dark-first and light lettering is the mark as it is usually seen.
-Color wordmarkLetters(Color? ground) => (ground?.computeLuminance() ?? 0) > 0.5
-    ? brandWordmarkInk
-    : brandWordmarkPaper;
+/// letters.
+Color wordmarkLetters(Color ground) =>
+    ground.computeLuminance() > 0.5 ? brandWordmarkInk : brandWordmarkPaper;
 
 /// The wordmark, [height] logical pixels from its cap line to the `u`'s
 /// overshoot; the width follows from the lockup.
@@ -54,9 +51,9 @@ Color wordmarkLetters(Color? ground) => (ground?.computeLuminance() ?? 0) > 0.5
 /// [ground] is the surface it is standing on, which decides the lettering.
 class LumitWordmark extends StatelessWidget {
   final double height;
-  final Color? ground;
+  final Color ground;
 
-  const LumitWordmark({super.key, required this.height, this.ground});
+  const LumitWordmark({super.key, required this.height, required this.ground});
 
   Color get letters => wordmarkLetters(ground);
 

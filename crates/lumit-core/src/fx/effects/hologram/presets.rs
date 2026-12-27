@@ -2,11 +2,6 @@
 
 use crate::fx::presets::{EffectPreset, PresetValue};
 
-/// A reflection hologram in one green over a grid; an embossed rainbow
-/// hologram; a stereogram of stepped views; a security seal with line
-/// patterns; holospot's sticker film, a small dark film with the seal
-/// filling it and the subject a quarter of its width deep; and a subject
-/// near the film over a Backdrop layer far behind it.
 pub const HOLOGRAM_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Reflection hologram",

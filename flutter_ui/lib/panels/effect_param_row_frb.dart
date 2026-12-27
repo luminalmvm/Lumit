@@ -194,7 +194,6 @@ class EffectParamRowFrb extends StatelessWidget {
   /// nothing rather than a misleading zero.
   final BridgeEffectValue? value;
   final CompositionReference comp;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
 
   /// A typed value, or the release of a drag: commit it as one op.
@@ -332,7 +331,6 @@ class EffectParamRowFrb extends StatelessWidget {
     required this.param,
     required this.value,
     required this.comp,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onWrite,
     required this.onLive,
@@ -1256,7 +1254,6 @@ class EffectParamRowFrb extends StatelessWidget {
         key: ValueKey<String>('fx-expression-$id-${param.id}-${param.hashCode}'),
         value: expr,
         comp: comp,
-        frame: frame,
         layer: owner,
         row: BridgeExpressionRow.effect(effect: effectId, param: param.id),
         decimals: param.kind is BridgeParamKind_Int ? 0 : 2,
@@ -2637,7 +2634,6 @@ class EffectPointRowFrb extends StatelessWidget {
   final BridgeEffectValue? xValue;
   final BridgeEffectValue? yValue;
   final CompositionReference comp;
-  final int playheadFrame;
   final ValueChanged<int> onSeek;
   final void Function(UuidValue effect, String param, BridgeEffectValue value)
       onWrite;
@@ -2690,7 +2686,6 @@ class EffectPointRowFrb extends StatelessWidget {
     required this.xValue,
     required this.yValue,
     required this.comp,
-    required this.playheadFrame,
     required this.onSeek,
     required this.onWrite,
     required this.onLive,
@@ -4640,7 +4635,6 @@ class EffectParamRowExpression extends StatefulWidget {
       {required this.value,
       required this.set,
       required this.comp,
-      required this.frame,
       required this.setLive,
       required this.layer,
       this.row,
@@ -4652,7 +4646,6 @@ class EffectParamRowExpression extends StatefulWidget {
   final VoidCallback? onRemove;
   final void Function(BridgeScalar_Expression draft)? onConvert;
   final CompositionReference comp;
-  final int frame;
   final void Function(BridgeEffectValue value) set;
   final void Function(BridgeEffectValue value) setLive;
   final LayerReference layer;
@@ -4734,14 +4727,12 @@ class ExpressionTextEditingController extends TextEditingController {
 Widget contentExpressionField(BridgeScalar_Expression scalar,
         {required LayerReference layer,
         required CompositionReference comp,
-        required int frame,
         required ValueChanged<BridgeScalar> onWrite,
         int decimals = 1}) =>
     EffectParamRowExpression(
       value: scalar,
       layer: layer,
       comp: comp,
-      frame: frame,
       decimals: decimals,
       set: (v) => onWrite((v as BridgeEffectValue_Float).field0),
       setLive: (_) {},

@@ -524,7 +524,12 @@ mod tests {
 
     /// `document` on a layer drawn at layer time 1.
     fn drawn(document: &TextDocument) -> Drawn {
-        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let layer = crate::build::render_below_at_tests::text_layer(0.0);
+        let (((rgba, w, h, _), name), ..) = lifted_on(layer, document);
+        (rgba.to_vec(), w, h, name.unwrap())
+    }
+
+    fn lifted_on(mut layer: Layer, document: &TextDocument) -> Lifted {
         layer.kind = LayerKind::Text {
             document: document.clone(),
         };
@@ -565,9 +570,7 @@ mod tests {
             inputs: None,
         });
         let seen = Seen::own(crate::track::camera_pose(&doc, &comp, 1.0), &comp);
-        let (((rgba, w, h, _), name), ..) =
-            text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen);
-        (rgba.to_vec(), w, h, name.unwrap())
+        text(&doc, &comp, &layer, document, (1.0, 1.0), &context, &seen)
     }
 
     /// "hello" keyed at 0 and "goodbye" at 2, the first key leaving `out`.
@@ -633,6 +636,24 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn letters_pushed_left_of_a_magnified_layer_are_in_the_part_drawn() {
+        let mut layer = crate::build::render_below_at_tests::text_layer(600.0);
+        layer.transform.position_y = Property::fixed(-3600.0);
+        layer.transform.scale_x = Property::fixed(6000.0);
+        layer.transform.scale_y = Property::fixed(6000.0);
+        let LayerKind::Text { document } = &layer.kind else {
+            panic!("a text layer");
+        };
+        let mut document = document.clone();
+        let mut push = lumit_core::text::TextAnimator::new("Push");
+        push.position_x = Property::fixed(-100.0);
+        document.animators.push(push);
+        let (((_, _, _, natural), _), origin, ..) = lifted_on(layer, &document);
+        let (left, right) = (-origin.0, natural.0 - origin.0);
+        assert!(left <= -10.0 && right >= 22.0, "{left} to {right}");
     }
 
     #[test]

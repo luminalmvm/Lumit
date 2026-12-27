@@ -44,10 +44,21 @@ pub(super) fn lens(view: &GasView, clouds: &[&CloudLayer]) -> Option<Lens> {
     })
 }
 
+pub(super) fn turn(c: &CloudLayer) -> (f64, f64) {
+    f64::from(finite(c.streak_direction, 0.0))
+        .to_radians()
+        .sin_cos()
+}
+
 pub(super) fn blown(c: &CloudLayer, t: f64) -> [f64; 3] {
     let wind = f64::from(finite(c.wind_speed, 0.0)) * t;
     let wa = f64::from(finite(c.wind_direction, 0.0)).to_radians();
-    [-wind * wa.sin(), 0.0, -wind * wa.cos()]
+    let (x, z) = (-wind * wa.sin(), -wind * wa.cos());
+    if !c.endless || c.streaks <= 0.0 {
+        return [x, 0.0, z];
+    }
+    let (sin, cos) = turn(c);
+    [x * cos + z * sin, 0.0, z * cos - x * sin]
 }
 
 pub(super) fn view_rows(view: &GasView, count: usize) -> [[f32; 4]; 4] {

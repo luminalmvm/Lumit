@@ -1,12 +1,7 @@
-// How a row says that someone else in a shared project has it in hand: a
-// bar of their colour down its leading edge, shared out when it is several
-// people, and a tint of the first. The Timeline's property rows and every row
-// of the Effect controls panel draw it the same way. And how a row is held
-// for someone who is changing a value in it.
-//
-// None of this is in the tree while the project is not shared. A panel hands
-// its rows a [ShareRows] that says so, and the rows come back as they were
-// made.
+// How a row says that someone else in a shared project has it in hand, and how a
+// row is held for someone who is changing a value in it. While the project is not
+// shared, a panel hands its rows a [ShareRows] that says so, and the rows come
+// back as they were made.
 
 import 'dart:async';
 
@@ -19,12 +14,12 @@ import 'controls/base.dart' show ThemeScope;
 import 'controls/popups.dart' show lumitPopupUp;
 
 class TheirBar extends Decoration {
-  const TheirBar(this.colours, {this.tint = 0, this.width = 2});
+  const TheirBar(this.colours, {this.tint = 0});
 
   final List<Color> colours;
 
   final double tint;
-  final double width;
+  static const double width = 2;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
@@ -34,11 +29,10 @@ class TheirBar extends Decoration {
   bool operator ==(Object other) =>
       other is TheirBar &&
       other.tint == tint &&
-      other.width == width &&
       listEquals(other.colours, colours);
 
   @override
-  int get hashCode => Object.hash(tint, width, Object.hashAll(colours));
+  int get hashCode => Object.hash(tint, Object.hashAll(colours));
 }
 
 class _TheirBarPainter extends BoxPainter {
@@ -57,12 +51,12 @@ class _TheirBarPainter extends BoxPainter {
     }
     final band = size.height / bar.colours.length;
     final left = configuration.textDirection == TextDirection.rtl
-        ? offset.dx + size.width - bar.width
+        ? offset.dx + size.width - TheirBar.width
         : offset.dx;
     for (var i = 0; i < bar.colours.length; i++) {
       paint.color = bar.colours[i];
       canvas.drawRect(
-        Rect.fromLTWH(left, offset.dy + band * i, bar.width, band),
+        Rect.fromLTWH(left, offset.dy + band * i, TheirBar.width, band),
         paint,
       );
     }
@@ -75,9 +69,6 @@ class _TheirBarPainter extends BoxPainter {
 /// Rows are named by the path the Timeline gives them, so a row taken in
 /// hand in one panel is marked in the other. A row with no Timeline path is
 /// named by its section and its place in it.
-///
-/// Always above the rows, and saying nothing while the project is not
-/// shared: [active] is false, and a row built under it is the row alone.
 class ShareRows extends InheritedWidget {
   const ShareRows({
     super.key,
@@ -228,8 +219,6 @@ const Duration heldQuiet = Duration(seconds: 30);
 /// While someone else is changing it the controls are theirs: dimmed,
 /// taking no press, with that person's name on the row in their colour,
 /// until they let go. Nobody is kept out of a row they already have in hand.
-///
-/// While the project is not shared this is [child].
 class HeldFor extends StatefulWidget {
   const HeldFor(
       {super.key,
@@ -455,9 +444,7 @@ class HeldVeil extends StatelessWidget {
 }
 
 /// A person in a shared project, drawn small: a disc in their colour with
-/// their initial on it, so nobody has to learn who a colour is. The one
-/// mark for a person wherever one is drawn, in the strip, beside a
-/// composition in the Project panel, and in the people list.
+/// their initial on it.
 ///
 /// [stale] draws it fainter, for someone who is only what was last heard.
 /// [ringed] puts a ring on it, for the person this machine is following.

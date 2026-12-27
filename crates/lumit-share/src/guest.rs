@@ -22,7 +22,7 @@ use parking_lot::Mutex;
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -248,7 +248,11 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
     sender.send(encode(&hello, &seat.names)?.wire())?;
     let sender = Waiting::new(sender, &seat.names)?;
     receiver.patience(wire::QUIET);
-    let welcome = receiver.read(wire::DOCUMENT_LIMIT)?;
+    let welcome = receiver.read(wire::DOCUMENT_LIMIT);
+    let welcome = welcome.map_err(|e| match e {
+        ShareError::TooLarge { .. } => ShareError::Unsafe,
+        e => e,
+    })?;
     match decode(&welcome, &seat.names, seat.root.as_deref())? {
         Message::Welcome {
             you,
@@ -259,6 +263,7 @@ fn connect(seat: &Seat) -> Result<(Connected, Document), ShareError> {
             if !sane_document(&document) {
                 return Err(ShareError::Unsafe);
             }
+            let people = Person::tidied(people);
             let connected = Connected {
                 sender,
                 receiver,
@@ -317,7 +322,7 @@ struct Inner {
     stop: AtomicBool,
     hurry: AtomicBool,
     me: AtomicU32,
-    link: Mutex<Option<(SyncSender<Out>, TcpStream)>>,
+    link: Mutex<Option<(wire::Queue, TcpStream)>>,
     presence: Mutex<Option<Presence>>,
     people: Mutex<Vec<Person>>,
     /// Edits held back by a merge, until the person chooses. Each is removed
@@ -795,7 +800,7 @@ impl Inner {
     /// them is answered. The writer runs from here so the host hears from
     /// this guest all through a long merge. `None` when it would not start.
     fn link_up(self: &Arc<Self>, connected: Connected, room: usize) -> Option<Live> {
-        let (out, outbox) = sync_channel(wire::OUTBOX + room);
+        let (out, outbox) = wire::queue(wire::OUTBOX + room, usize::MAX);
         *self.link.lock() = Some((out, connected.socket));
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
@@ -957,7 +962,11 @@ impl Inner {
             let Ok(bytes) = receiver.read(wire::DOCUMENT_LIMIT) else {
                 break;
             };
-            match decode(&bytes, &self.seat.names, self.seat.root.as_deref()) {
+            let message = decode(&bytes, &self.seat.names, self.seat.root.as_deref());
+            if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
+                break;
+            }
+            match message {
                 Ok(Message::Applied { peer, id, mut op }) => {
                     if !sane(&op) {
                         break;
@@ -985,6 +994,11 @@ impl Inner {
                     }
                 }
                 Ok(Message::People(people)) => {
+                    let people = Person::tidied(people);
+                    let bulk = self.bulk.lock().clone();
+                    if let Some(bulk) = bulk {
+                        bulk.only_here(&people);
+                    }
                     self.people.lock().clone_from(&people);
                     self.tell_people(people);
                 }
@@ -992,7 +1006,7 @@ impl Inner {
                     let people = {
                         let mut people = self.people.lock();
                         if let Some(person) = people.iter_mut().find(|p| p.id == peer) {
-                            person.presence = presence;
+                            person.presence = presence.tidied();
                         }
                         people.clone()
                     };
@@ -1000,7 +1014,9 @@ impl Inner {
                 }
                 Ok(Message::Ping) => {}
                 Ok(Message::Holds { peer, items }) => {
-                    if let Some(bulk) = self.bulk.lock().clone() {
+                    let here = self.people.lock().iter().any(|p| p.id == peer);
+                    let bulk = self.bulk.lock().clone();
+                    if let Some(bulk) = bulk.filter(|_| here) {
                         bulk.holds(peer, items);
                     }
                 }

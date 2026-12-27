@@ -1,13 +1,8 @@
 use super::*;
 
-// The float import's end of the bargain (docs/impl/media-io.md §5): a plate
-// that decoded as floats has to reach the draw list still floats,
-// because the draw list is the last place anything can say so before the
-// upload picks a texture format. Reading those bytes as sRGB would not look
-// slightly wrong, it would look like static.
-//
-// Built from a value above white, since that is the whole thing eight bits
-// could not carry.
+// The draw list is the last place anything can say the plate is float before the
+// upload picks a texture format (docs/impl/media-io.md §5). Reading those bytes
+// as sRGB would look like static.
 #[test]
 fn a_float_plate_reaches_the_draw_list_still_float() {
     let (comp, layer_id, lp) = float_layer_comp(Vec::new(), Vec::new());

@@ -398,18 +398,6 @@ impl DecodePool {
     }
 }
 
-/// The content name of a clip's picture at one shutter moment: its frame-time
-/// name and the moment, so the per-effect cache files the two apart.
-fn moment_key(source_key: u128, offset: f64) -> u128 {
-    let mut h = blake3::Hasher::new();
-    h.update(b"shutter-moment/1/");
-    h.update(&source_key.to_le_bytes());
-    h.update(&offset.to_le_bytes());
-    let mut k = [0u8; 16];
-    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
-    u128::from_le_bytes(k)
-}
-
 /// The picture at a moment between two source frames: `a` alone when `blend`
 /// is `None`, else `a` and the `ceil` frame combined at `weight`, by flow
 /// synthesis when `flow` says so and by a plain crossfade otherwise. The one
@@ -619,7 +607,7 @@ fn decode_comp(
             .shutter
             .iter()
             .filter_map(|s| {
-                let key = moment_key(source_key, s.offset);
+                let key = job.moment(s).source_key();
                 let hit = job
                     .shutter_flow
                     .is_none()
@@ -680,10 +668,7 @@ fn decode_comp(
                         temporal: Vec::new(),
                         flow_fields: Vec::new(),
                         shutter: Vec::new(),
-                        // A different picture, so a different name: the
-                        // per-effect cache must not hand this moment the
-                        // frame-time output.
-                        source_key: moment_key(source_key, s.offset),
+                        source_key: key,
                         source_frame: i64::try_from(s.source_frame).unwrap_or(0),
                         blend: s.blend.map(|(b, w)| (i64::try_from(b).unwrap_or(0), w)),
                     })),

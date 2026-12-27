@@ -7,16 +7,8 @@
 //! path a Camera layer can be linked to. You keep editing while it runs, which
 //! is the working shape After Effects has and the owner asked for.
 //!
-//! **Why an effect at all.** Because that is where the controls belong: on the
-//! layer being tracked, in the stack, with the rest of that layer's settings,
-//! rather than in a modal window that owns the application until it finishes.
-//! The effect is the handle; the analysis is elsewhere.
-//!
-//! **What is not here.** The status readout is *not* a parameter. A parameter
-//! is something the document stores and the timeline animates, and "solving,
-//! frame 214 of 900" is none of those — it is live job state, and it crosses
-//! as job state in stage 2. Faking it as a string row would put a progress bar
-//! in the save file.
+//! The status readout is *not* a parameter. Faking it as a string row would put
+//! a progress bar in the save file.
 
 use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
 use lumit_fx_macros::Effect;
@@ -34,11 +26,6 @@ pub const DENSITY_DEFAULT: u32 = 1;
 /// The table lives here rather than in `lumit-track` because the *choice* is a
 /// control on this effect and the crate that owns the control cannot depend on
 /// the crate that owns the tracker (docs/05: engine crates, one direction).
-/// The analysis job reads it the other way round, which is the only direction
-/// there is.
-///
-/// Normal is the tracker's own default, so the middle option changes nothing —
-/// which is what makes the other two honest about being a deliberate move.
 pub const DENSITY: [(usize, usize, usize); 3] = [(12, 12, 1), (16, 16, 2), (20, 20, 3)];
 
 /// The detection grid and per-bucket count for a stored Feature density index.
@@ -66,8 +53,7 @@ pub fn density(index: u32) -> (usize, usize, usize) {
 pub struct CameraTrack {
     #[action(label = "Analyse")]
     pub analyse: (),
-    /// Stop a running analysis. Live only while one is running, which is job
-    /// state and so is the panel's business in stage 3, not the schema's.
+    /// Stop a running analysis. Live only while one is running.
     #[action(label = "Cancel")]
     pub cancel: (),
     #[choice(options = DENSITY_OPTIONS, default = DENSITY_DEFAULT, label = "Feature density")]

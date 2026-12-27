@@ -96,7 +96,6 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
           rgb: _colour(id),
           neutral: 0,
           reach: 0.5,
-          masterSpan: 0.5,
           size: size,
           bar: false,
           enabled: enabled,

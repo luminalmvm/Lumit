@@ -1,16 +1,5 @@
 //! Scatter: points thrown at the picture, kept where there is alpha.
 //!
-//! **In plain terms.** Grid puts points where the arithmetic says; Scatter
-//! throws them at random and keeps the ones that land on something. "Something"
-//! is the layer's own alpha — or a matte layer's, if one is bound — so a
-//! silhouette, a piece of text, a keyed subject becomes a cloud of points in
-//! the shape of itself. Density is a dial, and the acceptance is **rejection
-//! sampling**: candidate *i* falls at a place its own seeded dice chose, and
-//! stands if the alpha under it beats a second die. Where the alpha is 1 every
-//! candidate stands; where it is a half, half of them do; where it is nothing,
-//! none. That is what makes a soft edge come out as a thinning of the crowd
-//! rather than as a hard cut.
-//!
 //! **Deterministic and scrub-safe**, with one thing named rather than hidden:
 //! a candidate's *place* is a function of the seed and its index alone, so it
 //! is the same place at every frame and at every preview resolution. What can
@@ -83,9 +72,8 @@ mod attr {
     // function of *time* under constant parameters. Scatter's are a function
     // of its **input**, which the frame key already covers.
     seeded = false,
-    // **The matte-rule override.** The matte is not a strength here — it is
-    // *where the points go*, consumed inside the effect's own maths, so the
-    // generic dissolve must not run as well.
+    // The matte is *where the points go*, so the generic dissolve must not run
+    // as well.
     matte = (
         "matte",
         "chooses which layer's alpha the points land inside, instead of this layer's own"
@@ -98,8 +86,7 @@ mod attr {
 )]
 pub struct Scatter {
     /// How many candidate points are thrown per hundred-pixel square of the
-    /// composition — a count per area, so the same dial means the same spacing
-    /// whatever size the comp is.
+    /// composition.
     #[slider(min = 0.0, max = 100.0, default = 20.0, hard_min = 0.0, unit = Raw)]
     pub density: f32,
 
@@ -123,10 +110,8 @@ pub struct Scatter {
     #[colour(default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub colour: [f32; 4],
 
-    /// **The budget dial**, as Grid's is: the most **candidates** that
-    /// may be thrown, and the peak scratch the governor grants against. What
-    /// stands is a subset of that, so the cap is a ceiling on the work and not
-    /// on the look. Not animatable — it is a capacity declaration.
+    /// The most **candidates** that may be thrown. What stands is a subset of
+    /// that.
     #[counter(
         label = "Max points",
         min = 1,
@@ -143,9 +128,7 @@ pub struct Scatter {
     #[seed]
     pub seed: u32,
 
-    /// The host-uniform Mix every effect ends with (docs/08 §1.5), per cent.
-    /// **At nought the stream is still emitted and nothing is drawn**, the
-    /// emit-only mode Grid documents.
+    /// **At nought the stream is still emitted and nothing is drawn.**
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -243,11 +226,8 @@ impl Scatter {
 
     /// The field under a point: the alpha of `rgba` at the pixel it lands on.
     ///
-    /// **Nearest, not bilinear**, and named rather than assumed: this is the
-    /// arithmetic the vertex stage does with one `textureLoad`, and a
-    /// reference that filtered where the kernel does not would be a reference
-    /// that disagreed. Off the raster reads as nothing, which is the honest
-    /// answer for a point that is not on the picture.
+    /// **Nearest, not bilinear**: this is the arithmetic the vertex stage does
+    /// with one `textureLoad`. Off the raster reads as nothing.
     #[must_use]
     pub fn field_at(at: [f32; 3], w: u32, h: u32, rgba: &[f32], invert: bool) -> f32 {
         let x = at[0].floor();
@@ -316,12 +296,7 @@ impl Scatter {
     }
 }
 
-/// Scatter's behaviour.
-///
-/// **No CPU reference through the trait**, for Grid's reason and one more of
-/// its own: the composition's camera is not in the bag, and neither is the
-/// picture the field is read from when a matte is bound. Both ride beside the
-/// op. The §1.6 oracle is [`Scatter::stream`] with [`points::raster::draw_stream`],
+/// The §1.6 oracle is [`Scatter::stream`] with [`points::raster::draw_stream`],
 /// exercised directly from the test suite against the same picture the kernel
 /// samples.
 pub struct ScatterDef;
@@ -331,9 +306,6 @@ impl EffectDef for ScatterDef {
         &<Scatter as EffectMetadata>::SCHEMA
     }
 
-    /// The picture *and* the data, exactly as Particulate and Grid
-    /// declare it — and see this file's header on why a **driver** may not
-    /// sample it.
     fn signature(&self) -> Signature {
         Signature::Image {
             inputs: &[],
@@ -341,8 +313,6 @@ impl EffectDef for ScatterDef {
         }
     }
 
-    /// The raster factor: the camera, and the count Density means per
-    /// composition area.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(Scatter::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
     }

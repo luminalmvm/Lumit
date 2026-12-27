@@ -8,8 +8,7 @@
 // `workspace.switch.1` … `9`, and the strip counts the shipped presets first
 // and the user's own after them, in name order. So a workspace renamed past
 // one of its neighbours swaps chords with it. That is deliberate — it is what
-// makes `Alt+Shift+7` reach the same place on the strip on every launch — and
-// the dialogue says so rather than letting it be a surprise later.
+// makes `Alt+Shift+7` reach the same place on the strip on every launch.
 //
 // The capture is the Keymap page's, one layer smaller: the dialogue listens
 // from the moment it opens, shows what it heard, and the Apply is what
@@ -56,8 +55,6 @@ VoidCallback? assignWorkspaceShortcutAction(
   return () async {
     final chord = await showWorkspaceShortcutFrb(
       context: context,
-      workspace: called,
-      slot: at,
       current: ui.keymap.rawChordFor(action),
     );
     if (chord == null) return;
@@ -85,19 +82,15 @@ VoidCallback? assignWorkspaceShortcutAction(
   };
 }
 
-/// Ask for a chord for workspace slot [slot]. Completes with the chord in the
-/// engine's own notation, or null when dismissed.
+/// Ask for a chord. Completes with the chord in the engine's own notation, or
+/// null when dismissed.
 Future<String?> showWorkspaceShortcutFrb({
   required BuildContext context,
-  required String workspace,
-  required int slot,
   String? current,
 }) =>
     showLumitModal<String>(
       context: context,
       builder: (close) => _ShortcutBody(
-        workspace: workspace,
-        slot: slot,
         current: current,
         onConfirm: close,
         onCancel: () => close(null),
@@ -105,15 +98,11 @@ Future<String?> showWorkspaceShortcutFrb({
     );
 
 class _ShortcutBody extends StatefulWidget {
-  final String workspace;
-  final int slot;
   final String? current;
   final ValueChanged<String> onConfirm;
   final VoidCallback onCancel;
 
   const _ShortcutBody({
-    required this.workspace,
-    required this.slot,
     required this.current,
     required this.onConfirm,
     required this.onCancel,

@@ -1,5 +1,4 @@
-//! Wah: a resonant band-pass walked up and down the sound
-//! (docs/impl/audio-effects.md §4).
+//! Wah: a resonant band-pass walked up and down the sound.
 //!
 //! # In plain terms
 //!
@@ -16,8 +15,6 @@
 //! Resonance narrows the band. The band-pass is normalised so its peak stays
 //! at unity as it narrows, which keeps a sharp setting from being a loud one
 //! as well as a narrow one.
-//!
-//! Latency and tail are both nought, so neither is overridden.
 
 use std::sync::{Arc, Mutex};
 
@@ -146,8 +143,6 @@ struct WahState {
 
 struct WahAudio {
     rate: f64,
-    /// Behind a mutex because `process` takes `&self`; uncontended by
-    /// construction, since one instance is driven by one bake.
     state: Mutex<WahState>,
 }
 

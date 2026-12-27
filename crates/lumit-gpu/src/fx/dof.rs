@@ -737,7 +737,7 @@ impl FxEngine {
     /// becomes `input * (1 - mix) + blend(input, processed) * mix` for `mode`
     /// a `BlendMode::ALL` index. The op-for-op twin of
     /// [`lumit_core::fx::cpu::blend_mix`](../../../lumit_core/fx/cpu/fn.blend_mix.html).
-    /// Never called for Normal, which runs no pass at all.
+    /// Normal is a plain fade between the two; an effect left on it runs no pass.
     #[allow(clippy::too_many_arguments)]
     pub fn blend_mix(
         &self,
