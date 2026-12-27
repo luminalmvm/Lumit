@@ -323,6 +323,8 @@ void main() {
             v.id: v.value
         };
     final before = values();
+    await tester.tap(find.text('Over life'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey<String>(
         'fx-gradient-${layer.getEffects().single.id()}-colour_over_life')));
     await tester.pumpAndSettle();
