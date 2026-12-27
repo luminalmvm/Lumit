@@ -1,7 +1,8 @@
 # Builds every library in scripts/desktop-prebuilt.json: FFmpeg's two and Flutter's
 # window library for each system and mode. Run it on a branch that changes what they
-# are built from. Upload the files it leaves to the release named in that list, and
-# commit the list that comes with them.
+# are built from. Upload the files it leaves to lumit-ffmpeg and lumit-flutter, in a
+# release named for the first two parts of their names, with the sources they are built
+# from. Then commit the list that comes with them.
 name: Desktop libraries
 on: workflow_dispatch
 permissions:

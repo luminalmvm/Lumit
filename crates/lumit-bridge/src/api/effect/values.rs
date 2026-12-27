@@ -249,16 +249,21 @@ impl BridgeEffectValue {
                 BridgeEffectValue::Shape(points.iter().map(|xy| xy.to_vec()).collect())
             }
             EffectValue::Text(name) => BridgeEffectValue::Text(name.clone()),
-            EffectValue::Gradient(stops) => BridgeEffectValue::Gradient(
-                stops
+            EffectValue::Gradient(ramp) => BridgeEffectValue::Gradient {
+                start: ramp.start,
+                end: ramp.end,
+                midpoints: ramp.midpoints.to_vec(),
+                stops: ramp
+                    .stops
                     .iter()
                     .map(|s| crate::api::shape::BridgeGradientStop {
                         position: BridgeScalar::read_at(&s.position, offset),
                         colour: crate::shape_paint::read(&s.colour, offset),
                         opacity: BridgeScalar::read_at(&s.opacity, offset),
+                        midpoint: s.midpoint,
                     })
                     .collect(),
-            ),
+            },
         }
     }
 
@@ -367,7 +372,15 @@ impl BridgeEffectValue {
                 Ok(())
             }
             // As a shape gradient's stops, held to its cap and its ranges.
-            (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
+            (
+                BridgeEffectValue::Gradient {
+                    start,
+                    end,
+                    midpoints,
+                    stops,
+                },
+                EffectValue::Gradient(target),
+            ) => {
                 use crate::api::layer::clamped_property;
                 let written = stops
                     .iter()
@@ -377,10 +390,23 @@ impl BridgeEffectValue {
                             position: clamped_property(&s.position, offset, 0.0, 100.0)?,
                             colour: crate::shape_paint::write(&s.colour, offset)?,
                             opacity: clamped_property(&s.opacity, offset, 0.0, 100.0)?,
+                            midpoint: lumit_core::shape::gradient::held_middle(s.midpoint),
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
-                *target = crate::expr_notes::keep(target, written);
+                let held = |at: f64, rest: f64| {
+                    if at.is_finite() {
+                        at.clamp(0.0, 100.0)
+                    } else {
+                        rest
+                    }
+                };
+                *target = lumit_core::fx::colour_stops::ColourRamp {
+                    start: held(start, 0.0),
+                    end: held(end, 100.0),
+                    midpoints: crate::shape_item::write_middles(&midpoints),
+                    stops: crate::expr_notes::keep(&target.stops, written),
+                };
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),

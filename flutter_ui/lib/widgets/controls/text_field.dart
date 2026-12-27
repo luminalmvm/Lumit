@@ -21,6 +21,12 @@ bool get typingInField {
           focused.findAncestorWidgetOfExactType<EditableText>() != null);
 }
 
+void settleTyping() {
+  if (!typingInField) return;
+  FocusManager.instance.primaryFocus?.unfocus();
+  FocusManager.instance.applyFocusChangesIfNeeded();
+}
+
 bool get composingInField {
   final focused = FocusManager.instance.primaryFocus?.context;
   if (focused == null) return false;
