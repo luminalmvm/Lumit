@@ -65,7 +65,7 @@ impl StreamMemo {
         clone: (u32, u32),
     ) -> Eval<'a> {
         let made = self.made.borrow();
-        let now = made.iter().filter(|(_, at, _)| *at == t.to_bits());
+        let ready = made.iter().filter(|(_, at, _)| *at == t.to_bits());
         Eval {
             graph,
             context,
@@ -73,7 +73,11 @@ impl StreamMemo {
             frame_t: now,
             projection,
             budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(now.map(|(id, at, s)| ((*id, *at), Rc::clone(s))).collect()),
+            streams: RefCell::new(
+                ready
+                    .map(|(id, at, s)| ((*id, *at), Rc::clone(s)))
+                    .collect(),
+            ),
             arenas: RefCell::new(ArenaPool::default()),
             cross: true,
             stack,

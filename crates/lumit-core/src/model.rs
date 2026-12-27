@@ -1635,7 +1635,9 @@ impl EffectInstance {
         (now, context): (f64, &Arc<ExpressionContext>),
     ) -> Option<f64> {
         match self.param(id)? {
-            EffectValue::Float(p) if matches!(p.animation, Animation::Expression(_)) => {
+            EffectValue::Float(p)
+                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
+            {
                 Some(p.value_in(lt, &context.moved(lt - now)))
             }
             EffectValue::Float(p) => Some(p.value_at(lt)),

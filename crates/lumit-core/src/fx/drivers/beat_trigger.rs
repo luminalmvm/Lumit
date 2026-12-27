@@ -30,7 +30,6 @@ use crate::fx::{
 };
 use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
-use std::sync::Arc;
 
 pub const MATCH_NAME: &str = "beat_trigger";
 
