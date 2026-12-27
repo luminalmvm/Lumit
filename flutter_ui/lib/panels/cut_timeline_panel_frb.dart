@@ -5512,10 +5512,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         final track=ui.captionTracks.track(entry.layer.internallayerId.toString());
         if(track==null)return const SizedBox.shrink();
         final rate=ui.model.fpsExact;
-        return CaptionsRowFrb(key:ValueKey('ctl-captions-row-${row.id}'),entry:entry,track:track,axis:axis,
+        return _onClock(row,axis,(axis)=>CaptionsRowFrb(key:ValueKey('ctl-captions-row-${row.id}'),entry:entry,track:track,axis:axis,
           motion: _placements(row), showWords: _wordRows.contains(row.id),
-          fpsNum:rate.$1,fpsDen:rate.$2,hScroll:_hLane,snapTargets:_snapTargets,magnet:_magnet,razor:razor,
-          razorFrameAt:_razorFrameAt,onSelect:() {
+          fpsNum:rate.$1,fpsDen:rate.$2,hScroll:_hLane,snapTargets:onOwnClock(_snapTargets,axis),magnet:_magnet,razor:razor,
+          razorFrameAt:(x)=>_razorFrameAt(axis is ClockedAxis&&axis.mirrored?axis.width-x:x),onSelect:() {
             _propertyRows?.leaveProperties();
             _cutSelection = null;
             _headPicked = false;
@@ -5524,7 +5524,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           onClose:() => _toggleWords(row.id),onChanged:(){
             ui.captionTracks.reread(entry.layer);
             _afterCut(BridgeCutResult.done);
-          });
+          }));
       });
     }
     return _ordinaryBar(ui,comp,row,axis,fps,razor);
