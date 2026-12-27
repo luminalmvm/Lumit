@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_core::grade::groups;
-use lumit_core::model::{Composition, Document, FootageItem, Layer, ProjectItem};
+use lumit_core::model::{CacheLocation, Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::time::CompTime;
 use lumit_core::{ops::Op, store::DocumentStore};
 use lumit_project::OpenClaim;
@@ -934,8 +934,12 @@ fn job_of(exports: &mut [Export], job: u64) -> Result<&mut Export, ScriptError> 
 
 fn resolve_files(doc: &mut Document, dir: &Path) -> Vec<String> {
     let (_, mut missing) = lumit_project::resolve_all_media(doc, dir, &[]);
+    let cache = match &doc.cache_location {
+        Some(CacheLocation::Custom { folder }) => folder.as_str(),
+        _ => "",
+    };
     for request in lumit_core::connections::pending(doc) {
-        missing.extend(request.files);
+        missing.extend(request.files.into_iter().filter(|file| file != cache));
     }
     missing
 }

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
-use crate::model::{Document, MediaRef, ProjectItem};
+use crate::model::{CacheLocation, Document, MediaRef, ProjectItem};
 use address::{text, Address};
 
 mod address;
@@ -184,6 +184,9 @@ pub fn pending(doc: &Document) -> Vec<Request> {
     }
     for (_, file) in doc.effect_files() {
         add(file);
+    }
+    if let Some(CacheLocation::Custom { folder }) = &doc.cache_location {
+        add(folder);
     }
     for comp in doc.comps() {
         if let Some(file) = comp.template_data_file() {
@@ -402,6 +405,11 @@ mod safety {
         ] {
             assert_eq!(asked(&[path]), [shown], "{path}");
         }
+        let mut doc = Document::new();
+        doc.cache_location = Some(CacheLocation::Custom {
+            folder: r"\\nas.invalid\cache".into(),
+        });
+        assert_eq!(pending(&doc)[0].location, r"\\nas.invalid\cache");
         let mixed = [r"\\nas.invalid\media\a", r"\\nas.invalid@8443\media\b"];
         assert_eq!(asked(&mixed), [r"\\nas.invalid@8443\media"]);
     }

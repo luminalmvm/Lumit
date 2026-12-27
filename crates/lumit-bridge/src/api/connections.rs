@@ -152,6 +152,7 @@ fn invalidate(
         let mut state = state.write().map_err(|_| BridgeError::WriteFailed)?;
         state.store.update_media(changed);
         state.media.clear();
+        crate::project_cache::point_bakes_at(&state);
         #[cfg(feature = "media")]
         crate::audio::revised(&state.store.snapshot());
     }

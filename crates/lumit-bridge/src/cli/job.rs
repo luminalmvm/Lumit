@@ -72,6 +72,7 @@ pub(super) fn export_job(folder: &Path) -> Result<(), String> {
             *slot = path;
         }
     }
+    doc.cache_location = None;
     lumit_project::connections::known();
     for path in references
         .values()

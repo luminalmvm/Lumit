@@ -11,7 +11,7 @@ use uuid::Uuid;
 struct Asked {
     epoch: u64,
     document: Uuid,
-    own: Option<CacheLocation>,
+    chosen: Location,
     path: Option<PathBuf>,
 }
 
@@ -32,11 +32,11 @@ impl KeptRoot {
         let asked = Asked {
             epoch,
             document: document.id,
-            own: document.cache_location.clone(),
+            chosen: chosen(&document, location),
             path: project.path.clone(),
         };
         if self.asked.as_ref() != Some(&asked) {
-            let by_file = matches!(chosen(&document, location), Location::Custom(_));
+            let by_file = matches!(asked.chosen, Location::Custom(_));
             let there = || !by_file || asked.path.as_deref().is_none_or(Path::exists);
             let before = there();
             self.root = root(project, location);
@@ -139,4 +139,37 @@ pub(crate) fn reading(
         u32::try_from(baked.frames.len()).unwrap_or(u32::MAX),
         baked.span,
     ))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_core::ops::Op;
+    use lumit_project::connections::{forget, picked};
+
+    #[test]
+    fn connecting_moves_a_project_cache_without_opening_the_project_again() {
+        let folder = r"\\scratch.invalid\cache";
+        let project = LumitBridgeState::new_project(None).unwrap();
+        let state = project.state().unwrap();
+        let state = state.read().unwrap();
+        let location = Some(CacheLocation::Custom {
+            folder: folder.into(),
+        });
+        state
+            .store
+            .commit(Op::SetCacheLocation { location })
+            .unwrap();
+        let mut kept = KeptRoot::default();
+        let mut away = || {
+            let root = kept.root(&state, 0, &Location::AppData).unwrap();
+            root.starts_with(folder)
+        };
+        assert!(!away());
+        picked([folder]).unwrap();
+        assert!(away());
+        forget("scratch.invalid").unwrap();
+        assert!(!away());
+    }
 }
