@@ -5,24 +5,28 @@ use std::sync::Arc;
 use std::thread::LocalKey;
 use uuid::Uuid;
 
-pub struct View<T>(pub &'static LocalKey<RefCell<Option<Arc<T>>>>)
-where
-    T: 'static;
+pub struct View<T: 'static>(pub &'static LocalKey<RefCell<Option<Arc<T>>>>);
 
-impl<T> View<T> {
+impl<T: 'static> View<T> {
     pub fn read<R>(&self, frozen: impl FnOnce(&T) -> R, live: impl FnOnce() -> R) -> R {
         self.0
             .with_borrow(|current| current.as_deref().map_or_else(live, frozen))
     }
 
     pub fn with<R>(&self, value: Arc<T>, read: impl FnOnce() -> R) -> R {
-        struct Restore<'a, T>(&'a View<T>, Option<Arc<T>>);
-        impl<T> Drop for Restore<'_, T> {
+        struct Restore<T: 'static> {
+            key: &'static LocalKey<RefCell<Option<Arc<T>>>>,
+            previous: Option<Arc<T>>,
+        }
+        impl<T: 'static> Drop for Restore<T> {
             fn drop(&mut self) {
-                self.0 .0.set(self.1.take());
+                self.key.set(self.previous.take());
             }
         }
-        let _restore = Restore(self, self.0.replace(Some(value)));
+        let _restore = Restore {
+            key: self.0,
+            previous: self.0.replace(Some(value)),
+        };
         read()
     }
 }
