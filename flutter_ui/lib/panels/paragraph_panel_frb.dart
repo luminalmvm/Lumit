@@ -93,7 +93,7 @@ class _ParagraphPanelFrbState extends State<ParagraphPanelFrb>
           String? zeroLabel,
         }) =>
             SizedBox(
-              width: 72,
+              width: valueCellWidth,
               child: DragValueField(
                 key: ValueKey<String>(keyName),
                 value: value,

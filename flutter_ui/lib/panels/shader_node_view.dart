@@ -10,7 +10,6 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import 'effect_param_row_frb.dart' show effectCellWidth;
 import 'fx_section.dart' show fxKeyColumnWidth, fxTwoColumnRow;
 import 'shader_editor.dart' show InstanceHome;
 import 'shader_graph.dart'
@@ -460,7 +459,7 @@ class _ShaderNodeViewState extends State<ShaderNodeView> {
 
   Widget _number(String key, double value, ValueChanged<double> onChanged) =>
       SizedBox(
-        width: effectCellWidth,
+        width: valueCellWidth,
         child: DragValueField(
           key: ValueKey<String>(key),
           value: _drag?.key == key ? _drag!.value : value,
