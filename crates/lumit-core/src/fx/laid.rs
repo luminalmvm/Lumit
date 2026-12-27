@@ -1,4 +1,4 @@
-const FROM_THE_MIDDLE: [&str; 10] = [
+const FROM_THE_MIDDLE: [&str; 11] = [
     "dof_pro",
     "hologram",
     "holographic_foil",
@@ -7,6 +7,7 @@ const FROM_THE_MIDDLE: [&str; 10] = [
     "lens_flare",
     "lens_scatter",
     "light_rays",
+    "shake",
     "vegas",
     "venetian_blinds",
 ];

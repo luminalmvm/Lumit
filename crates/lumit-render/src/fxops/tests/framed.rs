@@ -24,6 +24,9 @@ fn an_effect_after_a_blur_measures_the_layer() {
         let mut inst =
             lumit_core::fx::builtins::instantiate_for_raster(name, side, side).expect("a built-in");
         for p in &mut inst.params {
+            if let EffectValue::Seed(seed) = &mut p.value {
+                *seed = 7;
+            }
             if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
                 p.value = match p.value {
                     EffectValue::Choice(_) => EffectValue::Choice(*v as u32),
@@ -166,6 +169,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            "shake" => &[("scale", 150.0), ("rotation", 20.0)],
             "light_rays" => &[("shimmer_amount", 200.0), ("source_affects_shimmer", 1.0)],
             _ => &[],
         };
