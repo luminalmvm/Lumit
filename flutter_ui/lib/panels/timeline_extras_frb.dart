@@ -2249,6 +2249,15 @@ class _TimelineRulerState extends State<TimelineRuler> {
         onStep: _step,
       );
 
+  bool _onPlayhead(Offset at) {
+    final frame = Provider.of<LumitUiState?>(context, listen: false)
+        ?.playheadFrame
+        .value;
+    return frame != null &&
+        at.dy < widget.height / 2 &&
+        (at.dx - widget.axis.xOf(frame)).abs() <= _workHandleWidth / 2;
+  }
+
   bool _onWorkHandle(double x, ({int start, int end, bool whole}) work) {
     if (widget.onWorkArea == null) return false;
     const half = _workHandleWidth / 2;
@@ -2318,7 +2327,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
         // that is only being picked up, whenever the press is held long
         // enough for this tap to fire before the drag takes over.
         final onFlag = _press != null && _press == _flagPress;
-        if (!onFlag && !_onWorkHandle(d.localPosition.dx, work)) {
+        if (!onFlag &&
+            (_onPlayhead(d.localPosition) ||
+                !_onWorkHandle(d.localPosition.dx, work))) {
           _seek(d.localPosition.dx, press: true);
         }
         final Object on = !onFlag ? #ground : _flagPressed ?? #handle;
@@ -2503,9 +2514,10 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     // here: the tab itself is solid and does not brighten, so
                     // there is no hover state to hold.
                     cursor: SystemMouseCursors.resizeLeftRight,
+                    hitTestBehavior: HitTestBehavior.deferToChild,
                     child: GestureDetector(
                       key: ValueKey('tl-work-${isStart ? 'start' : 'end'}'),
-                      behavior: HitTestBehavior.opaque,
+                      behavior: HitTestBehavior.deferToChild,
                       supportedDevices: dragDevices,
                       onHorizontalDragStart: (_) {
                         setState(() => _dragIsStart = isStart);
@@ -2569,7 +2581,13 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         _escape.end();
                         _abandonWorkDrag();
                       },
-                      child: const SizedBox.expand(),
+                      child: CustomPaint(
+                        size: Size.infinite,
+                        painter: _HitWhere((at) => !_onPlayhead(at.translate(
+                            axis.xOf(isStart ? work.start : work.end) -
+                                _workHandleWidth / 2,
+                            0))),
+                      ),
                     ),
                   ),
                 ),
@@ -2774,6 +2792,21 @@ class _TimelineRulerState extends State<TimelineRuler> {
 /// How wide a work-area edge is to grab. Wider than the 2 px it draws, so the
 /// handle is catchable without the mark being heavy.
 const double _workHandleWidth = 10;
+
+class _HitWhere extends CustomPainter {
+  const _HitWhere(this.takes);
+
+  final bool Function(Offset at) takes;
+
+  @override
+  void paint(Canvas canvas, Size size) {}
+
+  @override
+  bool hitTest(Offset position) => takes(position);
+
+  @override
+  bool shouldRepaint(_HitWhere old) => false;
+}
 
 const double _regionHandleWidth = 8;
 
