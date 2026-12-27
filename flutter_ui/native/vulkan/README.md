@@ -60,13 +60,15 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
 1. Install the Vulkan SDK, Ninja, Git and the native build toolchain. On Linux
    install the Flutter engine's GTK 3, X11, Xext and Wayland development dependencies.
 2. Run `python flutter_ui/native/vulkan/desktop_shell.py build --mode release`.
-   It downloads the shell when one is published for these sources
-   (`scripts/desktop-prebuilt.json`). Otherwise it syncs the pinned Flutter
-   checkout, applies Lumit's changes and builds one, which takes over an hour.
-   Either is cached for the selected build mode. Use `--checkout PATH` for an
-   already synced engine. Debug and profile builds need their own matching shell.
+   It downloads the shell from [lumit-flutter](https://github.com/luminalmvm/lumit-flutter)
+   when one is published for these sources (`scripts/desktop-prebuilt.json`).
+   Otherwise it syncs the pinned Flutter checkout, applies Lumit's changes and
+   builds one, which takes over an hour. Either is cached for the selected build
+   mode. Use `--checkout PATH` for an already synced engine. Debug and profile
+   builds need their own matching shell.
 3. Follow the [desktop media setup](../../../README.md#building-from-source).
-   `scripts/desktop-media.py` downloads published libraries in the same way, or
+   `scripts/desktop-media.py` downloads libraries from
+   [lumit-ffmpeg](https://github.com/luminalmvm/lumit-ffmpeg) in the same way, or
    applies the video format patch to the matching FFmpeg sources and builds
    libavutil and libavcodec in the pinned FFmpeg-Builds toolchain, against the
    NVIDIA headers older drivers still answer to. To build, use Linux or WSL with Docker, or extract CI's `desktop-video-windows` or `desktop-video-linux` artifact into
