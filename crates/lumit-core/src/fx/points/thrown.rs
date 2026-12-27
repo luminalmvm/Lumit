@@ -22,7 +22,11 @@ impl Throw {
         px_scale: f32,
         projection: Projection,
     ) -> PointsStream {
-        let (position, id): (Vec<_>, Vec<_>) = self.places(frame, [w as f32, h as f32]).unzip();
+        let [left, top] = projection.apply([0.0; 3]).0.map(f32::round);
+        let (position, id): (Vec<_>, Vec<_>) = self
+            .places(frame, [w as f32, h as f32])
+            .map(|([x, y, z], id)| ([x - left, y - top, z], id))
+            .unzip();
         let n = id.len();
         let a = self.colour[3];
         let colour = [

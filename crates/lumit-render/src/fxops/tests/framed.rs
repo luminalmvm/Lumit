@@ -185,9 +185,10 @@ fn an_effect_after_a_blur_measures_the_layer() {
             _ if lumit_core::fx::laid::measured_from_the_middle(name) => [40, 16, 40, 16],
             _ => [24, 10, 40, 16],
         };
+        let seen = matches!(name, "scatter" | "emit_from_image").then_some(0);
         let after = [
-            ("spread", draw(&inst, ROOM, None)),
-            ("grown", on(&inst, 0, None, sides)),
+            ("spread", draw(&inst, ROOM, seen)),
+            ("grown", on(&inst, 0, seen, sides)),
         ];
         let border = match name {
             "lens_dirt" => 4,
