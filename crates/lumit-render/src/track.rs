@@ -1,3 +1,59 @@
+//! The camera-track analysis job, its sidecar cache, and the store the render
+//! path reads (docs/impl/tracking.md §5b).
+//!
+//! # In plain terms
+//!
+//! Pressing **Analyse** on a Camera track effect starts one long piece of work:
+//! decode every frame of the clip's *source file*, follow hundreds of specks
+//! through it, and solve for where the camera was. That takes minutes on a real
+//! shot, so three things have to be true and all three are arranged here.
+//!
+//! **It happens somewhere else.** The analysis runs on its own thread — never a
+//! pool worker, for the same reason decoding never does (docs/05 §2): it holds a
+//! decoder open and stalls unpredictably on seeks, and a pool worker doing that
+//! starves every frame behind it. You keep editing while it runs.
+//!
+//! **It can be stopped, and it says how far it has got.** The frame loop is the
+//! cancellation seam — one flag, checked between frames — and the solve has its
+//! own ([`lumit_track::solve::solve_camera_cancellable`]). Progress is a value anyone
+//! can read, not a callback anyone has to hold.
+//!
+//! **It stops where the pictures stop carrying the answer.** Not every shot
+//! can be followed all the way to its end — the lens racks, the frame whites
+//! out, the camera whips — and when the specks stop crossing from one frame to
+//! the next there is nothing after that point to solve *against* anything
+//! before it. The run ends there, the span that worked is solved and kept, and
+//! the result says how far it got ([`Solved::is_partial`]). Half a shot
+//! honestly measured is worth having; a whole one with an invented tail is not.
+//!
+//! **It is not done twice.** The answer depends on the file's bytes and the
+//! analysis settings and on nothing else, so it is written to the `track/`
+//! sidecar under a name made of exactly those two things. The next session, the
+//! next project, and the copy of the project on another drive all read it back
+//! instead of tracking again. The solve is deterministic, so a rebuild and a
+//! cache hit are the same bits — asserted, not assumed. Deleting the folder at
+//! any moment costs a re-analysis and nothing else.
+//!
+//! # What the store hands back
+//!
+//! `lumit-core` describes solved cameras through [`lumit_core::track::CameraSolveStore`] and knows
+//! nothing about the tracker. The conversion from the tracker's terms —
+//! world-to-camera rotation, a camera centre in solve units, a focal length in
+//! source pixels — into Lumit's [`CameraPose`] is therefore *here*, next to the
+//! solve it converts, and it is the interesting part of this file. It is derived
+//! rather than guessed: the tracker projects a world point as
+//! `centre + focal · p.xy / p.z` with `p = R(P − C)`, the compositor projects it
+//! through [`lumit_gpu::composite::camera_matrix`], and setting those two equal
+//! gives exactly one answer for zoom, position and rotation (see
+//! `poses::to_camera_pose`). The test compares against that real matrix rather than
+//! against a re-derivation of it.
+//!
+//! **One assumption, stated:** the solve's world is read as comp pixels with the
+//! footage at its own raster size, which is exact for the ordinary case of a comp
+//! made from the shot and off by the size ratio otherwise. The store is asked
+//! about a *media item*, not about a comp — one clip can be in many comps — so
+//! there is nowhere else for the reference frame to come from.
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -284,58 +340,7 @@ pub struct ProjectedPoint {
 /// the camera has no place on the picture and is simply not returned.
 #[must_use]
 pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
-    let Some(solved) = solved(media, frame) else {
-        return Vec::new();
-    };
-    let Some(pose) = solved
-        .solve
-        .poses
-        .iter()
-        .find(|p| p.frame == frame)
-        .or_else(|| solved.solve.poses.first())
-    else {
-        return Vec::new();
-    };
-    let r = pose.rotation;
-    let c = pose.position;
-    let mut out: Vec<ProjectedPoint> = Vec::with_capacity(solved.solve.points.len());
-    let seen =
-        |p: &&lumit_track::solve::ScenePoint| (p.frames[0]..=p.frames[1]).contains(&pose.frame);
-    for point in solved.solve.points.iter().filter(seen) {
-        let d = [
-            point.position[0] - c[0],
-            point.position[1] - c[1],
-            point.position[2] - c[2],
-        ];
-        let p = [
-            r[0][0] * d[0] + r[0][1] * d[1] + r[0][2] * d[2],
-            r[1][0] * d[0] + r[1][1] * d[1] + r[1][2] * d[2],
-            r[2][0] * d[0] + r[2][1] * d[1] + r[2][2] * d[2],
-        ];
-        if p[2] <= 1e-6 || !p[2].is_finite() {
-            continue;
-        }
-        out.push(ProjectedPoint {
-            track: point.track,
-            x: pose.focal_px * p[0] / p[2],
-            y: pose.focal_px * p[1] / p[2],
-            depth: p[2],
-        });
-    }
-    let near = out.iter().map(|p| p.depth).fold(f64::INFINITY, f64::min);
-    let far = out
-        .iter()
-        .map(|p| p.depth)
-        .fold(f64::NEG_INFINITY, f64::max);
-    let spread = far - near;
-    for p in &mut out {
-        p.depth = if spread > 1e-9 {
-            ((far - p.depth) / spread).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-    }
-    out
+    poses::projected_points(media, frame)
 }
 
 /// Where the named tracks sit in the world, averaged — the position the
@@ -346,19 +351,7 @@ pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
 /// conversion either. `None` when none of the ids names a solved point.
 #[must_use]
 pub fn point_centroid(media: Uuid, frame: i64, tracks: &[u32]) -> Option<[f64; 3]> {
-    let solved = solved(media, frame)?;
-    let mut sum = [0.0f64; 3];
-    let mut n = 0u32;
-    for point in &solved.solve.points {
-        if !tracks.contains(&point.track) {
-            continue;
-        }
-        for (s, v) in sum.iter_mut().zip(point.position) {
-            *s += v;
-        }
-        n += 1;
-    }
-    (n > 0).then(|| sum.map(|s| s / f64::from(n)))
+    poses::point_centroid(media, frame, tracks)
 }
 
 /// The renderer's solves with `doc`, for the parent walk: a solved camera among
@@ -368,11 +361,6 @@ pub fn solves_for(doc: &Arc<Document>) -> lumit_core::model::Solves<'_> {
     Some((doc, &Store))
 }
 
-/// The **active** camera's placement at comp time `t`, with its solve link
-/// and its parents followed. The reading the render path takes, replacing
-/// [`lumit_core::model::Composition::camera_pose`], which answers only what the
-/// document holds. With no camera layer it is the default camera After
-/// Effects draws 3D layers through.
 #[must_use]
 pub fn camera_pose(doc: &Arc<Document>, comp: &Composition, t: f64) -> CameraPose {
     lumit_core::track::active_camera_pose(doc, comp, t).unwrap_or_else(|| {
@@ -399,11 +387,6 @@ pub fn clear() {
     }
 }
 
-/// Forget the solves and progress readings stored under `ids`, and no others.
-/// What closing a project does with its own media and Planar track instances
-/// (see [`owned_ids`]), since the store is shared by every project in the
-/// process and another one's solves are not this one's to drop. The sidecar is
-/// untouched, so reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
     solves::retain(|id| !ids.contains(id));
@@ -448,11 +431,6 @@ pub enum Requested {
     Refused,
 }
 
-/// Start `job` on its own thread.
-///
-/// Returns as soon as the thread is spawned; the cache probe happens *there*, so
-/// no caller — least of all the interface thread — ever waits on the disk
-/// (docs/14 §1.1).
 pub fn request(job: Job) -> Requested {
     start(job.media, move |cancel| run(job, cancel))
 }
@@ -484,14 +462,6 @@ pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static
     Requested::Started
 }
 
-/// Every cached solve a document could be holding, as warm-pass jobs: one for
-/// each footage item a layer wears an enabled Camera track on.
-///
-/// Read off the document straight after its media is relinked, which is when
-/// `absolute_path` and the fingerprint are both filled in — no file is opened
-/// here and none is opened by the jobs, which carry `analyse: false` and
-/// therefore never get past the sidecar probe.
-///
 /// One job for each stretch of a **media**, not per layer: of two layers showing
 /// the same frames the store can hold one answer, and the first in document
 /// order wins. Two shots of one file are two answers.
@@ -526,18 +496,6 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
     out
 }
 
-/// Read every one of `jobs` back out of the sidecar, on one thread, filling the
-/// store with whatever is already there. What opening a project does:
-/// until this runs, a solve-linked camera resolves only after somebody presses
-/// Analyse in the session, though the answer was on the disk all along.
-///
-/// **Not [`request`], deliberately.** `request` owns the one-analysis-at-a-time
-/// slot, so warming the second tracked clip of a project would answer
-/// [`Requested::Busy`] and simply not happen. A warm pass is a small file read
-/// per clip and nothing else — no decoder, no minutes — so the whole batch runs
-/// on one thread of its own, claims no slot, and cannot collide with an analysis
-/// the user starts while it is going.
-///
 /// `analyse` is forced off on the way past: nothing this function is handed may
 /// start tracking a clip nobody asked about.
 pub fn warm(jobs: Vec<Job>) {
@@ -576,11 +534,6 @@ pub(crate) fn report(media: Uuid, step: Progress) {
     }
 }
 
-/// Take the job off the running slot and publish its outcome.
-///
-/// `None` **forgets** the media instead: a warm pass that found nothing, or a
-/// spawn that never happened, has nothing to say about it, and leaving `Queued`
-/// standing would have the interface waiting on a job that will never run.
 pub(crate) fn finish(media: Uuid, outcome: Option<Progress>) {
     if let Ok(mut held) = jobs().lock() {
         if held.running.as_ref().is_some_and(|(m, _)| *m == media) {
@@ -597,14 +550,6 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     solve::run(job, cancel);
 }
 
-/// `clip_frames` is the **clip's** own length, or the span the Frames row
-/// asked for, which is what makes the solve
-/// able to say whether it covers all of it ([`Solved::is_partial`]); it is not
-/// derivable from the poses, which describe only the span that was solved.
-///
-/// Public because this is how a solve gets in and there is exactly one way: an
-/// analysis finishing, a sidecar being read back — and the bridge's own tests,
-/// which need a solve in the store without an encoder to make one out of.
 pub fn publish(media: Uuid, fps: f64, clip_frames: usize, solve: CameraSolve) {
     if let Some(solved) = Solved::new(fps, clip_frames, solve) {
         solves::put(media, solved);
@@ -653,13 +598,6 @@ pub fn request_bake(doc: Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -
 /// however well the frames after it track among themselves. That is a
 /// statement about the arithmetic rather than a threshold anyone tuned, which
 /// is why it is the signal the job stops on.
-///
-/// ponytail: a hard geometric floor and nothing else. A shot that degrades
-/// badly without ever crossing it still solves badly, and says so through the
-/// mean reprojection error the status row already reports; a relative-collapse
-/// detector (carriage falling to a fraction of its own recent level) is the
-/// upgrade if real footage turns out to need one, and it would need a threshold
-/// somebody has to defend.
 const MIN_CARRIED: usize = 8;
 
 /// The frames, first and last, of a `clip`-frame source at `fps` that a job's

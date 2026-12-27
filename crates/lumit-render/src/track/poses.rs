@@ -72,3 +72,74 @@ impl PlanarTrackStore for Store {
         held.get(&track)?.track.corners_at(frame)
     }
 }
+
+pub(super) fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
+    let Some(solved) = solved(media, frame) else {
+        return Vec::new();
+    };
+    let Some(pose) = solved
+        .solve
+        .poses
+        .iter()
+        .find(|p| p.frame == frame)
+        .or_else(|| solved.solve.poses.first())
+    else {
+        return Vec::new();
+    };
+    let r = pose.rotation;
+    let c = pose.position;
+    let mut out: Vec<ProjectedPoint> = Vec::with_capacity(solved.solve.points.len());
+    let seen =
+        |p: &&lumit_track::solve::ScenePoint| (p.frames[0]..=p.frames[1]).contains(&pose.frame);
+    for point in solved.solve.points.iter().filter(seen) {
+        let d = [
+            point.position[0] - c[0],
+            point.position[1] - c[1],
+            point.position[2] - c[2],
+        ];
+        let p = [
+            r[0][0] * d[0] + r[0][1] * d[1] + r[0][2] * d[2],
+            r[1][0] * d[0] + r[1][1] * d[1] + r[1][2] * d[2],
+            r[2][0] * d[0] + r[2][1] * d[1] + r[2][2] * d[2],
+        ];
+        if p[2] <= 1e-6 || !p[2].is_finite() {
+            continue;
+        }
+        out.push(ProjectedPoint {
+            track: point.track,
+            x: pose.focal_px * p[0] / p[2],
+            y: pose.focal_px * p[1] / p[2],
+            depth: p[2],
+        });
+    }
+    let near = out.iter().map(|p| p.depth).fold(f64::INFINITY, f64::min);
+    let far = out
+        .iter()
+        .map(|p| p.depth)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let spread = far - near;
+    for p in &mut out {
+        p.depth = if spread > 1e-9 {
+            ((far - p.depth) / spread).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+    }
+    out
+}
+
+pub(super) fn point_centroid(media: Uuid, frame: i64, tracks: &[u32]) -> Option<[f64; 3]> {
+    let solved = solved(media, frame)?;
+    let mut sum = [0.0f64; 3];
+    let mut n = 0u32;
+    for point in &solved.solve.points {
+        if !tracks.contains(&point.track) {
+            continue;
+        }
+        for (s, v) in sum.iter_mut().zip(point.position) {
+            *s += v;
+        }
+        n += 1;
+    }
+    (n > 0).then(|| sum.map(|s| s / f64::from(n)))
+}
