@@ -50,6 +50,7 @@ pub mod shape_points;
 pub mod spatial;
 pub mod styles;
 pub mod temporal;
+pub mod visualisers;
 
 pub mod cpu;
 

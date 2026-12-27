@@ -45,5 +45,6 @@ mod sim_end_to_end;
 mod sim_reference;
 mod smoke_end_to_end;
 mod template_copies;
+mod visualisers;
 
 static BAKE_FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());

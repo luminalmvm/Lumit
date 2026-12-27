@@ -341,15 +341,25 @@ pub fn react(
     ports: &[&str],
     ask: Ask,
 ) -> Result<LayerGraph, ReactionError> {
+    react_at_rate(comp.frame_rate.fps(), graph, effect, ports, ask)
+}
+
+pub(crate) fn react_at_rate(
+    fps: f64,
+    graph: &LayerGraph,
+    effect: &EffectInstance,
+    ports: &[&str],
+    ask: Ask,
+) -> Result<LayerGraph, ReactionError> {
     let rows: Vec<Row> = ports
         .iter()
         .map(|port| row_of(effect, port, ask.at).ok_or(ReactionError::NoControl))
         .collect::<Result<_, _>>()?;
-    wire(comp, graph, effect.id, rows, ask)
+    wire(fps, graph, effect.id, rows, ask)
 }
 
 fn wire(
-    comp: &Composition,
+    fps: f64,
     graph: &LayerGraph,
     effect: Uuid,
     rows: Vec<Row>,
@@ -365,7 +375,6 @@ fn wire(
         edges: Vec::new(),
     };
     let ear = band(graph, &mut chain, ask.hearing)?;
-    let fps = comp.frame_rate.fps();
     let head = head(&mut chain, ear, ask.reaction, amount, fps)?;
     let mut tails: Vec<(u64, OutputRef)> = Vec::new();
     let mut graph = graph.clone();

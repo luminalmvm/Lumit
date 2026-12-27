@@ -313,7 +313,7 @@ pub fn swap(
         found.rows.iter().map(row).collect()
     });
     let mut next = match bases {
-        Some(rows) => wire(comp, graph, effect.id, rows, ask)?,
+        Some(rows) => wire(comp.frame_rate.fps(), graph, effect.id, rows, ask)?,
         None => {
             let rows: Vec<&str> = found.rows.iter().map(|(row, _)| row.as_str()).collect();
             react(comp, graph, effect, &rows, ask)?

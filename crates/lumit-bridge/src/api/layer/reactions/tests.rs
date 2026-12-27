@@ -82,3 +82,32 @@ fn the_window_hears_the_range_it_is_dragged_to_before_it_is_written() {
     assert!(on(0).is_none());
     assert!(solid.get_effects().unwrap().is_empty());
 }
+
+#[test]
+fn a_shipped_visualiser_arrives_wired_and_opens_in_the_window() {
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Scene".into(), None).unwrap();
+    let rows = [
+        ("Spectrum bars", "intensity", "pulse"),
+        ("Kick ring", "scale_x", "pulse"),
+        ("Beat particles", "emit_trigger", "gate"),
+    ];
+    let made = lumit_core::fx::visualisers::visualisers();
+    for ((name, text, picture), (row_name, port, reaction)) in made.into_iter().zip(rows) {
+        assert_eq!(name, row_name);
+        assert!(!picture.is_empty());
+        comp.add_solid_layer(None).unwrap();
+        let solid = comp.get_layers().unwrap().remove(0);
+        solid.paste_effects(text, 0).unwrap();
+        let layer = solid.item().unwrap();
+        let effect = layer
+            .effects
+            .iter()
+            .find(|e| e.param(port).is_some())
+            .unwrap();
+        let on = solid.reaction_on(Some(effect.id), port.into(), 0).unwrap();
+        let on = on.unwrap_or_else(|| panic!("{name}: nothing drives {port}"));
+        assert_eq!(on.reaction.as_deref(), Some(reaction), "{name}");
+        assert_eq!(on.hears, None, "{name}");
+    }
+}

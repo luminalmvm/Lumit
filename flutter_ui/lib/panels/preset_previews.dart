@@ -302,7 +302,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
             : await templatePreview(path: template.path));
       }
       final path = p.file?.path;
-      if (frame < 0 && !widget.large && p.builtIn &&
+      if (frame < 0 && (!widget.large || p.group == 'Visualisers') && p.builtIn &&
           path != null && path.endsWith('.lumfx')) {
         final poster = File(path.replaceFirst(RegExp(r'\.lumfx$'), '.jpg'));
         if (await poster.exists()) {
