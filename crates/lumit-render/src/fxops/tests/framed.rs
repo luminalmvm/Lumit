@@ -159,6 +159,8 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("shake", [("crop_left", 25.0), ("mix", 100.0)]),
         ("linear_wipe", [("completion", 40.0), ("angle", 60.0)]),
         ("card_wipe", [("completion", 50.0), ("randomness", 40.0)]),
+        ("venetian_blinds", [("completion", 50.0), ("width", 21.0)]),
+        ("vegas", [("source", 1.0), ("width", 6.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],

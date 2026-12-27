@@ -177,7 +177,7 @@ section below, and when the release note is written the lines move into it.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
 - The patterns in Noise, Add grain, Block glitch, Pixel sort, Film, TV signal, Camera sensor's grain and Gradient's Scatter stay where they are below an effect that spreads the picture, such as a Drop shadow with keyframes on **Distance**. They moved with it, so they can look different. Shake's crop and Lens distort's **Fill frame** keep to the layer's own frame there.
-- Linear wipe and Card wipe stay still on a Text layer while a text animator moves letters past the layer's edge. They moved with them.
+- Linear wipe, Card wipe, Venetian blinds and Vegas' dashes stay still on a Text layer while a text animator moves letters past the layer's edge. They moved with them.
 - Lens effects such as Lens flare and Depth of field pro stay centred on a Text layer while a text animator moves letters past its edge.
 - Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Flicker speed**, TV signal's **Rate** and warp **Speed**, and Label points' **Scramble rate**.
 - Smooth, and particles, hear the sound at each moment they read, so motion driven through Audio level is steadier.
