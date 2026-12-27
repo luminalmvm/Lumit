@@ -149,6 +149,7 @@ void main() {
         layer: LayerReference(
             internalprojectId: id, internalcompId: id, internallayerId: id),
         info: BridgeLayerInfo(
+          hasTimelineSpan: true,
           pitchFollowsSpeed: false,
           sends: const [],
           audioGainDb: 0,
@@ -176,7 +177,6 @@ void main() {
           ),
           inFrame: 0,
           outFrame: 10,
-          clipFrames: const [],
           clips: const [],
           parent: parent,
           transform: BridgeTransform(
@@ -207,10 +207,8 @@ void main() {
           paint: const [],
           shapeContents: const [],
           markers: const [],
-          flow: false,
           flowInputRate: v(0),
           trackCorrected: false,
-          textAnimators: const [],
           volumeDb: v(0),
           pan: v(0),
           wired: false,

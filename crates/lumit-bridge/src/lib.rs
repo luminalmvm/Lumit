@@ -82,6 +82,8 @@ mod project_cache;
 
 #[cfg(feature = "media")]
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+mod audio_catalogue;
 mod autosave;
 mod awake;
 mod beats;
@@ -95,8 +97,11 @@ mod effect_seed;
 // The command line, which the browser build has none of.
 #[cfg(not(target_arch = "wasm32"))]
 mod cli;
+#[cfg(feature = "media")]
+mod color_index;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod cursor;
+mod editorial_placement;
 mod export;
 mod expr_notes;
 mod extension_edit;
@@ -104,6 +109,7 @@ mod faults;
 mod footage;
 mod framecache;
 mod gathered;
+mod graph_body;
 #[cfg(windows)]
 mod heap;
 mod lanes;
@@ -117,6 +123,7 @@ mod media;
 mod motion_path;
 mod name_ahead;
 mod names;
+mod otio;
 mod outlines;
 mod packing;
 mod peaks;
@@ -144,19 +151,27 @@ mod script_models;
 mod shape_item;
 mod shape_paint;
 mod sound_span;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod source_analysis;
 mod speech;
 mod streams;
 #[cfg(test)]
 mod test_files;
+mod timeline_cache;
 mod transcript_export;
 mod turns;
 mod vector_host;
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+mod wave_tiles;
 #[cfg(target_arch = "wasm32")]
 mod web_kept;
 #[cfg(target_arch = "wasm32")]
 mod web_media;
 
 pub mod api;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[allow(unsafe_code)]
+mod desktop_vulkan;
 
 use lumit_core::edits;
 use serde_json::json;

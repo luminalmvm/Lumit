@@ -20,6 +20,7 @@ use grow::{grow_offset, grow_size};
 use order::{draw_order, gas_under, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
+pub(crate) mod auxiliary_cache;
 pub(crate) mod below;
 mod below_flow;
 mod bounds;
@@ -28,6 +29,7 @@ mod graph;
 mod grow;
 mod inputs;
 mod kept;
+mod layer_inputs;
 pub(crate) mod lighting;
 mod looped;
 mod mattes;
@@ -82,9 +84,7 @@ pub struct ViewGround {
 /// the identical compositor, so a comp realises the same in the viewport and
 /// the file.
 pub struct Realiser<'a> {
-    /// Owned handle (a cheap Arc-backed clone via [`lumit_gpu::GpuContext::
-    /// from_parts`]) so the realise code can keep passing `&self.ctx`; the
-    /// engines below cannot be cloned, so they stay borrowed.
+    /// The GPU work and scratch textures owned by this render.
     pub ctx: lumit_gpu::GpuContext,
     pub engine: &'a lumit_gpu::ColourEngine,
     pub compositor: &'a lumit_gpu::composite::Compositor,
@@ -188,6 +188,7 @@ pub type LateCloneMaker<'a> = dyn Fn(&crate::draw::LateClones, usize) -> Vec<Lay
 pub struct CompositeFlow {
     engine: Option<lumit_flow::FlowEngine>,
     neighbours: neighbour_textures::NeighbourTextures,
+    auxiliary_textures: auxiliary_cache::AuxiliaryTextures,
     /// The synthesis model a Precomp on Flow with RIFE paints with, opened
     /// as the decode pool opens its own.
     synthesis: Option<(
@@ -201,6 +202,19 @@ pub struct CompositeFlow {
 }
 
 impl Realiser<'_> {
+    fn transition_pair(&self, pair: &crate::draw::TransitionDraw) -> wgpu::Texture {
+        let draw = |d: &CompLayerDraw| {
+            self.realise(
+                None,
+                pair.size.0,
+                pair.size.1,
+                [0.; 4],
+                std::slice::from_ref(d),
+            )
+        };
+        crate::gpufx::ofx::transition(&self.ctx, pair, draw(&pair.from), draw(&pair.to))
+    }
+
     /// As [`Self::realise`], but compositing only `region` of the composition
     /// — the Viewer's region of interest. The returned texture is the
     /// region's size, not the comp's, and every layer lands where it would
@@ -253,6 +267,7 @@ impl Realiser<'_> {
         // (docs/13 §3): a texture cannot be denied half way through a pass, so
         // the whole frame is reserved for before a single one of them records.
         let (tw, th) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
+        let _trace = self.ctx.trace_frame();
         // A frame that can never fit is not drawn: the caller hears of it
         // from the context and shows nothing of this.
         let out = if self.open_frame(tw, th, layers) {
@@ -260,6 +275,9 @@ impl Realiser<'_> {
         } else {
             self.transparent(1, 1)
         };
+        if let Some(p) = self.profiler {
+            p.resolve(&self.ctx);
+        }
         self.ctx.end_frame();
         if !self.ctx.inside_frame() {
             self.compositor.drop_unreserved();
@@ -398,7 +416,7 @@ impl Realiser<'_> {
             // has been composited (and timed as its own layers), and what
             // follows — the held or accumulated below-stack, this stack, the
             // coverage and the blend — is what this row is spending.
-            let (started, mut fx_ms) = self.layer_clock();
+            let mut clock = self.layer_clock();
             let fx_input = if let Some(ab) = &l.accumulation_below {
                 self.accumulate_below(width, height, background, ab, &below)
             } else if let Some(tb) = &l.temporal_below {
@@ -458,7 +476,7 @@ impl Realiser<'_> {
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
-                fx_ms.as_mut(),
+                clock.as_mut(),
                 Self::adjust_input(below_key, l).map(|key| (self.fx_cache, key)),
             );
             // An adjustment layer's stack cannot grow the raster: what
@@ -478,28 +496,15 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let everywhere = mattes::adjusts_everything(l, (width, height));
-            let covered = background == [0.0; 4]
-                || (on_ground && mattes::stays_solid(l, &layers[..i], background));
-            let adjusted = if everywhere && covered {
-                processed
-            } else {
-                let coverage = if everywhere {
-                    self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1)
-                } else {
-                    self.coverage_texture(camera, width, height, l)
-                };
-                self.fx.adjust_blend(
-                    &self.ctx,
-                    &below,
-                    &processed,
-                    &coverage,
-                    tw,
-                    th,
-                    (l.opacity / 100.0).clamp(0.0, 1.0),
-                    background,
-                )
-            };
+            let solid = on_ground && mattes::stays_solid(l, &layers[..i], background);
+            let adjusted = self.blend_adjustment(
+                camera,
+                (width, height),
+                l,
+                &below,
+                processed,
+                (background, solid),
+            );
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,
@@ -510,7 +515,7 @@ impl Realiser<'_> {
                 ),
                 None => adjusted,
             });
-            self.layer_done(l, started, fx_ms);
+            self.layer_done(l, clock);
             // Handed to the card now, and the card kept close behind. Recorded
             // as one batch, every adjustment layer's pictures stay alive until
             // the frame is submitted, so a stack of them outgrows the card

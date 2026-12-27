@@ -344,7 +344,7 @@ impl TvSignal {
 fn moves_with_time(inst: &EffectInstance) -> bool {
     let on = |id: &str| matches!(inst.param(id), Some(EffectValue::Bool(true)));
     let travels = match inst.param("warp_speed") {
-        Some(EffectValue::Float(p)) => p.is_animated() || p.value_at(0.0) != 0.0,
+        Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) != 0.0,
         _ => false,
     };
     on("time_on") || (on("warp_on") && travels)

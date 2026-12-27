@@ -116,18 +116,36 @@ fn parts_of(doc: &Document, l: &Layer, parts: &mut Vec<(u32, String)>) {
 /// Fresh ids for comps about to be added as copies, with each Part matte's
 /// parts going by their new numbers, as a part's number comes from its layer's
 /// id. A pick of a layer outside the copies keeps its number.
-pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Option<()> {
-    let before: Vec<Vec<Layer>> = comps.iter().map(|c| c.layers.clone()).collect();
-    lumit_core::edits::fresh_ids(comps)?;
+pub fn fresh_ids_keeping_parts(
+    doc: &Document,
+    comps: &mut [Composition],
+) -> Option<lumit_core::edits::identity::Remap> {
     let picks = |c: &Composition| {
         c.layers
             .iter()
             .flat_map(|l| &l.effects)
             .any(|e| e.effect.match_name == "part_matte" && e.text("parts").is_some())
     };
-    if !comps.iter().any(picks) {
-        return Some(());
+    let before = comps
+        .iter()
+        .any(picks)
+        .then(|| comps.iter().map(|c| c.layers.clone()).collect::<Vec<_>>());
+    let models: Vec<_> = comps
+        .iter()
+        .flat_map(|c| &c.layers)
+        .filter_map(|layer| match layer.kind {
+            LayerKind::Model { item, .. } => Some((item, layer.id)),
+            _ => None,
+        })
+        .collect();
+    let mut remap = lumit_core::edits::fresh_ids(comps);
+    for (item, owner) in models {
+        let copy = *remap.get(&owner)?;
+        crate::model_material::copied_addresses(doc, item, owner, copy, &mut remap);
     }
+    let Some(before) = before else {
+        return Some(remap);
+    };
     let pairs = before
         .iter()
         .flatten()
@@ -140,7 +158,7 @@ pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Opt
     {
         renumber(e, &numbers);
     }
-    Some(())
+    Some(remap)
 }
 
 /// A Scene pass or Part matte on `copy` whose Source names `old`, the layer it

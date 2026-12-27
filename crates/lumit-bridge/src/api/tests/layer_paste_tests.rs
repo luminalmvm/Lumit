@@ -33,7 +33,14 @@ fn layers_pasted_together_keep_their_parent_and_their_spacing() {
     for comp in [&comp, &elsewhere] {
         let before = comp.get_layers().expect("layers").len();
         let pasted = comp
-            .paste_layers(texts.clone(), Some(at(2)))
+            .edit_layers(
+                vec![],
+                crate::api::composition::layer_edit::BridgeLayerEdit::Paste {
+                    documents: texts.clone(),
+                    at_frame: Some(at(2)),
+                },
+                None,
+            )
             .expect("pasted");
         assert_eq!(
             pasted[0].get_parent().expect("read"),
@@ -60,13 +67,15 @@ fn a_composition_is_not_pasted_or_swapped_into_itself() {
     let text = outer.get_layers().expect("layers")[0]
         .copy_layer()
         .expect("copied");
-    assert!(inner.paste_layers(vec![text], None).is_err());
+    assert!(inner.paste_layer(text, None).is_err());
     assert_eq!(
         inner.cut_place_comp(None, &outer, 0).expect("answered"),
-        crate::api::cut::BridgeCutResult::WrongLayer
+        crate::api::cut::BridgeCutResult::NestingLoop
     );
     let solid = inner.add_solid_layer(None).expect("a layer");
-    assert!(!solid
-        .can_take_source(&ItemReference::Composition(outer))
-        .expect("asked"));
+    assert!(!inner
+        .replacement_sources(vec![solid.id()])
+        .expect("asked")
+        .iter()
+        .any(|(item, _)| matches!(item, ItemReference::Composition(c) if c.id==outer.id)));
 }

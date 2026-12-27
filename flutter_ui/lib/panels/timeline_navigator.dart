@@ -140,6 +140,7 @@ class TimelineNavigator extends StatefulWidget {
     required this.playhead,
     required this.onWindow,
     this.onWindowEnd,
+    this.onFit,
     this.height,
     this.bars,
     this.pad = TimelineAxis.pad,
@@ -182,6 +183,7 @@ class TimelineNavigator extends StatefulWidget {
   /// The gesture ended — the panel's cue to let go of the zoom anchor it held
   /// for the length of it.
   final VoidCallback? onWindowEnd;
+  final VoidCallback? onFit;
 
   /// Studio's band: the strip's own 11 plus the hairline it closes with. The
   /// strip itself stands at `DensityTokens.navigatorBand`; this number is the Studio literal the tests measure against.
@@ -451,8 +453,8 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
         final window = _window;
         final span = window.end - window.start;
         return [
-          row('fit', l10n.keyZoomToFit, () => show(0, frames),
-              'timeline.zoom.fit', enabled: span < frames),
+          row('fit', l10n.keyZoomToFit, widget.onFit ?? () => show(0, frames),
+              'timeline.zoom.fit', enabled: widget.onFit != null || span < frames),
           const MenuDivider(),
           row('in', l10n.keyZoomIn,
               () => show(window.start + span / 4, span / 2), 'timeline.zoom.in',

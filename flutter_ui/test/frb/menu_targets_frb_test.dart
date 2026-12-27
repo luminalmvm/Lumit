@@ -1,3 +1,4 @@
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,12 +52,8 @@ void main() {
     ui.setSelectedComp(comp);
     comp.cutPlaceComp(comp: inner, atFrame: 60);
     final layer = comp.getLayers().single;
-    comp.cutStretch(
-        clip: layer.getClips().single.id,
-        startFrame: 60,
-        endFrame: 120,
-        ripple: false,
-        linked: false);
+    comp.editSelection(action:BridgeSelectionEdit.stretch(
+      clips:[layer.getClips().single.id], frames:60, fromStart:false, ripple:false,linked:false));
     final group = comp.createLayerGroup(name: 'Slow');
     comp.moveGroupEntries(
         entries: [layer.internallayerId],
@@ -82,7 +79,7 @@ void main() {
     final context = await _host(tester, p);
     rampClips(context, [clip()], 50, 20, SpeedCurve.linear);
     expect(
-        keysOf(clip().clip.retime).map((k) => rationalSeconds(k.time) * fps),
+        keysOf(clip().clip.retime!).map((k) => rationalSeconds(k.time) * fps),
         containsAll([closeTo(15, .01), closeTo(25, .01)]));
     freezeClips(context, [clip()]);
     expect(layer.getClips().length, greaterThan(1));

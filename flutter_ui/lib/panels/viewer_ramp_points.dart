@@ -246,7 +246,7 @@ void writeRampPoint(LayerReference layer, RampPoint point, Offset to,
     if (other != null) other & Size.zero,
   ];
   List<double> targets(bool vertical) => viewerSnapTargets(
-        guides: ui.guides,
+        guides: ui.visibleGuides,
         vertical: vertical,
         picture: picture,
         compSize: compSize,

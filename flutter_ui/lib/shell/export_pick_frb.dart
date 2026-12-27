@@ -32,23 +32,33 @@ const double exportPickWidth = 600;
 const double _compColumn = 180;
 const double _presetColumn = 170;
 
-Future<void> showExportPickFrb({required BuildContext context}) {
-  List<(CompositionReference, String)> comps;
-  String? project;
-  try {
-    final app = context.read<LumitState>();
-    comps = app.comps();
-    project = app.project?.path();
-  } catch (_) {
-    comps = const [];
+Future<void> showExportPickFrb({
+  required BuildContext context,
+  List<(CompositionReference, String)>? comps,
+  String? projectPath,
+  CompositionReference? front,
+}) {
+  var found = comps;
+  var project = projectPath;
+  var current = front;
+  if (found == null) {
+    try {
+      final app = context.read<LumitState>();
+      found = app.comps();
+      project ??= app.project?.path();
+    } catch (_) {
+      found = const [];
+    }
   }
-  final front = context.read<LumitUiState>().selectedComp;
+  try {
+    current ??= context.read<LumitUiState>().selectedComp;
+  } catch (_) {}
   return showLumitModal<void>(
     context: context,
     id: 'export-pick',
     builder: (close) => _ExportPick(
-      comps: comps,
-      front: front,
+      comps: found!,
+      front: current,
       projectPath: project,
       onClose: () => close(null),
     ),
@@ -58,7 +68,24 @@ Future<void> showExportPickFrb({required BuildContext context}) {
 class _Pick {
   int comp;
   String preset;
+  final name = TextEditingController();
+  String automatic = '';
+  String suffix = '';
   String file = '';
+
+  String get stem {
+    final typed = name.text.trim();
+    if (suffix.isNotEmpty &&
+        typed.toLowerCase().endsWith(suffix.toLowerCase())) {
+      return typed.substring(0, typed.length - suffix.length);
+    }
+    return typed;
+  }
+
+  bool get valid =>
+      stem.isNotEmpty &&
+      !stem.endsWith('.') &&
+      !RegExp(r'[\\/:*?"<>|\x00-\x1f]').hasMatch(stem);
   _Pick(this.comp, this.preset);
 }
 
@@ -85,26 +112,42 @@ class _ExportPickState extends State<_ExportPick> {
   final List<_Pick> _rows = [];
   final ScrollController _scroll = ScrollController();
 
-  String _folder = '';
+  final _destination = TextEditingController();
+  String get _folder => _destination.text.trim();
+
+  void _edit() => setState(() => _refused = null);
+
+  _Pick _newRow(int comp, String preset) {
+    final row = _Pick(comp, preset);
+    _name(row);
+    row.name.addListener(_edit);
+    return row;
+  }
+
   String? _refused;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _folder = exportDefaultFolder(_defaults, projectPath: widget.projectPath);
+    _destination.text =
+        exportDefaultFolder(_defaults, projectPath: widget.projectPath);
+    _destination.addListener(_edit);
     if (widget.comps.isEmpty) return;
-    final front = widget.comps.indexWhere(
-        (c) => c.$1.internalid == widget.front?.internalid);
+    final front = widget.comps
+        .indexWhere((c) => c.$1.internalid == widget.front?.internalid);
     final preset = _presets.any((p) => p.name == _defaults.preset)
         ? _defaults.preset
         : (_presets.firstOrNull?.name ?? '');
-    _rows.add(_Pick(front < 0 ? 0 : front, preset));
-    _name(_rows.first);
+    _rows.add(_newRow(front < 0 ? 0 : front, preset));
   }
 
   @override
   void dispose() {
+    _destination.dispose();
+    for (final row in _rows) {
+      row.name.dispose();
+    }
     _scroll.dispose();
     super.dispose();
   }
@@ -117,30 +160,37 @@ class _ExportPickState extends State<_ExportPick> {
   /// folder changes, never in `build`.
   void _name(_Pick row) {
     final codec = _spec(row)?.codec ?? 'h264';
-    final path = _folder.isEmpty
-        ? null
-        : exportDefaultPath(
-            BridgeExportDefaults(
-              preset: _defaults.preset,
-              codec: _defaults.codec,
-              // With no template every comp would be called the preset's
-              // own name, so a batch names each file after its comp.
-              filenameTemplate: _defaults.filenameTemplate.trim().isEmpty
-                  ? exportTokenComp
-                  : _defaults.filenameTemplate,
-              destination: exportDestinationFolder,
-              folder: _folder,
-            ),
-            preset: row.preset,
-            compName: _compName(row.comp),
-            codec: codec);
-    row.file = path ?? '';
+    final path = exportDefaultPath(
+        BridgeExportDefaults(
+          preset: _defaults.preset,
+          codec: _defaults.codec,
+          // With no template every comp would be called the preset's
+          // own name, so a batch names each file after its comp.
+          filenameTemplate: _defaults.filenameTemplate.trim().isEmpty
+              ? exportTokenComp
+              : _defaults.filenameTemplate,
+          destination: exportDestinationFolder,
+          folder: '.',
+        ),
+        preset: row.preset,
+        compName: _compName(row.comp),
+        codec: codec);
+    final file = _leaf(path ?? '');
+    final dot = file.lastIndexOf('.');
+    final keep = row.name.text != row.automatic;
+    final stem = row.stem;
+    row.suffix = dot < 0 ? '' : file.substring(dot);
+    row.automatic = dot < 0 ? file : file.substring(0, dot);
+    row.name.text = keep ? stem : row.automatic;
   }
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final canGo = !_busy && _rows.isNotEmpty && _folder.isNotEmpty;
+    final canGo = !_busy &&
+        _rows.isNotEmpty &&
+        _folder.isNotEmpty &&
+        _rows.every((r) => r.valid);
     return DialogFrame(
       width: exportPickWidth,
       children: [
@@ -161,11 +211,14 @@ class _ExportPickState extends State<_ExportPick> {
                 l10n.exportWriteTo,
                 Row(children: [
                   Expanded(
-                    child: Text(
-                      _folder.isEmpty ? l10n.exportNotChosen : _folder,
+                    child: HouseTextField(
                       key: const ValueKey('export-pick-folder'),
-                      style: dialogMono(t),
-                      overflow: TextOverflow.ellipsis,
+                      controller: _destination,
+                      width: double.infinity,
+                      fill: t.surface0,
+                      hint: l10n.tipChooseCacheFolder,
+                      leading: glyph.LumitIcon(LumitIcons.folder,
+                          size: 14, colour: t.textMuted),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -210,7 +263,9 @@ class _ExportPickState extends State<_ExportPick> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Align(alignment: AlignmentDirectional.centerStart, child: _add(t)),
+                Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _add(t)),
               ],
             ],
           ),
@@ -292,12 +347,16 @@ class _ExportPickState extends State<_ExportPick> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              row.file.isEmpty ? '' : _leaf(row.file),
-              style: dialogMono(t),
-              overflow: TextOverflow.ellipsis,
+            child: HouseTextField(
+              key: ObjectKey(row),
+              controller: row.name,
+              width: double.infinity,
+              hint: row.automatic,
+              fill: t.surface0,
             ),
           ),
+          const SizedBox(width: 4),
+          Text(row.suffix, style: dialogMono(t).copyWith(color: t.textMuted)),
           // The last row stays, so there is always something to export.
           if (_rows.length > 1)
             LumitTooltip(
@@ -306,7 +365,8 @@ class _ExportPickState extends State<_ExportPick> {
                 builder: (context, lit) => GestureDetector(
                   key: ValueKey<String>('export-pick-remove-$index'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _rows.removeAt(index)),
+                  onTap: () =>
+                      setState(() => _rows.removeAt(index).name.dispose()),
                   child: SizedBox(
                     width: dialogCloseGlyph + 8,
                     height: exportQueueRow,
@@ -340,9 +400,7 @@ class _ExportPickState extends State<_ExportPick> {
             onChanged: _busy
                 ? null
                 : (comp) => setState(() {
-                      final row = _Pick(comp, _rows.lastOrNull?.preset ?? '');
-                      _name(row);
-                      _rows.add(row);
+                      _rows.add(_newRow(comp, _rows.lastOrNull?.preset ?? ''));
                     }),
           ),
         ),
@@ -351,20 +409,28 @@ class _ExportPickState extends State<_ExportPick> {
   Future<void> _chooseFolder() async {
     final folder = await pickFolder();
     if (folder == null || !mounted) return;
-    setState(() {
-      _folder = folder;
-      for (final row in _rows) {
-        _name(row);
-      }
-    });
+    _destination.text = folder;
   }
 
   /// Queue every row. Files already there are asked about once for the lot,
   /// and two rows that would write the same file never do: the second is
   /// given the next free name.
   Future<void> _queue({required bool start}) async {
-    final rows = [for (final r in _rows) if (r.file.isNotEmpty) r];
-    if (rows.isEmpty) return;
+    if (_busy ||
+        _rows.isEmpty ||
+        _folder.isEmpty ||
+        !_rows.every((r) => r.valid)) {
+      return;
+    }
+    final rows = _rows.toList();
+    final sep = _folder.endsWith('/') || _folder.endsWith('\\')
+        ? ''
+        : _folder.contains('\\')
+            ? '\\'
+            : '/';
+    for (final row in rows) {
+      row.file = '$_folder$sep${row.stem}${row.suffix}';
+    }
     final specs = {for (final r in rows) r: _spec(r)};
     final taken = [
       for (final r in rows)
@@ -395,7 +461,7 @@ class _ExportPickState extends State<_ExportPick> {
     final queued = <String>{};
     final failed = <_Pick>[];
     for (final row in rows) {
-      final spec = _spec(row);
+      final spec = specs[row];
       if (spec == null) {
         failed.add(row);
         continue;
@@ -416,17 +482,14 @@ class _ExportPickState extends State<_ExportPick> {
             also: spec.also);
       }
       try {
-        // Held until the last one is in, so the queue runs them in the
-        // order the list shows.
         widget.comps[row.comp].$1
-            .queueExport(spec: spec, path: path, start: false);
+            .queueExport(spec: spec, path: path, start: start);
         queued.add(path.toLowerCase());
       } catch (_) {
         failed.add(row);
       }
     }
     if (start && queued.isNotEmpty) {
-      exportQueueStart();
       // Wake the status line, which polls only while an export is live.
       statusLineExportStarted.value++;
     }
@@ -434,9 +497,12 @@ class _ExportPickState extends State<_ExportPick> {
     if (failed.isEmpty) return widget.onClose();
     setState(() {
       _busy = false;
+      for (final row in rows.where((row) => !failed.contains(row))) {
+        row.name.dispose();
+      }
       _rows.retainWhere(failed.contains);
-      _refused = l10n.exportPickRefused(
-          failed.map((r) => _compName(r.comp)).join(', '));
+      _refused = l10n
+          .exportPickRefused(failed.map((r) => _compName(r.comp)).join(', '));
     });
   }
 

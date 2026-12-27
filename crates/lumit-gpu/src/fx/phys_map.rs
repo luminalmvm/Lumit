@@ -1,6 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub const MAP_SIDE: u32 = 256;
 
@@ -88,13 +89,16 @@ impl PhysMap {
         let device = &ctx.device;
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-map"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                ctx.working(),
-                concat!(
-                    include_str!("../fx_blend_core.wgsl"),
-                    include_str!("../fx_phys_map.wgsl")
-                ),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../fx_blend_core.wgsl"),
+                        include_str!("../fx_phys_map.wgsl")
+                    ),
+                )
+                .into(),
+            ),
         });
         let format = ctx.working();
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {

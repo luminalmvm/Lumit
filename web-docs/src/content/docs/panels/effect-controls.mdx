@@ -7,18 +7,24 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Effect controls lists every effect on the selected layer in the order they are composited.
+Effect controls shows the effect stack for the selected clip or layer in processing order.
 
 <Shot file="effect-controls.png" caption="Effect controls, with two effects on one layer." eager/>
 
 Open it from **Window ▸ Panels ▸ Effect controls**, or press `F3`.
+
+Click anywhere on an animatable property row, including the space beside its name, to select it in both Effect Controls
+and the timeline. Ctrl-click (Command-click on Mac) toggles individual properties.
+Right-click the name to save selected properties with their animation. **Save
+expression…** saves the code alone in [Presets](/use/presets/).
 
 ## What it shows
 
 | Selected | The panel shows |
 | --- | --- |
 | A layer | That layer's stack. Deselecting keeps it up until another layer is selected or the layer is deleted. |
-| One clip in the [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) | That clip's own effects, marked **Clip**. **Blend mode** under the header sets the clip's own, and **From layer** hands it back to its layer's. |
+| One clip in the [NLE timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) | That clip's own effects, marked **Clip**. **Blend mode** under the header sets the clip's own, and **From layer** hands it back to its layer's. |
+| Several independently selected clips | For a mixed selection the header counts picture and audio separately. Shared Transform and effect controls are followed by the clips and their start times. Change a common value to edit those clips together, or click a clip name to select just that clip. **Add effect** applies to the selection in one undo step. |
 | An overlap between two clips | The [transition](/use/cutting/#fades-and-dissolves)'s rows, marked **Transition**. |
 | A layer group's header | The header's own stack. |
 | A box in a [node graph composition](/use/node-graphs/) | That box's rows, as the [Node panel](/use/nodes/#the-node-panel) does. |
@@ -43,7 +49,7 @@ The header carries the layer's name, the search mark, the keyframe strip's diamo
 effects whose name or category matches, then press `Enter` to add the lit one, or `↑` and
 `↓` to light another. A layer with no effects shows an **Add effect** button in the stack's
 place. Dragging an effect or a preset from
-[Effects & presets](/panels/effects-presets/) onto the panel adds it.
+[Effects](/panels/effects-presets/) onto the panel adds it.
 
 `Ctrl+F`, or the search mark, opens a filter that keeps the rows whose names match,
 Transform's included. An effect whose own name matches keeps all of its rows. `Escape`
@@ -280,9 +286,9 @@ playhead past the layer's span, it stands dimmed at the edge with an arrow.
 
 <Shot file="effect-controls-keyframe-strip.webp" caption="The keyframe strip, with three of Glow's parameters keyed." />
 
-The diamond in the header shows or hides the strip, and the divider sets its width. In a
-panel under 560 pixels wide the ruler runs across the top and each animated parameter has
-its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
+The diamond in the header shows or hides the strip, and the divider sets its width. In the
+Audio workspace and in panels under 560 pixels wide, the ruler runs across the top and each
+animated parameter has its lane beneath it. **Edit ▸ Settings ▸ Timeline ▸ Panels ▸ Keyframes in Effect controls**
 is the same switch as the diamond, on by default.
 
 ## Styles
@@ -303,7 +309,7 @@ through unchanged.
 | Badge | Means |
 | --- | --- |
 | **This plugin did not render this frame** | An [OpenFX plugin](/use/plugins/) crashed, hung or refused. |
-| **This plugin is switched off** | The plugin was switched off in Effects & presets. |
+| **This plugin is switched off** | The plugin was switched off in Effects. |
 | **This plugin is not installed on this machine** | The project uses a plugin this machine has not got. |
 | **This build does not know this effect** | The effect was saved by another version of Lumit. |
 | **This effect needs an addon that is not installed** | The effect asks for a [model pack](/use/addons/), named beneath. |
@@ -321,6 +327,6 @@ reason is given beneath.
 ## Related
 
 - [Effects](/use/effects/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects](/panels/effects-presets/)
 - [The node graph](/use/nodes/)
 - [Keyframes](/use/keyframes/)

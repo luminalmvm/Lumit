@@ -963,7 +963,7 @@ impl<'a, 'c> Fx<'a, 'c> {
         let over = match &property.animation {
             Animation::Static(v) => *v > max,
             Animation::Keyframed(keys) => keys.iter().any(|k| k.value > max),
-            Animation::Expression(_) => false,
+            Animation::Layered(_) | Animation::Expression(_) => false,
         };
         if !over {
             return false;

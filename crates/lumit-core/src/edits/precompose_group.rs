@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use lumit_core::fx::styles::{normalise_styles, style_index};
 use lumit_core::group::{
     header_live,
-    order::GroupOrder,
+    order::{GroupOrder, GroupSpan},
     retime::{active, GroupClocks},
     GroupPosition, LayerGroup,
 };
@@ -210,25 +210,126 @@ impl GroupPack {
         copies: &[Layer],
     ) -> Result<Op, OpError> {
         self.order.insert(self.position, &[precomp])?;
-        for copy in copies {
-            let index = self
-                .order
-                .siblings(None)
-                .ok_or(OpError::InvalidGroup)?
-                .len();
-            self.order.insert(
-                GroupPosition {
-                    parent: None,
-                    index,
-                },
-                &[copy.id],
-            )?;
-        }
+        at_the_end(&mut self.order, copies)?;
         Ok(Op::SetGroupOrder {
             comp,
             order: Box::new(self.order),
         })
     }
+}
+
+pub(super) struct Nested {
+    order: GroupOrder,
+    at: GroupPosition,
+    groups: Vec<LayerGroup>,
+    layers: HashSet<Uuid>,
+}
+
+impl Nested {
+    pub(super) fn new(comp: &Composition, packed: &[Layer]) -> Result<Self, OpError> {
+        let layers: HashSet<_> = packed.iter().map(|layer| layer.id).collect();
+        let stack = |id| comp.layers.iter().position(|layer| layer.id == id);
+        let first = packed.first().and_then(|layer| stack(layer.id));
+        let last = packed.last().and_then(|layer| stack(layer.id));
+        let (Some(first), Some(last)) = (first, last) else {
+            return Err(OpError::UnknownLayer);
+        };
+        let order = GroupOrder::read(comp)?;
+        let spans = GroupOrder::spans(comp)?;
+        let home = spans
+            .iter()
+            .filter(|span| span.start <= first && last < span.end)
+            .max_by_key(|span| span.depth);
+        let inside = home.map_or(0, |span| span.depth + 1);
+        let filled = |span: &GroupSpan| {
+            let held = comp.layers.get(span.start..span.end).unwrap_or_default();
+            !held.is_empty() && held.iter().all(|layer| layers.contains(&layer.id))
+        };
+        let mut taken = HashSet::new();
+        for span in spans.iter().filter(|span| span.depth >= inside) {
+            if span.parent.is_some_and(|id| taken.contains(&id)) || filled(span) {
+                taken.insert(span.id);
+            }
+        }
+        let topmost = spans
+            .iter()
+            .find(|span| span.depth == inside && (span.start..span.end).contains(&first));
+        let at = match topmost {
+            Some(span) => order.position(span.id).map(|at| GroupPosition {
+                index: at.index + usize::from(span.start < first),
+                ..at
+            }),
+            None => order.position(comp.layers[first].id),
+        };
+        Ok(Self {
+            at: at.ok_or(OpError::InvalidGroup)?,
+            groups: spans
+                .iter()
+                .filter(|span| taken.contains(&span.id))
+                .filter_map(|span| comp.groups.iter().find(|group| group.id == span.id))
+                .cloned()
+                .collect(),
+            order,
+            layers,
+        })
+    }
+
+    pub(super) fn keyed(&self) -> bool {
+        self.groups
+            .iter()
+            .any(|group| active(group) || !group.effects.is_empty())
+    }
+
+    pub(super) fn fill(&self, inner: &mut Composition, copies: &[Layer]) -> Result<(), OpError> {
+        if self.groups.is_empty() {
+            return Ok(());
+        }
+        inner.groups = self.groups.clone();
+        let groups = self.groups.iter().map(|group| group.id).collect();
+        let mut order = self.order.clone().keep_only(&groups, &self.layers)?;
+        at_the_end(&mut order, copies)?;
+        order.apply(inner)
+    }
+
+    pub(super) fn dissolve(&mut self, comp: Uuid, ops: &mut Vec<Op>) -> Result<(), OpError> {
+        for group in &self.groups {
+            self.order.dissolve(group.id)?;
+            ops.push(Op::UngroupLayers {
+                comp,
+                group: group.id,
+            });
+        }
+        for id in &self.layers {
+            self.order.remove(*id)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        mut self,
+        comp: Uuid,
+        precomp: Uuid,
+        copies: &[Layer],
+    ) -> Result<Op, OpError> {
+        self.order.insert(self.at, &[precomp])?;
+        at_the_end(&mut self.order, copies)?;
+        Ok(Op::SetGroupOrder {
+            comp,
+            order: Box::new(self.order),
+        })
+    }
+}
+
+fn at_the_end(order: &mut GroupOrder, copies: &[Layer]) -> Result<(), OpError> {
+    let index = order.siblings(None).map_or(0, <[_]>::len);
+    let ids: Vec<_> = copies.iter().map(|copy| copy.id).collect();
+    order.insert(
+        GroupPosition {
+            parent: None,
+            index,
+        },
+        &ids,
+    )
 }
 
 fn crosses(effects: &[EffectInstance], crosses_boundary: impl Fn(Uuid) -> bool) -> bool {

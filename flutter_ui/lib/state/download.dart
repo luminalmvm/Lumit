@@ -63,6 +63,12 @@ File _tagOf(File into) => File('${into.path}.etag');
 bool downloadStarted(File into) =>
     into.existsSync() && _tagOf(into).existsSync();
 
+Future<int> downloadedBytes(File into) async {
+  if (!await _tagOf(into).exists()) return 0;
+  final info = await into.stat();
+  return info.type == FileSystemEntityType.file ? info.size : 0;
+}
+
 void discardDownload(File into) {
   for (final file in [into, _tagOf(into)]) {
     try {
@@ -102,7 +108,7 @@ Future<void> downloadAsset(
   final client = HttpClient()..connectionTimeout = downloadConnectTimeout;
   IOSink? sink;
   try {
-    var received = downloadStarted(into) ? into.lengthSync() : 0;
+    var received = await downloadedBytes(into);
     var response = await _ask(client, url,
         range: received > 0 ? 'bytes=$received-' : null);
     if (received > 0) {

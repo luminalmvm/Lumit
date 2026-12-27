@@ -19,6 +19,7 @@ const LOOKAHEAD_SECONDS: f64 = 0.0015;
 
 const RELEASE_SECONDS: f64 = 0.05;
 
+#[derive(Clone)]
 pub struct Limiter {
     lookahead: usize,
     /// The input of the last `lookahead` frames, stereo, oldest at `pos`.
@@ -30,8 +31,10 @@ pub struct Limiter {
     head: usize,
     len: usize,
     frame: u64,
-    gain: f32,
-    release: f32,
+    gain: f64,
+    release: f64,
+    release_frames: usize,
+    last_cut: u64,
     upsampler: Upsampler,
 }
 
@@ -49,7 +52,10 @@ impl Limiter {
             len: 0,
             frame: 0,
             gain: 1.0,
-            release: (1.0 - (-1.0 / (RELEASE_SECONDS * rate)).exp()) as f32,
+            release: 1.0 - (-1.0 / (RELEASE_SECONDS * rate)).exp(),
+            release_frames: (-RELEASE_SECONDS * rate * (f64::from(f32::EPSILON) / 8.0).ln()).ceil()
+                as usize,
+            last_cut: 0,
             upsampler: Upsampler::new(),
         }
     }
@@ -57,6 +63,14 @@ impl Limiter {
     #[must_use]
     pub fn latency(&self) -> u32 {
         self.lookahead as u32
+    }
+
+    pub(crate) fn preroll(&self) -> usize {
+        crate::loudness::TAPS + self.lookahead + self.release_frames
+    }
+
+    pub(crate) fn released(&self) -> bool {
+        self.gain == 1.0 && self.frame.saturating_sub(self.last_cut) >= self.release_frames as u64
     }
 
     pub(crate) fn copy_from(&mut self, from: &Limiter) {
@@ -73,6 +87,17 @@ impl Limiter {
         self.gain = from.gain;
         self.release = from.release;
         self.upsampler = from.upsampler.clone();
+    }
+
+    pub fn reset(&mut self) {
+        self.frame = 0;
+        self.last_cut = 0;
+        self.delay.fill(0.0);
+        self.pos = 0;
+        self.head = 0;
+        self.len = 0;
+        self.gain = 1.0;
+        self.upsampler.clear();
     }
 
     /// Limit `frames` (interleaved stereo) in place to `ceiling`, a linear
@@ -104,20 +129,27 @@ impl Limiter {
                 self.head = (self.head + 1) % cap;
                 self.len -= 1;
             }
-            let target = self.need[self.head].1;
+            let target = f64::from(self.need[self.head].1);
+            if target < 1.0 {
+                self.last_cut = self.frame + 1;
+            }
             self.gain = if target < self.gain {
                 target
             } else {
                 self.gain + (target - self.gain) * self.release
             };
+            let gain = self.gain as f32;
+            if gain == 1.0 {
+                self.gain = 1.0;
+            }
             let at = self.pos * 2;
             let (dl, dr) = (self.delay[at], self.delay[at + 1]);
             self.delay[at] = l;
             self.delay[at + 1] = r;
             self.pos = (self.pos + 1) % self.lookahead;
-            frame[0] = (dl * self.gain).clamp(-ceiling, ceiling);
-            frame[1] = (dr * self.gain).clamp(-ceiling, ceiling);
-            lowest = lowest.min(self.gain);
+            frame[0] = (dl * gain).clamp(-ceiling, ceiling);
+            frame[1] = (dr * gain).clamp(-ceiling, ceiling);
+            lowest = lowest.min(gain);
             self.frame += 1;
         }
         lowest
@@ -152,6 +184,14 @@ mod tests {
         let peak = meter.reading().true_peak;
         assert!(peak <= ceiling * 1.0001, "true peak {peak} over {ceiling}");
         assert!(peak > ceiling * 0.95, "and not pulled far under it: {peak}");
+
+        assert!(!limiter.released());
+        let mut tail = sine(rate, 0.25, limiter.preroll());
+        let original = tail.clone();
+        limiter.process(ceiling, &mut tail);
+        assert!(limiter.released());
+        let last = tail.len() - 2;
+        assert_eq!(tail[last], original[last - limiter.latency() as usize * 2]);
 
         let mut limiter = Limiter::new(rate);
         let late = limiter.latency() as usize;

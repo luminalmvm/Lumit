@@ -234,8 +234,12 @@ impl EffectDef for ForceDef {
     }
 }
 
-fn carriers(comp: &Composition, t: f64) -> impl Iterator<Item = (&Layer, Vec<&EffectInstance>)> {
+fn carriers<'a>(
+    comp: &'a Composition,
+    at: &'a dyn Fn(&Layer) -> f64,
+) -> impl Iterator<Item = (&'a Layer, Vec<&'a EffectInstance>)> {
     comp.layers.iter().filter_map(move |l| {
+        let t = at(l);
         let live = l.switches.visible && l.in_point.0.to_f64() <= t && t < l.out_point.0.to_f64();
         let forces: Vec<&EffectInstance> = l
             .effects
@@ -256,14 +260,15 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
         current_depth: 0,
         inputs: None,
     };
-    let read = crate::expression::space::reader(&context, comp.id, |_| t);
-    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, &|_| t, &read).world;
+    let at = crate::expression::space::clock(comp, Some(owner.id), t);
+    let read = crate::expression::space::reader(&context, comp.id, &at);
+    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, &at, &read).world;
     let Some(back) = world(owner).invert() else {
         return Vec::new();
     };
     let diag = f64::from(comp.width).hypot(f64::from(comp.height)) as f32;
     let mut out = Vec::new();
-    for (layer, forces) in carriers(comp, t) {
+    for (layer, forces) in carriers(comp, &at) {
         let to_owner = world(layer).within(&back);
         let tr = &layer.transform;
         let anchor = (
@@ -273,9 +278,11 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
         );
         let (x, y, z) = to_owner.point(anchor);
         let (ux, uy, uz) = to_owner.vector((0.0, -1.0, 0.0));
-        let lt = crate::time::layer_time(t, layer.start_offset.0);
+        let shown = at(layer);
+        let lt = crate::time::layer_time(shown, layer.start_offset.0);
         let own = Arc::new(ExpressionContext {
             layer: Some(layer.id),
+            comp_time: shown,
             ..context.clone()
         });
         for e in forces {
@@ -299,7 +306,12 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
 }
 
 #[must_use]
-pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) -> bool {
+pub fn feed(
+    comp: &Composition,
+    owner: &Layer,
+    inst: &EffectInstance,
+    h: &mut blake3::Hasher,
+) -> bool {
     if inst.effect.match_name != "particulate" {
         return false;
     }
@@ -315,7 +327,7 @@ pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) -
         }
         crate::feed_json::feed_json(h, &forces);
         crate::feed_json::feed_json(h, &(&l.in_point, &l.out_point));
-        expressed |= crate::fx::points::stepped::sim::feed_place(comp, l, h);
+        expressed |= crate::fx::points::stepped::sim::feed_place(comp, owner, l, h);
         expressed |= crate::expression::content::expressed(&forces);
     }
     expressed

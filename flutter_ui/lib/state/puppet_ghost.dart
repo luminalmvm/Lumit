@@ -37,7 +37,7 @@ class PuppetGhosts {
     required int generation,
     required int? revision,
   }) {
-    final id = layer?.internallayerId;
+    final id = layer?.graphClip ?? layer?.internallayerId;
     if (_layer == id && _generation == generation && _revision == revision) {
       return;
     }

@@ -21,12 +21,14 @@
 use crate::block::RackSource;
 use crate::plan::MixPlan;
 use crate::rack::{RackPuller, AUDIO_BLOCK_FRAMES};
+use crate::shuttle::Window;
 use crate::Shared;
 use std::sync::atomic::Ordering;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 pub const RACK_AHEAD_MS: i64 = 250;
+const LIVE_CONTROL_AHEAD_MS: i64 = 85;
 
 /// How long the thread rests once every ring is full. Swaps, seeks and play
 /// wake it sooner.
@@ -40,6 +42,7 @@ pub(crate) struct RackThread {
     /// the longest run of delays of the racks downstream of it.
     lead: Vec<i64>,
     order: Vec<usize>,
+    plan_id: u64,
     block: Vec<f32>,
     /// How far the playhead moved during the last step that started a ring
     /// again while playing: how long that takes.
@@ -84,9 +87,10 @@ impl RackThread {
     pub(crate) fn new(rate: u32) -> Self {
         Self {
             rate,
-            puller: RackPuller::new(rate, false),
+            puller: RackPuller::for_playback(rate),
             lead: Vec::new(),
             order: Vec::new(),
+            plan_id: 0,
             block: Vec::new(),
             cost: 0,
             reach: 0,
@@ -95,12 +99,89 @@ impl RackThread {
         }
     }
 
+    fn shuttle_step(&mut self, plan: &MixPlan, window: &Window, fresh: bool) -> bool {
+        let rate = self.rate as usize;
+        let mut wrote = false;
+        for &r in &self.order {
+            let (Some(rack), Ok(index)) = (plan.racks.get(r), u16::try_from(r)) else {
+                continue;
+            };
+            let ring = &rack.ring;
+            let mut floor = 0;
+            let mut end = window.end.min(plan.total_frames);
+            if let Some(clip) = rack.input_clip.and_then(|id| plan.clips.get(id)) {
+                let last = clip
+                    .start_frame
+                    .saturating_add(clip.len.saturating_add(ring.tail()) as i64);
+                floor = clip.start_frame.max(0) as usize;
+                end = end.min(last.max(0) as usize);
+                if clip.silent || floor.max(window.start) >= end {
+                    self.puller.retire_clip(r);
+                    continue;
+                }
+            }
+            let first = floor.max(window.start);
+            if first >= end {
+                continue;
+            }
+            let valid = ring.valid_from().max(0) as usize;
+            let last = ring.produced_to().max(0) as usize;
+            let reset = fresh || last <= first || valid >= end || last == valid;
+            let prepend = !reset && first < valid && last >= end;
+            let (from, to) = if prepend {
+                let lo = valid.saturating_sub(window.history);
+                (lo.max(floor), valid)
+            } else {
+                let from = if reset {
+                    if window.reverse {
+                        first
+                            .max(window.cursor.saturating_sub(rate / 12))
+                            .min(end - 1)
+                    } else {
+                        first
+                    }
+                } else {
+                    last
+                };
+                (from, end.min(from.saturating_add(AUDIO_BLOCK_FRAMES)))
+            };
+            if from >= to {
+                continue;
+            }
+            let lookahead = self.puller.latency(r) as usize + AUDIO_BLOCK_FRAMES;
+            if !plan.sources_ready(from, to.saturating_add(lookahead)) {
+                continue;
+            }
+            if reset {
+                ring.restart(from as i64);
+                if fresh && self.puller.rewinds(r) {
+                    self.puller.rewind(r, from as i64);
+                }
+            }
+            self.block.resize((to - from) * 2, 0.0);
+            if !self.puller.output(plan, index, from, &[], &mut self.block) {
+                continue;
+            }
+            if prepend {
+                wrote |= ring.prepend(from as i64, &self.block);
+            } else {
+                wrote |= ring.write(from as i64, &self.block, first as i64) > 0;
+            }
+        }
+        wrote
+    }
+
     fn plan_order(&mut self, plan: &MixPlan) {
         let count = plan.racks.len();
-        self.order.clear();
-        self.order.extend(0..count);
-        self.order
-            .sort_by_key(|&r| plan.racks.get(r).map_or(0, |rack| rack.node));
+        if self.plan_id != plan.id {
+            self.plan_id = plan.id;
+            self.order.clear();
+            self.order.extend(0..count);
+            self.order.sort_by_key(|&r| {
+                let rack = &plan.racks[r];
+                (rack.input_clip.is_none(), rack.node)
+            });
+        }
         self.lead.clear();
         self.lead.resize(count, 0);
         // Downstream first, so a rack's lead is whole before it is passed on
@@ -113,6 +194,14 @@ impl RackThread {
                     *lead = (*lead).max(reach);
                 }
             }
+        }
+        let max_lead = self.lead.iter().copied().max().unwrap_or(0);
+        for &r in self
+            .order
+            .iter()
+            .take_while(|&&r| plan.racks[r].input_clip.is_some())
+        {
+            self.lead[r] = max_lead;
         }
     }
 }
@@ -139,7 +228,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, rate: u32) -> std::io::Result<std::thre
 pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     let plan = shared.plan.load_full();
     let Some(plan) = plan else {
-        racks.puller = RackPuller::new(racks.rate, false);
+        racks.puller = RackPuller::for_playback(racks.rate);
         return false;
     };
     racks.puller.adopt(&plan);
@@ -152,6 +241,9 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     if fresh {
         racks.fades.clear();
         racks.fades.resize_with(plan.racks.len(), Fade::default);
+    }
+    if let Some(window) = Window::current(shared, racks.rate) {
+        return racks.shuttle_step(&plan, &window, fresh);
     }
     let playhead = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(i64::MAX);
     let playing = shared.playing.load(Ordering::Relaxed);
@@ -182,11 +274,37 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
             continue;
         };
         let ring = &rack.ring;
+        let ahead = if puller.has_live_controls() {
+            short.max(rate * LIVE_CONTROL_AHEAD_MS / 1000)
+        } else {
+            match (puller.quick(r), puller.rewinds(r)) {
+                (true, true) => short.max(rate / 10),
+                (true, false) => short + rate / 50,
+                _ => long,
+            }
+        };
+        let target = playhead + ahead + lead.get(r).copied().unwrap_or(0);
+        let (first, last) = if let Some(clip) =
+            rack.input_clip.and_then(|clip| plan.clips.get(clip))
+        {
+            let last = clip
+                .start_frame
+                .saturating_add(clip.len.saturating_add(ring.tail()) as i64);
+            if clip.silent || target <= clip.start_frame || playhead > last.saturating_add(block) {
+                puller.retire_clip(r);
+                continue;
+            }
+            (clip.start_frame.max(0), last)
+        } else {
+            (0, i64::MAX)
+        };
         let valid = ring.valid_from();
         let waiting = playing && valid - playhead <= *waited;
-        let restart = (playhead < valid && !waiting) || playhead > ring.produced_to() + block;
+        let restart = (playhead < valid && !waiting && playhead >= first)
+            || playhead > ring.produced_to() + block
+            || ring.produced_to() < first;
         if restart {
-            ring.restart(playhead.saturating_add(reach));
+            ring.restart(playhead.saturating_add(reach).max(first));
             restarted = true;
         } else if fresh && puller.rewinds(r) {
             let now = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(playhead);
@@ -202,16 +320,11 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
             }
         }
         let at = ring.produced_to();
-        let ahead = match (puller.quick(r), puller.rewinds(r)) {
-            (true, true) => short.max(rate / 10),
-            (true, false) => short + rate / 50,
-            _ => long,
-        };
-        let mut target = playhead + ahead + lead.get(r).copied().unwrap_or(0);
+        let mut target = target.min(last);
         if restart {
             // Run in now, so the time it takes is measured and the ring is
             // ready before the playhead gets there.
-            target = target.max(at + block);
+            target = target.max(at.saturating_add(block).min(last));
         }
         let frames = (target - at).clamp(0, block) as usize;
         let Ok(from) = usize::try_from(at) else {
@@ -219,6 +332,16 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         };
         if frames == 0 {
             continue;
+        }
+        if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
+            let to = from
+                .saturating_add(AUDIO_BLOCK_FRAMES)
+                .saturating_add(puller.latency(r) as usize);
+            if let Some((_, first, count)) = MixPlan::sounding(clip, from, to) {
+                if !clip.source.ready(clip.src_start + first, count) {
+                    continue;
+                }
+            }
         }
         buffer.clear();
         buffer.resize(frames * 2, 0.0);
@@ -291,6 +414,87 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_rack_streams_only_near_its_placement_and_before_its_gain() {
+        let rate = 8_000;
+        let shared = Arc::new(Shared::new(None));
+        let opens = Arc::new(AtomicUsize::new(0));
+        let plan = Arc::new(
+            MixPlan {
+                clips: vec![PlacedClip {
+                    source: Source::whole(Arc::new(AudioBuffer {
+                        rate,
+                        samples: vec![0.2; 2048],
+                    })),
+                    start_frame: 4_000,
+                    src_start: 0,
+                    len: 1_024,
+                    gain: [0.5; 2],
+                    envelope: None,
+                    node: 0,
+                    silent: false,
+                }],
+                nodes: vec![MixNode::default()],
+                racks: vec![PlanRack {
+                    node: 0,
+                    input_clip: Some(0),
+                    sidechains: Vec::new(),
+                    opener: Arc::new(Invert {
+                        shared: Arc::clone(&shared),
+                        opens: Arc::clone(&opens),
+                    }),
+                    ring: Arc::new(RackRing::lazy(rate)),
+                }],
+                total_frames: 20_000,
+                ..MixPlan::default()
+            }
+            .finish()
+            .expect("a mix with a clip insert"),
+        );
+        shared.plan.store(Some(Arc::clone(&plan)));
+        let mut racks = RackThread::new(rate);
+        assert!(!rack_step(&shared, &mut racks));
+        assert_eq!(opens.load(Ordering::Relaxed), 0);
+        assert!(plan.ready(0, 400));
+        assert!(plan.ready(3_900, 100));
+        assert!(!plan.ready(3_900, 200));
+
+        shared.playhead.store(3_900, Ordering::Relaxed);
+        while rack_step(&shared, &mut racks) {}
+        assert_eq!(opens.load(Ordering::Relaxed), 1);
+        assert!(plan.ready(3_900, 200));
+        assert!(!plan.ready(9_000, 200));
+        let mut output = [0.0; 400];
+        let mut work = MixWork::new(rate);
+        work.set_limiter(false);
+        let mut rings = RingSource::default();
+        plan.mix_block(3_900, &mut output, &mut work, &mut rings, None, None);
+        assert!(output[..200].iter().all(|sample| *sample == 0.0));
+        assert!(output[200..]
+            .iter()
+            .all(|sample| (*sample + 0.1).abs() < 1e-6));
+        assert_eq!(rings.missed + rings.waiting, 0);
+
+        shared.playhead.store(19_000, Ordering::Relaxed);
+        assert!(!rack_step(&shared, &mut racks));
+        assert!(plan.ready(19_000, 200));
+        shared
+            .shuttle
+            .store(crate::shuttle::test_command(4_500, -2), Ordering::Release);
+        while rack_step(&shared, &mut racks) {}
+        plan.mix_block(3_900, &mut output, &mut work, &mut rings, None, None);
+        assert!(output[..200].iter().all(|sample| *sample == 0.0));
+        assert!(output[200..]
+            .iter()
+            .all(|sample| (*sample + 0.1).abs() < 1e-6));
+        assert_eq!(rings.missed + rings.waiting, 0);
+        shared.shuttle.store(0, Ordering::Release);
+        shared.playhead.store(3_900, Ordering::Relaxed);
+        while rack_step(&shared, &mut racks) {}
+        assert_eq!(opens.load(Ordering::Relaxed), 2);
+        shared.plan.store(None);
+    }
+
+    #[test]
     fn the_rack_thread_fills_the_ring_and_a_seek_starts_it_again() {
         let rate = 8_000u32;
         let frames = rate as usize * 4;
@@ -322,7 +526,9 @@ mod tests {
             ],
             total_frames: frames,
             racks: vec![PlanRack {
+                sidechains: Vec::new(),
                 node: 1,
+                input_clip: None,
                 opener: Arc::new(Invert {
                     shared: Arc::clone(&shared),
                     opens: Arc::clone(&opens),
@@ -364,6 +570,43 @@ mod tests {
         let ring = &plan.racks[0].ring;
         assert_eq!(ring.valid_from(), far as i64);
         assert_eq!(ring.read(300, 1_000, &mut out), 0);
+        let mut plans = crate::held::Plans::new(rate, &shared);
+        let mut scrub = crate::Scrub::new(rate);
+        let mut samples = [0.0; 128 * 2];
+        for (start, step) in [(1_000usize, 2), (27_000, -2), (16_000, -1)] {
+            shared
+                .shuttle
+                .store(crate::shuttle::test_command(start, step), Ordering::Release);
+            for block in 0..80 {
+                let mut turns = 0;
+                while rack_step(&shared, &mut racks) {
+                    turns += 1;
+                    assert!(turns < 100);
+                }
+                crate::fill(
+                    &shared,
+                    &mut plans,
+                    &mut scrub,
+                    &mut work,
+                    None,
+                    &mut samples,
+                    2,
+                );
+                if block > 0 {
+                    for (n, frame) in samples.chunks_exact(2).enumerate() {
+                        let at =
+                            start.saturating_add_signed(step as isize * (block * 128 + n) as isize);
+                        assert!(
+                            (frame[0] + wave(at)).abs() < 0.002,
+                            "{step}x frame {at}: {}",
+                            frame[0]
+                        );
+                    }
+                }
+            }
+        }
+        shared.shuttle.store(0, Ordering::Release);
+        assert_eq!(shared.playhead.load(Ordering::Relaxed), far);
 
         shared.playing.store(true, Ordering::Relaxed);
         shared.playhead.store(5_000, Ordering::Relaxed);

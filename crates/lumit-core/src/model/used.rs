@@ -1,63 +1,58 @@
-use std::collections::HashSet;
-
+use super::{Document, LayerKind};
+use crate::sequence::{Clip, ClipSource};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
-use super::{Composition, Document, EffectInstance, Layer, LayerKind};
-use crate::comp_graph::{GraphNode, NODE_GRAPH};
-use crate::fx::effects::{node_graph, template};
-use crate::sequence::{Clip, ClipSource};
+fn reach(clip: &Clip) -> (f64, f64) {
+    if clip.retime.is_none() {
+        let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
+        return (a.min(b), a.max(b));
+    }
+    let (from, length) = (clip.place_start.to_f64(), clip.place_duration.to_f64());
+    (0..=64)
+        .map(|i| clip.held_source_time(from + length * f64::from(i) / 64.0))
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
+            (low.min(s), high.max(s))
+        })
+}
 
 impl Document {
+    /// The stretches of each footage item and composition that a composition
+    /// shows, in seconds of its own time, in order and joined where they meet.
     #[must_use]
-    pub fn used_items(&self) -> HashSet<Uuid> {
-        self.comps().flat_map(placed).collect()
+    pub fn used_ranges(&self) -> BTreeMap<Uuid, Vec<(f64, f64)>> {
+        let mut found = BTreeMap::<Uuid, Vec<(f64, f64)>>::new();
+        let mut add = |id: Uuid, (from, to): (f64, f64)| {
+            let from = from.max(0.0);
+            if to > from {
+                found.entry(id).or_default().push((from, to));
+            }
+        };
+        for layer in self.comps().flat_map(|comp| &comp.layers) {
+            match &layer.kind {
+                LayerKind::Footage { item: id } | LayerKind::Precomp { comp: id } => {
+                    add(*id, layer.source_reach());
+                }
+                LayerKind::Sequence { clips } => {
+                    for clip in clips {
+                        if let ClipSource::Footage(id) | ClipSource::Comp(id) = clip.source {
+                            add(id, reach(clip));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for ranges in found.values_mut() {
+            ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+            ranges.dedup_by(|next, last| {
+                let joined = next.0 <= last.1 + 1e-6;
+                if joined {
+                    last.1 = last.1.max(next.1);
+                }
+                joined
+            });
+        }
+        found
     }
-}
-
-pub(super) fn placed(comp: &Composition) -> impl Iterator<Item = Uuid> + '_ {
-    let nodes = comp.graph.iter().flat_map(|graph| &graph.nodes);
-    let read = nodes.clone().filter_map(|node| match node {
-        GraphNode::Read { item, .. } => Some(*item),
-        _ => None,
-    });
-    let boxes = nodes.filter_map(|node| match node {
-        GraphNode::Fx(inst) => Some(inst),
-        _ => None,
-    });
-    let headers = comp.groups.iter().flat_map(|group| &group.effects);
-    let worn = comp.layers.iter().flat_map(|layer| &layer.effects);
-    let applied = worn.chain(headers).chain(boxes).filter_map(applied);
-    let pictures = comp.effects().flat_map(template::pictures);
-    let layers = comp.layers.iter().flat_map(named);
-    (layers.chain(applied).chain(read)).chain(pictures.map(|(_, item)| item))
-}
-
-fn applied(inst: &EffectInstance) -> Option<Uuid> {
-    if inst.effect.match_name == NODE_GRAPH {
-        node_graph::comp_of(inst)
-    } else {
-        None
-    }
-}
-
-pub(super) fn named(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
-    let one = match &layer.kind {
-        LayerKind::Footage { item } | LayerKind::Model { item, .. } => Some(*item),
-        LayerKind::Solid { def } => Some(*def),
-        LayerKind::Precomp { comp } => Some(*comp),
-        LayerKind::Sequence { .. }
-        | LayerKind::Text { .. }
-        | LayerKind::Shape { .. }
-        | LayerKind::Camera { .. }
-        | LayerKind::Light { .. }
-        | LayerKind::Mesh { .. }
-        | LayerKind::Adjustment
-        | LayerKind::Null => None,
-    };
-    let clips = match &layer.kind {
-        LayerKind::Sequence { clips } => clips.as_slice(),
-        _ => &[],
-    };
-    let sources = clips.iter().flat_map(Clip::sources).map(ClipSource::id);
-    one.into_iter().chain(sources)
 }

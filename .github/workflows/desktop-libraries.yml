@@ -1,0 +1,38 @@
+# Builds every library in scripts/desktop-prebuilt.json: FFmpeg's two and Flutter's
+# window library for each system and mode. Run it on a branch that changes what they
+# are built from. Upload the files it leaves to the release named in that list, and
+# commit the list that comes with them.
+name: Desktop libraries
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  media:
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ github.sha }}
+  shell:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, linux]
+        mode: [debug, profile, release]
+    uses: ./.github/workflows/vulkan-shell.yml
+    with:
+      ref: ${{ github.sha }}
+      os: ${{ matrix.os }}
+      mode: ${{ matrix.mode }}
+  gather:
+    needs: [media, shell]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: built
+      - run: python3 scripts/prebuilt.py built desktop-libraries
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-libraries
+          path: desktop-libraries
+          retention-days: 14

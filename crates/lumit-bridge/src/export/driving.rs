@@ -5,6 +5,15 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
+mod activity;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod history;
+
+fn changed() {
+    #[cfg(not(target_arch = "wasm32"))]
+    history::changed();
+}
+
 enum State {
     Idle,
     Running {
@@ -48,6 +57,7 @@ struct Item {
     /// Held by someone. Waiting, it is passed over; running, it waits
     /// between two frames.
     paused: bool,
+    armed: bool,
     started: Option<std::time::Instant>,
     /// Edits made to `doc` when the item starts, and not before: one row's
     /// version of a graphics template. So many rows queued together share
@@ -61,6 +71,7 @@ struct Item {
 /// Where an item is in its life. Progress is not held here: the in-flight
 /// item's frame count is [`State::Running`], one place rather than two that
 /// could disagree.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) enum ItemState {
     Waiting,
     Running,
@@ -174,6 +185,7 @@ fn launch(
     spec: &BridgeExportSpec,
     out_path: &str,
 ) -> Result<(), String> {
+    crate::api::export::preview::cancel_encoded_preview();
     let (cw, ch) = doc
         .comp(comp)
         .map(|c| (c.width, c.height))
@@ -196,10 +208,10 @@ fn launch(
     // applies the same overrides again, a no-op the second time.
     let delivery = lumit_render::export::apply_render_overrides(doc, &spec.render_options());
     let doc = delivery.as_ref().unwrap_or(doc);
-    let inputs =
-        crate::render::with_export_inputs(doc, comp).ok_or("export: unknown composition")?;
+    let composition = doc.comp(comp).ok_or("export: unknown composition")?;
+    let audio = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, composition);
     #[cfg(target_arch = "wasm32")]
-    let handle = super::web::start(doc.clone(), comp, &inputs.audio, out_path, spec, &codec)?;
+    let handle = super::web::start(doc.clone(), comp, &audio, out_path, spec, &codec)?;
     #[cfg(not(target_arch = "wasm32"))]
     let handle = {
         crate::framecache::governor::publish_machine();
@@ -207,7 +219,7 @@ fn launch(
         lumit_render::export::start(
             doc.clone(),
             comp,
-            inputs.audio,
+            audio,
             std::path::PathBuf::from(out_path),
             spec,
         )
@@ -321,6 +333,7 @@ fn add(
     drain(&mut guard);
     let id = guard.next_id;
     guard.next_id += 1;
+    changed();
     let relinks = match &source {
         Source::Document(doc) => crate::relink::under_way(doc.id),
         Source::Job { .. } => Vec::new(),
@@ -334,6 +347,7 @@ fn add(
         out_path,
         state: ItemState::Waiting,
         paused: false,
+        armed: start,
         started: None,
         version,
         group,
@@ -372,6 +386,9 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .queue
         .iter()
         .map(|item| super::QueueRow {
+            held: item.paused,
+            armed: item.armed,
+            activity: activity::read(&guard, item),
             id: item.id,
             group: item.group,
             group_name: item
@@ -433,8 +450,13 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .collect()
 }
 
-pub(super) fn queue_start() {
+pub(super) fn queue_start(group: Option<u32>) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    for item in &mut guard.queue {
+        if group.is_none() || item.group == group {
+            item.armed = matches!(item.state, ItemState::Waiting) && !item.paused;
+        }
+    }
     guard.running = true;
     drain(&mut guard);
     pump(&mut guard);
@@ -445,6 +467,9 @@ pub(super) fn queue_start() {
 pub(super) fn queue_stop_after() {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     guard.running = false;
+    for item in &mut guard.queue {
+        item.armed = false;
+    }
 }
 
 pub(super) fn queue_goes_on() -> bool {
@@ -468,6 +493,7 @@ pub(super) fn queue_cancel(id: u32) {
         stop_current(&mut guard);
         return;
     }
+    changed();
     // A waiting item has nothing to stop and nothing to report, so it
     // simply leaves the list rather than sitting there as a failure.
     guard
@@ -483,6 +509,7 @@ pub(super) fn queue_pause(id: u32, paused: bool) {
     if !matches!(item.state, ItemState::Waiting | ItemState::Running) {
         return;
     }
+    changed();
     item.paused = paused;
     if guard.current == Some(id) {
         if let Some(handle) = &guard.handle {
@@ -532,6 +559,7 @@ pub(super) fn queue_move(id: u32, index: usize) -> Result<(), String> {
     // bottom of the list means.
     let to = index.min(guard.queue.len() - 1);
     let item = guard.queue.remove(from);
+    changed();
     guard.queue.insert(to, item);
     Ok(())
 }
@@ -543,6 +571,68 @@ pub(super) fn queue_spec(id: u32) -> Option<BridgeExportSpec> {
         .iter()
         .find(|item| item.id == id)
         .map(|item| item.spec.clone())
+}
+
+pub(crate) fn has_edits(
+    id: u32,
+    comp: Uuid,
+    doc: &std::sync::Arc<lumit_core::model::Document>,
+) -> bool {
+    let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    guard.queue.iter().any(|item| item.id == id && item.comp == comp &&
+        matches!(&item.source,Source::Document(before) if !std::sync::Arc::ptr_eq(before,doc)))
+}
+
+pub(crate) fn update_snapshot(
+    id: u32,
+    comp: Uuid,
+    doc: std::sync::Arc<lumit_core::model::Document>,
+    restart: bool,
+) -> bool {
+    let Some(source) = doc.comp(comp) else {
+        return false;
+    };
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    let Some(index) = guard.queue.iter().position(|item| item.id == id) else {
+        return false;
+    };
+    let item = &guard.queue[index];
+    let Source::Document(previous) = &item.source else {
+        return false;
+    };
+    if item.comp != comp || item.group.is_some() || !item.version.is_empty() {
+        return false;
+    }
+    match item.state {
+        ItemState::Waiting if !restart => {}
+        #[cfg(not(target_arch = "wasm32"))]
+        ItemState::Running
+            if guard.current == Some(id)
+                && item.paused
+                && super::export_format(&item.spec.codec)
+                    .is_ok_and(|format| format.resumable()) =>
+        {
+            let Some(handle) = &guard.handle else {
+                return false;
+            };
+            if restart {
+                if !handle.restart_with(doc.clone()) {
+                    return false;
+                }
+            } else if std::sync::Arc::ptr_eq(previous, &doc) {
+                handle.hold(false);
+            } else if !handle.resume_with(doc.clone(), Some(crate::framecache::disk::free_bytes)) {
+                return false;
+            }
+            guard.queue[index].paused = false;
+        }
+        _ => return false,
+    }
+    let item = &mut guard.queue[index];
+    item.comp_name.clone_from(&source.name);
+    item.source = Source::Document(doc);
+    changed();
+    true
 }
 
 pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> Result<(), String> {
@@ -560,6 +650,7 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     if matches!(item.source, Source::Job { .. }) {
         return Err(GONE.to_owned());
     }
+    changed();
     item.spec = spec.clone();
     item.out_path = with_format_extension(out_path, &spec.codec);
     Ok(())
@@ -579,6 +670,7 @@ pub(super) fn queue_remove(id: u32) {
             landed_jobs.push(*job);
         }
     }
+    changed();
     queue.retain(|item| item.id != id);
 }
 
@@ -624,17 +716,23 @@ pub(super) fn queue_done_for_test(id: u32) {
 fn pump(run: &mut Run) {
     while !run.in_flight() && run.running && !run.direct_unread {
         let next = run.queue.iter().position(|item| {
-            matches!(item.state, ItemState::Waiting)
+            item.armed
+                && matches!(item.state, ItemState::Waiting)
                 && !item.paused
                 && item.relinks.is_empty()
                 && !matches!(item.source, Source::Job { ready: false, .. })
         });
         let Some(index) = next else {
+            run.running = run
+                .queue
+                .iter()
+                .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused);
             break;
         };
         let item = &run.queue[index];
         let (comp, spec, out_path, id) =
             (item.comp, item.spec.clone(), item.out_path.clone(), item.id);
+        changed();
         let launched = match &item.source {
             Source::Document(doc) => versioned(doc, &item.version)
                 .and_then(|doc| launch(run, &doc, comp, &spec, &out_path)),
@@ -738,10 +836,12 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
         state: ItemState::Waiting,
         paused: false,
         started: None,
+        armed: false,
         version: was.version.clone(),
         group: was.group,
         relinks: was.relinks.clone(),
     };
+    changed();
     guard.queue.insert(at + 1, again);
     Some(new)
 }
@@ -858,6 +958,7 @@ fn hear(run: &mut Run) {
         // The queued item this handle belonged to takes the same outcome:
         // the row in the queue window and the progress line in the status
         // strip are two readings of one export, never two answers.
+        changed();
         if let Some(id) = run.current.take() {
             if let Some(item) = run.queue.iter_mut().find(|item| item.id == id) {
                 item.paused = false;
@@ -885,6 +986,13 @@ fn hear(run: &mut Run) {
             }
         }
         run.state = state;
+        if !run
+            .queue
+            .iter()
+            .any(|item| item.armed && matches!(item.state, ItemState::Waiting) && !item.paused)
+        {
+            run.running = false;
+        }
         run.handle = None;
         run.child = None;
         keep_awake(run);

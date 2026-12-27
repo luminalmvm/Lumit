@@ -1,5 +1,13 @@
 //! The supervisor: spawning a broker, watching it, and outliving it.
 //!
+//! # In plain terms
+//!
+//! This is the half of out-of-process hosting that stays in Lumit. It starts a
+//! second program, hands it a bundle and a pipe, and from then on talks to the
+//! plugin only through that pipe. It never calls the plugin. That is the whole
+//! promise of docs/12 §1: a plugin cannot take Lumit down, because a plugin is
+//! not in Lumit.
+//!
 //! Three things it does that are worth reading before changing anything here:
 //!
 //! **Every action carries a deadline.** The deadline comes from the quirks table
@@ -12,12 +20,14 @@
 //! deadline and a dead process are the same kind of event: a strike. One or two
 //! strikes cost that frame and buy a restart; the third stops trying, and the
 //! effect renders as an errored placeholder from then on. A successful action
-//! puts the count back to nought (docs/12 §2.3).
+//! puts the count back to nought — *consecutive* is the word docs/12 §2.3 uses
+//! and it is the word this obeys.
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
-//! keeping: the host owns every parameter (docs/12 §1), so a new broker is told
-//! which plugins the host knows and to make each instance again with the values
-//! it should have.
+//! keeping: the host owns every parameter, so a new broker is told which plugins
+//! the host knows and to make each instance again with the values it should
+//! have. That is why parameter ownership is a non-negotiable in docs/12 §1 and
+//! not merely a nice arrangement.
 //!
 //! The frame the plugin died in the middle of does not come back empty: it comes
 //! back as its own input, with `errored` set, and the caller puts a calm badge
@@ -307,6 +317,14 @@ impl Broker {
         params: ParamSnapshot,
     ) -> Result<InstanceId, BrokerError> {
         self.wake()?;
+        // A ceiling on how many of one bundle's plugins may be alive at once.
+        //
+        // Every instance is memory and state inside the broker, and every one
+        // of them is rebuilt from scratch on a restart (this crate's replay, in
+        // `restart`) — so a project that had accumulated tens of thousands of
+        // them would turn every plugin crash into a very long pause. The
+        // ceiling is far above a real comp: a thousand instances of one
+        // bundle's plugins is a timeline nobody has built.
         if self.instances.len() >= MAX_LIVE_INSTANCES {
             return Err(BrokerError::TooManyInstances {
                 limit: MAX_LIVE_INSTANCES,
@@ -337,26 +355,44 @@ impl Broker {
         }
     }
 
-    /// Replace an instance's values. The host owns them, so this is a note to
-    /// the broker rather than a request.
+    /// Replace an instance's values.
+    ///
+    /// # Errors
+    ///
+    /// [`BrokerError`].
     pub fn set_params(
         &mut self,
         instance: InstanceId,
         params: ParamSnapshot,
     ) -> Result<(), BrokerError> {
         self.wake()?;
-        let record = self
-            .instances
-            .get_mut(&instance)
-            .ok_or(BrokerError::NoSuchInstance)?;
-        record.params = params.clone();
+        if !self.instances.contains_key(&instance) {
+            return Err(BrokerError::NoSuchInstance);
+        }
         let control = self.config.quirks.control_timeout;
-        let _ = self.action(
-            &HostMessage::ParamSnapshot { instance, params },
-            control,
-            None,
-        );
-        Ok(())
+        let message = HostMessage::ParamSnapshot {
+            instance,
+            params: params.clone(),
+        };
+        match self.action(&message, control, None) {
+            Ok(BrokerMessage::Done) => {
+                self.instances
+                    .get_mut(&instance)
+                    .ok_or(BrokerError::NoSuchInstance)?
+                    .params = params;
+                Ok(())
+            }
+            Ok(_) => Err(BrokerError::Unexpected("no parameter acknowledgement")),
+            Err(fault) => Err(self.fault_error(&fault)),
+        }
+    }
+
+    pub(crate) fn frames_needed(&mut self, instance: InstanceId, time: f64) -> Option<Vec<i32>> {
+        let message = HostMessage::FramesNeeded { instance, time };
+        match self.action(&message, self.config.quirks.control_timeout, None) {
+            Ok(BrokerMessage::FramesNeeded { offsets }) => offsets,
+            _ => None,
+        }
     }
 
     /// Press one of an instance's buttons and wait for the plugin to come back
@@ -367,6 +403,10 @@ impl Broker {
     /// the control deadline, since Magic Bullet Looks stays in its editor until
     /// the user closes it. What comes back is what the plugin holds
     /// afterwards, which is how a look the user built reaches the document.
+    ///
+    /// # Errors
+    ///
+    /// [`BrokerError`].
     pub fn press(
         &mut self,
         instance: InstanceId,
@@ -404,6 +444,10 @@ impl Broker {
     /// panel, and hand back what the plugin holds once it has reacted. The
     /// wait is the render deadline: this is the work a plugin used to do at
     /// the top of a render, and a stock change can load a file.
+    ///
+    /// # Errors
+    ///
+    /// [`BrokerError`].
     pub fn settle(&mut self, instance: InstanceId, time: f64) -> Result<Settled, BrokerError> {
         if !self.instances.contains_key(&instance) {
             return Err(BrokerError::NoSuchInstance);
@@ -455,6 +499,16 @@ impl Broker {
         request: &RenderRequest,
         source: &FrameSource<'_>,
     ) -> Result<BrokerRender, BrokerError> {
+        self.render_frame(instance, request, source, None)
+    }
+
+    pub(crate) fn render_frame(
+        &mut self,
+        instance: InstanceId,
+        request: &RenderRequest,
+        source: &FrameSource<'_>,
+        params: Option<&ParamSnapshot>,
+    ) -> Result<BrokerRender, BrokerError> {
         self.wake()?;
         let identity = request
             .inputs
@@ -471,6 +525,9 @@ impl Broker {
 
         // Every input, plus one for the answer. The slots are taken before the
         // message goes out, because the message names them.
+        if request.inputs.len() > self.ring.slots() as usize {
+            return Err(ShmError::NoSuchSlot(self.ring.slots()).into());
+        }
         let mut inputs = Vec::with_capacity(request.inputs.len() + request.neighbours.len());
         for (clip, frame) in &request.inputs {
             let slot = self.take_slot();
@@ -502,7 +559,15 @@ impl Broker {
         // Lowered for this frame; raised by `exchange` if it stops being wanted.
         self.ring.clear_cancel();
 
+        if let Some(params) = params {
+            self.instances
+                .get_mut(&instance)
+                .ok_or(BrokerError::NoSuchInstance)?
+                .params
+                .clone_from(params);
+        }
         let message = HostMessage::Render {
+            params: params.cloned(),
             instance,
             time: request.time,
             bounds: request.bounds,
@@ -524,7 +589,13 @@ impl Broker {
             }) => {
                 self.warm.insert(instance);
                 self.note_path(instance, path);
-                let (_, frame) = self.ring.read_frame(slot)?;
+                if slot != output {
+                    return Err(ShmError::Corrupt.into());
+                }
+                let (header, frame) = self.ring.read_frame(slot)?;
+                if header.bounds != request.bounds || !header.premultiplied {
+                    return Err(ShmError::Corrupt.into());
+                }
                 Ok(BrokerRender {
                     frame,
                     errored: false,
@@ -593,200 +664,35 @@ impl Broker {
         std::mem::take(&mut self.notes)
     }
 
-    /// One action, with its deadline and its consequences: a failure is a
-    /// strike, and a strike is either a restart or the end of the plugin.
-    fn action(
-        &mut self,
-        message: &HostMessage,
-        deadline: Duration,
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<BrokerMessage, Fault> {
-        if self.disabled {
-            return Err(Fault::Refused(
-                "the plugin is disabled for this session".to_owned(),
-            ));
-        }
-        let outcome = self.exchange(message, deadline, source);
-        match outcome {
-            // A frame stopped on purpose says nothing about the plugin.
-            Ok(BrokerMessage::Cancelled) => Ok(BrokerMessage::Cancelled),
-            Ok(BrokerMessage::Failed { action, message }) => {
-                // A plugin that answers "no" is not a plugin that has gone
-                // wrong: the frame is lost, the process is fine, and the next
-                // one may well work. It still counts as a strike, because three
-                // refusals in a row is a plugin that cannot do its job.
-                self.strike(false);
-                Err(Fault::Refused(format!("{action}: {message}")))
-            }
-            Ok(reply) => {
-                let kept = matches!(
-                    message,
-                    HostMessage::ParamSnapshot { .. } | HostMessage::CreateInstance { .. }
-                );
-                if !(kept && self.lost) {
-                    self.strikes = 0;
-                    self.lost = false;
-                }
-                Ok(reply)
-            }
-            Err(fault) => {
-                self.strike(true);
-                Err(fault)
-            }
-        }
-    }
-
-    /// Send, then read until something that is an answer arrives — shipping
-    /// frames and collecting messages on the way, both of which are the broker
-    /// talking mid-action rather than answering.
-    fn exchange(
-        &mut self,
-        message: &HostMessage,
-        deadline: Duration,
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<BrokerMessage, Fault> {
-        let mut expiry = Instant::now() + deadline;
-        self.send(message).map_err(|_| Fault::Gone)?;
-        let mut raised = false;
-        loop {
-            let left = expiry.saturating_duration_since(Instant::now());
-            match self.wait_for(left.min(CANCEL_POLL)) {
-                // Still waiting. If the thread asking has had its frame
-                // cancelled, say so through the ring and keep waiting: the
-                // plugin stops at its next `abort`, and its answer still has
-                // to be read before the next question can be asked.
-                Err(Fault::Timeout) if !left.is_zero() => {
-                    if !raised && lumit_core::fx::points::stepped::stopping() {
-                        self.ring.raise_cancel();
-                        raised = true;
-                    }
-                }
-                Ok(BrokerMessage::NeedFrames { frames }) => {
-                    self.ship(&frames, source)?;
-                }
-                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
-                Ok(BrokerMessage::Ask { text }) => {
-                    expiry += self.answer(message, text)?;
-                }
-                Ok(BrokerMessage::RingOpened) => self.ring.unlink_now_it_is_shared(),
-                Ok(reply) => return Ok(reply),
-                Err(fault) => return Err(fault),
-            }
-        }
-    }
-
-    /// Answer a `NeedFrames` with exactly one `Frames`.
-    fn ship(
-        &mut self,
-        wanted: &[FrameWanted],
-        source: Option<&FrameSource<'_>>,
-    ) -> Result<(), Fault> {
-        let Some(source) = source else {
-            return self
-                .send(&HostMessage::Frames { frames: Vec::new() })
-                .map_err(|_| Fault::Gone);
-        };
-        if wanted.len() > self.ring.slots() as usize {
-            // The ring is sized once per bundle and is not grown mid-render.
-            // A prefetch this big is refused, and the plugin gets the frames it
-            // was handed, which is the OFX-legal answer to a frame it cannot
-            // have.
-            return self
-                .send(&HostMessage::Frames { frames: Vec::new() })
-                .map_err(|_| Fault::Gone);
-        }
-
-        let mut frames = Vec::with_capacity(wanted.len());
-        for want in wanted {
-            let Some(frame) = source(&want.clip, want.time) else {
-                continue;
-            };
-            let bounds = RectI::sized(
-                i32::try_from(frame.width()).unwrap_or(0),
-                i32::try_from(frame.height()).unwrap_or(0),
-            );
-            let slot = self.take_slot();
-            if self.ring.write_frame(slot, &frame, bounds, true).is_err() {
-                continue;
-            }
-            frames.push(FrameRef {
-                clip: want.clip.clone(),
-                time: want.time,
-                slot,
-            });
-        }
-        self.shipments = self.shipments.saturating_add(1);
-        self.send(&HostMessage::Frames { frames })
-            .map_err(|_| Fault::Gone)
-    }
-
-    fn send(&mut self, message: &HostMessage) -> Result<(), BrokerError> {
-        let link = self.link.as_mut().ok_or(BrokerError::NoHandshake)?;
-        pipe::send(&mut link.sender, message)?;
-        Ok(())
-    }
-
-    /// Wait for the broker to say it has the ring mapped, then take the ring's
-    /// name out of the directory.
+    /// The path the current ring was made at, for the tests that assert the
+    /// name is unguessable and that it is unlinked once both ends hold it.
     ///
-    /// Notes are absorbed on the way past, the way [`Self::exchange`] absorbs
-    /// them: the plugin's own code has run by this point (the bundle is loaded
-    /// before the broker answers anything).
-    ///
-    /// Losing the acknowledgement is not fatal: it costs the tidying, not the
-    /// ring. The file is then removed by `Drop` as it always was.
-    fn ring_is_shared(&mut self) -> bool {
-        let expiry = Instant::now() + HANDSHAKE_TIMEOUT;
-        loop {
-            let left = expiry.saturating_duration_since(Instant::now());
-            match self.wait_for(left) {
-                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
-                Ok(BrokerMessage::RingOpened) => {
-                    self.ring.unlink_now_it_is_shared();
-                    return true;
-                }
-                // Refused: the name stays in the directory for a retry, and
-                // the first render will say what is wrong. What matters is
-                // that this returns now and not after the timeout.
-                Ok(BrokerMessage::RingRefused) => return true,
-                _ => return false,
-            }
-        }
+    /// Not private, because those tests live in `lumit-ofx-broker` — the
+    /// package that owns the binary, which is the only place a test can spawn a
+    /// real second process. Not a general accessor either: it is named so that
+    /// nothing in the application reaches for it by accident.
+    #[must_use]
+    pub fn ring_path_for_test(&self) -> String {
+        self.ring.spec().path.clone()
     }
-
-    fn wait_for(&mut self, left: Duration) -> Result<BrokerMessage, Fault> {
-        let Some(link) = self.link.as_ref() else {
-            return Err(Fault::Gone);
-        };
-        match link.incoming.recv_timeout(left) {
-            Ok(Incoming::Message(message)) => Ok(*message),
-            Ok(Incoming::Connected(_)) => Err(Fault::Gone),
-            Ok(Incoming::Gone) | Err(RecvTimeoutError::Disconnected) => Err(Fault::Gone),
-            Err(RecvTimeoutError::Timeout) => Err(Fault::Timeout),
-        }
-    }
-
     /// Make room for a frame of this size. The ring is built for the scan's
     /// 1080p, and the first 4K layer, or a 3840 by 1620 clip in a 1080p comp,
     /// is bigger than a slot. A new ring at the bigger size replaces it, and
     /// the broker is handed the new one the way it was handed the first. Only
     /// ever called between renders, when neither side is reading a slot.
     fn fit(&mut self, width: usize, height: usize) -> Result<(), BrokerError> {
+        self.next_slot = 0;
         if slot_bytes_for(width, height) <= self.ring.spec().slot_bytes {
             return Ok(());
         }
         self.ring = Ring::create(&ring_path(&fresh_identifier()?), width, height)?;
         self.ring_frame = (width, height);
-        self.next_slot = 0;
         let spec = self.ring.spec().clone();
         self.send(&HostMessage::Open { ring: spec })?;
         self.ring_is_shared();
         Ok(())
     }
 
-    /// The next slot, round-robin. A slot is not reused until every other slot
-    /// has been, which is what keeps the one being written away from the one
-    /// being read.
     fn take_slot(&mut self) -> Slot {
         let slot = self.next_slot;
         self.next_slot = (self.next_slot + 1) % self.ring.slots().max(1);
@@ -868,3 +774,7 @@ fn errored(frame: Frame16, why: &str) -> BrokerRender {
         path: None,
     }
 }
+
+mod exchange;
+
+mod shared;

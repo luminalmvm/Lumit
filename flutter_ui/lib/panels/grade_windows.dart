@@ -27,45 +27,56 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
   Widget _windowsPage(LumitTheme t, bool enabled) {
     final picked = ui.grade.window.value;
     final open = picked > 0 && _choice('win${picked}_shape') != 0;
-    return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth >= 760) {
-        return Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 260,
-                child: Column(
-                  children: [
-                    for (var n = 1; n <= 4; n++)
-                      _slotHeader(t, n, enabled, picked == n),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              if (open)
-                Expanded(
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth >= 760) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 260,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _slotRowsFor(t, picked, enabled),
+                    children: [
+                      for (var n = 1; n <= 4; n++)
+                        _slotHeader(t, n, enabled, picked == n),
+                    ],
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OpenReveal(
+                    open: open,
+                    child: Builder(
+                      builder: (_) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: _slotRowsFor(t, picked, enabled),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 4),
+            for (var n = 1; n <= 4; n++) ...[
+              _slotHeader(t, n, enabled, picked == n),
+              OpenReveal(
+                open: picked == n && open,
+                child: Builder(
+                  builder: (_) => Column(children: _slotRowsFor(t, n, enabled)),
+                ),
+              ),
             ],
-          ),
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 4),
-          for (var n = 1; n <= 4; n++) ...[
-            _slotHeader(t, n, enabled, picked == n),
-            if (picked == n && open) ..._slotRowsFor(t, n, enabled),
           ],
-        ],
-      );
-    });
+        );
+      },
+    );
   }
 
   Widget _slotHeader(LumitTheme t, int n, bool enabled, bool picked) {

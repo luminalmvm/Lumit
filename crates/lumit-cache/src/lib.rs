@@ -19,7 +19,7 @@
 
 pub mod disk;
 pub mod index;
-pub mod pack;
+pub mod preview;
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -237,11 +237,24 @@ impl<K: Eq + Hash + Clone, V: ByteSized> ByteLru<K, V> {
         std::mem::take(&mut self.evicted)
     }
 
+    pub fn evict_one_where(&mut self, eligible: impl Fn(&V) -> bool) -> bool {
+        let Some(victim) = self.victim_where(eligible) else {
+            return false;
+        };
+        self.evict(&victim);
+        self.resync();
+        true
+    }
+
     fn victim(&self) -> Option<K> {
+        self.victim_where(|_| true)
+    }
+
+    fn victim_where(&self, eligible: impl Fn(&V) -> bool) -> Option<K> {
         let now = self.tick;
         self.map
             .iter()
-            .filter(|(k, _)| !self.pins.contains(k))
+            .filter(|(k, e)| !self.pins.contains(k) && eligible(&e.value))
             .max_by(|(_, a), (_, b)| {
                 eviction_score(a, now)
                     .partial_cmp(&eviction_score(b, now))

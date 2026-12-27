@@ -1,8 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
-use crate::{GpuContext, OwnShaders};
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloneEdge {
@@ -71,10 +73,9 @@ impl Kernel {
         );
         let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(
-                working,
-                include_str!("../fx_clone_cover.wgsl"),
-            )),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(working, include_str!("../fx_clone_cover.wgsl")).into(),
+            ),
         });
         let pipeline_layout = ctx
             .device
@@ -85,13 +86,13 @@ impl Kernel {
             });
         let pipeline = ctx
             .device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 module: &module,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                cache: ctx.pipeline_cache(),
+                cache: None,
             });
         Self {
             layout,
@@ -167,7 +168,7 @@ impl FxEngine {
         let starts = list("fx-clone-cover-starts", bytemuck::cast_slice(&starts));
         let runs = list("fx-clone-cover-runs", bytemuck::cast_slice(&runs));
         let out = work_texture(ctx, w, h, "fx-clone-cover");
-        ctx.fills(&out, w, h, &[]);
+
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (from, by, to) = (view(src), view(other), view(&out));
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };

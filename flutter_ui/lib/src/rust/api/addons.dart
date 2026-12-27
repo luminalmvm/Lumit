@@ -26,6 +26,10 @@ List<BridgeAddon> addonList() =>
 bool addonAccepts({required String manifest}) =>
     BridgeLib.instance.api.crateApiAddonsAddonAccepts(manifest: manifest);
 
+/// Bytes free on the disk addons are kept on, or `None` when it will not say,
+/// so a download that cannot fit is turned down before it starts.
+Future<int?> addonSpace() => BridgeLib.instance.api.crateApiAddonsAddonSpace();
+
 /// Install an addon from its manifest and the files Dart fetched and verified,
 /// one file per download of this platform's block, in the manifest's order.
 ///
@@ -58,6 +62,9 @@ void addonRemove({required String id}) =>
 BridgeRuntimeStatus addonRuntime() =>
     BridgeLib.instance.api.crateApiAddonsAddonRuntime();
 
+void addonSetDevice({required String name}) =>
+    BridgeLib.instance.api.crateApiAddonsAddonSetDevice(name: name);
+
 /// One installed addon, as the page's row draws it.
 class BridgeAddon {
   /// Its folder name, and what [`addon_remove`] takes.
@@ -87,6 +94,8 @@ class BridgeAddon {
   /// A file the manifest lists is missing or the wrong size. The row stays,
   /// marked, because the fix is to install it again.
   final bool broken;
+  final String? runtimeManifest;
+  final List<String> devices;
 
   const BridgeAddon({
     required this.id,
@@ -99,6 +108,8 @@ class BridgeAddon {
     required this.sizeBytes,
     required this.task,
     required this.broken,
+    this.runtimeManifest,
+    required this.devices,
   });
 
   @override
@@ -112,7 +123,9 @@ class BridgeAddon {
       licenceUrl.hashCode ^
       sizeBytes.hashCode ^
       task.hashCode ^
-      broken.hashCode;
+      broken.hashCode ^
+      runtimeManifest.hashCode ^
+      devices.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -128,7 +141,9 @@ class BridgeAddon {
           licenceUrl == other.licenceUrl &&
           sizeBytes == other.sizeBytes &&
           task == other.task &&
-          broken == other.broken;
+          broken == other.broken &&
+          runtimeManifest == other.runtimeManifest &&
+          devices == other.devices;
 }
 
 /// Which of the two things an addon is.
@@ -161,6 +176,7 @@ enum BridgeRuntimeState {
 /// The runtime row's whole reading, in one crossing.
 class BridgeRuntimeStatus {
   final BridgeRuntimeState state;
+  final bool nvidia;
 
   /// Which execution provider a session tries first: `DirectML`, `CoreML`
   /// or `CPU`. Empty until the library has loaded.
@@ -175,6 +191,7 @@ class BridgeRuntimeStatus {
 
   const BridgeRuntimeStatus({
     required this.state,
+    required this.nvidia,
     required this.provider,
     required this.version,
     required this.detail,
@@ -182,7 +199,11 @@ class BridgeRuntimeStatus {
 
   @override
   int get hashCode =>
-      state.hashCode ^ provider.hashCode ^ version.hashCode ^ detail.hashCode;
+      state.hashCode ^
+      nvidia.hashCode ^
+      provider.hashCode ^
+      version.hashCode ^
+      detail.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -190,6 +211,7 @@ class BridgeRuntimeStatus {
       other is BridgeRuntimeStatus &&
           runtimeType == other.runtimeType &&
           state == other.state &&
+          nvidia == other.nvidia &&
           provider == other.provider &&
           version == other.version &&
           detail == other.detail;

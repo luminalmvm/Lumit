@@ -5,6 +5,7 @@
 // written once, when the drag is let go, so a drag is one undo step; a keyed
 // number gets a key at the playhead, as a scrub on its row would.
 
+import '../state/text_documents.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -16,17 +17,16 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/staged_edit.dart';
 import '../widgets/drag_escape.dart';
 import '../state/layer_bounds.dart'
     show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'text_animator_rows_frb.dart';
+import 'viewer_artwork.dart' show ViewerArtworkBox;
 import 'viewer_gizmo.dart' show LayerBox;
 import '../widgets/controls.dart' show dragDevices;
-import 'package:lumit_flutter/state/comp_time.dart';
 
 /// One Range selector's bar: which animator and selector, and its numbers.
 class _Bar {
@@ -44,6 +44,7 @@ class ViewerRangeHandles extends StatefulWidget {
   final CompositionReference comp;
   final LumitUiState uiState;
   final List<LayerBox> boxes;
+  final ViewerArtworkBox? artwork;
   final Color accent;
   final VoidCallback onChanged;
 
@@ -53,6 +54,7 @@ class ViewerRangeHandles extends StatefulWidget {
     required this.comp,
     required this.uiState,
     required this.boxes,
+    this.artwork,
     required this.accent,
     required this.onChanged,
   });
@@ -87,6 +89,9 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
 
   /// The one selected Text layer's box, when exactly one is selected.
   LayerBox? get _box {
+    if (widget.artwork case (:final scope, :final box) when scope.isText) {
+      return box;
+    }
     final selected = widget.uiState.selectedLayers.value;
     if (selected.length != 1) return null;
     final id = selected.first.internallayerId;
@@ -106,25 +111,15 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     );
   }
 
-  /// Whether each layer looked at is a Text layer. A layer's kind never
-  /// changes, so it is asked once: a drag on any other layer then costs no
-  /// read of the document (the stage rebuilds on every move).
-  final Map<UuidValue, bool> _isText = {};
-
   Widget _build(BuildContext context, int frame) {
     final box = _box;
     if (box == null) return const SizedBox.shrink();
-    final comp = onClock(widget.comp, box.layer);
-    if (!(_isText[box.id] ??= widget.uiState.model.byId(box.id)?.info.kind ==
-        BridgeLayerKind.text)) {
+    final info = box.placement?.info ?? widget.uiState.model.byId(box.id)?.info;
+    if (info == null || info.kind != BridgeLayerKind.text) {
       return const SizedBox.shrink();
     }
-    final entry = widget.uiState.model.byId(box.id);
-    if (entry == null || entry.info.kind != BridgeLayerKind.text) {
-      return const SizedBox.shrink();
-    }
-    final animators = entry.info.textAnimators;
-    final live = liveSelector.value;
+    final animators = info.textAnimators;
+    final live=liveSelector.value;
     final bars = [
       for (var i = 0; i < animators.length; i++)
         for (var k = 0; k < selectorCount(animators[i]); k++)
@@ -167,7 +162,9 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       (left, right) = (right, left);
     }
     final below = block.lines.last.baseline + block.descent;
-    final seconds = rationalSeconds(timeOfFrame(comp, frame));
+    final comp = box.compositionIn(widget.comp);
+    final contentFrame = box.placement?.shownFrame() ?? frame;
+    final seconds = rationalSeconds(comp.timeOfFrame(frame: contentFrame));
 
     // Per cent (or units) of the run ↔ layer x.
     double whole(BridgeRangeSelector s) => s.units == BridgeSelectorUnits.indexed
@@ -222,15 +219,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       final value = valueOfGrip(g);
       final scalar = selectorScalarOf(
           selectorAt(animators[bar.animator], bar.selector), value);
-      writeTextAnimatorScalar(
-        layer: box.layer,
+      box.edit(widget.uiState, (layer) => writeTextAnimatorScalar(
+        layer: layer,
         index: bar.animator,
         value: value,
         to: scalar is BridgeScalar_Static
             ? BridgeScalar.static_(v)
-            : scalarWithValueAt(scalar, v, comp, frame),
+            : viewerValue(widget.uiState, box.animationOwner, scalar, v, comp, contentFrame),
         selector: bar.selector,
-      );
+      ));
+
     }
 
     final handles = <Widget>[];

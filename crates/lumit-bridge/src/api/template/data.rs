@@ -123,7 +123,8 @@ impl CompositionReference {
     pub(crate) fn held_picture(&self, doc: &Document, file: &Path) -> Option<(Uuid, (u32, u32))> {
         let item = footage_at(doc, file)?;
         let comp = doc.comp(self.id)?;
-        let size = super::copy::picture_size(self.project, doc, comp, item).ok()?;
+        let size = crate::editorial_placement::sources::picture_size(self.project, doc, comp, item)
+            .ok()?;
         Some((item, size))
     }
 

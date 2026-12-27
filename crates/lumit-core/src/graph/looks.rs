@@ -50,6 +50,11 @@ impl<K: Copy + PartialEq> BoxLooks<K> {
         }
     }
 
+    #[must_use]
+    pub fn is_collapsed(&self, key: K) -> bool {
+        self.collapsed.contains(&key)
+    }
+
     pub fn set_collapsed(&mut self, key: K, collapsed: bool) {
         self.collapsed.retain(|k| *k != key);
         if collapsed {

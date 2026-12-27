@@ -4,11 +4,13 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clock_of`, `cut_after`, `frame_in_shot`, `gradeable`, `shot_effects`, `shot_in`, `shot_name`, `shot_still`, `shot_time`, `snapshot`, `span`, `stack_holding`
+// These functions are ignored because they are not marked as `pub`: `clock_of`, `cut_after`, `frame_in_shot`, `gradeable`, `shot_effects`, `shot_in`, `shot_name`, `shot_still`, `shot_time`, `snapshot`, `span`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
 /// One shot, as the shot list draws it.

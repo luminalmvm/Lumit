@@ -1,7 +1,22 @@
+use crate::fx::schema::ParamGroup;
 use crate::fx::{
     params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
 use lumit_fx_macros::Effect;
+
+const CORNERS: &[ParamGroup] = &[ParamGroup {
+    label: "Round corners",
+    params: &[
+        "radius",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+    ],
+    collapsed: false,
+    visible_when: None,
+    visible_when_lens_elements: None,
+}];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
@@ -10,6 +25,7 @@ use lumit_fx_macros::Effect;
     version = 1,
     category = Utility,
     cost = Trivial,
+    groups = CORNERS,
     roi = Exact,
     // The picture is scaled by a coverage, the premultiplied form of "less of
     // this pixel", as Linear wipe's is.
@@ -32,6 +48,18 @@ pub struct Crop {
     #[slider(min = 0.0, max = 500.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub feather: f32,
 
+    #[slider(min = 0.0, max = 500.0, default = 0.0, hard_min = 0.0, unit = Px)]
+    pub radius: f32,
+
+    #[toggle(label = "Top left", default = true)]
+    pub top_left: bool,
+    #[toggle(label = "Top right", default = true)]
+    pub top_right: bool,
+    #[toggle(label = "Bottom left", default = true)]
+    pub bottom_left: bool,
+    #[toggle(label = "Bottom right", default = true)]
+    pub bottom_right: bool,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -51,6 +79,8 @@ pub struct CropParams {
     pub edges: [f32; 4],
     /// The edge's width in raster pixels, one or more.
     pub band: f32,
+    pub radius: f32,
+    pub corners: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
 }
@@ -68,6 +98,11 @@ impl Crop {
             ],
             // One pixel is the finest edge: a slanted or moving one is still smooth.
             band: self.feather.max(1.0),
+            radius: self.radius.max(0.0),
+            corners: u32::from(self.top_left)
+                | (u32::from(self.top_right) << 1)
+                | (u32::from(self.bottom_left) << 2)
+                | (u32::from(self.bottom_right) << 3),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
@@ -94,11 +129,25 @@ impl Crop {
 #[must_use]
 pub fn crop_keep(x: f32, y: f32, w: f32, h: f32, p: &CropParams) -> f32 {
     let [left, top, right, bottom] = p.edges;
-    let inside = (x - left * w)
-        .min(w - right * w - x)
-        .min(y - top * h)
-        .min(h - bottom * h - y);
-    (inside / p.band + 0.5).clamp(0.0, 1.0)
+    let (l, t, r, b) = (
+        x - left * w,
+        y - top * h,
+        w - right * w - x,
+        h - bottom * h - y,
+    );
+    let (dx, dy) = (l.min(r), t.min(b));
+    let mut inside = dx.min(dy);
+    let mut band = p.band;
+    if p.radius > 0.0 && p.corners != 0 {
+        let radius = p.radius.min(0.5 * (l + r).min(t + b));
+        let corner = u32::from(l > r) + 2 * u32::from(t > b);
+        if radius > 0.0 && p.corners & (1 << corner) != 0 && dx < radius && dy < radius {
+            let (qx, qy) = (radius - dx, radius - dy);
+            inside = radius - (qx * qx + qy * qy).sqrt();
+        }
+        band = band.max(1.0);
+    }
+    (inside / band + 0.5).clamp(0.0, 1.0)
 }
 
 pub fn crop(rgba: &mut [f32], w: u32, h: u32, p: &CropParams) {

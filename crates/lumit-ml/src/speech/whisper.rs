@@ -59,13 +59,17 @@ impl Whisper {
     /// [`MlError::PackUnreadable`] when a file the manifest names will not
     /// read, and whatever [`Session::open`] answers for a graph that will not
     /// open.
-    pub fn open(dir: &Path, names: &manifest::Whisper) -> Result<Self, MlError> {
+    pub fn open(
+        dir: &Path,
+        names: &manifest::Whisper,
+        device: crate::runtime::Device,
+    ) -> Result<Self, MlError> {
         let read = |file: &str| {
             std::fs::read_to_string(dir.join(file)).map_err(|_| MlError::PackUnreadable)
         };
         let tokens = Tokens::parse(&read(&names.tokenizer)?)?;
         let settings = Settings::parse(&read(&names.config)?, &read(&names.generation)?, &tokens)?;
-        let encoder = Session::open(dir, &names.encoder, Prefer::Platform)?;
+        let encoder = Session::on_device(dir, &names.encoder, device)?;
         let decoder = Session::open(dir, &names.decoder, Prefer::Cpu)?;
         Ok(Whisper {
             mel: Mel::new(settings.bands),
@@ -75,6 +79,12 @@ impl Whisper {
             settings,
             tokens,
         })
+    }
+
+    /// Which provider took the encoder, which is where the time goes.
+    #[must_use]
+    pub fn provider(&self) -> &'static str {
+        self.encoder.provider()
     }
 
     /// Read up to thirty seconds of samples into what the decoder attends

@@ -26,7 +26,6 @@ import '../state/workspace.dart' show ViewerLook;
 import '../theme/materials.dart' show CurrentMark;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../widgets/edge_fade.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart';
 
@@ -151,14 +150,9 @@ BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
 /// picture, so each end of the outline rounds with whichever stands at it.
 BorderRadius viewerPaneCorners(BuildContext context, LumitTheme t) {
   // Lantern's own arrangement where there is no shell above, as in a test.
-  final bars = context
-          .watch<LumitUiState?>()
-          ?.workspace
-          .interface
-          .viewerBars ??
+  final bars = context.watch<LumitUiState?>()?.workspace.interface.viewerBars ??
       ViewerBars.deck;
-  Radius strip(double height) =>
-      Radius.circular(math.min(t.m.rLg, height / 2));
+  Radius strip(double height) => Radius.circular(math.min(t.m.rLg, height / 2));
   final bar = strip(viewerStripHeightFor(t));
   final card = Radius.circular(t.tokens.cardRadius);
   return BorderRadius.vertical(
@@ -221,154 +215,105 @@ class ViewerHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return dockTopLine(context, (room) => Container(
-      key: const ValueKey('viewer-header'),
-      height: viewerStripHeightFor(t),
-      decoration: viewerStripDecoration(t, detached),
-      padding:
-          EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) + room,
-      // The header strip narrows exactly as the bottom bar does (§12A.6's
-      // ladder): the panel's name ellipsises first, and below the width the
-      // three pickers themselves need, the strip slides sideways rather than
-      // painting over its own edge.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          // The panel's name, a kicker like every other container label
-          // (§7.1), and lit because this is the container rather than one of
-          // several tabs in it.
-          final word = Text(
-              t.paneTitleCase(
-                  viewport ? l10n.panel3dViewport : l10n.panelViewer),
-              style: t.paneTitleOn,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis);
-          // A tight strip gives up the composition's name first: the tabs say
-          // it too.
-          final named =
-              name != null && constraints.maxWidth >= _headerMinimum;
-          final title = Row(mainAxisSize: MainAxisSize.min, children: [
-            if (t.tokens.headerDot) ...[
-              DockPaneFocus(
-                builder: (context, focused) => Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                      color: focused ? t.m.accentLine : t.m.lineStrong,
-                      shape: BoxShape.circle),
-                ),
+    return dockTopLine(
+        context,
+        (room) => Container(
+              key: const ValueKey('viewer-header'),
+              decoration: viewerStripDecoration(t, detached),
+              padding:
+                  EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)) +
+                      room,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // The panel's name, a kicker like every other container label
+                  // (§7.1), and lit because this is the container rather than one of
+                  // several tabs in it.
+                  final word = Text(
+                      t.paneTitleCase(
+                          viewport ? l10n.panel3dViewport : l10n.panelViewer),
+                      style: t.paneTitleOn,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis);
+                  final named = name != null;
+                  final title = Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (t.tokens.headerDot) ...[
+                      DockPaneFocus(
+                        builder: (context, focused) => Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                              color: focused ? t.m.accentLine : t.m.lineStrong,
+                              shape: BoxShape.circle),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Flexible(child: viewerTitle(t, word)),
+                    if (named && name!.isNotEmpty) ...[
+                      const SizedBox(width: viewerBarGap),
+                      Flexible(
+                        child: Text(
+                          name!,
+                          key: const ValueKey('viewer-comp-name'),
+                          style: t.small.copyWith(color: t.textMuted),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ]);
+                  final pickers = viewerPickers(
+                    viewId: viewId,
+                    zoom: zoom,
+                    shownScale: shownScale,
+                    look: look,
+                    showToneMap: showToneMap,
+                    onToneMap: onToneMap,
+                    onZoom: onZoom,
+                    host: host,
+                  );
+                  final height = viewerStripHeightFor(t);
+                  final innerHeight = height - (detached ? 2 : 0);
+                  return DockPaneHandle(
+                    child: constraints.maxWidth < _headerMinimum
+                        ? viewerControlRows([
+                            title,
+                            ...viewerPickerControls(pickers),
+                          ], height, detached)
+                        : SizedBox(
+                            height: innerHeight,
+                            child: NavigationToolbar(
+                              centerMiddle: t.tokens.titleCentred,
+                              middleSpacing: viewerHeaderGap,
+                              middle: title,
+                              trailing: Row(mainAxisSize: MainAxisSize.min, children: pickers),
+                            ),
+                          ),
+                  );
+                },
               ),
-              const SizedBox(width: 6),
-            ],
-            Flexible(child: viewerTitle(t, word)),
-            if (named && name!.isNotEmpty) ...[
-              const SizedBox(width: viewerBarGap),
-              Flexible(
-                child: Text(
-                  name!,
-                  key: const ValueKey('viewer-comp-name'),
-                  style: t.small.copyWith(color: t.textMuted),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ]);
-          final pickers = viewerPickers(
-            viewId: viewId,
-            zoom: zoom,
-            shownScale: shownScale,
-            look: look,
-            showToneMap: showToneMap,
-            onToneMap: onToneMap,
-            onZoom: onZoom,
-            host: host,
-          );
-          if (constraints.maxWidth >= _headerMinimum) {
-            // Lantern centres the title on the strip, with the pickers still
-            // at the right; the pickers sit over it only on a strip too
-            // narrow for both, which is under the minimum and slides.
-            // The title and the empty strip round it lift the pane, since a
-            // Viewer standing alone has no tab to drag.
-            if (t.tokens.titleCentred) {
-              return Stack(children: [
-                DockPaneHandle(child: Center(child: title)),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: pickers),
-                ),
-              ]);
-            }
-            // The title takes all the free space itself, so the pickers still
-            // reach the strip's right-hand padding. Above the minimum there is
-            // room for the whole word anyway — below it, the strip slides.
-            return Row(children: [
-              Expanded(
-                child: DockPaneHandle(
-                  child: Align(alignment: Alignment.centerLeft, child: title),
-                ),
-              ),
-              ...pickers,
-            ]);
-          }
-          if (constraints.maxWidth < _headerFolds) {
-            return Row(
-              children: [
-                Expanded(
-                  child: DockPaneHandle(
-                    child: Align(alignment: Alignment.centerLeft, child: title),
-                  ),
-                ),
-                pickers.first,
-                const SizedBox(width: viewerHeaderGap),
-                OverflowMark(
-                  buttonKey: const ValueKey('viewer-header-overflow'),
-                  width: viewerBarIconSize,
-                  height: viewerStripHeight - 2 * viewerMarkEdge,
-                  onOpen: (context) => _openFolded(context, pickers.sublist(2)),
-                ),
-              ],
-            );
-          }
-          return EdgeFade(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DockPaneHandle(child: title),
-                  const SizedBox(width: _headerGatheredGap),
-                  ...pickers,
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    ));
-  }
-
-  /// The folded pickers in a floating strip under their mark: the very same
-  /// widgets, so nothing here can drift from the header.
-  void _openFolded(BuildContext context, List<Widget> pickers) {
-    final box = context.findRenderObject();
-    if (box is! RenderBox) return;
-    showLumitPopup<void>(
-      context: context,
-      position: box.localToGlobal(Offset(0, box.size.height + 2)),
-      builder: (close) => FloatSurface(
-        child: Row(mainAxisSize: MainAxisSize.min, children: pickers),
-      ),
-    );
+            ));
   }
 }
 
-/// Below this the header strip stops spreading and starts scrolling: the three
-/// pickers at their own widths, the panel's name, and air between them.
-const double _headerMinimum = 440;
+const double _headerMinimum = 480;
 
-const double _headerFolds = 360;
+Iterable<Widget> viewerPickerControls(List<Widget> pickers) =>
+    pickers.where((item) => item is! SizedBox);
 
-const double _headerGatheredGap = 24;
+Widget viewerControlRows(List<Widget> controls, double height, bool detached) =>
+    Wrap(
+      spacing: viewerHeaderGap,
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final item in controls)
+          SizedBox(
+            height: height - (detached ? 2 : 0),
+            child: Center(widthFactor: 1, child: item),
+          ),
+      ],
+    );
 
 /// The three pickers the drawing puts at the header's right-hand end, 6 apart.
 ///
@@ -444,7 +389,9 @@ Widget _rightClick(
         : Builder(
             builder: (context) => ViewerRightClick(
               rows: (close) => rows(
-                  Provider.of<LumitUiState>(context, listen: false), host, close),
+                  Provider.of<LumitUiState>(context, listen: false),
+                  host,
+                  close),
               child: picker,
             ),
           );

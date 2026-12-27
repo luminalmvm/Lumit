@@ -60,13 +60,8 @@ fn param_value(inst: &EffectInstance, param: &str) -> Option<EffectValue> {
     if let Some(stored) = inst.param(param) {
         return Some(stored.clone());
     }
-    let def = crate::fx::builtins::def(&inst.effect.match_name)?;
-    let declared = def
-        .schema()
-        .params
-        .iter()
-        .chain(def.derived(inst))
-        .find(|p| p.id == param)?;
+    let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)?;
+    let declared = def.rows(inst).find(|p| p.id == param)?;
     crate::fx::builtins::default_param_value(&declared.kind)
 }
 
@@ -460,22 +455,15 @@ pub fn of_layer(doc: &Document, comp: &Composition, layer: &Layer) -> Vec<(Targe
             layer: id,
             effect: inst.id,
         });
-        let declared = crate::fx::builtins::def(&inst.effect.match_name)
-            .map(|def| {
-                def.schema()
-                    .params
-                    .iter()
-                    .chain(def.derived(inst))
-                    .map(|p| p.id)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for param in declared {
-            targets.push(Target::Param {
-                layer: id,
-                effect: inst.id,
-                param: param.to_owned(),
-            });
+        if let Some(def) = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)
+        {
+            for row in def.rows(inst) {
+                targets.push(Target::Param {
+                    layer: id,
+                    effect: inst.id,
+                    param: row.id.to_owned(),
+                });
+            }
         }
     }
     match &layer.kind {
