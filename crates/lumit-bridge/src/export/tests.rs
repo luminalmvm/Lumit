@@ -467,6 +467,8 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
             wait();
         }
     };
+    let edited = queue("edited.png");
+    paused(&edited);
     let early = queue("early.png");
     planes::publish(
         depth_id,
@@ -477,6 +479,16 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         roto::run_from_planes(64, 48, 25.0, 6, &mattes).unwrap(),
     );
     track::publish(footage.id(), 25.0, 6, solve);
+    let mut changed = lumit_core::model::Document::clone(&doc);
+    changed.notes = "An edit".into();
+    let (changed, id) = (Arc::new(changed), edited.0);
+    assert!(driving::snapshots::update_snapshot(
+        id,
+        comp.id(),
+        changed,
+        false
+    ));
+    let edited = frames(edited).unwrap();
     let whole = queue("whole.png");
     queue_start();
     let (early, whole) = (frames(early).unwrap(), frames(whole).unwrap());
@@ -485,6 +497,7 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         early == whole,
         "an export missed what was analysed after it was queued"
     );
+    assert!(edited == whole, "an export resumed with edits missed it");
 
     let (running, waiting) = (queue("running.png"), queue("waiting.png"));
     let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
