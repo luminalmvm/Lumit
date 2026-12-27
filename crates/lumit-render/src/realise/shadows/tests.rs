@@ -117,7 +117,7 @@ fn no_shadow_picture_changes_size_as_a_scene_plays() {
     let (doc, id) = scene();
     let comp = doc.comp(id).unwrap();
     let mut counts = Vec::new();
-    for scale in [1.0, 0.5] {
+    for scale in [1.0, 0.5, 0.25] {
         let on = Realiser {
             render_scale: scale,
             ..super::super::tests::realiser(&shared, &lut_cache, &fx_cache)

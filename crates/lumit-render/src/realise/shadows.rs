@@ -112,7 +112,8 @@ pub(crate) fn many_side<'a>(
     casters: impl Iterator<Item = &'a CasterPlane>,
     in_haze: bool,
 ) -> Option<u32> {
-    let (clear, opaque): (Vec<_>, Vec<_>) = casters.partition(|p| p.transmission > 0.0);
+    let (clear, opaque): (Vec<&CasterPlane>, Vec<&CasterPlane>) =
+        casters.partition(|p| p.transmission > 0.0);
     let planned = planned(layers);
     (planned.is_some() || clear.len() + opaque.len() > FEW_CASTERS).then(|| {
         let side = planned.map_or(LARGEST, |s| s[usize::from(in_haze)]);
@@ -136,7 +137,7 @@ pub(super) fn many_need(layers: &[CompLayerDraw]) -> u64 {
                 && l.material.casts_shadows != lumit_gpu::fx::lighting::LightingShadows::Off
                 && !matches!(l.source, DrawSource::Model(_))
         });
-        let (clear, opaque): (Vec<_>, Vec<_>) =
+        let (clear, opaque): (Vec<&CompLayerDraw>, Vec<&CompLayerDraw>) =
             casting.partition(|l| l.material.transmission > 0.0);
         many_bytes(opaque.len(), clear.len(), side)
     };

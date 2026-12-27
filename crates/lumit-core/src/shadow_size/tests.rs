@@ -54,6 +54,15 @@ fn put(doc: &mut Document, comp: Uuid, layers: Vec<Layer>) {
 }
 
 fn found(count: usize, size: u32, change: impl Fn(usize, &mut Layer)) -> Option<[u32; 2]> {
+    found_at(1.0, count, size, change)
+}
+
+fn found_at(
+    t: f64,
+    count: usize,
+    size: u32,
+    change: impl Fn(usize, &mut Layer),
+) -> Option<[u32; 2]> {
     let mut doc = Document::new();
     let (id, card) = (comp(&mut doc), solid(&mut doc, size));
     let made = |i| {
@@ -62,7 +71,7 @@ fn found(count: usize, size: u32, change: impl Fn(usize, &mut Layer)) -> Option<
         layer
     };
     put(&mut doc, id, (0..count).map(made).collect());
-    sides(&doc, doc.comp(id).unwrap())
+    sides(&doc, doc.comp(id).unwrap(), t)
 }
 
 #[test]
@@ -116,8 +125,29 @@ fn the_busiest_moment_sets_how_far_the_size_comes_down() {
     assert_eq!(found(289, 1920, |_, _| ()), Some([512, 512]));
     assert_eq!(found(72, 1920, through), Some([1024, 512]));
     assert_eq!(found(73, 1920, through), Some([512, 512]));
-    let apart = |i: usize, l: &mut Layer| l.switches.three_d = i % 2 == 0;
+    let apart = |i: usize, l: &mut Layer| l.switches.three_d = i.is_multiple_of(2);
     assert_eq!(found(200, 1920, apart), Some([512, 512]));
+}
+
+#[test]
+fn a_size_lasts_until_no_caster_is_left_on_screen() {
+    let cut = |i: usize, l: &mut Layer| {
+        if i < 10 {
+            l.out_point = CompTime(at(4));
+        } else {
+            l.in_point = CompTime(at(4));
+        }
+    };
+    assert_eq!(found_at(3.9, 400, 1920, cut), None);
+    assert_eq!(found_at(4.0, 400, 1920, cut), Some([512, 512]));
+    let held = |i: usize, l: &mut Layer| {
+        if i > 0 {
+            cut(i, l);
+        }
+    };
+    for t in [0.0, 3.9, 4.0, 9.0] {
+        assert_eq!(found_at(t, 400, 1920, held), Some([512, 512]));
+    }
 }
 
 #[test]
@@ -133,7 +163,7 @@ fn a_collapsed_comp_counts_every_layer_it_holds() {
         let mut other = held.clone();
         other.id = Uuid::now_v7();
         put(&mut doc, outer, vec![held.clone(), other]);
-        sides(&doc, doc.comp(outer).unwrap())
+        sides(&doc, doc.comp(outer).unwrap(), 1.0)
     };
     assert_eq!(count(&doc, &held), None);
     held.switches.collapse = true;

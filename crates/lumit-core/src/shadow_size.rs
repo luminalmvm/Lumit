@@ -23,6 +23,10 @@ struct Load {
 }
 
 impl Load {
+    fn casters(self) -> usize {
+        self.opaque + self.see_through
+    }
+
     fn with(self, o: Self) -> Self {
         Self {
             opaque: self.opaque + o.opaque,
@@ -52,10 +56,23 @@ impl Load {
 }
 
 #[must_use]
-pub fn sides(doc: &Document, comp: &Composition) -> Option<[u32; 2]> {
+pub fn sides(doc: &Document, comp: &Composition, t: f64) -> Option<[u32; 2]> {
     let comp = doc.comp(comp.id).unwrap_or(comp);
-    let most = busiest(doc, comp, &mut vec![comp.id]);
-    if most.opaque + most.see_through <= FEW_CASTERS {
+    let shots = shots(doc, comp, &mut vec![comp.id]);
+    let (_, most) = shots.into_iter().find(|(until, _)| t < *until)?;
+    sized(comp, most)
+}
+
+#[must_use]
+pub fn every_sides(doc: &Document, comp: &Composition) -> Vec<[u32; 2]> {
+    let comp = doc.comp(comp.id).unwrap_or(comp);
+    let shots = shots(doc, comp, &mut vec![comp.id]);
+    let each = shots.into_iter().filter_map(|(_, most)| sized(comp, most));
+    each.collect()
+}
+
+fn sized(comp: &Composition, most: Load) -> Option<[u32; 2]> {
+    if most.casters() <= FEW_CASTERS {
         return None;
     }
     let full = (most.longest.min(LARGEST) * 4 / 3)
@@ -80,7 +97,7 @@ pub fn fitted(mut side: u32, squares: usize, room: u64) -> u32 {
     side
 }
 
-fn busiest(doc: &Document, comp: &Composition, path: &mut Vec<Uuid>) -> Load {
+fn shots(doc: &Document, comp: &Composition, path: &mut Vec<Uuid>) -> Vec<(f64, Load)> {
     let solo = any_picture_solo(comp);
     let clocks = GroupClocks::new(comp);
     let headers = comp.groups.iter().filter(|g| header_live(g));
@@ -107,16 +124,22 @@ fn busiest(doc: &Document, comp: &Composition, path: &mut Vec<Uuid>) -> Load {
         }
     }
     edges.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let mut most = now;
-    for (_, arrives, load) in edges {
+    let (mut most, mut shots) = (now, Vec::new());
+    for (at, arrives, load) in edges {
         now = if arrives {
             now.with(load)
         } else {
             now.without(load)
         };
+        if now.casters() == 0 && most.casters() > 0 {
+            now.longest = 0;
+            shots.push((at, most));
+            most = now;
+        }
         most = most.or(now);
     }
-    most
+    shots.push((f64::INFINITY, most));
+    shots
 }
 
 fn load(
@@ -140,8 +163,10 @@ fn load(
         return own;
     };
     path.push(id);
-    let inside = busiest(doc, nested, path);
+    let inside = shots(doc, nested, path);
     path.pop();
+    let most = |a: Load, (_, b): (f64, Load)| a.or(b);
+    let inside = inside.into_iter().fold(Load::default(), most);
     if keyed {
         inside.or(own)
     } else {

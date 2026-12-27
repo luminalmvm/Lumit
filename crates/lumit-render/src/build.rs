@@ -693,7 +693,7 @@ fn comp_walk(
     let shadow_sides = if spliced {
         with.shadow_sides
     } else {
-        lumit_core::shadow_size::sides(doc, comp)
+        lumit_core::shadow_size::sides(doc, comp, t_comp)
     };
     let inner = Walk {
         shadow_sides,
