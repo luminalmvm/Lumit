@@ -809,6 +809,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// rebuilding them would throw the ring to red or to the left-hand corner.
   late Hsv _ring;
   late double _gain;
+  late double _max = widget.max;
 
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
@@ -850,6 +851,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     _hexTyped = false;
     setState(() {
       _was = _colour = widget.linear ? colour.onScreen : colour;
+      _max = [_max, _colour.r, _colour.g, _colour.b].reduce(math.max);
       _gain = _colour.gain;
       _ring = _ringFor(_colour);
       _hexController.text = formatHex(_colour.clipped);
@@ -869,9 +871,9 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
 
   void _apply(PickedColour next, {required bool settled, required Hsv ring}) {
     final clamped = PickedColour(
-      next.r.clamp(widget.min, widget.max),
-      next.g.clamp(widget.min, widget.max),
-      next.b.clamp(widget.min, widget.max),
+      next.r.clamp(widget.min, _max),
+      next.g.clamp(widget.min, _max),
+      next.b.clamp(widget.min, _max),
     );
     setState(() {
       _ring = ring;
@@ -1045,23 +1047,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           const SizedBox(height: 8),
           _presetRow(t),
         ],
-        // The last eight colours applied anywhere, newest first.
-        if (widget.recents.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          LumitTooltip(
-            message: l10n.swatchRecent,
-            child: Wrap(
-              key: const Key('colour-picker-recent'),
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final (i, colour) in widget.recents.indexed)
-                  _chip(t, Key('colour-picker-recent-$i'), colour),
-              ],
-            ),
-          ),
-        ],
-        if (widget.shelf != null) ...[
+        if (widget.recents.isNotEmpty || widget.shelf != null) ...[
           const SizedBox(height: 8),
           _shelfStrip(t),
         ],
@@ -1110,7 +1096,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               key: Key('colour-picker-$label'),
               value: _shown(channel),
               min: bytes ? 0 : _shown(widget.min),
-              max: bytes ? 255 : _shown(widget.max),
+              max: bytes ? 255 : _shown(_max),
               // A byte steps by one; a unit channel by a hundredth, so black to
               // white is a comfortable drag rather than a twitch.
               speed: bytes ? 1 : 0.01,
@@ -1235,17 +1221,21 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     widget.shelf?.write(next);
   }
 
-  /// The project's colour shelf: the colours kept for this project, then the
-  /// plus that keeps the one being edited. A click applies a colour; a
-  /// right-click or a long press offers to forget it.
-  ///
-  /// A [Wrap] rather than a row, so a shelf longer than the picker is wide
-  /// flows onto a second line instead of running off the edge.
+  /// The last eight colours applied anywhere, newest first, the colours kept
+  /// for this project, then the plus that keeps the one being edited. A click
+  /// applies a colour; a right-click or a long press on a kept one offers to
+  /// forget it.
   Widget _shelfStrip(LumitTheme t) => Wrap(
         key: const Key('colour-picker-shelf'),
         spacing: 4,
         runSpacing: 4,
         children: [
+          for (final (i, colour) in widget.recents.indexed)
+            if (!_shelf.any((s) => PickedColour(s.r, s.g, s.b) == colour))
+              LumitTooltip(
+                message: l10n.swatchRecent,
+                child: _chip(t, Key('colour-picker-recent-$i'), colour),
+              ),
           for (var i = 0; i < _shelf.length; i++)
             _chip(
               t,
@@ -1253,40 +1243,41 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
               PickedColour(_shelf[i].r, _shelf[i].g, _shelf[i].b),
               onMenu: (at) => _forgetMenu(at, i),
             ),
-          LumitTooltip(
-            message: l10n.swatchKeep,
-            child: GestureDetector(
-              key: const Key('colour-picker-shelf-add'),
-              onTap: () => _writeShelf([
-                ..._shelf,
-                BridgeSwatch(
-                  r: _colour.r,
-                  g: _colour.g,
-                  b: _colour.b,
-                  a: 1,
-                  name: '',
-                ),
-              ]),
-              child: HoverMark(
-                swells: true,
-                builder: (context, lit) => Container(
-                  width: 18,
-                  height: 18,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: t.surface0,
-                    borderRadius: BorderRadius.circular(t.tokens.rSm),
-                    border: Border.all(color: swatchEdge(t, lit)),
+          if (widget.shelf != null)
+            LumitTooltip(
+              message: l10n.swatchKeep,
+              child: GestureDetector(
+                key: const Key('colour-picker-shelf-add'),
+                onTap: () => _writeShelf([
+                  ..._shelf,
+                  BridgeSwatch(
+                    r: _colour.r,
+                    g: _colour.g,
+                    b: _colour.b,
+                    a: 1,
+                    name: '',
                   ),
-                  // The symbol, like the '#' beside the hex field: a mark, not
-                  // a word, so it is not a translated string.
-                  child: Text('+',
-                      style: t.small.copyWith(
-                          color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+                ]),
+                child: HoverMark(
+                  swells: true,
+                  builder: (context, lit) => Container(
+                    width: 18,
+                    height: 18,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.surface0,
+                      borderRadius: BorderRadius.circular(t.tokens.rSm),
+                      border: Border.all(color: swatchEdge(t, lit)),
+                    ),
+                    // The symbol, like the '#' beside the hex field: a mark, not
+                    // a word, so it is not a translated string.
+                    child: Text('+',
+                        style: t.small.copyWith(
+                            color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       );
 

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show mergeSort;
+import 'package:flutter/foundation.dart' show listEquals, mergeSort;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -82,6 +82,10 @@ class RampStop {
         stored: stored,
         was: was,
       );
+
+  bool get driven => stored?.position is BridgeScalar_Expression;
+
+  RampStop movedTo(double at) => driven ? this : copyWith(position: at);
 
   RampStop get held => RampStop(
         position: position,
@@ -275,6 +279,11 @@ class GradientRamp {
 
   List<RampStop> get stops => [start, end, ...between];
 
+  bool storedAs(GradientRamp other) =>
+      choice == other.choice &&
+      listEquals([for (final s in stops) s.stored],
+          [for (final s in other.stops) s.stored]);
+
   GradientRamp withStops(List<RampStop> stops) => copyWith(
       start: stops[0], end: stops[1], between: [...stops.skip(2)]);
 
@@ -432,7 +441,7 @@ class GradientRamp {
               final num a,
               final num opacity,
               final num midpoint,
-            ]) {
+            ] when row.every((v) => (v as num).isFinite)) {
           stops.add(RampStop(
             position: at.toDouble().clamp(0.0, 100.0),
             colour: BridgeColourRgba(

@@ -137,7 +137,7 @@ class RampLine {
 
   double? placeOf(Offset screen) {
     final run = to - from;
-    if (run.distanceSquared < 1e-6) return null;
+    if (run.distanceSquared < 1e-6 || map.depthAt(screen) == null) return null;
     final p = map.layerOf(screen) - from;
     return (p.dx * run.dx + p.dy * run.dy) / run.distanceSquared * 100;
   }

@@ -194,6 +194,13 @@ void main() {
     expect(GradientRamp.fromJson('no'), isNull);
   });
 
+  test('a number past counting costs its own row and no more', () {
+    final ramp = GradientRamp.fromJson(jsonDecode('{"stops":['
+        '[0,1,0,0,1,100,50],[50,1e999,0,0,1,100,50],[100,0,0,1,1,100,50]]}'))!;
+    expect(ramp.between, isEmpty);
+    expect(ramp.end.colour.b, 1);
+  });
+
   test('CSS from elsewhere is read, and anything else is not', () {
     List<double>? places(String text) =>
         GradientRamp.fromText(text)?.ordered.map((s) => s.position).toList();

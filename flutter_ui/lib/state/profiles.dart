@@ -721,16 +721,19 @@ class ProfilesState extends ChangeNotifier {
           }
           _place(Workspace.userWorkspaceDir(), data['workspaces']);
         case ProfileGroup.library:
-          final easings = data['easings'];
-          if (easings is String && easings != _text(CustomEasings.storeFile())) {
-            _writeText(CustomEasings.storeFile(), easings);
+          for (final (file, text) in [
+            (CustomEasings.storeFile(), data['easings']),
+            (SavedGradients.storeFile(), data['gradients']),
+          ]) {
+            final held = _text(file);
+            final next = text is String
+                ? text
+                : whole && held != null
+                    ? '[]'
+                    : held;
+            if (next != null && next != held) _writeText(file, next);
           }
           CustomEasings.reload();
-          final gradients = data['gradients'];
-          if (gradients is String &&
-              gradients != _text(SavedGradients.storeFile())) {
-            _writeText(SavedGradients.storeFile(), gradients);
-          }
           SavedGradients.reload();
         default:
       }

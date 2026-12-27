@@ -205,6 +205,7 @@ Future<void> showGradientEditor({
     ui = Provider.of<LumitUiState>(context, listen: false);
   } catch (_) {}
   final hand = ui?.rampInHand;
+  var closed = false;
   if (hand != null && id != null) {
     final stop = hand.value?.id == id ? hand.value!.stop : 0;
     hand.value = (id: id, stop: stop, ramp: null, open: true);
@@ -217,6 +218,7 @@ Future<void> showGradientEditor({
       live: live,
       ui: ui,
       id: id,
+      closed: () => closed,
       solidEnds: solidEnds,
       max: max,
       edits: RampEdits(
@@ -235,6 +237,7 @@ Future<void> showGradientEditor({
       ),
     ),
   );
+  closed = true;
   if (unsettled case final ramp?) edits.onCommit(ramp);
   edits.onCancel();
   if (hand?.value case final held? when held.id == id) {
@@ -260,6 +263,7 @@ class _GradientEditor extends StatefulWidget {
   final RampEdits edits;
   final LumitUiState? ui;
   final String? id;
+  final bool Function() closed;
   final bool solidEnds;
   final double max;
 
@@ -268,6 +272,7 @@ class _GradientEditor extends StatefulWidget {
     required this.edits,
     required this.ui,
     required this.id,
+    required this.closed,
     required this.solidEnds,
     required this.max,
   });
@@ -310,7 +315,7 @@ class _GradientEditorState extends State<_GradientEditor> {
 
   void _share([GradientRamp? ramp]) {
     final ui = widget.ui, id = widget.id;
-    if (ui == null || id == null) return;
+    if (ui == null || id == null || widget.closed()) return;
     _sharing = true;
     ui.rampInHand.value = (id: id, stop: _selected, ramp: ramp, open: true);
     _sharing = false;
@@ -319,7 +324,7 @@ class _GradientEditorState extends State<_GradientEditor> {
   void _onHand() {
     final hand = _hand;
     if (_sharing || hand == null || _hold != null || !mounted) return;
-    if (hand.stop != _selected) _settleTyping();
+    if (hand.stop != _selected) settleTyping();
     setState(() {
       _ramp = hand.ramp ?? _ramp;
       _selected = hand.stop.clamp(0, _ramp.stops.length - 1);
@@ -399,17 +404,11 @@ class _GradientEditorState extends State<_GradientEditor> {
     _share(next);
   }
 
-  void _settleTyping() {
-    if (!typingInField) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    FocusManager.instance.applyFocusChangesIfNeeded();
-  }
-
-  void _select(int index) {
+  void _select(int index, [GradientRamp? ramp]) {
     if (index == _selected) return;
-    _settleTyping();
+    settleTyping();
     setState(() => _selected = index);
-    _share(_moved ? _ramp : null);
+    _share(ramp);
   }
 
   double _x(double place) => _bar.left + place / 100 * _bar.width;
@@ -464,7 +463,7 @@ class _GradientEditorState extends State<_GradientEditor> {
 
   void _grab(PointerDownEvent e) {
     if (_hold != null) return;
-    _settleTyping();
+    settleTyping();
     _pointer = e.pointer;
     final local = e.localPosition;
     _pressedAt = local;
@@ -495,7 +494,7 @@ class _GradientEditorState extends State<_GradientEditor> {
       hit = (stop: _ramp.stops.length, middle: false);
       _made = _moved = true;
       _preview(_ramp.split(at));
-      _select(hit.stop);
+      _select(hit.stop, _ramp);
     }
     setState(() => _hold = hit);
     _escape.begin(_cancel);
@@ -523,7 +522,7 @@ class _GradientEditorState extends State<_GradientEditor> {
     }
     final away = math.max(_bar.top - local.dy, local.dy - _stripHeight);
     final next =
-        _ramp.withStop(hold.stop, stop.copyWith(position: snap(_at(x))));
+        _ramp.withStop(hold.stop, stop.movedTo(snap(_at(x))));
     final left = away > _pullOff ? next.removed(hold.stop) : null;
     setState(() {
       _pulledOff = left != null;
@@ -598,7 +597,7 @@ class _GradientEditorState extends State<_GradientEditor> {
   };
 
   void _place(double at) => _commit(_ramp.withStop(
-      _selected, _ramp.stops[_selected].copyWith(position: at)));
+      _selected, _ramp.stops[_selected].movedTo(at)));
 
   bool _placed(String? typed) {
     final at = typed == null ? null : '123456789='.indexOf(typed);
@@ -622,7 +621,11 @@ class _GradientEditorState extends State<_GradientEditor> {
   bool _takesKey(KeyEvent event) {
     final keys = HardwareKeyboard.instance;
     final key = event.logicalKey;
-    if (_hold != null) return _keys.contains(key);
+    if (_hold != null) {
+      return _keys.contains(key) ||
+          keys.isControlPressed ||
+          keys.isMetaPressed;
+    }
     if (keys.isAltPressed) return false;
     if (keys.isControlPressed || keys.isMetaPressed) {
       if (key == LogicalKeyboardKey.keyC) {
@@ -648,8 +651,8 @@ class _GradientEditorState extends State<_GradientEditor> {
       final to = stop.place + (keys.isShiftPressed ? by * 10 : by);
       _nudging = key;
       _sliding = true;
-      _preview(_ramp.withStop(
-          _selected, stop.copyWith(position: to.clamp(0.0, 100.0))));
+      _preview(
+          _ramp.withStop(_selected, stop.movedTo(to.clamp(0.0, 100.0))));
     }
 
     switch (key) {
@@ -943,7 +946,7 @@ class _GradientEditorState extends State<_GradientEditor> {
               (v) => stop.copyWith(opacity: v)),
         const SizedBox(width: 8),
         number('position', l10n.shapeGradientStopPosition, stop.place,
-            (v) => stop.copyWith(position: v)),
+            stop.movedTo),
         const Spacer(),
         _tool(t, 'pick', LumitIcons.eyedropper, l10n.gradientPick, _pickLine),
         _tool(t, 'reverse', LumitIcons.swap, l10n.gradientReverse,

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,10 +9,12 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/gradient_stops_popover.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:uuid/uuid.dart';
 
@@ -31,10 +34,14 @@ void main() {
         LumitUiState ui,
         LayerReference layer,
         CompositionReference comp,
+        String id,
         BridgeShapeItem Function() item,
       })> open(WidgetTester tester,
-      {List<BridgeGradientStop> Function(CompositionReference comp)?
-          stops}) async {
+      {List<BridgeGradientStop> Function(CompositionReference comp)? stops,
+      bool viewer = false,
+      bool editor = true}) async {
+    final wide = viewer ? 1200.0 : 60.0;
+    final size = viewer ? const Size(1280, 1400) : const Size(1280, 900);
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Scene');
     p.uiState.setSelectedComp(comp);
@@ -45,7 +52,12 @@ void main() {
       BridgeShapeItem(
         id: id,
         name: 'Square',
-        vertices: [corner(0, 0), corner(60, 0), corner(60, 60), corner(0, 60)],
+        vertices: [
+          corner(0, 0),
+          corner(wide, 0),
+          corner(wide, wide),
+          corner(0, wide),
+        ],
         closed: true,
         fill: _colour(1, 0, 0),
         stroke: null,
@@ -57,7 +69,7 @@ void main() {
         gradientColour: _colour(0, 0, 1),
         gradientStartX: _still(0),
         gradientStartY: _still(0),
-        gradientEndX: _still(60),
+        gradientEndX: _still(wide),
         gradientEndY: _still(0),
         gradientStartOpacity: _still(100),
         gradientEndOpacity: _still(100),
@@ -76,22 +88,25 @@ void main() {
       ),
     ]);
     p.uiState.model.refresh();
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     addTearDown(closeLumitPopups);
     await tester.pumpWidget(hostPanel(
-      child: const TimelinePanelFrb(),
+      child: Column(children: [
+        if (viewer) const SizedBox(height: 500, child: ViewerPanelFrb()),
+        const Expanded(child: TimelinePanelFrb()),
+      ]),
       state: p.state,
       uiState: p.uiState,
-      size: const Size(1280, 900),
+      size: size,
     ));
     await tester.pump();
     for (final key in [
       'tl-twirl-${layer.internallayerId}',
       'tl-group-${layer.internallayerId}/contents',
       'tl-shape-twirl-$id',
-      'tl-shape-gradientStops-$id',
+      if (editor) 'tl-shape-gradientStops-$id',
     ]) {
       final row = find.byKey(ValueKey<String>(key));
       await tester.ensureVisible(row);
@@ -99,12 +114,17 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
     }
-    expect(find.byKey(const ValueKey<String>('grad-editor')), findsOneWidget);
+    final row = '${layer.internallayerId}/contents/$id/gradientStops';
+    if (!editor) p.uiState.selectedProperties.value = [row];
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('grad-editor')),
+        editor ? findsOneWidget : findsNothing);
     return (
       state: p.state,
       ui: p.uiState,
       layer: layer,
       comp: comp,
+      id: row,
       item: () => layer.getShapeContents().items.single,
     );
   }
@@ -133,6 +153,169 @@ void main() {
     await tester.pumpAndSettle();
     return took;
   }
+
+  List<BridgeGradientStop> green(CompositionReference _) => [
+        BridgeGradientStop(
+            position: _still(40),
+            colour: _colour(0, 1, 0),
+            opacity: _still(100),
+            midpoint: 50),
+      ];
+
+  Finder ring(String id, int stop) =>
+      find.byKey(ValueKey<String>('viewer-ramp-stop-$id/$stop'));
+
+  Future<TestGesture> pull(WidgetTester tester, Offset from, double by) async {
+    final hand =
+        await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 5; i++) {
+      await hand.moveBy(Offset(by / 5, 0));
+      await tester.pump();
+    }
+    return hand;
+  }
+
+  Future<void> drag(WidgetTester tester, Offset from, double by) async {
+    await (await pull(tester, from, by)).up();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> undo(WidgetTester tester, LumitState state) async {
+    state.project!.undo();
+    state.notifyDocumentChanged();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> typeOpacity(WidgetTester tester) async {
+    final field = find.byKey(const ValueKey<String>('grad-stop-opacity'));
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(of: field, matching: find.byType(EditableText)), '30');
+    await tester.pump();
+  }
+
+  Offset onBar(WidgetTester tester, double percent) {
+    final bar = tester.getRect(find.byKey(const ValueKey<String>('grad-ramp')));
+    return Offset(
+        bar.left + 26 + (bar.width - 52) * percent / 100, bar.top + 24);
+  }
+
+  testWidgets('an undone drag stays undone when another colour is chosen',
+      (tester) async {
+    final p = await open(tester, viewer: true, stops: green);
+    await drag(tester, onBar(tester, 40), 40);
+    expect(still(p.item().gradientStops.single.position), greaterThan(50));
+    await press(tester, p.ui, LogicalKeyboardKey.arrowDown);
+    await undo(tester, p.state);
+    await press(tester, p.ui, LogicalKeyboardKey.digit9, types: '9');
+    expect(still(p.item().gradientEndPosition), 90);
+    expect(still(p.item().gradientStops.single.position), 40);
+  });
+
+  testWidgets('a colour in hand and an undo do not cross', (tester) async {
+    final p = await open(tester, viewer: true, stops: green);
+    final bar = await pull(tester, onBar(tester, 0), 40);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    expect(await press(tester, p.ui, LogicalKeyboardKey.keyZ), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await bar.up();
+    await tester.pumpAndSettle();
+    expect(still(p.item().gradientStartPosition), greaterThan(5));
+    await undo(tester, p.state);
+    expect(still(p.item().gradientStartPosition), 0);
+
+    await drag(tester, tester.getCenter(ring(p.id, 2)), 60);
+    expect(still(p.item().gradientStops.single.position), greaterThan(50));
+    final hand = await pull(tester, tester.getCenter(ring(p.id, 1)), -60);
+    await undo(tester, p.state);
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(still(p.item().gradientStops.single.position), 40);
+    expect(still(p.item().gradientEndPosition), 100);
+    expect(p.ui.rampInHand.value?.ramp, isNull);
+  });
+
+  testWidgets('a number typed is kept when a ring in the Viewer is dragged',
+      (tester) async {
+    for (final stop in [0, 2]) {
+      final p = await open(tester, viewer: true, stops: green);
+      await typeOpacity(tester);
+      await drag(tester, tester.getCenter(ring(p.id, stop)), 60);
+      expect(still(p.item().gradientStartOpacity), 30);
+      final at = stop == 0
+          ? p.item().gradientStartPosition
+          : p.item().gradientStops.single.position;
+      expect(still(at), greaterThan(stop == 0 ? 5 : 45));
+      closeLumitPopups();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the rings go when the editor closes on a typed number',
+      (tester) async {
+    final p = await open(tester, viewer: true, stops: green);
+    await typeOpacity(tester);
+    await tester.tapAt(const Offset(1270, 1390),
+        kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    p.ui.selectedProperties.value = [];
+    await tester.pumpAndSettle();
+    expect(still(p.item().gradientStartOpacity), 30);
+    expect(p.ui.rampInHand.value?.open, isFalse);
+    expect(ring(p.id, 0), findsNothing);
+  });
+
+  testWidgets('a ring in hand is put back when the tool or the marks go',
+      (tester) async {
+    final p =
+        await open(tester, viewer: true, editor: false, stops: green);
+    p.ui.workspace.interface.hideControlsWhilePlaying = true;
+    for (final (gone, back) in [
+      (
+        () => p.ui.tools.select(ToolMode.hand),
+        () => p.ui.tools.select(ToolMode.select)
+      ),
+      (() => p.ui.playing.value = true, () => p.ui.playing.value = false),
+    ]) {
+      final hand = await pull(tester, tester.getCenter(ring(p.id, 2)), 60);
+      gone();
+      await tester.pump();
+      await tester.pump();
+      expect(ring(p.id, 2), findsNothing);
+      await hand.up();
+      back();
+      await tester.pumpAndSettle();
+      expect(p.ui.rampInHand.value?.ramp, isNull);
+      await drag(tester, tester.getCenter(ring(p.id, 0)), 30);
+      expect(still(p.item().gradientStops.single.position), 40);
+      await undo(tester, p.state);
+    }
+  });
+
+  testWidgets('a colour an expression places stays where it is',
+      (tester) async {
+    const placed = BridgeScalar.expression(
+        '30', BridgeExpressionLanguage.javaScript);
+    final p = await open(tester,
+        viewer: true,
+        stops: (_) => [
+              BridgeGradientStop(
+                  position: placed,
+                  colour: _colour(0, 1, 0),
+                  opacity: _still(100),
+                  midpoint: 50),
+            ]);
+    final was = tester.getCenter(ring(p.id, 2));
+    for (final from in [was, onBar(tester, 30)]) {
+      final hand = await pull(tester, from, 40);
+      expect(tester.getCenter(ring(p.id, 2)), was);
+      await hand.up();
+      await tester.pumpAndSettle();
+      expect(p.item().gradientStops.single.position, placed);
+    }
+  });
 
   testWidgets('keys add, choose, move and remove a colour, one step each',
       (tester) async {

@@ -49,7 +49,12 @@ abstract final class SavedGradients {
     try {
       final file = storeFile();
       file.parent.createSync(recursive: true);
-      writeWhole(file, jsonEncode([for (final g in list) g.toJson()]));
+      writeWhole(
+          file,
+          jsonEncode([
+            for (final g in list)
+              {'name': jsonEncode(g.toJson()), ...g.toJson()},
+          ]));
     } catch (_) {}
   }
 }

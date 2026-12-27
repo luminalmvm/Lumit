@@ -305,6 +305,44 @@ void main() {
     expect(Directory(home).existsSync(), isFalse);
   });
 
+  test('a gradient kept on each of two machines stands on both', () {
+    _workspace('gradient-merge');
+    SavedGradients.reload();
+    GradientRamp ramp(String text) => GradientRamp.fromText(text)!;
+    final file = SavedGradients.storeFile();
+    SavedGradients.add(ramp('#f00 #00f'));
+    final base = file.readAsStringSync();
+    SavedGradients.add(ramp('#0f0 #00f'));
+    final here = file.readAsStringSync();
+    file.writeAsStringSync(base);
+    SavedGradients.add(ramp('#fff #000'));
+    final merged = mergeSettings({'gradients': base}, {'gradients': here},
+        {'gradients': file.readAsStringSync()}) as Map<String, dynamic>;
+    file.writeAsStringSync(merged['gradients'] as String);
+    SavedGradients.reload();
+    expect(SavedGradients.all, hasLength(3));
+  });
+
+  test('a profile with nothing kept takes nothing from the last one',
+      () async {
+    final w = _workspace('library-empty');
+    SavedGradients.reload();
+    CustomEasings.reload();
+    final profiles = ProfilesState(w, AccountState(), afterApply: () {});
+    addTearDown(profiles.dispose);
+    final mine = profiles.current..hadPro = true;
+    final theirs = profiles.add('Client desk');
+    await profiles.switchTo(theirs);
+    SavedGradients.add(GradientRamp.fromText('#f00 #00f')!);
+    CustomEasings.add('Theirs', easingPresets.first.curve);
+    await profiles.switchTo(mine);
+    expect(SavedGradients.all, isEmpty);
+    expect(CustomEasings.all, isEmpty);
+    await profiles.switchTo(theirs);
+    expect(SavedGradients.all, hasLength(1));
+    expect(CustomEasings.all, hasLength(1));
+  });
+
   test('edits on two machines merge setting by setting', () {
     const base = {
       'theme': 'dark',

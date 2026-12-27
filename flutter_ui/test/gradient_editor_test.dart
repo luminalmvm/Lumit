@@ -276,6 +276,21 @@ void main() {
     expect(find.byKey(_strip), findsNothing);
   });
 
+  testWidgets('an open colour keeps a colour brighter than white it turns to',
+      (tester) async {
+    final host = await _open(tester,
+        _two.copyWith(end: RampStop(position: 100, colour: _rgb(4, 2, 0.5))));
+    await tester.tap(find.byKey(const ValueKey('grad-stop-colour')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(_at(tester, 100));
+    await tester.pumpAndSettle();
+    final strip =
+        tester.getRect(find.byKey(const Key('colour-picker-strip')));
+    await tester.tapAt(strip.centerLeft + Offset(strip.width * 28 / 360, 0));
+    await tester.pumpAndSettle();
+    expect(host.kept.end.colour.r, closeTo(4, 0.05));
+  });
+
   testWidgets('a midpoint goes half way or to a hard edge from its menu',
       (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
