@@ -342,12 +342,6 @@ pub(crate) struct Packet {
 }
 
 impl Packet {
-    pub(crate) fn fits(&self, limit: u32) -> bool {
-        self.plain != TOO_LARGE_TO_SEND
-            && self.plain.len() <= limit as usize
-            && self.takes <= weigh::most(limit)
-    }
-
     pub(crate) fn wire(&self) -> &[u8] {
         if self.plain.len() < PACK_FROM {
             return &self.plain;

@@ -976,31 +976,31 @@ impl DocumentStore {
     }
 
     /// The host refused one of this guest's edits, so it is taken back out
-    /// from under the unanswered edits made after it. Answers the edit as it
-    /// was made. An error means the documents have drifted apart.
-    pub fn reject(&self, id: u64) -> Result<Option<Op>, OpError> {
+    /// from under the unanswered edits made after it. An error means the
+    /// documents have drifted apart.
+    pub fn reject(&self, id: u64) -> Result<(), OpError> {
         let mut journal = self.journal.lock();
         let Some(Shared {
             link: Link::Guest { pending },
             ..
         }) = journal.shared.as_mut()
         else {
-            return Ok(None);
+            return Ok(());
         };
         let Some(index) = pending.iter().position(|p| p.id == id) else {
-            return Ok(None);
+            return Ok(());
         };
         let mut doc = Document::clone(&self.snapshot());
         unwind(pending, &mut doc)?;
-        let (made, landed) = pending.remove(index).map(|p| (p.op, p.landed)).unzip();
+        let refused = pending.remove(index).and_then(|p| p.landed);
         relay(pending, &mut doc);
         self.current.store(Arc::new(doc));
         self.bump_revision();
         drop(journal);
-        if let Some((_, inverse)) = landed.flatten() {
+        if let Some((_, inverse)) = refused {
             self.notify(inverse, false);
         }
-        Ok(made)
+        Ok(())
     }
 
     /// This guest has lost its host. Edits go on being made and are kept, so

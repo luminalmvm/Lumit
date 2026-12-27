@@ -6,14 +6,13 @@
 
 use crate::bulk::{self, Footage, Held, Limits, Wanted};
 use crate::host::VERSION;
-use crate::kept::{self, Finding, Kept, Pair};
+use crate::kept::{Finding, Kept, Pair};
 use crate::local::{carry, place, sane, sane_document, settle};
 use crate::wire::{self, decode, encode, Message, Names, Out, Receiver, Sender, Waiting};
 use crate::{
     dialled, invite::Invite, invite::MAX_ADDRESSES, room, Ending, Event, Events, Person, Presence,
     ShareError, CLOUD_RELAY,
 };
-use lumit_core::ops::OpError;
 use lumit_core::shared::land;
 use lumit_core::shared::Conflict;
 use lumit_core::store::{Moved, RemoteTag, Tap};
@@ -324,7 +323,6 @@ struct Inner {
     hurry: AtomicBool,
     me: AtomicU32,
     link: Mutex<Option<(wire::Queue, TcpStream)>>,
-    too_large: Mutex<Vec<u64>>,
     presence: Mutex<Option<Presence>>,
     people: Mutex<Vec<Person>>,
     /// Edits held back by a merge, until the person chooses. Each is removed
@@ -357,7 +355,6 @@ impl Inner {
             hurry: AtomicBool::new(false),
             me: AtomicU32::new(0),
             link: Mutex::new(None),
-            too_large: Mutex::new(Vec::new()),
             presence: Mutex::new(None),
             people: Mutex::new(Vec::new()),
             conflicts: Mutex::new(Vec::new()),
@@ -680,12 +677,8 @@ impl Inner {
         let (op, was) = (op.clone(), Box::new(was.clone()));
         let submit = Message::Submit { id, op, was };
         let mut link = self.link.lock();
-        let bytes = encode(&submit, &self.seat.names).ok();
-        if bytes.as_ref().is_some_and(|b| !b.fits(wire::EDIT_LIMIT)) {
-            self.too_large.lock().push(id);
-            return;
-        }
-        let sent = bytes
+        let sent = encode(&submit, &self.seat.names)
+            .ok()
             .zip(link.as_ref())
             .is_some_and(|(bytes, (out, _))| out.try_send(Out::Bytes(bytes)).is_ok());
         if !sent {
@@ -693,16 +686,6 @@ impl Inner {
                 let _ = socket.shutdown(Shutdown::Both);
             }
         }
-    }
-
-    fn take_back(&self, id: u64) -> Result<(), OpError> {
-        let before = self.store.snapshot();
-        if let Some(made) = self.store.reject(id)? {
-            let dropped = crate::local::dropped(&[made], &before);
-            kept::keep_before(&before, 1, &dropped);
-            (self.events)(Event::Dropped(dropped));
-        }
-        Ok(())
     }
 
     /// Say something to the host that is not an edit, if it is there. What
@@ -819,7 +802,6 @@ impl Inner {
     fn link_up(self: &Arc<Self>, connected: Connected, room: usize) -> Option<Live> {
         let (out, outbox) = wire::queue(wire::OUTBOX + room, usize::MAX);
         *self.link.lock() = Some((out, connected.socket));
-        self.too_large.lock().clear();
         self.me.store(connected.you, Ordering::Relaxed);
         self.people.lock().clone_from(&connected.people);
         let writing = self.clone();
@@ -915,7 +897,7 @@ impl Inner {
                         // told there is anything to come back from.
                         let dropped = crate::local::dropped(&refused, &before);
                         if !conflicts.is_empty() || !refused.is_empty() {
-                            kept::keep_before(&before, refused.len(), &dropped);
+                            crate::kept::keep_before(&before, refused.len(), &dropped);
                         }
                         let refused = refused.len();
                         let held = {
@@ -980,10 +962,6 @@ impl Inner {
             let Ok(bytes) = receiver.read(wire::DOCUMENT_LIMIT) else {
                 break;
             };
-            let too_large = std::mem::take(&mut *self.too_large.lock());
-            if too_large.iter().any(|id| self.take_back(*id).is_err()) {
-                break;
-            }
             let message = decode(&bytes, &self.seat.names, self.seat.root.as_deref());
             if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
                 break;
@@ -1011,7 +989,7 @@ impl Inner {
                     }
                 }
                 Ok(Message::Rejected { id }) => {
-                    if self.take_back(id).is_err() {
+                    if self.store.reject(id).is_err() {
                         break;
                     }
                 }

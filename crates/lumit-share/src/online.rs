@@ -3035,11 +3035,7 @@ impl Inner {
                 line.limit = (flight.bytes / 2).max(1);
                 drop(line);
                 if let [(id, _)] = flight.edits[..] {
-                    let before = self.store.snapshot();
-                    let made = self.store.reject(id).ok()?;
-                    let dropped = crate::local::dropped(made.as_slice(), &before);
-                    kept::keep_before(&before, dropped.len(), &dropped);
-                    (self.events)(Event::Dropped(dropped));
+                    self.store.reject(id).ok()?;
                 }
                 self.wake();
             }

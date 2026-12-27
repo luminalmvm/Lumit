@@ -80,7 +80,7 @@ fn deliver(host: &End, guests: &[&End], order: &[usize]) {
                 }
                 Wire::Applied(tag, op) => guest.commit_remote(&op, None, tag).unwrap(),
                 Wire::Accepted(id) => assert!(guest.acknowledge(id), "in step with the host"),
-                Wire::Rejected(id) => assert!(guest.reject(id).unwrap().is_some()),
+                Wire::Rejected(id) => guest.reject(id).unwrap(),
             }
         }
         guests[g].heard.lock().clear();
@@ -260,10 +260,6 @@ fn an_edit_the_host_took_is_not_held_against_the_guest_that_made_it() {
     }
 }
 
-/// An edit made on top of a held one is held with it. Deleting an item
-/// the host's side renamed and then undoing the delete comes to nothing,
-/// so the undo is not judged on the host's document, where the item was
-/// never gone. Keeping mine puts my item back, and does not take it out.
 #[test]
 fn a_proxy_attached_while_away_is_still_there_after_the_return() {
     let seed = DocumentStore::new(Document::new());
@@ -310,6 +306,10 @@ fn a_proxy_attached_while_away_is_still_there_after_the_return() {
     );
 }
 
+/// An edit made on top of a held one is held with it. Deleting an item
+/// the host's side renamed and then undoing the delete comes to nothing,
+/// so the undo is not judged on the host's document, where the item was
+/// never gone. Keeping mine puts my item back, and does not take it out.
 #[test]
 fn an_edit_made_on_top_of_a_held_one_is_held_with_it() {
     let (doc, x, _) = two_solids();
