@@ -233,11 +233,11 @@ fn an_export_from_the_middle_of_a_shot_matches_the_preview() {
             (layer.in_point, layer.out_point) = (secs(from), secs(to));
         }
     }
-    let comp = scene.doc.comp(scene.comp).unwrap();
-    let side = |t| lumit_core::shadow_size::sides(&scene.doc, comp, t).unwrap()[0];
+    let doc = Arc::new(scene.doc);
+    let comp = doc.comp(scene.comp).unwrap();
+    let side = |t| lumit_core::shadow_size::sides(&doc, comp, t).unwrap()[0];
     assert_eq!([side(0.5), side(2.5)], [1024, 512]);
 
-    let doc = Arc::new(scene.doc);
     let mut preview = |frame: usize| {
         let (rgba, w, h) = shared
             .render_rgba(&doc, scene.comp, frame as u64, 1.0)

@@ -1,3 +1,7 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
 use uuid::Uuid;
 
 use crate::anim::Animation;
@@ -55,20 +59,31 @@ impl Load {
     }
 }
 
+type Shots = Arc<[(f64, Load)]>;
+
 #[must_use]
-pub fn sides(doc: &Document, comp: &Composition, t: f64) -> Option<[u32; 2]> {
+pub fn sides(doc: &Arc<Document>, comp: &Composition, t: f64) -> Option<[u32; 2]> {
     let comp = doc.comp(comp.id).unwrap_or(comp);
-    if !comp.layers.iter().any(may_cast) {
-        return None;
-    }
-    let shots = shots(doc, comp, &mut vec![comp.id]);
-    let (_, most) = shots.into_iter().find(|(until, _)| t < *until)?;
-    sized(comp, most)
+    let shots = kept_shots(doc, comp);
+    let (_, most) = shots.iter().find(|(until, _)| t < *until)?;
+    sized(comp, *most)
 }
 
-fn may_cast(l: &Layer) -> bool {
-    (l.switches.three_d && l.transform.material.casts_shadows != ShadowMode::Off)
-        || (l.switches.collapse && matches!(l.kind, LayerKind::Precomp { .. }))
+fn kept_shots(doc: &Arc<Document>, comp: &Composition) -> Shots {
+    thread_local! {
+        static KEPT: RefCell<(Weak<Document>, HashMap<Uuid, Shots>)> = RefCell::default();
+    }
+    let made = || shots(doc, comp, &mut vec![comp.id]).into();
+    if doc.comp(comp.id).is_none() {
+        return made();
+    }
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if !std::ptr::eq(kept.0.as_ptr(), Arc::as_ptr(doc)) {
+            *kept = (Arc::downgrade(doc), HashMap::new());
+        }
+        Arc::clone(kept.1.entry(comp.id).or_insert_with(made))
+    })
 }
 
 fn sized(comp: &Composition, most: Load) -> Option<[u32; 2]> {

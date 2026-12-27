@@ -170,7 +170,7 @@ pub(crate) fn feed_view_then(
 
 pub(crate) fn feed_shadow_sides(
     h: &mut blake3::Hasher,
-    doc: &Document,
+    doc: &Arc<Document>,
     comp: &Composition,
     t: f64,
 ) {

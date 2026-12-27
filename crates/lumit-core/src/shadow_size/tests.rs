@@ -71,6 +71,7 @@ fn found_at(
         layer
     };
     put(&mut doc, id, (0..count).map(made).collect());
+    let doc = Arc::new(doc);
     sides(&doc, doc.comp(id).unwrap(), t)
 }
 
@@ -152,15 +153,32 @@ fn a_size_lasts_until_no_caster_is_left_on_screen() {
         }
     };
     assert_eq!(found_at(3.9, 400, 1920, cut), None);
-    assert_eq!(found_at(4.0, 400, 1920, cut), Some([512, 512]));
+    assert_eq!(found_at(4.0, 400, 1920, cut), Some([512, 256]));
     let held = |i: usize, l: &mut Layer| {
         if i > 0 {
             cut(i, l);
         }
     };
     for t in [0.0, 3.9, 4.0, 9.0] {
-        assert_eq!(found_at(t, 400, 1920, held), Some([512, 512]));
+        assert_eq!(found_at(t, 400, 1920, held), Some([512, 256]));
     }
+}
+
+#[test]
+fn an_edit_works_the_size_out_again() {
+    let mut doc = Document::new();
+    let (id, card) = (comp(&mut doc), solid(&mut doc, 100));
+    put(
+        &mut doc,
+        id,
+        (0..17).map(|_| caster(card.clone())).collect(),
+    );
+    let mut doc = Arc::new(doc);
+    let size = |doc: &Arc<Document>| sides(doc, doc.comp(id).unwrap(), 1.0);
+    assert_eq!(size(&doc), Some([256, 256]));
+    let layers = &mut Arc::make_mut(&mut doc).comp_mut(id).unwrap().layers;
+    layers[0].switches.visible = false;
+    assert_eq!(size(&doc), None);
 }
 
 #[test]
@@ -176,6 +194,7 @@ fn a_collapsed_comp_counts_every_layer_it_holds() {
         let mut other = held.clone();
         other.id = Uuid::now_v7();
         put(&mut doc, outer, vec![held.clone(), other]);
+        let doc = Arc::new(doc);
         sides(&doc, doc.comp(outer).unwrap(), 1.0)
     };
     assert_eq!(count(&doc, &held), None);
