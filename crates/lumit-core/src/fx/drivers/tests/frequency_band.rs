@@ -29,6 +29,7 @@ impl AudioTap for Knocks {
             first: 0.0,
             step,
             db: db.collect(),
+            runs: Default::default(),
         })
     }
 }

@@ -43,7 +43,7 @@ impl<K: PartialEq, V: Clone> Kept<K, V> {
 }
 
 static SOUNDS: Mutex<Kept<Name, Slot>> = Mutex::new(Kept { used: Vec::new() });
-static TRACKS: Mutex<Kept<TrackName, Arc<[f32]>>> = Mutex::new(Kept { used: Vec::new() });
+static TRACKS: Mutex<Kept<TrackName, BandTrack>> = Mutex::new(Kept { used: Vec::new() });
 
 fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -145,33 +145,30 @@ impl DocumentAudio<'_> {
     pub(super) fn ranged(&self, want: &BandWant<'_>) -> Option<BandTrack> {
         let (name, heard) = self.named(want.layer, want.clip)?;
         let step = heard.grid.step_seconds();
-        let db = match want.range {
+        match want.range {
             BandRange::Fixed(low, high) => {
                 let key = (name, low.to_bits(), high.to_bits());
                 let held = lock(&TRACKS).get(&key);
-                held.unwrap_or_else(|| {
-                    let made: Arc<[f32]> = heard.grid.track_db(low, high).into();
+                Some(held.unwrap_or_else(|| {
+                    let db: Arc<[f32]> = heard.grid.track_db(low, high).into();
+                    let made = BandTrack::new(heard.first, step, db);
                     let mut tracks = lock(&TRACKS);
-                    tracks.used.push((key, Arc::clone(&made)));
-                    tracks.trim(TRACK_BYTES, |db| std::mem::size_of_val::<[f32]>(db));
+                    tracks.used.push((key, made.clone()));
+                    tracks.trim(TRACK_BYTES, BandTrack::bytes);
                     made
-                })
+                }))
             }
             BandRange::Moving { until, at } => {
                 let steps = ((until - heard.first) / step).ceil().max(0.0) as usize + 2;
-                (0..steps.min(heard.grid.steps()))
+                let db = (0..steps.min(heard.grid.steps()))
                     .map(|i| {
                         let (low, high) = at(heard.first + i as f64 * step);
                         heard.grid.level_db(i, low, high)
                     })
-                    .collect()
+                    .collect();
+                Some(BandTrack::new(heard.first, step, db))
             }
-        };
-        Some(BandTrack {
-            first: heard.first,
-            step,
-            db,
-        })
+        }
     }
 }
 

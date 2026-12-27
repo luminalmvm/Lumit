@@ -15,7 +15,7 @@ use crate::group::retime::GroupClocks;
 use crate::model::EffectValue;
 use lumit_fx_macros::Effect;
 
-use track::{follow, BandRange, BandWant, Reading, Shape};
+use track::{follow, follow_still, BandRange, BandWant, Reading, Shape};
 
 pub const MATCH_NAME: &str = "frequency_band";
 
@@ -207,16 +207,19 @@ fn reading(cx: &DriverCx<'_>, p: &FrequencyBand) -> (Reading, f64) {
         decay: row(5, t),
     };
     let still = shape(now);
-    let still_rows = !moving[2..].contains(&true);
     let frame = 1.0 / comp.frame_rate.fps().max(1.0);
     let mut held = (f64::NEG_INFINITY, still);
-    let found = follow(&track, now - delay, &mut |t| {
-        if !still_rows && t >= held.0 + frame {
-            let at = ((t + delay) / frame + 1e-6).floor() * frame - delay;
-            held = (at, shape(at));
-        }
-        held.1
-    });
+    let found = if moving[2..].contains(&true) {
+        follow(&track, now - delay, &mut |t| {
+            if t >= held.0 + frame {
+                let at = ((t + delay) / frame + 1e-6).floor() * frame - delay;
+                held = (at, shape(at));
+            }
+            held.1
+        })
+    } else {
+        follow_still(&track, now - delay, still)
+    };
     let since = found
         .opened
         .map_or(lt.max(0.0), |t| (lt - local(t + delay)).max(0.0));

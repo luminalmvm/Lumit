@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use uuid::Uuid;
 
@@ -23,6 +23,7 @@ pub struct BandTrack {
     pub first: f64,
     pub step: f64,
     pub db: Arc<[f32]>,
+    pub runs: Runs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,18 +64,18 @@ pub struct Reading {
 
 const REARM: f64 = 0.8;
 
-#[must_use]
-pub fn follow(track: &BandTrack, until: f64, shape_at: &mut dyn FnMut(f64) -> Shape) -> Reading {
-    let mut now = Reading::default();
-    if track.db.is_empty() || track.step <= 0.0 || until < track.first {
-        return now;
-    }
-    let mut before = 0.0;
-    let mut at = track.first - track.step;
-    let mut step = |now: &mut Reading, t: f64, db: f64| {
-        let shape = shape_at(t);
+#[derive(Debug, Clone, Copy)]
+struct Walk {
+    now: Reading,
+    before: f64,
+    at: f64,
+}
+
+impl Walk {
+    fn step(&mut self, first: f64, t: f64, db: f64, shape: Shape) {
+        let now = &mut self.now;
         let raw = shape.level(db);
-        let dt = t - at;
+        let dt = t - self.at;
         let level = raw.max(now.level * shape.release(dt));
         now.total += (now.level + level) * 0.5 * dt;
         now.level = level;
@@ -82,45 +83,142 @@ pub fn follow(track: &BandTrack, until: f64, shape_at: &mut dyn FnMut(f64) -> Sh
         if now.open {
             now.open = raw >= threshold * REARM;
         } else if raw >= threshold {
-            let share = if raw > before {
-                ((threshold - before) / (raw - before)).clamp(0.0, 1.0)
+            let share = if raw > self.before {
+                ((threshold - self.before) / (raw - self.before)).clamp(0.0, 1.0)
             } else {
                 1.0
             };
             now.open = true;
             now.count += 1;
-            now.opened = Some((at + share * dt).max(track.first));
+            now.opened = Some((self.at + share * dt).max(first));
         }
-        before = raw;
-        at = t;
-    };
-    let last = track.db.len() - 1;
-    let whole = ((until - track.first) / track.step + 1e-6).floor() as usize;
-    for (i, db) in track.db.iter().enumerate().take(whole + 1) {
-        step(
-            &mut now,
-            track.first + i as f64 * track.step,
-            f64::from(*db),
-        );
+        self.before = raw;
+        self.at = t;
     }
-    let done = whole.min(last);
-    let left = until - (track.first + done as f64 * track.step);
-    if left > track.step * 1e-6 {
-        let next = track.db.get(done + 1).copied().unwrap_or(SILENT_DB);
-        let share = (left / track.step).min(1.0);
-        let db = f64::from(track.db[done]) + f64::from(next - track.db[done]) * share;
-        if left <= track.step {
-            step(&mut now, until, db);
-        } else {
-            step(&mut now, track.first + (done + 1) as f64 * track.step, db);
-            let shape = shape_at(until);
-            let rest = left - track.step;
-            now.total += now.level * shape.decay.max(0.0) * (1.0 - shape.release(rest));
-            now.level *= shape.release(rest);
-            now.open = false;
+}
+
+type Run = ([u64; 4], Arc<[Walk]>);
+
+const MOST_RUNS: usize = 4;
+
+#[derive(Debug, Clone, Default)]
+pub struct Runs(Arc<Mutex<Vec<Run>>>);
+
+impl BandTrack {
+    #[must_use]
+    pub fn new(first: f64, step: f64, db: Arc<[f32]>) -> Self {
+        Self {
+            first,
+            step,
+            db,
+            runs: Runs::default(),
         }
     }
-    now
+
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        let runs = self.runs.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::size_of_val::<[f32]>(&self.db)
+            + runs
+                .iter()
+                .map(|(_, run)| std::mem::size_of_val::<[Walk]>(run))
+                .sum::<usize>()
+    }
+
+    fn time(&self, i: usize) -> f64 {
+        self.first + i as f64 * self.step
+    }
+
+    fn start(&self) -> Walk {
+        Walk {
+            now: Reading::default(),
+            before: 0.0,
+            at: self.first - self.step,
+        }
+    }
+
+    fn run(&self, shape: Shape) -> Arc<[Walk]> {
+        let key = [shape.floor, shape.ceiling, shape.threshold, shape.decay].map(f64::to_bits);
+        let mut runs = self.runs.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, run)) = runs.iter().find(|(k, _)| *k == key) {
+            return Arc::clone(run);
+        }
+        let mut walk = self.start();
+        let made: Arc<[Walk]> = self
+            .db
+            .iter()
+            .enumerate()
+            .map(|(i, db)| {
+                walk.step(self.first, self.time(i), f64::from(*db), shape);
+                walk
+            })
+            .collect();
+        if runs.len() >= MOST_RUNS {
+            runs.remove(0);
+        }
+        runs.push((key, Arc::clone(&made)));
+        made
+    }
+
+    fn nothing(&self, until: f64) -> bool {
+        self.db.is_empty() || self.step <= 0.0 || until < self.first
+    }
+
+    fn whole(&self, until: f64) -> usize {
+        let steps = ((until - self.first) / self.step + 1e-6).floor() as usize;
+        steps.min(self.db.len().saturating_sub(1))
+    }
+
+    fn finish(
+        &self,
+        mut walk: Walk,
+        until: f64,
+        shape_at: &mut dyn FnMut(f64) -> Shape,
+    ) -> Reading {
+        let done = self.whole(until);
+        let left = until - self.time(done);
+        if left <= self.step * 1e-6 {
+            return walk.now;
+        }
+        let next = self.db.get(done + 1).copied().unwrap_or(SILENT_DB);
+        let share = (left / self.step).min(1.0);
+        let db = f64::from(self.db[done]) + f64::from(next - self.db[done]) * share;
+        if left <= self.step {
+            walk.step(self.first, until, db, shape_at(until));
+            return walk.now;
+        }
+        let end = self.time(done + 1);
+        walk.step(self.first, end, db, shape_at(end));
+        let shape = shape_at(until);
+        let rest = left - self.step;
+        let now = &mut walk.now;
+        now.total += now.level * shape.decay.max(0.0) * (1.0 - shape.release(rest));
+        now.level *= shape.release(rest);
+        now.open = false;
+        walk.now
+    }
+}
+
+#[must_use]
+pub fn follow(track: &BandTrack, until: f64, shape_at: &mut dyn FnMut(f64) -> Shape) -> Reading {
+    if track.nothing(until) {
+        return Reading::default();
+    }
+    let mut walk = track.start();
+    for (i, db) in track.db.iter().enumerate().take(track.whole(until) + 1) {
+        let t = track.time(i);
+        walk.step(track.first, t, f64::from(*db), shape_at(t));
+    }
+    track.finish(walk, until, shape_at)
+}
+
+#[must_use]
+pub fn follow_still(track: &BandTrack, until: f64, shape: Shape) -> Reading {
+    if track.nothing(until) {
+        return Reading::default();
+    }
+    let walk = track.run(shape)[track.whole(until)];
+    track.finish(walk, until, &mut |_| shape)
 }
 
 const SILENT_DB: f32 = -120.0;

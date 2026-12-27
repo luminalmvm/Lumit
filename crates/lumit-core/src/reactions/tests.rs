@@ -10,7 +10,7 @@ use crate::fx::registry::AudioTap;
 use crate::model::{Document, ProjectItem};
 use crate::time::{Duration, FrameRate, Rational};
 
-struct Hits;
+pub(super) struct Hits;
 
 impl AudioTap for Hits {
     fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
@@ -30,6 +30,7 @@ impl AudioTap for Hits {
             first: 0.0,
             step: 0.01,
             db: db.collect(),
+            runs: Default::default(),
         })
     }
 }
