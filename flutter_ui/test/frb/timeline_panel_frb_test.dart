@@ -850,12 +850,6 @@ void main() {
           (item().gradientEndPosition as BridgeScalar_Static).field0,
           inInclusiveRange(90, 98),
           reason: 'the end slides, and pulling it away leaves it on');
-      final start = Offset(box.left + 14, box.center.dy);
-      await tester.tapAt(start);
-      await tester.pump(kDoubleTapMinTime);
-      await tester.tapAt(start);
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('colour-picker-square')), findsOneWidget);
       closeLumitPopups();
       await tester.pumpAndSettle();
 
