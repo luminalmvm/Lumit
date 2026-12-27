@@ -50,7 +50,7 @@ A new Flutter FFI plugin project.
       '-L/opt/homebrew/opt/ffmpeg@8/lib -L/usr/local/opt/ffmpeg@8/lib ' \
       '-L/opt/homebrew/opt/ffmpeg@8.1.2/lib -L/usr/local/opt/ffmpeg@8.1.2/lib ' \
       '-lavcodec -lavdevice -lavfilter -lavformat -lavutil -lswresample -lswscale ' \
-      '-framework AudioUnit -framework CoreAudio -framework CoreFoundation ' \
+      '-framework AVFoundation -framework AudioUnit -framework CoreAudio -framework CoreFoundation ' \
       '-framework IOSurface -framework Foundation -framework QuartzCore ' \
       '-framework Metal -framework CoreGraphics -framework CoreMIDI ' \
       '-lobjc -liconv',
