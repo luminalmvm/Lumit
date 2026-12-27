@@ -465,3 +465,30 @@ fn an_unpacked_composition_keeps_its_groups_and_their_speed() -> Checked<()> {
     }
     Ok(())
 }
+
+#[test]
+fn layers_split_together_stay_in_their_group() -> Checked<()> {
+    let project = LumitBridgeState::new_project(None)?;
+    let comp = project.new_composition("Scene".into(), None)?;
+    for _ in 0..3 {
+        comp.add_solid_layer(None)?;
+    }
+    let layers = comp.get_layers()?;
+    comp.group_layers(layers[..2].iter().map(|l| l.id()).collect(), "Pair".into())?;
+    let tails = comp.split_timeline_layers(layers.clone(), 10)?;
+    assert_eq!(tails.len(), 3);
+    let doc = comp.document()?;
+    let now = doc.comp(comp.id()).ok_or("comp")?;
+    let order: Vec<_> = tails
+        .iter()
+        .zip(&layers)
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    assert!(now
+        .layers
+        .iter()
+        .map(|l| l.id)
+        .eq(order.iter().map(|l| l.id())));
+    assert_eq!(now.groups[0].members.len(), 4);
+    Ok(())
+}
