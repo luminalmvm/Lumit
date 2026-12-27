@@ -1170,7 +1170,7 @@ pub(crate) fn respawn(effects: &[EffectInstance]) -> Vec<EffectInstance> {
     effects
         .iter()
         .map(|e| EffectInstance {
-            id: Uuid::now_v7(),
+            id: crate::edits::twin_id(e.id),
             ..e.clone()
         })
         .collect()

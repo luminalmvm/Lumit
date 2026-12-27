@@ -736,9 +736,17 @@ fn a_copied_layer_has_clips_of_its_own_and_keeps_its_wires() {
     };
     assert_eq!(*node, copy.graph.nodes[0].id);
     assert_eq!(*to, NodeRef::Effect(copy.effects[0].id));
+    let wiggle = |of: &Layer| lumit_core::fx::drivers::wiggle::seed_of(of.graph.nodes[0].id);
+    let shader = |of: &Layer| {
+        let id = of.effects[0].id.as_u128();
+        (id ^ (id >> 64)) as u32
+    };
+    assert_ne!(*node, row.graph.nodes[0].id);
+    assert_eq!((wiggle(&copy), shader(&copy)), (wiggle(&row), shader(&row)));
 
     let mut ties = ClipTies::new();
     let [first, second] = [(); 2].map(|()| layer_copy_among(&row, &mut ties).unwrap());
+    assert_ne!(wiggle(&first), wiggle(&row));
     let link = |layer: &Layer| match &layer.kind {
         LayerKind::Sequence { clips } => clips[0].link,
         _ => panic!("a Sequence layer"),

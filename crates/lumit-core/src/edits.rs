@@ -13,7 +13,7 @@ use lumit_core::time::{CompTime, Rational};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-pub(crate) use layer_copies::fresh_clip_ties;
+pub(crate) use layer_copies::{fresh_clip_ties, other_id, twin_id};
 pub use layer_copies::{layer_copies, layer_copy_among, ClipTies};
 
 mod precompose;
@@ -714,7 +714,7 @@ pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<()> {
         .map(serde_json::to_value)
         .collect::<Result<_, _>>()
         .ok()?;
-    refresh_ids(&mut values, comps.iter().map(|comp| comp.id));
+    refresh_ids(&mut values, comps.iter().map(|comp| comp.id), twin_id);
     for (comp, value) in comps.iter_mut().zip(values) {
         *comp = serde_json::from_value(value).ok()?;
     }
@@ -763,7 +763,7 @@ pub fn layer_copy_keeping(
     layer: &lumit_core::model::Layer,
     effect: Option<Uuid>,
 ) -> Option<lumit_core::model::Layer> {
-    let mut copy = layer_copy_as_tied(layer, effect)?;
+    let mut copy = layer_copy_as_tied(layer, effect, twin_id)?;
     fresh_clip_ties(std::slice::from_mut(&mut copy), &mut ClipTies::new());
     Some(copy)
 }
@@ -771,11 +771,13 @@ pub fn layer_copy_keeping(
 fn layer_copy_as_tied(
     layer: &lumit_core::model::Layer,
     effect: Option<Uuid>,
+    renamed: fn(Uuid) -> Uuid,
 ) -> Option<lumit_core::model::Layer> {
     let mut value = serde_json::to_value(layer).ok()?;
     refresh_ids(
         std::slice::from_mut(&mut value),
         std::iter::once(layer.id).chain(effect),
+        renamed,
     );
     let mut copy: lumit_core::model::Layer = serde_json::from_value(value).ok()?;
     copy.id = Uuid::now_v7();
@@ -784,18 +786,22 @@ fn layer_copy_as_tied(
     Some(copy)
 }
 
-pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<Item = Uuid>) {
+pub(crate) fn refresh_ids(
+    values: &mut [serde_json::Value],
+    keep: impl Iterator<Item = Uuid>,
+    renamed: fn(Uuid) -> Uuid,
+) {
     use serde_json::Value;
     use std::collections::HashMap;
 
-    fn collect(value: &Value, fresh: &mut HashMap<String, String>) {
+    fn collect(value: &Value, fresh: &mut HashMap<String, String>, renamed: fn(Uuid) -> Uuid) {
         match value {
             Value::Object(fields) => {
                 if let Some(Value::String(id)) = fields.get("id") {
-                    if Uuid::try_parse(id).is_ok() {
+                    if let Ok(was) = Uuid::try_parse(id) {
                         fresh
                             .entry(id.clone())
-                            .or_insert_with(|| Uuid::now_v7().to_string());
+                            .or_insert_with(|| renamed(was).to_string());
                     }
                 }
                 // A speaker is the same person in the copy, so a rename
@@ -804,9 +810,9 @@ pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<
                 fields
                     .iter()
                     .filter(kept)
-                    .for_each(|(_, v)| collect(v, fresh));
+                    .for_each(|(_, v)| collect(v, fresh, renamed));
             }
-            Value::Array(list) => list.iter().for_each(|v| collect(v, fresh)),
+            Value::Array(list) => list.iter().for_each(|v| collect(v, fresh, renamed)),
             _ => {}
         }
     }
@@ -843,7 +849,7 @@ pub(crate) fn refresh_ids(values: &mut [serde_json::Value], keep: impl Iterator<
     }
 
     let mut fresh = HashMap::new();
-    values.iter().for_each(|v| collect(v, &mut fresh));
+    values.iter().for_each(|v| collect(v, &mut fresh, renamed));
     for id in keep {
         fresh.remove(&id.to_string());
     }
