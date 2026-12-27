@@ -181,6 +181,6 @@ section below, and when the release note is written the lines move into it.
 - Keyframed speeds build up over time, where a change of speed made the motion jump: the Wiggly selector's **Wiggles/second**, Sprite flare's **Flicker speed**, TV signal's **Rate** and warp **Speed**, and Label points' **Scramble rate**.
 - Smooth, and particles, hear the sound at each moment they read, so motion driven through Audio level is steadier.
 - Random, TV signal, Label points and Block glitch change on the frame each step is due, where some came a frame late.
-- A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst starts on the frame **Begin at** names, where it could start one late.
+- A flash on beats lasts exactly the frames it is set to, where it could last one more. A Physical burst begins on the frame **Start** names, where it could start one late.
 - An outline that turns straight back on itself is rounded at the turn whichever way it heads, where some turns were cut flat.
 - An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
