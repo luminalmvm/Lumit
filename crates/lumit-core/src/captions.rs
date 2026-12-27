@@ -466,6 +466,15 @@ mod tests {
             assert_eq!(landed, edit(5, vec![cue("corrected", 6050, 6950)]));
             assert_eq!(inverse, theirs);
         }
+        let earlier_repeat = edit(0, vec![cue("c6", 1000, 1900)]);
+        let repeated = |change| Op::Batch {
+            ops: vec![earlier_repeat.clone(), change],
+        };
+        assert_eq!(
+            both(repeated(moved), corrected.clone()).unwrap(),
+            "c6 c2 c3 c4 c5 corrected c7"
+        );
+        assert_eq!(both(repeated(gone(5)), corrected), Err(OpError::BadIndex));
         let append = Op::EditCaptions {
             comp,
             layer,
@@ -478,6 +487,10 @@ mod tests {
         assert_eq!(both(gone(0), append).unwrap(), "c2 c3 c4 c5 c6 c7 last");
 
         let split = edit(5, vec![cue("left", 6000, 6400), cue("right", 6400, 6900)]);
+        assert_eq!(
+            both(retyped("correction"), split.clone()),
+            Err(OpError::BadIndex)
+        );
         assert_eq!(both(split.clone(), gone(5)), Err(OpError::BadIndex));
         assert_eq!(both(split.clone(), split), Err(OpError::BadIndex));
         let insert = Op::EditCaptions {

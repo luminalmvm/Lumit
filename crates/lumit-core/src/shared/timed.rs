@@ -103,13 +103,19 @@ fn locate<T: Timed>(here: &[T], at: usize, gone: &[T], added: &[T]) -> Result<us
         })
     };
     find(T::eq)
-        .or_else(|| find(|a, b| a.span() == b.span()))
         .or_else(|| {
-            if added.len() == gone.len() {
-                find(T::same_text)
-            } else {
-                None
+            if added.len() != gone.len() {
+                return None;
             }
+            find(|a, b| a.span() == b.span())
+                .or_else(|| {
+                    find(|a, b| {
+                        let (start, end) = a.span();
+                        let (from, to) = b.span();
+                        a.same_text(b) && start < to && from < end
+                    })
+                })
+                .or_else(|| find(T::same_text).filter(|found| *found == Ok(at)))
         })
         .unwrap_or(Err(OpError::BadIndex))
 }
