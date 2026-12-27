@@ -245,7 +245,8 @@ class _Lane extends State<TransitionLane> {
 
   _Span stretch(_Span s) {
     if (resizing != s || widget.axis.perFrame <= 0) return s;
-    final change = (dx / widget.axis.perFrame).round() * (left ? -1 : 1);
+    final edge = widget.axis.xOf(left ? s.start : s.end);
+    final change = widget.axis.travel(edge, dx).round() * (left ? -1 : 1);
     final limit =
         s.edge == null ? s.start + s.end : s.clip.endFrame - s.clip.startFrame;
     final len = (s.end - s.start + change * (s.edge == null ? 2 : 1))
@@ -375,7 +376,7 @@ class _Lane extends State<TransitionLane> {
           }
           final changed = await applyLibraryPreset(data.app, ui, data.item,
               target: (layer: widget.layer, clip: s.clip.id),
-              frame: s.edge == true ? s.clip.endFrame : s.clip.startFrame);
+              atEnd: s.edge == true);
           if (changed && mounted) select(s, open: false);
         },
         builder: (_, __, ___) => ListenableBuilder(

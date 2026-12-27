@@ -424,6 +424,7 @@ Future<bool> applyLibraryPreset(
   List<EffectTarget>? previewTargets,
   String? path,
   int? frame,
+  bool? atEnd,
   Offset? point,
 }) async {
   final preview = previewTargets != null;
@@ -504,9 +505,11 @@ Future<bool> applyLibraryPreset(
           final p = ui.model.placement(clips.first.clip.toString())!.clip;
           final selected =
               !preview && target == null ? ui.cutOverlap.value : null;
-          final end = selected?.clip == p.id
-              ? selected!.edge == true
-              : at - p.startFrame > p.endFrame - at;
+          final here = ui.frameOn(clips.first.layer, at);
+          final end = atEnd ??
+              (selected?.clip == p.id
+                  ? selected!.edge == true
+                  : here - p.startFrame > p.endFrame - here);
           final edit = setClipTransition(
               clip: p.id,
               endEdge: end,
