@@ -75,7 +75,7 @@ class _AudioControlsState extends State<AudioControls> {
                   rowKey: path,
                   fixedColumns: true),
               name: label(name),
-              control: PlayheadKeyedField(
+              control: ValueCell(child: PlayheadKeyedField(
                   fieldKey: ValueKey(path),
                   scalar: value,
                   comp: comp,
@@ -90,7 +90,7 @@ class _AudioControlsState extends State<AudioControls> {
                   reading: pan ? (v) => panLabel(v.toDouble()) : null,
                   suffix: pan ? null : ' ${l10n.unitSymbolDb}',
                   resetTo: 0,
-                  onWrite: write),
+                  onWrite: write)),
               lane: FxKeyLane(rowKey: path, scalars: [value], onWrite: put)),
           path,
           comp,
@@ -115,7 +115,7 @@ class _AudioControlsState extends State<AudioControls> {
           fxTwoColumnRow(
               context: context,
               name: label(l10n.audioGain),
-              control: DragValueField(
+              control: ValueCell(child: DragValueField(
                   value: gain ?? info.audioGainDb,
                   min: -24,
                   max: 24,
@@ -126,7 +126,7 @@ class _AudioControlsState extends State<AudioControls> {
                   onChanged: commit,
                   onChangeEnd: commit,
                   onChangeLive: (v) => setState(() => gain = v.toDouble()),
-                  onDragCancel: () => setState(() => gain = null))),
+                  onDragCancel: () => setState(() => gain = null)))),
         if (show(l10n.volume))
           field(l10n.volume, FoldVolumeRow(scalar: info.volumeDb, depth: 2)),
         if (show(l10n.audioPan))

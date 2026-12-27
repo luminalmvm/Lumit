@@ -313,7 +313,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                             widget.write(next);
                             widget.onChanged();
                           })
-                      : animated
+                      : ValueCell(child: animated
                       ? KeyedValueField(
                           fieldKey: fieldKey,
                           value: value,
@@ -347,7 +347,7 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                             _dropLive();
                             setState(() => _staged = null);
                           },
-                        ),
+                        )),
                 ),
                 SizedBox(width: widget.valueColumn.rightInset),
               ]),

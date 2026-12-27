@@ -115,8 +115,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
     final width = widget.valueColumn.width;
     if (source.counts) {
       final frame = _frame;
-      return SizedBox(
-        width: width,
+      return ValueCell(
         child: DragValueField(
           key: const ValueKey('tl-text-value'),
           value: switch (scalar) {

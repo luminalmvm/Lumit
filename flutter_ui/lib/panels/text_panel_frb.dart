@@ -813,7 +813,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   }) =>
       _named(
         SizedBox(
-          width: 72,
+          width: valueCellWidth,
           child: DragValueField(
             key: ValueKey<String>(keyName),
             value: value,

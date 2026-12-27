@@ -102,7 +102,7 @@ class FlowRowsFrb extends StatelessWidget {
           t,
           l10n.flowSmoothness,
           SizedBox(
-            width: _cellWidth,
+            width: valueCellWidth,
             child: DragValueField(
               key: const ValueKey('flow-smoothness'),
               value: p.smoothness,
@@ -235,7 +235,7 @@ class FlowRowsFrb extends StatelessWidget {
         t,
         label,
         SizedBox(
-          width: _cellWidth + 40,
+          width: choiceCellWidth,
           child: FlowChoice(
             keyName: keyName,
             options: options,
@@ -316,7 +316,6 @@ class FlowRowsFrb extends StatelessWidget {
                 onWrite: (next) => write([next]))
             : FlowRateControl(
                 shown: shown,
-                fieldWidth: _cellWidth,
                 onRate: writeRate,
               ),
       ),
@@ -394,14 +393,12 @@ class FlowChoice extends StatelessWidget {
 /// differ between the two homes, so they come in as parameters.
 class FlowRateControl extends StatelessWidget {
   final double shown;
-  final double fieldWidth;
   final double gap;
   final ValueChanged<double> onRate;
 
   const FlowRateControl({
     super.key,
     required this.shown,
-    required this.fieldWidth,
     this.gap = 6,
     required this.onRate,
   });
@@ -423,7 +420,7 @@ class FlowRateControl extends StatelessWidget {
     return Row(
       children: [
         SizedBox(
-          width: fieldWidth,
+          width: valueCellWidth,
           child: DragValueField(
             key: const ValueKey('flow-input-rate'),
             value: shown,
@@ -514,6 +511,3 @@ BridgeFlowParams flowParamsWith(
       hudGuard: hudGuard ?? p.hudGuard,
       always: always ?? p.always,
     );
-
-/// Matches the other property sections' cell width so values line up.
-const double _cellWidth = 78;
