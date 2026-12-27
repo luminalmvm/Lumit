@@ -25,6 +25,8 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
 import 'package:lumit_flutter/panels/fx_section.dart' show FxSelection;
 import 'package:lumit_flutter/panels/grade_actions.dart'
     show compShots, pickShots;
+import 'package:lumit_flutter/panels/gradient_stops_popover.dart'
+    show RampInHand;
 import 'package:lumit_flutter/panels/graph_maths.dart' show easyEase, newKeySide;
 import 'package:lumit_flutter/panels/key_ease_fields.dart' show KeyEaseClaim;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart'
@@ -5444,6 +5446,8 @@ class LumitUiState extends ChangeNotifier {
   /// The shell asks them first, and a key one takes goes no further, so
   /// `Ctrl+Z` takes back a point and does not also undo the document.
   final penKeys = <bool Function(KeyEvent event)>[];
+
+  final rampInHand = ValueNotifier<RampInHand?>(null);
 
   /// The view drawn at half its scale while it moves, because a picture
   /// asked during this move came slower than [_slowPicture], and how long

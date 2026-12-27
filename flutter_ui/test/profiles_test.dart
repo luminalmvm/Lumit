@@ -6,7 +6,9 @@ import 'dart:io' hide Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/state/custom_easings.dart';
+import 'package:lumit_flutter/state/saved_gradients.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/profiles.dart';
 import 'package:lumit_flutter/state/secret_store.dart';
@@ -79,7 +81,8 @@ void main() {
     settings.parent.createSync(recursive: true);
     File at(String name) =>
         File('${settings.parent.path}${Platform.pathSeparator}$name');
-    for (final name in ['workspace.json', 'profiles.json', 'easings.json']) {
+    const kept = ['workspace.json', 'profiles.json', 'easings.json', 'gradients.json'];
+    for (final name in kept) {
       at(name).writeAsStringSync('$name {"ends": here,}');
     }
     workspace
@@ -90,7 +93,8 @@ void main() {
     addTearDown(profiles.dispose);
     CustomEasings.reload();
     CustomEasings.add('Mine', easingPresets.first.curve);
-    for (final name in ['workspace.json', 'profiles.json', 'easings.json']) {
+    SavedGradients.add(GradientRamp.fromText('#fff #000')!);
+    for (final name in kept) {
       expect(jsonDecode(at(name).readAsStringSync()), isNotNull);
       expect(at('$name.bad').readAsStringSync(), startsWith(name));
     }

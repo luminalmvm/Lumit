@@ -33,6 +33,7 @@ import '../theme/theme_file.dart';
 
 import 'account.dart';
 import 'custom_easings.dart';
+import 'saved_gradients.dart';
 import 'secret_store.dart';
 import 'workspace.dart';
 import 'package:lumit_flutter/state/platform.dart'
@@ -619,6 +620,9 @@ class ProfilesState extends ChangeNotifier {
         data['workspaces'] = _files(Workspace.userWorkspaceDir());
       case ProfileGroup.library:
         data['easings'] = _text(CustomEasings.storeFile());
+        if (_text(SavedGradients.storeFile()) case final gradients?) {
+          data['gradients'] = gradients;
+        }
       default:
     }
     // Through text and back, so what is compared and kept is exactly what a
@@ -722,6 +726,12 @@ class ProfilesState extends ChangeNotifier {
             _writeText(CustomEasings.storeFile(), easings);
           }
           CustomEasings.reload();
+          final gradients = data['gradients'];
+          if (gradients is String &&
+              gradients != _text(SavedGradients.storeFile())) {
+            _writeText(SavedGradients.storeFile(), gradients);
+          }
+          SavedGradients.reload();
         default:
       }
     }

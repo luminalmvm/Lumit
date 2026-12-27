@@ -13,6 +13,8 @@ import 'layer_fold_frb.dart' show stillColour;
 
 const int maxGradientStops = 16;
 
+const int _mostPicked = 8;
+
 const int oklabMixing = 0;
 const int oklchMixing = 1;
 const int rgbMixing = 2;
@@ -399,6 +401,99 @@ class GradientRamp {
       out.add((b.place, b.shown));
     }
     return out;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'mixing': choice,
+        'stops': [
+          for (final s in [start, ...between, end])
+            [
+              s.position,
+              s.colour.r,
+              s.colour.g,
+              s.colour.b,
+              s.colour.a,
+              s.opacity,
+              s.midpoint,
+            ],
+        ],
+      };
+
+  static GradientRamp? fromJson(Object? json) {
+    if (json case {'stops': final List<dynamic> rows}) {
+      final stops = <RampStop>[];
+      for (final row in rows) {
+        if (row
+            case [
+              final num at,
+              final num r,
+              final num g,
+              final num b,
+              final num a,
+              final num opacity,
+              final num midpoint,
+            ]) {
+          stops.add(RampStop(
+            position: at.toDouble().clamp(0.0, 100.0),
+            colour: BridgeColourRgba(
+                r: r.toDouble(),
+                g: g.toDouble(),
+                b: b.toDouble(),
+                a: a.toDouble()),
+            opacity: opacity.toDouble().clamp(0.0, 100.0),
+            midpoint: midpoint.toDouble().clamp(0.0, 100.0),
+          ));
+        }
+      }
+      final mixing = json['mixing'];
+      return _fromStops(stops, mixing is int ? mixing.clamp(0, 3) : 0);
+    }
+    return null;
+  }
+
+  GradientRamp following(List<Color> line) {
+    double place(int i) => i / (line.length - 1) * 100;
+    final seen = [
+      for (final c in line)
+        switch (PickedColour.of(c).inLinear) {
+          final p => (p.r, p.g, p.b),
+        },
+    ];
+    final labs = [for (final c in seen) oklabOf(c)];
+    RampStop stop(int i) => RampStop(
+          position: place(i),
+          colour: BridgeColourRgba(
+              r: seen[i].$1, g: seen[i].$2, b: seen[i].$3, a: 1),
+        );
+    final marks = [0, line.length - 1];
+    while (true) {
+      final ramp = GradientRamp(
+        start: stop(marks.first),
+        end: stop(marks.last),
+        between: [
+          for (final i in marks.sublist(1, marks.length - 1)) stop(i),
+        ],
+        choice: choice,
+        project: project,
+        display: display,
+      );
+      if (marks.length == _mostPicked) return taking(ramp);
+      var far = 0.03, next = -1;
+      for (final (i, lab) in labs.indexed) {
+        final c = ramp.at(place(i)).colour;
+        final (l, a, b) = oklabOf((c.r, c.g, c.b));
+        final off = math.sqrt(math.pow(l - lab.$1, 2) +
+            math.pow(a - lab.$2, 2) +
+            math.pow(b - lab.$3, 2));
+        if (off <= far || marks.contains(i)) continue;
+        far = off;
+        next = i;
+      }
+      if (next < 0) return taking(ramp);
+      marks
+        ..add(next)
+        ..sort();
+    }
   }
 
   static GradientRamp? _fromStops(List<RampStop> stops, int choice) =>

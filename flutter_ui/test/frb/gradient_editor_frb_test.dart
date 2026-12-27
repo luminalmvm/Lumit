@@ -113,7 +113,7 @@ void main() {
 
   Future<bool> press(
       WidgetTester tester, LumitUiState ui, LogicalKeyboardKey key,
-      {int repeats = 0}) async {
+      {int repeats = 0, String? types}) async {
     var took = false;
     bool shell(KeyEvent event) {
       if (event is! KeyUpEvent &&
@@ -124,7 +124,7 @@ void main() {
     }
 
     HardwareKeyboard.instance.addHandler(shell);
-    await tester.sendKeyDownEvent(key);
+    await tester.sendKeyDownEvent(key, character: types);
     for (var i = 0; i < repeats; i++) {
       await tester.sendKeyRepeatEvent(key);
     }
@@ -175,6 +175,23 @@ void main() {
     closeLumitPopups();
     await tester.pumpAndSettle();
     expect(await press(tester, p.ui, LogicalKeyboardKey.delete), isFalse);
+  });
+
+  testWidgets('1 to 9 and = put a stop in place', (tester) async {
+    final p = await open(tester);
+    await press(tester, p.ui, LogicalKeyboardKey.enter);
+    double place() => still(p.item().gradientStops.single.position);
+    expect(await press(tester, p.ui, LogicalKeyboardKey.digit3, types: '3'),
+        isTrue);
+    expect(place(), 30);
+    await press(tester, p.ui, LogicalKeyboardKey.equal, types: '=');
+    expect(place(), 50);
+    await press(tester, p.ui, LogicalKeyboardKey.arrowDown);
+    await press(tester, p.ui, LogicalKeyboardKey.numpad9, types: '9');
+    expect(still(p.item().gradientEndPosition), 90);
+    await press(tester, p.ui, LogicalKeyboardKey.equal, types: '=');
+    expect(still(p.item().gradientEndPosition), 90,
+        reason: 'an end has one neighbour');
   });
 
   testWidgets('an end taken off hands its place on with its neighbour\'s keys',
@@ -256,7 +273,7 @@ void main() {
     }
     await again.up();
     await tester.pumpAndSettle();
-    expect(p.item().gradientMidpoints.first, inInclusiveRange(88, 92));
+    expect(p.item().gradientMidpoints.first, closeTo(50 + 96 / 238 * 100, 0.5));
     p.state.project!.undo();
     p.state.notifyDocumentChanged();
     await tester.pumpAndSettle();

@@ -259,6 +259,11 @@ axis, and with **Snap to guides** on a point lands on the guides, the frame, the
 edges and the other point. `Ctrl` suspends snapping. A keyed point takes a keyframe at the
 playhead. The outline's points show while one of the **Stroke** rows is selected.
 
+On a Linear or Radial ramp the line also carries the gradient's colours, each a ring where
+that colour sits, from 0 per cent at one end of the line to 100 at the other. Drag a ring to
+slide its colour along. `Shift` moves it in steps of 5 per cent and `Escape` puts it back.
+Drag the arc outside either end to move the point itself.
+
 An outline takes a gradient from **Stroke gradient**, under **Stroke**, which is Flat,
 Linear, Radial, Angle or Along the path. The ramp runs from the Stroke colour to the
 **Stroke gradient colour**, and has the fill ramp's rows over again, each with **Stroke** in
@@ -278,7 +283,7 @@ Click the ramp on the **Gradient stops** row to open its editor. The handles at 
 are the Fill and the Gradient colour. **Stroke gradient stops** opens the same editor on
 the outline's ramp, between the Stroke and the Stroke gradient colour.
 
-<Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends." />
+<Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends and three gradients kept." />
 
 - Click the ramp to add a stop. It takes the colour there at the playhead, so the picture
   does not change until you change the stop.
@@ -286,20 +291,31 @@ the outline's ramp, between the Stroke and the Stroke gradient colour.
   cent, and `Alt` leaves the handle where it is and drags a copy.
 - Drag a handle away from the ramp, or press **Remove**, to take it off. Take an end off and
   the stop nearest it becomes the end. A gradient keeps two colours at least.
+- The same handles are on the picture while the editor is open, and dragging them there
+  leaves it open.
 - Drag the dot between two handles to move their midpoint, where the two colours mix
   evenly. It catches half way, and at the far end the first colour holds until the
-  second, for a hard step. Click the dot to add a stop there.
+  second, for a hard step. Click the dot to add a stop there, or right-click it for
+  **Halfway** and **Hard edge**.
 - Double-click a handle for its colour. **Colour**, **Opacity** and **Position** below the
-  ramp are the selected handle's.
+  ramp are the selected handle's. An open colour picker stays open and follows the handle
+  you select.
+- **Pick a gradient**, the eyedropper, takes a whole gradient from the window. Drag a line
+  across the colours you want, and the gradient follows them with eight at most. Right-click
+  or press `Escape` to put it away.
 - **Colour mixing** is the gradient's own row, and the ramp is drawn mixed that way.
 - **Reverse** turns the gradient round. Right-click the ramp for **Space evenly**, which
   puts the stops the same distance apart, and for **Copy gradient** and **Paste gradient**.
   The ramp in the Timeline has the same menu. A copy goes to the clipboard as CSS, and a
   paste takes a CSS gradient or a list of hex colours as well.
+- The row at the bottom holds the gradients you keep, for any project. **+**, **Keep
+  gradient**, adds the one being edited, a click uses one, and right-click ▸ **Forget this
+  gradient** removes it. They are saved with your [profile](/use/profiles/).
 
 With the editor open, `Left` and `Right` move the selected handle by 1 per cent, or by 10
 with `Shift`. `Up` and `Down` select the handle before or after it, `Enter` adds a stop
-beside it and `Delete` takes it off.
+beside it and `Delete` takes it off. `1` to `9` put it at 10 to 90 per cent, and `=` puts it
+midway between the handles either side.
 
 Each stop also has three rows in the Timeline, **Stop 1 position**, **Stop 1 colour** and
 **Stop 1 opacity** for the first, and all three are animatable. The ramp shows its colours

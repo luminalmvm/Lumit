@@ -22,6 +22,7 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
@@ -186,11 +187,17 @@ void main() {
 
       final map = boxOf(tester, shape).map;
       final stage = tester.getTopLeft(find.byType(ViewerGizmoLayer));
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(50, 120));
+      Finder ring(int stop) => find.byKey(
+          ValueKey<String>('viewer-ramp-stop-$row/gradientStops/$stop'));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(50, 120));
+      near(tester.getCenter(ring(1)), stage + map.toScreen(140, 60));
 
       Future<TestGesture> pull(ShapeValue end) async {
-        final hand = await tester.startGesture(tester.getCenter(mark(end)),
+        final way = tester.getCenter(ring(1)) - tester.getCenter(ring(0));
+        final (at, out) = end == ShapeValue.gradientEndX
+            ? (tester.getCenter(ring(1)), way)
+            : (tester.getCenter(ring(0)), -way);
+        final hand = await tester.startGesture(at + out / out.distance * 15,
             kind: PointerDeviceKind.mouse);
         for (var i = 0; i < 4; i++) {
           await hand.moveBy(const Offset(5, 3));
@@ -199,10 +206,10 @@ void main() {
         return hand;
       }
 
-      final from = tester.getCenter(mark(ShapeValue.gradientEndX));
+      final from = tester.getCenter(ring(1));
       final to = map.layerOf(map.toScreen(140, 60) + const Offset(20, 12));
       final hand = await pull(ShapeValue.gradientEndX);
-      near(tester.getCenter(mark(ShapeValue.gradientEndX)),
+      near(tester.getCenter(ring(1)),
           from + const Offset(20, 12));
       await hand.up();
       await tester.pumpAndSettle();
@@ -224,8 +231,7 @@ void main() {
       await dropped.up();
       await tester.pumpAndSettle();
       expect(now().gradientStartX, item.gradientStartX);
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(50, 120));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(50, 120));
 
       shape.setShapeContents(
           contents: shape.getShapeContents().withItem(
@@ -237,8 +243,86 @@ void main() {
           at: null);
       p.uiState.model.refresh();
       await tester.pump();
-      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
-          stage + map.toScreen(30, 120));
+      near(tester.getCenter(ring(0)), stage + map.toScreen(30, 120));
+    });
+
+    testWidgets("a gradient's stops slide along its line, right to the ends",
+        (tester) async {
+      final p = withComp();
+      const at = BridgeScalar.static_;
+      final item = shapeItemWith(_square(),
+          gradient: 1,
+          gradientColour: _square().fill,
+          gradientStartX: at(420),
+          gradientStartY: at(220),
+          gradientEndX: at(580),
+          gradientEndY: at(300),
+          gradientStops: [
+            BridgeGradientStop(
+                position: at(40),
+                colour: _square().fill!,
+                opacity: at(100),
+                midpoint: 50),
+          ]);
+      final shape = p.comp.addShapeLayer(name: 'Square', contents: [item]);
+      final id = '${shape.internallayerId}/contents/${item.id}/gradientStops';
+      p.uiState.selectedProperties.value = [id];
+      await mount(tester, p);
+      BridgeShapeItem now() => shape.getShapeContents().items.single;
+      double place() =>
+          (now().gradientStops.single.position as BridgeScalar_Static).field0;
+      Offset ring(int stop) => tester.getCenter(
+          find.byKey(ValueKey<String>('viewer-ramp-stop-$id/$stop')));
+      final start = ring(0), end = ring(1);
+      near(ring(2), Offset.lerp(start, end, 0.4)!);
+
+      Future<TestGesture> pull(int stop, Offset to) async {
+        final from = ring(stop);
+        final hand = await tester.startGesture(from,
+            kind: PointerDeviceKind.mouse);
+        for (final k in [0.3, 0.6, 1.0]) {
+          await hand.moveTo(Offset.lerp(from, to, k)!);
+          await tester.pump();
+        }
+        return hand;
+      }
+
+      final hand = await pull(2, end + const Offset(30, 40));
+      near(ring(2), end);
+      expect(p.uiState.rampInHand.value?.ramp?.between.single.position, 100);
+      expect(place(), 40, reason: 'nothing is written while it slides');
+      await hand.up();
+      await tester.pumpAndSettle();
+      expect(place(), 100);
+      p.state.project!.undo();
+      expect(place(), 40, reason: 'one step to undo');
+      p.uiState.model.refresh();
+      await tester.pump();
+
+      final gone = await pull(2, start);
+      near(ring(2), start);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gone.up();
+      await tester.pumpAndSettle();
+      expect(place(), 40);
+      near(ring(2), Offset.lerp(start, end, 0.4)!);
+
+      await (await pull(0, Offset.lerp(start, end, 0.25)!)).up();
+      await tester.pumpAndSettle();
+      expect((now().gradientStartPosition as BridgeScalar_Static).field0,
+          closeTo(25, 0.1));
+      expect(now().gradientStartX, item.gradientStartX,
+          reason: 'the line stays where it is');
+
+      shape.setShapeContents(
+          contents: shape
+              .getShapeContents()
+              .withItem(item.id, (was) => shapeItemWith(was, gradient: 4)),
+          at: null);
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.byKey(ValueKey<String>('viewer-ramp-stop-$id/0')),
+          findsNothing);
     });
 
     testWidgets('a widening outline keeps the box round the picture',
