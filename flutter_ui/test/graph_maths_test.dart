@@ -696,4 +696,65 @@ void envelopeShapeTests() {
     expect(sidesTogether(alone, 1, acceleration: true), isFalse);
     expect(evaluateKeys(alone, 3), closeTo(evaluateKeys(met, 3), 1e-3));
   });
+
+  test('a key planted on a fast curve far along the time is one point', () {
+    const ease = BridgeSideInterp.bezier(
+        BridgeBezierSide(speed: 24000, influence: 0.3));
+    final keys = [
+      key(3600, 1, 0, interpOut: ease),
+      key(3604, 1, 90000, interpIn: ease),
+    ];
+    for (var at = 1; at < 100; at++) {
+      final grown = keysWithKeyOnCurve(keys, rat(90000 + at, 25));
+      expect(sidesTogether(grown, 1), isTrue, reason: 'at $at');
+    }
+  });
+
+  test('parting a point keeps its arriving side as it was', () {
+    final keys = [key(0, 1, 0), key(2, 1, 100), key(5, 1, 250)];
+    final parted = keyWithSidesApart(keys, 1);
+    expect(parted.interpIn, isA<BridgeSideInterp_Linear>());
+    expect(sidesTogether([keys[0], parted, keys[2]], 1), isFalse);
+    final still = [key(0, 1, 5), key(2, 1, 5), key(4, 1, 5)];
+    final (lo, hi) = fitSpeedRange([
+      [still[0], keyWithSidesApart(still, 1), still[2]]
+    ]);
+    expect(hi - lo, greaterThan(0.1),
+        reason: 'the first step apart does not fill the graph');
+  });
+
+  test('joining on acceleration keeps how long both sides are', () {
+    BridgeSideInterp side(double speed, double influence) =>
+        BridgeSideInterp.bezier(
+            BridgeBezierSide(speed: speed, influence: influence));
+    final keys = [
+      key(0, 1, 0),
+      key(2, 1, 100, interpIn: side(0, 0.7), interpOut: side(0, 0.2)),
+      key(5, 1, 130),
+    ];
+    final met = keyWithOneAcceleration(keys, 1)!;
+    expect(sideInfluence(met.interpIn), closeTo(0.7, 1e-9));
+    expect(sideInfluence(met.interpOut), closeTo(0.2, 1e-9));
+  });
+
+  test('a shaped span played backwards keeps both its handles', () {
+    final shaped = setEnvelopeReach(
+        setEnvelopeReach(base, 0, 0.34, isOut: true), 1, 0.2,
+        isOut: false);
+    final back = reversedKeys(shaped, (s) => rat((s * 1000).round(), 1000));
+    final was = envelopeCurves(shaped).first;
+    final curve = envelopeCurves(back).last;
+    expect(curve.out, closeTo(was.into, 1e-9));
+    expect(curve.into, closeTo(was.out, 1e-9));
+  });
+
+  test('a ramp from a point where the speed jumps keeps the arriving speed',
+      () {
+    final jump =
+        setEnvelopeSpeed(setEnvelopeApart(base, 1, true), 1, 50, isOut: true);
+    final ramped = rampEnvelope(jump, 4, 6, 400, SpeedCurve.linear,
+        (s) => rat((s * 1000).round(), 1000));
+    expect(at(ramped, 3.99), closeTo(at(jump, 3.99), 1e-3));
+    expect(at(ramped, 4.001), closeTo(50, 1));
+  });
 }

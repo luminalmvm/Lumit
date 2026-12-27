@@ -804,11 +804,11 @@ double sideSpeedAtKey(List<BridgeKeyframe> keys, int index,
 }
 
 bool sameSpeed(double a, double b) =>
-    (a - b).abs() < math.max(1e-9, a.abs() * 1e-13);
+    (a - b).abs() < math.max(1e-9, a.abs() * 1e-9);
 
 /// Two sides this far apart are drawn as two points, so the choice is kept in
 /// the key.
-double _nudged(double speed) => speed + math.max(1e-8, speed.abs() * 1e-12);
+double _nudged(double speed) => speed + math.max(1e-8, speed.abs() * 1e-8);
 
 bool _sameAcceleration(double a, double b) =>
     (a - b).abs() <= 1e-12 + 1e-6 * math.max(a.abs(), b.abs());
@@ -834,15 +834,16 @@ BridgeKeyframe keyWithSidesApart(List<BridgeKeyframe> keys, int index,
   final ease = keyEaseOf(keys, index);
   final turns = acceleration &&
       sideAccelerationAtKey(keys, index, isOut: true).abs() > 1e-9;
-  return keyWithEase(
-      keys,
-      index,
-      KeyEase(
-        inSpeed: ease.inSpeed,
-        inInfluence: ease.inInfluence,
-        outSpeed: turns ? ease.outSpeed : _nudged(ease.outSpeed!),
-        outInfluence: ease.outInfluence! * (turns ? 1 - 1e-5 : 1),
-      ));
+  final key = keys[index];
+  return BridgeKeyframe(
+    time: key.time,
+    value: key.value,
+    interpIn: key.interpIn,
+    interpOut: BridgeSideInterp.bezier(BridgeBezierSide(
+      speed: turns ? ease.outSpeed! : _nudged(ease.outSpeed!),
+      influence: ease.outInfluence! * (turns ? 1 - 1e-5 : 1),
+    )),
+  );
 }
 
 BridgeKeyframe keyWithOneSpeed(List<BridgeKeyframe> keys, int index) {
@@ -871,26 +872,28 @@ BridgeKeyframe? keyWithOneAcceleration(List<BridgeKeyframe> keys, int index) {
     final a = keys[index - 1], key = keys[index], b = keys[index + 1];
     final before = rationalSeconds(key.time) - rationalSeconds(a.time);
     final after = rationalSeconds(b.time) - rationalSeconds(key.time);
-    final near = ((sideInfluence(key.interpIn) + sideInfluence(key.interpOut)) / 2)
-        .clamp(minTangentReach, 1.0)
-        .toDouble();
-    final (r1, _) = spanInfluences(sideInfluence(a.interpOut), near);
-    final (_, r2) = spanInfluences(near, sideInfluence(b.interpIn));
+    final (r1, into1) =
+        spanInfluences(sideInfluence(a.interpOut), sideInfluence(key.interpIn));
+    final (out2, r2) =
+        spanInfluences(sideInfluence(key.interpOut), sideInfluence(b.interpIn));
+    final w1 = 1 / (into1 * into1 * before), w2 = 1 / (out2 * out2 * after);
     final s1 = sideSpeedAtKey(keys, index - 1, isOut: true);
     final s2 = sideSpeedAtKey(keys, index + 1, isOut: false);
-    final shared = before * (1 - r2) + after * (1 - r1);
-    if (before <= 0 || after <= 0 || shared < 1e-9) return null;
-    final speed = (before * ((b.value - key.value) / after - r2 * s2) +
-            after * ((key.value - a.value) / before - r1 * s1)) /
+    final shared = w2 * (1 - r2) + w1 * (1 - r1);
+    if (before <= 0 || after <= 0 || !shared.isFinite || shared < 1e-9) {
+      return null;
+    }
+    final speed = (w2 * ((b.value - key.value) / after - r2 * s2) +
+            w1 * ((key.value - a.value) / before - r1 * s1)) /
         shared;
     met = keyWithEase(
         keys,
         index,
         KeyEase(
             inSpeed: speed,
-            inInfluence: near,
+            inInfluence: sideInfluence(key.interpIn),
             outSpeed: speed,
-            outInfluence: near));
+            outInfluence: sideInfluence(key.interpOut)));
   }
   if (met == null) return null;
   final shaped = [...keys]..[index] = met;
@@ -1253,7 +1256,7 @@ const double maxInfluence = 10.0;
       }
     }
   }
-  final pad = ((hi - lo).abs() < 1e-9 ? 1.0 : hi - lo) * 0.15;
+  final pad = ((hi - lo).abs() < 1e-5 ? 1.0 : hi - lo) * 0.15;
   return (lo - pad, hi + pad);
 }
 
@@ -1878,13 +1881,15 @@ double envelopeSpeedAt(List<BridgeKeyframe> keys, double seconds) {
 
 /// One side of a key once time runs the other way. A curve that was climbing
 /// through the key is falling through it now, so a stored speed changes sign.
-BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
+BridgeSideInterp turnedSide(BridgeSideInterp side, BridgeSideInterp? across,
+        {bool retime = false}) =>
     switch (side) {
       BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
           BridgeBezierSide(
               speed: -field0.speed,
               influence: switch (retime
-                  ? SpeedCurve._named(field0.influence, field0.influence)
+                  ? SpeedCurve._named(
+                      field0.influence, sideInfluence(across ?? side))
                   : null) {
                 SpeedCurve.fast => SpeedCurve.slow.out,
                 SpeedCurve.slow => SpeedCurve.fast.out,
@@ -1900,13 +1905,13 @@ BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
       switch (key.interpOut) {
         BridgeSideInterp_Dynamic() => after == null
             ? const BridgeSideInterp.linear()
-            : turnedSide(after.interpIn, retime: retime),
-        final side => turnedSide(side, retime: retime),
+            : turnedSide(after.interpIn, null, retime: retime),
+        final side => turnedSide(side, after?.interpIn, retime: retime),
       },
       switch (before?.interpOut) {
         BridgeSideInterp_Dynamic(:final field0) =>
           BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
-        _ => turnedSide(key.interpIn, retime: retime),
+        _ => turnedSide(key.interpIn, before?.interpOut, retime: retime),
       },
     );
 
@@ -1962,7 +1967,9 @@ List<BridgeKeyframe> rampEnvelope(
   while (spanEnd + 2 < keys.length && at(keys[spanEnd + 1]) <= end + near) {
     spanEnd++;
   }
-  final here = envelopeSpeedAt(keys, start);
+  final standing = keys.indexWhere((k) => (at(k) - start).abs() <= near);
+  final here =
+      standing < 0 ? envelopeSpeedAt(keys, start) : speeds[standing];
   BridgeKeyframe plain(double seconds) => BridgeKeyframe(
         time: timeOf(seconds),
         value: 0,
@@ -1985,7 +1992,8 @@ List<BridgeKeyframe> rampEnvelope(
     point(keys[i], speeds[i], curves[i], arrivals[i]);
   }
   final startsOnFirst = start <= first + near;
-  point(startsOnFirst ? keys.first : plain(start), here, curve);
+  point(startsOnFirst ? keys.first : plain(start), here, curve,
+      standing < 0 ? null : arrivals[standing]);
   final after = [
     for (var i = 1; i + 1 < keys.length; i++)
       if (at(keys[i]) > end + near) i,
@@ -2517,8 +2525,8 @@ List<BridgeKeyframe> keysWithKeyOnCurve(
     BridgeKeyframe(
       time: time,
       value: mid.dy,
-      interpIn: side(slope(l2, mid), (mid.dx - l2.dx) / left),
-      interpOut: side(slope(mid, r1), (r1.dx - mid.dx) / right),
+      interpIn: side(slope(l2, r1), (mid.dx - l2.dx) / left),
+      interpOut: side(slope(l2, r1), (r1.dx - mid.dx) / right),
     ),
     BridgeKeyframe(
       time: b.time,

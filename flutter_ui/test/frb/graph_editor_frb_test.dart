@@ -668,7 +668,36 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('graph-key-menu-separate')));
       await tester.pumpAndSettle();
       expect(into, findsNothing);
-      expect(turn(isOut: true), closeTo(turn(isOut: false), 1e-6));
+      final joined = turn(isOut: true);
+      expect(joined, closeTo(turn(isOut: false), 1e-6));
+      await _drag(tester, out, const Offset(0, -40));
+      expect(turn(isOut: true), isNot(closeTo(joined, 1e-3)));
+      expect(turn(isOut: false),
+          closeTo(turn(isOut: true), turn(isOut: true).abs() * 1e-5),
+          reason: 'both sides went with the point');
+    });
+
+    testWidgets('halves of points close together never cover each other',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 200, 240, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      Finder half(int i, String side) => find.byKey(ValueKey<String>(
+          'graph-key-${p.layer.internallayerId}/transform/opacity@opacity#$i-$side'));
+      for (final i in [1, 2]) {
+        if (half(i, 'in').evaluate().isNotEmpty) continue;
+        await tester.tap(half(i, 'out'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const ValueKey('graph-key-menu-separate')));
+        await tester.pumpAndSettle();
+      }
+      final first = tester.getRect(half(1, 'out'));
+      final second = tester.getRect(half(2, 'in'));
+      expect(second.right - first.left, lessThan(32));
+      expect(first.right, lessThanOrEqualTo(second.left + 0.01));
     });
 
     testWidgets('the graph switch sits in the graph, not on the strip',
@@ -1163,6 +1192,11 @@ void main() {
           reason: 'a handle leaves the points\' speeds alone');
       expect(envelopeSpeedAt(after, half), greaterThan(middle + 1),
           reason: 'a longer handle holds its point\'s speed for longer');
+
+      await tester.tap(handle, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('graph-key-menu-speed')), findsOneWidget,
+          reason: 'its menu is the speed point\'s own');
     });
 
     // The straightness invariant this lens shares with the sequence view —

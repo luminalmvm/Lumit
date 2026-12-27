@@ -27,9 +27,9 @@ class KeyGlyphPainter extends CustomPainter {
     final paint = Paint()..color = colour;
     final half = size.width / 2;
     if (isOut case final isOut?) {
-      final centre = Offset(isOut ? 0.75 : size.width - 0.75, size.height / 2);
+      final centre = Offset(isOut ? 1.25 : size.width - 1.25, size.height / 2);
       canvas.drawArc(
-          Rect.fromCircle(center: centre, radius: size.width - 1),
+          Rect.fromCircle(center: centre, radius: size.width - 1.5),
           isOut ? -math.pi / 2 : math.pi / 2,
           math.pi,
           true,

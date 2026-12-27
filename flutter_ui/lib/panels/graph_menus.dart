@@ -164,7 +164,8 @@ extension _GraphMenus on GraphEditorFrbState {
         _tickRow(close, l10n.speedPointReset, () {
           var next = keys;
           for (final i in points) {
-            next = setEnvelopeSpeed(next, i, 100);
+            next = setEnvelopeSpeed(next, i, 100,
+                isOut: i == index && apart ? side : null);
           }
           write(next);
         }),
@@ -297,6 +298,10 @@ extension _GraphMenus on GraphEditorFrbState {
 
   void _showHandleMenu(
       GraphChannel channel, int index, bool isOut, Offset position) {
+    if (isEnvelope(channel)) {
+      _showSpeedPointMenu(channel, index, position, isOut);
+      return;
+    }
     final keys = _pickFor('${channel.id}#$index');
     final split = anyHandlesSplit(channels: _channels, selectedKeys: keys);
     showMenuAt<Object>(
