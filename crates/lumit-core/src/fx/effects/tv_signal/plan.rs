@@ -317,8 +317,9 @@ impl TvSignal {
         let [left, top, fw, fh] = frame;
         let mut blocks = self.blocks(fw as u32, fh as u32, step, a);
         for b in &mut blocks {
-            b.x += left;
-            b.y += top;
+            let (x, y) = (b.x.max(0), b.y.max(0));
+            (b.w, b.h) = ((b.x + b.w).min(fw) - x, (b.y + b.h).min(fh) - y);
+            (b.x, b.y) = (x + left, y + top);
         }
         ShiftPlan::new(&blocks, blend(self.shift_blend), w, h)
     }

@@ -156,7 +156,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("film", [("dust", 100.0), ("mix", 100.0)]),
         ("tv_signal", [("amount", 100.0), ("mix", 100.0)]),
         ("gradient", [("scatter", 100.0), ("mix", 100.0)]),
-        ("shake", [("crop_left", 25.0), ("mix", 100.0)]),
+        ("shake", [("crop_left", 25.0), ("edge", 0.0)]),
         ("linear_wipe", [("completion", 40.0), ("angle", 60.0)]),
         ("card_wipe", [("completion", 50.0), ("randomness", 40.0)]),
         ("venetian_blinds", [("completion", 50.0), ("width", 21.0)]),
