@@ -427,6 +427,7 @@ class LumitState extends ChangeNotifier {
       if (outcome
           case BridgeOpened_Opened(project: final made, :final converted)) {
         _adopt(made);
+        previewReady();
         return _sayConverted(converted);
       }
       _openFailed();
