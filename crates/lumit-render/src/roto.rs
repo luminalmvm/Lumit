@@ -677,6 +677,18 @@ pub fn clear() {
     discard(|_| true);
 }
 
+pub fn forget_document(doc: &Document) {
+    let comps = doc.items.iter().filter_map(|item| match item {
+        lumit_core::model::ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    });
+    let mine: std::collections::HashSet<_> = comps
+        .flat_map(|comp| comp.effects())
+        .map(|fx| fx.id)
+        .collect();
+    discard(|id| mine.contains(id));
+}
+
 fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
         held.warming.forget(&closing);
