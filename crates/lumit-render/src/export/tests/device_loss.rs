@@ -17,16 +17,19 @@ fn a_device_lost_while_a_frame_is_drawn_draws_it_again() {
     let comp = doc.comp(comp_id).unwrap();
     let (tx, _rx) = channel();
     let subtitles = captions::Embedded::of(&doc, comp_id, &sp, &|| false);
-    let sink = open_sink(
+    let sink = sink::open(
         &sp,
         comp,
         &path,
         30.0,
-        None,
+        false,
         &subtitles,
         None,
         &tx,
         &AtomicBool::new(false),
+        0,
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        None,
     )
     .unwrap();
     let mut outs = [write::Out::new(
@@ -46,6 +49,9 @@ fn a_device_lost_while_a_frame_is_drawn_draws_it_again() {
         None,
         &tx,
         &AtomicBool::new(false),
+        false,
+        #[cfg(not(target_arch = "wasm32"))]
+        None,
     )
     .unwrap();
     assert!(!renderer.device_lost());
