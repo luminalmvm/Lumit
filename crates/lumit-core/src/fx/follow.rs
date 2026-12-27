@@ -233,11 +233,6 @@ pub fn times(
                 m.times().into_iter().map(on_clock).collect()
             })
         }
-        Follow::Hold => vec![on_clock(crate::fx::temporal::this_layer_effect_time(
-            &layer.effects,
-            layer.switches.fx,
-            lt,
-            layer.start_offset.0,
-        ))],
+        Follow::Hold => vec![on_clock(crate::fx::temporal::effect_time_on(layer, lt))],
     }
 }

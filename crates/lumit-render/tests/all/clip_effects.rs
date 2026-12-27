@@ -324,6 +324,30 @@ fn a_time_effect_on_a_clip_is_drawn_once() {
 }
 
 #[test]
+fn a_time_effect_on_a_clip_reads_no_other_clip() {
+    let (doc, comp) = two_clips(|_| {});
+    let worn = |name: &str| {
+        let mut row = doc.comp(comp).unwrap().layers[0].clone();
+        let LayerKind::Sequence { clips } = &mut row.kind else {
+            panic!("the first layer is the row");
+        };
+        let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for p in effect.params.iter_mut().filter(|p| p.id == "rate") {
+            p.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(0.6));
+        }
+        clips[1].effects.push(effect);
+        lumit_core::sequence::worn_at(&doc, &row, 1.2, false).unwrap()
+    };
+    let echo = worn("echo");
+    let LayerKind::Sequence { clips } = &echo.kind else {
+        panic!("a worn row is still a row");
+    };
+    assert!(clips.len() == 1 && clips[0].place_start == Rational::ONE);
+    let held = lumit_core::fx::temporal::effect_time_on(&worn("posterize_time"), 1.2);
+    assert_eq!(held, 1.0, "the hold starts no earlier than the clip");
+}
+
+#[test]
 fn a_clips_effects_are_seen_by_whatever_reads_its_layer() {
     use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
     let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {

@@ -3780,6 +3780,11 @@ fn comp_walk(
                     (natural.0 as f32, natural.1 as f32),
                 )
             }
+            LayerKind::Sequence { clips }
+                if lumit_core::sequence::active_clip(clips, shown_lt).is_none() =>
+            {
+                continue;
+            }
             _ => {
                 let Some((rgba, w, h, natural, format)) = pixels_for(layer) else {
                     continue;
