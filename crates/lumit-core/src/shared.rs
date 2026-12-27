@@ -566,9 +566,10 @@ fn run_of<T: PartialEq>(
         };
     }
     let locate = |same: fn(&T, &T) -> bool| {
-        let mut matches = here.windows(gone.len()).enumerate().filter_map(|(to, run)| {
-            run.iter().zip(gone).all(|(a, b)| same(a, b)).then_some(to)
-        });
+        let mut matches = here
+            .windows(gone.len())
+            .enumerate()
+            .filter_map(|(to, run)| run.iter().zip(gone).all(|(a, b)| same(a, b)).then_some(to));
         let first = matches.next()?;
         Some(matches.next().is_none().then_some(first))
     };

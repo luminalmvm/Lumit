@@ -144,8 +144,16 @@ mod tests {
         std::fs::hard_link(&path, &old).unwrap();
         prefs.save(&path).unwrap();
         let marker = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
-        std::fs::File::options().write(true).open(&old).unwrap().set_modified(marker).unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), marker);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(marker)
+            .unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().modified().unwrap(),
+            marker
+        );
         let before = prefs.clone();
         prefs.set_enabled("com.vendor.nagware", false);
         prefs.save(&path).unwrap();

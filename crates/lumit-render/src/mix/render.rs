@@ -113,7 +113,8 @@ pub fn render_range(
         return None;
     }
     let mut out = Vec::new();
-    out.try_reserve_exact(end.saturating_sub(keep.start).checked_mul(2)?).ok()?;
+    out.try_reserve_exact(end.saturating_sub(keep.start).checked_mul(2)?)
+        .ok()?;
     each_step(plan, rate, limit, &mut |at, step| {
         let done = at + step.len() / 2;
         let within = |frame: usize| (frame.clamp(at, done) - at) * 2;

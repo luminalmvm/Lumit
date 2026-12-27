@@ -28,9 +28,9 @@ mod luma;
 mod poses;
 use luma::analysis_scale;
 mod solve;
-use solve::{bake, is_bake_points, pack_bake};
 #[cfg(test)]
 use solve::analyse;
+use solve::{bake, is_bake_points, pack_bake};
 mod regions;
 
 mod analysis_settings;

@@ -473,7 +473,8 @@ impl BeatFinder {
             return;
         }
         let rest = if let Some(left) = self.left.take() {
-            self.pass.push(std::iter::once(0.5 * (left + interleaved[0])));
+            self.pass
+                .push(std::iter::once(0.5 * (left + interleaved[0])));
             &interleaved[1..]
         } else {
             interleaved

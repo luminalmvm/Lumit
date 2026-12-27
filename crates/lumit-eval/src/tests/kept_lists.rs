@@ -64,7 +64,6 @@ fn masks_and_paint_are_named_as_they_always_were() {
     let expected = names(&copy);
     assert_eq!(names(comp), expected);
     assert_eq!(names(comp), expected, "read back");
-
 }
 
 #[test]
@@ -96,7 +95,10 @@ fn a_list_is_written_again_only_once_it_changes() {
     let old = &doc.comp(id).unwrap().layers[0];
     other.masks[0].path_keys[0].path.vertices[0].pos.0 = -0.0;
     assert_eq!(old.masks, other.masks);
-    assert_ne!(serde_json::to_vec(&old.masks).unwrap(), serde_json::to_vec(&other.masks).unwrap());
+    assert_ne!(
+        serde_json::to_vec(&old.masks).unwrap(),
+        serde_json::to_vec(&other.masks).unwrap()
+    );
     named(&doc, &other);
     assert_eq!(written.get(), 4, "a copy with masks of its own");
 }

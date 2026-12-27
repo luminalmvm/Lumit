@@ -64,7 +64,11 @@ fn stored<'a, T>(
     if !std::ptr::eq(Arc::as_ptr(own), comp) {
         return None;
     }
-    if !own.layers.as_ptr_range().contains(&std::ptr::from_ref(layer)) {
+    if !own
+        .layers
+        .as_ptr_range()
+        .contains(&std::ptr::from_ref(layer))
+    {
         return None;
     }
     Some((own, list(layer).as_ptr() as usize))
