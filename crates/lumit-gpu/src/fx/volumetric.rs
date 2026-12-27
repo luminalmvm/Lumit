@@ -16,7 +16,7 @@ mod boxes;
 mod embers;
 pub mod lens;
 
-use boxes::{BoxFx, BoxPipelines, Boxes, ShadedPipelines, Spare};
+use boxes::{BoxFx, BoxPipelines, Boxes, Spare};
 use embers::EmberFx;
 use lens::{wide_texture, HazeLens, LensFx};
 
@@ -314,7 +314,7 @@ impl HazeFx {
         self.embers.get_or_init(|| EmberFx::new(ctx))
     }
 
-    fn boxes(&self, ctx: &GpuContext, many: bool) -> (&BoxPipelines, &ShadedPipelines) {
+    fn boxes(&self, ctx: &GpuContext, many: bool) -> &BoxPipelines {
         (self.boxes).pipes(ctx, &self.module, &self.wide_layout, many)
     }
 }
@@ -573,7 +573,7 @@ impl FxEngine {
                 label: Some("fx-haze-march"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(pipes.map_or_else(|| fx.march(ctx, many), |(_, p)| &p.march));
+            pass.set_pipeline(pipes.map_or_else(|| fx.march(ctx, many), |p| &p.march));
             pass.set_bind_group(1, &boxes.march, &[]);
             for (_, _, bind) in &made {
                 pass.set_bind_group(0, bind, &[]);

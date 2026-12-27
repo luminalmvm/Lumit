@@ -2,11 +2,11 @@ use super::*;
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::model::{
-    CompTime, Document, Layer, LayerKind, LightDef, LightKind, LinearColour, ProjectItem,
-    ShadowMode, SolidDef, TransformGroup,
+    Document, Layer, LayerKind, LightDef, LightKind, LinearColour, ProjectItem, ShadowMode,
+    SolidDef, TransformGroup,
 };
 use lumit_core::ops::{apply, Op};
-use lumit_core::time::Rational;
+use lumit_core::time::{CompTime, Rational};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;

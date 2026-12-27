@@ -1,9 +1,9 @@
 use super::*;
 use crate::anim::{Keyframe, Property, SideInterp};
 use crate::edits::{base_layer, new_comp_ops, CompSettings};
-use crate::model::{CompTime, LinearColour, ProjectItem, SolidDef, TransformGroup};
+use crate::model::{LinearColour, ProjectItem, SolidDef, TransformGroup};
 use crate::ops::{apply, Op};
-use crate::time::Rational;
+use crate::time::{CompTime, Rational};
 
 fn at(seconds: i64) -> Rational {
     Rational::new(seconds, 1).unwrap()
