@@ -76,4 +76,30 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+
+  testWidgets('a Resolve link asks for a project on macOS and nowhere else',
+      (tester) async {
+    const channel = MethodChannel('lumit/open');
+    const link = r'lumit://resolve?open=Shot&path=%5C%5Chost.invalid%5Cs%5Ca.lum'
+        '&x=.lfx';
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => [link]);
+    try {
+      for (final platform in TargetPlatform.values) {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(
+            await takeOpenRequests(),
+            platform == TargetPlatform.macOS
+                ? [
+                    '--resolve-open=Shot',
+                    r'--resolve-path=\\host.invalid\s\a.lum',
+                    '--resolve-x=.lfx',
+                  ]
+                : [link]);
+      }
+    } finally {
+      messenger.setMockMethodCallHandler(channel, null);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 }
