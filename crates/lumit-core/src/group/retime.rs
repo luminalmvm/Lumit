@@ -70,6 +70,13 @@ impl<'a> GroupClocks<'a> {
         self.layers.get(&layer).map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn groups_beyond(&self, reader: Option<Uuid>, layer: Uuid) -> Vec<&'a LayerGroup> {
+        let read = reader.map_or(&[][..], |reader| self.groups(reader));
+        let own = self.groups(layer).iter().copied();
+        own.filter(|group| !read.iter().any(|r| r.id == group.id))
+            .collect()
+    }
+
     pub fn comp_time(&self, layer: Uuid, time: f64) -> f64 {
         through(self.groups(layer), time)
     }
@@ -230,7 +237,7 @@ pub fn shown_at(comp: &Composition, layer: &Layer, t: f64) -> f64 {
     GroupClocks::new(comp).local_time(layer, t)
 }
 
-fn through(groups: &[&LayerGroup], time: f64) -> f64 {
+pub(crate) fn through(groups: &[&LayerGroup], time: f64) -> f64 {
     groups
         .iter()
         .filter_map(|group| group.retime.as_ref())

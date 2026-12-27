@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::{
     captions::{cues::Cue, Captions},
+    group::retime::GroupClocks,
     model::{Document, Layer, LayerKind},
     sequence::{Clip, ClipSource},
 };
@@ -109,6 +110,12 @@ impl Cues {
     }
 
     fn across(&self, doc: &Document, clip: &Clip) -> Option<Spans> {
+        let ClipSource::Comp(id) = clip.source else {
+            return None;
+        };
+        if !GroupClocks::new(doc.comp(id)?).is_empty() {
+            return None;
+        }
         let mut spans: BTreeMap<usize, Stretch> = BTreeMap::new();
         let mut add = |item: Uuid, window: Stretch, by: f64| {
             let Some(cues) = self.by_item.get(&Some(item)) else {

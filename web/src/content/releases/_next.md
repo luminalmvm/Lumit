@@ -195,3 +195,4 @@ section below, and when the release note is written the lines move into it.
 - Particulate bursts set off by an Audio level follow the sound as it was at each earlier frame, where they followed the current one.
 - A matte or map set to **As placed** lines up with a Text layer whose letters have moved past its left or top edge, and with a caption moved from its place, where it was read off to one side.
 - Centred or right-aligned text whose words come from an expression, a number or keys is drawn as sharply as typed text, where it could look slightly soft.
+- Captions made from a clip in a retimed layer group show when its words are heard, where they kept to the clip's own speed.

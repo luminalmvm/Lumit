@@ -329,7 +329,7 @@ pub(crate) fn add(
     let t = time_of(at)?.to_f64();
     let source = source_of(&held.comp, &held.captions);
     let item = source
-        .and_then(|s| show::heard_at(&held.doc, s, t, &|_, _| true))
+        .and_then(|s| show::heard_at(&held.doc, held.reader(), s, t, &|_, _| true))
         .map(|heard| heard.item);
     if source.is_some() && item.is_none() {
         return Err(BridgeError::NoClipThere);

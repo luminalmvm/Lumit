@@ -117,6 +117,12 @@ struct Held {
     captions: Arc<Captions>,
 }
 
+impl Held {
+    fn reader(&self) -> (&Composition, Uuid) {
+        (&self.comp, self.layer.id)
+    }
+}
+
 fn held(layer: &LayerReference) -> Result<Held, BridgeError> {
     let doc = layer.document()?;
     let comp = doc
@@ -259,7 +265,9 @@ pub(crate) fn caption_layers(
 fn clock_at(held: &Held, item: Option<Uuid>, t: f64) -> Option<(Rational, f64)> {
     let (at, speed) = match (source_of(&held.comp, &held.captions), item) {
         (Some(source), Some(item)) => {
-            let heard = show::heard_at(&held.doc, source, t, &|playing, _| playing == item)?;
+            let heard = show::heard_at(&held.doc, held.reader(), source, t, &|playing, _| {
+                playing == item
+            })?;
             (heard.source, heard.speed)
         }
         _ => (t - held.layer.start_offset.0.to_f64(), 1.0),
