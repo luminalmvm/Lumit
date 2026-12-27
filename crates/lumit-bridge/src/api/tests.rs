@@ -2899,6 +2899,9 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         gradient_end_y: BridgeScalar::Static(0.0),
         gradient_start_opacity: BridgeScalar::Static(100.0),
         gradient_end_opacity: BridgeScalar::Static(100.0),
+        gradient_start_position: BridgeScalar::Static(0.0),
+        gradient_end_position: BridgeScalar::Static(100.0),
+        gradient_midpoints: vec![50.0; 2],
         gradient_highlight: BridgeScalar::Static(0.0),
         gradient_highlight_angle: BridgeScalar::Static(0.0),
         gradient_stops: Vec::new(),
@@ -3032,6 +3035,7 @@ fn a_shapes_trim_round_trips_and_is_clamped() {
             a: BridgeScalar::Static(1.0),
         },
         opacity: BridgeScalar::Static(opacity),
+        midpoint: 50.0,
     };
     let contents = with_first_item(contents, |item| {
         item.gradient = 1;

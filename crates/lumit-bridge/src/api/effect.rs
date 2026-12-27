@@ -126,7 +126,7 @@ mod values;
 
 use browser::badge_of;
 use parameters::{
-    animation_of, bridge_derived_param, bridge_param, derived_params_of, fill_derived,
+    animation_of, bridge_derived_param, bridge_params, derived_params_of, fill_derived,
 };
 use sampling::{sample_at, seconds_of};
 use shader::shader_error;
@@ -456,6 +456,7 @@ pub enum BridgeParamKind {
     Gradient {
         from: String,
         to: String,
+        max: f64,
     },
     Slider {
         default: f64,
@@ -481,7 +482,7 @@ pub fn list_parameters(effect: String) -> Vec<BridgeParamInfo> {
     let Some(def) = Definition::get(&effect) else {
         return Vec::new();
     };
-    def.params().map(|param| bridge_param(&param)).collect()
+    bridge_params(def.params())
 }
 
 #[frb(non_opaque)]
@@ -718,7 +719,12 @@ pub enum BridgeEffectValue {
     MaskPath(Option<Uuid>),
     Curve(Vec<Vec<f32>>),
     Shape(Vec<Vec<f32>>),
-    Gradient(Vec<crate::api::shape::BridgeGradientStop>),
+    Gradient {
+        start: f64,
+        end: f64,
+        midpoints: Vec<f64>,
+        stops: Vec<crate::api::shape::BridgeGradientStop>,
+    },
     Text(String),
 }
 
