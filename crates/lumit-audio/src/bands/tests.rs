@@ -22,7 +22,7 @@ fn a_range_hears_its_own_tone_and_not_another() {
         let grid = BandSpectrogram::analyse(tone(hz, 1.0, |_| 1.0), RATE);
         let step = grid.steps() / 2;
         let heard = grid.level_db(step, own.0, own.1);
-        assert!(heard.abs() < 0.5, "{hz} Hz reads {heard} dB");
+        assert!((-3.0..0.5).contains(&heard), "{hz} Hz reads {heard} dB");
         let leaked = grid.level_db(step, other.0, other.1);
         assert!(leaked < -50.0, "{hz} Hz leaks {leaked} dB");
     }
@@ -51,4 +51,21 @@ fn a_kick_is_told_from_a_held_bass_note() {
     for (hit, kick) in hits.iter().zip(kicks) {
         assert!((hit - kick).abs() < 0.04, "{hit} for {kick}");
     }
+}
+
+#[test]
+fn a_wide_range_reads_no_louder_than_the_curve_drawn_in_it() {
+    let mut seed = 1u32;
+    let hiss = (0..RATE).map(|_| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (f64::from(seed) / f64::from(u32::MAX) - 0.5) as f32
+    });
+    let grid = BandSpectrogram::analyse(hiss, RATE);
+    let step = grid.steps() / 2;
+    let curve = grid.curve_db(step, 96, 3000.0, 12_000.0);
+    let top = curve.iter().copied().fold(FLOOR_DB, f32::max);
+    assert_eq!(grid.level_db(step, 3000.0, 12_000.0), top);
+    assert_eq!(grid.track_db(3000.0, 12_000.0)[step], top);
+    let part = grid.level_db(step, 5000.0, 6000.0);
+    assert!(part <= top && part > top - 12.0, "{part} under {top}");
 }

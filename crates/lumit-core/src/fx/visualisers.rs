@@ -55,7 +55,9 @@ fn kick(
         .nodes
         .iter_mut()
         .find(|n| n.effect.match_name == super::drivers::frequency_band::MATCH_NAME)?;
-    number(band, "decay", decay)?;
+    for (id, to) in [("floor", -43.0), ("ceiling", -13.0), ("decay", decay)] {
+        number(band, id, to)?;
+    }
     Some(graph)
 }
 

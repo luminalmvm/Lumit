@@ -1,5 +1,6 @@
 use realfft::num_complex::Complex;
 use realfft::{RealFftPlanner, RealToComplex};
+use std::ops::Range;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -207,35 +208,27 @@ impl BandSpectrogram {
         self.values.get(step * n..(step + 1) * n).unwrap_or(&[])
     }
 
-    fn shares(&self, low: f64, high: f64) -> Vec<(usize, f64)> {
-        self.cells
-            .iter()
-            .enumerate()
-            .filter_map(|(i, c)| {
-                let over = c.high.min(high) - c.low.max(low);
-                (over > 0.0).then(|| (i, over / (c.high - c.low)))
-            })
-            .collect()
+    fn within(&self, low: f64, high: f64) -> Range<usize> {
+        let first = self.cells.partition_point(|c| c.high <= low);
+        let last = self.cells.partition_point(|c| c.low < high);
+        first..last.max(first)
     }
 
-    fn sum(row: &[u16], shares: &[(usize, f64)]) -> f32 {
-        let energy = shares
-            .iter()
-            .filter_map(|(i, share)| row.get(*i).map(|v| unpack(*v) * share))
-            .sum();
-        to_db(energy)
+    fn loudest(row: &[u16], cells: Range<usize>) -> f32 {
+        let heard = row.get(cells).unwrap_or_default();
+        to_db(unpack(heard.iter().copied().max().unwrap_or(0)))
     }
 
     #[must_use]
     pub fn level_db(&self, step: usize, low: f64, high: f64) -> f32 {
-        Self::sum(self.row(step), &self.shares(low, high))
+        Self::loudest(self.row(step), self.within(low, high))
     }
 
     #[must_use]
     pub fn track_db(&self, low: f64, high: f64) -> Vec<f32> {
-        let shares = self.shares(low, high);
+        let cells = self.within(low, high);
         (0..self.steps)
-            .map(|step| Self::sum(self.row(step), &shares))
+            .map(|step| Self::loudest(self.row(step), cells.clone()))
             .collect()
     }
 
@@ -245,18 +238,7 @@ impl BandSpectrogram {
         let ratio = high.max(low + 1.0) / low.max(1.0);
         let at = |i: usize| low.max(1.0) * ratio.powf(i as f64 / points.max(1) as f64);
         (0..points)
-            .map(|i| {
-                let (from, to) = (at(i), at(i + 1));
-                let loudest = self
-                    .cells
-                    .iter()
-                    .zip(row)
-                    .filter(|(c, _)| c.high > from && c.low < to)
-                    .map(|(_, v)| *v)
-                    .max()
-                    .unwrap_or(0);
-                to_db(unpack(loudest))
-            })
+            .map(|i| Self::loudest(row, self.within(at(i), at(i + 1))))
             .collect()
     }
 }
