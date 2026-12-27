@@ -510,7 +510,7 @@ fn fit(doc: &mut Document, op: &Op) -> Result<(Op, Op), OpError> {
 fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<(Op, Op)>, OpError> {
     let place = match (op, was) {
         (Op::EditCaptions { comp, layer, edit }, Op::EditCaptions { edit: was, .. }) => {
-            let (CaptionsEdit::Cues { at, remove, .. }, CaptionsEdit::Cues { cues: gone, .. }) =
+            let (CaptionsEdit::Cues { at, remove, cues }, CaptionsEdit::Cues { cues: gone, .. }) =
                 (&**edit, &**was)
             else {
                 return Ok(None);
@@ -520,18 +520,18 @@ fn followed(doc: &Document, op: &Op, was: &Op) -> Result<Option<(Op, Op)>, OpErr
                 Some(LayerKind::Text { document }) => document.captions.as_ref(),
                 _ => None,
             };
-            captions.map(|here| run_of(&here.cues, (*at, *remove), gone, Cue::is_still))
+            captions.map(|here| run_of(&here.cues, (*at, *remove), gone, cues, Cue::is_still))
         }
         (Op::EditTranscript { item, edit }, Op::EditTranscript { edit: was, .. }) => {
             let (
-                TranscriptEdit::Words { at, remove, .. },
+                TranscriptEdit::Words { at, remove, words },
                 TranscriptEdit::Words { words: gone, .. },
             ) = (&**edit, &**was)
             else {
                 return Ok(None);
             };
             let transcript = doc.transcripts.get(item);
-            transcript.map(|here| run_of(&here.words, (*at, *remove), gone, Word::is_still))
+            transcript.map(|here| run_of(&here.words, (*at, *remove), gone, words, Word::is_still))
         }
         _ => None,
     };
@@ -552,23 +552,27 @@ fn run_of<T: PartialEq>(
     here: &[T],
     (at, remove): (usize, usize),
     gone: &[T],
+    added: &[T],
     still: fn(&T, &T) -> bool,
 ) -> Place {
-    if gone.is_empty() || gone.len() != remove {
-        return Place::Same;
+    if gone.len() != remove {
+        return Place::Gone;
     }
-    let nearest = |same: fn(&T, &T) -> bool| {
-        let from = at.min(here.len());
-        let sits = |to: &usize| {
-            let run = here.get(*to..).and_then(|rest| rest.get(..gone.len()));
-            run.is_some_and(|run| run.iter().zip(gone).all(|(a, b)| same(a, b)))
+    if gone.is_empty() {
+        return if !added.is_empty() && here.windows(added.len()).any(|run| run == added) {
+            Place::Gone
+        } else {
+            Place::Same
         };
-        (0..=here.len()).find_map(|far| {
-            let near = [from.checked_sub(far), Some(from + far)];
-            near.into_iter().flatten().find(sits)
-        })
+    }
+    let locate = |same: fn(&T, &T) -> bool| {
+        let mut matches = here.windows(gone.len()).enumerate().filter_map(|(to, run)| {
+            run.iter().zip(gone).all(|(a, b)| same(a, b)).then_some(to)
+        });
+        let first = matches.next()?;
+        Some(matches.next().is_none().then_some(first))
     };
-    match nearest(T::eq).or_else(|| nearest(still)) {
+    match locate(T::eq).or_else(|| locate(still)).flatten() {
         Some(to) if to == at => Place::Same,
         Some(to) => Place::Moved(to),
         None => Place::Gone,

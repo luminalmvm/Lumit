@@ -443,6 +443,19 @@ mod tests {
             both(retyped("theirs"), retyped("mine")).unwrap(),
             "c1 c2 c3 c4 c5 mine c7"
         );
+        let split = edit(5, vec![cue("left", 6000, 6400), cue("right", 6400, 6900)]);
+        assert_eq!(both(split.clone(), gone(5)), Err(OpError::BadIndex));
+        assert_eq!(both(split.clone(), split), Err(OpError::BadIndex));
+        let insert = Op::EditCaptions {
+            comp,
+            layer,
+            edit: Box::new(CaptionsEdit::Cues {
+                at: 0,
+                remove: 0,
+                cues: vec![cue("first", 0, 0)],
+            }),
+        };
+        assert_eq!(both(insert.clone(), insert), Err(OpError::BadIndex));
         assert_eq!(both(gone(5), gone(5)), Err(OpError::BadIndex));
         assert_eq!(both(gone(6), gone(5)).unwrap(), "c1 c2 c3 c4 c5");
     }

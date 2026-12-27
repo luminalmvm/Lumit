@@ -63,8 +63,7 @@ fn is_false(value: &bool) -> bool {
 
 impl Cue {
     pub(crate) fn is_still(&self, was: &Self) -> bool {
-        let together = self.start < was.end && was.start < self.end;
-        self.item == was.item && (self.start == was.start || together && self.text() == was.text())
+        self.item == was.item && self.start == was.start && self.end == was.end
     }
 }
 
