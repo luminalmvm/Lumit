@@ -154,11 +154,12 @@ Under a shape, in order:
 | **Mitre limit** | How far a mitred corner reaches before it is cut as a bevel. With Mitre. |
 | **Opacity** | How opaque the shape is. |
 | **Gradient start opacity**, **Gradient end opacity** | How opaque each end of the ramp is. With a ramp. |
+| **Gradient start position**, **Gradient end position** | How far along the ramp each end's colour sits, per cent. 0 and 100 to begin with. With a ramp. |
 | **Stop _n_ position**, **Stop _n_ colour**, **Stop _n_ opacity** | Three for each stop between the ends. |
 | **Path** | The shape itself, or the rows of a rectangle, ellipse, polygon or star. |
 | **Gradient start x**, **Gradient start y**, **Gradient end x**, **Gradient end y** | The two points that aim the ramp. With a ramp. |
 | **Highlight length**, **Highlight angle** | How far a radial ramp's centre sits off its first point, and which way. On Radial. |
-| **Stroke gradient start opacity**, **Stroke gradient end opacity**, **Stroke stop _n_ position**, **Stroke stop _n_ colour**, **Stroke stop _n_ opacity** | The same for the outline's ramp. |
+| **Stroke gradient start opacity**, **Stroke gradient end opacity**, **Stroke gradient start position**, **Stroke gradient end position**, **Stroke stop _n_ position**, **Stroke stop _n_ colour**, **Stroke stop _n_ opacity** | The same for the outline's ramp. |
 | **Stroke gradient start x**, **Stroke gradient start y**, **Stroke gradient end x**, **Stroke gradient end y** | The two points that aim the outline's ramp. Not on Along the path. |
 | **Stroke highlight length**, **Stroke highlight angle** | The highlight of the outline's ramp. On Radial. |
 | **Dash**, **Gap**, **Dash offset** | A dashed outline. On a shape with a stroke. |
@@ -237,7 +238,12 @@ row** in [Settings ▸ Timeline](/use/settings/#timeline) shows the row on Proje
 opaque the Gradient colour end is, as a percentage. The ramp fades evenly between them, and
 an end at 0 is clear.
 
-The Fill, the Gradient colour, the points and the opacities are animatable. A colour row
+**Gradient start position** and **Gradient end position** say how far along the ramp the two
+colours sit, from 0 to 100 per cent. The ramp keeps the Fill colour before the first and the
+Gradient colour past the second. In scripting they are `gradient_start_position` and
+`gradient_end_position`.
+
+The Fill, the Gradient colour, the points, the opacities and the positions are animatable. A colour row
 shows its colour at the playhead, and picking another on a keyed colour sets a keyframe
 there.
 
@@ -274,9 +280,11 @@ the outline's ramp, between the Stroke and the Stroke gradient colour.
 
 <Shot file="shapes-gradient-stops.webp" caption="The Gradient stops editor on a linear ramp, with one stop between the ends." />
 
-- Click the ramp to add a stop between them.
-- Drag a stop to move it. Drag it away from the ramp, or press **Remove**, to take it off.
-- **Colour**, **Opacity** and **Position** set the selected stop.
+- Click the ramp to add a stop.
+- Drag any handle to move it, the two ends included. Drag a stop away from the ramp, or
+  press **Remove**, to take it off. The ends stay.
+- Double-click a handle to choose its colour.
+- **Colour**, **Opacity** and **Position** set the selected handle.
 - Right-click the ramp for **Add stop**, **Remove**, **Reverse** and **Space evenly**.
 
 Each stop also has three rows in the Timeline, **Stop 1 position**, **Stop 1 colour** and

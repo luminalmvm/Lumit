@@ -192,6 +192,8 @@ fn gradient(
         end_y,
         start_opacity: number(4),
         end_opacity: number(ROW + 4),
+        start_position: Property::zero(),
+        end_position: Property::fixed(100.0),
         highlight,
         highlight_angle,
         stops: (0..inside)

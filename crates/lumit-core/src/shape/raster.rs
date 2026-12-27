@@ -111,6 +111,7 @@ impl ShapeItem {
             start: [&self.gradient_start_x, &self.gradient_start_y],
             end: [&self.gradient_end_x, &self.gradient_end_y],
             opacity: [&self.gradient_start_opacity, &self.gradient_end_opacity],
+            position: [&self.gradient_start_position, &self.gradient_end_position],
             highlight: [&self.gradient_highlight, &self.gradient_highlight_angle],
             stops: &self.gradient_stops,
             display,
@@ -139,6 +140,7 @@ impl ShapeItem {
             start: [&g.start_x, &g.start_y],
             end: [&g.end_x, &g.end_y],
             opacity: [&g.start_opacity, &g.end_opacity],
+            position: [&g.start_position, &g.end_position],
             highlight: [&g.highlight, &g.highlight_angle],
             stops: &g.stops,
             display,
@@ -511,6 +513,7 @@ pub(super) struct RampSource<'a> {
     pub(super) start: [&'a Property; 2],
     pub(super) end: [&'a Property; 2],
     pub(super) opacity: [&'a Property; 2],
+    pub(super) position: [&'a Property; 2],
     /// How far off the start point a radial ramp's centre is, per cent, and
     /// at what angle from the axis, degrees.
     pub(super) highlight: [&'a Property; 2],
@@ -540,23 +543,33 @@ impl RampSource<'_> {
         let faded = |p: &Property| (p.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
         let from_alpha = from.0[3] * faded(self.opacity[0]);
         let to_alpha = to.0[3] * faded(self.opacity[1]);
-        let mut between: Vec<(f64, &GradientStop)> = self
+        let along = |p: &Property| p.value_at(t) / 100.0;
+        let between = self
             .stops
             .iter()
             .take(MAX_GRADIENT_STOPS)
-            .map(|s| (s.position.value_at(t), s))
+            .map(|s| (along(&s.position), s))
             .filter(|(at, _)| at.is_finite())
+            .map(|(at, stop)| {
+                let c = colour::at(&stop.colour, t).0;
+                let alpha = c[3] * faded(&stop.opacity);
+                (at.clamp(0.0, 1.0), [c[0], c[1], c[2], alpha])
+            })
             .collect();
-        between.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut points = Vec::with_capacity(between.len() + 2);
-        points.push((0.0f32, [from.0[0], from.0[1], from.0[2], from_alpha]));
-        for (at, stop) in between {
-            let c = colour::at(&stop.colour, t).0;
-            let alpha = c[3] * faded(&stop.opacity);
-            let at = (at.clamp(0.0, 100.0) / 100.0) as f32;
-            points.push((at, [c[0], c[1], c[2], alpha]));
-        }
-        points.push((1.0, [to.0[0], to.0[1], to.0[2], to_alpha]));
+        let ends = [
+            (
+                along(self.position[0]),
+                [from.0[0], from.0[1], from.0[2], from_alpha],
+            ),
+            (
+                along(self.position[1]),
+                [to.0[0], to.0[1], to.0[2], to_alpha],
+            ),
+        ];
+        let points: Vec<(f32, Shade)> = super::gradient::laid(ends, between, false)
+            .into_iter()
+            .map(|(at, colour)| (at as f32, colour))
+            .collect();
         let lut = kept_table(&points, (self.display, self.blend));
         let shape = match self.kind {
             RADIAL => RampShape::Radial,

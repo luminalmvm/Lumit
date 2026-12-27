@@ -109,6 +109,8 @@ macro_rules! numbers {
                         gradient_end_y,
                         gradient_start_opacity,
                         gradient_end_opacity,
+                        gradient_start_position,
+                        gradient_end_position,
                         gradient_highlight,
                         gradient_highlight_angle,
                         gradient_stops,
@@ -136,6 +138,7 @@ macro_rules! numbers {
                         $all!(f; stroke_width, opacity, dash_offset, gradient_start_x);
                         $all!(f; gradient_start_y, gradient_end_x, gradient_end_y);
                         $all!(f; gradient_start_opacity, gradient_end_opacity);
+                        $all!(f; gradient_start_position, gradient_end_position);
                         $all!(f; gradient_highlight, gradient_highlight_angle);
                         for GradientStop {
                             position,
@@ -157,6 +160,8 @@ macro_rules! numbers {
                             end_y,
                             start_opacity,
                             end_opacity,
+                            start_position,
+                            end_position,
                             highlight,
                             highlight_angle,
                             stops,
@@ -169,7 +174,7 @@ macro_rules! numbers {
                                 f(channel);
                             }
                             $all!(f; start_x, start_y, end_x, end_y, start_opacity, end_opacity);
-                            $all!(f; highlight, highlight_angle);
+                            $all!(f; start_position, end_position, highlight, highlight_angle);
                             for GradientStop {
                                 position,
                                 colour,
@@ -397,6 +402,8 @@ mod tests {
                 "end_y",
                 "start_opacity",
                 "end_opacity",
+                "start_position",
+                "end_position",
                 "highlight",
                 "highlight_angle",
             ]),
@@ -438,6 +445,8 @@ mod tests {
                 "gradient_end_y",
                 "gradient_start_opacity",
                 "gradient_end_opacity",
+                "gradient_start_position",
+                "gradient_end_position",
                 "gradient_highlight",
                 "gradient_highlight_angle",
             ]),

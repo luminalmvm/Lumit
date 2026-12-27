@@ -3,21 +3,81 @@
 
 use crate::fx::cpu::CURVE_TABLE;
 use crate::shape::{GradientStop, MAX_GRADIENT_STOPS};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Kept", into = "Kept")]
+pub struct ColourRamp {
+    pub start: f64,
+    pub end: f64,
+    pub stops: Vec<GradientStop>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Kept {
+    Stops(Vec<GradientStop>),
+    Ramp {
+        start: f64,
+        end: f64,
+        stops: Vec<GradientStop>,
+    },
+}
+
+impl From<Kept> for ColourRamp {
+    fn from(kept: Kept) -> Self {
+        match kept {
+            Kept::Stops(stops) => stops.into(),
+            Kept::Ramp { start, end, stops } => Self { start, end, stops },
+        }
+    }
+}
+
+impl From<ColourRamp> for Kept {
+    fn from(ramp: ColourRamp) -> Self {
+        let ColourRamp { start, end, stops } = ramp;
+        if start == 0.0 && end == 100.0 {
+            Self::Stops(stops)
+        } else {
+            Self::Ramp { start, end, stops }
+        }
+    }
+}
+
+impl From<Vec<GradientStop>> for ColourRamp {
+    fn from(stops: Vec<GradientStop>) -> Self {
+        Self {
+            start: 0.0,
+            end: 100.0,
+            stops,
+        }
+    }
+}
+
+impl ColourRamp {
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.stops.is_empty() && self.start == 0.0 && self.end == 100.0
+    }
+}
 
 /// A Gradient row's stops at one time, in order along the ramp.
 ///
 /// Fixed-size and `Copy` so it can live in the arena, as a curve does. A
-/// stop's place and alpha are kept as 16-bit fractions, so sixteen stops are
-/// no wider than a curve. Only the first `len` entries mean anything; the rest
+/// stop's place and alpha are kept as 16-bit fractions, so sixteen stops and
+/// the ends are one word wider than a curve. Only the first `len` entries mean anything; the rest
 /// are zero, so two equal rows compare and hash alike.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColourStops {
     rgb: [[f32; 3]; MAX_GRADIENT_STOPS],
     at_alpha: [[u16; 2]; MAX_GRADIENT_STOPS],
+    ends: [u16; 2],
     len: u32,
 }
 
-const _: () = assert!(size_of::<ColourStops>() <= size_of::<super::params::CurvePoints>());
+const _: () = assert!(
+    size_of::<ColourStops>() <= size_of::<super::params::CurvePoints>() + size_of::<[u16; 2]>()
+);
 
 fn fraction(v: f64) -> u16 {
     let v = if v.is_finite() {
@@ -33,10 +93,22 @@ fn unfraction(q: u16) -> f32 {
 }
 
 impl ColourStops {
+    const EDGES: [u16; 2] = [0, u16::MAX];
+
+    #[must_use]
+    pub fn of(ramp: &ColourRamp, t: f64, mixing: u32) -> Self {
+        let mut out = Self::sanitised(&ramp.stops, t, mixing);
+        if ramp.start.is_finite() && ramp.end.is_finite() {
+            out.ends = [fraction(ramp.start / 100.0), fraction(ramp.end / 100.0)];
+        }
+        out
+    }
+
     /// No stops: the plain blend from one end to the other.
     pub const EMPTY: Self = Self {
         rgb: [[0.0; 3]; MAX_GRADIENT_STOPS],
         at_alpha: [[0; 2]; MAX_GRADIENT_STOPS],
+        ends: Self::EDGES,
         len: 0,
     };
 
@@ -96,6 +168,10 @@ impl ColourStops {
             feed(&q[0].to_le_bytes());
             feed(&q[1].to_le_bytes());
         }
+        if self.ends != Self::EDGES {
+            feed(&self.ends[0].to_le_bytes());
+            feed(&self.ends[1].to_le_bytes());
+        }
     }
 
     /// The ramp from `from` to `to` through these stops, baked to red, green,
@@ -104,13 +180,24 @@ impl ColourStops {
     /// shape's gradient's rule: two stops at one place make a hard edge.
     #[must_use]
     pub fn tables(&self, from: [f32; 4], to: [f32; 4], blend: u32) -> Vec<[f32; CURVE_TABLE]> {
-        if self.is_empty() && (blend == crate::oklab::RGB || from[..3] == to[..3]) {
+        if self.is_empty()
+            && self.ends == Self::EDGES
+            && (blend == crate::oklab::RGB || from[..3] == to[..3])
+        {
             return Vec::new();
         }
-        let mut points = Vec::with_capacity(self.len() + 2);
-        points.push((0.0, [from[0], from[1], from[2], 1.0]));
-        points.extend(self.stops());
-        points.push((1.0, [to[0], to[1], to[2], 1.0]));
+        let [start, end] = self.ends.map(|at| f64::from(unfraction(at)));
+        let points: Vec<(f32, [f32; 4])> = crate::shape::gradient::laid(
+            [
+                (start, [from[0], from[1], from[2], 1.0]),
+                (end, [to[0], to[1], to[2], 1.0]),
+            ],
+            self.stops().map(|(at, c)| (f64::from(at), c)).collect(),
+            false,
+        )
+        .into_iter()
+        .map(|(at, colour)| (at as f32, colour))
+        .collect();
         let mut out = vec![[0.0; CURVE_TABLE]; 4];
         let mut piece = 0;
         for i in 0..CURVE_TABLE {

@@ -395,6 +395,8 @@ class BridgeStrokeGradient {
   final BridgeScalar endY;
   final BridgeScalar startOpacity;
   final BridgeScalar endOpacity;
+  final BridgeScalar startPosition;
+  final BridgeScalar endPosition;
   final BridgeScalar highlight;
   final BridgeScalar highlightAngle;
   final List<BridgeGradientStop> stops;
@@ -409,6 +411,8 @@ class BridgeStrokeGradient {
     required this.endY,
     required this.startOpacity,
     required this.endOpacity,
+    required this.startPosition,
+    required this.endPosition,
     required this.highlight,
     required this.highlightAngle,
     required this.stops,
@@ -425,6 +429,8 @@ class BridgeStrokeGradient {
       endY.hashCode ^
       startOpacity.hashCode ^
       endOpacity.hashCode ^
+      startPosition.hashCode ^
+      endPosition.hashCode ^
       highlight.hashCode ^
       highlightAngle.hashCode ^
       stops.hashCode ^
@@ -443,6 +449,8 @@ class BridgeStrokeGradient {
           endY == other.endY &&
           startOpacity == other.startOpacity &&
           endOpacity == other.endOpacity &&
+          startPosition == other.startPosition &&
+          endPosition == other.endPosition &&
           highlight == other.highlight &&
           highlightAngle == other.highlightAngle &&
           stops == other.stops &&

@@ -119,6 +119,8 @@ fn a_shapes_gradients_are_exported_as_they_are_drawn() {
         end_y: Property::fixed(10.0),
         start_opacity: Property::fixed(100.0),
         end_opacity: Property::fixed(100.0),
+        start_position: Property::zero(),
+        end_position: Property::fixed(100.0),
         highlight: Property::zero(),
         highlight_angle: Property::zero(),
         stops: Vec::new(),

@@ -82,6 +82,18 @@ pub struct StrokeGradient {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub end_opacity: Property,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub start_position: Property,
+    #[serde(
+        default = "crate::paint::full",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_full"
+    )]
+    pub end_position: Property,
     /// A radial ramp's highlight, as the fill's: per cent of the radius off
     /// the start point, and the angle from the line to the end point.
     #[serde(
@@ -103,6 +115,29 @@ pub struct StrokeGradient {
     pub mixing: u32,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+pub fn laid<C: Clone>(
+    [start, end]: [(f64, C); 2],
+    between: Vec<(f64, C)>,
+    edges: bool,
+) -> Vec<(f64, C)> {
+    let held = |(at, colour): (f64, C), rest: f64| {
+        let at = if at.is_finite() { at } else { rest };
+        (at.clamp(0.0, 1.0), colour)
+    };
+    let mut points = Vec::with_capacity(between.len() + 4);
+    points.push(held(start, 0.0));
+    points.extend(between);
+    points.push(held(end, 1.0));
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((_, first)) = points.first().filter(|p| edges || p.0 > 0.0).cloned() {
+        points.insert(0, (0.0, first));
+    }
+    if let Some((_, last)) = points.last().filter(|p| edges || p.0 < 1.0).cloned() {
+        points.push((1.0, last));
+    }
+    points
 }
 
 /// How far along its line each pixel near an outline is, 0..1, over the box

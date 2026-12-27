@@ -760,6 +760,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       gradientEndY: const BridgeScalar.static_(0),
       gradientStartOpacity: const BridgeScalar.static_(100),
       gradientEndOpacity: const BridgeScalar.static_(100),
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: const BridgeScalar.static_(100),
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],

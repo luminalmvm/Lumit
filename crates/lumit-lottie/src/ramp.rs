@@ -1,8 +1,8 @@
-use lumit_core::anim::Property;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{Composition, Document, LinearColour};
 use lumit_core::oklab;
-use lumit_core::shape::gradient::{ALONG, ANGLE, RADIAL};
+use lumit_core::shape::gradient::{self, ALONG, ANGLE, RADIAL};
 use lumit_core::shape::{GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
 
 use crate::check::{arg, Place, Report};
@@ -15,6 +15,7 @@ pub(crate) struct Ramp<'a> {
     pub end: [&'a Property; 2],
     pub highlight: [&'a Property; 2],
     opacity: [&'a Property; 2],
+    position: [&'a Property; 2],
     stops: &'a [GradientStop],
     mixing: u32,
     display: bool,
@@ -46,6 +47,7 @@ impl<'a> Ramp<'a> {
             end: [&item.gradient_end_x, &item.gradient_end_y],
             highlight: [&item.gradient_highlight, &item.gradient_highlight_angle],
             opacity: [&item.gradient_start_opacity, &item.gradient_end_opacity],
+            position: [&item.gradient_start_position, &item.gradient_end_position],
             stops: &item.gradient_stops,
             mixing: oklab::chosen(item.gradient_mixing, doc.colour_mixing),
             display: comp.blending == CompBlending::Display,
@@ -77,6 +79,7 @@ impl<'a> Ramp<'a> {
             end: [&g.end_x, &g.end_y],
             highlight: [&g.highlight, &g.highlight_angle],
             opacity: [&g.start_opacity, &g.end_opacity],
+            position: [&g.start_position, &g.end_position],
             stops: &g.stops,
             mixing: oklab::chosen(g.mixing, doc.colour_mixing),
             display: comp.blending == CompBlending::Display,
@@ -93,6 +96,7 @@ impl<'a> Ramp<'a> {
             .iter()
             .chain(self.to.into_iter().flatten())
             .chain(self.opacity)
+            .chain(self.position)
             .chain(stops)
     }
 
@@ -103,28 +107,29 @@ impl<'a> Ramp<'a> {
             oklab::mix_keys(c, &mut v, lt, self.keys);
             v
         };
-        let mut between: Vec<Point> = self
+        let along = |p: &Property| read(p) / 100.0;
+        let between = self
             .stops
             .iter()
             .take(MAX_GRADIENT_STOPS)
-            .map(|s| (read(&s.position), s))
+            .map(|s| (along(&s.position), s))
             .filter(|(at, _)| at.is_finite())
             .map(|(at, s)| {
                 let [r, g, b, a] = colour(&s.colour);
-                (
-                    at.clamp(0.0, 100.0) / 100.0,
-                    [r, g, b],
-                    a * faded(&s.opacity),
-                )
+                (at.clamp(0.0, 1.0), ([r, g, b], a * faded(&s.opacity)))
             })
             .collect();
-        between.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let [r, g, b, a] = colour(self.from);
-        let mut points = vec![(0.0, [r, g, b], a * faded(self.opacity[0]))];
-        points.extend(between);
-        let [r, g, b, a] = self.to.map_or(LinearColour::BLACK.0.map(f64::from), colour);
-        points.push((1.0, [r, g, b], a * faded(self.opacity[1])));
-        points
+        let end = |[r, g, b, a]: [f64; 4], i: usize| {
+            let shown = ([r, g, b], a * faded(self.opacity[i]));
+            (along(self.position[i]), shown)
+        };
+        let to = self.to.map_or(LinearColour::BLACK.0.map(f64::from), colour);
+        let moves = |p: &Property| !matches!(p.animation, Animation::Static(_));
+        let edges = self.position.into_iter().any(moves);
+        gradient::laid([end(colour(self.from), 0), end(to, 1)], between, edges)
+            .into_iter()
+            .map(|(at, (c, a))| (at, c, a))
+            .collect()
     }
 
     pub fn shown(

@@ -215,6 +215,8 @@ void main() {
           gradientEndY: still,
           gradientStartOpacity: full,
           gradientEndOpacity: full,
+          gradientStartPosition: const BridgeScalar.static_(0),
+          gradientEndPosition: full,
           gradientHighlight: still,
           gradientHighlightAngle: still,
           gradientStops: const [],

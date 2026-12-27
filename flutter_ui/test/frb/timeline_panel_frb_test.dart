@@ -614,6 +614,8 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -830,6 +832,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(bar), findsOneWidget);
       expect(item().gradientStops.last.position, before);
+
+      final end = Offset(box.right - 14, box.center.dy);
+      final slide = await tester.startGesture(end);
+      await slide.moveBy(Offset(-box.width * 0.05, 60));
+      await slide.up();
+      await tester.pumpAndSettle();
+      expect(
+          (item().gradientEndPosition as BridgeScalar_Static).field0,
+          inInclusiveRange(90, 98),
+          reason: 'the end slides, and pulling it away leaves it on');
+      final start = Offset(box.left + 14, box.center.dy);
+      await tester.tapAt(start);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tapAt(start);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('colour-picker-square')), findsOneWidget);
       closeLumitPopups();
       await tester.pumpAndSettle();
 
@@ -894,6 +912,8 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],

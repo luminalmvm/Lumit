@@ -47,9 +47,10 @@ pub fn swap(inst: &mut EffectInstance, a: &str) -> bool {
         .iter_mut()
         .filter(|p| ramps.contains(&p.id.as_str()))
     {
-        if let EffectValue::Gradient(stops) = &mut param.value {
-            stops.reverse();
-            for stop in stops {
+        if let EffectValue::Gradient(ramp) = &mut param.value {
+            (ramp.start, ramp.end) = (100.0 - ramp.end, 100.0 - ramp.start);
+            ramp.stops.reverse();
+            for stop in &mut ramp.stops {
                 mirror_unless_scripted(&mut stop.position);
             }
         }
@@ -113,7 +114,9 @@ mod tests {
                         Property::fixed(1.0),
                     ]);
                 }
-                "colour_over_life" => p.value = EffectValue::Gradient(vec![stop(20.0), stop(70.0)]),
+                "colour_over_life" => {
+                    p.value = EffectValue::Gradient(vec![stop(20.0), stop(70.0)].into())
+                }
                 _ => {}
             }
         }
@@ -123,10 +126,11 @@ mod tests {
         assert!(!super::swap(&mut inst, "end_colour"));
 
         assert_eq!(inst.param("end_colour").cloned(), before);
-        let Some(EffectValue::Gradient(stops)) = inst.param("colour_over_life") else {
+        let Some(EffectValue::Gradient(ramp)) = inst.param("colour_over_life") else {
             panic!("no ramp");
         };
-        let read: Vec<(f64, f64)> = stops
+        let read: Vec<(f64, f64)> = ramp
+            .stops
             .iter()
             .map(|s| (s.position.value_at(0.0), s.colour[0].value_at(0.0)))
             .collect();

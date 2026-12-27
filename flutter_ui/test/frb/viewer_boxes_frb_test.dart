@@ -50,6 +50,8 @@ BridgeShapeItem _square() => BridgeShapeItem(
       gradientEndY: _still0,
       gradientStartOpacity: _still100,
       gradientEndOpacity: _still100,
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: _still100,
       gradientHighlight: _still0,
       gradientHighlightAngle: _still0,
       gradientStops: const [],

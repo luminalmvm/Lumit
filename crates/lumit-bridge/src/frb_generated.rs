@@ -43215,9 +43215,15 @@ impl SseDecode for crate::api::effect::BridgeEffectValue {
                 return crate::api::effect::BridgeEffectValue::Shape(var_field0);
             }
             12 => {
-                let mut var_field0 =
+                let mut var_start = <f64>::sse_decode(deserializer);
+                let mut var_end = <f64>::sse_decode(deserializer);
+                let mut var_stops =
                     <Vec<crate::api::shape::BridgeGradientStop>>::sse_decode(deserializer);
-                return crate::api::effect::BridgeEffectValue::Gradient(var_field0);
+                return crate::api::effect::BridgeEffectValue::Gradient {
+                    start: var_start,
+                    end: var_end,
+                    stops: var_stops,
+                };
             }
             13 => {
                 let mut var_field0 = <String>::sse_decode(deserializer);
@@ -48733,6 +48739,10 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
             <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_gradientEndOpacity =
             <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_gradientStartPosition =
+            <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_gradientEndPosition =
+            <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_gradientHighlight =
             <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_gradientHighlightAngle =
@@ -48771,6 +48781,8 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
             gradient_end_y: var_gradientEndY,
             gradient_start_opacity: var_gradientStartOpacity,
             gradient_end_opacity: var_gradientEndOpacity,
+            gradient_start_position: var_gradientStartPosition,
+            gradient_end_position: var_gradientEndPosition,
             gradient_highlight: var_gradientHighlight,
             gradient_highlight_angle: var_gradientHighlightAngle,
             gradient_stops: var_gradientStops,
@@ -50126,6 +50138,8 @@ impl SseDecode for crate::api::shape::BridgeStrokeGradient {
         let mut var_endY = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_startOpacity = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_endOpacity = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_startPosition = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_endPosition = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_highlight = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_highlightAngle = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         let mut var_stops = <Vec<crate::api::shape::BridgeGradientStop>>::sse_decode(deserializer);
@@ -50139,6 +50153,8 @@ impl SseDecode for crate::api::shape::BridgeStrokeGradient {
             end_y: var_endY,
             start_opacity: var_startOpacity,
             end_opacity: var_endOpacity,
+            start_position: var_startPosition,
+            end_position: var_endPosition,
             highlight: var_highlight,
             highlight_angle: var_highlightAngle,
             stops: var_stops,
@@ -60734,9 +60750,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeEffectValue {
             crate::api::effect::BridgeEffectValue::Shape(field0) => {
                 [11.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::effect::BridgeEffectValue::Gradient(field0) => {
-                [12.into_dart(), field0.into_into_dart().into_dart()].into_dart()
-            }
+            crate::api::effect::BridgeEffectValue::Gradient { start, end, stops } => [
+                12.into_dart(),
+                start.into_into_dart().into_dart(),
+                end.into_into_dart().into_dart(),
+                stops.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::effect::BridgeEffectValue::Text(field0) => {
                 [13.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
@@ -67871,6 +67891,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeShapeItem {
             self.gradient_end_y.into_into_dart().into_dart(),
             self.gradient_start_opacity.into_into_dart().into_dart(),
             self.gradient_end_opacity.into_into_dart().into_dart(),
+            self.gradient_start_position.into_into_dart().into_dart(),
+            self.gradient_end_position.into_into_dart().into_dart(),
             self.gradient_highlight.into_into_dart().into_dart(),
             self.gradient_highlight_angle.into_into_dart().into_dart(),
             self.gradient_stops.into_into_dart().into_dart(),
@@ -69465,6 +69487,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::shape::BridgeStrokeGradient {
             self.end_y.into_into_dart().into_dart(),
             self.start_opacity.into_into_dart().into_dart(),
             self.end_opacity.into_into_dart().into_dart(),
+            self.start_position.into_into_dart().into_dart(),
+            self.end_position.into_into_dart().into_dart(),
             self.highlight.into_into_dart().into_dart(),
             self.highlight_angle.into_into_dart().into_dart(),
             self.stops.into_into_dart().into_dart(),
@@ -73332,9 +73356,11 @@ impl SseEncode for crate::api::effect::BridgeEffectValue {
                 <i32>::sse_encode(11, serializer);
                 <Vec<Vec<f32>>>::sse_encode(field0, serializer);
             }
-            crate::api::effect::BridgeEffectValue::Gradient(field0) => {
+            crate::api::effect::BridgeEffectValue::Gradient { start, end, stops } => {
                 <i32>::sse_encode(12, serializer);
-                <Vec<crate::api::shape::BridgeGradientStop>>::sse_encode(field0, serializer);
+                <f64>::sse_encode(start, serializer);
+                <f64>::sse_encode(end, serializer);
+                <Vec<crate::api::shape::BridgeGradientStop>>::sse_encode(stops, serializer);
             }
             crate::api::effect::BridgeEffectValue::Text(field0) => {
                 <i32>::sse_encode(13, serializer);
@@ -77608,6 +77634,8 @@ impl SseEncode for crate::api::layer::BridgeShapeItem {
         <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_end_y, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_start_opacity, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_end_opacity, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_start_position, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_end_position, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_highlight, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.gradient_highlight_angle, serializer);
         <Vec<crate::api::shape::BridgeGradientStop>>::sse_encode(self.gradient_stops, serializer);
@@ -78579,6 +78607,8 @@ impl SseEncode for crate::api::shape::BridgeStrokeGradient {
         <crate::api::effect::BridgeScalar>::sse_encode(self.end_y, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.start_opacity, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.end_opacity, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.start_position, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.end_position, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.highlight, serializer);
         <crate::api::effect::BridgeScalar>::sse_encode(self.highlight_angle, serializer);
         <Vec<crate::api::shape::BridgeGradientStop>>::sse_encode(self.stops, serializer);

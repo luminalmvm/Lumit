@@ -80,6 +80,8 @@ fn item<'a>(i: &'a ShapeItem, out: &mut Vec<&'a Property>) {
         &i.gradient_end_y,
         &i.gradient_start_opacity,
         &i.gradient_end_opacity,
+        &i.gradient_start_position,
+        &i.gradient_end_position,
         &i.gradient_highlight,
         &i.gradient_highlight_angle,
     ]);
@@ -93,6 +95,8 @@ fn item<'a>(i: &'a ShapeItem, out: &mut Vec<&'a Property>) {
             &g.end_y,
             &g.start_opacity,
             &g.end_opacity,
+            &g.start_position,
+            &g.end_position,
             &g.highlight,
             &g.highlight_angle,
         ]);

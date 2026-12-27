@@ -1,14 +1,13 @@
 // The gradient editor: the ramp of a shape's gradient fill, with a handle for
 // each colour along it.
 //
-// The two ends are the shape's own Fill and Gradient colour and stay where
-// they are, as the two points in the Timeline are what aim them. A click on
-// the ramp puts a stop between them, a drag slides it, and pulling it away from
-// the ramp takes it off again.
+// The two ends are the shape's own Fill and Gradient colour, and slide as any
+// stop does. A click on the ramp puts a stop between them, a double click opens
+// a handle's colour, and pulling a stop away from the ramp takes it off again.
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, mergeSort;
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -54,6 +53,8 @@ class GradientRamp {
   final double startOpacity;
   final BridgeColourRgba endColour;
   final double endOpacity;
+  final double startPosition;
+  final double endPosition;
   final List<RampStop> between;
   final GradientRamp? was;
 
@@ -62,6 +63,8 @@ class GradientRamp {
     required this.startOpacity,
     required this.endColour,
     required this.endOpacity,
+    this.startPosition = 0,
+    this.endPosition = 100,
     required this.between,
     this.was,
   });
@@ -83,8 +86,12 @@ class GradientRampPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final box = bar ?? Offset.zero & size;
-    final between = [...ramp.between]
-      ..sort((a, b) => a.position.compareTo(b.position));
+    final colours = [
+      (ramp.startPosition, _shown(ramp.startColour, ramp.startOpacity)),
+      for (final s in ramp.between) (s.position, _shown(s.colour, s.opacity)),
+      (ramp.endPosition, _shown(ramp.endColour, ramp.endOpacity)),
+    ];
+    mergeSort(colours, compare: (a, b) => a.$1.compareTo(b.$1));
     canvas.save();
     canvas.clipRect(box);
     const cell = 5.0;
@@ -102,16 +109,8 @@ class GradientRampPainter extends CustomPainter {
       box,
       Paint()
         ..shader = LinearGradient(
-          colors: [
-            _shown(ramp.startColour, ramp.startOpacity),
-            for (final s in between) _shown(s.colour, s.opacity),
-            _shown(ramp.endColour, ramp.endOpacity),
-          ],
-          stops: [
-            0,
-            for (final s in between) (s.position / 100).clamp(0.0, 1.0),
-            1,
-          ],
+          colors: [for (final (_, colour) in colours) colour],
+          stops: [for (final (at, _) in colours) (at / 100).clamp(0.0, 1.0)],
         ).createShader(box),
     );
     canvas.restore();
@@ -255,6 +254,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   late _Stop _selected;
 
   final DragEscape _escape = DragEscape();
+  final GlobalKey<ColourPickerTapState> _picker = GlobalKey();
   bool _sliding = false;
 
   @override
@@ -274,8 +274,8 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
 
   void _read() {
     final ramp = _was = widget.live.value;
-    _start = _Stop(0, ramp.startColour, ramp.startOpacity);
-    _end = _Stop(100, ramp.endColour, ramp.endOpacity);
+    _start = _Stop(ramp.startPosition, ramp.startColour, ramp.startOpacity);
+    _end = _Stop(ramp.endPosition, ramp.endColour, ramp.endOpacity);
     _between = [
       for (final s in ramp.between) _Stop(s.position, s.colour, s.opacity, s),
     ];
@@ -320,6 +320,8 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
       startOpacity: _start.opacity,
       endColour: _end.colour,
       endOpacity: _end.opacity,
+      startPosition: _start.position,
+      endPosition: _end.position,
       was: _was,
       between: [
         for (final s in _between)
@@ -372,12 +374,12 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     if (best != null) {
       setState(() {
         _selected = best!;
-        _dragging = _isEnd(best) ? null : best;
+        _dragging = best;
         _grip = _xOf(best) - local.dx;
         _pulledOff = false;
         _dirty = false;
       });
-      if (_dragging != null) _escape.begin(_cancel);
+      _escape.begin(_cancel);
       return;
     }
     if (local.dx < _bar.left ||
@@ -406,7 +408,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     setState(() {
       held.position =
           ((local.dx + _grip - _bar.left) / _bar.width * 100).clamp(0.0, 100.0);
-      _pulledOff = away > _pullOff;
+      _pulledOff = away > _pullOff && !_isEnd(held);
       _dirty = true;
     });
     widget.onPreview(_ramp);
@@ -425,6 +427,13 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     });
     if (_dirty) widget.onCommit(_ramp);
     _dirty = false;
+  }
+
+  void _pickColour() {
+    if (_isEnd(_selected) && widget.fixedEnds) return;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _picker.currentState?.open())
+      ..scheduleFrame();
   }
 
   _Stop? _stopAt(Offset local) {
@@ -460,6 +469,9 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
           ..colour = colour
           ..opacity = opacity;
       }
+      final start = _start.position;
+      _start.position = 100 - _end.position;
+      _end.position = 100 - start;
       for (final s in _between) {
         s.position = 100 - s.position;
       }
@@ -470,9 +482,11 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
   void _spaceEvenly() {
     final ordered = [..._between]
       ..sort((a, b) => a.position.compareTo(b.position));
+    final from = math.min(_start.position, _end.position);
+    final to = math.max(_start.position, _end.position);
     setState(() {
       for (final (i, s) in ordered.indexed) {
-        s.position = (i + 1) / (ordered.length + 1) * 100;
+        s.position = from + (i + 1) / (ordered.length + 1) * (to - from);
       }
     });
     widget.onCommit(_ramp);
@@ -563,6 +577,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (_) {},
               onHorizontalDragUpdate: (_) {},
+              onDoubleTap: _pickColour,
               onSecondaryTapUp: (d) => _menu(d.localPosition, d.globalPosition),
               child: Listener(
                 key: const ValueKey<String>('grad-ramp'),
@@ -636,6 +651,7 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
             inert: fixed,
             child: ColourSwatchButton(
               key: const ValueKey<String>('grad-stop-colour'),
+              picker: _picker,
               colour: _shown(stop.colour, 100),
               initial: PickedColour(
                   stop.colour.r, stop.colour.g, stop.colour.b),
@@ -692,34 +708,26 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
           68,
           SizedBox(
             width: 68,
-            // The ends sit where the gradient's two points put them, so only
-            // a stop between them has a place of its own to set.
-            child: end
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('${stop.position.round()}%',
-                        style: t.mono.copyWith(color: t.textDisabled)),
-                  )
-                : DragValueField(
-                    key: const ValueKey<String>('grad-stop-position'),
-                    value: stop.position,
-                    min: 0,
-                    max: 100,
-                    decimals: 1,
-                    suffix: '%',
-                    onDragCancel: _cancel,
-                    onChanged: (v) {
-                      _sliding = false;
-                      setState(() => stop.position = v.toDouble());
-                      widget.onCommit(_ramp);
-                    },
-                    stageLive: false,
-                    onChangeLive: (v) {
-                      _sliding = true;
-                      setState(() => stop.position = v.toDouble());
-                      widget.onPreview(_ramp);
-                    },
-                  ),
+            child: DragValueField(
+              key: const ValueKey<String>('grad-stop-position'),
+              value: stop.position,
+              min: 0,
+              max: 100,
+              decimals: 1,
+              suffix: '%',
+              onDragCancel: _cancel,
+              onChanged: (v) {
+                _sliding = false;
+                setState(() => stop.position = v.toDouble());
+                widget.onCommit(_ramp);
+              },
+              stageLive: false,
+              onChangeLive: (v) {
+                _sliding = true;
+                setState(() => stop.position = v.toDouble());
+                widget.onPreview(_ramp);
+              },
+            ),
           ),
         ),
         const Spacer(),

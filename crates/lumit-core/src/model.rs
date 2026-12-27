@@ -1479,10 +1479,10 @@ pub enum EffectValue {
     /// the box the rows beside it place. Static, and straightened on read
     /// ([`crate::fx::shape_points::ShapePoints::sanitised`]) as a curve is.
     Shape(Vec<[f32; 2]>),
-    /// A Gradient row's stops between its two colour rows, a shape gradient's
-    /// own stops. Static, and read through
-    /// [`crate::fx::colour_stops::ColourStops::sanitised`].
-    Gradient(Vec<crate::shape::GradientStop>),
+    /// A Gradient row's ramp between its two colour rows, with a shape
+    /// gradient's own stops. Static, and read through
+    /// [`crate::fx::colour_stops::ColourStops::of`].
+    Gradient(crate::fx::colour_stops::ColourRamp),
 }
 
 /// One named parameter on an effect instance. `id` is the stable snake_case

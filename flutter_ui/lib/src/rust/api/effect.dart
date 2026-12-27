@@ -1078,9 +1078,11 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
   ) = BridgeEffectValue_Shape;
 
   /// A ramp's stops between its two colour rows, as a shape gradient's.
-  const factory BridgeEffectValue.gradient(
-    List<BridgeGradientStop> field0,
-  ) = BridgeEffectValue_Gradient;
+  const factory BridgeEffectValue.gradient({
+    required double start,
+    required double end,
+    required List<BridgeGradientStop> stops,
+  }) = BridgeEffectValue_Gradient;
 
   /// A name from the OCIO config, as the config spells it; empty is unset.
   /// Also what a [`BridgeParamKind::Text`] row holds: the text as typed.

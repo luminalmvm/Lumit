@@ -471,7 +471,7 @@ pub fn default_param_value(kind: &ParamKind) -> Option<EffectValue> {
         // (particulate.md §2).
         ParamKind::Curve { default } => EffectValue::Curve(default.to_vec()),
         ParamKind::Shape => EffectValue::Shape(Vec::new()),
-        ParamKind::Gradient { .. } => EffectValue::Gradient(Vec::new()),
+        ParamKind::Gradient { .. } => EffectValue::Gradient(Vec::new().into()),
         ParamKind::Action => return None,
     })
 }

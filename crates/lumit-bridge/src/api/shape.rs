@@ -143,6 +143,8 @@ pub struct BridgeStrokeGradient {
     pub end_y: BridgeScalar,
     pub start_opacity: BridgeScalar,
     pub end_opacity: BridgeScalar,
+    pub start_position: BridgeScalar,
+    pub end_position: BridgeScalar,
     pub highlight: BridgeScalar,
     pub highlight_angle: BridgeScalar,
     pub stops: Vec<BridgeGradientStop>,

@@ -167,7 +167,7 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 EffectValue::Layer(id) => ("layer", json!(id)),
                 EffectValue::Clip(id) => ("clip", json!(id)),
                 EffectValue::MaskPath(id) => ("mask", json!(id)),
-                EffectValue::Gradient(stops) => ("gradient", json!(stops)),
+                EffectValue::Gradient(ramp) => ("gradient", json!(ramp)),
                 EffectValue::Curve(points) => ("curve", json!(points)),
             };
             let mut row =
@@ -715,11 +715,11 @@ fn set_own(
             *text = next;
             return Ok(());
         }
-        EffectValue::Gradient(stops) => {
+        EffectValue::Gradient(ramp) => {
             let Change::Value(v) = change else {
                 return Err(bad(format!("{what} takes gradient stops.")));
             };
-            *stops = serde_json::from_value(v)
+            *ramp = serde_json::from_value(v)
                 .map_err(|_| bad(format!("{what} takes a list of gradient stops.")))?;
             return Ok(());
         }

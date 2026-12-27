@@ -2281,6 +2281,8 @@ class BridgeShapeItem {
   final BridgeScalar gradientEndY;
   final BridgeScalar gradientStartOpacity;
   final BridgeScalar gradientEndOpacity;
+  final BridgeScalar gradientStartPosition;
+  final BridgeScalar gradientEndPosition;
 
   /// A radial ramp's **highlight**: how far its centre sits off the start
   /// point, per cent of the radius, and its angle from the line to the end
@@ -2346,6 +2348,8 @@ class BridgeShapeItem {
     required this.gradientEndY,
     required this.gradientStartOpacity,
     required this.gradientEndOpacity,
+    required this.gradientStartPosition,
+    required this.gradientEndPosition,
     required this.gradientHighlight,
     required this.gradientHighlightAngle,
     required this.gradientStops,
@@ -2382,6 +2386,8 @@ class BridgeShapeItem {
       gradientEndY.hashCode ^
       gradientStartOpacity.hashCode ^
       gradientEndOpacity.hashCode ^
+      gradientStartPosition.hashCode ^
+      gradientEndPosition.hashCode ^
       gradientHighlight.hashCode ^
       gradientHighlightAngle.hashCode ^
       gradientStops.hashCode ^
@@ -2420,6 +2426,8 @@ class BridgeShapeItem {
           gradientEndY == other.gradientEndY &&
           gradientStartOpacity == other.gradientStartOpacity &&
           gradientEndOpacity == other.gradientEndOpacity &&
+          gradientStartPosition == other.gradientStartPosition &&
+          gradientEndPosition == other.gradientEndPosition &&
           gradientHighlight == other.gradientHighlight &&
           gradientHighlightAngle == other.gradientHighlightAngle &&
           gradientStops == other.gradientStops &&

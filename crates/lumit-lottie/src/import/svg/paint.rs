@@ -233,6 +233,8 @@ pub(super) fn paint_stroke(
                 end_y: Property::fixed(aim.end.1),
                 start_opacity: Property::fixed(a0 * 100.0),
                 end_opacity: Property::fixed(a1 * 100.0),
+                start_position: Property::zero(),
+                end_position: Property::fixed(100.0),
                 highlight: Property::fixed(aim.highlight),
                 highlight_angle: Property::fixed(aim.highlight_angle),
                 stops: aim.ramp.inside(cx, place),

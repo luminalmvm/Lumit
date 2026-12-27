@@ -294,6 +294,8 @@ enum ShapeValue {
   /// under the colours they fade.
   gradientStartOpacity,
   gradientEndOpacity,
+  gradientStartPosition,
+  gradientEndPosition,
 
   /// One of the stops between the ends: where it sits, its colour, and how
   /// opaque it is. Which stop comes from the row, as a gradient can hold
@@ -330,6 +332,8 @@ enum ShapeValue {
   /// The outline's ramp, one for each of the fill's above ([fillTwin]).
   strokeGradientStartOpacity,
   strokeGradientEndOpacity,
+  strokeGradientStartPosition,
+  strokeGradientEndPosition,
   strokeGradientStopPosition,
   strokeGradientStopColour,
   strokeGradientStopOpacity,
@@ -395,6 +399,9 @@ ShapeValue? fillTwin(ShapeValue value) => switch (value) {
       ShapeValue.strokeGradientColour => ShapeValue.gradientColour,
       ShapeValue.strokeGradientStartOpacity => ShapeValue.gradientStartOpacity,
       ShapeValue.strokeGradientEndOpacity => ShapeValue.gradientEndOpacity,
+      ShapeValue.strokeGradientStartPosition =>
+        ShapeValue.gradientStartPosition,
+      ShapeValue.strokeGradientEndPosition => ShapeValue.gradientEndPosition,
       ShapeValue.strokeGradientStopPosition => ShapeValue.gradientStopPosition,
       ShapeValue.strokeGradientStopColour => ShapeValue.gradientStopColour,
       ShapeValue.strokeGradientStopOpacity => ShapeValue.gradientStopOpacity,
@@ -589,6 +596,8 @@ bool isGradientStopValue(ShapeValue value) => switch (fillTwin(value) ?? value) 
 bool isGradientValue(ShapeValue value) => switch (value) {
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
+      ShapeValue.gradientStartPosition ||
+      ShapeValue.gradientEndPosition ||
       ShapeValue.gradientStopPosition ||
       ShapeValue.gradientStopColour ||
       ShapeValue.gradientStopOpacity ||
@@ -626,6 +635,8 @@ const BridgeStrokeGradient _flatOutline = BridgeStrokeGradient(
   endY: BridgeScalar.static_(0),
   startOpacity: BridgeScalar.static_(100),
   endOpacity: BridgeScalar.static_(100),
+  startPosition: BridgeScalar.static_(0),
+  endPosition: BridgeScalar.static_(100),
   highlight: BridgeScalar.static_(0),
   highlightAngle: BridgeScalar.static_(0),
   stops: [],
@@ -649,6 +660,8 @@ BridgeShapeItem shapeOutlineAsFill(BridgeShapeItem item) {
     gradientEndY: g.endY,
     gradientStartOpacity: g.startOpacity,
     gradientEndOpacity: g.endOpacity,
+    gradientStartPosition: g.startPosition,
+    gradientEndPosition: g.endPosition,
     gradientHighlight: g.highlight,
     gradientHighlightAngle: g.highlightAngle,
     gradientStops: g.stops,
@@ -670,6 +683,8 @@ BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
       endY: view.gradientEndY,
       startOpacity: view.gradientStartOpacity,
       endOpacity: view.gradientEndOpacity,
+      startPosition: view.gradientStartPosition,
+      endPosition: view.gradientEndPosition,
       highlight: view.gradientHighlight,
       highlightAngle: view.gradientHighlightAngle,
       stops: view.gradientStops,
@@ -1401,6 +1416,7 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.opacity ||
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
+      ShapeValue.gradientEndPosition ||
       ShapeValue.gradientStopOpacity ||
       ShapeValue.trimEnd ||
       ShapeValue.repeatScale ||
@@ -1410,6 +1426,7 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.taperStart ||
       ShapeValue.taperEnd =>
         100,
+      ShapeValue.gradientStartPosition ||
       ShapeValue.gradientHighlight ||
       ShapeValue.gradientHighlightAngle ||
       ShapeValue.roundness ||
@@ -1743,6 +1760,8 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
         l10n.shapeGradientStopOpacityRow(stop + 1),
       ShapeValue.gradientStartOpacity => l10n.shapeGradientStartOpacity,
       ShapeValue.gradientEndOpacity => l10n.shapeGradientEndOpacity,
+      ShapeValue.gradientStartPosition => l10n.shapeGradientStartPosition,
+      ShapeValue.gradientEndPosition => l10n.shapeGradientEndPosition,
       ShapeValue.gradientStartX => l10n.shapeGradientStartX,
       ShapeValue.gradientStartY => l10n.shapeGradientStartY,
       ShapeValue.gradientEndX => l10n.shapeGradientEndX,
@@ -1753,6 +1772,10 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.strokeGradientStartOpacity =>
         l10n.shapeStrokeGradientStartOpacity,
       ShapeValue.strokeGradientEndOpacity => l10n.shapeStrokeGradientEndOpacity,
+      ShapeValue.strokeGradientStartPosition =>
+        l10n.shapeStrokeGradientStartPosition,
+      ShapeValue.strokeGradientEndPosition =>
+        l10n.shapeStrokeGradientEndPosition,
       ShapeValue.strokeGradientStopPosition =>
         l10n.shapeStrokeGradientStopPositionRow(stop + 1),
       ShapeValue.strokeGradientStopColour =>
@@ -1893,6 +1916,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.innerRoundness => item.primitive?.innerRoundness ?? _none,
       ShapeValue.gradientStartOpacity => item.gradientStartOpacity,
       ShapeValue.gradientEndOpacity => item.gradientEndOpacity,
+      ShapeValue.gradientStartPosition => item.gradientStartPosition,
+      ShapeValue.gradientEndPosition => item.gradientEndPosition,
       ShapeValue.gradientStartX => item.gradientStartX,
       ShapeValue.gradientStartY => item.gradientStartY,
       ShapeValue.gradientEndX => item.gradientEndX,
@@ -1903,6 +1928,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.strokeGradientColour ||
       ShapeValue.strokeGradientStartOpacity ||
       ShapeValue.strokeGradientEndOpacity ||
+      ShapeValue.strokeGradientStartPosition ||
+      ShapeValue.strokeGradientEndPosition ||
       ShapeValue.strokeGradientStopPosition ||
       ShapeValue.strokeGradientStopColour ||
       ShapeValue.strokeGradientStopOpacity ||
@@ -1991,6 +2018,8 @@ BridgeShapeItem shapeItemWith(
   BridgeScalar? gradientEndY,
   BridgeScalar? gradientStartOpacity,
   BridgeScalar? gradientEndOpacity,
+  BridgeScalar? gradientStartPosition,
+  BridgeScalar? gradientEndPosition,
   BridgeScalar? gradientHighlight,
   BridgeScalar? gradientHighlightAngle,
   List<BridgeGradientStop>? gradientStops,
@@ -2062,6 +2091,10 @@ BridgeShapeItem shapeItemWith(
         at(ShapeValue.gradientStartOpacity, item.gradientStartOpacity),
     gradientEndOpacity: gradientEndOpacity ??
         at(ShapeValue.gradientEndOpacity, item.gradientEndOpacity),
+    gradientStartPosition: gradientStartPosition ??
+        at(ShapeValue.gradientStartPosition, item.gradientStartPosition),
+    gradientEndPosition: gradientEndPosition ??
+        at(ShapeValue.gradientEndPosition, item.gradientEndPosition),
     gradientHighlight: gradientHighlight ??
         at(ShapeValue.gradientHighlight, item.gradientHighlight),
     gradientHighlightAngle: gradientHighlightAngle ??

@@ -1430,9 +1430,14 @@ class EffectParamRowFrb extends StatelessWidget {
       // The ramp, from one colour row to the other through the stops this
       // row holds. A click opens it to edit the stops.
       case BridgeParamKind_Gradient(:final from, :final to):
-        if (value case BridgeEffectValue_Gradient(:final field0)) {
+        if (value
+            case BridgeEffectValue_Gradient(
+              :final start,
+              :final end,
+              stops: final held
+            )) {
           double at(BridgeScalar s) => scalarValueAt(s, comp, frame) ?? 0;
-          BridgeColourRgba end(String row) {
+          BridgeColourRgba edge(String row) {
             final v = siblings[row];
             if (v is! BridgeEffectValue_Colour) {
               return const BridgeColourRgba(r: 1, g: 1, b: 1, a: 1);
@@ -1459,26 +1464,32 @@ class EffectParamRowFrb extends StatelessWidget {
           }
 
           final ramp = GradientRamp(
-            startColour: end(from),
+            startColour: edge(from),
             startOpacity: 100,
-            endColour: end(to),
+            startPosition: start,
+            endColour: edge(to),
             endOpacity: 100,
+            endPosition: end,
             between: [
-              for (final s in field0)
+              for (final s in held)
                 RampStop(
                     position: at(s.position),
                     colour: stopColour(s.colour),
                     opacity: at(s.opacity)),
             ],
           );
-          BridgeEffectValue stops(GradientRamp r) => BridgeEffectValue.gradient([
-                for (final s in r.between)
-                  BridgeGradientStop(
-                    position: BridgeScalar.static_(s.position),
-                    colour: stillColour(s.colour),
-                    opacity: BridgeScalar.static_(s.opacity),
-                  ),
-              ]);
+          BridgeEffectValue stops(GradientRamp r) => BridgeEffectValue.gradient(
+                start: r.startPosition,
+                end: r.endPosition,
+                stops: [
+                  for (final s in r.between)
+                    BridgeGradientStop(
+                      position: BridgeScalar.static_(s.position),
+                      colour: stillColour(s.colour),
+                      opacity: BridgeScalar.static_(s.opacity),
+                    ),
+                ],
+              );
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
@@ -3969,7 +3980,8 @@ BridgeEffectValue? defaultEffectValue(BridgeParamKind kind) => switch (kind) {
         curveValue(curvePointsOf(default_)),
       BridgeParamKind_Shape() => const BridgeEffectValue.shape([]),
       // No stops: the plain blend between the two colour rows.
-      BridgeParamKind_Gradient() => const BridgeEffectValue.gradient([]),
+      BridgeParamKind_Gradient() => const BridgeEffectValue.gradient(
+          start: 0, end: 100, stops: []),
     };
 
 /// Whether [value] is what [fallback] declares, to the precision a number field

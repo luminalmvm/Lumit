@@ -2351,7 +2351,11 @@ pub enum BridgeEffectValue {
     /// as written; the engine straightens what it reads.
     Shape(Vec<Vec<f32>>),
     /// A ramp's stops between its two colour rows, as a shape gradient's.
-    Gradient(Vec<crate::api::shape::BridgeGradientStop>),
+    Gradient {
+        start: f64,
+        end: f64,
+        stops: Vec<crate::api::shape::BridgeGradientStop>,
+    },
     /// A name from the OCIO config, as the config spells it; empty is unset.
     /// Also what a [`BridgeParamKind::Text`] row holds: the text as typed.
     Text(String),
@@ -2393,8 +2397,11 @@ impl BridgeEffectValue {
                 BridgeEffectValue::Shape(points.iter().map(|xy| xy.to_vec()).collect())
             }
             EffectValue::Text(name) => BridgeEffectValue::Text(name.clone()),
-            EffectValue::Gradient(stops) => BridgeEffectValue::Gradient(
-                stops
+            EffectValue::Gradient(ramp) => BridgeEffectValue::Gradient {
+                start: ramp.start,
+                end: ramp.end,
+                stops: ramp
+                    .stops
                     .iter()
                     .map(|s| crate::api::shape::BridgeGradientStop {
                         position: BridgeScalar::read_at(&s.position, offset),
@@ -2402,7 +2409,7 @@ impl BridgeEffectValue {
                         opacity: BridgeScalar::read_at(&s.opacity, offset),
                     })
                     .collect(),
-            ),
+            },
         }
     }
 
@@ -2511,7 +2518,7 @@ impl BridgeEffectValue {
                 Ok(())
             }
             // As a shape gradient's stops, held to its cap and its ranges.
-            (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
+            (BridgeEffectValue::Gradient { start, end, stops }, EffectValue::Gradient(target)) => {
                 use crate::api::layer::clamped_property;
                 let written = stops
                     .iter()
@@ -2524,7 +2531,18 @@ impl BridgeEffectValue {
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
-                *target = crate::expr_notes::keep(target, written);
+                let held = |at: f64, rest: f64| {
+                    if at.is_finite() {
+                        at.clamp(0.0, 100.0)
+                    } else {
+                        rest
+                    }
+                };
+                *target = lumit_core::fx::colour_stops::ColourRamp {
+                    start: held(*start, 0.0),
+                    end: held(*end, 100.0),
+                    stops: crate::expr_notes::keep(&target.stops, written),
+                };
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),

@@ -543,13 +543,13 @@ class ColourPickerTap extends StatefulWidget {
   });
 
   @override
-  State<ColourPickerTap> createState() => _ColourPickerTapState();
+  State<ColourPickerTap> createState() => ColourPickerTapState();
 }
 
-class _ColourPickerTapState extends State<ColourPickerTap> {
+class ColourPickerTapState extends State<ColourPickerTap> {
   late ColourPickerTap _at = widget;
 
-  void _open() {
+  void open() {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     showColourPicker(
@@ -569,7 +569,7 @@ class _ColourPickerTapState extends State<ColourPickerTap> {
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _open,
+        onTap: open,
         child: widget.child,
       );
 }
@@ -613,8 +613,11 @@ class ColourSwatchButton extends StatelessWidget {
 
   final Size size;
 
+  final GlobalKey<ColourPickerTapState>? picker;
+
   const ColourSwatchButton({
     super.key,
+    this.picker,
     required this.colour,
     required this.onPicked,
     this.scale = ColourScale.bytes,
@@ -640,6 +643,7 @@ class ColourSwatchButton extends StatelessWidget {
               resetTo: resetTo,
               linear: linear),
       child: ColourPickerTap(
+        key: picker,
         initial: initial ?? PickedColour.of(colour),
         scale: scale,
         max: max,

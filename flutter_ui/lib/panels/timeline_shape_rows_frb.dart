@@ -1216,10 +1216,14 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           (-10000, 10000, ' px'),
         ShapeValue.gradientStartOpacity ||
         ShapeValue.gradientEndOpacity ||
+        ShapeValue.gradientStartPosition ||
+        ShapeValue.gradientEndPosition ||
         ShapeValue.gradientStopPosition ||
         ShapeValue.gradientStopOpacity ||
         ShapeValue.strokeGradientStartOpacity ||
         ShapeValue.strokeGradientEndOpacity ||
+        ShapeValue.strokeGradientStartPosition ||
+        ShapeValue.strokeGradientEndPosition ||
         ShapeValue.strokeGradientStopPosition ||
         ShapeValue.strokeGradientStopOpacity =>
           (0, 100, '%'),
@@ -1541,6 +1545,8 @@ class ShapePaintRow extends StatelessWidget {
         startOpacity: _now(i.gradientStartOpacity, ui),
         endColour: _nowColour(i.gradientColour, ui),
         endOpacity: _now(i.gradientEndOpacity, ui),
+        startPosition: _now(i.gradientStartPosition, ui),
+        endPosition: _now(i.gradientEndPosition, ui),
         between: [
           for (final s in i.gradientStops)
             RampStop(
@@ -1592,6 +1598,12 @@ class ShapePaintRow extends StatelessWidget {
             from: ramp.was?.startOpacity),
         gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui,
             from: ramp.was?.endOpacity),
+        gradientStartPosition: _held(
+            i.gradientStartPosition, ramp.startPosition, ui,
+            from: ramp.was?.startPosition),
+        gradientEndPosition: _held(
+            i.gradientEndPosition, ramp.endPosition, ui,
+            from: ramp.was?.endPosition),
         gradientStops: [
           for (final s in ramp.between)
             switch (s.stored) {
@@ -1628,6 +1640,8 @@ class ShapePaintRow extends StatelessWidget {
       if (end != null) ...[end.r, end.g, end.b],
       view.gradientStartOpacity,
       view.gradientEndOpacity,
+      view.gradientStartPosition,
+      view.gradientEndPosition,
       for (final s in view.gradientStops)
         ...[s.position, s.colour.r, s.colour.g, s.colour.b, s.opacity],
     ].every((s) => s is BridgeScalar_Static);
