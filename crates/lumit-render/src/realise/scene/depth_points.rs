@@ -164,7 +164,7 @@ pub(crate) fn draw<'a>(
             render_scale: r,
             half: half as f32,
             amount: p.amount / 100.0,
-            density: p.density / 100.0,
+            density: (p.density / 100.0 / (s * s).min(1.0) as f32).min(1.0),
             invert: p.invert,
             steady,
             lens,
