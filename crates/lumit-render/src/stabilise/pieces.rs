@@ -410,7 +410,7 @@ fn follow(
             }
             let luma = FramePlane::new(&plane.luma, tw, th).map_err(AnalysisError::Tracking)?;
             f.tracker
-                .push(plane.n as i64, luma, None)
+                .push(plane.n as i64, luma)
                 .map_err(AnalysisError::Tracking)?;
             if let Some(change) = change.filter(|_| plane.n > f.from) {
                 f.changes.push(change);
