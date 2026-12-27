@@ -185,6 +185,9 @@ jobs:
           cache: checks
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Shared crates build one way
+        if: ${{ !cancelled() }}
+        run: python3 scripts/shared-features.py
       - name: The bridge with its media feature off
         if: ${{ !cancelled() }}
         run: cargo clippy -p lumit_bridge --no-default-features --all-targets -- -D warnings
