@@ -196,3 +196,4 @@ section below, and when the release note is written the lines move into it.
 - A matte or map set to **As placed** lines up with a Text layer whose letters have moved past its left or top edge, and with a caption moved from its place, where it was read off to one side.
 - Centred or right-aligned text whose words come from an expression, a number or keys is drawn as sharply as typed text, where it could look slightly soft.
 - Captions made from a clip in a retimed layer group show when its words are heard, where they kept to the clip's own speed.
+- The Layer points node reads a layer in a retimed layer group at the speed of the group, where it kept to the speed of the layer.

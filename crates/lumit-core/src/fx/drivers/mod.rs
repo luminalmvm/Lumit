@@ -975,12 +975,15 @@ impl Eval<'_> {
             .iter()
             .find(|l| Some(l.id) == self.context.layer);
         let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
-        let there = |t: f64| crate::time::layer_time(t + offset, layer.start_offset.0);
+        let clocks = crate::group::retime::GroupClocks::new(comp);
+        let shown = |t: f64| clocks.comp_time_from(self.context.layer, layer_id, t + offset);
+        let there = |t: f64| crate::time::layer_time(shown(t), layer.start_offset.0);
         let far_t = there(t);
         let far = Eval {
             graph: &layer.graph,
             context: Arc::new(ExpressionContext {
                 layer: Some(layer_id),
+                comp_time: shown(self.frame_t),
                 ..(*self.context).clone()
             }),
             audio: self.audio,
