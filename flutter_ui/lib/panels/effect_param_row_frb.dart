@@ -64,6 +64,7 @@ import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show ControlMark;
 import 'expression_editor.dart';
 import 'fx_key_strip.dart';
+import 'gradient_ramp.dart';
 import 'gradient_stops_popover.dart';
 import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
@@ -1434,6 +1435,7 @@ class EffectParamRowFrb extends StatelessWidget {
             case BridgeEffectValue_Gradient(
               :final start,
               :final end,
+              :final midpoints,
               stops: final held
             )) {
           double at(BridgeScalar s) => scalarValueAt(s, comp, frame) ?? 0;
@@ -1463,45 +1465,82 @@ class EffectParamRowFrb extends StatelessWidget {
             return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
           }
 
+          final mixing = switch (siblings['colour_mixing']) {
+            BridgeEffectValue_Choice(:final field0) => field0.toInt(),
+            _ => null,
+          };
+          double middle(int side) => midpoints.elementAtOrNull(side) ?? 50;
           final ramp = GradientRamp(
-            startColour: edge(from),
-            startOpacity: 100,
-            startPosition: start,
-            endColour: edge(to),
-            endOpacity: 100,
-            endPosition: end,
+            start: RampStop(
+                position: start, colour: edge(from), midpoint: middle(0)),
+            end: RampStop(position: end, colour: edge(to), midpoint: middle(1)),
             between: [
               for (final s in held)
                 RampStop(
                     position: at(s.position),
                     colour: stopColour(s.colour),
-                    opacity: at(s.opacity)),
+                    opacity: at(s.opacity),
+                    midpoint: s.midpoint),
             ],
+            choice: mixing ?? 0,
+            project: switch (currentLayer) {
+              final owner? when (mixing ?? 0) == 0 =>
+                ProjectReference(internalid: owner.internalprojectId)
+                    .colourMixing(),
+              _ => oklabMixing,
+            },
           );
-          BridgeEffectValue stops(GradientRamp r) => BridgeEffectValue.gradient(
-                start: r.startPosition,
-                end: r.endPosition,
-                stops: [
-                  for (final s in r.between)
-                    BridgeGradientStop(
-                      position: BridgeScalar.static_(s.position),
-                      colour: stillColour(s.colour),
-                      opacity: BridgeScalar.static_(s.opacity),
-                    ),
-                ],
-              );
+          Map<String, BridgeEffectValue> written(GradientRamp r) => {
+                param.id: BridgeEffectValue.gradient(
+                  start: r.start.position,
+                  end: r.end.position,
+                  midpoints: Float64List.fromList(
+                      [r.start.midpoint, r.end.midpoint]),
+                  stops: [
+                    for (final s in r.between)
+                      BridgeGradientStop(
+                        position: BridgeScalar.static_(s.position),
+                        colour: stillColour(s.colour),
+                        opacity: BridgeScalar.static_(s.opacity),
+                        midpoint: s.midpoint,
+                      ),
+                  ],
+                ),
+                for (final (row, now, was) in [
+                  (from, r.start.colour, ramp.start.colour),
+                  (to, r.end.colour, ramp.end.colour),
+                ])
+                  if (siblings[row]
+                      case BridgeEffectValue_Colour(:final field0)
+                      when now != was &&
+                          ![field0.r, field0.g, field0.b].any(_bareExpression))
+                    row: BridgeEffectValue.colour(BridgeColour(
+                      r: scalarWithValueAt(field0.r, now.r, comp, frame),
+                      g: scalarWithValueAt(field0.g, now.g, comp, frame),
+                      b: scalarWithValueAt(field0.b, now.b, comp, frame),
+                      a: field0.a,
+                    )),
+                if (mixing != null && r.choice != mixing)
+                  'colour_mixing': BridgeEffectValue.choice(r.choice),
+              };
           return RampChip(
             key: ValueKey<String>('fx-gradient-$id-${param.id}'),
             ramp: ramp,
-            onOpen: (where, live) => showGradientStopsPopover(
-              context: context,
-              position: where,
-              live: live,
-              fixedEnds: true,
-              onPreview: (r) => _setLive(stops(r)),
-              onCommit: (r) => _set(stops(r)),
+            solidEnds: true,
+            rowMenu: true,
+            edits: () => RampEdits(
+              onPreview: (r) => written(r)
+                  .forEach((row, value) => onLive(effectId, row, value)),
+              onCommit: (r) {
+                final values = written(r);
+                if (onWritePair case final write?) {
+                  write(effectId, values);
+                } else {
+                  values.forEach((row, value) => onWrite(effectId, row, value));
+                }
+              },
               onCancel: EffectStackEditor.abandon,
-            ).whenComplete(EffectStackEditor.abandon),
+            ),
           );
         }
         return Text('—', style: t.small);
@@ -3980,8 +4019,11 @@ BridgeEffectValue? defaultEffectValue(BridgeParamKind kind) => switch (kind) {
         curveValue(curvePointsOf(default_)),
       BridgeParamKind_Shape() => const BridgeEffectValue.shape([]),
       // No stops: the plain blend between the two colour rows.
-      BridgeParamKind_Gradient() => const BridgeEffectValue.gradient(
-          start: 0, end: 100, stops: []),
+      BridgeParamKind_Gradient() => BridgeEffectValue.gradient(
+          start: 0,
+          end: 100,
+          midpoints: Float64List.fromList(const [50, 50]),
+          stops: const []),
     };
 
 /// Whether [value] is what [fallback] declares, to the precision a number field

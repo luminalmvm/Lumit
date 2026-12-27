@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -52,6 +54,7 @@ BridgeShapeItem _square() => BridgeShapeItem(
       gradientEndOpacity: _still100,
       gradientStartPosition: const BridgeScalar.static_(0),
       gradientEndPosition: _still100,
+      gradientMidpoints: Float64List(0),
       gradientHighlight: _still0,
       gradientHighlightAngle: _still0,
       gradientStops: const [],

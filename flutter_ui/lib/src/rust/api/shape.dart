@@ -21,15 +21,21 @@ class BridgeGradientStop {
   final BridgeScalar position;
   final BridgeColour colour;
   final BridgeScalar opacity;
+  final double midpoint;
 
   const BridgeGradientStop({
     required this.position,
     required this.colour,
     required this.opacity,
+    required this.midpoint,
   });
 
   @override
-  int get hashCode => position.hashCode ^ colour.hashCode ^ opacity.hashCode;
+  int get hashCode =>
+      position.hashCode ^
+      colour.hashCode ^
+      opacity.hashCode ^
+      midpoint.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -38,7 +44,8 @@ class BridgeGradientStop {
           runtimeType == other.runtimeType &&
           position == other.position &&
           colour == other.colour &&
-          opacity == other.opacity;
+          opacity == other.opacity &&
+          midpoint == other.midpoint;
 }
 
 /// One entry of a shape layer's contents, and how deep it sits: 0 at the top
@@ -397,6 +404,7 @@ class BridgeStrokeGradient {
   final BridgeScalar endOpacity;
   final BridgeScalar startPosition;
   final BridgeScalar endPosition;
+  final Float64List midpoints;
   final BridgeScalar highlight;
   final BridgeScalar highlightAngle;
   final List<BridgeGradientStop> stops;
@@ -413,6 +421,7 @@ class BridgeStrokeGradient {
     required this.endOpacity,
     required this.startPosition,
     required this.endPosition,
+    required this.midpoints,
     required this.highlight,
     required this.highlightAngle,
     required this.stops,
@@ -431,6 +440,7 @@ class BridgeStrokeGradient {
       endOpacity.hashCode ^
       startPosition.hashCode ^
       endPosition.hashCode ^
+      midpoints.hashCode ^
       highlight.hashCode ^
       highlightAngle.hashCode ^
       stops.hashCode ^
@@ -451,6 +461,7 @@ class BridgeStrokeGradient {
           endOpacity == other.endOpacity &&
           startPosition == other.startPosition &&
           endPosition == other.endPosition &&
+          midpoints == other.midpoints &&
           highlight == other.highlight &&
           highlightAngle == other.highlightAngle &&
           stops == other.stops &&

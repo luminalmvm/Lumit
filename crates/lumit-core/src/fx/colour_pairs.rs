@@ -1,6 +1,8 @@
 use crate::anim::{Animation, Property, SideInterp};
+use crate::fx::colour_stops::ColourRamp;
 use crate::fx::schema::ParamKind;
 use crate::model::{EffectInstance, EffectValue};
+use crate::shape::gradient::middles;
 
 const PAIRS: &[(&str, &str, &str)] = &[
     ("tint", "black", "white"),
@@ -48,6 +50,7 @@ pub fn swap(inst: &mut EffectInstance, a: &str) -> bool {
         .filter(|p| ramps.contains(&p.id.as_str()))
     {
         if let EffectValue::Gradient(ramp) = &mut param.value {
+            turn_middles(ramp);
             (ramp.start, ramp.end) = (100.0 - ramp.end, 100.0 - ramp.start);
             ramp.stops.reverse();
             for stop in &mut ramp.stops {
@@ -56,6 +59,30 @@ pub fn swap(inst: &mut EffectInstance, a: &str) -> bool {
         }
     }
     true
+}
+
+fn turn_middles(ramp: &mut ColourRamp) {
+    let last = ramp.stops.len() + 1;
+    let mut order: Vec<(f64, usize)> = std::iter::once(ramp.start)
+        .chain(ramp.stops.iter().map(|s| s.position.value_at(0.0)))
+        .chain([ramp.end])
+        .enumerate()
+        .map(|(i, at)| (at, i))
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let middle = |i: usize| match i {
+        0 => ramp.midpoints[0],
+        i if i == last => ramp.midpoints[1],
+        i => ramp.stops[i - 1].midpoint,
+    };
+    let mut turned = vec![middles()[0]; last + 1];
+    for pair in order.windows(2) {
+        turned[pair[1].1] = 100.0 - middle(pair[0].1);
+    }
+    ramp.midpoints = [turned[last], turned[0]];
+    for (stop, middle) in ramp.stops.iter_mut().zip(&turned[1..]) {
+        stop.midpoint = *middle;
+    }
 }
 
 fn mirror_unless_scripted(position: &mut Property) {
@@ -80,6 +107,7 @@ fn mirror_unless_scripted(position: &mut Property) {
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
     use crate::anim::{Animation, Keyframe, Property, SideInterp};
+    use crate::fx::colour_stops::ColourRamp;
     use crate::model::EffectValue;
     use crate::shape::GradientStop;
     use crate::time::Rational;
@@ -100,6 +128,7 @@ mod tests {
             position: Property::fixed(at),
             colour: std::array::from_fn(|_| Property::fixed(at / 100.0)),
             opacity: Property::fixed(100.0),
+            midpoint: at,
         };
         for p in &mut inst.params {
             match p.id.as_str() {
@@ -115,7 +144,9 @@ mod tests {
                     ]);
                 }
                 "colour_over_life" => {
-                    p.value = EffectValue::Gradient(vec![stop(20.0), stop(70.0)].into())
+                    let mut ramp: ColourRamp = vec![stop(20.0), stop(70.0)].into();
+                    ramp.midpoints[0] = 10.0;
+                    p.value = EffectValue::Gradient(ramp);
                 }
                 _ => {}
             }
@@ -135,5 +166,10 @@ mod tests {
             .map(|s| (s.position.value_at(0.0), s.colour[0].value_at(0.0)))
             .collect();
         assert_eq!(read, vec![(30.0, 0.7), (80.0, 0.2)]);
+        assert_eq!(ramp.midpoints[0], 30.0);
+        assert_eq!(
+            [ramp.stops[0].midpoint, ramp.stops[1].midpoint],
+            [80.0, 90.0]
+        );
     }
 }

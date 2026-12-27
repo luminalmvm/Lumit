@@ -178,6 +178,7 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
             }
             if let EffectValue::Gradient(ramp) = &p.value {
                 row["ends"] = json!([ramp.start, ramp.end]);
+                row["midpoints"] = json!(ramp.midpoints);
             }
             row
         })

@@ -331,16 +331,19 @@ extension _Side on _ParticleDesignerState {
     ];
     final colours = [for (final k in _lifeColours) _colour(values[k])];
     final ramp = GradientRamp(
-      startColour: colours[shown.first],
-      startOpacity: 100,
-      endColour: colours[shown.last],
-      endOpacity: 100,
+      start: RampStop(position: 0, colour: colours[shown.first]),
+      end: RampStop(position: 100, colour: colours[shown.last]),
       between: [
         for (final i in shown)
           if (i != 0 && i != 3)
-            RampStop(
-                position: stops[i], colour: colours[i], opacity: 100),
+            RampStop(position: stops[i], colour: colours[i]),
       ],
+      choice: switch (values['colour_mixing']) {
+        BridgeEffectValue_Choice(:final field0) => field0.toInt(),
+        _ => 0,
+      },
+      project: ProjectReference(internalid: widget.layer.internalprojectId)
+          .colourMixing(),
     );
     const bar = 16.0;
     const handle = 12.0;

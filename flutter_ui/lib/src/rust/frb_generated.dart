@@ -40771,7 +40771,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return BridgeEffectValue_Gradient(
           start: dco_decode_f_64(raw[1]),
           end: dco_decode_f_64(raw[2]),
-          stops: dco_decode_list_bridge_gradient_stop(raw[3]),
+          midpoints: dco_decode_list_prim_f_64_strict(raw[3]),
+          stops: dco_decode_list_bridge_gradient_stop(raw[4]),
         );
       case 13:
         return BridgeEffectValue_Text(
@@ -41638,12 +41639,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeGradientStop dco_decode_bridge_gradient_stop(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeGradientStop(
       position: dco_decode_bridge_scalar(arr[0]),
       colour: dco_decode_bridge_colour(arr[1]),
       opacity: dco_decode_bridge_scalar(arr[2]),
+      midpoint: dco_decode_f_64(arr[3]),
     );
   }
 
@@ -44721,8 +44723,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeShapeItem dco_decode_bridge_shape_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 34)
-      throw Exception('unexpected arr length: expect 34 but see ${arr.length}');
+    if (arr.length != 35)
+      throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
     return BridgeShapeItem(
       id: dco_decode_Uuid(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -44745,19 +44747,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       gradientEndOpacity: dco_decode_bridge_scalar(arr[18]),
       gradientStartPosition: dco_decode_bridge_scalar(arr[19]),
       gradientEndPosition: dco_decode_bridge_scalar(arr[20]),
-      gradientHighlight: dco_decode_bridge_scalar(arr[21]),
-      gradientHighlightAngle: dco_decode_bridge_scalar(arr[22]),
-      gradientStops: dco_decode_list_bridge_gradient_stop(arr[23]),
-      gradientMixing: dco_decode_u_32(arr[24]),
-      combine: dco_decode_u_32(arr[25]),
-      hidden: dco_decode_bool(arr[26]),
-      fillHidden: dco_decode_bool(arr[27]),
-      strokeHidden: dco_decode_bool(arr[28]),
-      pathKeys: dco_decode_list_bridge_keyframe(arr[29]),
-      pathExpression: dco_decode_opt_String(arr[30]),
-      taper: dco_decode_opt_box_autoadd_bridge_shape_taper(arr[31]),
-      strokeEnds: dco_decode_opt_box_autoadd_bridge_stroke_ends(arr[32]),
-      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[33]),
+      gradientMidpoints: dco_decode_list_prim_f_64_strict(arr[21]),
+      gradientHighlight: dco_decode_bridge_scalar(arr[22]),
+      gradientHighlightAngle: dco_decode_bridge_scalar(arr[23]),
+      gradientStops: dco_decode_list_bridge_gradient_stop(arr[24]),
+      gradientMixing: dco_decode_u_32(arr[25]),
+      combine: dco_decode_u_32(arr[26]),
+      hidden: dco_decode_bool(arr[27]),
+      fillHidden: dco_decode_bool(arr[28]),
+      strokeHidden: dco_decode_bool(arr[29]),
+      pathKeys: dco_decode_list_bridge_keyframe(arr[30]),
+      pathExpression: dco_decode_opt_String(arr[31]),
+      taper: dco_decode_opt_box_autoadd_bridge_shape_taper(arr[32]),
+      strokeEnds: dco_decode_opt_box_autoadd_bridge_stroke_ends(arr[33]),
+      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[34]),
     );
   }
 
@@ -45763,8 +45766,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeStrokeGradient dco_decode_bridge_stroke_gradient(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 14)
-      throw Exception('unexpected arr length: expect 14 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return BridgeStrokeGradient(
       kind: dco_decode_u_32(arr[0]),
       colour: dco_decode_opt_box_autoadd_bridge_colour(arr[1]),
@@ -45776,10 +45779,11 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       endOpacity: dco_decode_bridge_scalar(arr[7]),
       startPosition: dco_decode_bridge_scalar(arr[8]),
       endPosition: dco_decode_bridge_scalar(arr[9]),
-      highlight: dco_decode_bridge_scalar(arr[10]),
-      highlightAngle: dco_decode_bridge_scalar(arr[11]),
-      stops: dco_decode_list_bridge_gradient_stop(arr[12]),
-      mixing: dco_decode_u_32(arr[13]),
+      midpoints: dco_decode_list_prim_f_64_strict(arr[10]),
+      highlight: dco_decode_bridge_scalar(arr[11]),
+      highlightAngle: dco_decode_bridge_scalar(arr[12]),
+      stops: dco_decode_list_bridge_gradient_stop(arr[13]),
+      mixing: dco_decode_u_32(arr[14]),
     );
   }
 
@@ -52266,9 +52270,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case 12:
         var var_start = sse_decode_f_64(deserializer);
         var var_end = sse_decode_f_64(deserializer);
+        var var_midpoints = sse_decode_list_prim_f_64_strict(deserializer);
         var var_stops = sse_decode_list_bridge_gradient_stop(deserializer);
         return BridgeEffectValue_Gradient(
-            start: var_start, end: var_end, stops: var_stops);
+            start: var_start,
+            end: var_end,
+            midpoints: var_midpoints,
+            stops: var_stops);
       case 13:
         var var_field0 = sse_decode_String(deserializer);
         return BridgeEffectValue_Text(var_field0);
@@ -53220,8 +53228,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_position = sse_decode_bridge_scalar(deserializer);
     var var_colour = sse_decode_bridge_colour(deserializer);
     var var_opacity = sse_decode_bridge_scalar(deserializer);
+    var var_midpoint = sse_decode_f_64(deserializer);
     return BridgeGradientStop(
-        position: var_position, colour: var_colour, opacity: var_opacity);
+        position: var_position,
+        colour: var_colour,
+        opacity: var_opacity,
+        midpoint: var_midpoint);
   }
 
   @protected
@@ -56518,6 +56530,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_gradientEndOpacity = sse_decode_bridge_scalar(deserializer);
     var var_gradientStartPosition = sse_decode_bridge_scalar(deserializer);
     var var_gradientEndPosition = sse_decode_bridge_scalar(deserializer);
+    var var_gradientMidpoints = sse_decode_list_prim_f_64_strict(deserializer);
     var var_gradientHighlight = sse_decode_bridge_scalar(deserializer);
     var var_gradientHighlightAngle = sse_decode_bridge_scalar(deserializer);
     var var_gradientStops = sse_decode_list_bridge_gradient_stop(deserializer);
@@ -56555,6 +56568,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         gradientEndOpacity: var_gradientEndOpacity,
         gradientStartPosition: var_gradientStartPosition,
         gradientEndPosition: var_gradientEndPosition,
+        gradientMidpoints: var_gradientMidpoints,
         gradientHighlight: var_gradientHighlight,
         gradientHighlightAngle: var_gradientHighlightAngle,
         gradientStops: var_gradientStops,
@@ -57665,6 +57679,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_endOpacity = sse_decode_bridge_scalar(deserializer);
     var var_startPosition = sse_decode_bridge_scalar(deserializer);
     var var_endPosition = sse_decode_bridge_scalar(deserializer);
+    var var_midpoints = sse_decode_list_prim_f_64_strict(deserializer);
     var var_highlight = sse_decode_bridge_scalar(deserializer);
     var var_highlightAngle = sse_decode_bridge_scalar(deserializer);
     var var_stops = sse_decode_list_bridge_gradient_stop(deserializer);
@@ -57680,6 +57695,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         endOpacity: var_endOpacity,
         startPosition: var_startPosition,
         endPosition: var_endPosition,
+        midpoints: var_midpoints,
         highlight: var_highlight,
         highlightAngle: var_highlightAngle,
         stops: var_stops,
@@ -65645,11 +65661,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       case BridgeEffectValue_Gradient(
           start: final start,
           end: final end,
+          midpoints: final midpoints,
           stops: final stops
         ):
         sse_encode_i_32(12, serializer);
         sse_encode_f_64(start, serializer);
         sse_encode_f_64(end, serializer);
+        sse_encode_list_prim_f_64_strict(midpoints, serializer);
         sse_encode_list_bridge_gradient_stop(stops, serializer);
       case BridgeEffectValue_Text(field0: final field0):
         sse_encode_i_32(13, serializer);
@@ -66362,6 +66380,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_scalar(self.position, serializer);
     sse_encode_bridge_colour(self.colour, serializer);
     sse_encode_bridge_scalar(self.opacity, serializer);
+    sse_encode_f_64(self.midpoint, serializer);
   }
 
   @protected
@@ -68903,6 +68922,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_scalar(self.gradientEndOpacity, serializer);
     sse_encode_bridge_scalar(self.gradientStartPosition, serializer);
     sse_encode_bridge_scalar(self.gradientEndPosition, serializer);
+    sse_encode_list_prim_f_64_strict(self.gradientMidpoints, serializer);
     sse_encode_bridge_scalar(self.gradientHighlight, serializer);
     sse_encode_bridge_scalar(self.gradientHighlightAngle, serializer);
     sse_encode_list_bridge_gradient_stop(self.gradientStops, serializer);
@@ -69726,6 +69746,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_scalar(self.endOpacity, serializer);
     sse_encode_bridge_scalar(self.startPosition, serializer);
     sse_encode_bridge_scalar(self.endPosition, serializer);
+    sse_encode_list_prim_f_64_strict(self.midpoints, serializer);
     sse_encode_bridge_scalar(self.highlight, serializer);
     sse_encode_bridge_scalar(self.highlightAngle, serializer);
     sse_encode_list_bridge_gradient_stop(self.stops, serializer);

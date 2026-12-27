@@ -1,0 +1,110 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/gradient_ramp.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart';
+
+BridgeColourRgba _rgb(double r, double g, double b) =>
+    BridgeColourRgba(r: r, g: g, b: b, a: 1);
+
+GradientRamp _ramp({
+  double middle = 50,
+  List<RampStop> between = const [],
+  int choice = 1,
+}) =>
+    GradientRamp(
+      start: RampStop(position: 0, colour: _rgb(1, 0, 0), midpoint: middle),
+      end: RampStop(position: 100, colour: _rgb(0, 0, 1)),
+      between: between,
+      choice: choice,
+    );
+
+List<double> _of(RampStop s) => [s.colour.r, s.colour.g, s.colour.b];
+
+Matcher _near(List<double> v) =>
+    pairwiseCompare<double, double>(v, (a, b) => (a - b).abs() < 2e-3, 'near');
+
+void main() {
+  test('colours mix in OKLab, as the engine mixes them', () {
+    final (l, a, b) = oklabOf((1, 0, 0));
+    expect([l, a, b], _near([0.62798, 0.22486, 0.12585]));
+    final (r, g, bl) = linearOfOklab((l, a, b));
+    expect([r, g, bl], _near([1, 0, 0]));
+    expect(_of(_ramp().at(50)), _near([0.26373, 0.08657, 0.36282]));
+    expect(_of(_ramp(choice: 3).at(50)), _near([0.5, 0, 0.5]));
+    const followsProject = 0;
+    expect(_ramp(choice: followsProject).mixing, oklabMixing);
+  });
+
+  test('the midpoint is where two colours are even', () {
+    expect(towardNext(0.2, 20), closeTo(0.5, 1e-9));
+    expect(towardNext(0.7, 70), closeTo(0.5, 1e-9));
+  });
+
+  test('a stop added to a ramp leaves its colours where they were', () {
+    for (final middle in [0.0, 20.0, 50.0, 80.0, 100.0]) {
+      final ramp = _ramp(middle: middle);
+      final split = ramp.split(30);
+      expect(split.between, hasLength(1));
+      for (final at in [10.0, 25.0, 30.0, 45.0, 90.0]) {
+        expect(_of(split.at(at)), _near(_of(ramp.at(at))));
+      }
+    }
+    expect(_of(_ramp(middle: 100).at(99)), [1, 0, 0]);
+  });
+
+  test('turned round, every colour is as far from the other end', () {
+    final ramp = _ramp(middle: 25, between: [
+      RampStop(position: 40, colour: _rgb(0, 1, 0), midpoint: 100),
+    ]);
+    final back = ramp.reversed;
+    for (final at in [20.0, 61.0, 75.0, 95.0]) {
+      expect(_of(back.at(at)), _near(_of(ramp.at(100 - at))));
+    }
+    expect(back.ordered.map((s) => s.midpoint), [0, 75, 50]);
+    expect(back.reversed.ordered.take(2).map((s) => s.midpoint), [25, 100]);
+  });
+
+  test('taking an end off hands its place to its neighbour', () {
+    final ramp = _ramp(between: [
+      RampStop(position: 70, colour: _rgb(0, 1, 0)),
+      RampStop(position: 30, colour: _rgb(1, 1, 0)),
+    ]);
+    expect(ramp.removed(0)!.start.position, 30);
+    expect(ramp.removed(1)!.end.position, 70);
+    expect(ramp.removed(2)!.between.single.position, 30);
+    expect(_ramp().removed(0), isNull);
+  });
+
+  test('a gradient goes to CSS and back', () {
+    final ramp = _ramp(middle: 30, between: [
+      RampStop(position: 40, colour: _rgb(0, 1, 0), opacity: 50),
+    ]);
+    expect(
+        ramp.css,
+        'linear-gradient(90deg in oklab, #FF0000 0%, 12%, '
+        '#00FF0080 40%, #0000FF 100%)');
+    final back = GradientRamp.fromText(ramp.css)!;
+    expect(back.choice, 1);
+    expect(back.start.midpoint, closeTo(30, 0.01));
+    expect(back.between.single.opacity, closeTo(50, 0.3));
+    final kept = GradientRamp.fromJson(ramp.toJson())!;
+    expect(kept.css, ramp.css);
+  });
+
+  test('CSS from elsewhere is read, and anything else is not', () {
+    List<double>? places(String text) =>
+        GradientRamp.fromText(text)?.ordered.map((s) => s.position).toList();
+    expect(
+        places('background: linear-gradient(to right, red, blue);'), isNull);
+    expect(
+        places('linear-gradient(to right, rgba(255, 0, 0, .5), #0f0, '
+            'white 80%, black)'),
+        [0, 40, 80, 100]);
+    expect(places('linear-gradient(#f00 0% 50%, #00f 50%)'), [0, 50, 50]);
+    expect(places('#264653 #2a9d8f, #e9c46a'), [0, 50, 100]);
+    expect(places('linear-gradient(#f00, 30%, 60%, #00f)'), isNull);
+    expect(places('#264653'), isNull);
+    expect(places('some words'), isNull);
+    expect(places('linear-gradient('), isNull);
+    expect(places(''), isNull);
+  });
+}

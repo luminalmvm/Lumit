@@ -1,17 +1,15 @@
 // The gradient editor: the ramp of a shape's gradient fill, with a handle for
 // each colour along it.
-//
-// The two ends are the shape's own Fill and Gradient colour, and slide as any
-// stop does. A click on the ramp puts a stop between them, a double click opens
-// a handle's colour, and pulling a stop away from the ramp takes it off again.
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable, mergeSort;
-import 'package:flutter/gestures.dart' show kPrimaryButton;
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kPrimaryButton;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart' show LumitUiState;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
-import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeGradientStop;
+import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
@@ -20,122 +18,36 @@ import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
+import '../widgets/edge_fade.dart';
+import 'gradient_ramp.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 
-/// The most stops between the two ends, `MAX_GRADIENT_STOPS` in `lumit-core`'s
-/// `shape.rs`.
-const int maxGradientStops = 16;
+class RampEdits {
+  final ValueChanged<GradientRamp> onPreview;
+  final ValueChanged<GradientRamp> onCommit;
+  final VoidCallback onCancel;
 
-/// A stop between a gradient's two ends, as plain numbers: what it reads at
-/// the playhead. [stored] is the stop it was read from, so a stop that is
-/// keyed keeps its keys.
-class RampStop {
-  final double position;
-  final BridgeColourRgba colour;
-  final double opacity;
-  final BridgeGradientStop? stored;
-  final RampStop? was;
-
-  const RampStop({
-    required this.position,
-    required this.colour,
-    required this.opacity,
-    this.stored,
-    this.was,
+  const RampEdits({
+    required this.onPreview,
+    required this.onCommit,
+    required this.onCancel,
   });
-}
-
-/// A gradient as the editor holds it: the two ends, and the stops between
-/// them in the order they were made. Opacities are 0..100 and positions a per
-/// cent of the ramp.
-class GradientRamp {
-  final BridgeColourRgba startColour;
-  final double startOpacity;
-  final BridgeColourRgba endColour;
-  final double endOpacity;
-  final double startPosition;
-  final double endPosition;
-  final List<RampStop> between;
-  final GradientRamp? was;
-
-  const GradientRamp({
-    required this.startColour,
-    required this.startOpacity,
-    required this.endColour,
-    required this.endOpacity,
-    this.startPosition = 0,
-    this.endPosition = 100,
-    required this.between,
-    this.was,
-  });
-}
-
-Color _shown(BridgeColourRgba c, double opacity) =>
-    PickedColour(c.r, c.g, c.b)
-        .onScreen
-        .clipped
-        .withValues(alpha: c.a.clamp(0.0, 1.0) * opacity.clamp(0.0, 100.0) / 100);
-
-class GradientRampPainter extends CustomPainter {
-  final GradientRamp ramp;
-  final LumitTheme theme;
-  final Rect? bar;
-
-  const GradientRampPainter({required this.ramp, required this.theme, this.bar});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final box = bar ?? Offset.zero & size;
-    final colours = [
-      (ramp.startPosition, _shown(ramp.startColour, ramp.startOpacity)),
-      for (final s in ramp.between) (s.position, _shown(s.colour, s.opacity)),
-      (ramp.endPosition, _shown(ramp.endColour, ramp.endOpacity)),
-    ];
-    mergeSort(colours, compare: (a, b) => a.$1.compareTo(b.$1));
-    canvas.save();
-    canvas.clipRect(box);
-    const cell = 5.0;
-    canvas.drawRect(box, Paint()..color = theme.m.sunk);
-    final check = Paint()..color = theme.m.lineStrong;
-    for (var row = 0; row * cell < box.height; row++) {
-      for (var col = row.isEven ? 0 : 1; col * cell < box.width; col += 2) {
-        canvas.drawRect(
-            Rect.fromLTWH(
-                box.left + col * cell, box.top + row * cell, cell, cell),
-            check);
-      }
-    }
-    canvas.drawRect(
-      box,
-      Paint()
-        ..shader = LinearGradient(
-          colors: [for (final (_, colour) in colours) colour],
-          stops: [for (final (at, _) in colours) (at / 100).clamp(0.0, 1.0)],
-        ).createShader(box),
-    );
-    canvas.restore();
-    canvas.drawRect(
-      box,
-      Paint()
-        ..color = theme.hairlineStrong
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(GradientRampPainter old) =>
-      old.ramp != ramp || old.theme != theme || old.bar != bar;
 }
 
 /// A gradient drawn small, as the button that opens its editor.
 class RampChip extends StatefulWidget {
   final GradientRamp ramp;
+  final RampEdits Function() edits;
+  final bool solidEnds;
+  final bool rowMenu;
 
-  /// Called with where the editor should open, in window coordinates.
-  final void Function(Offset at, ValueListenable<GradientRamp> live) onOpen;
-
-  const RampChip({super.key, required this.ramp, required this.onOpen});
+  const RampChip({
+    super.key,
+    required this.ramp,
+    required this.edits,
+    this.solidEnds = false,
+    this.rowMenu = false,
+  });
 
   @override
   State<RampChip> createState() => _RampChipState();
@@ -158,471 +70,549 @@ class _RampChipState extends State<RampChip> {
     super.dispose();
   }
 
+  void _open() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    showGradientEditor(
+      context: context,
+      position: box.localToGlobal(Offset(0, box.size.height + 4)),
+      live: _live,
+      edits: widget.edits(),
+      solidEnds: widget.solidEnds,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        final box = context.findRenderObject();
-        if (box is! RenderBox) return;
-        widget.onOpen(
-            box.localToGlobal(Offset(0, box.size.height + 4)), _live);
-      },
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: CustomPaint(
-          size: const Size(96, 18),
-          painter: GradientRampPainter(ramp: widget.ramp, theme: t),
+    return LumitTooltip(
+      message: l10n.shapeGradientStops,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _open,
+        onSecondaryTapUp: widget.rowMenu
+            ? null
+            : (d) => _showRampMenu(
+                  context,
+                  d.globalPosition,
+                  ramp: widget.ramp.held,
+                  onCommit: (ramp) => widget.edits().onCommit(ramp),
+                ),
+        child: HoverMark(
+          swells: true,
+          onPressed: _open,
+          builder: (_, lit) => CustomPaint(
+            size: const Size(96, 18),
+            painter: GradientRampPainter(
+                ramp: widget.ramp, theme: t, edge: swatchEdge(t, lit)),
+          ),
         ),
       ),
     );
   }
 }
 
+Future<void> _showRampMenu(
+  BuildContext context,
+  Offset at, {
+  required GradientRamp ramp,
+  required ValueChanged<GradientRamp> onCommit,
+  List<Widget> Function(VoidCallback close)? first,
+}) async {
+  final paste = await GradientClipboard.read(choice: ramp.choice);
+  if (!context.mounted) return;
+  await showMenuAt<void>(
+    context: context,
+    position: at,
+    rows: (close) {
+      Widget row(String id, String label, VoidCallback? run) =>
+          commandRow(label, run, () => close(null), id: 'grad-menu-$id');
+      return [
+        if (first != null) ...[
+          ...first(() => close(null)),
+          const MenuDivider(),
+        ],
+        row('copy', l10n.gradientCopy, () => GradientClipboard.copy(ramp)),
+        row('paste', l10n.gradientPaste,
+            paste == null ? null : () => onCommit(ramp.taking(paste))),
+        const MenuDivider(),
+        row('reverse', l10n.gradientReverse, () => onCommit(ramp.reversed)),
+        row(
+            'even',
+            l10n.gradientSpaceEvenly,
+            ramp.between.isEmpty
+                ? null
+                : () => onCommit(ramp.spacedEvenly)),
+      ];
+    },
+  );
+}
+
 /// Open the gradient editor at [position].
 ///
-/// [onPreview] is called while a handle or a number is being dragged, and
-/// [onCommit] once it is let go, so a drag is one step to undo. With
-/// [fixedEnds] the two ends are rows of their own and only the stops between
-/// them are edited here.
-Future<void> showGradientStopsPopover({
+/// `onPreview` is called while a handle or a number is being dragged, and
+/// `onCommit` once it is let go, so a drag is one step to undo. With
+/// [solidEnds] the two ends are colours of their own that are always opaque.
+Future<void> showGradientEditor({
   required BuildContext context,
   required Offset position,
   required ValueListenable<GradientRamp> live,
-  required ValueChanged<GradientRamp> onPreview,
-  required ValueChanged<GradientRamp> onCommit,
-  required VoidCallback onCancel,
-  bool fixedEnds = false,
-}) =>
-    showLumitPopup<void>(
-      context: context,
-      position: position,
-      builder: (close) => _GradientStopsPopover(
-        live: live,
-        onPreview: onPreview,
-        onCommit: onCommit,
-        onCancel: onCancel,
-        fixedEnds: fixedEnds,
+  required RampEdits edits,
+  bool solidEnds = false,
+}) async {
+  GradientRamp? unsettled;
+  LumitUiState? ui;
+  try {
+    ui = Provider.of<LumitUiState>(context, listen: false);
+  } catch (_) {}
+  await showLumitPopup<void>(
+    context: context,
+    position: position,
+    builder: (_) => _GradientEditor(
+      live: live,
+      ui: ui,
+      solidEnds: solidEnds,
+      edits: RampEdits(
+        onPreview: (ramp) {
+          unsettled = ramp;
+          edits.onPreview(ramp);
+        },
+        onCommit: (ramp) {
+          unsettled = null;
+          edits.onCommit(ramp);
+        },
+        onCancel: () {
+          unsettled = null;
+          edits.onCancel();
+        },
       ),
-    );
-
-/// One colour on the ramp while it is being edited. A class rather than a
-/// record, as a stop being dragged past another has to stay the same stop.
-class _Stop {
-  final RampStop? was;
-  double position;
-  BridgeColourRgba colour;
-  double opacity;
-  _Stop(this.position, this.colour, this.opacity, [this.was]);
+    ),
+  );
+  if (unsettled case final ramp?) edits.onCommit(ramp);
+  edits.onCancel();
 }
 
-const double _width = 292;
 const double _inset = 14;
-const double _barTop = 10;
-const double _barHeight = 22;
-const double _handleHeight = 14;
+const double _width = 508;
+const double _narrow = ColourPickerPane.width + _inset * 2 + 2;
+const double _barTop = 14;
+const double _barHeight = 30;
+const double _handleWidth = 12;
+const double _handleHeight = 18;
 const double _stripHeight = _barTop + _barHeight + _handleHeight + 8;
 
 const double _grabRadius = 8;
 const double _pullOff = 34;
 
-class _GradientStopsPopover extends StatefulWidget {
+class _GradientEditor extends StatefulWidget {
   final ValueListenable<GradientRamp> live;
-  final ValueChanged<GradientRamp> onPreview;
-  final ValueChanged<GradientRamp> onCommit;
-  final VoidCallback onCancel;
-  final bool fixedEnds;
+  final RampEdits edits;
+  final LumitUiState? ui;
+  final bool solidEnds;
 
-  const _GradientStopsPopover({
+  const _GradientEditor({
     required this.live,
-    required this.onPreview,
-    required this.onCommit,
-    required this.onCancel,
-    required this.fixedEnds,
+    required this.edits,
+    required this.ui,
+    required this.solidEnds,
   });
 
   @override
-  State<_GradientStopsPopover> createState() => _GradientStopsPopoverState();
+  State<_GradientEditor> createState() => _GradientEditorState();
 }
 
-class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
-  late GradientRamp _was;
-  late _Stop _start;
-  late _Stop _end;
-  late List<_Stop> _between;
-  late _Stop _selected;
+typedef _Hold = ({int stop, bool middle});
+
+class _GradientEditorState extends State<_GradientEditor> {
+  late GradientRamp _ramp = widget.live.value.held;
+  int _selected = 0;
 
   final DragEscape _escape = DragEscape();
+  _Hold? _hold;
   Offset _pressedAt = Offset.zero;
-  _Stop? _pressed;
-  _Stop? _pressedBefore;
-  final GlobalKey<ColourPickerTapState> _picker = GlobalKey();
+  double _grip = 0;
+  bool _made = false;
+  bool _moved = false;
+  bool _pulledOff = false;
   bool _sliding = false;
+  (int, Duration)? _lastMiddle;
+  double _barWidth = _width - _inset * 2 - 2;
+
+  final ValueNotifier<double?> _over = ValueNotifier(null);
+  final Map<int, GlobalKey> _rows = {};
 
   @override
   void initState() {
     super.initState();
-    _read();
-    _selected = _start;
     widget.live.addListener(_onLive);
+    widget.ui?.penKeys.insert(0, _takesKey);
   }
 
   @override
   void dispose() {
+    widget.ui?.penKeys.remove(_takesKey);
     widget.live.removeListener(_onLive);
     _escape.dispose();
+    _over.dispose();
     super.dispose();
   }
 
-  void _read() {
-    final ramp = _was = widget.live.value;
-    _start = _Stop(ramp.startPosition, ramp.startColour, ramp.startOpacity);
-    _end = _Stop(ramp.endPosition, ramp.endColour, ramp.endOpacity);
-    _between = [
-      for (final s in ramp.between) _Stop(s.position, s.colour, s.opacity, s),
-    ];
-  }
-
   void _onLive() {
-    if (_dragging == null && !_sliding) _reload();
+    if (_hold == null && !_sliding) _reload();
   }
 
   void _reload() {
-    final end = identical(_selected, _end);
-    final at = _between.indexOf(_selected);
+    if (!mounted) return;
     setState(() {
-      _read();
-      _selected = end ? _end : _between.elementAtOrNull(at < 0 ? 16 : at) ?? _start;
+      _ramp = widget.live.value.held;
+      _selected = math.min(_selected, _ramp.stops.length - 1);
     });
   }
 
   void _cancel() {
-    _dragging = null;
+    _hold = null;
     _pulledOff = false;
     _sliding = false;
-    widget.onCancel();
+    widget.edits.onCancel();
     _reload();
   }
 
-  _Stop? _dragging;
-  double _grip = 0;
-  bool _pulledOff = false;
-  bool _dirty = false;
+  GradientRamp _solid(GradientRamp ramp) => widget.solidEnds
+      ? ramp.copyWith(
+          start: ramp.start.copyWith(opacity: 100),
+          end: ramp.end.copyWith(opacity: 100))
+      : ramp;
 
-  Rect get _bar =>
-      const Rect.fromLTWH(_inset, _barTop, _width - _inset * 2, _barHeight);
-
-  bool _isEnd(_Stop s) => identical(s, _start) || identical(s, _end);
-
-  double _xOf(_Stop s) => _bar.left + s.position / 100 * _bar.width;
-
-  GradientRamp get _ramp {
-    return GradientRamp(
-      startColour: _start.colour,
-      startOpacity: _start.opacity,
-      endColour: _end.colour,
-      endOpacity: _end.opacity,
-      startPosition: _start.position,
-      endPosition: _end.position,
-      was: _was,
-      between: [
-        for (final s in _between)
-          if (!(_pulledOff && identical(s, _dragging)))
-            RampStop(
-                position: s.position,
-                colour: s.colour,
-                opacity: s.opacity,
-                stored: s.was?.stored,
-                was: s.was),
-      ],
-    );
-  }
-
-  _Stop _sampled(double position) {
-    final stops = [_start, ..._between, _end]
-      ..sort((a, b) => a.position.compareTo(b.position));
-    var before = stops.first;
-    var after = stops.last;
-    for (final s in stops) {
-      if (s.position <= position) before = s;
-    }
-    for (final s in stops.reversed) {
-      if (s.position >= position) after = s;
-    }
-    final span = after.position - before.position;
-    final u = span <= 0 ? 0.0 : (position - before.position) / span;
-    double mix(double a, double b) => a + (b - a) * u;
-    return _Stop(
-      position,
-      BridgeColourRgba(
-        r: mix(before.colour.r, after.colour.r),
-        g: mix(before.colour.g, after.colour.g),
-        b: mix(before.colour.b, after.colour.b),
-        a: mix(before.colour.a, after.colour.a),
-      ),
-      mix(before.opacity, after.opacity),
-    );
-  }
-
-  void _grab(Offset local) {
-    _pressedAt = local;
-    (_pressed, _pressedBefore) = (null, _pressed);
-    _Stop? best;
-    var bestD = _grabRadius;
-    for (final s in [_start, _end, ..._between]) {
-      final d = (local.dx - _xOf(s)).abs();
-      if (d > bestD) continue;
-      bestD = d;
-      best = s;
-    }
-    if (best != null) {
+  void _commit(GradientRamp ramp) {
+    final next = _solid(ramp);
+    _sliding = false;
+    if (mounted) {
       setState(() {
-        _selected = _pressed = best!;
-        _dragging = best;
-        _grip = _xOf(best) - local.dx;
-        _pulledOff = false;
-        _dirty = false;
+        _ramp = next;
+        _selected = math.min(_selected, next.stops.length - 1);
       });
-      _escape.begin(_cancel);
-      return;
     }
-    if (local.dx < _bar.left ||
-        local.dx > _bar.right ||
-        _between.length >= maxGradientStops) {
-      return;
-    }
-    final made =
-        _sampled((local.dx - _bar.left) / _bar.width * 100);
-    setState(() {
-      _between.add(made);
-      _selected = _pressed = made;
-      _dragging = made;
-      _grip = 0;
-      _pulledOff = false;
-      _dirty = true;
+    widget.edits.onCommit(next);
+  }
+
+  void _preview(GradientRamp ramp) {
+    final next = _solid(ramp);
+    setState(() => _ramp = next);
+    widget.edits.onPreview(next);
+  }
+
+  void _select(int index) {
+    if (index == _selected) return;
+    if (typingInField) FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _selected = index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final row = _rows[index]?.currentContext;
+      if (row == null || !row.mounted) return;
+      Scrollable.ensureVisible(row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      Scrollable.ensureVisible(row,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
     });
-    _escape.begin(_cancel);
-    widget.onPreview(_ramp);
   }
 
-  void _drag(Offset local) {
-    final held = _dragging;
-    if (held == null ||
-        !_escape.running ||
-        !_dirty && (local - _pressedAt).distance < 3) {
-      return;
-    }
-    final away = math.max(_bar.top - local.dy, local.dy - _stripHeight);
-    setState(() {
-      held.position =
-          ((local.dx + _grip - _bar.left) / _bar.width * 100).clamp(0.0, 100.0);
-      _pulledOff = away > _pullOff && !_isEnd(held);
-      _dirty = true;
-    });
-    widget.onPreview(_ramp);
+  Rect get _bar => Rect.fromLTWH(_inset, _barTop, _barWidth, _barHeight);
+
+  double _x(double position) => _bar.left + position / 100 * _bar.width;
+
+  double _at(double x) => ((x - _bar.left) / _bar.width * 100).clamp(0, 100);
+
+  List<({int stop, double from, double to, double x})> get _middles {
+    final all = _ramp.stops, order = _ramp.order;
+    const clear = _handleWidth / 2 + 6;
+    return [
+      for (var k = 0; k + 1 < order.length; k++)
+        if ((_x(all[order[k]].position), _x(all[order[k + 1]].position))
+            case (final from, final to) when to - from >= clear * 2 + 6)
+          (
+            stop: order[k],
+            from: from,
+            to: to,
+            x: (from + (to - from) * all[order[k]].midpoint / 100)
+                .clamp(from + clear, to - clear),
+          ),
+    ];
   }
 
-  void _release() {
-    final held = _dragging;
-    if (!_escape.end() || held == null) return;
-    setState(() {
-      if (_pulledOff) {
-        _between.remove(held);
-        _selected = _start;
-      }
-      _dragging = null;
-      _pulledOff = false;
-    });
-    if (_dirty) widget.onCommit(_ramp);
-    _dirty = false;
-  }
-
-  void _pickColour() {
-    if (_pressed == null ||
-        !identical(_pressed, _pressedBefore) ||
-        _isEnd(_selected) && widget.fixedEnds) {
-      return;
-    }
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) => _picker.currentState?.open())
-      ..scheduleFrame();
-  }
-
-  _Stop? _stopAt(Offset local) {
-    _Stop? best;
+  _Hold? _hitAt(Offset local) {
+    _Hold? best;
     var bestD = _grabRadius;
-    for (final s in [_start, _end, ..._between]) {
-      final d = (local.dx - _xOf(s)).abs();
-      if (d > bestD) continue;
+    final all = _ramp.stops;
+    for (final i in [_selected, for (var i = 0; i < all.length; i++) i]) {
+      final d = (local.dx - _x(all[i].position)).abs();
+      if (d >= bestD) continue;
       bestD = d;
-      best = s;
+      best = (stop: i, middle: false);
+    }
+    if (local.dy <= _bar.bottom) return best;
+    for (final m in _middles) {
+      final d = (local.dx - m.x).abs();
+      if (d >= bestD) continue;
+      bestD = d;
+      best = (stop: m.stop, middle: true);
     }
     return best;
   }
 
-  void _addAt(Offset local) {
-    final made = _sampled(
-        ((local.dx - _bar.left) / _bar.width * 100).clamp(0.0, 100.0));
-    setState(() {
-      _between.add(made);
-      _selected = made;
-    });
-    widget.onCommit(_ramp);
+  double? _roomAt(Offset local) => _ramp.full ||
+          local.dx < _bar.left ||
+          local.dx > _bar.right ||
+          _hitAt(local) != null
+      ? null
+      : _at(local.dx);
+
+  void _grab(PointerDownEvent e) {
+    final local = e.localPosition;
+    _pressedAt = local;
+    _over.value = null;
+    _made = _moved = _pulledOff = false;
+    _grip = 0;
+    var hit = _hitAt(local);
+    final last = _lastMiddle;
+    _lastMiddle = null;
+    if (hit case (:final stop, middle: true)) {
+      if (last != null &&
+          last.$1 == stop &&
+          e.timeStamp - last.$2 < kDoubleTapTimeout) {
+        _commit(_ramp.withStop(
+            stop, _ramp.stops[stop].copyWith(midpoint: 50)));
+        return;
+      }
+      _lastMiddle = (stop, e.timeStamp);
+      _grip = _middles.firstWhere((m) => m.stop == stop).x - local.dx;
+    } else if (hit case (:final stop, middle: false)) {
+      _grip = _x(_ramp.stops[stop].position) - local.dx;
+      if (HardwareKeyboard.instance.isAltPressed && !_ramp.full) {
+        final copy = _ramp.stops[stop];
+        hit = (stop: _ramp.stops.length, middle: false);
+        _ramp = _ramp.added(copy.fresh);
+        _made = true;
+      }
+      _select(hit.stop);
+    } else {
+      final at = _roomAt(local);
+      if (at == null) return;
+      hit = (stop: _ramp.stops.length, middle: false);
+      _made = _moved = true;
+      _preview(_ramp.split(at));
+      _select(hit.stop);
+    }
+    setState(() => _hold = hit);
+    _escape.begin(_cancel);
   }
 
-  void _reverse() {
+  void _drag(Offset local) {
+    final hold = _hold;
+    if (hold == null ||
+        !_escape.running ||
+        !_moved && (local - _pressedAt).distance < 3) {
+      return;
+    }
+    _moved = true;
+    _lastMiddle = null;
+    final steps = HardwareKeyboard.instance.isShiftPressed;
+    double snap(double v) => steps ? (v / 5).round() * 5.0 : v;
+    final stop = _ramp.stops[hold.stop];
+    final x = local.dx + _grip;
+    if (hold.middle) {
+      final m = _middles.firstWhere((m) => m.stop == hold.stop);
+      var at = snap(((x - m.from) / (m.to - m.from) * 100).clamp(0.0, 100.0));
+      if ((at - 50).abs() / 100 * (m.to - m.from) < 4) at = 50;
+      _preview(_ramp.withStop(hold.stop, stop.copyWith(midpoint: at)));
+      return;
+    }
+    final away = math.max(_bar.top - local.dy, local.dy - _stripHeight);
+    final next =
+        _ramp.withStop(hold.stop, stop.copyWith(position: snap(_at(x))));
+    final left = away > _pullOff ? next.removed(hold.stop) : null;
     setState(() {
-      final colour = _start.colour, opacity = _start.opacity;
-      if (!widget.fixedEnds) {
-        _start
-          ..colour = _end.colour
-          ..opacity = _end.opacity;
-        _end
-          ..colour = colour
-          ..opacity = opacity;
-      }
-      final start = _start.position;
-      _start.position = 100 - _end.position;
-      _end.position = 100 - start;
-      for (final s in _between) {
-        s.position = 100 - s.position;
-      }
+      _pulledOff = left != null;
+      _ramp = next;
     });
-    widget.onCommit(_ramp);
+    widget.edits.onPreview(_solid(left ?? next));
   }
 
-  void _spaceEvenly() {
-    final ordered = [..._between]
-      ..sort((a, b) => a.position.compareTo(b.position));
-    final from = math.min(_start.position, _end.position);
-    final to = math.max(_start.position, _end.position);
-    setState(() {
-      for (final (i, s) in ordered.indexed) {
-        s.position = from + (i + 1) / (ordered.length + 1) * (to - from);
+  void _release() {
+    final hold = _hold;
+    if (!_escape.end() || hold == null) return;
+    final off = _pulledOff;
+    _hold = null;
+    _pulledOff = false;
+    if (off ? _made : !_moved) {
+      if (_made) {
+        _cancel();
+      } else {
+        setState(() {});
       }
-    });
-    widget.onCommit(_ramp);
+    } else if (off) {
+      _remove(hold.stop);
+    } else {
+      _commit(_ramp);
+    }
   }
 
-  void _menu(Offset local, Offset global) {
-    final stop = _stopAt(local);
-    if (stop != null) setState(() => _selected = stop);
-    final onEnd = stop != null && _isEnd(stop);
-    final room = _between.length < maxGradientStops;
-    showMenuAt<void>(
-      context: context,
-      position: global,
-      rows: (close) => [
-        if (stop == null)
-          MenuRow(
-            key: const ValueKey('grad-menu-add'),
-            enabled: room,
-            onPressed: () {
-              close(null);
-              _addAt(local);
-            },
-            child: MenuLabel(l10n.gradientAddStop, enabled: room),
-          )
-        else
-          MenuRow(
-            key: const ValueKey('grad-menu-remove'),
-            enabled: !onEnd,
-            onPressed: () {
-              close(null);
-              _remove();
-            },
-            child: MenuLabel(l10n.shapeGradientStopRemove, enabled: !onEnd),
-          ),
-        const MenuDivider(),
-        MenuRow(
-          key: const ValueKey('grad-menu-reverse'),
-          onPressed: () {
-            close(null);
-            _reverse();
-          },
-          child: MenuLabel(l10n.gradientReverse),
-        ),
-        MenuRow(
-          key: const ValueKey('grad-menu-even'),
-          enabled: _between.length > 1,
-          onPressed: () {
-            close(null);
-            _spaceEvenly();
-          },
-          child: MenuLabel(l10n.gradientSpaceEvenly,
-              enabled: _between.length > 1),
-        ),
-      ],
+  void _remove(int index) {
+    final left = _ramp.removed(index);
+    if (left == null) return;
+    final order = _ramp.order;
+    final k = order.indexOf(index);
+    final next = order[k > 0 ? k - 1 : k + 1];
+    _selected = index < 2
+        ? index
+        : next > index
+            ? next - 1
+            : next;
+    _commit(left);
+  }
+
+  void _addAt(double position) {
+    if (_ramp.full) return;
+    _select(_ramp.stops.length);
+    _commit(_ramp.split(position));
+  }
+
+  void _step(int by) {
+    final order = _ramp.order;
+    _select(order[(order.indexOf(_selected) + by).clamp(0, order.length - 1)]);
+  }
+
+  void _addBeside() {
+    final all = _ramp.ordered;
+    final here = _ramp.order.indexOf(_selected);
+    final k = math.min(here, all.length - 2);
+    _addAt((all[k].position + all[k + 1].position) / 2);
+  }
+
+  bool _takesKey(KeyEvent event) {
+    if (_hold != null) return false;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isAltPressed) return false;
+    if (keys.isControlPressed || keys.isMetaPressed) {
+      if (event.logicalKey == LogicalKeyboardKey.keyC) {
+        GradientClipboard.copy(_ramp);
+        return true;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.keyV) {
+        _paste();
+        return true;
+      }
+      return false;
+    }
+    void nudge(double by) {
+      final stop = _ramp.stops[_selected];
+      final to = stop.position + (keys.isShiftPressed ? by * 10 : by);
+      _commit(_ramp.withStop(
+          _selected, stop.copyWith(position: to.clamp(0.0, 100.0))));
+    }
+
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        nudge(-1);
+      case LogicalKeyboardKey.arrowRight:
+        nudge(1);
+      case LogicalKeyboardKey.arrowUp:
+        _step(-1);
+      case LogicalKeyboardKey.arrowDown:
+        _step(1);
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace:
+        _remove(_selected);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        _addBeside();
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  Future<void> _paste() async {
+    final paste = await GradientClipboard.read(choice: _ramp.choice);
+    if (paste != null && mounted) _commit(_ramp.taking(paste));
+  }
+
+  void _menu(Offset? local, Offset global) {
+    final hit = local == null ? null : _hitAt(local);
+    final stop = hit == null || hit.middle ? null : hit.stop;
+    if (stop != null) _select(stop);
+    final at = stop == null && local != null ? _at(local.dx) : null;
+    Widget row(String id, String label, VoidCallback? run, VoidCallback close) =>
+        commandRow(label, run, close, id: 'grad-menu-$id');
+    _showRampMenu(
+      context,
+      global,
+      ramp: _ramp,
+      onCommit: _commit,
+      first: local == null
+          ? null
+          : (close) => [
+                if (at != null)
+                  row('add', l10n.gradientAddStop,
+                      _ramp.full ? null : () => _addAt(at), close)
+                else
+                  row(
+                      'remove',
+                      l10n.shapeGradientStopRemove,
+                      _ramp.removed(stop!) == null
+                          ? null
+                          : () => _remove(stop),
+                      close),
+              ],
     );
-  }
-
-  void _remove() {
-    if (_isEnd(_selected)) return;
-    setState(() {
-      _between.remove(_selected);
-      _selected = _start;
-    });
-    widget.onCommit(_ramp);
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
+    final scope = ThemeScope.of(context);
+    final t = scope.theme;
+    final wide = MediaQuery.sizeOf(context).width >= _width + 16;
+    final width = wide ? _width : _narrow;
+    _barWidth = width - _inset * 2 - 2;
     return Container(
-      width: _width,
+      key: const ValueKey<String>('grad-editor'),
+      width: width,
       padding: const EdgeInsets.all(1),
       decoration: t.m.overlayBox(context),
       clipBehavior: Clip.antiAlias,
       child: Entrance.content(
-        spec: ThemeScope.of(context).motion.content,
-        rise: ThemeScope.of(context).motion.contentRise,
-        blur: ThemeScope.of(context).motion.contentBlur,
+        spec: scope.motion.content,
+        rise: scope.motion.contentRise,
+        blur: scope.motion.contentBlur,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // The empty drag handlers put the ramp in the gesture arena ahead
-            // of an enclosing scroll, and the Listener hears the first
-            // pointer-down rather than waiting out the drag slop.
-            GestureDetector(
-              supportedDevices: dragDevices,
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragUpdate: (_) {},
-              onHorizontalDragUpdate: (_) {},
-              onDoubleTap: _pickColour,
-              onSecondaryTapUp: (d) => _menu(d.localPosition, d.globalPosition),
-              child: Listener(
-                key: const ValueKey<String>('grad-ramp'),
-                onPointerDown: (e) {
-                  if (e.buttons == kPrimaryButton) _grab(e.localPosition);
-                },
-                onPointerMove: (e) => _drag(e.localPosition),
-                onPointerUp: (_) => _release(),
-                onPointerCancel: (_) => _release(),
-                child: CustomPaint(
-                  size: const Size(_width, _stripHeight),
-                  painter: GradientRampPainter(
-                      ramp: _ramp, theme: t, bar: _bar),
-                  foregroundPainter: _HandlesPainter(
-                    bar: _bar,
-                    handles: [
-                      for (final s in [_start, ..._between, _end])
-                        (
-                          x: _xOf(s),
-                          colour: _shown(s.colour, 100),
-                          selected: identical(s, _selected),
-                          leaving: _pulledOff && identical(s, _dragging),
-                        ),
-                    ],
-                    theme: t,
-                  ),
-                ),
-              ),
-            ),
+            _strip(t, width - 2),
             Padding(
-              padding: const EdgeInsets.fromLTRB(_inset, 2, _inset, 10),
-              child: _controls(t),
+              padding: const EdgeInsets.fromLTRB(_inset, 4, _inset, _inset),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _tools(t, wide),
+                  const SizedBox(height: 12),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _picker(),
+                        const SizedBox(width: 14),
+                        Expanded(child: _list(t)),
+                      ],
+                    )
+                  else ...[
+                    _picker(),
+                    const SizedBox(height: 12),
+                    _list(t),
+                  ],
+                  if (widget.ui?.workspace.keptGradients case final kept?) ...[
+                    const SizedBox(height: 12),
+                    _kept(t, kept),
+                  ],
+                ],
+              ),
             ),
           ],
         ),
@@ -630,180 +620,418 @@ class _GradientStopsPopoverState extends State<_GradientStopsPopover> {
     );
   }
 
-  Widget _controls(LumitTheme t) {
-    final stop = _selected;
-    final end = _isEnd(stop);
-    final fixed = end && widget.fixedEnds;
-    // A column as wide as its control, so a longer word in another language
-    // is cut short rather than pushing the row out of the popover.
-    Widget under(String label, double width, Widget child) => SizedBox(
-          width: width,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _strip(LumitTheme t, double width) {
+    final all = _ramp.stops;
+    final off = _pulledOff ? _hold?.stop : null;
+    final left = off == null ? null : _ramp.removed(off);
+    // The empty drag handlers put the ramp in the gesture arena ahead of an
+    // enclosing scroll, and the Listener hears the first pointer-down rather
+    // than waiting out the drag slop.
+    return GestureDetector(
+      supportedDevices: dragDevices,
+      behavior: HitTestBehavior.opaque,
+      onVerticalDragUpdate: (_) {},
+      onHorizontalDragUpdate: (_) {},
+      onSecondaryTapUp: (d) => _menu(d.localPosition, d.globalPosition),
+      child: Listener(
+        key: const ValueKey<String>('grad-ramp'),
+        onPointerDown: (e) {
+          if (e.buttons == kPrimaryButton) _grab(e);
+        },
+        onPointerMove: (e) => _drag(e.localPosition),
+        onPointerUp: (_) => _release(),
+        onPointerCancel: (_) => _release(),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onHover: (e) => _over.value = _roomAt(e.localPosition),
+          onExit: (_) => _over.value = null,
+          child: CustomPaint(
+            size: Size(width, _stripHeight),
+            painter: GradientRampPainter(
+                ramp: left ?? _ramp, theme: t, bar: _bar),
+            foregroundPainter: _HandlesPainter(
+              ramp: _ramp,
+              bar: _bar,
+              selected: _selected,
+              leaving: off,
+              handles: [for (final s in all) (x: _x(s.position), at: s)],
+              middles: off == null
+                  ? [
+                      for (final m in _middles)
+                        (x: m.x, held: _hold == (stop: m.stop, middle: true)),
+                    ]
+                  : const [],
+              over: _over,
+              theme: t,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tool(LumitTheme t, String id, String icon, String label,
+          VoidCallback? run) =>
+      LumitTooltip(
+        message: label,
+        child: HouseButton(
+          key: ValueKey<String>('grad-$id'),
+          small: true,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          onPressed: run,
+          child: RotatedBox(
+            quarterTurns: id == 'reverse' ? 1 : 0,
+            child: LumitIcon(icon, semanticLabel: label),
+          ),
+        ),
+      );
+
+  Widget _tools(LumitTheme t, bool wide) => Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                if (wide) ...[
+                  Flexible(
+                    child: Text(l10n.fxColourMixing,
+                        style: t.small,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                LumitTooltip(
+                  message: l10n.fxColourMixing,
+                  child: SizedBox(
+                    width: 96,
+                    child: BareDropdown<int>(
+                      key: const ValueKey<String>('grad-mixing'),
+                      value: _ramp.choice.clamp(0, 3),
+                      options: const [0, 1, 2, 3],
+                      label: (k) => switch (k) {
+                        1 => l10n.fxOklab,
+                        2 => l10n.fxOklch,
+                        3 => l10n.fxRgb,
+                        _ => l10n.fxProject,
+                      },
+                      onChanged: (k) => _commit(_ramp.copyWith(choice: k)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _tool(t, 'reverse', LumitIcons.swap, l10n.gradientReverse,
+              () => _commit(_ramp.reversed)),
+          const SizedBox(width: 4),
+          _tool(
+              t,
+              'even',
+              LumitIcons.distributeAcross,
+              l10n.gradientSpaceEvenly,
+              _ramp.between.isEmpty
+                  ? null
+                  : () => _commit(_ramp.spacedEvenly)),
+          const SizedBox(width: 4),
+          Builder(
+            builder: (context) => _tool(
+                t, 'more', LumitIcons.more, l10n.gradientMore, () {
+              final box = context.findRenderObject();
+              if (box is! RenderBox) return;
+              _menu(null, box.localToGlobal(Offset(0, box.size.height + 2)));
+            }),
+          ),
+        ],
+      );
+
+  Widget _picker() {
+    final index = _selected;
+    final c = _ramp.stops[index].colour;
+    GradientRamp painted(PickedColour p) {
+      final stop = _ramp.stops[index];
+      return _ramp.withStop(
+          index,
+          stop.copyWith(
+              colour: BridgeColourRgba(
+                  r: p.r, g: p.g, b: p.b, a: stop.colour.a)));
+    }
+
+    return ColourPickerPane(
+      key: ValueKey<int>(index),
+      colour: PickedColour(c.r, c.g, c.b),
+      max: [1.0, c.r, c.g, c.b].reduce(math.max),
+      onPreview: (p) {
+        _sliding = true;
+        _preview(painted(p));
+      },
+      onCommit: (p) => _commit(painted(p)),
+    );
+  }
+
+  Widget _list(LumitTheme t) {
+    final order = _ramp.order;
+    Widget head(String text) => Expanded(
+          child: Text(text,
+              style: t.small.copyWith(color: t.textMuted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 4),
+          child: Row(
             children: [
-              Text(label,
-                  style: t.small,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 4),
-              SizedBox(
-                height: 20,
-                child: Align(alignment: Alignment.centerLeft, child: child),
-              ),
+              head(l10n.shapeGradientStopPosition),
+              const SizedBox(width: 4),
+              head(l10n.shapeGradientStopOpacity),
+              const SizedBox(width: 4),
+              head(l10n.gradientMidpoint),
             ],
           ),
-        );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        under(
-          l10n.shapeGradientStopColour,
-          52,
-          Inert(
-            inert: fixed,
-            child: ColourSwatchButton(
-              key: const ValueKey<String>('grad-stop-colour'),
-              picker: _picker,
-              colour: _shown(stop.colour, 100),
-              initial: PickedColour(
-                  stop.colour.r, stop.colour.g, stop.colour.b),
-              max: [1.0, stop.colour.r, stop.colour.g, stop.colour.b]
-                  .reduce(math.max),
-              // A shape's colours are scene-linear, so the picker counts in 0-1.
-              linear: true,
-              scale: ColourScale.unit,
-              onPicked: (p) {
-                setState(() => _selected.colour = BridgeColourRgba(
-                    r: p.r, g: p.g, b: p.b, a: _selected.colour.a));
-                widget.onCommit(_ramp);
-              },
-            ),
-          ),
         ),
-        const SizedBox(width: 12),
-        under(
-          l10n.shapeGradientStopOpacity,
-          68,
-          SizedBox(
-            width: 68,
-            child: fixed
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('${stop.opacity.round()}%',
-                        style: t.mono.copyWith(color: t.textDisabled)),
-                  )
-                : DragValueField(
-                    key: const ValueKey<String>('grad-stop-opacity'),
-                    value: stop.opacity,
-                    min: 0,
-                    max: 100,
-                    decimals: 1,
-                    suffix: '%',
-                    onDragCancel: _cancel,
-                    onChanged: (v) {
-                      _sliding = false;
-                      setState(() => stop.opacity = v.toDouble());
-                      widget.onCommit(_ramp);
-                    },
-                    stageLive: false,
-                    onChangeLive: (v) {
-                      _sliding = true;
-                      setState(() => stop.opacity = v.toDouble());
-                      widget.onPreview(_ramp);
-                    },
-                  ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        under(
-          l10n.shapeGradientStopPosition,
-          68,
-          SizedBox(
-            width: 68,
-            child: DragValueField(
-              key: const ValueKey<String>('grad-stop-position'),
-              value: stop.position,
-              min: 0,
-              max: 100,
-              decimals: 1,
-              suffix: '%',
-              onDragCancel: _cancel,
-              onChanged: (v) {
-                _sliding = false;
-                setState(() => stop.position = v.toDouble());
-                widget.onCommit(_ramp);
-              },
-              stageLive: false,
-              onChangeLive: (v) {
-                _sliding = true;
-                setState(() => stop.position = v.toDouble());
-                widget.onPreview(_ramp);
-              },
-            ),
-          ),
-        ),
-        const Spacer(),
-        LumitTooltip(
-          message: l10n.shapeGradientStopRemove,
-          child: HouseButton(
-            key: const ValueKey<String>('grad-stop-remove'),
-            small: true,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            onPressed: end ? null : _remove,
-            child: LumitIcon(
-              LumitIcons.delete,
-              colour: end ? t.textDisabled : t.textPrimary,
-              semanticLabel: l10n.shapeGradientStopRemove,
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 234),
+          child: EdgeFade(
+            axis: Axis.vertical,
+            child: SingleChildScrollView(
+              child: Column(
+                children: [
+                  for (final i in order) _row(t, i, last: i == order.last),
+                ],
+              ),
             ),
           ),
         ),
       ],
     );
   }
+
+  Widget _row(LumitTheme t, int index, {required bool last}) {
+    final stop = _ramp.stops[index];
+    Widget number(String id, double value, RampStop Function(double) to) =>
+        Expanded(
+          child: DragValueField(
+            key: ValueKey<String>('grad-stop-$id-$index'),
+            value: value,
+            min: 0,
+            max: 100,
+            decimals: 1,
+            suffix: '%',
+            onDragCancel: _cancel,
+            onChanged: (v) =>
+                _commit(_ramp.withStop(index, to(v.toDouble()))),
+            stageLive: false,
+            onChangeLive: (v) {
+              _sliding = true;
+              _preview(_ramp.withStop(index, to(v.toDouble())));
+            },
+          ),
+        );
+    Widget words(String text) => Expanded(
+          child: Text(text, style: t.mono.copyWith(color: t.textDisabled)),
+        );
+    final fixed = widget.solidEnds && index < 2;
+    return Listener(
+      key: _rows.putIfAbsent(index, GlobalKey.new),
+      onPointerDown: (_) => _select(index),
+      child: Container(
+        key: ValueKey<String>('grad-stop-$index'),
+        height: 26,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+          color: index == _selected ? t.m.press : null,
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                color: stop.solid,
+                borderRadius: BorderRadius.circular(t.tokens.rSm),
+                border: Border.all(
+                    color: swatchEdge(t, index == _selected ? 1 : 0)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            number('position', stop.position,
+                (v) => stop.copyWith(position: v)),
+            const SizedBox(width: 4),
+            if (fixed)
+              words('100%')
+            else
+              number('opacity', stop.opacity,
+                  (v) => stop.copyWith(opacity: v)),
+            const SizedBox(width: 4),
+            if (last)
+              words('')
+            else
+              number('midpoint', stop.midpoint,
+                  (v) => stop.copyWith(midpoint: v)),
+            const SizedBox(width: 4),
+            LumitTooltip(
+              message: l10n.shapeGradientStopRemove,
+              child: HouseButton(
+                key: ValueKey<String>('grad-stop-remove-$index'),
+                frameless: true,
+                small: true,
+                padding: const EdgeInsets.all(1),
+                onPressed: _ramp.removed(index) == null
+                    ? null
+                    : () => _remove(index),
+                child: LumitIcon(LumitIcons.close,
+                    size: 14, semanticLabel: l10n.shapeGradientStopRemove),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kept(LumitTheme t, List<Map<String, dynamic>> kept) {
+    Widget chip(String id, VoidCallback press,
+            Widget Function(double lit) face, [ValueChanged<Offset>? menu]) =>
+        GestureDetector(
+          key: ValueKey<String>('grad-kept-$id'),
+          behavior: HitTestBehavior.opaque,
+          onTap: press,
+          onSecondaryTapUp: menu == null ? null : (d) => menu(d.globalPosition),
+          onLongPressStart: menu == null ? null : (d) => menu(d.globalPosition),
+          child: HoverMark(
+            swells: true,
+            onPressed: press,
+            builder: (_, lit) => face(lit),
+          ),
+        );
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final (i, json) in kept.indexed)
+          if (GradientRamp.fromJson(json) case final saved?)
+            if (_ramp.taking(saved) case final ramp)
+              chip(
+                '$i',
+                () => _commit(_ramp.taking(saved)),
+                (lit) => CustomPaint(
+                  size: const Size(44, 18),
+                  painter: GradientRampPainter(
+                      ramp: ramp, theme: t, edge: swatchEdge(t, lit)),
+                ),
+                (at) => _forget(at, i),
+              ),
+        LumitTooltip(
+          message: l10n.gradientKeep,
+          child: chip('add', () {
+            widget.ui?.workspace.keepGradient(_ramp.toJson());
+            setState(() {});
+          },
+              (lit) => Container(
+                    width: 18,
+                    height: 18,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.surface0,
+                      borderRadius: BorderRadius.circular(t.tokens.rSm),
+                      border: Border.all(color: swatchEdge(t, lit)),
+                    ),
+                    child: Text('+',
+                        style: t.small.copyWith(
+                            color:
+                                Color.lerp(t.textMuted, t.textPrimary, lit))),
+                  )),
+        ),
+      ],
+    );
+  }
+
+  void _forget(Offset at, int index) => showMenuAt<void>(
+        context: context,
+        position: at,
+        rows: (close) => [
+          commandRow(l10n.gradientForget, () {
+            widget.ui?.workspace.forgetGradient(index);
+            setState(() {});
+          }, () => close(null), id: 'grad-kept-forget'),
+        ],
+      );
 }
 
 class _HandlesPainter extends CustomPainter {
+  final GradientRamp ramp;
   final Rect bar;
-  final List<({double x, Color colour, bool selected, bool leaving})> handles;
+  final int selected;
+  final int? leaving;
+  final List<({double x, RampStop at})> handles;
+  final List<({double x, bool held})> middles;
+  final ValueNotifier<double?> over;
   final LumitTheme theme;
 
-  const _HandlesPainter({
+  _HandlesPainter({
+    required this.ramp,
     required this.bar,
+    required this.selected,
+    required this.leaving,
     required this.handles,
+    required this.middles,
+    required this.over,
     required this.theme,
-  });
+  }) : super(repaint: over);
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The selected one last, so it is never under a neighbour.
-    final ordered = [
-      for (final h in handles)
-        if (!h.selected) h,
-      for (final h in handles)
-        if (h.selected) h,
-    ];
-    for (final h in ordered) {
-      final top = bar.bottom + 1;
+    for (final m in middles) {
+      final centre = Offset(m.x, bar.bottom + 11);
       final shape = Path()
-        ..moveTo(h.x, top)
-        ..lineTo(h.x + 5, top + 5)
-        ..lineTo(h.x + 5, top + _handleHeight)
-        ..lineTo(h.x - 5, top + _handleHeight)
-        ..lineTo(h.x - 5, top + 5)
+        ..moveTo(centre.dx, centre.dy - 4.5)
+        ..lineTo(centre.dx + 4.5, centre.dy)
+        ..lineTo(centre.dx, centre.dy + 4.5)
+        ..lineTo(centre.dx - 4.5, centre.dy)
         ..close();
-      final fade = h.leaving ? 0.3 : 1.0;
-      canvas.drawPath(
-          shape, Paint()..color = h.colour.withValues(alpha: fade));
-      canvas.drawPath(
-        shape,
-        Paint()
-          ..color = (h.selected ? theme.textPrimary : theme.textMuted)
-              .withValues(alpha: fade)
-          ..strokeWidth = h.selected ? 1.5 : 1
-          ..style = PaintingStyle.stroke,
-      );
+      canvas.drawPath(shape,
+          Paint()..color = m.held ? theme.textPrimary : theme.textMuted);
     }
+    if (over.value case final at?) {
+      _handle(canvas, bar.left + at / 100 * bar.width, ramp.at(at).solid,
+          fade: 0.45);
+    }
+    for (final (i, h) in handles.indexed) {
+      if (i != selected) _draw(canvas, i, h);
+    }
+    if (handles.elementAtOrNull(selected) case final h?) {
+      _draw(canvas, selected, h);
+    }
+  }
+
+  void _draw(Canvas canvas, int index, ({double x, RampStop at}) h) =>
+      _handle(canvas, h.x, h.at.solid,
+          lit: index == selected, fade: index == leaving ? 0.3 : 1);
+
+  void _handle(Canvas canvas, double x, Color colour,
+      {bool lit = false, double fade = 1}) {
+    const half = _handleWidth / 2;
+    final top = bar.bottom + 1;
+    final shape = Path()
+      ..moveTo(x, top)
+      ..lineTo(x + half, top + half)
+      ..lineTo(x + half, top + _handleHeight)
+      ..lineTo(x - half, top + _handleHeight)
+      ..lineTo(x - half, top + half)
+      ..close();
+    canvas.drawPath(shape, Paint()..color = colour.withValues(alpha: fade));
+    canvas.drawPath(
+      shape,
+      Paint()
+        ..color = (lit ? theme.textPrimary : theme.textMuted)
+            .withValues(alpha: fade)
+        ..strokeWidth = lit ? 2 : 1
+        ..style = PaintingStyle.stroke,
+    );
   }
 
   @override

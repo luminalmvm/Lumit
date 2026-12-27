@@ -255,7 +255,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult Function(UuidValue? field0)? maskPath,
     TResult Function(List<Float32List> field0)? curve,
     TResult Function(List<Float32List> field0)? shape,
-    TResult Function(double start, double end, List<BridgeGradientStop> stops)?
+    TResult Function(double start, double end, Float64List midpoints,
+            List<BridgeGradientStop> stops)?
         gradient,
     TResult Function(String field0)? text,
     required TResult orElse(),
@@ -287,7 +288,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that.field0);
       case BridgeEffectValue_Gradient() when gradient != null:
-        return gradient(_that.start, _that.end, _that.stops);
+        return gradient(_that.start, _that.end, _that.midpoints, _that.stops);
       case BridgeEffectValue_Text() when text != null:
         return text(_that.field0);
       case _:
@@ -322,8 +323,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     required TResult Function(UuidValue? field0) maskPath,
     required TResult Function(List<Float32List> field0) curve,
     required TResult Function(List<Float32List> field0) shape,
-    required TResult Function(
-            double start, double end, List<BridgeGradientStop> stops)
+    required TResult Function(double start, double end, Float64List midpoints,
+            List<BridgeGradientStop> stops)
         gradient,
     required TResult Function(String field0) text,
   }) {
@@ -354,7 +355,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
       case BridgeEffectValue_Shape():
         return shape(_that.field0);
       case BridgeEffectValue_Gradient():
-        return gradient(_that.start, _that.end, _that.stops);
+        return gradient(_that.start, _that.end, _that.midpoints, _that.stops);
       case BridgeEffectValue_Text():
         return text(_that.field0);
     }
@@ -386,7 +387,8 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
     TResult? Function(UuidValue? field0)? maskPath,
     TResult? Function(List<Float32List> field0)? curve,
     TResult? Function(List<Float32List> field0)? shape,
-    TResult? Function(double start, double end, List<BridgeGradientStop> stops)?
+    TResult? Function(double start, double end, Float64List midpoints,
+            List<BridgeGradientStop> stops)?
         gradient,
     TResult? Function(String field0)? text,
   }) {
@@ -417,7 +419,7 @@ extension BridgeEffectValuePatterns on BridgeEffectValue {
       case BridgeEffectValue_Shape() when shape != null:
         return shape(_that.field0);
       case BridgeEffectValue_Gradient() when gradient != null:
-        return gradient(_that.start, _that.end, _that.stops);
+        return gradient(_that.start, _that.end, _that.midpoints, _that.stops);
       case BridgeEffectValue_Text() when text != null:
         return text(_that.field0);
       case _:
@@ -1253,12 +1255,14 @@ class BridgeEffectValue_Gradient extends BridgeEffectValue {
   const BridgeEffectValue_Gradient(
       {required this.start,
       required this.end,
+      required this.midpoints,
       required final List<BridgeGradientStop> stops})
       : _stops = stops,
         super._();
 
   final double start;
   final double end;
+  final Float64List midpoints;
   final List<BridgeGradientStop> _stops;
   List<BridgeGradientStop> get stops {
     if (_stops is EqualUnmodifiableListView) return _stops;
@@ -1282,16 +1286,21 @@ class BridgeEffectValue_Gradient extends BridgeEffectValue {
             other is BridgeEffectValue_Gradient &&
             (identical(other.start, start) || other.start == start) &&
             (identical(other.end, end) || other.end == end) &&
+            const DeepCollectionEquality().equals(other.midpoints, midpoints) &&
             const DeepCollectionEquality().equals(other._stops, _stops));
   }
 
   @override
   int get hashCode => Object.hash(
-      runtimeType, start, end, const DeepCollectionEquality().hash(_stops));
+      runtimeType,
+      start,
+      end,
+      const DeepCollectionEquality().hash(midpoints),
+      const DeepCollectionEquality().hash(_stops));
 
   @override
   String toString() {
-    return 'BridgeEffectValue.gradient(start: $start, end: $end, stops: $stops)';
+    return 'BridgeEffectValue.gradient(start: $start, end: $end, midpoints: $midpoints, stops: $stops)';
   }
 }
 
@@ -1302,7 +1311,11 @@ abstract mixin class $BridgeEffectValue_GradientCopyWith<$Res>
           $Res Function(BridgeEffectValue_Gradient) _then) =
       _$BridgeEffectValue_GradientCopyWithImpl;
   @useResult
-  $Res call({double start, double end, List<BridgeGradientStop> stops});
+  $Res call(
+      {double start,
+      double end,
+      Float64List midpoints,
+      List<BridgeGradientStop> stops});
 }
 
 /// @nodoc
@@ -1319,6 +1332,7 @@ class _$BridgeEffectValue_GradientCopyWithImpl<$Res>
   $Res call({
     Object? start = null,
     Object? end = null,
+    Object? midpoints = null,
     Object? stops = null,
   }) {
     return _then(BridgeEffectValue_Gradient(
@@ -1330,6 +1344,10 @@ class _$BridgeEffectValue_GradientCopyWithImpl<$Res>
           ? _self.end
           : end // ignore: cast_nullable_to_non_nullable
               as double,
+      midpoints: null == midpoints
+          ? _self.midpoints
+          : midpoints // ignore: cast_nullable_to_non_nullable
+              as Float64List,
       stops: null == stops
           ? _self._stops
           : stops // ignore: cast_nullable_to_non_nullable

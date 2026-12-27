@@ -1074,6 +1074,18 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
+  final List<Map<String, dynamic>> keptGradients = [];
+
+  void keepGradient(Map<String, dynamic> gradient) {
+    keptGradients.add(gradient);
+    save();
+  }
+
+  void forgetGradient(int index) {
+    keptGradients.removeAt(index);
+    save();
+  }
+
   /// Whether an effect's own graph — Levels' histogram, a Curves channel —
   /// draws entirely in the theme's colours (owner, desk test). Off by default,
   /// and for the same reason the scopes toggle is: a red curve should be red.
@@ -2787,6 +2799,7 @@ class Workspace extends ChangeNotifier {
         'default_expression_language':
             expressionLanguageId(defaultExpressionLanguage),
         'recent_colours': [...recentColours],
+        'kept_gradients': [...keptGradients],
         'themed_effect_graphs': themedEffectGraphs,
         'show_colour_mixing': showColourMixing,
         'curve_plot_size': curvePlotSize,
@@ -3071,6 +3084,12 @@ class Workspace extends ChangeNotifier {
             if (c case [final num r, final num g, final num b])
               [r.toDouble(), g.toDouble(), b.toDouble()],
       ]);
+    keptGradients
+      ..clear()
+      ..addAll([
+        if (j['kept_gradients'] case final List<dynamic> kept)
+          ...kept.whereType<Map<String, dynamic>>(),
+      ]);
     themedEffectGraphs = j['themed_effect_graphs'] == true;
     showColourMixingRows = j['show_colour_mixing'] == true;
     // Absent means a file written before the size could be chosen: medium.
@@ -3270,6 +3289,7 @@ class Workspace extends ChangeNotifier {
     'extension_folders',
     'extension_slots',
     'favourite_effects',
+    'kept_gradients',
     'midi_mappings',
     'palette_recents',
     'preset_docks',

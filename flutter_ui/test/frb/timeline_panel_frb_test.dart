@@ -616,6 +616,7 @@ void main() {
             gradientEndOpacity: const BridgeScalar.static_(100),
             gradientStartPosition: const BridgeScalar.static_(0),
             gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],
@@ -796,7 +797,8 @@ void main() {
                         position: BridgeScalar.keyframed(
                             [key(0, 40), key(20, 60)]),
                         colour: stops.first.colour,
-                        opacity: stops.first.opacity),
+                        opacity: stops.first.opacity,
+                        midpoint: stops.first.midpoint),
                   ])));
       p.state.notifyDocumentChanged();
       p.uiState.playheadFrame.value = 0;
@@ -920,6 +922,7 @@ void main() {
             gradientEndOpacity: const BridgeScalar.static_(100),
             gradientStartPosition: const BridgeScalar.static_(0),
             gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],

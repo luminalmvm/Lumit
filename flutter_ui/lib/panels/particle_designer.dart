@@ -20,6 +20,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/particle_design.dart';
 import 'package:lumit_flutter/src/rust/api/particle_wires.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -45,7 +46,7 @@ import 'effect_param_row_frb.dart'
         disabledParams,
         curveValue,
         scalarValueAt;
-import 'gradient_stops_popover.dart';
+import 'gradient_ramp.dart';
 import 'keyframe_controls_frb.dart' show RowPlayhead, scalarWithValueAt;
 import 'particle_count_line_frb.dart';
 import 'particulate_systems.dart';

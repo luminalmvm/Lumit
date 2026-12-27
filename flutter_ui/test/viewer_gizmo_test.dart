@@ -146,6 +146,7 @@ void main() {
         gradientEndOpacity: const BridgeScalar.static_(100),
         gradientStartPosition: const BridgeScalar.static_(0),
         gradientEndPosition: const BridgeScalar.static_(100),
+        gradientMidpoints: Float64List(0),
         gradientHighlight: const BridgeScalar.static_(0),
         gradientHighlightAngle: const BridgeScalar.static_(0),
         gradientStops: const [],

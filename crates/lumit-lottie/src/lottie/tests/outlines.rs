@@ -122,6 +122,7 @@ fn a_shapes_gradients_are_exported_as_they_are_drawn() {
         end_opacity: Property::fixed(100.0),
         start_position: Property::zero(),
         end_position: Property::fixed(100.0),
+        midpoints: lumit_core::shape::gradient::middles(),
         highlight: Property::zero(),
         highlight_angle: Property::zero(),
         stops: Vec::new(),
@@ -170,7 +171,9 @@ fn a_ramp_has_one_count_of_colours_while_a_stop_passes_a_moved_end() {
         ]),
         colour: solid(BLUE),
         opacity: Property::fixed(100.0),
+        midpoint: 20.0,
     }];
+    item.gradient_midpoints = [80.0, 100.0];
     let bytes = exported(vec![ShapeEntry::Item(item)], Format::Lottie);
     let json: Value = serde_json::from_slice(&bytes).unwrap();
     let group = json["layers"][0]["shapes"][0]["it"].as_array().unwrap();

@@ -2,6 +2,7 @@
 //! colour rows it runs from and to.
 
 use crate::fx::cpu::CURVE_TABLE;
+use crate::shape::gradient::{are_middles, held_middle, middles, toward};
 use crate::shape::{GradientStop, MAX_GRADIENT_STOPS};
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct ColourRamp {
     pub start: f64,
     pub end: f64,
+    pub midpoints: [f64; 2],
     pub stops: Vec<GradientStop>,
 }
 
@@ -20,6 +22,8 @@ enum Kept {
     Ramp {
         start: f64,
         end: f64,
+        #[serde(default = "middles", skip_serializing_if = "are_middles")]
+        midpoints: [f64; 2],
         stops: Vec<GradientStop>,
     },
 }
@@ -28,7 +32,17 @@ impl From<Kept> for ColourRamp {
     fn from(kept: Kept) -> Self {
         match kept {
             Kept::Stops(stops) => stops.into(),
-            Kept::Ramp { start, end, stops } => Self { start, end, stops },
+            Kept::Ramp {
+                start,
+                end,
+                midpoints,
+                stops,
+            } => Self {
+                start,
+                end,
+                midpoints,
+                stops,
+            },
         }
     }
 }
@@ -38,8 +52,18 @@ impl From<ColourRamp> for Kept {
         if ramp.ends_rest() {
             return Self::Stops(ramp.stops);
         }
-        let ColourRamp { start, end, stops } = ramp;
-        Self::Ramp { start, end, stops }
+        let ColourRamp {
+            start,
+            end,
+            midpoints,
+            stops,
+        } = ramp;
+        Self::Ramp {
+            start,
+            end,
+            midpoints,
+            stops,
+        }
     }
 }
 
@@ -48,6 +72,7 @@ impl From<Vec<GradientStop>> for ColourRamp {
         Self {
             start: 0.0,
             end: 100.0,
+            midpoints: middles(),
             stops,
         }
     }
@@ -56,7 +81,7 @@ impl From<Vec<GradientStop>> for ColourRamp {
 impl ColourRamp {
     #[must_use]
     pub fn ends_rest(&self) -> bool {
-        self.start == 0.0 && self.end == 100.0
+        self.start == 0.0 && self.end == 100.0 && are_middles(&self.midpoints)
     }
 
     #[must_use]
@@ -76,11 +101,13 @@ pub struct ColourStops {
     rgb: [[f32; 3]; MAX_GRADIENT_STOPS],
     at_alpha: [[u16; 2]; MAX_GRADIENT_STOPS],
     ends: [u16; 2],
+    middles: [u16; MAX_GRADIENT_STOPS + 2],
     len: u32,
 }
 
 const _: () = assert!(
-    size_of::<ColourStops>() <= size_of::<super::params::CurvePoints>() + size_of::<[u16; 2]>()
+    size_of::<ColourStops>()
+        <= size_of::<super::params::CurvePoints>() + size_of::<[u16; MAX_GRADIENT_STOPS + 4]>()
 );
 
 fn fraction(v: f64) -> u16 {
@@ -96,8 +123,17 @@ fn unfraction(q: u16) -> f32 {
     f32::from(q) / f32::from(u16::MAX)
 }
 
+fn half(q: u16) -> f64 {
+    if q == ColourStops::HALF {
+        0.5
+    } else {
+        f64::from(q) / f64::from(u16::MAX)
+    }
+}
+
 impl ColourStops {
     const EDGES: [u16; 2] = [0, u16::MAX];
+    const HALF: u16 = 1 << 15;
 
     #[must_use]
     pub fn of(ramp: &ColourRamp, t: f64, mixing: u32) -> Self {
@@ -105,6 +141,8 @@ impl ColourStops {
         if ramp.start.is_finite() && ramp.end.is_finite() {
             out.ends = [fraction(ramp.start / 100.0), fraction(ramp.end / 100.0)];
         }
+        let middle = |at: f64| fraction(held_middle(at) / 100.0);
+        out.middles[MAX_GRADIENT_STOPS..].copy_from_slice(&ramp.midpoints.map(middle));
         out
     }
 
@@ -113,6 +151,7 @@ impl ColourStops {
         rgb: [[0.0; 3]; MAX_GRADIENT_STOPS],
         at_alpha: [[0; 2]; MAX_GRADIENT_STOPS],
         ends: Self::EDGES,
+        middles: [Self::HALF; MAX_GRADIENT_STOPS + 2],
         len: 0,
     };
 
@@ -136,6 +175,7 @@ impl ColourStops {
             out.rgb[i] = [finite(c[0]), finite(c[1]), finite(c[2])];
             let alpha = f64::from(c[3]) * stop.opacity.value_at(t) / 100.0;
             out.at_alpha[i] = [fraction(at / 100.0), fraction(alpha)];
+            out.middles[i] = fraction(held_middle(stop.midpoint) / 100.0);
             out.len += 1;
         }
         out
@@ -176,6 +216,11 @@ impl ColourStops {
             feed(&self.ends[0].to_le_bytes());
             feed(&self.ends[1].to_le_bytes());
         }
+        if self.middles != Self::EMPTY.middles {
+            for middle in self.middles {
+                feed(&middle.to_le_bytes());
+            }
+        }
     }
 
     /// The ramp from `from` to `to` through these stops, baked to red, green,
@@ -186,17 +231,24 @@ impl ColourStops {
     pub fn tables(&self, from: [f32; 4], to: [f32; 4], blend: u32) -> Vec<[f32; CURVE_TABLE]> {
         if self.is_empty()
             && self.ends == Self::EDGES
+            && self.middles == Self::EMPTY.middles
             && (blend == crate::oklab::RGB || from[..3] == to[..3])
         {
             return Vec::new();
         }
         let [start, end] = self.ends.map(|at| f64::from(unfraction(at)));
-        let points: Vec<(f32, [f32; 4])> = crate::shape::gradient::laid(
+        let (between, [to_first, past_end]) = self.middles.split_at(MAX_GRADIENT_STOPS) else {
+            return Vec::new();
+        };
+        let points: Vec<(f32, ([f32; 4], f64))> = crate::shape::gradient::laid(
             [
-                (start, [from[0], from[1], from[2], 1.0]),
-                (end, [to[0], to[1], to[2], 1.0]),
+                (start, ([from[0], from[1], from[2], 1.0], half(*to_first))),
+                (end, ([to[0], to[1], to[2], 1.0], half(*past_end))),
             ],
-            self.stops().map(|(at, c)| (f64::from(at), c)).collect(),
+            self.stops()
+                .zip(between)
+                .map(|((at, c), q)| (f64::from(at), (c, half(*q))))
+                .collect(),
             false,
         )
         .into_iter()
@@ -209,11 +261,12 @@ impl ColourStops {
             while piece + 2 < points.len() && u >= points[piece + 1].0 {
                 piece += 1;
             }
-            let (a_at, a) = points[piece];
-            let (b_at, b) = points[piece + 1];
+            let (a_at, (a, middle)) = points[piece];
+            let (b_at, (b, _)) = points[piece + 1];
             let span = b_at - a_at;
             let v = if span > 0.0 {
-                ((u - a_at) / span).clamp(0.0, 1.0)
+                let v = ((u - a_at) / span).clamp(0.0, 1.0);
+                toward(f64::from(v), middle) as f32
             } else {
                 1.0
             };
@@ -233,6 +286,7 @@ impl Default for ColourStops {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::anim::Property;
@@ -243,6 +297,7 @@ mod tests {
             position: Property::fixed(at),
             colour: crate::shape::colour::still(LinearColour(colour)),
             opacity: Property::fixed(opacity),
+            midpoint: 50.0,
         }
     }
 
@@ -288,6 +343,7 @@ mod tests {
         let ramp = |start: f64, end: f64| ColourRamp {
             start,
             end,
+            midpoints: middles(),
             stops: vec![stop(50.0, [0.0, 1.0, 0.0, 1.0], 100.0)],
         };
         let saved = |ramp: ColourRamp| {
@@ -314,6 +370,24 @@ mod tests {
         };
         assert_ne!(hash(&ramp(20.0, 80.0)), hash(&ramp(20.0, 70.0)));
         assert_ne!(hash(&ramp(20.0, 80.0)), hash(&ramp(0.0, 100.0)));
+
+        let mut leaning = ramp(0.0, 100.0);
+        leaning.midpoints[0] = 20.0;
+        leaning.stops[0].midpoint = 100.0;
+        assert_ne!(hash(&leaning), hash(&ramp(0.0, 100.0)));
+        let leant = saved(leaning.clone());
+        assert!(leant.get("gradient_ends").is_none());
+        assert_eq!(leant["gradient_midpoints"], serde_json::json!([20.0, 50.0]));
+        let from = [1.0, 0.0, 0.0, 1.0];
+        let red = ColourStops::of(&leaning, 0.0, crate::oklab::RGB).tables(
+            from,
+            [0.0, 0.0, 1.0, 1.0],
+            crate::oklab::RGB,
+        );
+        let last = CURVE_TABLE - 1;
+        assert!((red[0][last / 10] - 0.5).abs() < 0.02, "even a fifth along");
+        assert!(red[1][last - 1] > 0.99, "green holds to the end");
+        assert!(red[2][last] > 0.99);
     }
 
     /// The baked ramp runs from one end to the other through the stops, with

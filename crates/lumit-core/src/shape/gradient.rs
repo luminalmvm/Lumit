@@ -94,6 +94,8 @@ pub struct StrokeGradient {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub end_position: Property,
+    #[serde(default = "middles", skip_serializing_if = "are_middles")]
+    pub midpoints: [f64; 2],
     /// A radial ramp's highlight, as the fill's: per cent of the radius off
     /// the start point, and the angle from the line to the end point.
     #[serde(
@@ -115,6 +117,67 @@ pub struct StrokeGradient {
     pub mixing: u32,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[must_use]
+pub fn middle() -> f64 {
+    50.0
+}
+
+#[must_use]
+pub fn middles() -> [f64; 2] {
+    [middle(); 2]
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+pub(crate) fn is_middle(at: &f64) -> bool {
+    *at == middle()
+}
+
+pub(crate) fn are_middles(at: &[f64; 2]) -> bool {
+    *at == middles()
+}
+
+#[must_use]
+pub fn held_middle(at: f64) -> f64 {
+    if at.is_finite() {
+        at.clamp(0.0, 100.0)
+    } else {
+        middle()
+    }
+}
+
+#[must_use]
+pub fn toward(u: f64, mid: f64) -> f64 {
+    if mid == 0.5 || u <= 0.0 || u >= 1.0 {
+        u
+    } else if mid <= 0.0 {
+        1.0
+    } else if mid >= 1.0 {
+        0.0
+    } else {
+        u / (((1.0 - mid).recip() - 2.0) * (1.0 - u) + 1.0)
+    }
+}
+
+#[must_use]
+pub fn pieces(mid: f64) -> Vec<(f64, f64)> {
+    const STEPS: u32 = 8;
+    if mid == 0.5 {
+        return Vec::new();
+    }
+    if mid <= 0.0 {
+        return vec![(0.0, 1.0)];
+    }
+    if mid >= 1.0 {
+        return vec![(1.0, 0.0)];
+    }
+    let mut at: Vec<f64> = (1..STEPS)
+        .map(|k| f64::from(k) / f64::from(STEPS))
+        .flat_map(|k| [k, toward(k, 1.0 - mid)])
+        .collect();
+    at.sort_by(f64::total_cmp);
+    at.into_iter().map(|u| (u, toward(u, mid))).collect()
 }
 
 pub fn laid<C: Clone>(
@@ -272,6 +335,26 @@ mod tests {
         };
         assert_eq!(order(false), "ambrz");
         assert_eq!(order(true), "aambrzz");
+    }
+
+    #[test]
+    fn a_midpoint_is_where_two_colours_mix_evenly() {
+        use super::{pieces, toward};
+        assert_eq!(toward(0.3, 0.5), 0.3);
+        assert!((toward(0.2, 0.2) - 0.5).abs() < 1e-12);
+        assert_eq!([toward(0.99, 1.0), toward(1.0, 1.0)], [0.0, 1.0]);
+        assert_eq!([toward(0.0, 0.0), toward(0.01, 0.0)], [0.0, 1.0]);
+        for mid in [0.02, 0.2, 0.7, 0.97] {
+            assert!((toward(0.7, 1.0 - mid) + toward(0.3, mid) - 1.0).abs() < 1e-12);
+            let mut at = vec![(0.0, 0.0)];
+            at.extend(pieces(mid));
+            at.push((1.0, 1.0));
+            for pair in at.windows(2) {
+                let ((a, from), (b, to)) = (pair[0], pair[1]);
+                let half = toward((a + b) / 2.0, mid);
+                assert!(((from + to) / 2.0 - half).abs() < 0.03, "{mid} {a}");
+            }
+        }
     }
 
     /// Along the line runs from the stroke colour where the line starts to

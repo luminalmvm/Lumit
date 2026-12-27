@@ -2354,6 +2354,7 @@ pub enum BridgeEffectValue {
     Gradient {
         start: f64,
         end: f64,
+        midpoints: Vec<f64>,
         stops: Vec<crate::api::shape::BridgeGradientStop>,
     },
     /// A name from the OCIO config, as the config spells it; empty is unset.
@@ -2400,6 +2401,7 @@ impl BridgeEffectValue {
             EffectValue::Gradient(ramp) => BridgeEffectValue::Gradient {
                 start: ramp.start,
                 end: ramp.end,
+                midpoints: ramp.midpoints.to_vec(),
                 stops: ramp
                     .stops
                     .iter()
@@ -2407,6 +2409,7 @@ impl BridgeEffectValue {
                         position: BridgeScalar::read_at(&s.position, offset),
                         colour: crate::shape_paint::read(&s.colour, offset),
                         opacity: BridgeScalar::read_at(&s.opacity, offset),
+                        midpoint: s.midpoint,
                     })
                     .collect(),
             },
@@ -2518,7 +2521,15 @@ impl BridgeEffectValue {
                 Ok(())
             }
             // As a shape gradient's stops, held to its cap and its ranges.
-            (BridgeEffectValue::Gradient { start, end, stops }, EffectValue::Gradient(target)) => {
+            (
+                BridgeEffectValue::Gradient {
+                    start,
+                    end,
+                    midpoints,
+                    stops,
+                },
+                EffectValue::Gradient(target),
+            ) => {
                 use crate::api::layer::clamped_property;
                 let written = stops
                     .iter()
@@ -2528,6 +2539,7 @@ impl BridgeEffectValue {
                             position: clamped_property(&s.position, offset, 0.0, 100.0)?,
                             colour: crate::shape_paint::write(&s.colour, offset)?,
                             opacity: clamped_property(&s.opacity, offset, 0.0, 100.0)?,
+                            midpoint: lumit_core::shape::gradient::held_middle(s.midpoint),
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
@@ -2541,6 +2553,7 @@ impl BridgeEffectValue {
                 *target = lumit_core::fx::colour_stops::ColourRamp {
                     start: held(start, 0.0),
                     end: held(end, 100.0),
+                    midpoints: crate::shape_item::write_middles(&midpoints),
                     stops: crate::expr_notes::keep(&target.stops, written),
                 };
                 Ok(())

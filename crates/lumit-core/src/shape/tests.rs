@@ -440,6 +440,7 @@ fn a_gradient_passes_through_the_stops_between_its_ends() {
         position: Property::fixed(50.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(0.0),
+        midpoint: 50.0,
     }];
     let rgba = rasterise_contents(
         &entries(vec![it.clone()]),
@@ -802,6 +803,7 @@ fn an_unkeyed_shape_is_absent_from_the_file() {
         position: Property::fixed(40.0),
         colour: colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])),
         opacity: Property::fixed(50.0),
+        midpoint: 50.0,
     }];
     let json = serde_json::to_string(&keyed).unwrap();
     assert!(json.contains("path_keys"), "{json}");

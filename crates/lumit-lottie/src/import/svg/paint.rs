@@ -67,6 +67,7 @@ impl Ramp {
                 position: Property::fixed(s.0 * 100.0),
                 colour: colour::still(linear(s.1)),
                 opacity: Property::fixed(s.2 * 100.0),
+                midpoint: lumit_core::shape::gradient::middle(),
             })
             .collect();
         if inside.len() > MAX_GRADIENT_STOPS {
@@ -235,6 +236,7 @@ pub(super) fn paint_stroke(
                 end_opacity: Property::fixed(a1 * 100.0),
                 start_position: Property::zero(),
                 end_position: Property::fixed(100.0),
+                midpoints: lumit_core::shape::gradient::middles(),
                 highlight: Property::fixed(aim.highlight),
                 highlight_angle: Property::fixed(aim.highlight_angle),
                 stops: aim.ramp.inside(cx, place),

@@ -111,6 +111,7 @@ macro_rules! numbers {
                         gradient_end_opacity,
                         gradient_start_position,
                         gradient_end_position,
+                        gradient_midpoints: _,
                         gradient_highlight,
                         gradient_highlight_angle,
                         gradient_stops,
@@ -144,6 +145,7 @@ macro_rules! numbers {
                             position,
                             colour,
                             opacity,
+                            midpoint: _,
                         } in gradient_stops
                         {
                             for channel in colour {
@@ -162,6 +164,7 @@ macro_rules! numbers {
                             end_opacity,
                             start_position,
                             end_position,
+                            midpoints: _,
                             highlight,
                             highlight_angle,
                             stops,
@@ -179,6 +182,7 @@ macro_rules! numbers {
                                 position,
                                 colour,
                                 opacity,
+                                midpoint: _,
                             } in stops
                             {
                                 for channel in colour {

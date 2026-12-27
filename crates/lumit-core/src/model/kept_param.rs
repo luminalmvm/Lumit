@@ -15,6 +15,8 @@ pub(super) struct Read {
     seed_keys: Option<Property>,
     #[serde(default)]
     gradient_ends: Option<[f64; 2]>,
+    #[serde(default)]
+    gradient_midpoints: Option<[f64; 2]>,
     #[serde(flatten, default)]
     extra: Extra,
 }
@@ -22,8 +24,11 @@ pub(super) struct Read {
 impl From<Read> for EffectParam {
     fn from(read: Read) -> Self {
         let mut value = read.value;
-        if let (EffectValue::Gradient(ramp), Some(ends)) = (&mut value, read.gradient_ends) {
-            [ramp.start, ramp.end] = ends;
+        if let EffectValue::Gradient(ramp) = &mut value {
+            if let Some(ends) = read.gradient_ends {
+                [ramp.start, ramp.end] = ends;
+            }
+            ramp.midpoints = read.gradient_midpoints.unwrap_or(ramp.midpoints);
         }
         Self {
             id: read.id,
@@ -42,6 +47,8 @@ struct Written<'a> {
     seed_keys: Option<&'a Property>,
     #[serde(skip_serializing_if = "Option::is_none")]
     gradient_ends: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gradient_midpoints: Option<[f64; 2]>,
     #[serde(flatten)]
     extra: &'a Extra,
 }
@@ -58,7 +65,12 @@ impl Serialize for EffectParam {
                 Cow::Owned(EffectValue::Gradient(ramp.stops.clone().into()))
             }),
             seed_keys: self.seed_keys.as_ref(),
-            gradient_ends: moved.map(|ramp| [ramp.start, ramp.end]),
+            gradient_ends: moved
+                .map(|ramp| [ramp.start, ramp.end])
+                .filter(|ends| *ends != [0.0, 100.0]),
+            gradient_midpoints: moved
+                .map(|ramp| ramp.midpoints)
+                .filter(|middles| *middles != crate::shape::gradient::middles()),
             extra: &self.extra,
         }
         .serialize(to)

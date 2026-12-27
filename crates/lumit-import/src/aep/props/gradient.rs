@@ -4,8 +4,8 @@
 //! The document lists the colour stops, each as position, midpoint, red, green,
 //! blue and alpha, and the opacity stops separately, each as position, midpoint
 //! and opacity. They are handed on as two lists, `colours` of `[position, r, g,
-//! b]` and `alphas` of `[position, alpha]`, all 0 to 1. The midpoints are left
-//! at the middle.
+//! b]` and `alphas` of `[position, alpha]`, all 0 to 1, with the colours'
+//! midpoints beside them as `middles` of `[position, midpoint]`.
 
 use serde_json::{json, Value};
 
@@ -57,17 +57,27 @@ fn stops(xml: &str) -> Option<Value> {
     } else {
         (xml.get(colours_at..)?, xml.get(alphas_at..colours_at)?)
     };
-    let colours: Vec<Value> = arrays(colour_part)
-        .into_iter()
-        .filter(|a| a.len() >= 5)
+    let mut colour_stops = arrays(colour_part);
+    colour_stops.retain(|a| a.len() >= 5);
+    let colours: Vec<Value> = colour_stops
+        .iter()
         .map(|a| json!([a[0], a[2], a[3], a[4]]))
+        .collect();
+    let middles: Vec<Value> = colour_stops
+        .iter()
+        .filter(|a| a[1] != 0.5)
+        .map(|a| json!([a[0], a[1]]))
         .collect();
     let alphas: Vec<Value> = arrays(alpha_part)
         .into_iter()
         .filter(|a| a.len() >= 3)
         .map(|a| json!([a[0], a[2]]))
         .collect();
-    (!colours.is_empty()).then(|| json!({ "colours": colours, "alphas": alphas }))
+    let mut stops = json!({ "colours": colours, "alphas": alphas });
+    if !middles.is_empty() {
+        stops["middles"] = middles.into();
+    }
+    (!colours.is_empty()).then_some(stops)
 }
 
 fn arrays(xml: &str) -> Vec<Vec<f64>> {

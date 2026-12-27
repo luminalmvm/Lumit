@@ -16,6 +16,7 @@ pub(crate) struct Ramp<'a> {
     pub highlight: [&'a Property; 2],
     opacity: [&'a Property; 2],
     position: [&'a Property; 2],
+    midpoints: [f64; 2],
     stops: &'a [GradientStop],
     mixing: u32,
     display: bool,
@@ -48,6 +49,7 @@ impl<'a> Ramp<'a> {
             highlight: [&item.gradient_highlight, &item.gradient_highlight_angle],
             opacity: [&item.gradient_start_opacity, &item.gradient_end_opacity],
             position: [&item.gradient_start_position, &item.gradient_end_position],
+            midpoints: item.gradient_midpoints,
             stops: &item.gradient_stops,
             mixing: oklab::chosen(item.gradient_mixing, doc.colour_mixing),
             display: comp.blending == CompBlending::Display,
@@ -80,6 +82,7 @@ impl<'a> Ramp<'a> {
             highlight: [&g.highlight, &g.highlight_angle],
             opacity: [&g.start_opacity, &g.end_opacity],
             position: [&g.start_position, &g.end_position],
+            midpoints: g.midpoints,
             stops: &g.stops,
             mixing: oklab::chosen(g.mixing, doc.colour_mixing),
             display: comp.blending == CompBlending::Display,
@@ -116,11 +119,11 @@ impl<'a> Ramp<'a> {
             .filter(|(at, _)| at.is_finite())
             .map(|(at, s)| {
                 let [r, g, b, a] = colour(&s.colour);
-                (at, ([r, g, b], a * faded(&s.opacity)))
+                (at, ([r, g, b], a * faded(&s.opacity), s.midpoint))
             })
             .collect();
         let end = |[r, g, b, a]: [f64; 4], i: usize| {
-            let shown = ([r, g, b], a * faded(self.opacity[i]));
+            let shown = ([r, g, b], a * faded(self.opacity[i]), self.midpoints[i]);
             (along(self.position[i]), shown)
         };
         let to = self.to.map_or(LinearColour::BLACK.0.map(f64::from), colour);
@@ -129,10 +132,33 @@ impl<'a> Ramp<'a> {
             _ => None,
         });
         let edges = (from_at, to_at) != (Some(0.0), Some(100.0));
-        gradient::laid([end(colour(self.from), 0), end(to, 1)], between, edges)
-            .into_iter()
-            .map(|(at, (c, a))| (at, c, a))
-            .collect()
+        let points = gradient::laid([end(colour(self.from), 0), end(to, 1)], between, edges);
+        let mut out = Vec::with_capacity(points.len());
+        for (i, (at, (c, alpha, middle))) in points.iter().enumerate() {
+            out.push((*at, *c, *alpha));
+            let Some((next_at, (next, next_alpha, _))) = points.get(i + 1) else {
+                break;
+            };
+            if edges && i == 0 {
+                continue;
+            }
+            for (u, v) in gradient::pieces(gradient::held_middle(*middle) / 100.0) {
+                let place = at + (next_at - at) * u;
+                let fade = alpha + (next_alpha - alpha) * v;
+                out.push((place, self.mixed([*c, *next], v), fade));
+            }
+        }
+        out
+    }
+
+    fn mixed(&self, [a, b]: [[f64; 3]; 2], v: f64) -> [f64; 3] {
+        let blend = if self.display && self.mixing == oklab::RGB {
+            oklab::DISPLAY
+        } else {
+            self.mixing
+        };
+        let narrow = |c: [f64; 3]| c.map(|v| v as f32);
+        oklab::mix(narrow(a), narrow(b), v as f32, blend).map(f64::from)
     }
 
     pub fn shown(

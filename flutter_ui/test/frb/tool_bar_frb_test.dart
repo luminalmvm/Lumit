@@ -1,4 +1,6 @@
 
+import 'dart:typed_data';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -217,6 +219,7 @@ void main() {
           gradientEndOpacity: full,
           gradientStartPosition: const BridgeScalar.static_(0),
           gradientEndPosition: full,
+          gradientMidpoints: Float64List(0),
           gradientHighlight: still,
           gradientHighlightAngle: still,
           gradientStops: const [],

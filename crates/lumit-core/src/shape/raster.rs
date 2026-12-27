@@ -112,6 +112,7 @@ impl ShapeItem {
             end: [&self.gradient_end_x, &self.gradient_end_y],
             opacity: [&self.gradient_start_opacity, &self.gradient_end_opacity],
             position: [&self.gradient_start_position, &self.gradient_end_position],
+            midpoints: self.gradient_midpoints,
             highlight: [&self.gradient_highlight, &self.gradient_highlight_angle],
             stops: &self.gradient_stops,
             display,
@@ -141,6 +142,7 @@ impl ShapeItem {
             end: [&g.end_x, &g.end_y],
             opacity: [&g.start_opacity, &g.end_opacity],
             position: [&g.start_position, &g.end_position],
+            midpoints: g.midpoints,
             highlight: [&g.highlight, &g.highlight_angle],
             stops: &g.stops,
             display,
@@ -514,6 +516,7 @@ pub(super) struct RampSource<'a> {
     pub(super) end: [&'a Property; 2],
     pub(super) opacity: [&'a Property; 2],
     pub(super) position: [&'a Property; 2],
+    pub(super) midpoints: [f64; 2],
     /// How far off the start point a radial ramp's centre is, per cent, and
     /// at what angle from the axis, degrees.
     pub(super) highlight: [&'a Property; 2],
@@ -544,6 +547,7 @@ impl RampSource<'_> {
         let from_alpha = from.0[3] * faded(self.opacity[0]);
         let to_alpha = to.0[3] * faded(self.opacity[1]);
         let along = |p: &Property| p.value_at(t) / 100.0;
+        let middle = |at: f64| super::gradient::held_middle(at) / 100.0;
         let between = self
             .stops
             .iter()
@@ -553,22 +557,28 @@ impl RampSource<'_> {
             .map(|(at, stop)| {
                 let c = colour::at(&stop.colour, t).0;
                 let alpha = c[3] * faded(&stop.opacity);
-                (at, [c[0], c[1], c[2], alpha])
+                (at, ([c[0], c[1], c[2], alpha], middle(stop.midpoint)))
             })
             .collect();
         let ends = [
             (
                 along(self.position[0]),
-                [from.0[0], from.0[1], from.0[2], from_alpha],
+                (
+                    [from.0[0], from.0[1], from.0[2], from_alpha],
+                    middle(self.midpoints[0]),
+                ),
             ),
             (
                 along(self.position[1]),
-                [to.0[0], to.0[1], to.0[2], to_alpha],
+                (
+                    [to.0[0], to.0[1], to.0[2], to_alpha],
+                    middle(self.midpoints[1]),
+                ),
             ),
         ];
-        let points: Vec<(f32, Shade)> = super::gradient::laid(ends, between, false)
+        let points: Vec<Placed> = super::gradient::laid(ends, between, false)
             .into_iter()
-            .map(|(at, colour)| (at as f32, colour))
+            .map(|(at, (colour, middle))| (at as f32, colour, middle))
             .collect();
         let lut = kept_table(&points, (self.display, self.blend));
         let shape = match self.kind {
@@ -600,12 +610,16 @@ impl RampSource<'_> {
 }
 
 type Table = std::sync::Arc<Steps>;
-type TableName = (Vec<[u32; 5]>, bool, u32);
+type TableName = (Vec<([u32; 5], u64)>, bool, u32);
+type Placed = (f32, Shade, f64);
 
-fn kept_table(points: &[(f32, Shade)], (display, blend): (bool, u32)) -> Table {
+fn kept_table(points: &[Placed], (display, blend): (bool, u32)) -> Table {
     static KEPT: std::sync::Mutex<Vec<(TableName, Table)>> = std::sync::Mutex::new(Vec::new());
     const MOST: usize = 64;
-    let bits = |(at, c): &(f32, Shade)| [*at, c[0], c[1], c[2], c[3]].map(f32::to_bits);
+    let bits = |(at, c, middle): &Placed| {
+        let place = [*at, c[0], c[1], c[2], c[3]].map(f32::to_bits);
+        (place, middle.to_bits())
+    };
     let name = (points.iter().map(bits).collect(), display, blend);
     if let Ok(mut kept) = KEPT.lock() {
         if let Some(i) = kept.iter().position(|(n, _)| *n == name) {
@@ -621,7 +635,7 @@ fn kept_table(points: &[(f32, Shade)], (display, blend): (bool, u32)) -> Table {
     made
 }
 
-fn table(points: &[(f32, Shade)], display: bool, blend: u32) -> Vec<Shade> {
+fn table(points: &[Placed], display: bool, blend: u32) -> Vec<Shade> {
     let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
     let mut piece = 0;
     for (i, cell) in lut.iter_mut().enumerate() {
@@ -631,11 +645,12 @@ fn table(points: &[(f32, Shade)], display: bool, blend: u32) -> Vec<Shade> {
         while piece + 2 < points.len() && u >= points[piece + 1].0 {
             piece += 1;
         }
-        let (a_at, a) = points[piece];
-        let (b_at, b) = points[piece + 1];
+        let (a_at, a, middle) = points[piece];
+        let (b_at, b, _) = points[piece + 1];
         let span = b_at - a_at;
         let v = if span > 0.0 {
-            ((u - a_at) / span).clamp(0.0, 1.0)
+            let v = ((u - a_at) / span).clamp(0.0, 1.0);
+            super::gradient::toward(f64::from(v), middle) as f32
         } else {
             1.0
         };

@@ -159,6 +159,11 @@ pub struct ShapeItem {
         skip_serializing_if = "crate::paint::is_static_full"
     )]
     pub gradient_end_position: Property,
+    #[serde(
+        default = "gradient::middles",
+        skip_serializing_if = "gradient::are_middles"
+    )]
+    pub gradient_midpoints: [f64; 2],
     /// **A radial ramp's highlight**: how far its bright centre sits from
     /// the start point, per cent of the radius from -100 to 100, and at what
     /// angle from the line to the end point, degrees clockwise. 0 is centred.
@@ -278,6 +283,11 @@ pub struct GradientStop {
     /// 0..100, like the two ends.
     #[serde(default = "crate::paint::full", with = "crate::mask::still_or_keyed")]
     pub opacity: Property,
+    #[serde(
+        default = "gradient::middle",
+        skip_serializing_if = "gradient::is_middle"
+    )]
+    pub midpoint: f64,
 }
 
 /// The most stops a gradient carries between its two ends. Past what a ramp
@@ -326,6 +336,7 @@ impl ShapeItem {
             gradient_end_opacity: crate::paint::full(),
             gradient_start_position: Property::zero(),
             gradient_end_position: crate::paint::full(),
+            gradient_midpoints: gradient::middles(),
             gradient_highlight: Property::zero(),
             gradient_highlight_angle: Property::zero(),
             gradient_stops: Vec::new(),

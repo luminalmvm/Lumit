@@ -5831,6 +5831,7 @@ mod tests {
                 position: lumit_core::anim::Property::fixed(at),
                 colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
                 opacity: lumit_core::anim::Property::fixed(opacity),
+                midpoint: 50.0,
             };
             inst.particle.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
                 &[

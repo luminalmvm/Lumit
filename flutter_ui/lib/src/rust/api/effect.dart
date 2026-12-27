@@ -1081,6 +1081,7 @@ sealed class BridgeEffectValue with _$BridgeEffectValue {
   const factory BridgeEffectValue.gradient({
     required double start,
     required double end,
+    required Float64List midpoints,
     required List<BridgeGradientStop> stops,
   }) = BridgeEffectValue_Gradient;
 

@@ -677,13 +677,19 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
         item.gradient_colour = Some(colour::still(ramp.colour_at(1.0)));
         item.gradient_start_opacity = LumProperty::fixed(ramp.alpha_at(0.0) * 100.0);
         item.gradient_end_opacity = LumProperty::fixed(ramp.alpha_at(1.0) * 100.0);
-        item.gradient_stops = ramp
-            .inner()
-            .into_iter()
-            .map(|at| lumit_core::shape::GradientStop {
+        let inner = ramp.inner();
+        let middle = |at: f64| {
+            let next = inner.iter().copied().find(|n| *n > at).unwrap_or(1.0);
+            ramp.middle(at, next) * 100.0
+        };
+        item.gradient_midpoints[0] = middle(0.0);
+        item.gradient_stops = inner
+            .iter()
+            .map(|&at| lumit_core::shape::GradientStop {
                 position: LumProperty::fixed(at * 100.0),
                 colour: colour::still(ramp.colour_at(at)),
                 opacity: LumProperty::fixed(ramp.alpha_at(at) * 100.0),
+                midpoint: middle(at),
             })
             .collect();
         item.gradient = if still_value(props, "ADBE Vector Grad Type", 1.0) == 2.0 {
@@ -1161,6 +1167,7 @@ fn kept_still(conv: &mut Conv<'_>, path: &ItemPath) {
 struct Ramp {
     colours: Vec<(f64, Vec<f64>)>,
     alphas: Vec<(f64, Vec<f64>)>,
+    middles: Vec<(f64, Vec<f64>)>,
 }
 
 impl Ramp {
@@ -1188,6 +1195,7 @@ impl Ramp {
         let mut ramp = Ramp {
             colours: list("colours"),
             alphas: list("alphas"),
+            middles: list("middles"),
         };
         ramp.colours.sort_by(|a, b| a.0.total_cmp(&b.0));
         ramp.alphas.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1198,7 +1206,19 @@ impl Ramp {
         Ramp {
             colours: vec![(0.0, vec![1.0, 1.0, 1.0]), (1.0, vec![0.0, 0.0, 0.0])],
             alphas: Vec::new(),
+            middles: Vec::new(),
         }
+    }
+
+    fn middle(&self, from: f64, to: f64) -> f64 {
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        let next = self.colours.iter().find(|(at, _)| *at > from + 1e-6);
+        self.middles
+            .iter()
+            .find(|(at, _)| near(*at, from))
+            .filter(|_| next.is_some_and(|(at, _)| near(*at, to)))
+            .and_then(|(_, middle)| middle.first().copied())
+            .unwrap_or(0.5)
     }
 
     fn colour_at(&self, at: f64) -> LinearColour {
