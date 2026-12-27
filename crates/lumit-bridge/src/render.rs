@@ -153,10 +153,13 @@ pub(crate) fn with_ready<R>(
         renderer.ledger().join_process();
     }
     let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(renderer)));
-    let made = drawn.unwrap_or_else(|panic| {
-        *guard = Slot::Uninit;
-        std::panic::resume_unwind(panic)
-    });
+    let made = match drawn {
+        Ok(made) => made,
+        Err(panic) => {
+            *guard = Slot::Uninit;
+            std::panic::resume_unwind(panic)
+        }
+    };
     *used = web_time::Instant::now();
     if lumit_budget::process::exporting() || renderer.ledger().spare(lumit_budget::Tier::Vram) == 0
     {
