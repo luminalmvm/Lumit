@@ -337,3 +337,8 @@ fn a_sheet_holds_every_square_and_stays_near_their_size() {
     }
     assert_eq!(many_bytes(272, 0, 1024), 68 * 1024 * 1024 * 16 / 3);
 }
+
+#[test]
+fn the_document_and_the_shaders_agree_on_how_many_casters_are_few() {
+    assert_eq!(FEW_CASTERS, lumit_core::shadow_size::FEW_CASTERS);
+}

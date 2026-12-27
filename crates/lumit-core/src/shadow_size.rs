@@ -58,9 +58,17 @@ impl Load {
 #[must_use]
 pub fn sides(doc: &Document, comp: &Composition, t: f64) -> Option<[u32; 2]> {
     let comp = doc.comp(comp.id).unwrap_or(comp);
+    if !comp.layers.iter().any(may_cast) {
+        return None;
+    }
     let shots = shots(doc, comp, &mut vec![comp.id]);
     let (_, most) = shots.into_iter().find(|(until, _)| t < *until)?;
     sized(comp, most)
+}
+
+fn may_cast(l: &Layer) -> bool {
+    (l.switches.three_d && l.transform.material.casts_shadows != ShadowMode::Off)
+        || (l.switches.collapse && matches!(l.kind, LayerKind::Precomp { .. }))
 }
 
 fn sized(comp: &Composition, most: Load) -> Option<[u32; 2]> {
@@ -182,7 +190,7 @@ fn own_load(doc: &Document, layer: &Layer, shared: bool) -> Load {
         || !pictured
         || layer.is_adjustment()
         || crate::extrude::draws_mesh(layer)
-        || layer.effects.iter().any(is_scene)
+        || (layer.switches.fx && layer.effects.iter().any(is_scene))
         || smoke::on_layer(layer).is_some()
         || cloud::on_layer(layer).is_some()
     {

@@ -115,6 +115,19 @@ fn a_layer_that_never_casts_a_picture_is_not_counted() {
 }
 
 #[test]
+fn a_layer_of_points_in_the_scene_casts_as_a_card_with_its_effects_off() {
+    let points = |fx: bool| {
+        move |_: usize, l: &mut Layer| {
+            l.effects =
+                vec![crate::fx::builtins::instantiate(crate::planes::DEPTH_POINTS).unwrap()];
+            l.switches.fx = fx;
+        }
+    };
+    assert_eq!(found(17, 100, points(true)), None);
+    assert_eq!(found(17, 100, points(false)), Some([1024, 1024]));
+}
+
+#[test]
 fn the_busiest_moment_sets_how_far_the_size_comes_down() {
     let through = |_: usize, l: &mut Layer| {
         l.transform.material.light_transmission = Property::fixed(50.0);

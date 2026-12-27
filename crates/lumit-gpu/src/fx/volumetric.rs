@@ -322,6 +322,7 @@ impl HazeFx {
 pub(super) fn build(ctx: &GpuContext) {
     let fx = HazeFx::new(ctx);
     fx.boxes(ctx, false);
+    fx.boxes(ctx, true);
     fx.embers(ctx);
     fx.lens(ctx);
     fx.march(ctx, false);

@@ -156,6 +156,28 @@ fn no_shadow_picture_changes_size_as_a_scene_plays() {
     assert!(*least <= FEW_CASTERS && *most > 72, "{counts:?}");
 }
 
+#[test]
+fn an_export_without_effects_draws_at_the_size_that_names_its_frames() {
+    let (mut doc, id) = scene();
+    let points = lumit_core::fx::builtins::instantiate(lumit_core::planes::DEPTH_POINTS).unwrap();
+    for layer in &mut Arc::make_mut(&mut doc).comp_mut(id).unwrap().layers {
+        if layer.transform.material.casts_shadows != ShadowMode::Off {
+            layer.effects = vec![points.clone()];
+        }
+    }
+    let options = crate::export::RenderOptions {
+        effects: false,
+        ..Default::default()
+    };
+    let doc = crate::export::apply_render_overrides(&doc, &options).unwrap();
+    let comp = doc.comp(id).unwrap();
+    let sides = lumit_core::shadow_size::sides(&doc, comp, 4.0);
+    assert_eq!(sides, Some([512, 512]));
+    let layers = crate::build::build_comp_draws(&doc, comp, 4.0, &HashMap::new(), &mut vec![id]);
+    assert_eq!(planned(&layers), sides);
+    assert!(casters_in(&layers) > 72);
+}
+
 fn casters_in(layers: &[CompLayerDraw]) -> usize {
     use lumit_gpu::fx::lighting::LightingShadows::Off;
     let casts = |l: &&CompLayerDraw| l.material.casts_shadows != Off && l.opacity > 0.0;

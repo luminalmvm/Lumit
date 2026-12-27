@@ -266,6 +266,52 @@ fn a_layer_that_joins_two_shots_renames_the_frames_of_both() {
 }
 
 #[test]
+fn an_earlier_moment_is_named_by_its_own_shadow_size() {
+    use lumit_core::model::{LightDef, ProjectItem, ShadowMode, SolidDef};
+    let mut doc = Document::new();
+    let card = Uuid::from_u128(1);
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: card,
+        name: "Card".into(),
+        colour: LinearColour([0.3, 0.3, 0.3, 1.0]),
+        width: 100,
+        height: 100,
+        extra: serde_json::Map::new(),
+    }));
+    let casting = |to: f64| {
+        let mut l = text_layer("title", 0.0, to, 0.0);
+        l.switches.three_d = true;
+        l.transform.material.casts_shadows = ShadowMode::On;
+        l
+    };
+    let small = |to: f64| {
+        let mut l = casting(to);
+        l.kind = LayerKind::Solid { def: card };
+        l
+    };
+    let mut light = text_layer("light", 0.0, 10.0, 0.0);
+    light.kind = LayerKind::Light {
+        light: Box::new(LightDef::default()),
+    };
+    let cards = (0..17).map(|_| small(10.0));
+    let inner = comp_with(cards.chain([light]).collect());
+    let mut held = text_layer("held", 0.0, 5.0, 0.0);
+    held.kind = LayerKind::Precomp { comp: inner.id };
+    held.switches.collapse = true;
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    let mut echo = text_layer("echo", 0.0, 10.0, 0.0);
+    echo.adjustment = true;
+    let effect = lumit_core::fx::builtins::instantiate("echo").unwrap();
+    echo.effects.push(effect);
+    let name = |early: Option<Layer>| {
+        let layers = [echo.clone(), held.clone()].into_iter().chain(early);
+        key(&doc, &comp_with(layers.collect()), 5.0)
+    };
+    assert_eq!(name(None), name(Some(small(1.0))));
+    assert_ne!(name(None), name(Some(casting(1.0))));
+}
+
+#[test]
 fn unknown_footage_makes_the_frame_unkeyable() {
     let doc = Document::new();
     let mut l = text_layer("", 0.0, 5.0, 0.0);
