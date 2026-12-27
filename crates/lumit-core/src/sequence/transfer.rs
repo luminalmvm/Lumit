@@ -1,6 +1,7 @@
 use super::Clip;
-use crate::anim::{Animation, Property};
-use crate::model::{EffectInstance, Layer, LayerKind, TransformProp};
+use crate::anim::{remapped, Animation, Property};
+use crate::group::LayerGroup;
+use crate::model::{Composition, EffectInstance, Layer, LayerKind, TransformProp};
 use crate::time::{CompTime, Rational};
 
 mod artwork;
@@ -149,6 +150,54 @@ impl Clock {
         }
         local.attributes(&mut layer)?;
         Some(layer)
+    }
+
+    pub fn group(self, mut group: LayerGroup) -> Option<LayerGroup> {
+        let by = self.map(Rational::ZERO)?;
+        let still = Self::translation(Rational::ZERO, Rational::ZERO);
+        let scaled = Self {
+            scale: self.scale,
+            ..still
+        };
+        for clock in [
+            scaled,
+            Self {
+                target: by,
+                ..still
+            },
+        ] {
+            for effect in &mut group.effects {
+                clock.effect(effect)?;
+            }
+            if let Some(retime) = &mut group.retime {
+                clock.property(retime)?;
+            }
+        }
+        if let Some(retime) = &mut group.retime {
+            retime.animation = remapped(&retime.animation, self.scale.to_f64(), by.to_f64())?;
+        }
+        Some(group)
+    }
+
+    pub fn composition(self, comp: &mut Composition) -> Option<()> {
+        for layer in &mut comp.layers {
+            *layer = self.layer(layer.clone())?;
+        }
+        for group in &mut comp.groups {
+            *group = self.group(group.clone())?;
+        }
+        if let Some(keys) = &mut comp.master_keys {
+            let mut level = Property {
+                animation: keys.clone(),
+                ..Property::zero()
+            };
+            Self::translation(Rational::ZERO, self.map(Rational::ZERO)?).property(&mut level)?;
+            *keys = level.animation;
+        }
+        if let Some(grid) = &mut comp.beat_grid {
+            grid.phase = self.map(grid.phase)?;
+        }
+        Some(())
     }
 
     pub(crate) fn keep_attribute_times(layer: &mut Layer, previous: CompTime) -> Option<()> {
