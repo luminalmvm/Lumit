@@ -587,6 +587,10 @@ fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
     let mut clip = lumit_core::sequence::Clip::new(plays, from, to, from, to);
     clip.effects = std::mem::take(&mut layer.effects);
     let instance = clip.effects[0].id;
+    let mut other = clip.effects[0].clone();
+    other.id = Uuid::now_v7();
+    let on_layer = other.id;
+    layer.effects.push(other);
     layer.kind = LayerKind::Sequence { clips: vec![clip] };
     let mut doc = Document::clone(&doc);
     doc.items.pop();
@@ -596,8 +600,18 @@ fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
         analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
     let run = Arc::new(run);
     let weak = Arc::downgrade(&run);
+    publish(on_layer, run.clone());
     publish(instance, run);
+    let first = crate::retained::ExportAnalyses::new(&doc);
+    let second = crate::retained::ExportAnalyses::new(&doc);
     forget(&owned_ids(&doc));
+    assert!(analysed(on_layer).is_some());
+    assert!(analysed(instance).is_some());
+    drop(first);
+    clear();
+    assert!(analysed(on_layer).is_some());
+    assert!(analysed(instance).is_some());
+    drop(second);
     assert!(weak.upgrade().is_none());
     assert!(analysed(instance).is_none());
 }

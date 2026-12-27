@@ -376,28 +376,33 @@ pub fn linked_pose(doc: &Arc<Document>, comp: &Composition, t: f64) -> Option<Li
 /// Forget every solve and every progress reading — what closing a project does.
 /// The sidecar is untouched, so reopening reads them straight back.
 pub fn clear() {
-    solves::retain(|_| false);
-    if let Ok(mut held) = planars().write() {
-        held.clear();
-    }
-    track_points::retain(|_| false);
-    bake_points::retain(|_| false);
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.clear();
-    }
+    discard(|_| true);
 }
 
 pub fn forget(ids: &[Uuid]) {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
-    solves::retain(|id| !ids.contains(id));
-    if let Ok(mut held) = planars().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
-    track_points::retain(|id| !ids.contains(id));
-    bake_points::retain(|id| !ids.contains(id));
+    discard(|id| ids.contains(id));
+}
+
+fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
-        held.progress.retain(|id, _| !ids.contains(id));
+        if let Some((id, flag)) = &held.running {
+            if closing(id) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+        held.progress.retain(|id, _| !closing(id));
     }
+    crate::retained::TRACKS.close(closing, retain);
+}
+
+pub(crate) fn retain(keep: &dyn Fn(&Uuid) -> bool) {
+    solves::retain(keep);
+    if let Ok(mut held) = planars().write() {
+        held.retain(|id, _| keep(id));
+    }
+    track_points::retain(keep);
+    bake_points::retain(keep);
 }
 
 /// Every id a document's solves are stored under: its footage items, which key
@@ -502,6 +507,7 @@ pub fn warm(jobs: Vec<Job>) {
     if jobs.is_empty() {
         return;
     }
+    crate::retained::TRACKS.reopen(jobs.iter().map(|job| job.media));
     let _ = std::thread::Builder::new()
         .name("lumit-track-warm".into())
         .spawn(move || {
@@ -530,14 +536,24 @@ pub fn cancel(media: Uuid) {
 
 pub(crate) fn report(media: Uuid, step: Progress) {
     if let Ok(mut held) = jobs().lock() {
-        held.progress.insert(media, step);
+        if !held
+            .running
+            .as_ref()
+            .is_some_and(|(id, flag)| *id == media && flag.load(Ordering::Relaxed))
+        {
+            held.progress.insert(media, step);
+        }
     }
 }
 
 pub(crate) fn finish(media: Uuid, outcome: Option<Progress>) {
     if let Ok(mut held) = jobs().lock() {
         if held.running.as_ref().is_some_and(|(m, _)| *m == media) {
-            held.running = None;
+            if let Some((_, flag)) = held.running.take() {
+                if flag.load(Ordering::Relaxed) && !held.progress.contains_key(&media) {
+                    return;
+                }
+            }
         }
         match outcome {
             Some(step) => held.progress.insert(media, step),
@@ -575,8 +591,11 @@ pub fn request_bake(doc: Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -
                     let (key, span) = (AnalysisKey::bake(effect), baked.span as usize);
                     write_sidecar(&dir, key, baked.fps, span, &Answer::Bake(bytes));
                 }
-                bake_points::publish(effect, baked);
-                Progress::Done
+                if solve::if_open(cancel, || bake_points::publish(effect, baked)) {
+                    Progress::Done
+                } else {
+                    Progress::Cancelled
+                }
             }
             Err(AnalysisError::Cancelled) => Progress::Cancelled,
             Err(e) => Progress::Failed(e),

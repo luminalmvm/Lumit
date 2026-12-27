@@ -516,12 +516,7 @@ pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
 }
 
 pub fn clear() {
-    if let Ok(mut held) = runs().write() {
-        held.clear();
-    }
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.clear();
-    }
+    discard(|_| true);
 }
 
 /// Forget the runs and readings stored under `ids`, and no others. What closing
@@ -530,11 +525,19 @@ pub fn clear() {
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
-    if let Ok(mut held) = runs().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
+    discard(|id| ids.contains(id));
+}
+
+fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
-        held.progress.retain(|id, _| !ids.contains(id));
+        held.progress.retain(|id, _| !closing(id));
+    }
+    crate::retained::PLANES.close(closing, retain);
+}
+
+pub(crate) fn retain(keep: &dyn Fn(&Uuid) -> bool) {
+    if let Ok(mut held) = runs().write() {
+        held.retain(|id, _| keep(id));
     }
 }
 
@@ -900,6 +903,7 @@ pub fn warm(jobs: Vec<PlaneJob>) {
     if jobs.is_empty() {
         return;
     }
+    crate::retained::PLANES.reopen(jobs.iter().map(|job| job.instance));
     let _ = std::thread::Builder::new()
         .name("lumit-planes-warm".into())
         .spawn(move || {

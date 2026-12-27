@@ -26,10 +26,14 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
         .and_then(|(key, d)| read_sidecar(d, key))
     {
         let lost = matches!(&answer, Answer::Planar(t) if t.frames.len() < clip_frames);
-        if !(lost && job.analyse) && file(media, kind, fps, clip_frames, answer) {
+        if !(lost && job.analyse) && file(media, kind, fps, clip_frames, answer, cancel) {
             finish(media, Some(Progress::Done));
             return;
         }
+    }
+    if cancel.load(Ordering::Relaxed) {
+        finish(media, Some(Progress::Cancelled));
+        return;
     }
     if !job.analyse {
         finish(media, solved(media, 0).map(|_| Progress::Done));
@@ -41,19 +45,51 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, fps, clip_frames, &answer);
             }
-            file(media, kind, fps, clip_frames, answer);
-            finish(media, Some(Progress::Done));
+            let done = file(media, kind, fps, clip_frames, answer, cancel);
+            finish(
+                media,
+                Some(if done {
+                    Progress::Done
+                } else {
+                    Progress::Cancelled
+                }),
+            );
         }
         Err(AnalysisError::Cancelled) => finish(media, Some(Progress::Cancelled)),
         Err(e) => finish(media, Some(Progress::Failed(e))),
     }
 }
 
-fn file(id: Uuid, kind: JobKind, fps: f64, clip_frames: usize, answer: Answer) -> bool {
+pub(super) fn if_open(cancel: &AtomicBool, publish: impl FnOnce()) -> bool {
+    let Ok(_held) = jobs().lock() else {
+        return false;
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return false;
+    }
+    publish();
+    true
+}
+
+pub(super) fn file(
+    id: Uuid,
+    kind: JobKind,
+    fps: f64,
+    clip_frames: usize,
+    answer: Answer,
+    cancel: &AtomicBool,
+) -> bool {
     match answer {
-        Answer::Camera(solve) => publish(id, fps, clip_frames, *solve),
-        Answer::Planar(track) => publish_planar(id, fps, clip_frames, *track),
-        Answer::Points(tracks) => {
+        Answer::Camera(solve) => {
+            let solved = Solved::new(fps, clip_frames, *solve);
+            if_open(cancel, || {
+                if let Some(solved) = solved {
+                    solves::put(id, solved);
+                }
+            })
+        }
+        Answer::Planar(track) => if_open(cancel, || publish_planar(id, fps, clip_frames, *track)),
+        Answer::Points(tracks) => if_open(cancel, || {
             if let JobKind::TrackPoints(analysis) = kind {
                 track_points::publish(
                     id,
@@ -65,13 +101,10 @@ fn file(id: Uuid, kind: JobKind, fps: f64, clip_frames: usize, answer: Answer) -
                     },
                 );
             }
-        }
-        Answer::Bake(bytes) => match unpack_bake(&bytes) {
-            Some(baked) => bake_points::publish(id, baked),
-            None => return false,
-        },
+        }),
+        Answer::Bake(bytes) => unpack_bake(&bytes)
+            .is_some_and(|baked| if_open(cancel, || bake_points::publish(id, baked))),
     }
-    true
 }
 
 pub(super) fn analyse(

@@ -147,3 +147,42 @@ fn closing_a_project_lets_go_of_what_its_clips_were_tracked_for() {
     let owned = owned_ids(&doc);
     assert!(worn.iter().all(|id| owned.contains(id)));
 }
+
+#[test]
+fn an_export_keeps_the_solve_until_its_last_frame() {
+    let _serial = serially();
+    let media = Uuid::now_v7();
+    let doc = cut_up(media);
+    publish(media, FPS, 500, shot(0));
+    let export = crate::retained::ExportAnalyses::new(&doc);
+    forget(&owned_ids(&doc));
+    assert!(solved(media, 0).is_some());
+    clear();
+    assert!(solved(media, 0).is_some());
+    drop(export);
+    assert!(solved(media, 0).is_none());
+}
+
+#[test]
+fn closing_during_analysis_stops_the_job_and_discards_its_answer() {
+    let _serial = serially();
+    let media = Uuid::now_v7();
+    let flag = Arc::new(AtomicBool::new(false));
+    jobs().lock().unwrap().running = Some((media, flag.clone()));
+    report(media, Progress::Solving);
+    forget(&[media]);
+    assert!(flag.load(Ordering::Relaxed));
+    solve::file(
+        media,
+        JobKind::Camera,
+        FPS,
+        500,
+        Answer::Camera(Box::new(shot(0))),
+        &flag,
+    );
+    report(media, Progress::Solving);
+    finish(media, Some(Progress::Done));
+    assert!(solved(media, 0).is_none());
+    assert!(progress(media).is_none());
+    assert!(jobs().lock().unwrap().running.is_none());
+}
