@@ -2,12 +2,23 @@ use super::*;
 use lumit_core::model::MediaRef;
 
 #[test]
-fn a_save_keeps_the_footage_the_project_packs() {
-    let dir = tempfile::tempdir().unwrap();
+fn a_save_keeps_the_footage_the_project_packs() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
     let clip = dir.path().join("footage").join("clip.mov");
-    std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
-    std::fs::write(&clip, vec![7u8; 100_000]).unwrap();
-    let mut doc = Document::new();
+    std::fs::create_dir_all(clip.parent().ok_or("footage folder")?)?;
+    std::fs::write(&clip, vec![7u8; 100_000])?;
+    let source = Headless::new_project();
+    lumit_script::dispatch(
+        &source,
+        "comp.new",
+        serde_json::json!({ "name": "Removed" }),
+    )?;
+    let private = source.active_comp().ok_or("missing artwork")?;
+    let mut doc = source.store.snapshot().as_ref().clone();
+    doc.comp_mut(private)
+        .ok_or("missing artwork")?
+        .extra
+        .insert(lumit_core::sequence::ownership::ARTWORK.into(), true.into());
     let id = Uuid::now_v7();
     doc.items.push(ProjectItem::Footage(FootageItem {
         id,
@@ -29,20 +40,32 @@ fn a_save_keeps_the_footage_the_project_packs() {
         item: id,
         files: vec![clip.clone()],
     };
-    lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true).unwrap();
-    std::fs::remove_dir_all(dir.path().join("footage")).unwrap();
+    lumit_project::pack::save_packed(&doc, &lum, None, &[source], &mut |_, _| true)?;
+    std::fs::remove_dir_all(dir.path().join("footage"))?;
 
-    let (host, missing) = Headless::open(&lum).unwrap();
+    let (host, missing) = Headless::open(&lum)?;
     assert!(missing.is_empty(), "{missing:?}");
-    lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" })).unwrap();
-    host.save(None).unwrap();
+    lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Added" }))?;
+    host.save(None)?;
 
-    let (mut saved, _) = lumit_project::open(&lum).unwrap();
+    let (mut saved, _) = lumit_project::open(&lum)?;
     assert!(saved.items.iter().any(|item| match item {
         ProjectItem::Composition(c) => c.name == "Added",
         _ => false,
     }));
     assert!(saved.packed.contains_key(&id));
+    assert!(host.store.snapshot().comp(private).is_some());
+    let only = host.active_comp().ok_or("one visible composition")?;
+    assert_eq!(host.find_comp(None)?.0, only);
+    assert!(host.find_comp(Some("Removed")).is_err());
+    assert_eq!(host.comps().len(), 1);
+    let describe = |key| lumit_script::dispatch(&host, key, serde_json::json!({}));
+    assert_eq!(describe("project.info")?["comps"], 1);
+    assert_eq!(describe("comp.list")?["comps"][0]["id"], only.to_string());
+    assert!(describe("item.list")?["items"]
+        .as_array()
+        .is_some_and(|items| items.iter().all(|i| i["id"] != private.to_string())));
+    assert!(saved.comp(private).is_none());
     let out = dir.path().join("read-out");
     let restored = lumit_project::pack::restore_packed(
         &mut saved,
@@ -50,9 +73,9 @@ fn a_save_keeps_the_footage_the_project_packs() {
         dir.path(),
         &out,
         &mut |_, _| true,
-    )
-    .unwrap();
+    )?;
     assert_eq!(restored, (1, Vec::new()));
+    Ok(())
 }
 
 #[test]

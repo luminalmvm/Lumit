@@ -135,6 +135,7 @@ void main() {
   AddonService serviceWith({
     TextFetcher? fetch,
     AssetDownloader? download,
+    AddonSpace? space,
   }) =>
       AddonService(
         list: () => scan,
@@ -149,6 +150,7 @@ void main() {
         },
         runtime: () => const RuntimeStatus(state: RuntimeState.present),
         folder: () => scratch.path,
+        space: space,
         fetch: fetch ?? (url) async => indexJson(),
         download: download ?? chunked(),
         platformKey: 'windows-x86_64',
@@ -220,6 +222,81 @@ void main() {
       expect(service.working, isNull);
     });
 
+    test('a download the disk cannot hold is never started', () async {
+      var asked = 0;
+      int? free = 2047;
+      final service = serviceWith(
+        space: () async => free,
+        download: (url, into, {required onProgress, required cancelled}) {
+          asked++;
+          return chunked()(url, into,
+              onProgress: onProgress, cancelled: cancelled);
+        },
+      );
+      await service.check();
+
+      await service.install('rife');
+      expect(service.failure, AddonFailure.room);
+      expect(asked, 0);
+
+      free = 2048;
+      await service.install('rife');
+      expect(service.failure, isNull);
+
+      free = null;
+      await service.install('rife');
+      expect(service.failure, isNull, reason: 'the disk would not say');
+      expect(asked, 2);
+    });
+
+    test('an interrupted GPU install keeps the shared runtime usable',
+        () async {
+      final runtime = (jsonDecode(indexJson())['addons'] as List).first
+          as Map<String, dynamic>;
+      final block =
+          runtime['platforms']['windows-x86_64'] as Map<String, dynamic>;
+      final extra = <String, dynamic>{
+        'url': 'https://example.invalid/accelerator.dll',
+        'sha256': digest,
+        'size': body.length,
+        'unpack': 'file',
+        'dest': 'accelerator.dll',
+      };
+      block['cuda'] = {
+        'downloads': [extra],
+        'installed_bytes': body.length
+      };
+      final base = Addon.fromManifest(runtime)!;
+      scan = [base];
+      var fail = true;
+      final service = AddonService(
+        list: () => scan,
+        runtime: () =>
+            const RuntimeStatus(state: RuntimeState.present, nvidia: true),
+        folder: () => scratch.path,
+        platformKey: 'windows-x86_64',
+        remove: removed.add,
+        download: chunked(),
+        install: (manifest, files) async {
+          expect(files, hasLength(scan.single == base ? 1 : 0));
+          if (fail) throw StateError('cancelled');
+          scan = [Addon.fromManifest(jsonDecode(manifest))!];
+        },
+      )..refresh();
+
+      await service.setCuda(true);
+      expect(service.failure, AddonFailure.refused);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      fail = false;
+      await service.setCuda(true);
+      expect(service.cudaInstalled, isTrue);
+      await service.setCuda(false);
+      expect(service.cudaInstalled, isFalse);
+      expect(service.hasRuntime, isTrue);
+      expect(removed, isEmpty);
+    });
+
     test('a file that is not the published one installs nothing', () async {
       final service = serviceWith(
           fetch: (url) async => indexJson(sha256: '0' * 64));
@@ -261,6 +338,17 @@ void main() {
       expect(had, [0, 9, 0]);
       expect(service.stage, AddonStage.done);
       expect(installs, hasLength(1));
+    });
+
+    test('cancel during verification stops before installing', () async {
+      final service = serviceWith();
+      await service.check();
+      service.addListener(() {
+        if (service.stage == AddonStage.verifying) service.cancel();
+      });
+      await service.install('rife');
+      expect(service.stage, AddonStage.idle);
+      expect(installs, isEmpty);
     });
 
     test('cancel stops between chunks and takes the part file with it',

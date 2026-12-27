@@ -6,9 +6,8 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `card_memory`, `free_memory_bytes`, `low_memory_floor`, `meminfo_bytes`, `memory_low`, `short_of_memory`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Card`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `free_memory_bytes`, `low_memory_floor`, `meminfo_bytes`, `memory_low`, `short_of_memory`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 /// What this process is actually holding, in bytes, or 0 where it cannot be
 /// asked — the number the operating system's own monitor shows.
@@ -55,27 +54,7 @@ bool powerSaving() => BridgeLib.instance.api.crateApiSystemPowerSaving();
 
 BridgeGpuKind gpuKind() => BridgeLib.instance.api.crateApiSystemGpuKind();
 
-/// The graphics card's memory in bytes, or 0 where it cannot be asked.
-///
-/// On Windows, the dedicated memory of the adapter the renderer opened, matched
-/// by its PCI ids ([`lumit_gpu::adapter_ids`]); before the renderer has opened
-/// one, the hardware adapter with the most, which is the one it asks for.
-///
-/// It used to be the *first* adapter DXGI enumerates. On a laptop with an
-/// integrated card and a discrete one (an Intel UHD and an Nvidia MX, say) the
-/// first is the integrated card, whose dedicated memory is a token 128 MB,
-/// while the renderer draws on the discrete one. The governor then held a 2 GB
-/// card to about 90 MB, and every frame ran the degradation ladder: work
-/// refused, frames tiled, kernels sent to the processor. That is not "errs the
-/// safe way", it is a machine made many times slower than it is.
-///
-/// macOS and Linux answer through the graphics API the engine already links —
-/// Metal's recommended working-set size, or the largest device-local Vulkan
-/// heap — so the answer comes from [`lumit_gpu::video_memory_bytes`] rather
-/// than from a second copy of that knowledge here. See it for the details and
-/// for what returns 0. Linux's answer needs an adapter, which only the renderer
-/// opens, so it is 0 until one exists; the frontend's fallback covers that
-/// exactly as it covers a platform with no implementation at all.
+/// The active rendering adapter's graphics memory budget in bytes.
 int videoMemoryBytes() =>
     BridgeLib.instance.api.crateApiSystemVideoMemoryBytes();
 
@@ -92,13 +71,8 @@ void restoreFrozenCursor() =>
 /// Let the pointer go again, at the end of the drag.
 void thawCursor() => BridgeLib.instance.api.crateApiSystemThawCursor();
 
-/// Open the browser's graphics card, before the first project opens. False
-/// when the browser has none to give, which is the page's cue to say so.
-///
-/// Only the browser build has anything to do here. WebGPU hands the card over
-/// as a promise, and the page's one thread can't wait for that in the middle
-/// of opening a project, so it is awaited once, up front. Everywhere else the
-/// card is opened when it is first needed.
+/// Prepare graphics for the first Viewer. The browser awaits its WebGPU
+/// device. Desktop prepares the shared renderer alongside document startup.
 Future<bool> prepareGraphics() =>
     BridgeLib.instance.api.crateApiSystemPrepareGraphics();
 

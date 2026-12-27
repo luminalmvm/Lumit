@@ -73,6 +73,7 @@ pub fn pan_gains(pan: f64) -> [f32; 2] {
 /// sweep to disagree about which sample they landed on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GainEnvelope {
+    pub phase: u32,
     /// Frames per control point (≥ 1).
     pub stride: u32,
     /// `[left, right]` gains at control points 0, stride, 2×stride, …;
@@ -92,6 +93,7 @@ impl GainEnvelope {
     /// at the ends).
     #[must_use]
     pub fn gain_at(&self, idx: usize) -> [f32; 2] {
+        let idx = idx.saturating_add(self.phase as usize);
         for run in &self.exact {
             if let Some(g) = idx.checked_sub(run.from).and_then(|at| run.gains.get(at)) {
                 return *g;
@@ -202,10 +204,11 @@ pub fn add_placed(out: &mut [f32], src: &PlacedAudio) {
 /// mean. An odd trailing sample (a buffer that is not whole stereo frames) is
 /// dropped rather than guessed at.
 pub fn downmix_to_mono(interleaved: &[f32]) -> Vec<f32> {
-    interleaved
-        .chunks_exact(2)
-        .map(|f| (f[0] + f[1]) * 0.5)
-        .collect()
+    mono_samples(interleaved).collect()
+}
+
+pub fn mono_samples(interleaved: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    interleaved.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5)
 }
 
 /// Where one layer's decoded audio lands on the comp strip. The footage

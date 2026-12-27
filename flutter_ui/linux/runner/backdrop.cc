@@ -1,5 +1,7 @@
 #include "backdrop.h"
 
+#include "viewer_texture_bridge.h"
+
 #include <cstring>
 
 #ifdef GDK_WINDOWING_WAYLAND
@@ -18,6 +20,9 @@ constexpr const char* kSeeThrough = "lumit-see-through";
 
 // What was last asked for, for the blur to follow the window's size.
 gboolean g_on = FALSE;
+
+// Set by backdrop_solid_only.
+gboolean g_solid_only = FALSE;
 
 #ifdef GDK_WINDOWING_WAYLAND
 // KWin's blur (org_kde_kwin_blur, from plasma-wayland-protocols), written out
@@ -210,7 +215,7 @@ gboolean backdrop_set(GtkWindow* window,
   GdkScreen* screen = gtk_widget_get_screen(GTK_WIDGET(window));
   const gboolean asked =
       g_strcmp0(kind, "tint") == 0 || g_strcmp0(kind, "blur") == 0;
-  g_on = asked && gdk_screen_is_composited(screen) &&
+  g_on = asked && !g_solid_only && gdk_screen_is_composited(screen) &&
          gtk_widget_get_visual(GTK_WIDGET(window)) ==
              gdk_screen_get_rgba_visual(screen);
   if (g_on && !blur(content)) {
@@ -227,6 +232,7 @@ gboolean backdrop_set(GtkWindow* window,
   GtkStyleContext* style = gtk_widget_get_style_context(GTK_WIDGET(window));
   GdkRGBA clear = {0, 0, 0, g_on ? 0.0 : 1.0};
   fl_view_set_background_color(view, &clear);
+  viewer_texture_bridge_see_through(fl_view_get_engine(view), g_on);
   if (g_on) {
     gtk_style_context_add_class(style, kSeeThrough);
   } else {
@@ -235,3 +241,5 @@ gboolean backdrop_set(GtkWindow* window,
   gtk_widget_queue_draw(GTK_WIDGET(window));
   return g_on;
 }
+
+void backdrop_solid_only() { g_solid_only = TRUE; }

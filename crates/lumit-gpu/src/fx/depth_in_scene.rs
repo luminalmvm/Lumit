@@ -1,5 +1,7 @@
 use super::{work_texture, FxEngine};
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
@@ -83,7 +85,7 @@ impl Pipeline {
         };
         let draw = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-depth-in-scene"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

@@ -15,7 +15,7 @@ use crate::time::Rational;
 /// The rows a preset's transform block can hold: Anchor point, Position, Scale,
 /// Rotation and Opacity, each with its 3D axes. Keys on a camera's or a light's
 /// own rows stay with that layer.
-const ROWS: [TransformProp; 16] = [
+pub(crate) const ROWS: [TransformProp; 16] = [
     TransformProp::AnchorX,
     TransformProp::AnchorY,
     TransformProp::AnchorZ,
@@ -42,6 +42,8 @@ pub struct KeyedRow {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PresetParts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_space: Option<[(f64, f64); 2]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transform: Vec<KeyedRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -51,10 +53,14 @@ pub struct PresetParts {
 /// The keyed rows of `group`, and nothing that only holds a value.
 #[must_use]
 pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
+    transform_rows(group, true)
+}
+
+pub fn transform_rows(group: &TransformGroup, keyed_only: bool) -> Vec<KeyedRow> {
     ROWS.iter()
         .filter_map(|&prop| {
             let property = group.get(prop)?;
-            matches!(property.animation, Animation::Keyframed(_)).then(|| KeyedRow {
+            (!keyed_only || property.is_animated()).then(|| KeyedRow {
                 prop,
                 animation: property.animation.clone(),
             })
@@ -64,131 +70,64 @@ pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
 
 /// Every animatable number on an animator, so a new row can't be missed by the
 /// one thing that moves them.
-fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
-    let TextAnimator {
-        selector,
-        selectors,
-        position_x,
-        position_y,
-        rotation,
-        position_z,
-        rotation_x,
-        rotation_y,
-        scale_x,
-        scale_y,
-        opacity,
-        fill_r,
-        fill_g,
-        fill_b,
-        box_opacity,
-        box_r,
-        box_g,
-        box_b,
-        axes,
-        amount,
-        skew,
-        skew_axis,
-        tracking,
-        blur,
-        character_offset,
-        ..
-    } = animator;
-    let mut rows = vec![
-        position_x,
-        position_y,
-        rotation,
-        position_z,
-        rotation_x,
-        rotation_y,
-        scale_x,
-        scale_y,
-        opacity,
-        fill_r,
-        fill_g,
-        fill_b,
-        box_opacity,
-        box_r,
-        box_g,
-        box_b,
-        amount,
-        skew,
-        skew_axis,
-        tracking,
-        blur,
-        character_offset,
-    ];
-    rows.extend(axes.iter_mut().map(|a| &mut a.value));
-    for s in std::iter::once(selector).chain(selectors) {
-        rows.extend([
-            &mut s.start,
-            &mut s.end,
-            &mut s.offset,
-            &mut s.radius,
-            &mut s.min_amount,
-            &mut s.max_amount,
-            &mut s.wiggles,
-            &mut s.correlation,
-            &mut s.amount,
-            &mut s.delay,
-            &mut s.delay_ease,
-            &mut s.bounce_amplitude,
-            &mut s.bounce_frequency,
-            &mut s.bounce_decay,
-            &mut s.ease_high,
-            &mut s.ease_low,
-        ]);
-    }
-    rows
+macro_rules! animator_properties {
+    ($a:ident, $iter:ident $(, $m:tt)?) => {{
+        let mut rows = vec![
+            &$($m)? $a.amount,
+            &$($m)? $a.position_x,
+            &$($m)? $a.position_y,
+            &$($m)? $a.position_z,
+            &$($m)? $a.rotation,
+            &$($m)? $a.rotation_x,
+            &$($m)? $a.rotation_y,
+            &$($m)? $a.scale_x,
+            &$($m)? $a.scale_y,
+            &$($m)? $a.opacity,
+            &$($m)? $a.fill_r,
+            &$($m)? $a.fill_g,
+            &$($m)? $a.fill_b,
+            &$($m)? $a.box_opacity,
+            &$($m)? $a.box_r,
+            &$($m)? $a.box_g,
+            &$($m)? $a.box_b,
+            &$($m)? $a.skew,
+            &$($m)? $a.skew_axis,
+            &$($m)? $a.tracking,
+            &$($m)? $a.blur,
+            &$($m)? $a.character_offset,
+        ];
+        rows.extend($a.axes.$iter().map(|axis| &$($m)? axis.value));
+        for s in std::iter::once(&$($m)? $a.selector).chain($a.selectors.$iter()) {
+            rows.extend([
+                &$($m)? s.start,
+                &$($m)? s.end,
+                &$($m)? s.offset,
+                &$($m)? s.radius,
+                &$($m)? s.ease_high,
+                &$($m)? s.ease_low,
+                &$($m)? s.amount,
+                &$($m)? s.delay,
+                &$($m)? s.delay_ease,
+                &$($m)? s.bounce_amplitude,
+                &$($m)? s.bounce_frequency,
+                &$($m)? s.bounce_decay,
+                &$($m)? s.min_amount,
+                &$($m)? s.max_amount,
+                &$($m)? s.wiggles,
+                &$($m)? s.correlation,
+            ]);
+        }
+        rows
+    }};
+}
+
+pub fn animator_rows(a: &mut TextAnimator) -> Vec<&mut Property> {
+    animator_properties!(a, iter_mut, mut)
 }
 
 #[must_use]
 pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
-    let mut rows = vec![
-        &a.position_x,
-        &a.position_y,
-        &a.rotation,
-        &a.position_z,
-        &a.rotation_x,
-        &a.rotation_y,
-        &a.scale_x,
-        &a.scale_y,
-        &a.opacity,
-        &a.fill_r,
-        &a.fill_g,
-        &a.fill_b,
-        &a.box_opacity,
-        &a.box_r,
-        &a.box_g,
-        &a.box_b,
-        &a.amount,
-        &a.skew,
-        &a.skew_axis,
-        &a.tracking,
-        &a.blur,
-        &a.character_offset,
-    ];
-    rows.extend(a.axes.iter().map(|a| &a.value));
-    for s in std::iter::once(&a.selector).chain(&a.selectors) {
-        rows.extend([
-            &s.start,
-            &s.end,
-            &s.offset,
-            &s.radius,
-            &s.min_amount,
-            &s.max_amount,
-            &s.wiggles,
-            &s.correlation,
-            &s.amount,
-            &s.delay,
-            &s.delay_ease,
-            &s.bounce_amplitude,
-            &s.bounce_frequency,
-            &s.bounce_decay,
-            &s.ease_high,
-            &s.ease_low,
-        ]);
-    }
-    rows
+    animator_properties!(a, iter)
 }
 
 impl PresetParts {
@@ -219,43 +158,42 @@ impl PresetParts {
     /// The earliest key in either list, in layer-local seconds.
     pub fn first_key_time(&mut self) -> Option<Rational> {
         let mut first: Option<Rational> = None;
-        self.for_each_keys(|keys| {
-            if let Some(key) = keys.first() {
-                first = Some(match first {
-                    Some(held) if held <= key.time => held,
-                    _ => key.time,
-                });
-            }
+        self.for_each_animation(|animation| {
+            animation.visit_times(&mut |time| {
+                first = Some(first.map_or(time, |old| old.min(time)));
+            });
         });
+        for row in self.animators.iter_mut().flat_map(animator_rows) {
+            for key in row.keys_under_expression().into_iter().flatten() {
+                first = Some(first.map_or(key.time, |old| old.min(key.time)));
+            }
+        }
         first
     }
 
     /// Move every key by `delta` layer-local seconds. A key that can't move
     /// without overflowing stays, as [`crate::preset::shift_keys`] leaves one.
     pub fn shift_keys(&mut self, delta: Rational) {
-        self.for_each_keys(|keys| {
-            for key in keys {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
+        for row in &mut self.transform {
+            let _ = row.animation.map_clock(&mut |keys| {
+                for key in keys {
+                    key.time = key.time.checked_add(delta).ok()?;
                 }
-            }
-        });
+                Some(())
+            });
+        }
+        for row in self.animators.iter_mut().flat_map(animator_rows) {
+            let _ = crate::preset::shift_property(row, delta);
+        }
     }
 
-    fn for_each_keys(&mut self, mut visit: impl FnMut(&mut Vec<crate::anim::Keyframe>)) {
+    fn for_each_animation(&mut self, mut visit: impl FnMut(&mut Animation)) {
         for row in &mut self.transform {
-            if let Animation::Keyframed(keys) = &mut row.animation {
-                visit(keys);
-            }
+            visit(&mut row.animation);
         }
         for animator in &mut self.animators {
             for row in animator_rows(animator) {
-                if let Animation::Keyframed(keys) = &mut row.animation {
-                    visit(keys);
-                } else if let Some(mut keys) = row.keys_under_expression() {
-                    visit(&mut keys);
-                    row.set_keys_under_expression(&keys);
-                }
+                visit(&mut row.animation);
             }
         }
     }
@@ -274,6 +212,7 @@ mod tests {
         assert!(PresetParts::from_json(&plain).is_empty());
 
         let parts = PresetParts {
+            transform_space: None,
             transform: vec![KeyedRow {
                 prop: TransformProp::Opacity,
                 animation: Animation::Keyframed(Vec::new()),
@@ -303,6 +242,7 @@ mod tests {
         second.start.animation = Animation::Keyframed(vec![key(0)]);
         animator.selectors.push(second);
         let mut parts = PresetParts {
+            transform_space: None,
             transform: Vec::new(),
             animators: vec![animator],
         };

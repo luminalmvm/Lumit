@@ -15,7 +15,10 @@
 use super::{work_texture, FxEngine};
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::mesh::shadow::ShadowMaps;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
+
 use maps::map_layout;
 
 pub(crate) mod maps;
@@ -502,10 +505,10 @@ pub(crate) struct LightingFx {
 const SQUARE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl LightingFx {
-    pub(super) fn deferred(ctx: &GpuContext) -> super::engine::Deferred<Self> {
+    pub(super) fn deferred(ctx: &GpuContext) -> super::OnFirstUse<Self> {
         let device = ctx.device.clone();
         let working = ctx.working();
-        super::engine::deferred(move || Self::new(&device, working))
+        std::sync::LazyLock::new(Box::new(move || Self::new(&device, working)))
     }
 
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
@@ -569,14 +572,14 @@ impl LightingFx {
         let compute = |layout: &wgpu::BindGroupLayout, wgsl: &str, label: &str, entry: &str| {
             let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl)),
+                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl).into()),
             });
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,

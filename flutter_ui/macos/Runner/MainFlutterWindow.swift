@@ -697,6 +697,13 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger)
     window.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "dragPaths":
+        let board = NSPasteboard(name: .drag)
+        let urls = board.readObjects(forClasses: [NSURL.self],
+                                     options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let legacy = board.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType"))
+        result(urls.isEmpty ? (legacy as? [String] ?? []) : urls.map(\.path))
+        return
       case "splashScale":
         let hidden = self?.startedHidden ?? true
         result(hidden ? nil : Double(self?.splashScreen?.backingScaleFactor ?? 1))

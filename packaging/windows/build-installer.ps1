@@ -68,8 +68,13 @@ if ($null -eq $ffbin) {
         "(scripts/win-dev-env.ps1) or put avcodec-*.dll on PATH")
     exit 1
 }
+Get-ChildItem -LiteralPath "$release\lib" -Filter '*.dll' -File | Where-Object {
+    $_.Name -match '^(avcodec|avdevice|avfilter|avformat|avutil|swresample|swscale|postproc)-\d+\.dll$'
+} | ForEach-Object { Remove-Item -LiteralPath $_.FullName }
 Copy-Item "$ffbin\*.dll" "$release\lib" -Force
 Write-Host "Bundled FFmpeg DLLs from $ffbin"
+& python "$root\scripts\desktop-media.py" verify --bundle $release
+if ($LASTEXITCODE -ne 0) { throw "Desktop runtime verification failed" }
 
 # Lumit, its brokers and the bridge need Microsoft's C++ runtime, which a clean
 # Windows doesn't have. Microsoft's vc_redist installer needs an administrator,

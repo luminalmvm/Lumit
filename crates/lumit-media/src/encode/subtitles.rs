@@ -39,6 +39,17 @@ impl Encoder {
     /// sound for each of `languages`, each named by its language code (`en`
     /// or `eng`; anything else is written as undetermined). Only the mp4 and
     /// mov family can carry one.
+    pub fn open_with_subtitles(
+        path: &Path,
+        video: Option<&VideoSettings>,
+        audio: Option<&AudioSettings>,
+        languages: &[String],
+        metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        open(path, video, audio.into(), languages, metadata)
+    }
+
+    /// As [`Encoder::open_with_subtitles`], with the video encoder already picked.
     pub fn open_picked(
         path: &Path,
         video: &VideoSettings,
@@ -47,7 +58,8 @@ impl Encoder {
         languages: &[String],
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        open(path, Some(video), ahead, audio.into(), languages, metadata)
+        let make = |output: &mut _, video: &_, header| open_video(output, video, header, ahead);
+        open_using(path, Some(video), audio.into(), languages, metadata, make)
     }
 
     /// Write one caption to subtitle stream `stream`, counted from nought:
@@ -103,10 +115,25 @@ impl Encoder {
 pub(super) fn open(
     path: &Path,
     video: Option<&VideoSettings>,
-    ahead: Option<Ahead>,
     sound: Sound<'_>,
     languages: &[String],
     metadata: &Metadata,
+) -> Result<Encoder, MediaError> {
+    let make = |output: &mut _, video: &_, header| open_video(output, video, header, None);
+    open_using(path, video, sound, languages, metadata, make)
+}
+
+pub(super) fn open_using(
+    path: &Path,
+    video: Option<&VideoSettings>,
+    sound: Sound<'_>,
+    languages: &[String],
+    metadata: &Metadata,
+    make_video: impl FnOnce(
+        &mut AVFormatContextOutput,
+        &VideoSettings,
+        bool,
+    ) -> Result<super::VideoTrack, MediaError>,
 ) -> Result<Encoder, MediaError> {
     let audio = sound.settings;
     if video.is_none() && audio.is_none() {
@@ -120,7 +147,7 @@ pub(super) fn open(
     let global_header = (output.oformat().flags & ffi::AVFMT_GLOBALHEADER as i32) != 0;
 
     let video_track = match video {
-        Some(v) => Some(open_video(&mut output, v, global_header, ahead)?),
+        Some(v) => Some(make_video(&mut output, v, global_header)?),
         None => None,
     };
     let audio_track = match audio {
@@ -374,10 +401,9 @@ mod tests {
             colour: super::super::ColourTags::Srgb,
             depth: super::super::BitDepth::Eight,
         };
-        let mut encoder = Encoder::open_picked(
+        let mut encoder = Encoder::open_with_subtitles(
             &path,
-            &video,
-            None,
+            Some(&video),
             None,
             &["en".to_owned()],
             &Metadata::new(),

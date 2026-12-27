@@ -35,8 +35,39 @@ pub fn shift(
     if !(straight && restyled) {
         return (0.0, 0.0);
     }
-    let (was, now) = (reference_point(before), reference_point(after));
+    let reference = |doc| {
+        if before.captions.is_some() {
+            if let Some(point) = caption_centre(doc) {
+                return point;
+            }
+        }
+        reference_point(doc)
+    };
+    let (was, now) = (reference(before), reference(after));
     (now.0 - was.0, now.1 - was.1)
+}
+
+#[must_use]
+pub fn caption_centre(doc: &lumit_core::model::TextDocument) -> Option<(f64, f64)> {
+    let mut paragraph = doc.paragraph.clone();
+    if paragraph.box_width <= 0.0
+        || paragraph.box_height <= 0.0
+        || crate::vertical::is_vertical(&paragraph)
+        || doc.path.is_some()
+    {
+        return None;
+    }
+    paragraph.vertical = lumit_core::text::orientation::VerticalAlign::Top;
+    let block = crate::TextBlock {
+        paragraph: &paragraph,
+        ..crate::TextBlock::of(doc, "Ag")
+    };
+    let layout = crate::layout(&block, !doc.animators.is_empty());
+    let top = layout.lines.first()?.baseline - layout.ascent;
+    Some((
+        f64::from(layout.left) + paragraph.box_width * 0.5,
+        f64::from(top) + f64::from(paragraph.box_height) * 0.5,
+    ))
 }
 
 pub fn moves(
@@ -71,13 +102,27 @@ pub fn moves(
 }
 
 pub fn nudge(p: &mut lumit_core::anim::Property, by: f64) -> bool {
-    use lumit_core::anim::Animation;
-    match &mut p.animation {
-        Animation::Static(v) => *v += by,
-        Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value += by),
-        Animation::Expression(_) => return false,
-    }
+    let Some(animation) = lumit_core::anim::remapped(&p.animation, 1.0, by) else {
+        return false;
+    };
+    p.animation = animation;
     true
+}
+
+pub fn apply(
+    comp: &mut lumit_core::model::Composition,
+    moves: Vec<(
+        uuid::Uuid,
+        lumit_core::model::TransformProp,
+        lumit_core::anim::Property,
+    )>,
+) {
+    for (id, prop, p) in moves {
+        let layer = comp.layers.iter_mut().find(|l| l.id == id);
+        if let Some(slot) = layer.and_then(|l| l.transform.get_mut(prop)) {
+            *slot = p;
+        }
+    }
 }
 
 /// The point of a block that a restyle leaves where it is: the first

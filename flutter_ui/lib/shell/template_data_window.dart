@@ -27,7 +27,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/dock.dart' show WorkspacePreset;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -131,6 +130,7 @@ class _DataWindowState extends State<_DataWindow> {
     widget.ui.model.addListener(_selectionMoved);
     widget.ui.selectedLayer.addListener(_selectionMoved);
     widget.ui.cutClip.addListener(_selectionMoved);
+    widget.ui.timelineClipIds.addListener(_selectionMoved);
     _read();
     _findHost();
     WidgetsBinding.instance.addPostFrameCallback((_) => _show());
@@ -144,6 +144,7 @@ class _DataWindowState extends State<_DataWindow> {
     widget.ui.model.removeListener(_selectionMoved);
     widget.ui.selectedLayer.removeListener(_selectionMoved);
     widget.ui.cutClip.removeListener(_selectionMoved);
+    widget.ui.timelineClipIds.removeListener(_selectionMoved);
     _unshow();
     _focus.dispose();
     _rows.dispose();
@@ -213,15 +214,13 @@ class _DataWindowState extends State<_DataWindow> {
     _show();
   }
 
-  /// The selected copy of this template: the clip picked in the Cut
-  /// timeline in the Cut workspace, else the selected layer.
   void _findHost() {
     final ui = widget.ui;
     final id = _comp.internalid;
     CopyHost? found;
     final clip = ui.cutClip.value;
-    if (clip != null && ui.workspace.activePreset == WorkspacePreset.cut) {
-      final entry = ui.model.byId(clip.layer.internallayerId);
+    if (clip != null) {
+      final entry = ui.model.byId(clip.layer.internallayerId, placement: true);
       for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
         final copy = c.copy;
         if (c.id == clip.clip && copy != null && copy.comp == id) {
@@ -230,7 +229,7 @@ class _DataWindowState extends State<_DataWindow> {
       }
     }
     final layer = ui.selectedLayer.value;
-    if (found == null && layer != null) {
+    if (ui.timelineClipIds.value.isEmpty && clip == null && layer != null) {
       final copy = ui.model.byId(layer.internallayerId)?.info.copy;
       if (copy != null && copy.comp == id) {
         found = (layer: layer, clip: null, copy: copy);
@@ -448,24 +447,15 @@ class _DataWindowState extends State<_DataWindow> {
     if (target == null) return;
     final rows = _rowsAsked;
     final at = ui.playheadFrame.value;
-    if (ui.workspace.activePreset == WorkspacePreset.cut) {
-      final BridgeCutResult result;
-      try {
-        result = target.cutPlaceRows(template: _comp, rows: rows, atFrame: at);
-      } catch (_) {
-        widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
-        return;
-      }
-      ui.reportCut(result);
-      if (result != BridgeCutResult.done) return;
-    } else {
-      try {
-        target.placeDataRows(template: _comp, rows: rows, atFrame: at);
-      } catch (_) {
-        widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
-        return;
-      }
+    final BridgeCutResult result;
+    try {
+      result = target.cutPlaceRows(template: _comp, rows: rows, atFrame: at);
+    } catch (_) {
+      widget.app.postNotice(l10n.templateDataPlaceFailed, error: true);
+      return;
     }
+    ui.reportCut(result);
+    if (result != BridgeCutResult.done) return;
     _edited();
   }
 

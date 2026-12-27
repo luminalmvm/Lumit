@@ -12,10 +12,7 @@ pub(crate) fn comp_cues(
     let Some(found) = comp.layers.iter().find(|l| l.id == layer) else {
         return Vec::new();
     };
-    let LayerKind::Text { document } = &found.kind else {
-        return Vec::new();
-    };
-    let Some(captions) = document.captions.as_ref() else {
+    let Some(captions) = ordered(doc, found) else {
         return Vec::new();
     };
     let time = |n: i64| {
@@ -34,7 +31,7 @@ pub(crate) fn comp_cues(
     };
     let start = time(from);
     let shift = Rational::from_f64_on_grid(start, 1000).unwrap_or(Rational::ZERO);
-    show::spans(captions, &context, &times, time(to), &|| false)
+    show::spans(&captions, &context, &times, time(to), &|| false)
         .into_iter()
         .map(|mut cue| {
             let back = |t: Rational| {

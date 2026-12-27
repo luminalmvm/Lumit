@@ -9,7 +9,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'puppet.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `read_at`, `read_at`, `read`, `rest_of`, `write_at`, `write_at`, `write`
+// These functions are ignored because they are not marked as `pub`: `prepare_puppet_pin`, `read_at`, `read_at`, `read`, `rest_of`, `write_at`, `write_at`, `write`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
 
 @freezed

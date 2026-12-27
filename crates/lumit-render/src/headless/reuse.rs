@@ -45,7 +45,8 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let keys = crate::cache::NestedKeys::new(&probes, quality, self.colour.frame_identity());
+        let colour = self.colour.frame_identity();
+        let keys = crate::cache::NestedKeys::new(doc, &probes, quality, true, colour);
         let (asked, missed) = (std::cell::Cell::new(false), std::cell::Cell::new(false));
         let held = |read: &Arc<Document>,
                     nested: &lumit_core::model::Composition,

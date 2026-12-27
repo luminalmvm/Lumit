@@ -113,44 +113,72 @@ void main() {
           reason: 'the button now stands for the star, as AE does');
     });
 
-    testWidgets('the strip lists the user\'s own after the presets',
-        (tester) async {
-      final p = await mount(tester);
-      p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.colour);
-      p.uiState.workspace.saveWorkspaceAs('Grading');
-      addTearDown(() => p.uiState.workspace.deleteUserWorkspace('Grading'));
-      await tester.pumpAndSettle();
+    for (final shape in [ThemeShape.studio, ThemeShape.lantern]) {
+      testWidgets('moving and resetting workspaces in ${shape.name}',
+          (tester) async {
+        final p = await mount(tester, shape: shape);
+        p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.colour);
+        p.uiState.workspace.saveWorkspaceAs('Grading');
+        addTearDown(() => p.uiState.workspace.deleteUserWorkspace('Grading'));
+        await tester.pumpAndSettle();
 
-      expect(
-          find.descendant(
-              of: find.byKey(const ValueKey('workspace-strip')),
-              matching: find.text('Grading')),
-          findsOneWidget,
-          reason: 'saved names join the strip as kickers');
-      final last = tester.getRect(find.byKey(
-          ValueKey<String>('workspace-${WorkspacePreset.values.last.name}')));
-      final saved =
-          tester.getRect(find.byKey(const ValueKey('workspace-user-Grading')));
-      expect(saved.left, greaterThan(last.left));
+        expect(
+            find.descendant(
+                of: find.byKey(const ValueKey('workspace-strip')),
+                matching: find.text('Grading')),
+            findsOneWidget,
+            reason: 'saved names join the strip as kickers');
+        final last = tester.getRect(find.byKey(
+            ValueKey<String>('workspace-${WorkspacePreset.values.last.name}')));
+        final saved =
+            tester.getRect(find.byKey(const ValueKey('workspace-user-Grading')));
+        expect(saved.left, greaterThan(last.left));
 
-      final button = tester.widget<HouseButton>(find.descendant(
-        of: find.byKey(const ValueKey('workspace-user-Grading')),
-        matching: find.byType(HouseButton),
-      ));
-      expect(button.current, isTrue);
+        final button = tester.widget<HouseButton>(find.descendant(
+          of: find.byKey(const ValueKey('workspace-user-Grading')),
+          matching: find.byType(HouseButton),
+        ));
+        expect(button.current, isTrue);
 
-      await tester.tap(find.byKey(const ValueKey('workspace-edit')));
-      await tester.pump();
-      expect(p.uiState.workspace.activeUserWorkspace, isNull,
-          reason: 'picking a preset unticks the saved one');
+        await tester.tap(find.byKey(const ValueKey('workspace-edit')));
+        await tester.pump();
+        expect(p.uiState.workspace.activeUserWorkspace, isNull,
+            reason: 'picking a preset unticks the saved one');
 
-      await tester.tap(find.byKey(const ValueKey('workspace-user-Grading')));
-      await tester.pump();
-      expect(p.uiState.workspace.activeUserWorkspace, 'Grading');
-      expect(panelsIn(p.uiState.workspace.dock),
-          panelsIn(presetLayout(WorkspacePreset.colour)),
-          reason: 'and it puts back the arrangement it was saved from');
-    });
+        await tester.tap(find.byKey(const ValueKey('workspace-user-Grading')));
+        await tester.pump();
+        expect(p.uiState.workspace.activeUserWorkspace, 'Grading');
+        expect(panelsIn(p.uiState.workspace.dock),
+            panelsIn(presetLayout(WorkspacePreset.colour)),
+            reason: 'and it puts back the arrangement it was saved from');
+
+        final workspace = p.uiState.workspace;
+        final grading = find.byKey(const ValueKey('workspace-user-Grading'));
+        final edit = find.byKey(const ValueKey('workspace-edit'));
+        final cut = find.byKey(const ValueKey('workspace-cut'));
+        await tester.pumpAndSettle();
+        await tester.dragFrom(tester.getCenter(grading),
+            tester.getCenter(edit) - tester.getCenter(grading));
+        await tester.pumpAndSettle();
+        expect(workspace.activeWorkspaceSlot, 1);
+        expect(workspace.activeUserWorkspace, 'Grading');
+        expect(tester.getCenter(grading).dx, lessThan(tester.getCenter(edit).dx));
+        await tester.tap(cut);
+        await tester.pumpAndSettle();
+        setPanelVisible(workspace.dock, Panel.captions, true);
+        workspace.touch();
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(cut), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('menu-row-Reset workspace')));
+        await tester.pumpAndSettle();
+        expect(workspace.activePreset, WorkspacePreset.cut);
+        expect(panelVisible(workspace.dock, Panel.captions), isFalse);
+        expect(workspace.switchToWorkspaceSlot(1), isTrue);
+        expect(workspace.activeUserWorkspace, 'Grading');
+        await tester.pumpAndSettle();
+      });
+    }
 
     testWidgets('the options area follows the armed tool', (tester) async {
       final p = await mount(tester);
@@ -277,15 +305,19 @@ void main() {
       expect(p.uiState.tools.fillOn, isTrue);
     });
 
-    testWidgets('every tool group names a chord the engine knows',
+    testWidgets('the shipped keymap lists all tools and leaves Razor unbound',
         (tester) async {
       final p = await mount(tester);
-      // The tooltips teach the shortcut (docs/07 §14), and they can only teach
-      // one the keymap actually carries — this is the check that the ids in
-      // `toolActions` match the ones the engine ships.
+      final keymap = p.uiState.keymap;
+      final actions = keymap.groups
+          .expand((group) => group.bindings)
+          .map((binding) => binding.action);
+      expect(actions, containsAll(toolActions.keys));
+      expect(keymap.rawChordFor('cut.playhead.cursor'), 'C');
       for (final entry in toolActions.entries) {
-        expect(p.uiState.keymap.chordFor(entry.key), isNotNull,
-            reason: '${entry.key} has no binding in the shipped keymap');
+        expect(keymap.chordFor(entry.key),
+            entry.value == ToolGroup.razor ? isNull : isNotNull,
+            reason: entry.key);
       }
     });
   }, skip: !engineAvailable);

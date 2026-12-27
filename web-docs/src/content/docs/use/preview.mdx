@@ -16,9 +16,28 @@ import Shot from "../../../components/Shot.astro";
 Press play, or `space` by default. The playhead will begin moving and the Viewer will update.
 `K` stops playback.
 
-`L` plays forwards and `J` plays backwards. Each further press doubles the speed, up to
-eight times, and a press the other way steps back down. Up to four times, forwards or
-backwards, the sound plays at that speed and its pitch follows. At eight times it is silent.
+Press `L` to play forwards or `J` to play backwards. Press the same key again to
+reach the next selected speed. The defaults are 1×, 2×, 4×, 8×, 16× and 32×.
+Press the opposite key to slow down one step at a time, then stop. `K` stops immediately.
+
+Hold `Shift` with `J` or `L` to adjust the same playback speed in smaller steps.
+With the default 0.5× step, press `L` twice for 2×, then `Shift+L` for 2.5×.
+Press `L` again for 4× or `Shift+J` to go back to 2×. Both pairs start at 1×
+from a stop and slow to 1× before stopping.
+
+The timeline shows the speed beside the timecode while playing. A minus sign means
+backwards. In **Settings ▸ Audio ▸ Playback**, choose the speeds, fine step and how the
+shuttle sounds. **Speech** keeps voices at their original pitch. **Spectral (music)**
+keeps musical pitch. **VariSpeed (tape)** raises the pitch as you speed up. All three
+play continuously. Backwards playback reverses the sound too. Lumit applies clip, audio track and bus
+effects before changing the speed or reversing the mix. At higher speeds, demanding
+plug-ins can fall behind. Use 1× forwards to judge long echoes and reverb tails.
+
+During playback the Viewer bar compares the average over the last second with the target. For example, **48 / 60 fps**
+means the Viewer is showing about 48 frames a second on a 60 fps composition.
+The reading turns amber when it falls more than 3% behind. Hover to see the decimal
+rate and, on Windows and Linux, the longest frame gap in the last two seconds. Shuttling
+at 2× steps through twice as much material at the same target frame rate.
 
 Playback starts at the playhead and runs to the end of the **work area**, which is the
 whole composition until it is narrowed. Started from past the work area's end, it plays on
@@ -87,8 +106,15 @@ With several views open, one leads and the others play along as there is time. S
 
 ## The cache
 
-The cache has three tiers: VRAM, RAM and disk. You can alter the memory allocated to each of 
-these individually under **Edit ▸ Settings ▸ Preview and cache**.
+On a desktop with a dedicated graphics card, Lumit keeps finished frames in RAM
+and sends upcoming frames to a small playback buffer on the graphics card.
+[Disk caching](/engine/cache/#disk) lets you reuse frames after closing the project.
+You can set each cache limit under **Edit ▸ Settings ▸ Preview and cache**.
+
+The graphics memory setting is a ceiling. On a dedicated graphics card, Lumit can
+pause background caching and release older pictures when free memory runs low.
+The cache meter shows the current allowance. It can grow again when space is
+available. Your saved setting and the resolution of the pictures stay the same.
 
 Lumit stores rendered frames to help speed up playback. Frames that are cached are shown by 
 the **cache bar** under the time ruler: VRAM and RAM display as a green line, and
@@ -97,7 +123,7 @@ frames stored on the disk are blue.
 Either colour drawn dimmed is a frame cached at a lower resolution than the Viewer is
 showing. Nothing drawn is a frame that is not cached.
 
-Turning off **Cache frames** on the Viewer's [deck](/panels/viewer/#the-deck) clears
+Choosing **Cache off** on the Viewer's [deck](/panels/viewer/#the-deck) clears
 finished frames from VRAM and RAM. Lumit draws each frame again on replay, but can
 still reuse decoded footage and the results of individual effects. Frames on disk stay
 there and are used again when caching is back on.
@@ -136,25 +162,22 @@ Zooming the picture does not change the resolution it is rendered at.
 Lumit also has two playback options, under **Playback** in the Viewer's
 [preview quality](/panels/viewer/#the-strip-above) menu. **Every frame** will
 render each frame in the composition, pausing audio if playback isn't realtime.
-**Adaptive res** will instead dynamically alter the resolution to try and maintain
-realtime playback; if even quarter resolution isn't enough, it will only display frames it
-manages to render in time.
+**Adaptive res** can lower the resolution to keep time. If playback is still slow at
+the chosen limit, it skips frames.
 
 The same choice is **Edit ▸ Settings ▸ Preview and cache ▸ When the machine cannot keep
 up**. **Quality tier** beside it reads the resolution adaptive playback has settled on, and
 **Reset** restarts it.
 
-If playback has to wait for graphics memory more than once, Lumit tries a quarter of
-the chosen resolution for uncached frames until playback stops, even on **Every frame**.
-A retry can use the same draft as a drag. Lumit does not cache that draft.
 
 While the preview is rendered smaller than the composition, the reading at the right of
 the Viewer bar shows both sizes, as `1920×1080 → 960×540`.
 
 ## The progress bar
 
-While waiting on a slow frame, a progress bar appears on the Viewer's bottom bar, to the left
-of the reading, and fills as the frame passes through decoding, building, and compositing.
+While waiting on a slow frame, one progress bar appears in the active Viewer's transport
+strip. It fills as the frame passes through decoding, building and compositing. When a
+project reopens, the checkerboard appears with the first picture.
 
 It names the stage it is on: *Preparing*, *Reading media*, *Reading the composition*,
 *Simulating*, *Compositing*, *Showing* or *Rendering*, with a percentage beside the bar. It
@@ -190,14 +213,19 @@ smaller preview of an edit or a drag, Lumit can draw shapes, solids and nested c
 at a lower resolution, simplify anti-aliasing and leave out layer motion blur.
 
 With a graphics card that has its own memory, a drag of the playhead is drawn smaller
-while full size cannot keep a picture every 25 milliseconds. It is drawn at the Viewer's
-own resolution a tenth of a second after it stops, and at once on release. A step, a click
+when full size cannot keep up. Lumit checks whether a smaller picture actually saves
+time, even with the preview cache off. Pause to let the picture sharpen, or release the
+playhead to request the Viewer's own resolution immediately. A step, a click
 and a typed time are always drawn at the Viewer's own resolution. A drag of the playhead
 may show the [nearest frame](/panels/viewer/#notices) of footage until the exact one is
 read.
 
-- **Adaptive resolution limit**: how coarse a slow drag may go. **Auto** stops at an
-  eighth, and **1/2**, **1/4**, **1/8** and **1/16** stop there.
+- Set **Adaptive resolution limit** to **Disable** to keep the Viewer's selected resolution
+  while scrubbing, editing and playing back. At **Half**, for example, the picture stays at
+  half resolution. Adaptive playback can still skip frames to keep time.
+  **Auto** allows drags down to an eighth and playback down to a quarter.
+  **1/2**, **1/4**, **1/8** and **1/16** limit the reduction from the selected resolution.
+  Playback always stops reducing at a quarter or sooner.
 - **Wireframe while dragging**: a drag draws each layer as the outline of its rectangle,
   with no effects, layer styles, mattes or motion blur. Off by default.
 - **Live update**: on by default. Off, a drag draws no frame and the Viewer keeps the last

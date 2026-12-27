@@ -137,7 +137,7 @@ impl GraphLower<'_> {
             };
             let placed = lp.placed_at(at.base, at.base);
             let offset = if at.still() {
-                crate::plan::moment_offset(at.t, at.base, *dt)
+                crate::plan::moments::moment_offset(at.t, at.base, *dt)
             } else {
                 0.0
             };

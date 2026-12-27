@@ -72,8 +72,11 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _canLoop = loops(context);
     _runSheen();
   }
+
+  bool _canLoop = false;
 
   @override
   void didUpdateWidget(ViewerProgressBar old) {
@@ -86,6 +89,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
       old.analysis?.removeListener(_onProgress);
       widget.analysis?.addListener(_onProgress);
     }
+    _runSheen();
   }
 
   @override
@@ -108,12 +112,10 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   /// it also stops the interface ever settling, which hangs every widget test
   /// that waits for it to.
   void _runSheen() {
-    final loops = _showing() != null &&
-        (context.getInheritedWidgetOfExactType<ThemeScope>()?.motion.carries ??
-            false);
-    if (loops && !_sheen.isAnimating) {
+    final moving = _canLoop && _showing() != null;
+    if (moving && !_sheen.isAnimating) {
       _sheen.repeat();
-    } else if (!loops && _sheen.isAnimating) {
+    } else if (!moving && _sheen.isAnimating) {
       _sheen.stop();
     }
   }
@@ -213,7 +215,7 @@ class _ViewerProgressBarState extends State<ViewerProgressBar>
   }
 
   Widget _fill(LumitTheme t, Motion motion, double fraction) {
-    final sheen = motion.carries;
+    final sheen = _canLoop;
     final bar = LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
         animation: _sheen,

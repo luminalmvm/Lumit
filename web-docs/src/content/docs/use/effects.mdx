@@ -12,6 +12,13 @@ applying in that order.
 
 <Shot file="effect-menu.png" caption="The Effect menu." eager/>
 
+Saved effects carry the size of the picture where you created them. When you
+apply a preset to another size, points such as Transform’s Anchor and Position,
+Radial blur’s centre and Corner pin’s corners keep their relative positions.
+Their keyframes follow the same rule. Scale stays in percent and distances such
+as a blur radius keep their pixel values. Older presets with no size keep their
+pixel coordinates.
+
 ## Apply an effect
 
 1. Select a layer.
@@ -22,12 +29,12 @@ A new effect's points are placed to fit the layer.
 An effect is also applied from:
 
 - **Effect ▸** on a layer's right-click menu in the Timeline.
-- **Add effect ▸** on the right-click menu of a layer's **Effects** heading in the Timeline.
+- **Add effect ▸** on the right-click menu of the **Add effect** button beside an expanded layer's name in the Timeline.
 - **Add effect** in the header of [Effect controls](/panels/effect-controls/), which lists
   the same categories.
 - The [Effects console](/use/fx-console/), `Ctrl+Space`.
-- [Effects & presets](/panels/effects-presets/), by a double-click, or by a drag onto a
-  layer in the Timeline, onto Effect controls, onto a clip in the Cut timeline or onto the
+- [Effects](/panels/effects-presets/), by a double-click, or by a drag onto a
+  layer in the Timeline, onto Effect controls, onto a clip in the NLE timeline or onto the
   [node graph](/use/nodes/).
 - The command palette, where every effect is a row.
 
@@ -57,7 +64,7 @@ read by [expressions](/use/expressions/).
 
 | Applied from | Goes on |
 | --- | --- |
-| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects & presets | Every selected layer, as one undo step. |
+| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects | Every selected layer, as one undo step. |
 | The Effects console | The primary layer. |
 | **Add effect** in Effect controls | The layer the panel is showing. |
 | A drag | The layer or clip it is dropped on. |
@@ -87,6 +94,7 @@ effect on a clip or a group header has no **Drive with**.
 ### Points on the picture
 
 With an effect selected, each of its points wears a mark on the picture in the Viewer.
+For a selected clip effect, the mark appears while that clip is under the playhead.
 With the Selection tool a mark is dragged, and `Shift` holds the drag to one axis. A point
 worked out by an expression or fed by a wire does not move. Right-click a mark for
 **Move to centre**, **Reset point** and **Reveal in Effect controls**.
@@ -100,7 +108,7 @@ The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by
 Effects run in stack order. An exposure ahead of a glow does not look like a glow ahead of an
 exposure. Drag an effect's heading onto another effect to reorder it: the upper half of that
 effect places it before, the lower half after, and a line shows where. In the Timeline, an
-effect's row under a layer's **Effects** group drags by its name the same way, within that
+effect's row under an expanded layer drags by its name the same way, within that
 layer. Or right-click the heading for **Move ▸**, which holds **Move up**, **Move to
 top**, **Move down** and **Move to bottom**. With several effects picked, the menu moves
 them together.
@@ -135,7 +143,7 @@ clears the pick.
   **Paste** on a heading's menu puts them right below that effect. The earliest copied
   keyframe lands on the playhead and the rest keep their spacing.
 - **Edit ▸ Paste**, or `Ctrl+V` in the Timeline, adds them to the primary selected layer.
-  **Paste effect** on the right-click menu of a layer's **Effects** heading in the Timeline
+  **Paste effect** on the right-click menu of the **Add effect** button beside an expanded layer's name in the Timeline
   adds them to that layer.
 
 A pasted or duplicated effect whose name is already on the layer takes a number, such as

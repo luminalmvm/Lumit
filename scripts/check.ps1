@@ -57,6 +57,7 @@ function Run([string]$line) {
 $repo = Split-Path $PSScriptRoot -Parent
 . "$PSScriptRoot\win-dev-env.ps1"
 
+$savedOutput = $env:LUMIT_TEST_SILENT_OUTPUT
 Push-Location $repo
 try {
     Run 'python scripts/comments.py check'
@@ -65,6 +66,7 @@ try {
     Run 'cargo clippy --workspace --all-targets -- -D warnings'
 
     if (-not $SkipTests) {
+        $env:LUMIT_TEST_SILENT_OUTPUT = '1'
         # One run, GPU crates included: their tests borrow one shared device
         # under a lock, so they serialise themselves - exactly what
         # .github/workflows/ci.yml runs too.
@@ -76,5 +78,6 @@ try {
     }
     Write-Host 'All green.' -ForegroundColor Green
 } finally {
+    $env:LUMIT_TEST_SILENT_OUTPUT = $savedOutput
     Pop-Location
 }

@@ -2,11 +2,15 @@
 //!
 //! # In plain terms
 //!
-//! A CLAP plugin has just told us what its controls are in CLAP's words. This
-//! module writes them in Lumit's (docs/impl/effect-registry.md), so an audio
-//! plugin's Threshold keyframes exactly as a built-in's Radius does. "The stack
-//! is the rack": there is no separate audio effect list to write a second kind
-//! of declaration for (docs/impl/audio-plugins.md §2).
+//! Lumit's own effects are declared once, in a struct that says what the effect
+//! is called, what family it belongs to and what its controls are
+//! (docs/impl/effect-registry.md). Everything downstream — the Add-effect menu,
+//! Effect controls, keyframes, expressions — reads that one declaration. A CLAP
+//! plugin has just told us the same facts in CLAP's words. This module writes
+//! them in Lumit's, so an audio plugin's Threshold keyframes exactly as a
+//! built-in's Radius does. "The stack is the rack": there is no separate audio
+//! effect list to write a second kind of declaration for
+//! (docs/impl/audio-plugins.md §2).
 //!
 //! # The mapping decisions, written down once
 //!
@@ -45,13 +49,13 @@
 //!   claim about frames would be a claim about something it never sees. No
 //!   matte row: a plugin's rows are its own.
 //!
-//! **The strings are leaked, once**: a plugin's [`EffectSchema`] lives as long
-//! as the session.
 
 use lumit_core::fx::{
-    params::ParamId, params::Unit, schema::CostClass, schema::EffectSchema, schema::EffectTraits,
-    schema::FxCategory, schema::MatteRole, schema::ParamGroup, schema::ParamKind,
-    schema::ParamSchema, schema::Roi,
+    params::{ParamId, Unit},
+    schema::{
+        CostClass, EffectTraits, FxCategory, MatteRole, ParamKind, Parameter, PluginGroup,
+        PluginSchema, Roi,
+    },
 };
 
 use crate::describe::{ParamDescription, PluginDescriptor, Rejection};
@@ -78,9 +82,16 @@ pub fn row_id(param: &ParamDescription) -> String {
 }
 
 /// One schema row's way **back** to the CLAP parameter it came from.
+///
+/// The trip out is [`schema_of`]; the trip home is this. A resolved bag is
+/// keyed by [`ParamId`] hashes and the names are gone, so the routes are worked
+/// out once, from the same enumeration that minted the rows, and nothing has to
+/// guess at the reverse of the spelling rule.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValueRoute {
+    pub index: usize,
     pub id: ParamId,
+    pub row: String,
     pub param: u32,
 }
 
@@ -93,9 +104,15 @@ pub struct ValueRoute {
 pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
     plugin
         .rows()
-        .map(|param| ValueRoute {
-            id: ParamId::new(&row_id(param)),
-            param: param.id,
+        .enumerate()
+        .map(|(index, param)| {
+            let row = row_id(param);
+            ValueRoute {
+                index,
+                id: ParamId::new(&row),
+                row,
+                param: param.id,
+            }
         })
         .collect()
 }
@@ -108,39 +125,40 @@ pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
 /// [`ParamId`]. CLAP ids are unique by contract, so this is a plugin bug rather
 /// than an expected shape — but it is a plugin bug that would otherwise show up
 /// as one control quietly driving another.
-pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
-    let mut rows: Vec<ParamSchema> = Vec::new();
-    let mut owners: Vec<String> = Vec::new();
-
+pub fn schema_of(plugin: &PluginDescriptor) -> Result<PluginSchema, Rejection> {
+    validate(plugin)?;
+    let mut params = Vec::new();
+    let mut groups = Vec::<PluginGroup>::new();
+    let mut owner = "";
     for param in plugin.rows() {
-        rows.push(ParamSchema {
-            id: leak(&row_id(param)),
-            label: leak(&label_of(param)),
+        let id = row_id(param);
+        if param.module != owner {
+            owner = &param.module;
+            if !owner.is_empty() {
+                groups.push(PluginGroup {
+                    label: owner.rsplit('/').next().unwrap_or(owner).to_owned(),
+                    params: Vec::new(),
+                    collapsed: false,
+                    visible_when: None,
+                    visible_when_lens_elements: None,
+                });
+            }
+        }
+        if !owner.is_empty() {
+            if let Some(group) = groups.last_mut() {
+                group.params.push(id.clone());
+            }
+        }
+        params.push(Parameter {
+            id,
+            label: label_of(param),
             kind: kind_of(param),
             unit: Unit::Raw,
         });
-        owners.push(param.module.clone());
     }
-
-    for (index, row) in rows.iter().enumerate() {
-        let id = ParamId::new(row.id);
-        if let Some(first) = rows[..index]
-            .iter()
-            .find(|other| ParamId::new(other.id) == id)
-        {
-            return Err(Rejection::DuplicateParamId {
-                first: first.id.to_owned(),
-                second: row.id.to_owned(),
-            });
-        }
-    }
-
-    let groups = groups_of(&rows, &owners);
-    let params: &'static [ParamSchema] = leak_slice(rows);
-
-    Ok(EffectSchema {
-        match_name: leak(&match_name(plugin)),
-        label: leak(&plugin.label),
+    Ok(PluginSchema {
+        match_name: match_name(plugin),
+        label: plugin.label.clone(),
         version: major_of(&plugin.version),
         category: FxCategory::Audio,
         traits: EffectTraits {
@@ -152,10 +170,7 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
             beat_input: false,
         },
         params,
-        groups: leak_slice(groups),
-        // A CLAP plugin greys its own controls by asking the host to rescan
-        // them, which is a host extension v1 does not offer; there is nothing
-        // here to translate.
+        groups,
         enabled_when: &[],
         matte: MatteRole::None,
     })
@@ -205,57 +220,6 @@ fn kind_of(param: &ParamDescription) -> ParamKind {
     }
 }
 
-/// Cut the rows into contiguous runs by the module path the plugin gave them.
-///
-/// A [`ParamGroup`]'s members must be a contiguous run in schema order, which
-/// is how the panel draws them in place. A plugin that interleaves two modules
-/// gets each stretch as its own run under the same header — the rows keep the
-/// order the plugin gave them, which is the promise that matters.
-fn groups_of(rows: &[ParamSchema], owners: &[String]) -> Vec<ParamGroup> {
-    let mut groups: Vec<ParamGroup> = Vec::new();
-    let mut run: Vec<&'static str> = Vec::new();
-    let mut current = String::new();
-
-    for (row, owner) in rows.iter().zip(owners) {
-        if *owner != current {
-            if !current.is_empty() {
-                groups.push(group(&current, std::mem::take(&mut run)));
-            }
-            run.clear();
-            current = owner.clone();
-        }
-        if !current.is_empty() {
-            run.push(row.id);
-        }
-    }
-    if !current.is_empty() {
-        groups.push(group(&current, run));
-    }
-    groups
-}
-
-/// One twirl. The header is the last segment of the module path — a plugin
-/// that says `Filter/Low pass` means the group is Low pass, inside a structure
-/// Lumit's panel does not nest.
-fn group(module: &str, params: Vec<&'static str>) -> ParamGroup {
-    let label = module.rsplit('/').next().unwrap_or(module);
-    ParamGroup {
-        label: leak(label),
-        params: leak_slice(params),
-        collapsed: false,
-        visible_when: None,
-        visible_when_lens_elements: None,
-    }
-}
-
-/// The leading integer of a version string, which is what the cache key wants
-/// out of it.
-///
-/// CLAP says nothing about the shape of a version string, so this reads what is
-/// there and answers 1 for anything it cannot. A vendor who bumps only a patch
-/// number therefore keeps the same key — which is the same ceiling the OFX host
-/// carries, and the same reason: the alternative is invalidating every cached
-/// mix on a bug-fix release.
 fn major_of(version: &str) -> u32 {
     version
         .split(['.', '-', ' '])
@@ -264,10 +228,16 @@ fn major_of(version: &str) -> u32 {
         .unwrap_or(1)
 }
 
-fn leak(text: &str) -> &'static str {
-    Box::leak(text.to_owned().into_boxed_str())
-}
-
-fn leak_slice<T>(values: Vec<T>) -> &'static [T] {
-    Box::leak(values.into_boxed_slice())
+pub(crate) fn validate(plugin: &PluginDescriptor) -> Result<(), Rejection> {
+    let mut ids = std::collections::BTreeMap::new();
+    for row in plugin.rows() {
+        let text = row_id(row);
+        if let Some(first) = ids.insert(ParamId::new(&text), text) {
+            return Err(Rejection::DuplicateParamId {
+                first,
+                second: row_id(row),
+            });
+        }
+    }
+    Ok(())
 }

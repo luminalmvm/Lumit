@@ -29,7 +29,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_maths.dart' show keyframeAmong;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_animation.dart';
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
@@ -295,7 +295,6 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
     _escape.end();
     final m = _mesh, to = _to;
     if (m != null && to != null) {
-      final comp = onClock(widget.comp, m.box.layer);
       final frame = _ui.playheadFrame.value;
       final moved = _rowsFor(m, to);
       final cols = m.columns + 1;
@@ -317,7 +316,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
           // is being keyed.
           if (drag == null && !m.animate) continue;
           values[id] = BridgeEffectValue.float(
-              _scalar(comp, m.held[i][a], drag ?? now[a], frame, m.animate));
+              _scalar(m, m.held[i][a], drag ?? now[a], frame, m.animate));
         }
       }
       _editor.writeAll(m.box.layer, m.fx.id, values);
@@ -331,14 +330,14 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
 
   /// The value `v` at `frame`: keyed when the row already is or the mesh is
   /// being keyed, still otherwise.
-  BridgeScalar _scalar(CompositionReference comp, BridgeScalar? was, double v,
-      int frame, bool key) {
-    if (was is BridgeScalar_Keyframed) {
-      return scalarWithValueAt(was, v, comp, frame);
+  BridgeScalar _scalar(_Mesh m, BridgeScalar? was, double v, int frame, bool key) {
+    if (was is BridgeScalar_Keyframed || was is BridgeScalar_Layered) {
+      return viewerValue(_ui, m.box.animationOwner, was!, v,
+          m.box.compositionIn(widget.comp), m.box.frameIn(frame));
     }
     if (!key) return BridgeScalar.static_(v);
     return BridgeScalar.keyframed([
-      keyframeAmong(const [], comp.timeOfFrame(frame: frame), v),
+      keyframeAmong(const [], m.box.compositionIn(widget.comp).timeOfFrame(frame: m.box.frameIn(frame)), v),
     ]);
   }
 

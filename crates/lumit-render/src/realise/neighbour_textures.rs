@@ -24,7 +24,9 @@ use std::sync::{Arc, Weak};
 use lumit_core::fx::temporal::FlowWant;
 use lumit_gpu::fx::temporal::{Fetching, ECHOES_A_PASS};
 
-use crate::draw::{CompLayerDraw, DrawSource};
+type TextureSamples = Vec<(i32, wgpu::Texture)>;
+use crate::draw::pixels::{Raster, WeakRaster};
+use crate::draw::{CompLayerDraw, DrawSource, PicturePixels};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 const KEPT_SHARE: u64 = 4;
@@ -75,6 +77,67 @@ pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
 }
 
 impl super::Realiser<'_> {
+    pub(super) fn decoded_fields(&self, layer: &CompLayerDraw) -> TextureSamples {
+        layer
+            .flow_fields
+            .iter()
+            .filter_map(|(offset, field)| {
+                Some((*offset, self.decoded_field(layer, *offset, field)?))
+            })
+            .collect()
+    }
+
+    pub(super) fn resident_neighbours(
+        &self,
+        layer: &CompLayerDraw,
+        now: &wgpu::Texture,
+        neighbours: &[(i32, wgpu::Texture)],
+        motion: &[i32],
+        colour_space: &Option<String>,
+    ) -> (TextureSamples, TextureSamples) {
+        let mut fields = self.decoded_fields(layer);
+        let light = |raw: &wgpu::Texture| match raw.format() {
+            wgpu::TextureFormat::Rgba16Float => self.engine.linearise_video(&self.ctx, raw, None),
+            _ => raw.clone(),
+        };
+        let now = (!motion.is_empty()).then(|| light(now));
+        let samples = neighbours
+            .iter()
+            .map(|(offset, raw)| {
+                if let Some(now) = now.as_ref().filter(|_| motion.contains(offset)) {
+                    if let Some(field) = self.measure_flow(now, &light(raw), 1.0) {
+                        fields.push((*offset, field));
+                    }
+                }
+                if *offset == -1 && fields.iter().any(|(at, _)| at == offset) {
+                    if let crate::draw::DrawSource::Resident {
+                        coverage: Some(mask),
+                        ..
+                    } = &layer.source
+                    {
+                        return (
+                            *offset,
+                            self.resident_picture(raw, colour_space, Some(mask), true),
+                        );
+                    }
+                }
+                let make = || self.resident_picture(raw, colour_space, None, true);
+                let picture = match self.flow.and_then(|f| f.try_borrow_mut().ok()) {
+                    Some(mut kept) => kept.neighbours.resident_picture(
+                        &self.ctx,
+                        self.colour_config,
+                        raw,
+                        colour_space,
+                        make,
+                    ),
+                    None => make(),
+                };
+                (*offset, picture)
+            })
+            .collect();
+        (samples, fields)
+    }
+
     /// The motion from `now` to `then` as `want` asks for it: measured, or
     /// for Follow motion off one of no motion at full trust, which says only
     /// that the neighbour is usable where it is.
@@ -106,7 +169,7 @@ impl super::Realiser<'_> {
     pub(super) fn kept_source(
         &self,
         layer: &CompLayerDraw,
-        (pixels, name): (&crate::draw::Bytes, Option<u128>),
+        (pixels, name): (&PicturePixels, Option<u128>),
         w: u32,
         h: u32,
         raw: bool,
@@ -121,19 +184,56 @@ impl super::Realiser<'_> {
         };
         let premultiply = !layer.fx.is_empty() && !layer.premultiplied();
         let upload = || {
-            let rgba = pixels.transient();
+            let rgba = self.made(pixels);
+            let _upload = lumit_gpu::GpuContext::trace_cpu_phase("source upload");
             if raw {
-                return self.engine.upload_srgb8(&self.ctx, &rgba, w, h);
+                return self.upload_codes(&rgba, w, h);
             }
-            self.upload_source(&rgba, w, h, format, colour_space, premultiply)
+            self.upload_raster(&rgba, w, h, format, colour_space, premultiply)
         };
         let read = (w, h, format, colour_space.clone(), raw, premultiply);
         self.kept_picture((pixels, name), read, upload)
     }
 
+    fn made(&self, pixels: &PicturePixels) -> Raster {
+        let _raster = lumit_gpu::GpuContext::trace_cpu_phase("source pixels");
+        pixels.transient()
+    }
+
+    fn upload_codes(&self, raster: &Raster, w: u32, h: u32) -> wgpu::Texture {
+        match raster {
+            Raster::Spans(spans) => self.engine.draw_spans(&self.ctx, spans.runs(), w, h),
+            Raster::Bytes(bytes) => self.engine.upload_srgb8(&self.ctx, bytes, w, h),
+        }
+    }
+
+    fn upload_raster(
+        &self,
+        raster: &Raster,
+        w: u32,
+        h: u32,
+        format: lumit_media::decode::PixelFormat,
+        colour_space: &Option<String>,
+        premultiply: bool,
+    ) -> wgpu::Texture {
+        if !matches!(raster, Raster::Spans(_))
+            || !matches!(format, lumit_media::decode::PixelFormat::Srgb8)
+        {
+            return self.upload_source(&raster.bytes(), w, h, format, colour_space, premultiply);
+        }
+        let src = self.upload_codes(raster, w, h);
+        let ocio = self.input_transform(colour_space);
+        match premultiply {
+            true => self
+                .engine
+                .linearise_premultiplied(&self.ctx, &src, ocio, false),
+            false => self.engine.linearise_through(&self.ctx, &src, ocio),
+        }
+    }
+
     fn kept_picture(
         &self,
-        named: (&crate::draw::Bytes, Option<u128>),
+        named: (&PicturePixels, Option<u128>),
         read: Read,
         upload: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
@@ -146,25 +246,25 @@ impl super::Realiser<'_> {
         }
     }
 
-    pub(super) fn kept_codes(&self, rgba: &crate::draw::Bytes, w: u32, h: u32) -> wgpu::Texture {
+    pub(super) fn kept_codes(&self, rgba: &PicturePixels, w: u32, h: u32) -> wgpu::Texture {
         let format = lumit_media::decode::PixelFormat::Srgb8;
         let read = (w, h, format, None, true, false);
         self.kept_picture((rgba, None), read, || {
-            self.engine.upload_srgb8(&self.ctx, rgba, w, h)
+            self.upload_codes(&self.made(rgba), w, h)
         })
     }
 
     pub(super) fn kept_input(
         &self,
-        rgba: &crate::draw::Bytes,
+        rgba: &PicturePixels,
         (w, h): (u32, u32),
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
         premultiply: bool,
     ) -> wgpu::Texture {
         let read = (w, h, format, colour_space.clone(), false, premultiply);
-        self.kept_picture((rgba, rgba.raster_name()), read, || {
-            self.upload_source(&rgba.transient(), w, h, format, colour_space, premultiply)
+        self.kept_picture((rgba, rgba.name()), read, || {
+            self.upload_raster(&self.made(rgba), w, h, format, colour_space, premultiply)
         })
     }
 
@@ -200,6 +300,8 @@ impl super::Realiser<'_> {
             let ledger = self.ctx.ledger();
             if ledger.free(lumit_budget::Tier::Vram) < need {
                 flow.neighbours.fields.clear();
+                flow.neighbours.resident.clear();
+                flow.auxiliary_textures.clear();
             }
             let kept = &mut flow.neighbours.kept;
             kept.sort_by_key(|k| std::cmp::Reverse(k.used));
@@ -226,7 +328,7 @@ struct Kept {
     /// The decoded frame. Held weakly, so keeping a picture never keeps a
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
-    pixels: Weak<Vec<u8>>,
+    pixels: Option<WeakRaster>,
     name: Option<u128>,
     raster: Option<u128>,
     read: Read,
@@ -238,7 +340,13 @@ struct Kept {
 
 impl Kept {
     fn held(&self) -> bool {
-        self.name.is_some() || self.pixels.strong_count() > 0
+        self.name.is_some()
+            || self.raster.is_some()
+            || self.pixels.as_ref().is_some_and(WeakRaster::alive)
+    }
+
+    fn made_of(&self, raster: &Raster) -> bool {
+        self.pixels.as_ref().is_some_and(|held| held.is(raster))
     }
 
     fn saves(&self, frame: u64) -> u64 {
@@ -247,6 +355,14 @@ impl Kept {
             false => 0,
         }
     }
+}
+
+struct KeptResident {
+    source: wgpu::Texture,
+    colour_space: Option<String>,
+    picture: wgpu::Texture,
+    _held: lumit_budget::Reservation,
+    used: u64,
 }
 
 struct KeptField {
@@ -271,6 +387,7 @@ type Read = (
 #[derive(Default)]
 pub struct NeighbourTextures {
     kept: Vec<Kept>,
+    resident: Vec<KeptResident>,
     fields: Vec<KeptField>,
     frame: u64,
     /// The colour config and the working format the pictures were made under.
@@ -284,7 +401,9 @@ pub struct NeighbourTextures {
 
 impl super::CompositeFlow {
     pub fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
-        self.neighbours.next_frame(at);
+        if self.neighbours.next_frame(at) {
+            self.auxiliary_textures.next_frame();
+        }
     }
 
     pub(crate) fn holds_raster(&mut self, name: u128) -> bool {
@@ -318,21 +437,24 @@ impl super::CompositeFlow {
 
     pub fn let_go_of_pictures(&mut self) {
         self.neighbours.kept.clear();
+        self.neighbours.resident.clear();
         self.neighbours.fields.clear();
     }
 }
 
 impl NeighbourTextures {
-    fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
+    fn next_frame(&mut self, at: (uuid::Uuid, u64)) -> bool {
         self.pressed = std::mem::take(&mut self.let_go);
         self.turned_away.clear();
         if self.drawn.replace(at) == Some(at) {
-            return;
+            return false;
         }
         self.frame += 1;
         let frame = self.frame;
+        self.resident.retain(|k| k.used + 1 >= frame);
         self.kept.retain(|k| k.used + 2 >= frame && k.held());
         self.fields.retain(|f| f.last >= frame);
+        true
     }
 
     pub(super) fn field(
@@ -381,17 +503,11 @@ impl NeighbourTextures {
         }
     }
 
-    /// The picture of `pixels` read as `read` says: one kept from before
-    /// where it is the same frame read the same way, otherwise one `upload`
-    /// makes now, which is kept if the governor has room and no pressure.
-    fn picture(
+    fn sync_config(
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         config: Option<&Arc<crate::colour::Loaded>>,
-        (pixels, name): (&crate::draw::Bytes, Option<u128>),
-        read: Read,
-        upload: impl FnOnce() -> wgpu::Texture,
-    ) -> wgpu::Texture {
+    ) {
         let under = (config.map_or_else(Weak::new, Arc::downgrade), ctx.working());
         let same = self
             .made_under
@@ -399,14 +515,61 @@ impl NeighbourTextures {
             .is_some_and(|(c, f)| c.ptr_eq(&under.0) && *f == under.1);
         if !same {
             self.kept.clear();
+            self.resident.clear();
             self.fields.clear();
             self.made_under = Some(under);
         }
-        let raster = pixels.raster_name();
+    }
+
+    fn resident_picture(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        config: Option<&Arc<crate::colour::Loaded>>,
+        source: &wgpu::Texture,
+        colour_space: &Option<String>,
+        make: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
+        self.sync_config(ctx, config);
+        if let Some(kept) = self
+            .resident
+            .iter_mut()
+            .find(|k| k.source == *source && k.colour_space == *colour_space)
+        {
+            kept.used = self.frame;
+            return kept.picture.clone();
+        }
+        let picture = make();
+        if !ctx.vram_pressure().should_trim() {
+            let bytes =
+                lumit_gpu::texture_bytes(picture.format(), picture.width(), picture.height());
+            if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+                self.resident.push(KeptResident {
+                    source: source.clone(),
+                    colour_space: colour_space.clone(),
+                    picture: picture.clone(),
+                    _held: held,
+                    used: self.frame,
+                });
+            }
+        }
+        picture
+    }
+
+    /// The picture of `pixels` read as `read` says: one kept from before
+    /// where it is the same frame read the same way, otherwise one `upload`
+    /// makes now, which is kept if the governor has room and no pressure.
+    fn picture(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        config: Option<&Arc<crate::colour::Loaded>>,
+        (pixels, name): (&PicturePixels, Option<u128>),
+        read: Read,
+        upload: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
+        self.sync_config(ctx, config);
+        let raster = pixels.name();
         let found = self.kept.iter_mut().find(|k| {
-            (pixels
-                .made()
-                .is_some_and(|p| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(p)))
+            (pixels.made().is_some_and(|p| k.made_of(p))
                 || name.is_some_and(|n| k.name == Some(n))
                 || raster.is_some_and(|n| k.raster == Some(n)))
                 && k.read == read
@@ -447,7 +610,7 @@ impl NeighbourTextures {
         if let Some(held) = held {
             self.kept.push(Kept {
                 id: uuid::Uuid::now_v7().as_u128(),
-                pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
+                pixels: pixels.made().map(Raster::downgrade),
                 name,
                 raster,
                 read,

@@ -1,0 +1,129 @@
+diff --git a/src/avcodec/codec.rs b/src/avcodec/codec.rs
+index 4868ea1df..d13eb068c 100644
+--- a/src/avcodec/codec.rs
++++ b/src/avcodec/codec.rs
+@@ -86,6 +86,48 @@ impl Iterator for AVCodecIter {
+     }
+ }
+ 
++// FFmpeg 7.1 introduced a public query for these lists. FFmpeg 9 removed
++// the deprecated AVCodec fields. Keep None for unrestricted configurations.
++#[cfg(feature = "ffmpeg7_1")]
++impl AVCodec {
++    /// The caller must choose the element type documented for this configuration.
++    unsafe fn supported_values<T>(&self, config: AVCodecConfig) -> Option<&[T]> {
++        let mut data = ptr::null();
++        let mut count = 0;
++        let result = unsafe {
++            ffi::avcodec_get_supported_config(
++                ptr::null(),
++                self.as_ptr(),
++                config,
++                0,
++                &mut data,
++                &mut count,
++            )
++        };
++        if result < 0 || data.is_null() {
++            return None;
++        }
++        Some(unsafe { slice::from_raw_parts(data.cast(), usize::try_from(count).ok()?) })
++    }
++
++    pub fn supported_framerates(&self) -> Option<&[AVRational]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_FRAME_RATE) }
++    }
++
++    pub fn pix_fmts(&self) -> Option<&[AVPixelFormat]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_PIX_FORMAT) }
++    }
++
++    pub fn supported_samplerates(&self) -> Option<&[i32]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_RATE) }
++    }
++
++    pub fn sample_fmts(&self) -> Option<&[AVSampleFormat]> {
++        unsafe { self.supported_values(ffi::AV_CODEC_CONFIG_SAMPLE_FORMAT) }
++    }
++}
++
++#[cfg(not(feature = "ffmpeg7_1"))]
+ impl<'codec> AVCodec {
+     /// Return supported framerates of this [`AVCodec`].
+     pub fn supported_framerates(&'codec self) -> Option<&'codec [AVRational]> {
+@@ -161,17 +203,12 @@ impl AVCodecContext {
+     pub fn open(&mut self, dict: Option<AVDictionary>) -> Result<Option<AVDictionary>> {
+-        if let Some(mut dict) = dict {
+-            let dict_ptr = {
+-                // Doesn't use into_raw or we will drop the dict when error occurs.
+-                let mut dict_ptr = dict.as_mut_ptr();
+-                unsafe {
+-                    ffi::avcodec_open2(self.as_mut_ptr(), ptr::null_mut(), &mut dict_ptr as *mut _)
+-                }
+-                .upgrade()?;
+-                dict_ptr
++        if let Some(dict) = dict {
++            let mut dict_ptr = dict.into_raw().as_ptr();
++            let result = unsafe {
++                ffi::avcodec_open2(self.as_mut_ptr(), ptr::null_mut(), &mut dict_ptr)
+             };
+-            // If no error, dict's inner pointer is dangling, here we manually drop it by using into_raw().
+-            let _ = dict.into_raw();
+-            Ok(dict_ptr
++            let unused = dict_ptr
+                 .upgrade()
+-                .map(|dict_ptr| unsafe { AVDictionary::from_raw(dict_ptr) }))
++                .map(|ptr| unsafe { AVDictionary::from_raw(ptr) });
++            result.upgrade()?;
++            Ok(unused)
+         } else {
+diff --git a/src/avcodec/parser.rs b/src/avcodec/parser.rs
+index 1367bab7f..d6c0d0781 100644
+--- a/src/avcodec/parser.rs
++++ b/src/avcodec/parser.rs
+@@ -10,11 +10,8 @@ wrap!(AVCodecParserContext: ffi::AVCodecParserContext);
+ impl AVCodecParserContext {
+     /// Allocate a [`AVCodecParserContext`] with given [`AVCodecID`].
+     pub fn init(codec_id: AVCodecID) -> Option<Self> {
+-        // For MSVC enum is i32, otherwises enum is u32.
+-        // ref: https://github.com/rust-lang/rust-bindgen/issues/1361
+-        #[cfg(not(target_env = "msvc"))]
+-        let codec_id = codec_id as i32;
+-        unsafe { ffi::av_parser_init(codec_id) }
++        // FFmpeg 8 takes C int here, while 9 takes the target's AVCodecID enum.
++        unsafe { ffi::av_parser_init(codec_id.try_into().ok()?) }
+             .upgrade()
+             .map(|x| unsafe { Self::from_raw(x) })
+     }
+diff --git a/src/avutil/channel_layout.rs b/src/avutil/channel_layout.rs
+index e6db563..3c33098 100644
+--- a/src/avutil/channel_layout.rs
++++ b/src/avutil/channel_layout.rs
+@@ -37,5 +37,5 @@ impl Drop for AVChannelLayout {
+ impl Clone for AVChannelLayout {
+     fn clone(&self) -> Self {
+-        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::uninit();
++        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::zeroed();
+         // unwrap: this function only fail on OOM.
+         unsafe { ffi::av_channel_layout_copy(layout.as_mut_ptr(), self.as_ptr()) }
+@@ -70,5 +70,5 @@ impl AVChannelLayout {
+     /// Initialize a native channel layout from a bitmask indicating which channels are present.
+     pub fn from_mask(mask: u64) -> Option<Self> {
+-        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::uninit();
++        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::zeroed();
+         if unsafe { ffi::av_channel_layout_from_mask(layout.as_mut_ptr(), mask) } == 0 {
+             let layout = unsafe { layout.assume_init() };
+@@ -91,5 +91,5 @@ impl AVChannelLayout {
+     ///   "ambisonic 2+stereo")
+     pub fn from_string(str: &CStr) -> Option<Self> {
+-        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::uninit();
++        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::zeroed();
+         if unsafe { ffi::av_channel_layout_from_string(layout.as_mut_ptr(), str.as_ptr()) } == 0 {
+             let layout = unsafe { layout.assume_init() };
+@@ -102,5 +102,5 @@ impl AVChannelLayout {
+     /// Get the default channel layout for a given number of channels.
+     pub fn from_nb_channels(nb_channels: i32) -> Self {
+-        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::uninit();
++        let mut layout = MaybeUninit::<ffi::AVChannelLayout>::zeroed();
+         unsafe { ffi::av_channel_layout_default(layout.as_mut_ptr(), nb_channels) }
+         let layout = unsafe { layout.assume_init() };

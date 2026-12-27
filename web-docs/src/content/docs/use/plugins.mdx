@@ -13,7 +13,7 @@ and behave in the same way.
 
 CLAP and VST3 audio plugins are hosted too. See [Audio plugins](/use/audio-plugins/).
 
-<Shot file="effects-presets-ofx.png" caption="A plugin's own heading in the Effects & presets panel, under the built-in categories." eager/>
+<Shot file="effects-presets-ofx.png" caption="A plugin's own heading in the Effects panel, under the built-in categories." eager/>
 
 ## Where Lumit looks
 
@@ -190,7 +190,7 @@ A plugin that refuses Lumit as its host is usually turned away with `did not loa
 
 ## Where they appear
 
-In the [Effects & presets](/panels/effects-presets/) panel, under the plugin's own declared
+In the [Effects](/panels/effects-presets/) panel, under the plugin's own declared
 grouping as a heading of its own. A plugin declaring no grouping goes under **Plugins**.
 
 From there it groups, folds, searches, stars and drags exactly like a built-in effect.
@@ -218,7 +218,7 @@ the plugin's **Transition** row. A generator replaces the layer's picture.
 **Switch this plugin off**, on the plugin's right-click menu in that panel. It stops being
 offered and stops rendering, and the choice is remembered between launches.
 
-<Shot file="plugins-switch-off.webp" caption="A plugin's right-click menu in the Effects & presets panel." />
+<Shot file="plugins-switch-off.webp" caption="A plugin's right-click menu in the Effects panel." />
 
 An audio plugin is switched off the same way, and wears **This plugin is switched off**.
 
@@ -235,6 +235,8 @@ A plugin that can draw on the graphics card does. **Settings ▸ Preview and cac
 plugins on the graphics card** is on by default. Off, every plugin draws on the CPU, from
 the next frame.
 
+On Windows, compatible CUDA effects and transitions share frame memory directly with Lumit on the same NVIDIA card. Other plugins can still use the graphics card with frames transferred through system memory.
+
 A frame the card fails on is drawn again on the CPU. After two failures the plugin stays on
 the CPU until Lumit is next started.
 
@@ -242,6 +244,8 @@ the CPU until Lumit is next started.
 
 Each plugin bundle runs in a **process of its own**. If it crashes, the frame comes back
 unchanged. The processes close when Lumit quits.
+
+On Windows, when Lumit closes a plugin process it also closes any helpers that process started, including preset browsers. This includes processes used during a scan.
 
 | A plugin has | To |
 | --- | --- |
@@ -274,7 +278,7 @@ A Settings page listing what is installed, and a command to switch a plugin back
 ## Related
 
 - [Effects](/use/effects/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects](/panels/effects-presets/)
 - [Audio plugins](/use/audio-plugins/)
 - [Extensions](/use/extensions/)
 - [Make your own](/make/ofx-plugins/)

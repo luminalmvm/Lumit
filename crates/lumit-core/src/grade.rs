@@ -94,21 +94,20 @@ pub fn write(
         let LayerKind::Sequence { clips } = &layer.kind else {
             return Err(GradeError::UnknownShot);
         };
-        let mut clips = clips.clone();
-        let c = clips
-            .iter_mut()
-            .find(|c| c.id == clip)
+        let at = clips
+            .iter()
+            .position(|c| c.id == clip)
             .ok_or(GradeError::UnknownShot)?;
-        if c.effects == effects && c.grade_versions == versions {
-            return Ok(None);
-        }
-        c.effects = effects;
-        c.grade_versions = versions;
-        return Ok(Some(Op::SetSequenceClips {
-            comp: shot.comp,
-            layer: shot.layer,
-            clips,
-        }));
+        let mut next = clips[at].clone();
+        next.effects = effects;
+        next.grade_versions = versions;
+        return Ok(
+            crate::ops::sequence::Splice::one(clips, at, next).map(|edit| Op::SpliceSequence {
+                comp: shot.comp,
+                layer: shot.layer,
+                edit,
+            }),
+        );
     }
     let mut ops = Vec::new();
     if layer.effects != effects {

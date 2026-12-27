@@ -26,6 +26,7 @@ import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
@@ -56,7 +57,7 @@ List<BridgeEffectInstance> shotHandles(GradeShot shot) => shot.clip == null
     : shot.layer.getClipEffects(clip: shot.clip!, onCompClock: true);
 
 String gradeShotName(LumitUiState ui, GradeShot shot) {
-  final info = ui.model.byId(shot.layer.internallayerId)?.info;
+  final info = ui.model.byId(shot.layer.internallayerId, placement: shot.clip != null)?.info;
   if (info == null) return '';
   for (final c in info.clips) {
     if (c.id == shot.clip) return c.sourceName;
@@ -429,15 +430,11 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
   }
   try {
     makePresetGroup(group: looksGroup);
-    // A clip's grade as the copied text, which is the same document a
-    // preset is; a layer's through the preset writer.
-    writeWhole(file, shot.clip == null
-        ? shot.layer.savePresetParts(
-            name: name,
-            effects: ids,
-            transformKeys: false,
-            textAnimators: false)
-        : shot.layer.copyEffects(effects: ids));
+    writeWhole(file, shot.layer.forGraph(shot.clip).savePresetParts(
+        name: name,
+        effects: ids,
+        transformKeys: false,
+        textAnimators: false));
   } catch (_) {
     // A folder that will not take the file. The document is untouched.
     app.postNotice(l10n.particleSaveFailed, error: true);
@@ -715,10 +712,8 @@ void pickShots(LumitUiState ui, BridgeShot current,
     ];
     // The clip first, then its layer: a Cut timeline that is open keeps a
     // clip only while its layer is the one selected.
-    ui.cutClip.value = (layer: current.layer, clip: clip);
-    ui.cutClips.value = clips;
-    ui.cutOverlap.value = null;
     final ask = {for (final c in clips) c.clip.toString()};
+    ui.selectTimelineClips(ask, primary: clip.toString(), selectLayer: false);
     ui.cutPickRequest.value = ask;
     // Nobody took it: no Cut timeline is open.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -727,8 +722,7 @@ void pickShots(LumitUiState ui, BridgeShot current,
       }
     });
   } else {
-    ui.cutClip.value = null;
-    ui.cutClips.value = const [];
+    ui.clearTimelineClips();
   }
   final layers = <LayerReference>[];
   for (final s in all) {

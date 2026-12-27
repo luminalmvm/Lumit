@@ -422,7 +422,12 @@ impl LayerGraph {
     /// inside the same commit and so inside the same undo step.
     pub fn prune_to(&mut self, effects: &[EffectInstance]) -> bool {
         let alive = |id: &Uuid| effects.iter().any(|e| e.id == *id);
-        let gone = |node: &NodeRef| matches!(node, NodeRef::Effect(id) if !alive(id));
+        let driver = |id: &Uuid| self.nodes.iter().any(|node| node.id == *id);
+        let gone = |node: &NodeRef| match node {
+            NodeRef::Effect(id) => !alive(id),
+            NodeRef::Driver(id) => !driver(id),
+            NodeRef::Source | NodeRef::Out => false,
+        };
         // Members rather than groups: a group that merely *lost* one has still
         // changed, and counting the groups alone would call that no change.
         let members = |g: &Self| {
@@ -439,7 +444,8 @@ impl LayerGraph {
         );
         self.edges.retain(|e| {
             let source_stands = match &e.from {
-                OutputRef::Driver { .. } | OutputRef::SourceMatte => true,
+                OutputRef::Driver { node, .. } => driver(node),
+                OutputRef::SourceMatte => true,
                 OutputRef::EffectData { effect, .. }
                 | OutputRef::EffectOutput { effect }
                 | OutputRef::EffectKey { effect } => alive(effect),
@@ -723,23 +729,22 @@ impl LayerGraph {
                     NodeRef::Source | NodeRef::Out => None,
                 }
                 .ok_or(GraphError::UnknownNode)?;
-                let def = Self::def_of(inst)?;
-                def.schema()
-                    .params
-                    .iter()
-                    .chain(def.derived(inst))
+                let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)
+                    .ok_or(GraphError::UnknownNode)?;
+                let input = def
+                    .rows(inst)
                     .find(|p| p.id == port)
                     .and_then(|p| p.kind.port_type())
                     // A **declared data input** beside the schema's
                     // parameters: wire-only, with no stored value to fall
                     // back on, which is why `InputRef::Param` needs no new arm
                     // to reach it.
-                    .or_else(|| def.signature().input(port))
-                    .ok_or(if crate::fx::effects::custom_shader::unread(inst) {
-                        GraphError::UnknownNode
-                    } else {
-                        GraphError::UnknownPort
-                    })
+                    .or_else(|| def.fixed()?.signature().input(port));
+                input.ok_or(if crate::fx::effects::custom_shader::unread(inst) {
+                    GraphError::UnknownNode
+                } else {
+                    GraphError::UnknownPort
+                })
             }
         }
     }

@@ -14,6 +14,7 @@ import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -49,7 +50,6 @@ Future<void> main() async {
   for (final file in ['Music.wav', 'Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   project.importFootage(path: '$fixtures/Logo.png');
@@ -99,22 +99,15 @@ Future<void> main() async {
 
   await tapKey('settings-close', settle: 1.5);
 
-  unawaited(showExportDialogFrb(
-    context: _context,
-    comp: comp,
-    picker: () async => 'D:/Projects/Northern lights/Opening titles.mp4',
-  ));
-  await pause(2);
-  await tapKey('export-choose', settle: 1.5);
-  await captureUi('export.png', scale: 2, crop: _window(tall: true));
+  await openExportForShots(_context, comp);
+  await captureUi('export.png',
+      scale: 2, crop: boxOfType(ExportSettingsPanel));
 
   await tapKey('export-add-to-queue', settle: 2.5);
-  unawaited(showExportQueueFrb(context: _context));
-  await pause(2.5);
-  await captureUi('export-queue.png', scale: 2, crop: _window());
-  // Only the queue window is closed here: *Add to queue* shuts the export
-  // dialogue behind it on its way out, so there is nothing left to dismiss.
-  await tapKey('export-queue-close', settle: 1.5);
+  await captureUi('export-queue.png',
+      scale: 2, crop: boxOfType(ExportQueuePanel));
+  ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+  await pause(1.5);
 
   // ---- Shot: the crash-recovery dialogue -----------------------------------
   // Real autosaves, written by the engine's own rotating autosave beside a real
@@ -150,11 +143,7 @@ Future<void> main() async {
 /// are five different sizes. Named rather than typed because the surface a
 /// dialogue opens on is `showLumitModal`'s own private window (a movable,
 /// resizable one), and a sweep cannot write that class down.
-/// [tall] keeps the full height of the app window and narrows only the sides.
-/// The export settings are the one dialogue that draws past the box it lays
-/// itself out in — its footer sits below the window's own bottom edge — and a
-/// crop taken at the box cuts the EXPORT button off the picture.
-Rect _window({bool tall = false}) {
+Rect _window() {
   final root = shotRootKey.currentContext!.findRenderObject()! as RenderBox;
   final screen = Offset.zero & root.size;
   // The span rather than the box: the dialogue's Stack has children wider than
@@ -162,9 +151,5 @@ Rect _window({bool tall = false}) {
   // inside the dialogue and sliced the close button down the middle.
   final box = spanOfTypeNamed('Stack', under: '_MovableWindow');
   if (box == null) return screen;
-  final margin = box.inflate(56);
-  return (tall
-          ? Rect.fromLTRB(margin.left, 0, margin.right, screen.bottom)
-          : margin)
-      .intersect(screen);
+  return box.inflate(56).intersect(screen);
 }

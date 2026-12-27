@@ -51,7 +51,7 @@ pub enum ModuleError {
     BadPath,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleEntry {
     pub id: String,
     pub name: String,

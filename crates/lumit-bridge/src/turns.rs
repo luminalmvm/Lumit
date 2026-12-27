@@ -92,7 +92,7 @@ pub(crate) fn raise_timer_resolution() {}
 /// to be background work at low clocks ("efficiency mode") and may ignore its
 /// timer resolution request, so a 1 ms sleep lasts a whole 15.6 ms tick. Both
 /// land on a frame: the worker waits for the graphics card several times a
-/// frame (the present, the D3D11 hop, a read-back), and each wait that sleeps
+/// frame (the present, the viewer handoff, a read-back), and each wait that sleeps
 /// then sleeps a tick. Lumit is an editor somebody is looking at, so it asks
 /// for neither, as a video player does. A refusal is harmless: things stay as
 /// they were.
@@ -138,6 +138,90 @@ pub(crate) fn opt_out_of_power_throttling() {
 #[cfg(not(windows))]
 pub(crate) fn opt_out_of_power_throttling() {}
 
+/// Whether the machine was asked to save power: Battery saver on Windows, the
+/// `low-power` profile on Linux, Low Power Mode on macOS. Asked now and then.
+pub(crate) fn power_saver() -> bool {
+    const ASKED_EVERY: Duration = Duration::from_secs(5);
+    thread_local! {
+        static SAVER: std::cell::Cell<Option<(web_time::Instant, bool)>> =
+            const { std::cell::Cell::new(None) };
+    }
+    SAVER.with(|kept| match kept.get() {
+        Some((at, on)) if at.elapsed() < ASKED_EVERY => on,
+        _ => {
+            let on = power_saver_now();
+            kept.set(Some((web_time::Instant::now(), on)));
+            on
+        }
+    })
+}
+
+#[cfg(windows)]
+fn power_saver_now() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut power = SYSTEM_POWER_STATUS::default();
+    // SAFETY: as in `opt_out_of_power_throttling`.
+    unsafe { GetSystemPowerStatus(&mut power) }.is_ok() && power.SystemStatusFlag == 1
+}
+
+#[cfg(target_os = "linux")]
+fn power_saver_now() -> bool {
+    std::fs::read_to_string("/sys/firmware/acpi/platform_profile")
+        .is_ok_and(|profile| profile.trim() == "low-power")
+}
+
+/// `NSProcessInfo`, macOS 12 and later: asked only where the method is there.
+#[cfg(target_os = "macos")]
+pub(crate) fn power_saver_now() -> bool {
+    use std::ffi::{c_char, c_void};
+
+    type Id = *mut c_void;
+    type Get = unsafe extern "C" fn(Id, Id) -> Id;
+    type Responds = unsafe extern "C" fn(Id, Id, Id) -> i8;
+    type Flag = unsafe extern "C" fn(Id, Id) -> i8;
+
+    #[link(name = "Foundation", kind = "framework")]
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> Id;
+        fn sel_registerName(name: *const c_char) -> Id;
+        fn objc_msgSend();
+        fn objc_autoreleasePoolPush() -> *mut c_void;
+        fn objc_autoreleasePoolPop(pool: *mut c_void);
+    }
+    // SAFETY: as in `claim::bring_forward`: NUL-terminated literal names, and
+    // `objc_msgSend` called through the signature of each method it sends — a
+    // class method answering the shared object, `respondsToSelector:` taking a
+    // selector and answering a BOOL, and the BOOL property itself, sent only
+    // after the object said it has it. The pool is opened and drained here.
+    unsafe {
+        let pool = objc_autoreleasePoolPush();
+        let send = objc_msgSend as unsafe extern "C" fn();
+        let get = std::mem::transmute::<unsafe extern "C" fn(), Get>(send);
+        let responds = std::mem::transmute::<unsafe extern "C" fn(), Responds>(send);
+        let flag = std::mem::transmute::<unsafe extern "C" fn(), Flag>(send);
+        let info = get(
+            objc_getClass(c"NSProcessInfo".as_ptr()),
+            sel_registerName(c"processInfo".as_ptr()),
+        );
+        let low_power = sel_registerName(c"isLowPowerModeEnabled".as_ptr());
+        let on = !info.is_null()
+            && responds(
+                info,
+                sel_registerName(c"respondsToSelector:".as_ptr()),
+                low_power,
+            ) != 0
+            && flag(info, low_power) != 0;
+        objc_autoreleasePoolPop(pool);
+        on
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn power_saver_now() -> bool {
+    false
+}
+
 /// Whether Lumit's window is the one in front, as the interface last said.
 /// In front until told otherwise, which is how Lumit starts.
 static IN_FRONT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -147,6 +231,10 @@ static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// Whether Windows is now left to throttle this process, as last applied.
 /// Not at start: the worker opts out as it starts.
 static THROTTLE_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn in_background() -> bool {
+    !IN_FRONT.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub(crate) fn window_in_front(front: bool) {
     IN_FRONT.store(front, std::sync::atomic::Ordering::Relaxed);

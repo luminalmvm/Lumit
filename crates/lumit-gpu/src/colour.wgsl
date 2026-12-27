@@ -37,8 +37,7 @@ struct ViewParams {
     /// 0 off, 1 on. A fixed curve, no measurement, no carried state — the
     /// picture at a frame never depends on which frame preceded it.
     tone_map: u32,
-    _pad0: f32,
-    _pad1: f32,
+    origin: vec2<u32>,
 };
 
 /// Rec. 709 luminance, the working space's own primaries (docs/06 §3).
@@ -71,6 +70,11 @@ fn tone_map_rgb(c: vec3<f32>) -> vec3<f32> {
 @fragment
 fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
     return shade(in);
+}
+
+@fragment
+fn fs_snapshot(in: VsOut) -> @location(0) vec4<f32> {
+    return textureLoad(src, vec2<u32>(in.pos.xy) + view.origin, 0);
 }
 
 fn decoded(s: vec4<f32>) -> vec4<f32> {
