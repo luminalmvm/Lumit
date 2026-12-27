@@ -682,7 +682,8 @@ fn comp_walk(
     let _on = lumit_core::expression::OnLayer::at(
         lumit_core::model::comp_context(doc, comp, t_comp),
         t_comp,
-    );
+    )
+    .on_frame(with.on.map(|_| (comp.id, frame_t)));
     let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
     // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;

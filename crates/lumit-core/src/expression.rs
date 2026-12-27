@@ -138,7 +138,7 @@ thread_local! {
     static ON_FRAME: Cell<Option<(Uuid, f64)>> = const { Cell::new(None) };
 }
 
-type Frame = Option<(Uuid, f64)>;
+pub type Frame = Option<(Uuid, f64)>;
 
 #[must_use]
 pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>, Frame);
@@ -150,6 +150,13 @@ impl OnLayer {
             ON_FRAME.set(Some((comp, context.comp_time)));
         }
         Self(ON_LAYER.replace(Some((context, lt))), frame)
+    }
+
+    pub fn on_frame(self, frame: Frame) -> Self {
+        if frame.is_some() {
+            ON_FRAME.set(frame);
+        }
+        self
     }
 
     pub fn none() -> Self {

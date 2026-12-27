@@ -194,9 +194,9 @@ pub(super) fn feed_layer_clocked(
             h.update(&(i as u32).to_le_bytes());
             h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
             let (whole, seen_at) = clocks.seen_then(comp, &m, t);
-            let comp = &*clocks.on_clock(comp, m.on);
             let seen = (&*whole, seen_at);
-            crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
+            crate::lights::feed_view_then(h, doc, seen, (comp, m.beside(t)), stamper);
+            let comp = &*clocks.on_clock(comp, m.on);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }

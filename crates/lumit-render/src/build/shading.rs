@@ -44,10 +44,14 @@ pub fn shading_lights(
         return Vec::new();
     }
     let encoded = comp.lighting == lumit_core::model::CompLighting::AfterEffects { linear: false };
-    let read = lumit_core::model::context_reader(context, t_comp);
-    let mut lights = comp.lights_at(
-        t_comp,
-        &read,
+    let scene = context.scene();
+    let (seen, at) = match &scene {
+        Some((seen, at)) if *at != t_comp => (&**seen, *at),
+        _ => (comp, t_comp),
+    };
+    let mut lights = seen.lights_at(
+        at,
+        &lumit_core::model::context_reader(context, at),
         crate::track::solves_for(&context.document),
         context.document.colour_mixing,
     );
@@ -55,6 +59,8 @@ pub fn shading_lights(
         lights.retain(|l| l.shadow_darkness > 0.0);
     }
     if lights.len() > lumit_gpu::fx::lighting::MAX_LIT_LIGHTS {
+        let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t_comp);
+        let read = lumit_core::model::context_reader(context, own);
         let (lx, ly) = (
             read(layer, &layer.transform.position_x),
             read(layer, &layer.transform.position_y),
