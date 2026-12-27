@@ -3101,6 +3101,7 @@ mod tests {
     mod alpha;
     mod crop;
     mod default_tags;
+    mod device_loss;
     mod spec_check;
     mod viewer_projection;
 }

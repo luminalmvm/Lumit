@@ -257,19 +257,27 @@ pub(super) fn frames(
         // card has finished with everything before it, on a new device if it
         // was lost. One that still can't be drawn fails the export: a file is
         // never written with a frame missing from it.
+        let broken = std::cell::Cell::new(false);
         let guarded = |renderer: &mut crate::headless::HeadlessRenderer,
                        src: usize|
          -> Result<Result<Rendered, String>, String> {
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
             let _ = crate::gpufx::ofx::take_missed();
-            let frame = render(renderer, src);
+            let drawn =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(renderer, src)));
+            broken.set(drawn.is_err());
             // A frame bigger than the whole budget is still drawn, but if the
             // card then had no room, that is the reason given.
             let over = (renderer.frames_over_budget() != over_before)
                 .then(|| renderer.over_budget())
                 .flatten();
-            match renderer.faults() {
+            let fault = renderer.faults();
+            let frame = match drawn {
+                Err(panic) if fault.is_none() => std::panic::resume_unwind(panic),
+                drawn => drawn.unwrap_or_else(|_| Err("it stopped partway".into())),
+            };
+            match fault {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
                 Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
                 None => match (frame, over) {
@@ -292,13 +300,14 @@ pub(super) fn frames(
                     std::io::stderr(),
                     "export: drawing frame {src} again ({why})"
                 );
-                if renderer.device_lost() {
-                    *renderer = open()?;
-                    reopened.set(true);
-                } else {
+                if !renderer.device_lost() {
                     renderer.clear_frame_textures();
                     renderer.drop_attachments();
                     renderer.settle_gpu();
+                }
+                if renderer.device_lost() || broken.take() {
+                    *renderer = open()?;
+                    reopened.set(true);
                 }
                 why = match guarded(renderer, src)? {
                     Err(why) => why,

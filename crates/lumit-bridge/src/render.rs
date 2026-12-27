@@ -133,7 +133,12 @@ pub(crate) fn with_ready<R>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
 ) -> Option<R> {
     let mutex = RENDERER.get_or_init(|| Mutex::new(Slot::Uninit));
-    let mut guard = mutex.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut guard = mutex.lock().unwrap_or_else(|poison| {
+        let mut slot = poison.into_inner();
+        *slot = Slot::Uninit;
+        mutex.clear_poison();
+        slot
+    });
     // A device that has been lost takes this renderer with it. The
     // worker rebuilds its own; this one is rebuilt by putting the slot back to
     // where the first call finds it, which is the same road and no new one.
