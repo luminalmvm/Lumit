@@ -1,7 +1,7 @@
 use super::*;
 
-pub(super) fn bridge_params(
-    params: impl Iterator<Item = lumit_core::fx::schema::Parameter<&'static str>>,
+pub(super) fn bridge_params<'a>(
+    params: impl Iterator<Item = lumit_core::fx::schema::Parameter<&'a str>>,
 ) -> Vec<BridgeParamInfo> {
     use lumit_core::fx::schema::ParamKind;
 
