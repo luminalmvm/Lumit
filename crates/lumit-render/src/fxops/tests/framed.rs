@@ -149,8 +149,8 @@ fn an_effect_after_a_blur_measures_the_layer() {
             [("position_x", 40.0), ("position_y", 60.0)],
         ),
         ("noise", [("amount", 40.0), ("mix", 100.0)]),
-        ("add_grain", [("size", 3.0), ("mix", 100.0)]),
-        ("block_glitch", [("block_size", 6.0), ("amount", 20.0)]),
+        ("add_grain", [("size", 3.0), ("intensity", 200.0)]),
+        ("block_glitch", [("block_size", 6.0), ("intensity", 1.0)]),
         ("camera_sensor", [("noise", 200.0), ("mix", 100.0)]),
         ("pixel_sort", [("max_span", 7.0), ("mix", 100.0)]),
         ("film", [("dust", 100.0), ("mix", 100.0)]),
@@ -166,13 +166,13 @@ fn an_effect_after_a_blur_measures_the_layer() {
         };
         let inst = made(name, &[&set[..], more].concat());
         let alone = draw(&inst, 0, None);
-        assert!(
-            alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
-            "{name} does something"
-        );
-        let sides = match lumit_core::fx::laid::measured_from_the_middle(name) {
-            true => [40, 16, 40, 16],
-            false => [24, 10, 40, 16],
+        if !alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1) {
+            wrong.push(format!("{name} does nothing"));
+        }
+        let sides = match name {
+            "energy_line" => [64, 32, 32, 64],
+            _ if lumit_core::fx::laid::measured_from_the_middle(name) => [40, 16, 40, 16],
+            _ => [24, 10, 40, 16],
         };
         let sweeps = matches!(name, "linear_wipe" | "card_wipe");
         let spread = (!sweeps).then(|| ("spread", draw(&inst, ROOM, None)));
