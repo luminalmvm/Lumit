@@ -18,6 +18,7 @@ pub mod film;
 pub mod flare;
 pub mod follow;
 pub mod labels;
+pub mod laid;
 pub mod lens;
 pub mod lens_blur;
 pub mod lens_fan;
@@ -47,6 +48,7 @@ pub mod schema;
 pub mod settle;
 pub mod shader;
 pub mod shape_points;
+pub mod spatial;
 pub mod styles;
 pub mod temporal;
 

@@ -1,0 +1,148 @@
+use super::*;
+use lumit_core::model::{Composition, LinearColour, ProjectItem};
+use lumit_core::time::{Duration, FrameRate, Rational};
+
+fn run_with(queue: Vec<Item>) -> Run {
+    Run {
+        state: super::super::State::Idle,
+        handle: None,
+        child: None,
+        next_id: queue.len() as u32 + 1,
+        queue,
+        groups: Vec::new(),
+        running: false,
+        current: None,
+        direct_unread: false,
+        awake: None,
+        landed_jobs: Vec::new(),
+    }
+}
+
+fn item(id: u32, doc: &Arc<Document>, comp: Uuid, state: ItemState) -> Item {
+    Item {
+        id,
+        relinks: Vec::new(),
+        comp_name: format!("comp {id}"),
+        source: Source::Document(doc.clone()),
+        comp,
+        spec: BridgeExportSpec::default(),
+        out_path: format!("out_{id}.mp4"),
+        state,
+        paused: false,
+        armed: false,
+        started: None,
+        version: Vec::new(),
+        group: None,
+    }
+}
+
+fn project() -> (Arc<Document>, Uuid) {
+    let mut doc = Document::new();
+    let id = Uuid::now_v7();
+    let comp = Composition {
+        id,
+        name: "Scene".into(),
+        width: 32,
+        height: 16,
+        frame_rate: FrameRate::new(30, 1).unwrap(),
+        duration: Duration(Rational::new(1, 1).unwrap()),
+        background: LinearColour::BLACK,
+        work_area: None,
+        layers: Vec::new(),
+        groups: Vec::new(),
+        markers: Vec::new(),
+        motion_blur: Default::default(),
+        graph: None,
+        master_volume_db: 0.0,
+        master_keys: None,
+        master_automation: Default::default(),
+        loudness_target: None,
+        lighting: Default::default(),
+        blending: Default::default(),
+        sound_mix: false,
+        beat_grid: None,
+        extra: Default::default(),
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    (Arc::new(doc), id)
+}
+
+fn store(dir: &Path) -> Store {
+    Store {
+        dir: dir.to_owned(),
+        held: Vec::new(),
+    }
+}
+
+fn names(run: &Run) -> Vec<&str> {
+    run.queue.iter().map(|i| i.comp_name.as_str()).collect()
+}
+
+fn snapshots(dir: &Path) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .filter(|f| {
+            let name = f.as_ref().unwrap().file_name();
+            name.to_string_lossy().ends_with(SNAPSHOT)
+        })
+        .count()
+}
+
+#[test]
+fn a_saved_queue_comes_back_without_its_finished_or_broken_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let (doc, comp) = project();
+    let (other, elsewhere) = project();
+    let done = ItemState::Done {
+        seconds: 1,
+        bytes: 1,
+    };
+    let run = run_with(vec![
+        item(1, &doc, comp, ItemState::Waiting),
+        item(2, &doc, comp, ItemState::Running),
+        item(3, &other, elsewhere, done),
+        item(4, &doc, comp, ItemState::Failed("no room".into())),
+        item(5, &doc, comp, ItemState::Waiting),
+        item(6, &doc, comp, ItemState::Waiting),
+    ]);
+    let mut first = store(dir.path());
+    first.save(Queue::capture(&run)).unwrap();
+    first.save(Queue::capture(&run)).unwrap();
+    assert_eq!(snapshots(dir.path()), 1);
+
+    let file = dir.path().join(QUEUE);
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let jobs = saved["jobs"].as_array_mut().unwrap();
+    assert_eq!(jobs.len(), 5);
+    jobs[0]["spec"].as_object_mut().unwrap().remove("metadata");
+    jobs[3]["comp"] = Value::String(elsewhere.to_string());
+    jobs[4]["path"] = Value::Null;
+    std::fs::write(&file, saved.to_string()).unwrap();
+
+    let mut back = run_with(Vec::new());
+    store(dir.path()).load().install(&mut back);
+    assert_eq!(names(&back), ["comp 1", "comp 2", "comp 4"]);
+    assert!(!back.queue[0].paused);
+    assert!(back.queue[1].paused && matches!(back.queue[1].state, ItemState::Waiting));
+    assert!(matches!(back.queue[2].state, ItemState::Failed(_)));
+}
+
+#[test]
+fn an_unreadable_queue_is_set_aside_and_the_next_one_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join(QUEUE);
+    std::fs::write(&file, b"{\"jobs\": [").unwrap();
+    let mut store = store(dir.path());
+    assert!(store.load().jobs.is_empty());
+    assert!(!file.exists() && dir.path().join(UNREADABLE).exists());
+
+    let (doc, comp) = project();
+    let run = run_with(vec![item(1, &doc, comp, ItemState::Waiting)]);
+    store.save(Queue::capture(&run)).unwrap();
+    assert_eq!(store.load().jobs.len(), 1);
+    let backup = dir.path().join("edit.queued.lum.backup");
+    std::fs::write(&backup, b"mine").unwrap();
+    store.save(Queue::default()).unwrap();
+    assert_eq!(snapshots(dir.path()), 0);
+    assert_eq!(std::fs::read(backup).unwrap(), b"mine");
+}

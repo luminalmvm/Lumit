@@ -1,4 +1,6 @@
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -43,6 +45,37 @@ import 'timeline_metrics_frb.dart';
 Widget timelineChromeControl(LumitTheme t, Widget child) {
   final height = t.density.timelineChromeControl;
   return height == null ? child : SizedBox(height: height, child: child);
+}
+
+class TimelinePlaybackRate extends StatelessWidget {
+  const TimelinePlaybackRate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    return ValueListenableBuilder<(int, int)>(
+      valueListenable: ui.playbackRate,
+      builder: (context, rate, _) {
+        final (speed, slow) = rate;
+        if (speed == 0) return const SizedBox.shrink();
+        final t = ThemeScope.of(context).theme;
+        final amount = slow == 1
+            ? '${speed.abs()}'
+            : speed.abs() == 1
+                ? '1/$slow'
+                : '${speed.abs() / slow}';
+        return Padding(
+          padding: const EdgeInsetsDirectional.only(start: 8),
+          child: Text(
+            l10n.timelinePlaybackRate(speed < 0 ? '−$amount' : amount),
+            key: const ValueKey('timeline-playback-rate'),
+            textDirection: TextDirection.ltr,
+            style: t.mono.copyWith(fontSize: 11, color: t.textPrimary),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// The outline's toolbar (docs/07 §4.1, §12A.1): the timecode and frame
@@ -118,7 +151,8 @@ class Toolbar extends StatelessWidget {
                       key: const ValueKey('tl-timecode'),
                       frame: frame,
                       startFrame: start,
-                      lastFrame: lastFrame,
+                      lastFrame: 0x7fffffff,
+                      longest: math.max(frame, lastFrame),
                       fpsNum: fpsNum,
                       fpsDen: fpsDen,
                       inFrames: inFrames,
@@ -132,7 +166,7 @@ class Toolbar extends StatelessWidget {
                   timelineChromeControl(
                     t,
                     TimeReadout(
-                      key: const ValueKey('tl-frame'),
+                      key: const ValueKey('tl-frame'), minFrame: 0, maxFrame: 0x7fffffff,
                       frame: frame,
                       format: (f) => '${f + start}',
                       widthChars:
@@ -144,8 +178,6 @@ class Toolbar extends StatelessWidget {
                         null => null,
                       },
                       onCommit: onSeek,
-                      minFrame: 0,
-                      maxFrame: lastFrame,
                       tooltip: l10n.tipFrameNumber,
                       editFormat: (f) => '${f + start}',
                     )),
@@ -161,10 +193,14 @@ class Toolbar extends StatelessWidget {
             ' / ${model.durationFrames}',
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
           ),
-          // The search well, between the frame counter and the mode tabs
-          // (§12A.1), with the outline's own [outlineGap] of air at each side:
-          // the rhythm the compose boxes keep from one another in the rows
-          // below.
+          const TimelinePlaybackRate(),
+          // The search well, stretched between the frame counter and the mode
+          // tabs (§12A.1) — with the outline's own [outlineGap] of air at each
+          // side (owner, desktop testing). It had the chrome row's 2, which is
+          // the gap between two chips of one run; a well is not a chip in a
+          // run, and at 2 it read as being wedged between the counter and the
+          // tabs. The 8 is the rhythm the compose boxes keep from one another
+          // in the rows below, so the panel breathes the same everywhere.
           const SizedBox(width: outlineGap),
           // A search box, not a bar: it keeps to a field's width and leaves
           // the rest of the row empty, so it reads as the box it is.
@@ -190,39 +226,45 @@ class Toolbar extends StatelessWidget {
           // is in force where two small glyphs made the reader guess.
           // Lantern draws the pair on the header line instead.
           if (t.shape != ThemeShape.lantern)
-            Segment(
-              key: const ValueKey('tl-mode-tabs'),
-              tall: t.density.timelineChromeControl ?? 16,
-              children: [
-                _modeTab(
-                  context,
-                  keyName: 'tl-view-lanes',
-                  label: l10n.timelineModeLayers,
-                  tip: l10n.tipLaneView,
-                  active: mode == TimelineMode.layers,
-                  onPressed: () => onMode(TimelineMode.layers),
-                ),
-                _modeTab(
-                  context,
-                  // Keeps the key the old Graph toolbar button had, so the
-                  // graph editor's own tests and muscle memory both still
-                  // find it.
-                  keyName: 'tl-graph',
-                  label: l10n.timelineModeGraph,
-                  tip: l10n.tipGraphView,
-                  active: mode == TimelineMode.graph,
-                  onPressed: () => onMode(TimelineMode.graph),
-                ),
-              ],
-            ),
+            modeTabs(context, mode, onMode),
         ],
       ),
     );
   }
 
-  /// One of the mode segments. **No accent**: §3.1's accent list is closed, and
-  /// a mode segment is not on it — which is in force reads from the frame.
-  Widget _modeTab(
+  /// One of the three mode segments. The one in force wears the secondary
+  /// button's outline and a `kickerOn` label; the others are frameless and
+  /// muted. **No accent**: §3.1's accent list is closed, and a mode segment is
+  /// not on it — which of the three is in force reads from the frame.
+  static Widget modeTabs(BuildContext context, TimelineMode mode,
+          ValueChanged<TimelineMode> onMode) =>
+      Segment(
+        key: const ValueKey('tl-mode-tabs'),
+        tall: ThemeScope.of(context).theme.density.timelineChromeControl ?? 16,
+        children: [
+          _modeTab(
+            context,
+            keyName: 'tl-view-lanes',
+            label: l10n.timelineModeLayers,
+            tip: l10n.tipLaneView,
+            active: mode == TimelineMode.layers,
+            onPressed: () => onMode(TimelineMode.layers),
+          ),
+          _modeTab(
+            context,
+            // Keeps the key the old Graph toolbar button had, so the
+            // graph editor's own tests and muscle memory both still
+            // find it.
+            keyName: 'tl-graph',
+            label: l10n.timelineModeGraph,
+            tip: l10n.tipGraphView,
+            active: mode == TimelineMode.graph,
+            onPressed: () => onMode(TimelineMode.graph),
+          ),
+        ],
+      );
+
+  static Widget _modeTab(
     BuildContext context, {
     required String keyName,
     required String label,
@@ -495,7 +537,7 @@ List<(String, String)> _newLayerKinds() => [
       ('layer.new.adjustment', l10n.menuAdjustment),
       ('layer.new.null', l10n.menuNull),
       ('layer.new.group', l10n.groupDefaultName),
-      ('layer.new.sequence', l10n.menuSequence),
+      ('layer.new.sequence', l10n.cutInsertVideoTrack),
       ('layer.new.bus', l10n.menuBus),
     ];
 

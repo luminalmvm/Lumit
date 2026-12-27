@@ -4,7 +4,7 @@ use rsmpeg::ffi;
 use rsmpeg::swscale::SwsContext;
 
 use super::{
-    copy_tight_rows, is_float, unsafe_data_slice, unsafe_plane_slice, DecodedFrame, PixelFormat,
+    copy_tight_rows, unsafe_data_slice, unsafe_plane_slice, DecodedFrame, LumaFrame, PixelFormat,
 };
 use crate::MediaError;
 
@@ -34,6 +34,7 @@ pub(super) struct Scalers {
     /// Let go of while the decoder sits idle, so only decoders in use hold one.
     out: Option<AVFrame>,
     repack: Option<(Shape, ffi::AVPixelFormat, SwsContext)>,
+    repack_frames: Vec<AVFrame>,
 }
 
 impl Scalers {
@@ -139,10 +140,9 @@ impl Scalers {
     /// are small and stay.
     pub(super) fn let_go_of_rgba(&mut self) {
         self.out = None;
+        self.repack_frames.clear();
     }
 
-    /// `src` in the planar `format` with no value changed. The frame is not
-    /// kept, as it is held on as the decoder's last picture.
     pub(super) fn repack(
         &mut self,
         src: &AVFrame,
@@ -151,24 +151,80 @@ impl Scalers {
         let shape = Shape::of(src, src.width, src.height);
         let kept = match self.repack.take() {
             Some(kept) if (kept.0, kept.1) == (shape, format) => kept,
-            _ => (shape, format, repack_context(src, format)?),
+            _ => {
+                self.repack_frames.clear();
+                (shape, format, repack_context(src, format)?)
+            }
         };
         let (_, _, sws) = self.repack.insert(kept);
-        let mut out = AVFrame::new();
-        out.set_width(src.width);
-        out.set_height(src.height);
-        out.set_format(format);
-        out.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
-        sws.scale_frame(src, 0, src.height, &mut out)?;
-        // SAFETY: both frames are valid and ours; this copies plain fields and
-        // side data, never the planes.
+        // The last decoded picture can still be held by the caller. Reuse
+        // only planes with no other references, keeping at most two sets.
+        let free = self
+            .repack_frames
+            .iter()
+            .position(|f| f.is_writable().unwrap_or(false));
+        let mut planes = match free {
+            Some(i) => self.repack_frames.swap_remove(i),
+            None => scaled_frame(src.width, src.height, format)?,
+        };
+        sws.scale_frame(src, 0, src.height, &mut planes)?;
+        let mut out = planes.clone();
+        if self.repack_frames.len() == 2 {
+            self.repack_frames.remove(0);
+        }
+        self.repack_frames.push(planes);
+        // Copy metadata onto the returned frame alone. Reusable planes carry
+        // no previous picture's side data into this one.
+        // SAFETY: both frames are valid and ours; no pixel buffer is changed.
         #[allow(unsafe_code)]
         unsafe {
             ffi::av_frame_copy_props(out.as_mut_ptr(), src.as_ptr());
         }
         Ok(out)
     }
+}
+
+pub(super) fn convert_luma(frame: &AVFrame) -> Result<LumaFrame, MediaError> {
+    let (w, h) = (frame.width, frame.height);
+    let mut sws = SwsContext::get_context(
+        w,
+        h,
+        frame.format,
+        w,
+        h,
+        ffi::AV_PIX_FMT_GRAY8,
+        ffi::SWS_POINT,
+        None,
+        None,
+        None,
+    )
+    .ok_or_else(|| MediaError::Ffmpeg("gray8 context creation failed".into()))?;
+    let mut out = AVFrame::new();
+    out.set_width(w);
+    out.set_height(h);
+    out.set_format(ffi::AV_PIX_FMT_GRAY8);
+    out.alloc_buffer()
+        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+    sws.scale_frame(frame, 0, h, &mut out)?;
+
+    let stride = usize::try_from(out.linesize[0]).unwrap_or(0);
+    let width = u32::try_from(w).unwrap_or(0);
+    let height = u32::try_from(h).unwrap_or(0);
+    let row_bytes = width as usize;
+    let buf_len = stride
+        .checked_mul(height as usize)
+        .ok_or_else(|| MediaError::Ffmpeg("luma frame buffer size overflow".into()))?;
+    let data = unsafe_data_slice(&out, buf_len)?;
+    let tight = copy_tight_rows(data, stride, row_bytes, height as usize)?;
+    Ok(LumaFrame {
+        width,
+        height,
+        luma: tight.iter().map(|v| f32::from(*v) / 255.0).collect(),
+    })
+}
+
+pub(super) fn is_float(format: i32) -> bool {
+    crate::probe::pix_fmt_flag(format, ffi::AV_PIX_FMT_FLAG_FLOAT)
 }
 
 fn scale_context(
@@ -404,6 +460,10 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32, ranged: bool) -> Result<Option<Vec<
                 #[allow(unsafe_code)]
                 return unsafe {
                     match bytes {
+                        1 if !alpha && across == 1 && w.is_multiple_of(8) => {
+                            frame.fill_subsampled_8bit(top, out);
+                            Ok(())
+                        }
                         1 => frame.fill_avx2::<1>(top, out),
                         _ => frame.fill_avx2::<2>(top, out),
                     }
@@ -447,6 +507,70 @@ impl Planes<'_> {
             .get(r.saturating_mul(self.strides[i])..)
             .and_then(|p| p.get(..bytes))
             .ok_or_else(|| MediaError::Ffmpeg("YUV plane shorter than its rows".into()))
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn fill_subsampled_8bit(&self, top: usize, rgba: &mut [u8]) {
+        use std::arch::x86_64::*;
+        let m = &self.m;
+        let ky = _mm256_set1_epi32(m.ky);
+        let oy = _mm256_set1_epi32(m.oy);
+        let grey = _mm256_set1_epi32(m.grey);
+        let rv = _mm256_set1_epi32(m.rv);
+        let gu = _mm256_set1_epi32(m.gu);
+        let gv = _mm256_set1_epi32(m.gv);
+        let bu = _mm256_set1_epi32(m.bu);
+        let zero = _mm256_setzero_si256();
+        let limit = _mm256_set1_epi32(255);
+        let alpha = _mm256_set1_epi32(-16777216);
+        let chroma = |four: [u8; 4]| {
+            let bytes = _mm_cvtsi32_si128(i32::from_ne_bytes(four));
+            _mm256_sub_epi32(_mm256_cvtepu8_epi32(_mm_unpacklo_epi8(bytes, bytes)), grey)
+        };
+        let code = |v| _mm256_min_epi32(limit, _mm256_max_epi32(zero, _mm256_srai_epi32::<16>(v)));
+        // Plane lengths and positive strides were checked by yuv_to_rgba.
+        for (row, dst) in rgba.chunks_exact_mut(self.w * 4).enumerate() {
+            let row = top + row;
+            let y = &self.planes[0][row * self.strides[0]..][..self.w];
+            let sub = row >> self.down;
+            let u = &self.planes[1][sub * self.strides[1]..][..self.cw];
+            let v = &self.planes[2][sub * self.strides[2]..][..self.cw];
+            for (((dst, y), u), v) in dst
+                .as_chunks_mut::<32>()
+                .0
+                .iter_mut()
+                .zip(y.as_chunks::<8>().0)
+                .zip(u.as_chunks::<4>().0)
+                .zip(v.as_chunks::<4>().0)
+            {
+                let luma = _mm256_cvtepu8_epi32(_mm_cvtsi64_si128(i64::from_ne_bytes(*y)));
+                let l = _mm256_add_epi32(_mm256_mullo_epi32(luma, ky), oy);
+                let u = chroma(*u);
+                let v = chroma(*v);
+                let red = code(_mm256_add_epi32(l, _mm256_mullo_epi32(v, rv)));
+                let green = code(_mm256_add_epi32(
+                    l,
+                    _mm256_add_epi32(_mm256_mullo_epi32(u, gu), _mm256_mullo_epi32(v, gv)),
+                ));
+                let blue = code(_mm256_add_epi32(l, _mm256_mullo_epi32(u, bu)));
+                let pixel = _mm256_or_si256(
+                    alpha,
+                    _mm256_or_si256(
+                        red,
+                        _mm256_or_si256(
+                            _mm256_slli_epi32::<8>(green),
+                            _mm256_slli_epi32::<16>(blue),
+                        ),
+                    ),
+                );
+                // SAFETY: dst is one complete 32-byte group; the store is unaligned.
+                #[allow(unsafe_code)]
+                unsafe {
+                    _mm256_storeu_si256(dst.as_mut_ptr().cast(), pixel);
+                }
+            }
+        }
     }
 
     /// Integer sums, so the AVX2 build gives the same codes in half the time.
@@ -561,8 +685,19 @@ pub(super) struct Matrix {
     pub(super) bu: i32,
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(super) fn vulkan_shader_matrix(matrix: i32, full_range: bool, depth: u32) -> [i32; 8] {
+    // The CPU reader expands high-depth planes to 16 bits and takes the upper 12.
+    let m = Matrix::with_steps(matrix, full_range, false, if depth == 8 { 1 } else { 16 });
+    [m.grey, m.ky, m.oy, m.rv, m.gu, m.gv, m.bu, (1 << depth) - 1]
+}
+
 impl Matrix {
     pub(super) fn new(matrix: i32, full: bool, deep: bool) -> Self {
+        Self::with_steps(matrix, full, deep, if deep { 256 } else { 1 })
+    }
+
+    fn with_steps(matrix: i32, full: bool, deep: bool, steps: i32) -> Self {
         // SAFETY: `sws_getCoefficients` returns a pointer to one of
         // libswscale's static rows of four, for any value: an unknown matrix
         // gets BT.601's.
@@ -577,11 +712,10 @@ impl Matrix {
             (255.0 / 219.0, 16.0, 1.0)
         };
         let fixed = |v: f64| v.round() as i32;
-        let steps = if deep { 256 } else { 1 };
         let scale = if deep {
             8192.0 * 257.0 / 256.0
         } else {
-            65536.0
+            65536.0 / f64::from(steps)
         };
         let y_scale = fixed(ky * scale);
         Self {
@@ -604,6 +738,42 @@ impl Matrix {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn vector_conversion_matches_scalar_with_padded_and_subsampled_rows() {
+        if !std::arch::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let bytes: Vec<u8> = (0..4096).map(|i| (i * 73 + i / 17) as u8).collect();
+        for down in [0, 1] {
+            for full in [false, true] {
+                for matrix in [ffi::SWS_CS_ITU709, ffi::SWS_CS_ITU601, ffi::SWS_CS_BT2020] {
+                    let planes = Planes {
+                        planes: [&bytes, &bytes[43..], &bytes[271..], &[]],
+                        strides: [79, 45, 50, 0],
+                        w: 72,
+                        cw: 36,
+                        down,
+                        across: 1,
+                        alpha: false,
+                        up: 0,
+                        paired: false,
+                        m: Matrix::new(matrix as i32, full, false),
+                    };
+                    let mut expected = vec![0; 72 * 9 * 4];
+                    let mut actual = expected.clone();
+                    planes.fill::<1>(0, &mut expected).unwrap();
+                    // SAFETY: the AVX2 feature was checked at entry.
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        planes.fill_subsampled_8bit(0, &mut actual);
+                    }
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
 
     #[test]
     fn yuv_rounds_to_the_nearest_code() {

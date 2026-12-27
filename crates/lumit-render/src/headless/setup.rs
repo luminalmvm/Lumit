@@ -1,65 +1,14 @@
 use super::*;
 
 impl HeadlessRenderer {
-    /// Build a headless renderer, acquiring a GPU adapter and compiling the
-    /// shader engines. `Err` when no adapter exists (the bridge turns this into
-    /// its "no adapter" state) or the device request fails.
-    pub fn new() -> Result<Self, String> {
-        #[cfg(windows)]
-        let _opening = lumit_gpu::device::opening();
-        let gpu = lumit_gpu::GpuContext::headless().map_err(|e| e.to_string())?;
-        let colour = lumit_gpu::ColourEngine::new(&gpu);
-        let compositor = lumit_gpu::composite::Compositor::new(&gpu);
-        let fx = lumit_gpu::fx::FxEngine::new(&gpu);
-        let scope = lumit_gpu::scope::ScopeEngine::new(&gpu);
-        Ok(Self::from_engines(gpu, colour, compositor, fx, scope))
-    }
-
-    /// A renderer around the device and engines another one has finished
-    /// with ([`Self::into_engines`]). Its caches, probes and decoders are new,
-    /// so nothing of the last project comes with them.
-    #[must_use]
-    pub fn reusing(shared: lumit_gpu::SharedGpu) -> Self {
-        shared.reset();
-        let lumit_gpu::SharedGpu {
-            ctx,
+    pub(super) fn from_engines(engines: engines::Engines) -> Self {
+        let lumit_gpu::engines::SharedGpu {
+            ctx: gpu,
             colour,
             compositor,
             fx,
             scope,
-        } = shared;
-        Self::from_engines(ctx, colour, compositor, fx, scope)
-    }
-
-    /// The device and engines back out of a renderer, for the next one.
-    #[must_use]
-    pub fn into_engines(self) -> Option<lumit_gpu::SharedGpu> {
-        let Self {
-            gpu, parts, scope, ..
-        } = self;
-        let mut parts = parts?;
-        let fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
-        parts.fx.clear();
-        let mut fx = Arc::into_inner(fx)?;
-        fx.drop_project_textures();
-        parts.compositor.drop_attachment();
-        parts.colour.drop_pack_room();
-        Some(lumit_gpu::SharedGpu {
-            ctx: gpu,
-            colour: parts.colour,
-            compositor: parts.compositor,
-            fx,
-            scope,
-        })
-    }
-
-    pub(super) fn from_engines(
-        gpu: lumit_gpu::GpuContext,
-        colour: lumit_gpu::ColourEngine,
-        compositor: lumit_gpu::composite::Compositor,
-        fx: lumit_gpu::fx::FxEngine,
-        scope: lumit_gpu::scope::ScopeEngine,
-    ) -> Self {
+        } = engines.gpu;
         lumit_core::largest_picture::set_card(gpu.device.limits().max_texture_dimension_2d);
         // The intermediate store holds frame-sized textures across frames, so
         // it is registered with the governor rather than spending the card
@@ -70,7 +19,7 @@ impl HeadlessRenderer {
         let parts = Parts {
             colour,
             compositor,
-            fx: std::collections::HashMap::from([(gpu.working(), Arc::new(fx))]),
+            fx,
             lut_cache: std::cell::RefCell::new(crate::fxops::LutCache::default()),
             fx_cache: std::cell::RefCell::new(fx_cache),
             flow: std::cell::RefCell::new(crate::realise::CompositeFlow::default()),
@@ -78,6 +27,8 @@ impl HeadlessRenderer {
         // Flow runs on this same device rather than opening one of its own.
         // The handles are reference-counted, so this shares it.
         let pool = DecodePool::with_gpu(&gpu);
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let video_sources = crate::vulkan_sources::VideoSources::start(&gpu, engines.video);
         // One ledger for the whole renderer, taken before the device moves into
         // the struct: every store below that holds frame-sized memory registers
         // against this one account (docs/13 §3).
@@ -85,13 +36,25 @@ impl HeadlessRenderer {
         crate::model::account_against(&ledger);
         crate::voice::account_against(&ledger);
         Self {
+            preview_codec: preview_codec::Codec::new(&gpu),
             gpu,
             parts: Some(parts),
+            exact_playback_render: false,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            pipeline_preparation: None,
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
             stills_ahead: RefCell::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            graphics_ahead: None,
             pool,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            video_sources,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            vulkan_viewers: HashMap::new(),
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            viewer_readers: Default::default(),
             retained: None,
             frame_textures: {
                 let mut lru = lumit_cache::ByteLru::new(DEFAULT_VRAM_CACHE_BYTES);
@@ -103,8 +66,9 @@ impl HeadlessRenderer {
                 lru.account_against(ledger, lumit_budget::Tier::Vram);
                 lru
             },
+            preview_slots: None,
             demotions: Vec::new(),
-            demotion_copies: demotions::Copies::default(),
+            demotion_copies: preview_codec::Copies::default(),
             demotions_failed: 0,
             demotions_dropped: 0,
             upload_pool: Vec::new(),
@@ -116,8 +80,9 @@ impl HeadlessRenderer {
             warm: None,
             progress: None,
             profile: None,
+            pending_profile: None,
             watching: false,
-            measuring: false,
+            measuring: None,
             view: lumit_gpu::DisplayParams::NEUTRAL,
             colour: crate::colour::ColourState::default(),
             colour_view: None,
@@ -126,8 +91,6 @@ impl HeadlessRenderer {
             ground: None,
             spare_readback: None,
             region: None,
-            #[cfg(all(windows, feature = "shared-texture"))]
-            shared: Vec::new(),
             #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
             shared_dmabuf: Vec::new(),
             #[cfg(all(target_os = "macos", feature = "shared-texture-macos"))]
@@ -140,6 +103,7 @@ impl HeadlessRenderer {
     }
 
     pub fn set_profile_sink(&mut self, sink: Option<crate::profile::ProfileSink>) {
+        self.pending_profile = None;
         self.profile = sink;
     }
 
@@ -150,12 +114,8 @@ impl HeadlessRenderer {
         self.watching = watching;
     }
 
-    /// Should the frames from here on be measured? This one is not free: a
-    /// measured frame fences the graphics card at every node (see
-    /// `crate::profile`), so it is on only while something is showing the
-    /// numbers, and never during playback.
     pub fn measure_frames(&mut self, measuring: bool) {
-        self.measuring = measuring;
+        self.measuring = measuring.then_some(0);
     }
 
     /// Whether the renders from here on may add to the per-effect cache. On
@@ -205,7 +165,7 @@ impl HeadlessRenderer {
     /// composites the frame again for its numbers when the editor is idle.
     #[must_use]
     pub fn measuring(&self) -> bool {
-        self.measuring && self.profile.is_some()
+        self.measuring.is_some() && self.profile.is_some()
     }
 
     /// The recorder for one frame, or `None` when this frame is neither
@@ -217,7 +177,7 @@ impl HeadlessRenderer {
         frame: u64,
     ) -> Option<crate::profile::FrameProfiler> {
         let watching = self.watching && self.progress.is_some();
-        let measuring = self.measuring && self.profile.is_some();
+        let measuring = self.measuring.is_some() && self.profile.is_some();
         (watching || measuring).then(|| {
             crate::profile::FrameProfiler::new(
                 comp,
@@ -386,17 +346,6 @@ impl HeadlessRenderer {
     /// the same hash the name was built with, under its own tag so a look can
     /// never be confused for content.
     pub fn named_under_view(&self, base: u128) -> u128 {
-        #[cfg(windows)]
-        let base = if self
-            .gpu
-            .device
-            .features()
-            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32)
-        {
-            crate::cache::folded(b"windows-vulkan/", base, &[])
-        } else {
-            base
-        };
         let colour_id = self.colour.frame_identity();
         if self.view.is_neutral()
             && !self.transparent_background
@@ -460,28 +409,6 @@ impl HeadlessRenderer {
         self.view
     }
 
-    /// Let this renderer make a Lens flare's bake, and read a 3D model, beside
-    /// the frame rather than inside it, so neither stops the picture.
-    ///
-    /// **Off by default, and the exporter never turns it on.** An export builds
-    /// its own renderer on its own device, so it starts with an empty bake
-    /// cache and bakes inside the frame exactly as it always did — which is
-    /// what keeps the preview-equals-export identity true and an export
-    /// bit-for-bit what it was. The Viewer's renderer turns it on.
-    ///
-    /// A frame drawn with the previous lens must not be filed under a name
-    /// that says it was drawn with this one, so such a frame is made and not
-    /// kept — see [`Self::flare_substitutions`], which says exactly which
-    /// frames those were.
-    pub fn set_deferred_flare_bakes(&self, deferred: bool) {
-        crate::model::read_aside(deferred);
-        if let Some(parts) = self.parts.as_ref() {
-            for fx in parts.fx_all() {
-                fx.set_deferred_flare_bakes(deferred);
-            }
-        }
-    }
-
     /// A number that moves whenever a flare bake is queued or lands, or a frame
     /// the browser build's page decoded lands. Read either side of a render to
     /// answer "did this frame draw the lens its parameters name?", and on an
@@ -513,6 +440,7 @@ impl HeadlessRenderer {
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()
             + crate::decode::model_turns()
+            + self.gpu.starved()
     }
 
     #[must_use]

@@ -14,11 +14,9 @@ pub(super) struct Video {
     unpainted: HashSet<Uuid>,
     made: u128,
     #[cfg(test)]
-    pub(super) bypass: bool,
-    #[cfg(all(test, windows, feature = "vulkan-video"))]
-    refuse: Option<usize>,
+    pub(super) bypass: Option<bool>,
     #[cfg(test)]
-    pub(super) conversions: [usize; 2],
+    pub(super) conversions: usize,
 }
 
 struct Picture {
@@ -183,19 +181,19 @@ impl DecodePool {
 
     #[cfg(test)]
     pub(crate) fn skip_video(&self) -> bool {
-        self.decoders.target.yuv.bypass
+        self.decoders.target.yuv.bypass == Some(true)
+    }
+
+    #[cfg(all(test, feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn probing_yuv(&self) -> bool {
+        self.decoders.target.yuv.bypass.is_some()
     }
 
     #[cfg(test)]
-    pub(crate) fn probe_video(&mut self, bypass: bool) -> [usize; 2] {
+    pub(crate) fn probe_video(&mut self, bypass: bool) -> usize {
         let video = &mut self.decoders.target.yuv;
-        video.bypass = bypass;
+        video.bypass = Some(bypass);
         video.conversions
-    }
-
-    #[cfg(all(test, windows, feature = "vulkan-video"))]
-    pub(crate) fn refuse_copy_after(&mut self, refuse: Option<usize>) -> Option<usize> {
-        std::mem::replace(&mut self.decoders.target.yuv.refuse, refuse)
     }
 }
 
@@ -249,35 +247,13 @@ impl Video {
             ..Default::default()
         });
         let engine = self.engine.get_or_insert_with(|| YuvEngine::new(ctx));
-        #[cfg(all(windows, feature = "vulkan-video"))]
-        if let Some(frame) = &data.video {
-            #[cfg(test)]
-            let planes = if self.refuse == Some(0) {
-                self.refuse = None;
-                YuvPlanes {
-                    across: 0,
-                    ..planes
-                }
-            } else {
-                self.refuse = self.refuse.map(|n| n.saturating_sub(1));
-                planes
-            };
-            if !engine.convert_video(ctx, &planes, &view, frame) {
-                return None;
-            }
-            #[cfg(test)]
-            {
-                self.conversions[1] += 1;
-            }
-            return Some(texture);
-        }
         if data.planes[0].is_empty() || data.planes[1].is_empty() {
             return None;
         }
         engine.convert(ctx, &planes, &view);
         #[cfg(test)]
         {
-            self.conversions[0] += 1;
+            self.conversions += 1;
         }
         Some(texture)
     }

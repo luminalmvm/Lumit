@@ -30,6 +30,7 @@ pub struct SortOp {
     pub cos: f32,
     pub sin: f32,
     pub centre: [f32; 2],
+    pub middle: [f32; 2],
     pub line_w: u32,
     pub line_h: u32,
     pub cell: u32,
@@ -59,6 +60,8 @@ pub struct JpegOp {
     pub damaged: f32,
     pub detail: f32,
     pub levels: u32,
+    pub lead: [i32; 2],
+    pub skip: [i32; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -79,6 +82,7 @@ pub struct GrainOp {
     pub roughness: f32,
     pub colour: [f32; 3],
     pub depth: f32,
+    pub origin: [i32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -368,6 +372,7 @@ impl Chain<'_> {
         params.i[3] = [i32::from(s.falling), s.turn as i32, s.show as i32, edges];
         params.f[1] = [s.cos, s.sin, s.centre[0], s.centre[1]];
         params.f[2] = [s.lower, s.upper, s.edge.unwrap_or(0.0), s.progress];
+        params.f[3] = [s.middle[0], s.middle[1], 0.0, 0.0];
         let mut rec = s.starts.clone();
         rec.extend_from_slice(bytemuck::cast_slice(&s.stretches));
         let rec = list(
@@ -472,10 +477,11 @@ impl Chain<'_> {
     fn jpeg(&mut self, j: &JpegOp, keep: f32) {
         let mut params = self.params(j.size as i32, j.levels as i32, keep);
         params.i[1] = [j.key.cast_signed(), j.step, 0, 0];
+        params.i[2] = [j.lead[0], j.lead[1], j.skip[0], j.skip[1]];
         params.f[0] = [j.damaged, j.detail, 0.0, 0.0];
         let blocks = [
-            self.size[0].div_ceil(j.size),
-            self.size[1].div_ceil(j.size),
+            (self.size[0] + j.lead[0] as u32).div_ceil(j.size),
+            (self.size[1] + j.lead[1] as u32).div_ceil(j.size),
             1,
         ];
         self.plain(&self.fx.jpeg, params, blocks);
@@ -483,6 +489,7 @@ impl Chain<'_> {
 
     fn grain(&mut self, g: &GrainOp) {
         let mut params = self.params(g.layers as i32, g.seed.cast_signed(), 0.0);
+        params.i[2] = [g.origin[0], g.origin[1], 0, 0];
         params.f[0] = [g.scale, g.roughness, g.depth, 0.0];
         params.f[1] = [g.colour[0], g.colour[1], g.colour[2], 0.0];
         self.plain(&self.fx.grain, params, self.pixels());

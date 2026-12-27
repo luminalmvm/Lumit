@@ -44,6 +44,7 @@ impl Realiser<'_> {
         // ([`crate::fxops::run_ops`]), so there is no flag here to set and
         // later remember to clear. Rung two is this.
         self.fx_cache.borrow_mut().trim_under_pressure();
+        self.fx_cache.borrow_mut().make_room(estimate);
         self.let_go_of_kept(estimate);
         crate::sim::room::free_up(&self.ctx, estimate);
         if self.ctx.try_begin_frame(estimate).is_ok()
@@ -189,7 +190,7 @@ impl Realiser<'_> {
 
     pub(super) fn handle_after_flush(&self) -> lumit_gpu::GpuContext {
         self.ctx.flush();
-        self.ctx.nested_handle()
+        self.ctx.child_composite()
     }
 }
 

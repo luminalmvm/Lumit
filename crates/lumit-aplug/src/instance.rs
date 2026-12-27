@@ -47,12 +47,16 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 use thiserror::Error;
 
-use crate::clap_buses::Buses;
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::module::{text, Module, ModuleError};
 use crate::process::ParamEvent;
-use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES, CHANNELS};
+use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES};
 use lumit_core::fx::audio_chain::Denormals;
+
+pub(crate) mod editor;
+mod gui;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod sources;
 
 /// Everything a plugin can refuse to do, as a value.
 ///
@@ -61,6 +65,8 @@ use lumit_core::fx::audio_chain::Denormals;
 /// calm badge on the layer.
 #[derive(Debug, Error)]
 pub enum HostError {
+    #[error("the plugin's editor is not available")]
+    EditorUnavailable,
     #[error(transparent)]
     Module(#[from] ModuleError),
     #[error("the module has no plugin called {0:?}")]
@@ -114,6 +120,10 @@ pub struct HostFlags {
     pub restart: AtomicBool,
     pub wants_process: AtomicBool,
     pub wants_callback: AtomicBool,
+    flush: AtomicBool,
+    state_dirty: AtomicBool,
+    params_dirty: AtomicBool,
+    gui: Arc<gui::Requests>,
 }
 
 /// The host structure a plugin is handed, and the flags it can set.
@@ -123,6 +133,8 @@ pub struct HostFlags {
 pub struct HostBox {
     host: clap_host,
     flags: HostFlags,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    sources: sources::Sources,
 }
 
 impl HostBox {
@@ -141,6 +153,8 @@ impl HostBox {
                 request_callback: Some(host_request_callback),
             },
             flags: HostFlags::default(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            sources: Default::default(),
         });
         boxed.host.host_data = std::ptr::from_mut(boxed.as_mut()).cast();
         boxed
@@ -152,19 +166,11 @@ impl HostBox {
     }
 }
 
-/// The host implements **no extensions** in v1.
-///
-/// That is a complete, honest answer rather than a gap: CLAP is built so a
-/// missing host extension degrades cleanly, and every host extension worth
-/// having (`params.rescan`, `latency.changed`, `gui`) belongs to a package that
-/// has not landed — the panel surface AP5, the editor window after it (§6). A
-/// host that claimed them and then ignored the calls would be worse than one
-/// that says no.
 unsafe extern "C" fn host_get_extension(
     _host: *const clap_host,
-    _id: *const std::ffi::c_char,
+    id: *const std::ffi::c_char,
 ) -> *const c_void {
-    std::ptr::null()
+    unsafe { editor::host_extension(id) }
 }
 
 /// Recover the host box behind the pointer a plugin was given.
@@ -211,9 +217,11 @@ pub struct Instance {
     module: Arc<Module>,
     host: Box<HostBox>,
     plugin: *const clap_plugin,
-    buses: Buses,
     activated: bool,
     processing: bool,
+    routing: Option<crate::clap_routing::ClapRouting>,
+    editor: Option<editor::Editor>,
+    editor_edits: crate::gestures::EditorEvents,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -239,13 +247,17 @@ impl Instance {
         let plugin = unsafe { module.create(&id, std::ptr::addr_of!(host.host)) }
             .ok_or(HostError::NotCreated)?;
 
+        #[cfg(all(unix, not(target_os = "macos")))]
+        host.sources.bind(plugin);
         let instance = Self {
             module,
             host,
             plugin,
-            buses: Buses::default(),
             activated: false,
             processing: false,
+            routing: None,
+            editor: None,
+            editor_edits: Default::default(),
         };
         let Some(init) = instance.vtable().init else {
             return Err(HostError::InitRefused);
@@ -258,11 +270,15 @@ impl Instance {
         Ok(instance)
     }
 
-    fn answer_callback(&self) {
+    pub(crate) fn wants_callback(&self) -> bool {
+        self.host_flags().wants_callback.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn answer_callback(&self) {
         let asked = self
             .host_flags()
             .wants_callback
-            .swap(false, Ordering::Relaxed);
+            .swap(false, Ordering::AcqRel);
         if let Some(call) = self.vtable().on_main_thread.filter(|_| asked) {
             // SAFETY: the plugin's own function, on the one thread that drives
             // it, outside every other call into it.
@@ -543,10 +559,18 @@ impl Instance {
     ///
     /// [`HostError::ActivateRefused`].
     pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
+        self.activate_routed(rate, Default::default())
+    }
+
+    pub(crate) fn activate_routed(
+        &mut self,
+        rate: f64,
+        ports: crate::ipc::proto::PortSetup,
+    ) -> Result<(), HostError> {
         if self.activated {
             return Ok(());
         }
-        self.buses = Buses::of(&self.ports());
+        let routing = crate::clap_routing::ClapRouting::new(self.ports(), ports)?;
         let frames = u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX);
         let Some(activate) = self.vtable().activate else {
             return Err(HostError::ActivateRefused);
@@ -555,6 +579,7 @@ impl Instance {
         if !unsafe { activate(self.plugin, rate, frames, frames) } {
             return Err(HostError::ActivateRefused);
         }
+        self.routing = Some(routing);
         self.activated = true;
         self.answer_callback();
         Ok(())
@@ -596,18 +621,21 @@ impl Instance {
             return Err(HostError::NotProcessing);
         };
 
-        let (input, output, events, transport) = block.parts();
+        let routing = self.routing.as_mut().ok_or(HostError::BusRefused)?;
+        let mono = routing.mono();
+        if routing.mono_key() {
+            block.fold_sidechain();
+        }
+        let (input, output, sidechain, events, transport) = block.parts();
         let mut slot: &[_] = events;
         let incoming = input_events(&mut slot);
-        let outgoing = output_events();
+        let outgoing = if self.editor.is_some() {
+            editor::output_edits(&mut self.editor_edits)
+        } else {
+            output_events()
+        };
 
-        // Separate in and out, always: in-place is where plugin bugs live (§9).
-        let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
-        let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
-        let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
-        let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
-
-        let (incoming_audio, outgoing_audio) = self.buses.filled(&mut in_planes, &mut out_planes);
+        let (incoming_audio, outgoing_audio) = routing.buffers(input, output, sidechain);
 
         let call = clap_process {
             steady_time: steady,
@@ -615,8 +643,8 @@ impl Instance {
             transport,
             audio_inputs: incoming_audio.as_ptr(),
             audio_outputs: outgoing_audio.as_mut_ptr(),
-            audio_inputs_count: u32::try_from(incoming_audio.len()).unwrap_or(1),
-            audio_outputs_count: u32::try_from(outgoing_audio.len()).unwrap_or(1),
+            audio_inputs_count: incoming_audio.len() as u32,
+            audio_outputs_count: outgoing_audio.len() as u32,
             in_events: &incoming,
             out_events: &outgoing,
         };
@@ -632,7 +660,9 @@ impl Instance {
         if status == CLAP_PROCESS_ERROR {
             return Err(HostError::ProcessFailed);
         }
-        self.answer_callback();
+        if mono {
+            block.repeat_mono_output();
+        }
         Ok(())
     }
 
@@ -666,7 +696,10 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
+        self.editor.take();
         self.deactivate();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.host.sources.close();
         if let Some(destroy) = self.vtable().destroy {
             // SAFETY: the plugin's own function, called once, after it has been
             // deactivated. The module `Arc` is dropped after this, so the

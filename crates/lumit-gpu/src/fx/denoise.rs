@@ -19,7 +19,9 @@
 //! frame's pool, so no other pass can be drawing in one when the next run
 //! takes it.
 
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 use super::work_texture;
 
@@ -153,22 +155,25 @@ impl Module {
             label: Some(label),
             entries: &layout_entries,
         });
-        let pipeline_layout = ctx.effect_layout(label, &[&layout]);
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
         let pipes = entries
             .iter()
             .map(|entry| {
-                let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(entry),
-                    layout: Some(&pipeline_layout),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        zero_initialize_workgroup_memory: false,
-                        ..Default::default()
-                    },
-                    cache: ctx.pipeline_cache(),
-                });
-                (*entry, pipe)
+                (
+                    *entry,
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some(entry),
+                        layout: Some(&pipeline_layout),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: Default::default(),
+                        cache: None,
+                    }),
+                )
             })
             .collect();
         let between = device.create_sampler(&wgpu::SamplerDescriptor {

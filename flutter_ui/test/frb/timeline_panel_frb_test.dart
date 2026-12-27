@@ -20,9 +20,6 @@ import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_bar_frb.dart';
-import 'package:lumit_flutter/panels/timeline_mask_rows_frb.dart';
-import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -74,16 +71,16 @@ void main() {
       p.uiState.model.refresh();
       await mount(tester, p);
 
-      double laneWidth() =>
-          tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.width;
+      double pixelsPerFrame() =>
+          tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.perFrame;
 
       final box = tester.getRect(find.byKey(const ValueKey('tl-navigator')));
       await tester.dragFrom(
-        Offset(box.right - TimelineNavigator.handleGrab / 2, box.center.dy),
-        Offset(-box.width * 2 / 3, 0),
+        Offset(box.center.dx - TimelineNavigator.handleGrab / 2, box.center.dy),
+        Offset(-box.width / 6, 0),
       );
       await tester.pumpAndSettle();
-      final zoomed = laneWidth();
+      final zoomed = pixelsPerFrame();
 
       final gesture = await tester.startGesture(
           Offset(box.left + box.width / 6, box.center.dy),
@@ -99,7 +96,7 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
 
-      expect(laneWidth(), closeTo(zoomed, 0.01),
+      expect(pixelsPerFrame(), closeTo(zoomed, 0.01),
           reason: 'a pan is not a zoom, however many moves it is made of');
     });
 
@@ -177,7 +174,7 @@ void main() {
           matching: find.byType(EditableText),
         );
 
-    testWidgets('typing a timecode moves the playhead, clamped to the comp',
+    testWidgets('typing a timecode past the output keeps the composition length',
         (tester) async {
       final p = withComp();
       p.uiState.playheadFrame.value = 0;
@@ -199,8 +196,8 @@ void main() {
       await tester.enterText(fieldIn('tl-timecode'), '99:00:00:00');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(p.uiState.playheadFrame.value, last,
-          reason: 'past the end of the comp is the end of the comp');
+      expect(p.uiState.playheadFrame.value, 99 * 3600 * fpsNum ~/ fpsDen);
+      expect(p.comp.durationFrames(), last + 1);
     });
 
     testWidgets('the mode tabs read Layers and Graph, and switch',
@@ -914,20 +911,22 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyU);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
       await tester.pumpAndSettle();
-      expect(find.text('Contents'), findsOneWidget,
-          reason: 'the heading over the keyed row');
+      expect(find.text('Contents'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the shape\'s keyed Opacity, and not the layer\'s');
       expect(find.text('Transform'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
       await tester.pumpAndSettle();
-      expect(find.text('Opacity'), findsNWidgets(2),
-          reason: 'Transform and the shape, each whole');
+      expect(find.text('Opacity'), findsOneWidget,
+          reason: 'only the rows that changed, so not the layer\'s own');
     });
 
     testWidgets('every composition picked and dropped becomes a layer',
         (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
       final p = withComp();
       final made = [
         for (final name in ['One', 'Two'])
@@ -943,7 +942,7 @@ void main() {
         ),
         state: p.state,
         uiState: p.uiState,
-        size: const Size(1400, 700),
+        size: const Size(1400, 900),
       ));
       await tester.pump();
       Finder row(int i) =>
@@ -1030,7 +1029,7 @@ void main() {
         'Camera',
         'Adjustment',
         'Null',
-        'Sequence'
+        'Insert video track'
       ]) {
         await openMore(tester);
         await tester.tap(find.byKey(const ValueKey('tl-add-layer')));
@@ -1185,7 +1184,7 @@ void main() {
       final beforeIn = p.comp.frameAtTime(time: before.inPoint);
 
       final bar =
-          find.byKey(ValueKey<String>('tl-bar-${layer.internallayerId}'));
+          find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
       final rect = tester.getRect(bar);
       await tester.dragFrom(
         Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -1216,7 +1215,7 @@ void main() {
 
       Future<void> dragBar(LayerReference layer, List<Offset> moves) async {
         final bar =
-            find.byKey(ValueKey<String>('tl-bar-${layer.internallayerId}'));
+            find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
         final rect = tester.getRect(bar);
         final g = await tester
             .startGesture(Offset(rect.left + rect.width * 0.5, rect.center.dy));
@@ -1484,7 +1483,7 @@ void main() {
       // frames' own span is what one frame is worth in pixels.
       final perFrame =
           (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-              p.comp.durationFrames();
+              tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
       await tester.drag(handle, Offset(perFrame * 10.5, 0));
       await tester.pumpAndSettle();
@@ -1495,8 +1494,9 @@ void main() {
           reason: 'with the magnet on it sits exactly on a frame');
       expect(keys(), hasLength(2), reason: 'no key added or lost');
 
-      p.state.project!.undo();
+      p.state.undo();
       expect(p.comp.frameAtTime(time: keys().first.time), 600);
+      expect(p.uiState.model.heldRevision, p.comp.documentRevision());
 
       await tester.tap(find.byKey(const ValueKey('tl-magnet')));
       await tester.pump();
@@ -1627,7 +1627,7 @@ void main() {
           'tl-key-${layer.internallayerId}/transform/opacity#0'));
       final perFrame =
           (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-              p.comp.durationFrames();
+              tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
       const nudge = 3.0;
 
@@ -1726,7 +1726,7 @@ void main() {
       await mount(tester, p);
       final id = layer.internallayerId;
 
-      await openFold(tester, id, group: 'Effects');
+      await openFold(tester, id);
       await tester.tap(find.byKey(ValueKey<String>(
           'tl-twirl-$id/effects/${layer.getEffects().single.id()}')));
       await tester.pump();
@@ -1734,7 +1734,9 @@ void main() {
       final t = LumitTheme.dark();
       Color? fillOver(String text) {
         final box = find.ancestor(
-            of: find.text(text), matching: find.byType(Container));
+            of: find.text(text),
+            matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration));
         return (tester.widget<Container>(box.first).decoration as BoxDecoration)
             .color;
       }
@@ -1759,13 +1761,18 @@ void main() {
           reason: "and so does the property's layer");
     });
 
-    testWidgets('P reveals Position alone, and a second press shuts the layer',
+    testWidgets('P isolates Position and restores the previous controls',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.setSelection([layer]);
       p.uiState.model.refresh();
       await mount(tester, p);
+      await openFold(tester, layer.internallayerId);
+      await tester.tap(find.text('Transform'));
+      await tester.pump();
+      final before = {...p.uiState.folds.timelineOpen};
+      expect(find.text('Scale'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
       await tester.pump();
@@ -1776,8 +1783,9 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
       await tester.pump();
-      expect(find.text('Position'), findsNothing,
-          reason: 'the key is a toggle, as AE\'s is');
+      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Scale'), findsOneWidget);
+      expect(p.uiState.folds.timelineOpen, before);
     });
 
     testWidgets('[ moves the layer to the playhead and Alt+] trims it there',
@@ -2316,8 +2324,8 @@ void main() {
       expect(find.text('Transform'), findsOneWidget);
       expect(find.text('Position'), findsNothing,
           reason: 'the heading opens first, not every property under it');
-      expect(find.text('Effects'), findsNothing,
-          reason: 'a layer with no effects has no Effects group to offer');
+      expect(find.byKey(ValueKey('tl-add-effect-${layer.internallayerId}/effects')),
+          findsOneWidget);
       expect(find.text('Audio'), findsNothing,
           reason: 'a solid cannot be heard, so it has no volume to set');
 
@@ -2537,7 +2545,7 @@ void main() {
       expect(layer.getSwitches().locked, isTrue);
 
       final before = p.comp.frameAtTime(time: layer.getSpan().inPoint);
-      final bar = find.byKey(ValueKey<String>('tl-bar-$id'));
+      final bar = find.byKey(ValueKey<String>('tl-bar-body-$id'));
       final rect = tester.getRect(bar);
       await tester.dragFrom(
         Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -2573,12 +2581,6 @@ void main() {
 
       await openFold(tester, id);
       await settleFrb(tester, minRounds: 4);
-      final effects = find.byKey(ValueKey<String>('tl-group-$id/effects'));
-      await tester.tapAt(Offset(
-          tester.getRect(effects).left + 6, tester.getCenter(effects).dy));
-      await tester.pump();
-      await settleFrb(tester, minRounds: 4);
-
       final effect = layer.getEffects().single;
       expect(p.uiState.selectedEffects.value, isEmpty);
       await tester.tap(
@@ -2692,7 +2694,7 @@ void main() {
 
       expect(p.uiState.selectedLayer.value, isNull);
       await tester
-          .tap(find.byKey(ValueKey<String>('tl-bar-${top.internallayerId}')));
+          .tap(find.byKey(ValueKey<String>('tl-bar-body-${top.internallayerId}')));
       await tester.pump();
       expect(
           p.uiState.selectedLayer.value?.internallayerId, top.internallayerId);
@@ -2754,11 +2756,6 @@ void main() {
       await mount(tester, p);
 
       await openFold(tester, layer.internallayerId);
-      expect(find.text('Effects'), findsOneWidget,
-          reason: 'the group appears because there is something in it');
-
-      await tester.tap(find.text('Effects'));
-      await tester.pump();
       expect(find.text('Gaussian blur'), findsOneWidget,
           reason: 'one row per effect, by label');
       expect(find.text('Radius'), findsNothing,
@@ -2794,9 +2791,10 @@ void main() {
         (tester) async {
       final p = withComp();
       final silent = p.comp.addSolidLayer();
-      final audible =
-          p.state.project!.importFootage(path: _wavFile('tone.wav'));
-      p.comp.addFootageLayer(footage: audible, asSequence: false);
+      final path = _wavFile('tone.wav');
+      final audible = p.state.project!.importFootage(path: '$path.offline.mov');
+      p.comp.addFootageLayer(footage: audible);
+      audible.relink(path: path);
       await mount(tester, p);
 
       final footageLayer = p.comp.getLayers().first;
@@ -2891,9 +2889,10 @@ void main() {
     testWidgets('a retimed layer\'s waveform stretches with the map',
         (tester) async {
       final p = withComp();
-      final audible = p.state.project!
-          .importFootage(path: _wavFile('ramp.wav', halfSilent: true));
-      p.comp.addFootageLayer(footage: audible, asSequence: false);
+      final path = _wavFile('ramp.wav', halfSilent: true);
+      final audible = p.state.project!.importFootage(path: '$path.offline.mov');
+      p.comp.addFootageLayer(footage: audible);
+      audible.relink(path: path);
       await mount(tester, p);
       final layer = p.comp.getLayers().first;
       await settleFrb(tester, minRounds: 8);
@@ -3018,7 +3017,7 @@ void main() {
 
     double perFrameOf(dynamic p, WidgetTester tester, Key laneKey) =>
         (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-        (p.comp as CompositionReference).durationFrames();
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
     testWidgets('dragging a handle stretches the block proportionally',
         (tester) async {

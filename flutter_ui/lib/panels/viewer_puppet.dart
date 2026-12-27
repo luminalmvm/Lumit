@@ -20,8 +20,8 @@ import '../state/puppet_ghost.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
-import 'effect_param_row_frb.dart' show scalarValueAt;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
+import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show puppetPinCopy;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -49,11 +49,9 @@ String puppetKindLabel(BridgePuppetPinKind kind) => switch (kind) {
       BridgePuppetPinKind.bend => l10n.puppetPinBend,
     };
 
-/// Where a pin stands at the frame on screen, in layer pixels.
-Offset puppetPinAt(BridgePuppetPin pin, CompositionReference comp, int frame) =>
-    Offset(
-      scalarValueAt(pin.x, comp, frame) ?? 0,
-      scalarValueAt(pin.y, comp, frame) ?? 0,
+Offset puppetPinAt(BridgePuppetPin pin, {double seconds = 0}) => Offset(
+      evaluateScalar(pin.x, seconds),
+      evaluateScalar(pin.y, seconds),
     );
 
 class ViewerPuppetLayer extends StatefulWidget {
@@ -101,7 +99,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reports a drag once it has travelled its slop, and a drag that began 18 px
   /// along is the wrong drag.
   UuidValue? _dragging;
-  BridgePuppetPin? _held;
+  LayerBox? _dragBox;
   Offset? _downAt;
   final StagedEdit _tick = StagedEdit();
 
@@ -126,6 +124,13 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   late (double, double) _options;
 
+  void _listen() {
+    final tools = widget.uiState.tools;
+    _options = (tools.puppetDensity, tools.puppetExpansion);
+    tools.addListener(_onToolsChanged);
+    widget.uiState.playing.addListener(_syncPreview);
+  }
+
   VoidCallback? _escapeRelease;
 
   @override
@@ -133,8 +138,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     super.initState();
     widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
-    final tools = widget.uiState.tools..addListener(_onToolsChanged);
-    _options = (tools.puppetDensity, tools.puppetExpansion);
+    _listen();
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
@@ -144,12 +148,20 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (_dragging != null && (!widget.active || widget.tool != old.tool)) {
       _clearDrag();
     }
-    _syncPreview();
+    if (old.uiState != widget.uiState) {
+      old.uiState.penKeys.remove(_onKey);
+      widget.uiState.penKeys.add(_onKey);
+      old.uiState.tools.removeListener(_onToolsChanged);
+      old.uiState.playing.removeListener(_syncPreview);
+      _listen();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
   @override
   void dispose() {
     widget.uiState.tools.removeListener(_onToolsChanged);
+    widget.uiState.playing.removeListener(_syncPreview);
     widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
@@ -174,11 +186,11 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _syncPreview() {
     if (!mounted) return;
     final tools = widget.uiState.tools;
-    final box = widget.active ? _target : null;
+    final box = widget.active && !widget.uiState.playing.value ? _target : null;
     final next = box == null
         ? (layer: null, density: 0.0, expansion: 0.0)
         : (
-            layer: box.id,
+            layer: box.clipId ?? box.id,
             density: tools.puppetDensity,
             expansion: tools.puppetExpansion,
           );
@@ -188,10 +200,11 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       if (box == null) {
         disarmPuppetPreview();
       } else {
-        box.layer.armPuppetPreview(
+        box.toolOwner.armPuppetPreview(
           density: tools.puppetDensity,
           expansion: tools.puppetExpansion,
         );
+        widget.uiState.requestFrame();
       }
     } catch (_) {
     }
@@ -222,22 +235,38 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _pushMeshOptions(LayerBox box, (double, double) was) {
-    final puppet = box.puppet;
-    if (puppet == null) return;
+    if (box.puppet == null) return;
     final (density, expansion) = _options;
-    box.layer.setPuppet(
-      puppet: BridgePuppet(
-        referenceTime: puppet.referenceTime,
-        density: density == was.$1 ? puppet.density : density,
-        expansion: expansion == was.$2 ? puppet.expansion : expansion,
-        pins: puppet.pins,
-      ),
-    );
-    widget.onChanged();
+    _edit(box, (layer) {
+      final current = layer.getPuppet();
+      if (current == null) return;
+      layer.setPuppet(puppet: BridgePuppet(
+        referenceTime: current.referenceTime,
+        density: density == was.$1 ? current.density : density,
+        expansion: expansion == was.$2 ? current.expansion : expansion,
+        pins: current.pins,
+      ));
+    });
   }
 
   LayerBox? get _target =>
       primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
+
+  bool _edit(LayerBox box, void Function(LayerReference) write) {
+    final target = _target;
+    if (target?.toolOwner != box.toolOwner || target?.placement?.target != box.placement?.target) {
+      return false;
+    }
+    final changed = box.edit(widget.uiState, write);
+    if (changed) widget.onChanged();
+    return changed;
+  }
+
+  bool _editPin(LayerBox box, UuidValue id,
+      void Function(LayerReference, UuidValue) write) {
+    if (box.puppet?.pins.any((pin) => pin.id == id) != true) return false;
+    return _edit(box, (layer) => write(layer, box.member(layer, id)));
+  }
 
   /// Escape abandons the drag in flight — the ladder's gesture rung, so it is
   /// taken back before a menu closes.
@@ -250,7 +279,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _clearDrag() {
     _tick.cancel();
     _dragging = null;
-    _held = null;
+    _dragBox = null;
     _dragTo = null;
     _dragRotation = null;
     _dragScale = null;
@@ -275,9 +304,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final pin = _pinNear(box, at);
     if (pin == null) return false;
     try {
-      box.layer.deletePuppetPin(id: pin.id);
-      widget.onChanged();
-      return true;
+      return _editPin(box, pin.id, (layer, id) => layer.deletePuppetPin(id: id));
     } catch (_) {
       return false;
     }
@@ -287,8 +314,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     BridgePuppetPin? best;
     var nearest = puppetPinGrab;
     for (final pin in box.puppet?.pins ?? const <BridgePuppetPin>[]) {
-      final at =
-          puppetPinAt(pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
+      final at = puppetPinAt(pin, seconds: _secondsAt(box));
       final d = (box.map.toScreen(at.dx, at.dy) - screen).distance;
       if (d <= nearest) {
         nearest = d;
@@ -296,6 +322,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       }
     }
     return best;
+  }
+
+  double _secondsAt(LayerBox? box) {
+    final placement = box?.placement;
+    if (box != null && placement == null && clockOf(box.layer) != null) {
+      return rationalSeconds(widget.uiState.timeOn(box.layer, widget.comp));
+    }
+    return (placement?.shownFrame() ?? widget.uiState.playheadFrame.value) /
+        (placement?.fps ?? widget.uiState.model.heldFps);
   }
 
   @override
@@ -329,14 +364,19 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                 // else happened to rebuild the panel.
                 Positioned.fill(
                   child: ListenableBuilder(
-                    listenable: widget.uiState.frameArrived,
+                    listenable: Listenable.merge([
+                      widget.uiState.frameArrived, widget.uiState.playheadFrame,
+                      widget.uiState.playing,
+                    ]),
                     builder: (context, _) {
                       // Held against the layer, the frame the engine last
                       // delivered and the document's revision — the three
                       // things that can move the mesh — so this costs a
                       // comparison on a hover and a call on none of them.
                       _ghosts.refresh(
-                        layer: box?.layer,
+                        layer: widget.uiState.playing.value && box?.puppet == null
+                            ? null
+                            : box?.toolOwner,
                         generation: widget.uiState.frameArrived.value,
                         revision: widget.uiState.model.heldRevision,
                       );
@@ -345,6 +385,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                           ghost: _ghosts.ghost,
                           map: box?.map,
                           pins: box?.puppet?.pins ?? const [],
+                          seconds: _secondsAt(box),
                           dragging: _dragging,
                           dragTo: _dragTo,
                           comp: onClock(widget.comp, box?.layer),
@@ -393,21 +434,47 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final kind = puppetKindFor(widget.tool);
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
-      switch (box.layer.addPuppetPinAt(
-        frame: widget.uiState.playheadFrame.value,
+      if (box.placement == null) {
+        switch (box.toolOwner.addPuppetPinAt(
+          frame: widget.uiState.playheadFrame.value,
+          kind: kind,
+          name: '${puppetKindLabel(kind)} $number',
+          x: at.dx,
+          y: at.dy,
+        )) {
+          case BridgePuppetPinOutcome_Placed():
+            widget.onChanged();
+          case BridgePuppetPinOutcome_NoMesh():
+            widget.state.postNotice(l10n.puppetNoMesh);
+          case BridgePuppetPinOutcome_OutsideMesh():
+            widget.state.postNotice(l10n.puppetOutsideMesh);
+        }
+        return;
+      }
+      final puppet = box.toolOwner.puppetWithPinAt(
+        frame: box.frameIn(widget.uiState.playheadFrame.value),
         kind: kind,
         name: '${puppetKindLabel(kind)} $number',
         x: at.dx,
         y: at.dy,
-      )) {
-        case BridgePuppetPinOutcome_Placed():
-          widget.onChanged();
-        case BridgePuppetPinOutcome_NoMesh():
-          widget.state.postNotice(l10n.puppetNoMesh);
-        case BridgePuppetPinOutcome_OutsideMesh():
-          widget.state.postNotice(l10n.puppetOutsideMesh);
-      }
-    } catch (_) {}
+      );
+      _edit(box, (layer) {
+        layer.setPuppet(puppet: BridgePuppet(
+          referenceTime: puppet.referenceTime,
+          density: puppet.density,
+          expansion: puppet.expansion,
+          pins: [
+            for (final pin in puppet.pins.take(puppet.pins.length - 1))
+              puppetPinCopy(pin, id: box.member(layer, pin.id)),
+            puppet.pins.last,
+          ],
+        ));
+      });
+    } catch (_) {
+      widget.state.postNotice(
+        _ghosts.ghost == null ? l10n.puppetNoMesh : l10n.puppetOutsideMesh,
+      );
+    }
   }
 
   void _onSecondaryTapUp(TapUpDetails details) {
@@ -417,10 +484,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       widget.menus.openPicture?.call(details);
       return;
     }
-    void edit(void Function() write) {
+    void edit(void Function(LayerReference) write) {
       try {
-        write();
-        widget.onChanged();
+        _edit(box, write);
       } catch (_) {
       }
     }
@@ -435,15 +501,21 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
             final name = await askThemeName(context,
                 title: l10n.rename, suggested: pin.name, confirm: l10n.rename);
             if (name == null || name.trim().isEmpty) return;
-            edit(() => box.layer
-                .setPuppetPin(pin: puppetPinCopy(pin, name: name.trim())));
+            try {
+              _editPin(box, pin.id, (layer, id) => layer.setPuppetPin(
+                  pin: puppetPinCopy(pin, id: id, name: name.trim())));
+            } catch (_) {}
           }, close, id: 'viewer-pin-rename'),
           const MenuDivider(),
           viewerRow(l10n.viewerMenuDeletePins,
-              () => edit(() => box.layer.setPuppet(puppet: null)), close,
+              () => edit((layer) => layer.setPuppet(puppet: null)), close,
               id: 'viewer-pin-delete-all'),
           viewerRow(l10n.deletePuppetPin,
-              () => edit(() => box.layer.deletePuppetPin(id: pin.id)), close,
+              () {
+                try {
+                  _editPin(box, pin.id, (layer, id) => layer.deletePuppetPin(id: id));
+                } catch (_) {}
+              }, close,
               id: 'viewer-pin-delete'),
         ];
       },
@@ -456,42 +528,32 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final from = _downAt ?? details.localPosition;
     final pin = _pinNear(box, from);
     if (pin == null) return;
-    final at = puppetPinAt(
-        pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
+    final at = puppetPinAt(pin, seconds: _secondsAt(box));
     setState(() {
       _dragging = pin.id;
-      _held = pin;
+      _dragBox = box;
       _grip = box.map.toScreen(at.dx, at.dy) - from;
     });
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
     _follow(details);
-    final layer = _target?.layer;
-    if (layer == null || _held == null) return;
-    _tick.tick(widget.state.project, () {
-      final next = _moved(layer) ?? _held;
-      if (next != null) layer.setPuppetPin(pin: next);
-    });
+    _tick.tick(widget.state.project, () => _movePin(preview: true));
   }
 
   void _follow(DragUpdateDetails details) {
-    final box = _target;
+    final box = _dragBox;
     final id = _dragging;
     if (box == null || id == null) return;
     final pin = box.puppet?.pins.where((p) => p.id == id).firstOrNull;
     if (pin == null) return;
-    final centre =
-        puppetPinAt(pin, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value);
+    final seconds = _secondsAt(box);
+    final centre = puppetPinAt(pin, seconds: seconds);
     // The bend tool on a bend pin turns the region round the pin instead of
     // moving it: the angle is the pointer's about the pin, and `Alt` swaps the
     // turn for a size (docs/impl/puppet.md §5).
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
-      double now(BridgeScalar s, double none) =>
-          scalarValueAt(s, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value) ??
-          none;
-      final held = _held ?? pin;
       final at = box.map.layerOf(details.localPosition);
       final was = box.map.layerOf(details.localPosition - details.delta);
       if (HardwareKeyboard.instance.isAltPressed) {
@@ -499,7 +561,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         final nowR = (at - centre).distance;
         if (wasR > 1e-6) {
           setState(() => _dragScale =
-              ((_dragScale ?? now(held.scale, 100)) * nowR / wasR)
+              ((_dragScale ?? evaluateScalar(pin.scale, seconds)) * nowR / wasR)
                   .clamp(1.0, 1000.0));
         }
         return;
@@ -509,7 +571,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
           180 /
           math.pi;
       setState(() => _dragRotation =
-          (_dragRotation ?? now(held.rotation, 0)) +
+          (_dragRotation ?? evaluateScalar(pin.rotation, seconds)) +
           turn - 360 * (turn / 360).roundToDouble());
       return;
     }
@@ -517,29 +579,25 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _onPanEnd() {
-    final box = _target;
-    final next = box == null ? null : _moved(box.layer);
+    _movePin(preview: false);
     setState(_clearDrag);
-    if (box == null || next == null) return;
-    try {
-      box.layer.setPuppetPin(pin: next);
-      widget.onChanged();
-    } catch (_) {
-    }
   }
 
-  BridgePuppetPin? _moved(LayerReference layer) {
-    final was = _held;
-    if (was == null) return null;
+  void _movePin({required bool preview}) {
+    final box = _dragBox;
+    final id = _dragging;
     final to = _dragTo;
     final rotation = _dragRotation;
     final scale = _dragScale;
-    // Through `scalarWithValueAt`, so a pin with its stopwatch on lands a
-    // keyframe exactly where a mask's opacity would, and a still one just takes
-    // the new number (docs/07 §4.3).
+    if (box == null || id == null) return;
+    final puppet = box.puppet;
+    if (puppet == null) return;
+    final was = puppet.pins.where((p) => p.id == id).firstOrNull;
+    if (was == null) return;
+    final frame = box.frameIn(widget.uiState.playheadFrame.value);
+    final comp = box.compositionIn(widget.comp);
     BridgeScalar at(BridgeScalar s, double v) =>
-        scalarWithValueAt(
-            s, v, onClock(widget.comp, layer), widget.uiState.playheadFrame.value);
+        viewerValue(widget.uiState, box.animationOwner, s, v, comp, frame);
     final next = puppetPinCopy(
       was,
       x: to == null ? null : at(was.x, to.dx),
@@ -547,7 +605,17 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       rotation: rotation == null ? null : at(was.rotation, rotation),
       scale: scale == null ? null : at(was.scale, scale),
     );
-    return next == was ? null : next;
+    if (next == was) return;
+    try {
+      if (preview) {
+        box.edit(widget.uiState, (layer) => layer.setPuppetPin(
+            pin: puppetPinCopy(next, id: box.member(layer, id))));
+      } else {
+        _editPin(box, id, (layer, current) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: current)));
+      }
+    } catch (_) {
+    }
   }
 }
 
@@ -563,6 +631,7 @@ class PuppetOverlayPainter extends CustomPainter {
   final ViewerLayerMap? map;
 
   final List<BridgePuppetPin> pins;
+  final double seconds;
 
   /// The pin under the pointer, and where it has been dragged to in layer
   /// pixels — drawn there rather than where the document still has it.
@@ -581,6 +650,7 @@ class PuppetOverlayPainter extends CustomPainter {
     required this.ghost,
     required this.map,
     required this.pins,
+    this.seconds = 0,
     required this.dragging,
     required this.dragTo,
     required this.comp,
@@ -598,9 +668,7 @@ class PuppetOverlayPainter extends CustomPainter {
     _paintMesh(canvas, m);
     for (final p in pins) {
       final held = p.id == dragging;
-      final at = held
-          ? (dragTo ?? puppetPinAt(p, comp, frame))
-          : puppetPinAt(p, comp, frame);
+      final at = (held ? dragTo : null) ?? puppetPinAt(p, seconds: seconds);
       final screen = m.toScreen(at.dx, at.dy);
       // The reach of a starch, overlap or bend pin, while it is being dragged
       // (docs/impl/puppet.md §5): a faint circle in the layer's own pixels, so
@@ -698,6 +766,7 @@ class PuppetOverlayPainter extends CustomPainter {
       !identical(old.ghost, ghost) ||
       old.map != map ||
       old.pins != pins ||
+      old.seconds != seconds ||
       old.dragging != dragging ||
       old.dragTo != dragTo ||
       old.frame != frame ||

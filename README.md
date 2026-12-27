@@ -65,11 +65,11 @@ Choose a [workspace](https://docs.lumitlab.com/use/workspaces/) for the job, or 
   </tr>
   <tr>
     <td><img src="web/src/assets/shots/audio-workspace.png" alt="The Audio workspace: mixer strips at the left, levels and beat detection at the right, a waveform under the Timeline"></td>
-    <td><img src="web/src/assets/shots/cut-workspace.png" alt="The Cut workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them"></td>
+    <td><img src="web/src/assets/shots/cut-workspace.png" alt="The NLE workspace: a clip's effects with their keyframes, a source view beside the Viewer, and tracks of clips with their sound under them"></td>
   </tr>
   <tr>
     <td><b>Audio</b> · Mix sound and mark the beats.</td>
-    <td><b>Cut</b> · Compare the source with your edit as you trim.</td>
+    <td><b>NLE</b> · Compare the source with your edit as you trim.</td>
   </tr>
 </table>
 
@@ -121,19 +121,27 @@ Choose a language on the [translation page](https://lumitlab.com/translate) and 
 
 ## Building from source
 
+Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the repository root. It verifies the published crates and applies Lumit's Vulkan and FFmpeg patches. Use `--offline` with populated Cargo registry caches.
+
 The engine is Rust and wgpu, in `crates/`. The interface is Flutter, in `flutter_ui/`, and the two meet at `crates/lumit-bridge`.
 
-Install Rust with rustup so the repository can select its [pinned toolchain](rust-toolchain.toml). The engine needs **FFmpeg 8.x** and libclang. Use **LLVM 18** on Windows and Linux, or Xcode’s libclang on macOS. To run the editor, also install the [Flutter SDK and desktop build tools](flutter_ui/README.md#running).
+Rust is pinned by `rust-toolchain.toml`. Windows and Linux x64 use LLVM 18 and
+the Vulkan-enabled FFmpeg 9.1 SDK in [desktop-runtime.json](scripts/desktop-runtime.json).
+The [Vulkan desktop instructions](flutter_ui/native/vulkan/README.md) cover the
+matching Flutter shell. Use the same SDK for headers, linking and packaging.
 
 <details>
 <summary><b>Windows</b></summary>
 
-Unzip a [BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
-under `%USERPROFILE%\ffmpeg\`, then:
+`install` downloads FFmpeg and Lumit's own build of its video libraries. If it says
+one is missing, your revision changes how they are built. Then run
+`wsl python3 scripts/desktop-media.py build --target windows` with Docker first, or
+extract CI's `desktop-video-windows` artifact for the revision into `.lumit-deps/video`.
 
 ```powershell
+python scripts/desktop-media.py install
 winget install LLVM.LLVM --version 18.1.8
-. .\scripts\win-dev-env.ps1 -Persist
+. .\scripts\win-dev-env.ps1
 cargo test --workspace
 ```
 </details>
@@ -141,8 +149,7 @@ cargo test --workspace
 <details>
 <summary><b>macOS</b></summary>
 
-Homebrew's plain `ffmpeg` is 9.x, so install `ffmpeg@8`. It isn't linked into
-your `PATH`, so point the build at it in the shell you build from:
+To match the macOS release build, point the build and test commands at the FFmpeg 8 keg:
 
 ```sh
 brew install ffmpeg@8
@@ -157,41 +164,20 @@ Xcode's own libclang works here, so there's no LLVM to install.
 <details>
 <summary><b>Linux</b></summary>
 
-Ubuntu 26.04 ships FFmpeg 8, so there it's only packages:
+For Debian and Ubuntu, install the development packages below. The build step
+downloads Lumit's own build of FFmpeg's video libraries, or makes it with Docker when
+your revision changes how they are built. Use the exports in each new shell.
 
 ```sh
 sudo apt install pkg-config libclang-18-dev libasound2-dev libgl-dev libegl-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcursor-dev libxi-dev \
-  libxrandr-dev libxcb1-dev libwayland-dev \
-  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-  libavfilter-dev libavdevice-dev
-```
-
-Everywhere else the distro's FFmpeg is the wrong one (7 on Debian 13 and older
-Ubuntu, 9 on Arch), so leave its FFmpeg development packages out and unpack a
-[BtbN FFmpeg 8.1 shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
-instead:
-
-```sh
-# Arch / Artix: sudo pacman -S pkgconf clang18 llvm18
-mkdir -p ~/ffmpeg8
-# The same dated build CI uses, checked against the same hash
-f=ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1.tar.xz
-curl -fsSLO https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$f
-echo "35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24  $f" | sha256sum -c -
-tar -xJf $f -C ~/ffmpeg8 --strip-components=1
-# The .pc files carry the prefix of the machine that built them
-sed -i "s|^prefix=.*|prefix=$HOME/ffmpeg8|" ~/ffmpeg8/lib/pkgconfig/*.pc
-export PKG_CONFIG_PATH="$HOME/ffmpeg8/lib/pkgconfig:$PKG_CONFIG_PATH"
-export LD_LIBRARY_PATH="$HOME/ffmpeg8/lib:$LD_LIBRARY_PATH"
-export PATH="$HOME/ffmpeg8/bin:$PATH"
-```
-
-Then point the build at LLVM 18 in the shell you build from, since the default
-`clang` is newer on all of them:
-
-```sh
-export LIBCLANG_PATH=/usr/lib/llvm-18/lib          # Arch: /usr/lib/llvm18/lib
+  libxrandr-dev libxcb1-dev libwayland-dev curl git
+python3 scripts/desktop-media.py build --target linux
+python3 scripts/desktop-media.py install
+export FFMPEG_ROOT="$(python3 scripts/desktop-media.py locate)"
+export FFMPEG_LINK_MODE=dynamic FFMPEG_LIBS_DIR="$FFMPEG_ROOT/lib" FFMPEG_INCLUDE_DIR="$FFMPEG_ROOT/include"
+export LD_LIBRARY_PATH="$FFMPEG_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$FFMPEG_ROOT/bin:$PATH" LIBCLANG_PATH=/usr/lib/llvm-18/lib
 cargo test --workspace
 ```
 </details>

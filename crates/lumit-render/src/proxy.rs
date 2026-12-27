@@ -129,7 +129,7 @@ pub fn transcode(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
     let source = source.into();
-    let probe = lumit_media::probe::probe(&source).map_err(|e| e.to_string())?;
+    let probe = crate::media_index::probe(&source).map_err(|e| e.to_string())?;
     let video = probe
         .video
         .as_ref()

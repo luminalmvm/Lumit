@@ -51,6 +51,7 @@ mod file_stamp;
 pub mod graph;
 mod graph_host_key;
 mod graph_time_key;
+mod kept_text;
 pub mod key_memo;
 mod lights;
 mod material;
@@ -219,6 +220,10 @@ pub trait SourceStamper {
     /// What a library font family is drawn from, so a Text layer drawn before
     /// the font arrived is never served after it. `None` folds nothing.
     fn font_identity(&self, _family: &str, _face: &str) -> Option<[u8; 32]> {
+        None
+    }
+
+    fn emoji_identity(&self, _family: &str) -> Option<[u8; 32]> {
         None
     }
 

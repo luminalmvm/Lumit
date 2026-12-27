@@ -107,6 +107,15 @@ fn underneath(property: &Property, lt: f64) -> f64 {
     property.underneath(lt).unwrap_or(0.0)
 }
 
+pub(crate) fn clock(
+    comp: &Composition,
+    reader: Option<Uuid>,
+    t: f64,
+) -> impl Fn(&Layer) -> f64 + '_ {
+    let clocks = GroupClocks::new(comp);
+    move |l| clocks.comp_time_from(reader, l.id, t)
+}
+
 /// Reads a property as the renderer does: at its layer's own time, with any
 /// expression on it run for that layer, in its comp, a level deeper.
 pub(crate) fn reader<'a>(

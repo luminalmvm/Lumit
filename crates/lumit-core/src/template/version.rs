@@ -157,20 +157,20 @@ pub fn refeed_ops(
             let LayerKind::Sequence { clips } = &layer.kind else {
                 continue;
             };
-            let mut changed = false;
-            let mut next_clips = clips.clone();
-            for clip in &mut next_clips {
-                if let Some(next) = clip.inputs.as_ref().and_then(again) {
-                    clip.inputs = next;
-                    changed = true;
+            let mut next = clips.clone();
+            for (index, clip) in clips.iter().enumerate() {
+                if let Some(inputs) = clip.inputs.as_ref().and_then(again) {
+                    next[index].inputs = inputs;
                 }
             }
-            if changed {
-                ops.push(Op::SetSequenceClips {
-                    comp: owner.id,
-                    layer: layer.id,
-                    clips: next_clips,
-                });
+            if !next.same_snapshot(clips) {
+                if let Some(edit) = crate::ops::sequence::Splice::between(clips, next.into_vec()) {
+                    ops.push(Op::SpliceSequence {
+                        comp: owner.id,
+                        layer: layer.id,
+                        edit,
+                    });
+                }
             }
         }
     }
@@ -232,8 +232,8 @@ pub fn row_version(
                 let LayerKind::Sequence { clips } = &layer.kind else {
                     return None;
                 };
-                let mut clips = clips.clone();
-                let clip = clips.iter_mut().find(|c| c.id == clip_id)?;
+                let at = clips.iter().position(|c| c.id == clip_id)?;
+                let mut clip = clips[at].clone();
                 clip.inputs = fed(
                     template_comp,
                     template,
@@ -242,11 +242,19 @@ pub fn row_version(
                     clip.inputs.as_ref(),
                     pictures,
                 );
-                Op::SetSequenceClips {
+                let edit = crate::ops::sequence::Splice::one(clips, at, clip);
+                return Some(RowVersion {
+                    ops: edit
+                        .map(|edit| Op::SpliceSequence {
+                            comp: host.comp,
+                            layer: host.layer,
+                            edit,
+                        })
+                        .into_iter()
+                        .collect(),
                     comp: host.comp,
-                    layer: host.layer,
-                    clips,
-                }
+                    read,
+                });
             }
         };
         return Some(RowVersion {

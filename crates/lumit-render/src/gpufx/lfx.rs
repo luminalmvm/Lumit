@@ -184,6 +184,9 @@ impl GpuEffect for LfxPass {
             done.push(out);
         }
         let out = done.pop().unwrap_or_else(|| tex.clone());
+        for intermediate in done {
+            ctx.recycle(intermediate);
+        }
         let Some(picture) = own else {
             return out;
         };
@@ -212,7 +215,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             false,
             true,
         );
-        fx.custom_shader(
+        let blended = fx.custom_shader(
             ctx,
             &pipeline,
             &out,
@@ -223,7 +226,11 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             h,
             &header,
             &under.pack(p),
-        )
+        );
+        if out != *tex {
+            ctx.recycle(out);
+        }
+        blended
     }
 }
 

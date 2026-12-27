@@ -1,4 +1,8 @@
 use super::*;
+use crate::fx::audio_chain::AudioProcessor;
+use crate::fx::registry::installed::{AudioPlugin, Plugins};
+use crate::fx::registry::{AudioOpenContext, Catalogue};
+use crate::fx::schema::PluginSchema;
 
 /// A definition that arrived at run time, as a plugin's does. Declared
 /// here rather than driven by a real OFX bundle because what is under test is
@@ -209,4 +213,49 @@ fn a_vst3_effect_saved_on_another_system_is_found() {
         assert_eq!(found.schema().match_name, schema.match_name);
     }
     assert!(BUILTIN_DEFS.get("vst3:67452301").is_none());
+}
+
+struct Installed(PluginSchema);
+
+impl AudioPlugin for Installed {
+    fn schema(&self) -> &PluginSchema {
+        &self.0
+    }
+    fn audio_sidechain(&self) -> Option<(&str, u32)> {
+        None
+    }
+    fn open_audio_routed(
+        &self,
+        _state: Option<Vec<u8>>,
+        _values: &[(ParamId, f64)],
+        _rate: u32,
+        _context: AudioOpenContext,
+    ) -> Option<std::sync::Arc<dyn AudioProcessor>> {
+        None
+    }
+}
+
+#[test]
+fn an_installed_vst3_effect_saved_on_another_system_is_found() {
+    let kept = "vst3:fedcba98765432100011223344556677";
+    let plugin = Installed(PluginSchema {
+        match_name: kept.to_owned(),
+        label: "Installed".to_owned(),
+        version: 1,
+        category: FxCategory::Utility,
+        traits: a_registered_schema("ofx:traits", &[0]).traits,
+        params: Vec::new(),
+        groups: Vec::new(),
+        enabled_when: &[],
+        matte: MatteRole::None,
+    });
+    let mut plugins = Plugins::new();
+    plugins.insert(kept.to_owned(), std::sync::Arc::new(plugin));
+    let catalogue = Catalogue::new(&[]);
+    catalogue.replace_plugins(plugins);
+    for name in [kept, "vst3:98badcfe547610320011223344556677"] {
+        let found = catalogue.plugin(name).expect(name);
+        assert_eq!(found.schema().match_name, kept);
+    }
+    assert!(catalogue.plugin("vst3:98badcfe").is_none());
 }

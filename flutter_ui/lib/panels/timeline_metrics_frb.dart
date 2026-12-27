@@ -1,3 +1,4 @@
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -5,15 +6,23 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
+import '../state/timeline_media.dart';
+import '../widgets/controls.dart' show EdgeReveal, ThemeScope;
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
+import '../widgets/zoom_anchored_scroll.dart';
 import 'graph_panel.dart' show DrivenParam;
+import 'clip_artwork_binding.dart';
+import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
+import 'animation_lanes.dart' show childLaneKeys;
+import 'graph_maths.dart' show rowKeysOf;
 import 'timeline_group_row_frb.dart';
 import 'timeline_layer_drag.dart';
-import 'package:lumit_flutter/src/rust/api/retime.dart';
 
 export 'timeline_layer_drag.dart';
+
+part 'timeline_property_list.dart';
 
 /// The layer-number column, shared by the column header's `#` and the muted
 /// mono number under it so the two stack. Three digits of the 10px mono, so a
@@ -205,6 +214,8 @@ double zoomNudged(double zoom,
     (inward ? zoom * zoomKeyStep : zoom / zoomKeyStep)
         .clamp(1.0, maxZoom < 1 ? 1.0 : maxZoom);
 
+typedef ClipLane = ({BridgeClip clip, int label, int slot, int count});
+
 /// One layer as **both halves of the table see it**: the rows it shows, the
 /// room an open Sequence view wants, and the height those come to.
 ///
@@ -233,8 +244,162 @@ class LayerRow {
   /// written down, rather than an `open` test remembered at each of five call
   /// sites.
   final List<LayerFoldRow> foldRows;
+  final Map<LayerFoldRow, bool> laneGroups;
+  final bool layerPropertiesOpen;
+  final Map<LayerFoldRow, ClipArtworkBinding> artwork;
+  final Map<LayerFoldRow, TimelineProperty> presentation;
+  final Set<String> openClips;
+  final Map<String, BridgeClip> placements;
+
+  BridgeClip? clipOf(LayerFoldRow row) {
+    if (placements.isEmpty) return null;
+    final id = artwork[row]?.target.clip ?? presentation[row]?.clip?.id;
+    return placements[id == null ? pathOf(row).split('/').first : clipFoldPrefix(id)];
+  }
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
+
+  final Map<LayerFoldRow, List<LayerFoldRow>> shared;
+
+  Iterable<LayerFoldRow> members(LayerFoldRow row) => shared[row] ?? [row];
+
+  Iterable<LayerFoldRow> get laneRows =>
+      shared.isEmpty ? drawnRows : drawnRows.expand(members);
+
+  LayerFoldRow? atFrame(LayerFoldRow row, num frame) {
+    final lane = shared[row];
+    if (lane == null) return row;
+    for (final part in lane) {
+      final clip = presentation[part]?.clip;
+      if (clip != null && frame >= clip.startFrame && frame < clip.endFrame) return part;
+    }
+    return null;
+  }
+
+  bool covers(LayerFoldRow part, double frame, double fps) {
+    final clip = clipOf(part);
+    if (clip == null) return true;
+    if (frame >= clip.startFrame && frame < clip.endFrame) return true;
+    final keys = keysOf(part);
+    if (keys.isEmpty) return false;
+    return frame < clip.startFrame
+        ? frame >= laneKeyFrame(keys.first, fps)
+        : frame <= laneKeyFrame(keys.last, fps);
+  }
+
+  LayerFoldRow? atLane(LayerFoldRow row, double frame, double fraction,
+      double fps, double perFrame) {
+    final layout = bands(row, fps, perFrame);
+    for (final part in members(row)) {
+      final band = layout[part];
+      if (band != null && (fraction * band.count).floor() != band.slot) continue;
+      if (covers(part, frame, fps)) return part;
+    }
+    return null;
+  }
+
+  ClipLane? _owner(LayerFoldRow part, int slot, int count) {
+    final clip = clipOf(part);
+    return clip == null ? null : (clip: clip, label: entry.info.label, slot: slot, count: count);
+  }
+
+  Map<LayerFoldRow, ClipLane?> bands(LayerFoldRow row, double fps, double perFrame) {
+    final parts = shared[row];
+    if (parts == null) return const {};
+    final intervals = <({LayerFoldRow part, double first, double last})>[];
+    for (final part in parts) {
+      final keys = keysOf(part);
+      if (keys.isEmpty) continue;
+      final clip = clipOf(part);
+      final first = laneKeyFrame(keys.first, fps);
+      final last = laneKeyFrame(keys.last, fps) + 12 / max(0.000001, perFrame);
+      intervals.add((part: part, first: min(first, clip?.startFrame.toDouble() ?? first),
+          last: max(last, clip?.endFrame.toDouble() ?? last)));
+    }
+    intervals.sort((a, b) {
+      final order = a.first.compareTo(b.first);
+      if (order != 0) return order;
+      return (clipOf(a.part)?.startFrame ?? 0).compareTo(clipOf(b.part)?.startFrame ?? 0);
+    });
+    final slots = <LayerFoldRow, int>{};
+    final counts = <LayerFoldRow, int>{};
+    final ends = <double>[];
+    var start = 0;
+    void finish(int end) {
+      for (var i = start; i < end; i++) {
+        counts[intervals[i].part] = ends.length;
+      }
+      start = end;
+      ends.clear();
+    }
+    var until = double.negativeInfinity;
+    for (final (i, span) in intervals.indexed) {
+      if (span.first >= until) finish(i);
+      final end = span.last;
+      until = max(until, end);
+      final free = ends.indexWhere((x) => x <= span.first);
+      slots[span.part] = free < 0 ? ends.length : free;
+      if (free < 0) {
+        ends.add(end);
+      } else {
+        ends[free] = end;
+      }
+    }
+    finish(intervals.length);
+    return {
+      for (final part in parts)
+        part: _owner(part, slots[part] ?? 0, counts[part] ?? 1),
+    };
+  }
+
+  Widget? lane(LayerFoldRow row, double fps, double perFrame,
+      Widget? Function(LayerFoldRow, ClipLane?) build) {
+    final parts = shared[row];
+    if (parts == null) return build(row, _owner(row, 0, 1));
+    final layout = bands(row, fps, perFrame);
+    return Stack(fit: StackFit.expand, children: [
+      for (final part in parts)
+        KeyedSubtree(key: ValueKey(pathOf(part)), child:
+            build(part, layout[part]) ?? const SizedBox.shrink()),
+    ]);
+  }
+
+  bool ownsPath(String path) => isUnderPath(id, path) ||
+      path.startsWith('c:') && openClips.contains(path.split('/').first) ||
+      path.startsWith('c:') && artwork.values.any(
+          (binding) => isUnderPath(binding.placement.propertyRoot, path));
+
+  String pathOf(LayerFoldRow row) {
+    final binding = artwork[row];
+    if (binding == null) return foldRowPath(id, row);
+    return binding.placement.propertyPath(
+        foldRowPath(binding.layer.internallayerId.toString(), row));
+  }
+
+  List<BridgeKeyframe> keysOf(LayerFoldRow row) =>
+      keysOnProgramme(row, laneKeysOf(row));
+
+  List<BridgeKeyframe> foldedKeysOf(LayerFoldRow row) {
+    if (laneGroups[row] == false) {
+      return keysOnProgramme(row, childLaneKeys(animationAxes(row)));
+    }
+    if (row is FoldGroupRow) return keysOnProgramme(row, keysOfRows(row.inside));
+    if (row is FoldAnimationRow && !row.weight && !row.expanded) {
+      return keysOnProgramme(row, rowKeysOf([row.lane.weight]));
+    }
+    return const [];
+  }
+
+  List<BridgeKeyframe> keysOnProgramme(
+      LayerFoldRow row, List<BridgeKeyframe> keys) {
+    final binding = artwork[row];
+    if (binding == null || keys.isEmpty) return keys;
+    final clip = clipOf(row);
+    if (clip == null || clip.retimed && clip.endFrame <= clip.startFrame) return const [];
+    final value = binding.placement.onProgrammeClock(BridgeScalar.keyframed(keys),
+        placement: (entry: entry, clip: clip));
+    return (value as BridgeScalar_Keyframed).field0;
+  }
 
   /// How much taller an open Sequence view makes this row, or null
   /// when the layer has no view open. **The outline reserves exactly the room
@@ -286,7 +451,14 @@ class LayerRow {
     required BridgeLayerEntry entry,
     required this.id,
     required this.open,
+    required this.layerPropertiesOpen,
     required this.foldRows,
+    this.laneGroups = const {},
+    this.artwork = const {},
+    this.presentation = const {},
+    this.openClips = const {},
+    this.placements = const {},
+    this.shared = const {},
     required this.rowHeight,
     List<BridgeKeyframe> Function()? summaryKeys,
     required this.sequenceExtra,
@@ -307,6 +479,13 @@ class LayerRow {
   })  : groupHeader = header,
         id = header.id,
         depth = header.group.depth,
+        layerPropertiesOpen = false,
+        laneGroups = const {},
+        artwork = const {},
+        presentation = const {},
+        openClips = const {},
+        placements = const {},
+        shared = const {},
         open = false,
         foldRows = const [],
         _summaryKeys = null,
@@ -320,11 +499,14 @@ class LayerRow {
   /// fold-out are what the fold hid, along with the members below it.
   bool get bodyDrawn => groupHeader == null;
 
+  double get groupHeight =>
+      groupHeader == null ? 0 : rowHeight * (1 + drawnGroupRows.length);
+
+  double get propertiesTop =>
+      groupHeight + (bodyDrawn ? rowHeight + (sequenceExtra ?? 0) : 0);
+
   double get height =>
-      (groupHeader == null ? 0 : rowHeight * (1 + drawnGroupRows.length)) +
-      (bodyDrawn
-          ? rowHeight * (1 + drawnRows.length) + (sequenceExtra ?? 0)
-          : 0);
+      propertiesTop + (bodyDrawn ? rowHeight * drawnRows.length : 0);
 }
 
 ({Map<int, List<GroupHeader>> headers, Set<String> hidden, Map<int, int> depthChanges}) groupFolds({
@@ -369,87 +551,6 @@ Widget dimmedIf(bool dimmed, Widget child) => dimmed
     ? IgnorePointer(child: Opacity(opacity: dimmedRowOpacity, child: child))
     : child;
 
-/// Whether the **Audio timeline** lists [entry] as a row - the sound table,
-/// holding only what can be heard (docs/impl/audio-timeline.md §5).
-///
-/// A row is in when its source carries sound, with one exception: a row that
-/// also has a *picture* - footage with both, a Precomp, a Sequence - is
-/// listed only while it is audible. Such a row is drawn dimmed and cannot be
-/// worked on here ([audioTimelineDims]); *Detach audio* puts its sound on an
-/// Audio layer of its own and mutes it, and the muted picture row then leaves
-/// the list, the sound now standing on the row that replaced it. A muted Audio
-/// layer stays listed: mute is a mixing decision, and this is where mixing
-/// happens.
-///
-/// [hasAudio] and [hasPicture] are the panel's probes, which is why the
-/// question is answered here rather than off the entry alone.
-bool audioTimelineShows(BridgeLayerEntry entry,
-        {required bool hasAudio, required bool hasPicture}) =>
-    hasAudio && (!hasPicture || entry.info.switches.audible);
-
-/// Whether the Audio timeline draws [entry] dimmed: it is listed for its
-/// sound, but the picture it carries keeps it out of reach until the sound is
-/// detached onto a row of its own.
-bool audioTimelineDims(BridgeLayerEntry entry, {required bool hasPicture}) =>
-    hasPicture;
-
-/// Whether the **Sound mix** row folds [entry] away: an Audio layer - sound
-/// and nothing else - is what the fold takes, so a picture edit sees one row
-/// standing for the mix rather than every layer of it. A footage row with
-/// sound is a picture row too, and stays where it is.
-bool soundMixFolds(BridgeLayerEntry entry) =>
-    entry.info.kind == BridgeLayerKind.audio ||
-    entry.info.kind == BridgeLayerKind.bus;
-
-/// The layers a timeline panel lists (docs/07 §4.8, docs/impl/audio-timeline.md
-/// §5).
-///
-/// For the **Audio timeline** ([audioTimeline]) the list is what
-/// [audioTimelineShows] admits, in stack order, and [dimmed] names the rows
-/// [audioTimelineDims] fades. For the layer Timeline the Audio layers are
-/// folded under the Sound mix row unless the fold is twirled open
-/// ([mixOpen]); [folded] is what the fold took, so the row can say how many
-/// and the panel can tell whether to draw it at all.
-///
-/// Pure, and decided once per build for both halves of a table, so an outline
-/// and its lanes cannot disagree about which rows they have.
-({
-  List<BridgeLayerEntry> shown,
-  Set<String> dimmed,
-  List<BridgeLayerEntry> folded,
-}) timelineViewLayers({
-  required List<BridgeLayerEntry> layers,
-  required bool audioTimeline,
-  required bool mixOpen,
-  required Map<String, bool> hasAudio,
-  required Map<String, bool> hasPicture,
-}) {
-  final shown = <BridgeLayerEntry>[];
-  final dimmed = <String>{};
-  final folded = <BridgeLayerEntry>[];
-  for (final entry in layers) {
-    final id = entry.layer.internallayerId.toString();
-    final sounds = hasAudio[id] ?? false;
-    // Until the probe answers, a layer is taken to have a picture - the
-    // same default [layerRows] draws the switches by.
-    final pictured = hasPicture[id] ?? true;
-    if (audioTimeline) {
-      if (!audioTimelineShows(entry, hasAudio: sounds, hasPicture: pictured)) {
-        continue;
-      }
-      if (audioTimelineDims(entry, hasPicture: pictured)) dimmed.add(id);
-      shown.add(entry);
-      continue;
-    }
-    if (soundMixFolds(entry)) {
-      folded.add(entry);
-      if (!mixOpen) continue;
-    }
-    shown.add(entry);
-  }
-  return (shown: shown, dimmed: dimmed, folded: folded);
-}
-
 /// What a column group is called — in its header, and on the bottom bar's
 /// toggle for it, which must name the same thing the header does.
 String columnGroupLabel(TimelineGroup group) => switch (group) {
@@ -461,13 +562,12 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.timings => l10n.tipRenderTime,
     };
 
-/// Decide every layer's row, once for the whole panel. `flowParams` is the
-/// panel's once-per-revision read, riding down onto the fold rows.
-///
+bool hasTimelineClips(BridgeLayerEntry entry) => entry.info.clips.isNotEmpty;
+
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
 /// rows that answer ([revealFoldRows]). A layer with nothing qualifying comes
-/// back shut. [revealShut] names the headings twirled shut by hand since.
+/// back shut. [revealFolds] holds the folds changed by hand since.
 ///
 /// Three things ask for it. The **Animated filter** (6.43) asks for the
 /// whole comp, and passes [everyLayerKeyframed]. A single **`U`** asks for the
@@ -481,14 +581,19 @@ List<LayerRow> layerRows({
   required Set<String> open,
   required double rowHeight,
   required Map<String, bool> hasAudio,
-  Map<String, bool> hasPicture = const {},
+  Set<UuidValue> audioOnly = const {},
   Map<String, double> sequenceExtra = const {},
+  Map<String, List<BridgeClip>> cutClips = const {},
+  ClipArtworkReader? clipArtwork,
+  Map<String, ClipRevealRows> cutClipReveal = const {},
+  bool cutLayout = false,
+  Map<String, NamedReveal> namedReveals = const {},
   Set<String> captionLayers = const {},
-  Map<String, BridgeFlowParams> flowParams = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
-  Set<String> revealShut = const {},
+  Map<String, bool> revealFolds = const {},
+  Set<String> lanesShut = const {},
   Set<String> revealPicked = const {},
   Map<String, int> depths = const {},
   double compWidth = 0,
@@ -498,40 +603,135 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final built = layerFoldRows(
+    final sounds = entry.info.sourceSound ?? hasAudio[id] ??
+        (entry.info.kind == BridgeLayerKind.audio || entry.info.kind == BridgeLayerKind.bus);
+    final clips = cutLayout || sequenceExtra.containsKey(id)
+        ? cutClips[id] ?? const <BridgeClip>[] : const <BridgeClip>[];
+    final browseLayer = filter != null || open.contains(id);
+    final list = browseLayer || clips.isNotEmpty
+        ? _TimelinePropertyList() : const _TimelinePropertyList.empty();
+    if (browseLayer) {
+      final rows = layerFoldRows(
         entry: entry,
-        open: filter != null ? everyFoldPath : open,
-        hasAudio: hasAudio[id] ?? false,
-        flowParams: flowParams[id],
+        open: filter == null ? open : everyFoldPath,
+        inlineEffects: true,
+        hasAudio: sounds,
         driven: driven[id] ?? const {},
-        busNames: busNames);
-    final fold = filter == null
-        ? built
-        : withHeadingsShut(
-            revealFoldRows(built, filter,
-                compWidth: compWidth,
-                compHeight: compHeight,
-                layerId: id,
-                picked: revealPicked),
-            revealShut);
-    final isOpen = filter != null ? fold.isNotEmpty : open.contains(id);
+        busNames: busNames,
+      );
+      final named = namedReveals[id];
+      final visible = filter == null ? rows : withRevealFolds(
+          revealFoldRows(rows, filter,
+              compWidth: compWidth, compHeight: compHeight, layerId: id,
+              picked: named?.paths ?? revealPicked), revealFolds, id);
+      list.append(visible, filter, entry.info.name, action: named?.action);
+    }
+    final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;
+    final multiple = clips.length > 1 && !identical(reveal, everyLayerKeyframed);
+    final manual = multiple && clips.every((clip) =>
+        !cutClipReveal.containsKey(clipFoldPrefix(clip.id)));
+    final together = multiple && clips.every((clip) {
+      final query = cutClipReveal[clipFoldPrefix(clip.id)];
+      return query != null && query.action != 'reveal.effects' && query.action != 'reveal.masks';
+    });
+    if (manual) {
+      list.common([for (final clip in clips) (entry: entry, clip: clip)], open.contains, heading: true, read: clipArtwork);
+    }
+    for (final placement in manual ? const <BridgeClip>[] : clips) {
+      final prefix = clipFoldPrefix(placement.id);
+      final animated = identical(reveal, everyLayerKeyframed);
+      final binding = clipArtwork?.call(entry, placement);
+      final ClipRevealRows? query;
+      if (animated) {
+        final source = binding == null ? null : artworkTimelineRows(
+            binding.placement, open: const {}, reveal: RevealFilter.keyframed);
+        query = (filter: RevealFilter.keyframed, action: null, picked: const {},
+            artwork: source?.isNotEmpty == true ? source : null);
+      } else {
+        query = cutClipReveal[prefix];
+      }
+      final placementRows = query == null
+          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry)
+          : revealedClipRows(entry, placement, query.filter,
+              folds: revealFolds, width: compWidth, height: compHeight,
+              picked: query.picked,
+              keepHeader: query.artwork != null);
+      if (placementRows.isEmpty) continue;
+      final heading = placementRows.first as FoldGroupRow;
+      final start = list.rows.length;
+      final showHeading = !together && (query == null || clips.length > 1 || layerOpen);
+      if (showHeading) {
+        list.heading(heading, placement, clips.length > 1);
+      }
+      if (!heading.open) continue;
+      list.openClips.add(prefix);
+      if (binding != null && (query == null || query.artwork != null)) {
+        final root = binding.placement.propertyRoot;
+        final source = query == null
+            ? artworkTimelineRows(binding.placement, open: {
+                for (final path in open)
+                  if (path.startsWith('$root/')) binding.placement.layerPath(path),
+              })
+            : withRevealFolds(query.artwork!, {
+                for (final e in revealFolds.entries)
+                  if (e.key.startsWith('$root/')) binding.placement.layerPath(e.key): e.value,
+              }, binding.layer.internallayerId.toString());
+        list.append(source, query?.filter, heading.label, action: query?.action,
+            clip: placement, binding: binding, indented: showHeading);
+      }
+      list.append(placementRows.sublist(1), query?.filter, heading.label,
+          action: query?.action, clip: placement, indented: showHeading);
+      if (together) list.share(start, placement);
+    }
+    if (together && list.openClips.isNotEmpty) {
+      list.openClips.addAll(clips.map((clip) => clipFoldPrefix(clip.id)));
+    }
+    final laneGroups = <LayerFoldRow, bool>{};
+    if (list.rows.isNotEmpty) {
+      list.rows.removeWhere((row) {
+        if (row is! FoldAnimationRow) return false;
+        final parent = row.parent;
+        final expanded = laneGroups.putIfAbsent(parent, () {
+          final binding = list.artwork[parent];
+          final local = foldRowPath(binding?.layer.internallayerId.toString() ?? id, parent);
+          final path = '${binding?.placement.propertyPath(local) ?? local}/lane';
+          final root = layerIdOfPath(path);
+          final filtered = root == id ? filter != null :
+              cutClipReveal.containsKey(root) || identical(reveal, everyLayerKeyframed);
+          return filtered ? revealFolds[path] ?? true : !lanesShut.contains(path);
+        });
+        return !expanded;
+      });
+    }
+    final isOpen = layerOpen || list.rows.isNotEmpty;
     out.add(LayerRow(
       entry: entry,
       id: id,
       open: isOpen,
+      layerPropertiesOpen: layerOpen,
       rowHeight: rowHeight,
-      foldRows: fold,
+      foldRows: list.rows,
+      laneGroups: laneGroups,
+      artwork: list.artwork,
+      presentation: list.presentation,
+      placements: clips.isEmpty ? const {} : {
+        for (final clip in clips) clipFoldPrefix(clip.id): clip,
+      },
+      openClips: list.openClips,
+      shared: list.shared,
       // Only for a shut layer: an open one shows the real thing.
-      summaryKeys: isOpen
-          ? null
-          : () => layerKeys(entry: entry, hasAudio: hasAudio[id] ?? false),
+      summaryKeys: isOpen ? null
+          : () => layerKeys(
+              entry: entry,
+              hasAudio: sounds,
+            ),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
-      hasAudio: hasAudio[id] ?? false,
+      hasAudio: sounds,
       // Until the probe has answered, a layer is assumed to have a picture:
       // the visibility switch is the one every layer but a music track uses,
       // so appearing and then going is far less startling than the reverse.
-      hasPicture: hasPicture[id] ?? true,
+      hasPicture: timelinePicture(entry.info, audioOnly),
       depth: depths[id] ?? 0,
     ));
   }
@@ -625,7 +825,11 @@ class LazyBlocks extends StatefulWidget {
     required this.heights,
     required this.viewport,
     required this.builder,
+    this.rowAt,
+    this.owner,
     this.raised,
+    this.bottomExtent,
+    this.leadingInset = 0,
     this.memo,
   });
 
@@ -637,6 +841,12 @@ class LazyBlocks extends StatefulWidget {
   final List<double> heights;
 
   final double viewport;
+
+  /// Content height for a bottom-anchored scroll, measured in layout order.
+  final double? bottomExtent;
+  final double leadingInset;
+  final Object? owner;
+  final String Function(int)? rowAt;
 
   final Widget Function(BuildContext context, int index) builder;
 
@@ -651,7 +861,46 @@ class LazyBlocks extends StatefulWidget {
   State<LazyBlocks> createState() => _LazyBlocksState();
 }
 
-class _LazyBlocksState extends State<LazyBlocks> {
+class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateMixin {
+  late final _change = AnimationController(vsync: this, value: 1);
+  final _visible = <String, double>{};
+  final _travel = <String, double>{};
+  final _entering = <String>{};
+  Curve _curve = Curves.linear;
+
+  void _structure(LazyBlocks old) {
+    final rowAt = widget.rowAt;
+    if (rowAt == null || widget.owner != old.owner) {
+      _visible.clear();
+      _travel.clear();
+      _entering.clear();
+      return;
+    }
+    if (old.heights.length == widget.heights.length) return;
+    _travel.clear();
+    _entering.clear();
+    final spec = ThemeScope.of(context).motion.makeWay;
+    if (spec.isStill || widget.raised?.value != null) return;
+    final (first, last) = _window;
+    var y = widget.leadingInset;
+    for (var i = 0; i < last; i++) {
+      if (i >= first) {
+        final id = rowAt(i);
+        final was = _visible[id];
+        if (was != null) {
+          if (was != y) _travel[id] = was - y;
+        } else if (widget.heights.length > old.heights.length) {
+          _entering.add(id);
+        }
+      }
+      y += widget.heights[i];
+    }
+    if (_travel.isEmpty && _entering.isEmpty) return;
+    _curve = spec.curve;
+    _change.duration = spec.duration;
+    _change.forward(from: 0);
+  }
+
   /// The last offset a single attached position reported. Held rather than
   /// read, because [positionOf] answers null for the frame a rebuild has two
   /// views on one controller — and taking that as zero would snap the window
@@ -725,7 +974,14 @@ class _LazyBlocksState extends State<LazyBlocks> {
   }
 
   (int, int) _windowNow() {
-    _offset = positionOf(widget.controller)?.pixels ?? _offset;
+    final controller = widget.controller;
+    final pixels = (controller is ZoomAnchoredScrollController ? controller.pendingPixels : null)
+        ?? positionOf(controller)?.pixels;
+    if (widget.bottomExtent case final extent?) {
+      _offset = max(0.0, extent - widget.viewport - (pixels ?? 0));
+    } else {
+      if (pixels != null) _offset = max(0.0, pixels - widget.leadingInset);
+    }
     return blockWindow(widget.heights, _offset, widget.viewport);
   }
 
@@ -767,11 +1023,13 @@ class _LazyBlocksState extends State<LazyBlocks> {
     // which blocks are in view, so take the window again rather than hold one
     // measured against heights that have gone.
     _window = _windowNow();
+    _structure(old);
     _sliding = false;
   }
 
   @override
   void dispose() {
+    _change.dispose();
     widget.controller.removeListener(_follow);
     widget.raised?.removeListener(_raise);
     super.dispose();
@@ -865,19 +1123,57 @@ class _LazyBlocksState extends State<LazyBlocks> {
         i: block(i),
     };
     if (waiting) _askFill();
+    final rowAt = widget.rowAt == null || ThemeScope.of(context).motion.makeWay.isStill
+        ? null : widget.rowAt;
+    final ids = <String>[];
+    _visible.clear();
+    var y = span(0, first) + widget.leadingInset;
+    if (rowAt != null) {
+      for (var i = first; i < last; i++) {
+        final id = rowAt(i);
+        ids.add(id);
+        _visible[id] = y;
+        y += widget.heights[i];
+      }
+    }
+    final blocks = [
+      for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
+    ];
+    Widget aside(int i) => rowAt == null
+        ? _blockAt(context, i)
+        : Transform.translate(
+            key: ValueKey(i),
+            offset: Offset.zero,
+            child: EdgeReveal(progress: 1, child: _blockAt(context, i)),
+          );
+    Widget column(double left) => RaisedColumn(
+      raised: over,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (above > 0) SizedBox(height: above),
+        if (heldAbove) aside(held),
+        if (heldAbove && between > 0) SizedBox(height: between),
+        for (final (i, block) in blocks.indexed)
+          if (rowAt != null)
+            Transform.translate(
+              key: ValueKey(first + i),
+              offset: Offset(0, (_travel[ids[i]] ?? 0) * left),
+              child: EdgeReveal(progress: _entering.contains(ids[i]) ? 1 - left : 1, child: block),
+            )
+          else
+            block,
+        if (heldBelow && between > 0) SizedBox(height: between),
+        if (heldBelow) aside(held),
+        if (below > 0) SizedBox(height: below),
+      ],
+    );
+    if (rowAt == null) {
+      return RepaintBoundary(child: column(0));
+    }
     return RepaintBoundary(
-      child: RaisedColumn(
-        raised: over,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (above > 0) SizedBox(height: above),
-          if (heldAbove) _blockAt(context, held),
-          if (heldAbove && between > 0) SizedBox(height: between),
-          for (var i = first; i < last; i++) made[i] ?? _blockAt(context, i),
-          if (heldBelow && between > 0) SizedBox(height: between),
-          if (heldBelow) _blockAt(context, held),
-          if (below > 0) SizedBox(height: below),
-        ],
+      child: AnimatedBuilder(
+        animation: _change,
+        builder: (_, __) => column(1 - _curve.transform(_change.value)),
       ),
     );
   }
@@ -899,3 +1195,22 @@ ScrollPosition? positionOf(ScrollController controller) =>
 /// playhead **and the outline** — what changes is the body under them: bars or
 /// curves.
 enum TimelineMode { layers, graph }
+
+List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
+    {required Set<String> open, RevealFilter? reveal, Set<String> picked = const {}}) {
+  final entry = target.entry;
+  final id = entry.layer.internallayerId.toString();
+  final rows = layerFoldRows(
+    entry: entry,
+    artworkContents: true,
+    open: reveal == null ? open : everyFoldPath,
+    hasAudio: false,
+  );
+  if (reveal != null) {
+    return revealFoldRows(rows, reveal,
+        layerId: id, picked: picked,
+        compWidth: target.sourceSettings.width.toDouble(),
+        compHeight: target.sourceSettings.height.toDouble());
+  }
+  return rows;
+}

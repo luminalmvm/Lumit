@@ -765,7 +765,7 @@ fn switches(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Propert
                 0,
             )
             .is_none_or(|v| v != 0.0),
-        solo_safe: false,
+        ..Switches::default()
     }
 }
 

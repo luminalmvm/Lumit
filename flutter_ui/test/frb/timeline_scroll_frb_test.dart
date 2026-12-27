@@ -16,7 +16,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/timeline_lane_area_frb.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 
@@ -263,7 +262,7 @@ void main() {
       expect(name(25), findsOneWidget, reason: 'the layer was below');
       expect(find.text('Position').hitTestable(), findsOneWidget);
       final down = view.pixels;
-      expect(down, closeTo(29 * pitch - view.viewportDimension, 1));
+      expect(down, closeTo(28 * pitch - view.viewportDimension, 1));
 
       await press(25, LogicalKeyboardKey.keyP, down);
       expect(find.text('Position'), findsNothing);
@@ -273,7 +272,7 @@ void main() {
       await press(20, LogicalKeyboardKey.keyS, edge);
       expect(find.text('Scale').hitTestable(), findsOneWidget,
           reason: 'the layer was at the bottom edge');
-      expect(view.pixels, closeTo(edge + 3 * pitch, 1));
+      expect(view.pixels, closeTo(edge + 2 * pitch, 1));
 
       await press(2, LogicalKeyboardKey.keyT, down);
       expect(name(2), findsOneWidget, reason: 'the layer was above');

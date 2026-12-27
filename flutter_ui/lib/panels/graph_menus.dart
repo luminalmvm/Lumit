@@ -68,7 +68,6 @@ extension _GraphMenus on GraphEditorFrbState {
         channels: () => _channels,
         picked: (_) => keys,
         count: keys.length,
-        onChanged: widget.onChanged,
         project: _project,
         fps: widget.fps,
         fpsNum: widget.fpsNum,
@@ -101,7 +100,6 @@ extension _GraphMenus on GraphEditorFrbState {
         index + 1 < keys.length ? speedCurveOf(keys[index].interpOut) : null;
     void write(List<BridgeKeyframe> next) {
       commitChannelEdits({channel: BridgeScalar.keyframed(next)});
-      widget.onChanged();
     }
 
     await showMenuAt<Object>(
@@ -149,7 +147,6 @@ extension _GraphMenus on GraphEditorFrbState {
               channel: BridgeScalar.keyframed(
                   setEnvelopeCurve(channel.keys, span, curve)),
             });
-            widget.onChanged();
           },
               ticked: curve == current,
               keyName: 'graph-speed-curve-${curve.name}'),
@@ -185,7 +182,6 @@ extension _GraphMenus on GraphEditorFrbState {
     final span = _spanAt(channel, local);
     void shape(BridgeSideInterp side) {
       applyInterpToSpan(channel, span!, side);
-      widget.onChanged();
     }
 
     final shapes = span != null && !channel.isStatic;
@@ -223,7 +219,6 @@ extension _GraphMenus on GraphEditorFrbState {
     final span = _spanAt(channel, local);
     void write(List<BridgeKeyframe> next) {
       commitChannelEdits({channel: BridgeScalar.keyframed(next)});
-      widget.onChanged();
     }
 
     showMenuAt<Object>(
@@ -263,7 +258,6 @@ extension _GraphMenus on GraphEditorFrbState {
               selectedKeys: keys,
               // Joined, the pair lies flat as one line. Split, this side alone.
               isOut: split ? isOut : null);
-          widget.onChanged();
         }),
         _tickRow(
             close,
@@ -273,7 +267,6 @@ extension _GraphMenus on GraphEditorFrbState {
                     _forgetHandleLengths(channel, index);
                     joinHandlesOnSelection(
                         channels: _channels, selectedKeys: keys);
-                    widget.onChanged();
                   }
                 : null),
         const MenuDivider(),
@@ -284,7 +277,6 @@ extension _GraphMenus on GraphEditorFrbState {
               side: const BridgeSideInterp.linear(),
               inSide: !isOut,
               outSide: isOut);
-          widget.onChanged();
         }),
         _tickRow(close, l10n.menuKeyframeSpeed,
             () => _openKeySpeed(channel, index, side: isOut),
@@ -332,6 +324,7 @@ extension _GraphMenus on GraphEditorFrbState {
       };
     }
     if (channel.prop case final prop?) {
+      if (channel.clip != null) return placementDefault(channel.clip, prop);
       final size = widget.comp.getSettings();
       return transformDefault(
           prop, size.width.toDouble(), size.height.toDouble());
@@ -346,14 +339,12 @@ extension _GraphMenus on GraphEditorFrbState {
       return () {
         commitChannelEdits(
             {channel: BridgeScalar.keyframed(resetEnvelope(channel.keys))});
-        widget.onChanged();
       };
     }
     final fresh = _defaultOf(channel);
     if (fresh == null) return null;
     return () {
       commitChannelEdits({channel: BridgeScalar.static_(fresh)}, replace: true);
-      widget.onChanged();
     };
   }
 
@@ -371,12 +362,7 @@ extension _GraphMenus on GraphEditorFrbState {
           onSubmitted: (name) {
             close(null);
             if (name.trim().isEmpty) return;
-            try {
-              channel.entry.layer.rename(name: name.trim());
-            } catch (_) {
-              return;
-            }
-            widget.onChanged();
+            renameChannelLayer(channel, name.trim());
           },
         ),
       ),

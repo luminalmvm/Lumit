@@ -13,6 +13,29 @@
 
 use flutter_rust_bridge::frb;
 
+pub fn timeline_cache_bytes(clear: bool, progress: crate::frb_generated::StreamSink<u64>) {
+    let result = lumit_project::media_index_dir()
+        .ok_or(crate::api::BridgeError::ReadFailed)
+        .and_then(|root| {
+            let _retired = clear
+                .then(crate::timeline_cache::Clearing::begin)
+                .transpose()
+                .map_err(|_| crate::api::BridgeError::WriteFailed)?;
+            crate::timeline_cache::visit(&root, clear, |bytes| progress.add(bytes).is_ok()).map_err(
+                |_| {
+                    if clear {
+                        crate::api::BridgeError::WriteFailed
+                    } else {
+                        crate::api::BridgeError::ReadFailed
+                    }
+                },
+            )
+        });
+    if let Err(error) = result {
+        let _ = progress.add_error(error.to_string());
+    }
+}
+
 /// What the cache currently holds, for the Timeline's cache bar and the
 /// Settings window's budget control.
 #[frb(non_opaque)]
@@ -268,6 +291,11 @@ pub fn set_cache_budget(bytes: u64) -> BridgeCacheStats {
     read()
 }
 
+#[frb(sync)]
+pub fn set_preview_cache_enabled(enabled: bool) {
+    crate::framecache::set_preview_enabled(enabled);
+}
+
 /// Empty the cache. Every frame is re-rendered from here on, so this is a
 /// deliberate act rather than something to do on a timer.
 #[frb(sync)]
@@ -319,6 +347,9 @@ impl crate::api::composition::CompositionReference {
     /// answer rather than another composition's frames.
     #[frb(sync)]
     pub fn cached_frames(&self, frames: u64, scale: f32) -> Vec<u8> {
+        if !crate::framecache::preview_enabled() {
+            return Vec::new();
+        }
         let scale_q = lumit_render::headless::preview_scale_q(crate::render::quality_for(scale));
         crate::framecache::bar::read_packed(self.id, frames, scale_q)
     }
@@ -330,21 +361,17 @@ impl crate::api::composition::CompositionReference {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeVramCacheStats {
     pub used_bytes: u64,
+    pub requested_bytes: u64,
     pub budget_bytes: u64,
     pub entries: u64,
 }
 
-/// The VRAM cache's live numbers. `used`/`entries` are as the worker last
-/// published (it holds the textures; nothing here touches the GPU); the
-/// budget is the asked-for value, applied on the worker's next turn.
 #[frb(sync)]
 pub fn vram_cache_stats() -> BridgeVramCacheStats {
     let (used, entries) = crate::framecache::vram::stats();
     BridgeVramCacheStats {
         used_bytes: used,
-        // The applied budget, not the asked-for one: they agree a loop turn
-        // after a change, and a lasting disagreement is a bug the meter should
-        // show rather than hide.
+        requested_bytes: crate::framecache::vram::budget() as u64,
         budget_bytes: crate::framecache::vram::applied() as u64,
         entries,
     }
@@ -475,6 +502,9 @@ pub struct BridgeProjectCacheLocation {
 #[frb(sync)]
 pub fn clear_disk_cache() -> BridgeDiskCacheStats {
     crate::framecache::disk::request_clear();
+    let _ = std::thread::Builder::new()
+        .name("preset-cache-clear".into())
+        .spawn(super::presets::preview::clear);
     // The bar's published strip promises frames that are about to go; drop it so
     // the stripe does not draw them until the worker republishes.
     crate::framecache::bar::invalidate();
@@ -491,7 +521,7 @@ pub fn clear_disk_cache() -> BridgeDiskCacheStats {
 /// ask when playback feels heavy, and it should not need a rebuild to answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BridgeViewerTransport {
-    /// Windows: a texture shared by handle. No pixels cross.
+    /// Desktop viewer texture published by the renderer.
     SharedTexture,
     /// Linux: a DMA-BUF shared by file descriptor. No pixels cross.
     DmaBuf,
@@ -503,16 +533,20 @@ pub enum BridgeViewerTransport {
 /// that cannot provide a shared texture still falls back at runtime.
 #[frb(sync)]
 pub fn viewer_transport() -> BridgeViewerTransport {
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
     {
         BridgeViewerTransport::SharedTexture
     }
-    #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+    #[cfg(all(
+        target_os = "linux",
+        feature = "shared-texture-linux",
+        not(feature = "desktop-vulkan")
+    ))]
     {
         BridgeViewerTransport::DmaBuf
     }
     #[cfg(not(any(
-        all(windows, feature = "shared-texture"),
+        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
         all(target_os = "linux", feature = "shared-texture-linux")
     )))]
     {
@@ -523,21 +557,9 @@ pub fn viewer_transport() -> BridgeViewerTransport {
 /// Ask the render worker to measure what each frame costs, per layer and per
 /// effect (docs/13 §7.1), or to stop.
 ///
-/// **Not free, which is why it is a switch.** A measured frame waits for the
-/// graphics card at every node, so a millisecond on a Timeline row means the
-/// work rather than the paperwork — and that wait is exactly the overlap a
-/// brisk preview lives on. So the numbers are collected while something is
-/// showing them and not otherwise, and playback is never measured whatever
-/// this says.
-///
 /// Takes effect from the next frame; frames already in flight finish as they
 /// started.
 #[frb(sync)]
 pub fn set_render_profiling(on: bool) {
     crate::profiling::set_wanted(on);
-}
-
-#[frb(sync)]
-pub fn set_frame_caching(enabled: bool) {
-    crate::framecache::caching::set(enabled);
 }

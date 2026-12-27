@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 	<!-- Sandbox off and library validation disabled: a development build loads
 	     an unsigned, locally-built liblumit_bridge.dylib, which a
 	     sandboxed/hardened-runtime process would refuse. -->

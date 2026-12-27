@@ -561,20 +561,20 @@ class Materials {
       );
 
   BoxDecoration? pickRing({
+    double strength = 1,
     bool selected = false,
     bool error = false,
     double? radius,
-  }) =>
-      error || selected
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(radius ?? rMd),
-              border: Border.all(
-                color: error ? t.error : inkAt(0.75),
-                width: 1.5,
-                strokeAlign: BorderSide.strokeAlignOutside,
-              ),
-            )
-          : null;
+  }) => error || selected
+      ? BoxDecoration(
+          borderRadius: BorderRadius.circular(radius ?? rMd),
+          border: Border.all(
+            color: error ? t.error : inkAt(0.75 * strength),
+            width: 1.5,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
+        )
+      : null;
 
   static const double glassBlur = 12;
 

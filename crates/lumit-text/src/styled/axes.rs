@@ -114,6 +114,9 @@ fn widen(laid: &mut Laid, face: &Face, xforms: &[GlyphXform], block: &TextBlock<
     let mut gains = vec![0.0f32; laid.glyphs.len()];
     let base = |tag: [u8; 4]| face.place_on(tag).unwrap_or(f32::NAN);
     for (g, glyph) in laid.glyphs.iter_mut().enumerate() {
+        if glyph.emoji.is_some() {
+            continue;
+        }
         let Some(x) = xforms.get(glyph.ch) else {
             continue;
         };

@@ -4,6 +4,7 @@
 // layer is fitted on its own plane as if seen square on, since a camera may
 // see it from anywhere.
 
+import 'package:lumit_flutter/state/group_clock.dart' show onClock;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show HardwareKeyboard;
@@ -19,10 +20,13 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
 import '../state/animated_mask_paths.dart';
+import '../state/comp_time.dart';
+import '../state/layer_bounds.dart' show captionGeometry;
 import '../state/scene_layers.dart';
 import '../state/view_projection.dart' show flatView;
 import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'picture_crop.dart';
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
 import 'viewer_stage.dart' show layerMapOf, mapMoved, parentMatrix, readInComp, wordsMoved;
@@ -114,7 +118,6 @@ void _fit(
     value(tf.positionX, BridgeTransformProp.positionX),
     value(tf.positionY, BridgeTransformProp.positionY),
   );
-  final bounds = pictureBox(entry, ui, comp).size;
   final moved = wordsMoved(ui, entry, frame);
   // Comp pixels: the view at one to one, from the frame's corner.
   final map = ViewerLayerMap.of(
@@ -140,12 +143,18 @@ void _fit(
           ),
   );
   final size = comp.getSize();
-  final clocked = onClock(comp, entry.layer);
+  final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
+      ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
+  final bounds = caption?.raster ?? pictureBox(entry, ui, comp).size;
+  final clocked = onClock(comp,entry.layer);
+  final r = transformCropRect(entry, bounds, () => at(entry.layer), revision) ?? caption?.paragraph ??
+      Offset.zero & bounds;
+  if (r.isEmpty) return;
   final corners = [
-    map.toScreen(0, 0),
-    map.toScreen(bounds.width, 0),
-    map.toScreen(bounds.width, bounds.height),
-    map.toScreen(0, bounds.height),
+    map.toScreen(r.left, r.top),
+    map.toScreen(r.right, r.top),
+    map.toScreen(r.right, r.bottom),
+    map.toScreen(r.left, r.bottom),
   ];
   final xs = corners.map((c) => c.dx);
   final ys = corners.map((c) => c.dy);

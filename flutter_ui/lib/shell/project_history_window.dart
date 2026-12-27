@@ -2313,16 +2313,8 @@ class _VersionRowState extends State<_VersionRow> {
     if (!widget.reveal || !motion.carries || motion.revealRise == 0) {
       return row;
     }
-    final wait = widget.index * 45;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 240 + wait),
-      curve: Interval(wait / (240 + wait), 1, curve: motion.reveal.curve),
-      builder: (context, shown, child) => Opacity(
-        opacity: shown,
-        child: Transform.translate(
-            offset: Offset(0, (1 - shown) * motion.revealRise), child: child),
-      ),
+    return StaggeredReveal(
+      index: widget.index,
       child: row,
     );
   }

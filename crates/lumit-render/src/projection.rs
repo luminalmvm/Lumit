@@ -205,14 +205,14 @@ fn stand_ins(
     time: f64,
     at: &Moment<'_>,
 ) -> Vec<(Arc<ModelScene>, Mat4, Option<Pose>)> {
-    let shows = |l: &&Layer| {
-        l.switches.visible && time >= l.in_point.0.to_f64() && time < l.out_point.0.to_f64()
-    };
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let shows = |l: &&Layer| l.switches.visible && clocks.in_span(l, time);
     comp.layers
         .iter()
         .filter(shows)
         .filter_map(|l| {
-            let lt = lumit_core::time::layer_time(at.t_comp, l.start_offset.0);
+            let own = clocks.comp_time(l.id, at.t_comp);
+            let lt = lumit_core::time::layer_time(own, l.start_offset.0);
             let rows = stored(l);
             let mut rows = rows.iter();
             rows.find(|rows| projection(rows, comp, lt).is_some_and(|p| p.camera == camera))?;
@@ -221,14 +221,13 @@ fn stand_ins(
                     let scene = crate::model::scene(doc, *item)?;
                     let size = (comp.width as f32, comp.height as f32);
                     let model = crate::model::model_to_comp(settings, &scene.bounds, size);
-                    let pose = crate::model_motion::pose_at(
-                        comp, l, settings, &scene, at.t_comp, at.context,
-                    );
+                    let pose =
+                        crate::model_motion::pose_at(comp, l, settings, &scene, own, at.context);
                     (scene, Mat4::from_cols_array_2d(&model), pose)
                 }
                 _ if lumit_core::extrude::draws_mesh(l) => {
                     let context = Arc::new(ExpressionContext {
-                        comp_time: at.t_comp,
+                        comp_time: own,
                         layer: Some(l.id),
                         ..(**at.context).clone()
                     });

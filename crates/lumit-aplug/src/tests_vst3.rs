@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 use lumit_aplug_testplug::{
     Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT, SWEEP_START,
 };
-use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_core::fx::{params::ParamId, schema::ParamKind};
 use lumit_core::model::EffectValue;
 
 use crate::abi::{Abi, AnyModule};
@@ -46,34 +46,7 @@ use crate::VST3_HOST_ACTIONS;
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
-    let source = built_cdylib()?;
-    let bundle = root.join("Maker").join("lumit-test.vst3");
-    let inside = bundle.join("Contents").join(architecture());
-    std::fs::create_dir_all(&inside).ok()?;
-    std::fs::write(inside.join("helper.dll"), b"not the plugin").ok()?;
-    let binary = if cfg!(target_os = "macos") {
-        "lumit-test"
-    } else if cfg!(target_os = "windows") {
-        "lumit-test.vst3"
-    } else {
-        "lumit-test.so"
-    };
-    std::fs::copy(&source, inside.join(binary)).ok()?;
-    Some(bundle)
-}
-
-fn architecture() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "MacOS"
-    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
-        "arm64-win"
-    } else if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_arch = "aarch64") {
-        "aarch64-linux"
-    } else {
-        "x86_64-linux"
-    }
+    lumit_aplug_testplug::vst3::fixture::bundle(&root.join("Maker"), &built_cdylib()?).ok()
 }
 
 /// The one `.vst3` this process loads, laid out once.
@@ -182,10 +155,13 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     );
     assert_eq!(schema.match_name, format!("vst3:{gain}"));
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, schema);
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
-    assert!(!def.is_image_op(), "an audio effect touches no picture");
+    assert_eq!(
+        def.schema.category,
+        lumit_core::fx::schema::FxCategory::Audio
+    );
 }
 
 #[test]
@@ -205,10 +181,14 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
         "five steps are not a switch: {kind:?}"
     );
 
-    let schema = Box::leak(Box::new(schema));
-    let def = AudioEffectDef::new(&descriptor, schema, module.path()).leak();
-    lumit_core::fx::catalogue::BUILTIN_DEFS.register(def);
-    let mut saved = lumit_core::fx::builtins::instantiate(schema.match_name).expect("an effect");
+    crate::catalogue::publish(vec![crate::discover::DiscoveredPlugin {
+        match_name: schema.match_name.clone(),
+        module: module.path().to_owned(),
+        label: reporter.to_string(),
+        vendor: String::new(),
+        descriptor,
+    }]);
+    let mut saved = lumit_core::fx::builtins::instantiate(&schema.match_name).expect("an effect");
     saved.params[0].value = EffectValue::Bool(true);
     lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut saved));
     assert!(

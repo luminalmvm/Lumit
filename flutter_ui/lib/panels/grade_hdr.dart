@@ -55,16 +55,16 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
   Widget _hdrBody(LumitTheme t, bool enabled) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: gradeInset),
         child: LayoutBuilder(builder: (context, box) {
-          const gap = 8.0;
+          const gap = _GradePrimaries._wheelGap;
           // Three fields of six characters each, as Exp, Sat and Range are.
           final well =
               monoSlotWidth(t.mono.copyWith(fontSize: wellTextSize), 6) + 14;
-          final least = math.max(104.0, 3 * well + 8);
-          final across = [7, 4, 3, 2, 1].firstWhere(
-              (n) => (box.maxWidth - gap * (n - 1)) / n >= least,
-              orElse: () => 1);
+          final (across, size) = _GradePrimaries._wheelsIn(
+              box.maxWidth, const [7, 4, 3, 2, 1],
+              cellMin: math.max(104.0, 3 * well + 8),
+              least: math.min(96.0, _hdrFit(1)),
+              fit: _hdrFit);
           final cell = (box.maxWidth - gap * (across - 1)) / across;
-          final size = (cell - 16).clamp(48.0, _hdrWheelMax).toDouble();
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -107,26 +107,6 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
         ),
       );
 
-  Widget _cellName(
-          LumitTheme t, String name, List<String> rows, bool enabled) =>
-      GradeMenu(
-        rows: (close) => _menuFor(close, rows: rows),
-        child: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: t.small.copyWith(
-            color: rows.any(_keyed)
-                ? t.animated
-                : !enabled
-                    ? t.textDisabled
-                    : _anyChanged(rows)
-                        ? t.textSecondary
-                        : t.textMuted,
-          ),
-        ),
-      );
-
   Widget _zoneCell(
       LumitTheme t, String z, double cell, double size, bool enabled) {
     final rows = [
@@ -139,10 +119,9 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        _cellHead(t, _zoneName(z), rows, enabled),
         _hdrWheel(rows[0], size, enabled),
         const SizedBox(height: 4),
-        _cellName(t, _zoneName(z), rows, enabled),
-        const SizedBox(height: 2),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -166,10 +145,9 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        _cellHead(t, l10n.gradeZoneGlobal, rows, enabled),
         _hdrWheel(rows[0], size, enabled),
         const SizedBox(height: 4),
-        _cellName(t, l10n.gradeZoneGlobal, rows, enabled),
-        const SizedBox(height: 2),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -182,13 +160,13 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
     );
   }
 
-  /// How big a zone wheel may be: one row of cells and the zone strip in
-  /// the pane's height, with each cell's name and numbers.
-  double get _hdrWheelMax {
-    final room = _room;
-    if (room == null) return 96;
-    return (room.height - _stripHeight - 112).clamp(48.0, 96.0).toDouble();
-  }
+  /// How big a zone wheel may be: [rows] of cells and the zone strip in the
+  /// pane's height, with each cell's name and numbers.
+  double _hdrFit(int rows) => switch (_room) {
+        final room? =>
+          (room.height - _stripHeight - 40 - 10 * (rows - 1)) / rows - 72,
+        _ => rows == 1 ? 96 : 0,
+      };
 
   static const double _stripHeight = 46;
 
