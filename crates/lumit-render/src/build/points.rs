@@ -193,12 +193,26 @@ pub(super) fn points_input_in(
             // The clone number goes with it, so a producer driven by a
             // Clone index hands on the points it draws.
             let stream = match &source {
-                Some(Source::Effect(id)) => {
-                    kept.effect(graph, *id, when, context, audio, projection, stack, clone)
-                }
-                Some(Source::Tap(id)) => {
-                    kept.driver(graph, *id, when, context, audio, projection, stack, clone)
-                }
+                Some(Source::Effect(id)) => kept.effect(
+                    graph,
+                    *id,
+                    (t, when),
+                    context,
+                    audio,
+                    projection,
+                    stack,
+                    clone,
+                ),
+                Some(Source::Tap(id)) => kept.driver(
+                    graph,
+                    *id,
+                    (t, when),
+                    context,
+                    audio,
+                    projection,
+                    stack,
+                    clone,
+                ),
                 None => None,
             }?;
             drop(own);
@@ -273,19 +287,15 @@ pub(super) fn birth_schedule(
     graph: Option<&lumit_core::graph::LayerGraph>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
 ) -> (lumit_core::fx::points::schedule::Schedule, f64) {
+    let now = t;
     let (upto, t) = lumit_core::fx::points::schedule::frame_at(t, dt);
-    let rate_at = |lt: f64| -> f64 {
-        e.float_at_with_context("emit_rate", lt, context.clone())
-            .unwrap_or(150.0)
-    };
+    let read = |id: &str, lt: f64| e.float_at_moment(id, lt, (now, context));
+    let rate_at = |lt: f64| read("emit_rate", lt).unwrap_or(150.0);
     // How far back a particle born then could still be alive now:
     // Life plus its jitter is the ceiling exactly, and a frame more
     // because the frame the window opens on is one whose births are
     // partly inside it.
-    let at = |id: &str, fallback: f64| -> f64 {
-        e.float_at_with_context(id, t, context.clone())
-            .unwrap_or(fallback)
-    };
+    let at = |id: &str, fallback: f64| read(id, t).unwrap_or(fallback);
     let jitter = (at("life_jitter", 30.0) / 100.0).clamp(0.0, 1.0);
     let longest = at("life", 2.0).max(0.0) * (1.0 + jitter);
     let window = ((longest / dt).ceil() as i64).saturating_add(1);
@@ -294,12 +304,10 @@ pub(super) fn birth_schedule(
     // follows its wire there: the driver walk reads the same.
     let row_at = |id: &str, lt: f64| -> f64 {
         let wired = graph.filter(|_| id == "trigger").and_then(|graph| {
-            lumit_core::fx::drivers::driven_param(graph, e.id, id, lt, context.clone(), Some(audio))
+            let (at, context) = ((now, lt), context.clone());
+            lumit_core::fx::drivers::driven_param(graph, e.id, id, at, context, Some(audio))
         });
-        wired.unwrap_or_else(|| {
-            e.float_at_with_context(id, lt, context.clone())
-                .unwrap_or(0.0)
-        })
+        wired.or_else(|| read(id, lt)).unwrap_or(0.0)
     };
     lumit_core::fx::effects::particulate::Particulate::add_bursts(e, &mut schedule, &row_at);
     schedule.trim_to_newest(lumit_gpu::fx::particulate::MAX_CANDIDATES);

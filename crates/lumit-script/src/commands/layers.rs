@@ -1,6 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
-use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
+use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::motion_path::MotionPath;
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Rational};
@@ -89,7 +89,9 @@ fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, Scri
         AddKind::Sequence => {
             let mut layer = edits::base_layer(
                 "Sequence".into(),
-                LayerKind::Sequence { clips: Vec::new() },
+                LayerKind::Sequence {
+                    clips: Default::default(),
+                },
                 comp.duration.0,
                 edits::centred_transform(
                     f64::from(comp.width),
@@ -149,7 +151,7 @@ fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, Scri
             if inner.id == comp.id {
                 return Err(bad("A comp cannot go inside itself."));
             }
-            if holds(doc, inner, comp.id, &mut Vec::new()) {
+            if doc.would_nest_itself(comp.id, inner.id) {
                 return Err(bad(format!(
                     "{} is inside {} already, so {} cannot go in it.",
                     comp.name, inner.name, inner.name
@@ -169,8 +171,8 @@ fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, Scri
             (write::fresh(comp, a.kind).into_iter().collect(), Vec::new())
         }
     };
-    let first = layers
-        .first_mut()
+    let (first, rest) = layers
+        .split_first_mut()
         .ok_or_else(|| ScriptError::Failed("That footage makes no layer.".into()))?;
     if let Some(name) = a.name {
         first.name = name;
@@ -186,18 +188,16 @@ fn prepare(host: &dyn Host, doc: &Document, a: AddArgs) -> Result<Addition, Scri
     let (layer, warnings) = write::with_fields(first.clone(), a.fields)?;
     *first = layer;
     let id = first.id;
+    for sound in rest {
+        sound.in_point = first.in_point;
+        sound.start_offset = first.start_offset;
+        sound.out_point = first.out_point;
+    }
     let index = a.index.unwrap_or(0).min(comp.layers.len());
     let solid = layers
         .iter()
         .any(|l| matches!(l.kind, LayerKind::Model { .. } | LayerKind::Mesh { .. }));
-    for (n, mut layer) in layers.into_iter().enumerate() {
-        edits::solo_on_arrival(&mut layer, comp.layers.iter());
-        ops.push(Op::AddLayer {
-            comp: comp.id,
-            index: index + n,
-            layer: Box::new(layer),
-        });
-    }
+    ops.extend(placement(host, doc, comp, layers, index)?);
     if solid {
         for light in host.first_lights(comp) {
             ops.push(Op::AddLayer {
@@ -229,6 +229,38 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
         answer["warnings"] = json!(warnings);
     }
     Ok(answer)
+}
+
+pub(super) fn placement(
+    host: &dyn Host,
+    doc: &Document,
+    comp: &Composition,
+    mut layers: Vec<Layer>,
+    index: usize,
+) -> Result<Vec<Op>, ScriptError> {
+    if let [picture] = layers.as_mut_slice() {
+        if matches!(picture.kind, LayerKind::Precomp { .. })
+            && !picture.audio_only
+            && !picture.is_adjustment()
+            && host.layer_has_audio(doc, picture)
+        {
+            let name = edits::layers::track_name(comp.layers.iter().map(|l| l.name.as_str()), true);
+            let audio = edits::layers::split_precomp_sound(picture, name)?;
+            layers.push(audio);
+        }
+    }
+    Ok(layers
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut layer)| {
+            edits::solo_on_arrival(&mut layer, comp.layers.iter());
+            Op::AddLayer {
+                comp: comp.id,
+                index: index + n,
+                layer: Box::new(layer),
+            }
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]

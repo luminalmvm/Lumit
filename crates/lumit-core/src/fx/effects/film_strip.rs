@@ -49,7 +49,8 @@ pub struct Cell {
     pub offset: i32,
 }
 
-fn whole(frame: f64) -> f64 {
+#[must_use]
+pub fn whole(frame: f64) -> f64 {
     (frame + 0.5 + 1e-4).floor()
 }
 

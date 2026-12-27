@@ -188,7 +188,8 @@ pub(super) fn feed_host(
             .forced
             .map(|mb| lumit_core::fx::temporal::motion_blur_forced(comp, mb));
         let comp = forced.as_ref().unwrap_or(comp);
-        let view = (comp, host.moment.beside(t));
+        let (whole, seen_at) = clocks.seen_then(comp, &host.moment, t);
+        let view = (&*whole, seen_at);
         let comp = &*clocks.on_clock(comp, host.moment.on);
         let (clocks, tau) = (GroupClocks::new(comp), host.moment.time);
         super::lights::feed_view_then(h, doc, view, (comp, tau), stamper);

@@ -983,3 +983,27 @@ fn a_shape_sized_from_another_layer_is_written_at_that_size() {
         .collect();
     assert_eq!(wide(xs), 120.0, "{d}");
 }
+
+#[test]
+fn a_file_holds_the_layers_the_viewer_shows() {
+    let named = |name: &str| {
+        let path = Mask::rectangle(0.0, 0.0, 50.0, 50.0).path;
+        let art = ShapeItem::filled(name, path, LinearColour([1.0; 4]));
+        let kind = LayerKind::Shape {
+            contents: vec![ShapeEntry::Item(art)],
+        };
+        base_layer(name.into(), kind, r(2.0), at(0.0, 0.0))
+    };
+    let drawn = |change: &dyn Fn(&mut Layer)| {
+        let mut scene = comp("Main", 100, 100, 2, vec![named("Top"), named("Under")]);
+        change(&mut scene.layers[0]);
+        let mut report = crate::check::Report::new(crate::check::Players::ALL);
+        let place = crate::check::Place::comp(scene.id, "Main");
+        let span = crate::time::Timebase::of(&scene, &Settings::default());
+        crate::walk::walk(&Document::new(), &scene, &place, &span, &mut report).len()
+    };
+    assert_eq!(drawn(&|_| ()), 2);
+    assert_eq!(drawn(&|l| l.graph.out_unwired = true), 1);
+    let hidden_solo = |l: &mut Layer| (l.switches.visible, l.switches.solo) = (false, true);
+    assert_eq!(drawn(&hidden_solo), 0);
+}

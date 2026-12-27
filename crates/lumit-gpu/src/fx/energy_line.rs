@@ -1,4 +1,6 @@
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
 use super::engine::{deferred, Pipeline};
@@ -101,7 +103,7 @@ impl EnergyLineFx {
         );
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-energy-line"),
-            source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source)),
+            source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source).into()),
         });
         let compute = |label: &'static str, entries: [&'static str; 2], slots: &[(u32, Slot)]| {
             let bgl = bind_layout(device, label, slots, wgpu::ShaderStages::COMPUTE);
@@ -113,7 +115,7 @@ impl EnergyLineFx {
             let pipes = entries.map(|entry| {
                 let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
                 deferred(move || {
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(label),
                         layout: Some(&pl),
                         module: &module,

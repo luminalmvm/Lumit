@@ -2,7 +2,6 @@ use lumit_core::fx::effects::tv_signal::plan::Plan;
 use lumit_core::fx::effects::tv_signal::tiles::Tiles;
 use lumit_core::fx::effects::tv_signal::TvSignal;
 use lumit_core::fx::params::Params;
-use lumit_core::fx::registry::EffectMetadata;
 use lumit_gpu::fx::tv_signal::{
     BlockBlurOp, GrainOp, JpegOp, Keeps, ShapeSetOp, ShapesOp, ShiftOp, SortOp, TilesOp, TvSignalOp,
 };
@@ -37,6 +36,7 @@ pub(crate) fn op(plan: &Plan) -> TvSignalOp {
                 cos: s.cos,
                 sin: s.sin,
                 centre: s.centre,
+                middle: s.middle,
                 line_w: s.line_w,
                 line_h: s.line_h,
                 cell: s.cell,
@@ -87,6 +87,8 @@ pub(crate) fn op(plan: &Plan) -> TvSignalOp {
             damaged: j.damaged,
             detail: j.detail,
             levels: j.levels,
+            lead: j.lead,
+            skip: j.skip,
         }),
         grain: plan.grain.map(|g| GrainOp {
             seed: g.seed,
@@ -95,6 +97,7 @@ pub(crate) fn op(plan: &Plan) -> TvSignalOp {
             roughness: g.roughness,
             colour: g.colour,
             depth: g.depth,
+            origin: g.origin,
         }),
         warp: plan.warp.clone(),
         split: plan.split.map(|c| c.map(|c| [c.dx, c.dy, c.flags()])),
@@ -124,7 +127,7 @@ impl GpuEffect for TvSignalFx {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
-        let plan = TvSignal::read(p).plan(w, h, TvSignal::moment(p));
+        let plan = TvSignal::plan_of(p, w, h);
         if plan.is_identity() {
             return tex.clone();
         }

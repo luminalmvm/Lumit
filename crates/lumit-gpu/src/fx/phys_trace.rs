@@ -1,8 +1,9 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
 use super::phys_pipes::PhysPipes;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 const STORAGE_BUFFERS: u32 = 11;
 

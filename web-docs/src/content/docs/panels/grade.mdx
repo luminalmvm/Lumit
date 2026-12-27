@@ -9,7 +9,7 @@ import Shot from "../../../components/Shot.astro";
 
 The Grade panel edits the current node of the current shot. See [Grading](/use/grading/).
 
-<Shot file="grade-panel.png" caption="The Grade panel on the Wheels page, with Adjust beside it." eager/>
+<Shot file="grade-panel.png" caption="The Grade panel in the Colour workspace: the wheels and every adjustment, with Curves beside them." eager/>
 
 ## The header
 
@@ -35,8 +35,11 @@ The pages sit under the header, as buttons or, where the buttons do not fit, a l
 marks each page whose rows the current node has changed. A reset beside them puts the
 shown page's rows back.
 
-A panel at least 1000 pixels wide shows Adjust beside Wheels, except in HDR, and Look
-beside Match. A panel under 520 pixels wide and more than twice as tall as it is wide shows
+A panel at least 1000 pixels wide has two sides. The left keeps the wheels, with every
+number from Adjust over and under them. The right shows **Curves**, **Qualifier**,
+**Windows**, **Match**, **Look** or **Mixer**, and the header's controls sit at the end of
+its row. Where the right side has room, Look stands beside Match. HDR takes the whole
+width, a page at a time. A panel under 520 pixels wide and more than twice as tall as it is wide shows
 every page, each under a heading that twirls it open.
 
 A number scrubs on a drag and types on a click. `Shift` scrubs ten times as fast, `Ctrl` a
@@ -66,25 +69,30 @@ of it. On a [shared node](/use/grading/#shared-nodes), every control edits the s
 ### Wheels
 
 **Wheels**, **Bars**, **Log** and **HDR** show the wheels four ways, each marked with a dot
-while its rows are changed.
+while its rows are changed. In a short panel they sit at the end of the row of pages, as a
+list where the buttons do not fit.
 
 - **Wheels**: **Lift**, **Gamma**, **Gain** and **Offset**. A drag inside a wheel moves its
-  colour, and a drag on the bar beside it its master, at a fifth of the pointer's speed on a
-  wheel at full size, or a twentieth with `Shift` or `Ctrl`. A smaller wheel takes the same
-  drag for the same change, and a drag changes the colour less near the middle of a wheel
-  than towards its rim. A double-click puts either back. Under each wheel, its name and four
-  numbers: the master, then red, green and blue, each over a tick in its colour.
-- **Bars**: each wheel as four upright bars, master, red, green and blue. They drag as a
-  wheel's bar does, and a double-click puts one bar back.
+  colour, and a drag along the bar under it its master, both slower than the pointer, and
+  slower still with `Shift` or `Ctrl`. The wheels grow with the panel, in two rows where it
+  is tall, and the same drag makes the same change at every size. A drag changes the colour
+  less near the middle of a
+  wheel than towards its rim. A double-click puts either back, and the reset beside a changed
+  wheel's name puts back both. Under each wheel, four numbers: the master, then red, green
+  and blue, each over a tick in its colour.
+- **Bars**: each wheel as four upright bars, master, red, green and blue. They drag up
+  and down at the same speed, and a double-click puts one bar back.
 - **Log**: **Shadow**, **Midtone**, **Highlight** and **Offset**, with **Low range** and
-  **High range** first in the row of numbers under them.
+  **High range** first in the row of numbers under them, or at the end of the rows in a
+  panel with two sides.
 - **HDR**: the zone strip, then a cell for each zone, **Black**, **Dark**, **Shadow**,
   **Light**, **Highlight** and **Specular**, and **Global**. See [HDR](#hdr).
 
 <Shot file="grade-bars.webp" caption="The wheels as Bars: master, red, green and blue for each." />
 
 Under the wheels, except in HDR, a row of numbers: **Temperature**, **Tint**,
-**Contrast**, **Pivot**, **Saturation**, **Hue** and **Lum mix**.
+**Contrast**, **Pivot**, **Saturation**, **Hue** and **Lum mix**. A panel with two sides has
+all twelve from [Adjust](#adjust), **Pick a neutral** included.
 
 <Shot file="grade-log.webp" caption="Log, with Low range and High range first in the row of numbers." />
 
@@ -94,9 +102,10 @@ The zone strip runs from 8 stops under mid grey to 8 over. Each zone is a line s
 much of it reaches each stop, with a handle at its range. Drag a handle to move the range,
 a tenth as fast with `Shift`, and double-click it to put it back.
 
-Each zone's cell has a balance wheel with no master, the zone's name, then **Exp**, **Sat**
-and **Range**. **Global** has the wheel for **Global balance**, then **Black offset** and
-**Falloff**. The cells stand seven across where each has room, else in rows.
+Each zone's cell has the zone's name, a balance wheel with no master, then **Exp**, **Sat**
+and **Range**. The reset beside a changed zone's name puts the whole zone back. **Global** has the wheel for **Global balance**, then **Black offset** and
+**Falloff**. The cells stand seven across where each has room, and in rows in a narrower or
+taller panel.
 
 <Shot file="grade-hdr.webp" caption="HDR in a wide panel: the zone strip, then the six zones and Global." />
 

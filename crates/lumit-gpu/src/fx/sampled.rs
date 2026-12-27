@@ -1,23 +1,16 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use super::engine::{deferred, Pipeline};
 use super::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 pub(super) type LazySampled = OnceLock<Sampled>;
 
 pub(super) struct Kernel {
     pipeline: Pipeline,
     aside: bool,
-    fills: Fills,
-}
-
-#[derive(Clone, Copy)]
-enum Fills {
-    Dst,
-    Src,
-    Orig,
-    Part,
 }
 
 pub(super) struct Sampled {
@@ -74,8 +67,11 @@ fn picture(binding: u32, filterable: bool) -> wgpu::BindGroupLayoutEntry {
     )
 }
 
-pub(super) fn build(ctx: &GpuContext) {
-    let fx = Sampled::new(ctx);
+#[cfg(any(
+    test,
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
+pub(super) fn build(fx: &Sampled) {
     for kernel in [
         &fx.blur_down,
         &fx.blur_across,
@@ -154,35 +150,22 @@ impl Sampled {
             .each_ref()
             .map(|l| ctx.effect_layout("fx-sampled", &[l]));
         let kernel = |source: &'static str, name: &'static str, to_aside: bool| {
-            let (device, pipe, cache) = (
-                ctx.device.clone(),
-                pipes[usize::from(to_aside)].clone(),
-                ctx.pipeline_cache().cloned(),
-            );
+            let (device, pipe) = (ctx.device.clone(), pipes[usize::from(to_aside)].clone());
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
-                fills: match name {
-                    "streak" | "radial_blur" | "vector_blur" | "motion_blur" => Fills::Src,
-                    "lr_combine" | "flow_in_half_floats" | "datamosh" => Fills::Orig,
-                    "mosaic_rows" | "mosaic_cells" => Fills::Part,
-                    _ => Fills::Dst,
-                },
                 pipeline: deferred(move || {
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
-                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source)),
+                        source: wgpu::ShaderSource::Wgsl(super::at_depth(format, source).into()),
                     });
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(name),
                         layout: Some(&pipe),
                         module: &module,
                         entry_point: Some(name),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            zero_initialize_workgroup_memory: false,
-                            ..Default::default()
-                        },
-                        cache: cache.as_ref(),
+                        compilation_options: Default::default(),
+                        cache: None,
                     })
                 }),
             }
@@ -257,12 +240,6 @@ impl Sampled {
         params: &[u8],
     ) {
         let (w, h) = (dst.width(), dst.height());
-        match kernel.fills {
-            Fills::Dst => ctx.fills(dst, w, h, &[]),
-            Fills::Src => ctx.fills(dst, w, h, &from[..1]),
-            Fills::Orig => ctx.fills(dst, w, h, &from[1..2]),
-            Fills::Part => {}
-        }
         let groups = [w.div_ceil(8), h.div_ceil(8)];
         self.run_over(ctx, kernel, from, dst, params, groups);
     }
@@ -352,7 +329,7 @@ mod tests {
         for bits in [8, 16, 32] {
             ctx.set_working_bits(bits);
             ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-            build(&ctx);
+            build(&Sampled::new(&ctx));
             let refused = pollster::block_on(ctx.device.pop_error_scope());
             ctx.set_working_bits(16);
             assert!(refused.is_none(), "{bits}: {}", refused.unwrap());

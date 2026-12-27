@@ -16,7 +16,7 @@ type Contours = Vec<Vec<(f64, f64)>>;
 
 const TOGETHER: usize = 64;
 
-struct Job {
+pub(super) struct Job {
     scan: Scan,
     colour: LinearColour,
     ramp: Option<Ramp>,
@@ -44,6 +44,25 @@ pub(super) fn contents<I: Ink<N>, const N: usize>(
     if w == 0 || h == 0 {
         return rgba;
     }
+    batches(
+        contents,
+        (w, h),
+        (min_x, min_y, max_x, max_y),
+        t,
+        mix,
+        |jobs| lay::<I, N>(&mut rgba, w, jobs),
+    );
+    rgba
+}
+
+pub(super) fn batches(
+    contents: &[ShapeEntry],
+    (w, h): (u32, u32),
+    (min_x, min_y, max_x, max_y): Box4,
+    t: f64,
+    mix: (bool, u32),
+    mut paint: impl FnMut(&[Job]),
+) {
     let page = Page {
         size: (w, h),
         corner: (min_x, min_y),
@@ -69,17 +88,37 @@ pub(super) fn contents<I: Ink<N>, const N: usize>(
     while let Some(first) = rest.first() {
         if heavy(first) {
             page.jobs(&items, first.clone(), &mut |job| {
-                lay::<I, N>(&mut rgba, w, &[job]);
+                paint(&[job]);
             });
             rest = &rest[1..];
             continue;
         }
         let light = rest.iter().take(TOGETHER).take_while(|run| !heavy(run));
         let (some, later) = rest.split_at(light.count());
-        lay::<I, N>(&mut rgba, w, &page.jobs_of(&items, some));
+        paint(&page.jobs_of(&items, some));
         rest = later;
     }
-    rgba
+}
+
+impl Job {
+    pub(super) fn sparse(&self, rows: &mut [super::surface::Row], scratch: &mut Scratch) {
+        let flat = self.ramp.is_none() && self.field.is_none();
+        let paint = painter::<ink::Eight, 4>(
+            self.colour,
+            self.ramp.as_ref(),
+            self.field.as_ref(),
+            self.opacity,
+        );
+        let mut solid = [0; 4];
+        if flat {
+            paint(&mut solid, 0, 0, &[255]);
+        }
+        let opaque = (solid[3] == 255).then_some(solid);
+        self.scan
+            .spans(0, rows.len() as u32, scratch, |y, x, cells| {
+                rows[y].fill(x, y, cells, opaque, &|px, j, y, v| paint(px, y, j, &[v]));
+            });
+    }
 }
 
 fn lay<I: Ink<N>, const N: usize>(rgba: &mut [u8], w: u32, jobs: &[Job]) {

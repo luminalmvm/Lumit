@@ -1,97 +1,85 @@
-// A title or a solid put down from the Cut timeline: an ordinary layer of its
-// own, five seconds long, at the frame asked for.
+import 'dart:io';
 
-import 'dart:math' show max;
-
+import 'insert_footage.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
-import '../shell/layer_settings_frb.dart' show newSolidFrb;
+import '../shell/layer_settings_frb.dart' show chooseSolidFrb;
 import '../state/dock.dart';
-import '../state/text_documents.dart';
+import '../state/layer_edits.dart' show reportEditFailure;
+import '../state/copies.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
-import 'insert_footage.dart';
-import 'layer_fold_frb.dart';
-import 'template_place.dart' show insertTitleTemplate;
-import 'viewer_type.dart' show textAnchor, viewerTypeEditRequest;
+import 'artwork_target.dart';
+import 'template_place.dart' show bringTemplate;
+import 'viewer_type.dart' show viewerTypeEditRequest;
 
-const int _insertSeconds = 5;
-
-/// [layer] over five seconds from [frame], with its own clock starting there.
-/// A composition too short for it grows, as it does for a clip put past its
-/// end.
-void _place(CompositionReference comp, LayerReference layer, int frame) {
-  final settings = comp.getSettings();
-  final (fpsNum, fpsDen) = (settings.fpsNum, settings.fpsDen);
-  final frames = (_insertSeconds * fpsNum / max(1, fpsDen)).round();
-  final start = timeOfSubframe(frame.toDouble(), fpsNum, fpsDen);
-  final end = timeOfSubframe((frame + frames).toDouble(), fpsNum, fpsDen);
-  layer.setSpan(
-      span: BridgeSpan(inPoint: start, outPoint: end, startOffset: start));
-  final length = settings.duration.num / max(1, settings.duration.den);
-  if (end.num / end.den <= length) return;
-  comp.setSettings(
-    settings: BridgeCompSettings(
-      name: settings.name,
-      width: settings.width,
-      height: settings.height,
-      fpsNum: fpsNum,
-      fpsDen: fpsDen,
-      duration: end,
-      background: settings.background,
-      shutterAngle: settings.shutterAngle,
-      motionBlurSamples: settings.motionBlurSamples,
-      motionBlurLimit: settings.motionBlurLimit,
-    ),
-  );
+UuidValue? _targetTrack(LumitUiState ui, int? row) {
+  final layers = ui.model.layers;
+  return row != null && row >= 0 && row < layers.length
+      ? layers[row].layer.internallayerId
+      : null;
 }
 
-/// A Text layer reading the composition's name, in the middle of the frame, at
-/// [frame], above row [row]. One undo step. The Text panel comes to the front
-/// and the words open for typing in the Viewer, all of them picked, so a first
-/// key replaces them.
-///
-/// With a graphics template chosen for it (**Use for Insert title**), that
-/// template goes down as a clip instead, its first words ready to type.
-void insertTitle(BuildContext context, LumitUiState ui,
-    CompositionReference comp, int frame, int? row) {
-  final app = Provider.of<LumitState>(context, listen: false);
-  if (insertTitleTemplate(app, ui, comp, frame)) return;
-  final settings = comp.getSettings();
-  LayerReference? made;
-  asOneUndoStep(app.project, () {
-    try {
-      final layer = comp.addTextLayer(row: row);
-      final document = layer.getText()?.copyWith(text: settings.name);
-      if (document != null) {
-        final anchor = textAnchor(document);
-        layer.setTextPlaced(
-          document: document,
-          anchorX: anchor.dx,
-          anchorY: anchor.dy,
-          positionX: settings.width / 2,
-          positionY: settings.height / 2,
-        );
-        layer.rename(name: settings.name);
+Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
+    CompositionReference comp, int frame, int? row, BridgeArtwork artwork,
+    {bool startTyping = false}) async {
+  final region = ui.activeCutTimeSelection;
+  final target = _targetTrack(ui, row);
+  final title = artwork is BridgeArtwork_Title;
+  final path = ui.workspace.titleTemplate;
+  CompositionReference? template;
+  if (title && !startTyping && path.isNotEmpty && File(path).existsSync()) {
+    template = await bringTemplate(app, path);
+    if (template == null || ui.selectedComp != comp) return;
+  }
+  try {
+    if (template == null) {
+      final made = comp.createArtwork(
+        artwork: artwork,
+        span: artworkSpan(ui, frame, target),
+      );
+      app.notifyDocumentChanged();
+      selectArtwork(ui, made);
+      if (startTyping) {
+        if (region != null && (frame < region.start || frame >= region.end)) {
+          ui.scrubTo(region.start);
+        }
+        openTypeEdit(ui, made.content);
       }
-      _place(comp, layer, frame);
-      made = layer;
-    } catch (_) {}
-  });
-  final layer = made;
-  if (layer == null) return;
-  ui.setSelection([layer]);
-  app.notifyDocumentChanged();
-  ui.model.refresh();
-  setPanelVisible(ui.split, Panel.text, true);
-  activatePanelTab(ui.split, Panel.text);
-  ui.panelsChanged();
-  openTypeEdit(ui, layer);
+      final panel = title ? Panel.text : Panel.effectControls;
+      setPanelVisible(ui.split, panel, true);
+      ui.frontPanel(panel);
+      ui.panelsChanged();
+      return;
+    }
+    final made = comp.cutInsertTemplate(
+      span: artworkSpan(ui, frame, target),
+      template: template.internalid,
+    );
+    app.notifyDocumentChanged();
+    ui.model.refresh();
+    ui.selectTimelineClip(made.layer, made.clip);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (ui.cutClip.value?.clip == made.clip) {
+        focusCopyWords(ui, made.layer, clip: made.clip);
+      }
+    });
+  } on BridgeError catch (error) {
+    if (template != null) {
+      reportEditFailure(app, error);
+      return;
+    }
+    app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
+        error: true);
+  }
 }
 
 /// Open [layer]'s words for typing in the Viewer, all of them picked, so a
@@ -110,16 +98,38 @@ void openTypeEdit(LumitUiState ui, LayerReference layer) {
   });
 }
 
-void insertSolid(BuildContext context, CompositionReference comp, int frame,
-        int? row,
-        {required VoidCallback onDone}) =>
-    newSolidFrb(
-      context: context,
-      comp: comp,
-      row: row,
-      place: (layer) => _place(comp, layer, frame),
-      onDone: onDone,
-    );
+Future<void> insertSolid(BuildContext context, CompositionReference comp, int frame, int? row) async {
+  final app = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  final region = ui.activeCutTimeSelection;
+  final target = _targetTrack(ui, row);
+  final definition = await chooseSolidFrb(context, comp);
+  if (!context.mounted || ui.selectedComp != comp || definition == null) return;
+  try {
+    final made = comp.cutInsertSolid(definition: definition, target: target,
+        startFrame: region?.start ?? frame, endFrame: region?.end);
+    app.notifyDocumentChanged();
+    ui.model.refresh();
+    ui.selectTimelineClip(made.layer, made.clip);
+  } catch (_) {
+    app.postNotice(l10n.couldNotInsertSolidClip, error: true);
+  }
+}
+
+void insertAdjustmentClip(LumitState app, LumitUiState ui,
+    CompositionReference comp, int frame, int? row) {
+  final region = ui.activeCutTimeSelection;
+  final target = _targetTrack(ui, row);
+  try {
+    final made = comp.cutInsertAdjustment(
+        target: target, startFrame: region?.start ?? frame, endFrame: region?.end);
+    app.notifyDocumentChanged();
+    ui.model.refresh();
+    ui.selectTimelineClip(made.layer, made.clip);
+  } catch (_) {
+    app.postNotice(l10n.couldNotInsertAdjustmentClip, error: true);
+  }
+}
 
 List<Widget> cutInsertRows(
   BuildContext context,
@@ -128,9 +138,8 @@ List<Widget> cutInsertRows(
   required VoidCallback close,
   required int frame,
   required int? row,
-  required VoidCallback onDone,
   LayerReference? track,
-  bool soundTrack = false,
+  bool soundTrack=false,
 }) =>
     [
       MenuRow(
@@ -150,16 +159,33 @@ List<Widget> cutInsertRows(
         key: const ValueKey('insert-title'),
         onPressed: () {
           close();
-          insertTitle(context, ui, comp, frame, row);
-          onDone();
+          insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
+              BridgeArtwork.title(name: l10n.menuText));
         },
         child: MenuLabel(l10n.insertTitle, action: 'cut.insert.title'),
+      ),
+      MenuRow(
+        key: const ValueKey('insert-rectangle'),
+        onPressed: () {
+          close();
+          insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
+              BridgeArtwork.rectangle(name: l10n.toolShapeRectangle));
+        },
+        child: MenuLabel(l10n.cutInsertRectangle),
+      ),
+      MenuRow(
+        key: const ValueKey('insert-adjustment-clip'),
+        onPressed: () {
+          close();
+          insertAdjustmentClip(context.read<LumitState>(), ui, comp, frame, row);
+        },
+        child: MenuLabel(l10n.insertAdjustmentClip),
       ),
       MenuRow(
         key: const ValueKey('insert-solid'),
         onPressed: () {
           close();
-          insertSolid(context, comp, frame, row, onDone: onDone);
+          insertSolid(context, comp, frame, row);
         },
         child: MenuLabel(l10n.insertSolid),
       ),

@@ -174,10 +174,10 @@ areas and components of Lumit.
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |
 | **[Angle viewer](/use/multicam/#the-angle-viewer)** | The source view showing every angle of a multicam comp at once, in a grid. Clicking an angle cuts to it. |
 | **Timeline** | A composition's layers against time. |
-| **Cut timeline** | The same layers as tracks of clips, for cutting. |
+| **NLE timeline** | The same layers as tracks of clips, for cutting. |
 | **[Audio timeline](/panels/audio/#audio-timeline)** | The layers that make a sound as tracks, each with its wave or spectrogram and its clips. |
 | **[Mixer](/panels/audio/#mixer)** | A strip for each layer that makes a sound, with its fader, pan, meters, mute and solo, then the buses and the Master strip. |
-| **[Transcript panel](/use/editing-by-transcript/)** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match. |
+| **[Transcript panel](/use/editing-by-transcript/)** | What the NLE timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match. |
 | **[Filler words](/use/editing-by-transcript/#filler-words)** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out. |
 | **[Pause](/use/editing-by-transcript/#pauses)** | A silence between two words while transcribed speech plays on. A stretch with no transcribed speech under it is a **break**. |
 | **[Captions panel](/use/captions/#edit-captions)** | Lists a caption layer's captions to read, retype, retime, split and join. |
@@ -242,7 +242,7 @@ areas and components of Lumit.
 
 - To **track** something through a shot stays. A track there is one followed feature.
 - To **clip** stays in keying and colour: clip black, clipped highlights.
-- The Audio timeline and the Cut timeline call their rows **tracks**.
+- The Audio timeline and the NLE timeline call their rows **tracks**.
 
 ## Related
 

@@ -9,6 +9,8 @@ use uuid::Uuid;
 /// relinked item's picture is a different picture.
 #[derive(Default)]
 pub(crate) struct MediaCache {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub(crate) readers: std::sync::Arc<crate::wave_tiles::Readers>,
     #[cfg(feature = "media")]
     /// Keyed by item, size **and source frame**: a Sequence layer's clips
     /// each want the frame they start on, not the file's first.
@@ -43,8 +45,7 @@ const THUMB_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 impl MediaCache {
     pub fn clear(&mut self) {
-        #[cfg(feature = "media")]
-        self.thumbs.clear();
+        *self = Self::default();
     }
 
     #[cfg(feature = "media")]
@@ -94,7 +95,7 @@ pub(crate) fn decode_frame(
 }
 
 #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-fn small_frame(
+pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
@@ -109,7 +110,7 @@ fn small_frame(
 }
 
 #[cfg(all(feature = "media", target_arch = "wasm32"))]
-fn small_frame(
+pub(crate) fn small_frame(
     src: &lumit_media::sequence::MediaSource,
     frame: u64,
     width: u32,
@@ -151,7 +152,21 @@ pub(crate) fn thumb_decode(
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
     let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
-    let mut rgba = match decoded.format {
+    let (width, height) = (decoded.width, decoded.height);
+    let mut rgba = srgb8(decoded);
+    for px in rgba.chunks_exact_mut(4) {
+        if let [r, g, b, a] = px {
+            for c in [r, g, b] {
+                *c = ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
+            }
+        }
+    }
+    Some(downscale_to_max_edge(width, height, &rgba, max_edge))
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
+    match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,
         lumit_media::decode::PixelFormat::Srgb16 => {
             lumit_media::decode::depth::srgb8_of(&decoded.rgba)
@@ -162,20 +177,7 @@ pub(crate) fn thumb_decode(
                 lumit_core::pixels::solid_rgba(lumit_core::model::LinearColour(px))
             })
             .collect(),
-    };
-    for px in rgba.chunks_exact_mut(4) {
-        if let [r, g, b, a] = px {
-            for c in [r, g, b] {
-                *c = ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
-            }
-        }
     }
-    Some(downscale_to_max_edge(
-        decoded.width,
-        decoded.height,
-        &rgba,
-        max_edge,
-    ))
 }
 
 #[cfg(feature = "media")]

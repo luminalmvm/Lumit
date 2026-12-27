@@ -131,17 +131,20 @@ typedef RotoTarget = ({UuidValue effect, int view, int seed});
 
 class _Surface {
   final LayerReference? layer;
+  final UuidValue? clip;
   final CompositionReference? graph;
 
   /// Screen to the file's own pixels and back.
   final ViewerLayerMap map;
 
-  const _Surface.layer(LayerReference this.layer, this.map) : graph = null;
+  const _Surface.layer(LayerReference this.layer, this.map, {this.clip}) : graph = null;
   const _Surface.graph(CompositionReference this.graph, this.map)
-      : layer = null;
+      : layer = null, clip = null;
 
   List<BridgeEffectInstance> instances() =>
-      graph?.getNodeGraphInstances() ?? layer!.getEffects();
+      graph?.getNodeGraphInstances() ??
+      (clip == null ? layer!.getEffects() :
+          layer!.getClipEffects(clip: clip!, onCompClock: false));
 
   void commit(List<BridgeEffectInstance> staged) {
     final graph = this.graph;
@@ -155,10 +158,13 @@ class _Surface {
 
   BridgeRotoStatus status(UuidValue effect) =>
       graph?.graphRotoStatus(effect: effect) ??
-      rotoStatus(layer: layer!, effect: effect);
+      (clip == null ? rotoStatus(layer: layer!, effect: effect) :
+          layer!.clipRotoStatus(clip: clip!, effect: effect));
 }
 
 class ViewerRotoLayer extends StatefulWidget {
+  final UuidValue? clip;
+  final ViewerLayerMap? clipMap;
   final bool active;
 
   final ToolMode tool;
@@ -218,6 +224,8 @@ class ViewerRotoLayer extends StatefulWidget {
     required this.uiState,
     required this.boxes,
     required this.target,
+    this.clip,
+    this.clipMap,
     this.graph,
     this.graphBox,
     this.origin = Offset.zero,
@@ -268,6 +276,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     int view,
     bool armed,
     UuidValue? layer,
+    UuidValue? clip,
   })? _asked;
 
   VoidCallback? _escapeRelease;
@@ -287,6 +296,10 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
   void didUpdateWidget(ViewerRotoLayer old) {
     super.didUpdateWidget(old);
     if (!widget.active || widget.tool != old.tool) _stroke.clear();
+    if (old.clip != widget.clip || old.boxes.firstOrNull?.layer != widget.boxes.firstOrNull?.layer) {
+      _stroke.clear();
+      _downAt = null;
+    }
     _read();
   }
 
@@ -325,7 +338,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final graph = widget.graph;
     if (graph == null) {
       final box = _target;
-      return box == null ? null : _Surface.layer(box.layer, box.map);
+      return box == null ? null :
+          _Surface.layer(box.layer, widget.clipMap ?? box.map, clip: widget.clip);
     }
     final file = _graphFile;
     if (_graphBrush == null || file == null) return null;
@@ -376,6 +390,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       // The layer in hand, so arming the brush or picking another layer reads
       // that layer's frame. Without it the first stroke was refused.
       layer: box?.layer.internallayerId,
+      clip: widget.clip,
     );
     if (_asked == next) return;
     _asked = next;
@@ -407,14 +422,15 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
       // Asked whether or not the layer carries a brush yet: the first scribble
       // on a bare layer is the one that *adds* it, and it needs the
       // file's frame as much as any correction does.
-      frame = (widget.sourceFrameOf ?? _sourceFrameFromEngine)(
-          box.layer, widget.playheadFrame);
+      final surface = _surface!;
+      frame = widget.clip == null
+          ? (widget.sourceFrameOf ?? _sourceFrameFromEngine)(box.layer, widget.playheadFrame)
+          : box.layer.clipRotoSourceFrame(clip: widget.clip!, frame: widget.playheadFrame);
       if (brush != null) {
         // One walk of the stack, three readings off the instance it finds: the
         // strokes and the prompts the overlay draws, and the base frame, which
         // is what says whether a tap here may seed the model at all.
-        final instance = box.layer
-            .getEffects()
+        final instance = surface.instances()
             .where((e) => e.id() == brush.effect)
             .firstOrNull;
         if (instance != null) {
@@ -691,12 +707,12 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
         // First scribble on a bare layer: the Roto brush and the stroke land
         // in one commit — one op, one undo step — instead of a refusal that
         // read as the tool doing nothing.
-        effect = layer.rotoFirstStroke(
-          points: Float32List.fromList(points),
-          radius: radius,
-          kind: kind,
-          frame: frame,
-        );
+        final stroke = Float32List.fromList(points);
+        final clip = box.clip;
+        effect = clip == null
+            ? layer.rotoFirstStroke(points: stroke, radius: radius, kind: kind, frame: frame)
+            : layer.clipRotoFirstStroke(clip: clip, points: stroke,
+                radius: radius, kind: kind, frame: frame);
       } else {
         final staged = box.instances();
         final instance =
@@ -775,7 +791,9 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
     final bool started;
     try {
       final layer = on.layer;
-      started = layer == null
+      started = on.clip != null && layer != null
+          ? layer.clipRotoSolveFrame(clip: on.clip!, effect: effect, frame: frame)
+          : layer == null
           ? on.graph!.graphRotoSolveFrame(effect: effect, frame: frame)
           : (widget.solveFrameOf ?? _solveFrameFromEngine)(
               layer, effect, frame);

@@ -104,13 +104,13 @@ pub fn tail(layer: &Layer, at: usize, follow: Follow) -> Layer {
 /// The frames, from the frame itself, that a Neighbours `tail` reads at layer
 /// time `lt`, each with the offset a motion field measured against it is filed
 /// under. An Echo reads only as many as it shows.
-#[must_use]
-pub fn neighbour_offsets(
+fn neighbour_offsets(
     fx: &[EffectInstance],
     lt: f64,
     dt: f64,
+    gone: impl Fn(i32) -> bool,
 ) -> Vec<(i32, Option<(i32, crate::fx::temporal::FlowWant)>)> {
-    let flow = crate::fx::temporal::stack_flow_sides_wanted(fx, true, |_| false);
+    let flow = crate::fx::temporal::stack_flow_sides_wanted(fx, true, gone);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
     if crate::fx::temporal::stack_is_temporal(fx, true) {
         let shown = fx
@@ -129,8 +129,8 @@ pub fn neighbour_offsets(
     offsets
         .into_iter()
         .map(|o| {
-            let measure = flow.iter().find(|&&(_, side, _)| side == o);
-            (o, measure.map(|&(f, _, want)| (f, want)))
+            let fields = crate::fx::temporal::flow_fields_on(&flow, o);
+            (o, fields.first().copied())
         })
         .collect()
 }
@@ -153,12 +153,23 @@ pub fn neighbour_times(
     lt: f64,
     dt: f64,
 ) -> Vec<(i32, f64, Option<(i32, crate::fx::temporal::FlowWant)>)> {
+    times_around(fx, t, lt, dt, |_| false)
+}
+
+#[allow(clippy::type_complexity)]
+fn times_around(
+    fx: &[EffectInstance],
+    t: f64,
+    lt: f64,
+    dt: f64,
+    gone: impl Fn(i32) -> bool,
+) -> Vec<(i32, f64, Option<(i32, crate::fx::temporal::FlowWant)>)> {
     let spacing = fx
         .first()
         .filter(|e| live(e, ECHO))
         .and_then(|e| crate::fx::effects::echo::echo_time(e, lt));
     let frames = spacing.and_then(|s| whole_frames(s, dt));
-    neighbour_offsets(fx, lt, dt)
+    neighbour_offsets(fx, lt, dt, gone)
         .into_iter()
         .map(|(o, measure)| {
             let spacing = spacing.filter(|_| measure.is_none() && o < 0);
@@ -183,7 +194,20 @@ pub fn neighbour_moments(
 ) -> Vec<(i32, Moment, Option<(i32, crate::fx::temporal::FlowWant)>)> {
     let on = clocks.on(tail.id, frame);
     let _on = crate::expression::OnLayer::of(tail, lt);
-    neighbour_times(&tail.effects, clocks.comp_time(tail.id, t), lt, dt)
+    let t = clocks.comp_time(tail.id, t);
+    let gone = |o: i32| {
+        let time = crate::time::frames_on(t, o, dt);
+        let at = Moment { time, on };
+        let clips = match &tail.kind {
+            LayerKind::Sequence { clips } => Some(clips),
+            _ => None,
+        };
+        !clocks.in_span_at(tail, &at)
+            || clips.is_some_and(|clips| {
+                crate::sequence::active_clip(clips, clocks.local_time_at(tail, &at)).is_none()
+            })
+    };
+    times_around(&tail.effects, t, lt, dt, gone)
         .into_iter()
         .map(|(o, time, measure)| (o, Moment { time, on }, measure))
         .collect()
@@ -233,11 +257,6 @@ pub fn times(
                 m.times().into_iter().map(on_clock).collect()
             })
         }
-        Follow::Hold => vec![on_clock(crate::fx::temporal::this_layer_effect_time(
-            &layer.effects,
-            layer.switches.fx,
-            lt,
-            layer.start_offset.0,
-        ))],
+        Follow::Hold => vec![on_clock(crate::fx::temporal::effect_time_on(layer, lt))],
     }
 }

@@ -17,8 +17,9 @@ lumit-ingress = { path = "../lumit-ingress" }
 # A 3D model as plain data, which the mesh pass draws.
 lumit-scene = { path = "../lumit-scene" }
 # `min_const_generics` is what makes Pod/Zeroable reach an array of any length -
-# the curve uniform is 325 vec4s. Another crate's feature union provides it on
-# Windows and Linux, but not on macOS.
+# the curve uniform is 325 vec4s. Another crate's feature union was providing it
+# on Windows and Linux and not on macOS, where the build stopped; it is asked
+# for here rather than relied on.
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 glam = "0.29"
 half = "2"
@@ -32,52 +33,34 @@ thiserror = "2"
 # the engine dropped was actually destroyed. Every backend keeps them;
 # unlike the allocator report, which is Vulkan only and answers
 # nothing at all on Metal, where the memory question was asked.
-wgpu = { version = "24", default-features = false, features = ["wgsl", "metal", "webgpu", "counters"] }
-# The shader front end wgpu itself is built on. Pinned to wgpu 24's own
-# naga so the two agree about what is valid.
+wgpu = { workspace = true, features = ["counters"] }
+# The shader front end wgpu itself is built on. The Custom shader parses
+# and validates a user's text through it BEFORE a pipeline is built, on
+# `Capabilities::empty()` — the settings the shipped kernels are held to
+# — because that is the only road that produces a sentence a person can act on
+# rather than a device error on a stranger's adapter. Pinned to wgpu 24's own
+# naga so the two agree about what is valid. It was a dev-dependency until this
+# effect wanted it at run time; `tests/wgsl_validates.rs` reads the same one.
 naga = { version = "24", features = ["wgsl-in"] }
 
 web-time = "1"
 
 [features]
-vulkan-video = ["dep:ash"]
+# Select Vulkan for the native desktop compositor in a separate build.
+desktop-vulkan = ["dep:ash"]
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
-# The Windows-only, zero-copy Viewer path; `shared-texture-linux` is the
-# Vulkan/DMA-BUF sibling and `shared-texture-macos` the Metal/IOSurface one.
-# Off by default; the bridge turns them on. Each is inert off its own system.
-shared-texture = ["dep:windows", "dep:ash"]
+gpu-trace = []
 shared-texture-linux = ["dep:ash"]
 shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
-
-# Pinned to 0.58 so its `HANDLE` unifies with the one wgpu-hal's Vulkan import
-# takes — a mismatched major would be a *different* type and the hal hand-off
-# would not compile.
-[target.'cfg(windows)'.dependencies.windows]
-version = "0.58"
-optional = true
-default-features = false
-features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    "Win32_Security",
-]
-
-[target.'cfg(windows)'.dependencies.ash]
-version = "0.38"
-optional = true
-default-features = false
 
 # ash for the Linux DMA-BUF path only. Pinned to 0.38 to match the version
 # wgpu-hal 24 already links, so `vk::Image`/`vk::DeviceMemory` and the Vulkan
 # loaders unify with wgpu-hal's Vulkan backend (a different major would be a
 # distinct, incompatible type set). Linux-only and optional, so no other target
 # or build pulls it.
-[target.'cfg(target_os = "linux")'.dependencies.ash]
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies.ash]
 version = "0.38"
 optional = true
 default-features = false
@@ -95,19 +78,23 @@ core-foundation = { version = "0.9", optional = true }
 # The browser build runs on the page's one thread, where wgpu's types are
 # only Send and Sync with this switched on.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wgpu = { version = "24", features = ["fragile-send-sync-non-atomic-wasm"] }
+wgpu = { workspace = true, features = ["fragile-send-sync-non-atomic-wasm"] }
 js-sys = "0.3"
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = ["ImageBitmap", "OffscreenCanvas"] }
 
 [dev-dependencies]
-# The crate itself, with the shared-device fixture on (src/test_support.rs).
+# The crate itself, with the shared-device fixture on, so the integration
+# tests under tests/ borrow one device and one set of compiled engines the
+# way the unit tests do (src/test_support.rs).
 lumit-gpu = { path = ".", features = ["test-fixtures"] }
 # The models the mesh pass is tried on.
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
 # The CPU oracle the WGSL kernels are held to (docs/08 §1.6).
 lumit-core = { path = "../lumit-core" }
-# Dev-only: the production dependency direction stays eval-independent-of-gpu.
+# The walking-skeleton proof that the eval executor drives these kernels
+# through the 05 §1.1 trait seams (tests/exec_skeleton.rs). Dev-only: the
+# production dependency direction stays eval-independent-of-gpu.
 lumit-eval = { path = "../lumit-eval" }
 uuid = { version = "1", features = ["v7"] }
 # Building shader-graph fixtures (tests/custom_shader.rs) — the node settings

@@ -1,3 +1,4 @@
+use lumit_audio::plan::{Fader, MixPlan};
 use lumit_audio::stream::Source;
 use lumit_core::model::{Composition, Document};
 use std::sync::atomic::AtomicBool;
@@ -7,7 +8,7 @@ use super::bake::job_bake;
 use super::graph::build_graph;
 use super::jobs::{AudioJob, Retimed};
 use super::live::RackBakes;
-use super::render::render;
+use super::render::{each_step, render};
 use super::stage::{bus_runs, in_a_bus, MixRun, PlacedJob};
 
 /// **The comp's mix**, as an export writes it: the jobs built into the comp's
@@ -37,17 +38,32 @@ pub fn mixdown(
     on_progress: &mut dyn FnMut(f64),
 ) -> Vec<f32> {
     let pool = lumit_audio::stream::pool();
-    mix_sources(
-        doc,
-        comp,
-        jobs,
-        &|job| Some(pool.source(&job.sound, rate)),
-        rate,
-        duration_s,
-        desk,
-        listen,
-        on_progress,
-    )
+    let source_of = |job: &AudioJob| Some(pool.source(&job.sound, rate));
+    plan_of(doc, comp, jobs, &source_of, rate, duration_s, desk, listen)
+        .map_or_else(Vec::new, |plan| render(plan, rate, desk, on_progress))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn mixdown_in_steps(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    jobs: Vec<AudioJob>,
+    rate: u32,
+    duration_s: f64,
+    desk: bool,
+    listen: Option<uuid::Uuid>,
+    on_step: &mut dyn FnMut(&[f32], f64),
+) {
+    let pool = lumit_audio::stream::pool();
+    let source_of = |job: &AudioJob| Some(pool.source(&job.sound, rate));
+    let Some(plan) = plan_of(doc, comp, jobs, &source_of, rate, duration_s, desk, listen) else {
+        return;
+    };
+    let total = plan.total_frames as f64;
+    each_step(plan, rate, desk, &mut |at, step| {
+        on_step(step, (at + step.len() / 2) as f64 / total);
+        true
+    });
 }
 
 pub fn mixdown_prepared(
@@ -64,21 +80,12 @@ pub fn mixdown_prepared(
             .find(|(_, j)| j.item == job.item && j.sound == job.sound)
             .map(|(b, _)| Source::whole(Arc::clone(b)))
     };
-    mix_sources(
-        doc,
-        comp,
-        jobs,
-        &source_of,
-        rate,
-        duration_s,
-        true,
-        None,
-        &mut |_| {},
-    )
+    plan_of(doc, comp, jobs, &source_of, rate, duration_s, true, None)
+        .map_or_else(Vec::new, |plan| render(plan, rate, true, &mut |_| {}))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn mix_sources(
+fn plan_of(
     doc: &Arc<Document>,
     comp: &Composition,
     jobs: Vec<AudioJob>,
@@ -87,10 +94,9 @@ fn mix_sources(
     duration_s: f64,
     desk: bool,
     listen: Option<uuid::Uuid>,
-    on_progress: &mut dyn FnMut(f64),
-) -> Vec<f32> {
+) -> Option<Arc<MixPlan>> {
     let never = AtomicBool::new(false);
-    let built = build_graph(
+    let (mut plan, _) = build_graph(
         doc,
         comp,
         jobs,
@@ -102,14 +108,12 @@ fn mix_sources(
         true,
         &never,
         listen,
-    );
-    let Ok((mut plan, _)) = built else {
-        return Vec::new();
-    };
+    )
+    .ok()?;
     if !desk {
-        plan.master = lumit_audio::plan::Fader::default();
+        plan.master = Fader::default();
     }
-    render(Arc::new(plan), rate, desk, on_progress)
+    Some(Arc::new(plan))
 }
 
 /// Where a job lands: [`lumit_audio::mix::place_on_timeline`] over its
@@ -151,6 +155,7 @@ pub(super) fn dry_run(
     read_retimed(
         retimed,
         (job.in_s, job.out_s),
+        (job.in_s, job.out_s),
         0.0,
         rate,
         || source.frames_exactly(),
@@ -186,34 +191,36 @@ fn read_until(
 }
 
 /// Sound read through `retimed` over `span` of the mixed timeline: where it
-/// starts and the samples. Source second `s` is frame `s * rate + zero` of
+/// starts and the samples. `whole` is everything the map is heard over, which
+/// `span` may be a part of. Source second `s` is frame `s * rate + zero` of
 /// what `read` reads, and `total` says how many frames that runs to.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn read_retimed(
     retimed: &Retimed,
     span: (f64, f64),
+    whole: (f64, f64),
     zero: f64,
     rate: u32,
     total: impl FnOnce() -> usize,
     read: impl FnOnce(usize, usize) -> Vec<f32>,
     cancel: &AtomicBool,
 ) -> Option<(i64, Vec<f32>)> {
+    use lumit_audio::speed::{Grid, Reading};
     let r = f64::from(rate);
     let start_frame = (span.0 * r).round() as i64;
     let frames = usize::try_from((span.1 * r).round() as i64 - start_frame)
         .ok()
         .filter(|f| *f > 0)?;
-    let step = lumit_audio::speed::STEP;
-    let at = |frame: usize| {
-        let s = retimed.source_at((start_frame as f64 + frame as f64) / r);
-        match retimed.held {
-            Some((lo, hi)) if s < lo || s > hi => f64::NAN,
-            _ => s * r + zero,
-        }
+    let grid = if retimed.pitch_follows_speed {
+        Grid::tape(start_frame, frames)
+    } else {
+        Grid::keep_pitch(start_frame, frames, rate)
     };
-    let mut table: Vec<f64> = (0..=frames / step).map(|c| at(c * step)).collect();
-    if let (Some(from), rest @ 1..) = (table.last().copied(), frames % step) {
-        table.push(from + (at(frames) - from) * step as f64 / rest as f64);
-    }
+    let ends = Ends::of(retimed, ((whole.0 * r).round(), (whole.1 * r).round()), r);
+    let table: Vec<f64> = grid
+        .stops()
+        .map(|frame| ends.source_at(retimed, frame as f64, r) * r + zero)
+        .collect();
     let (lo, hi) = table
         .iter()
         .filter(|p| p.is_finite())
@@ -233,15 +240,57 @@ pub(super) fn read_retimed(
     } else {
         Vec::new()
     };
-    for p in &mut table {
-        *p -= first as f64;
+    let reading = Reading {
+        src: &src,
+        first,
+        table: &table,
+    };
+    Some((start_frame, grid.play(reading, cancel)?))
+}
+
+/// The ends of the audible span, extended to include the map's keyframes.
+/// Each holds the output frame, the source second it reads and how far that
+/// moves a frame. The sound either side of an end leans on what comes just
+/// past it, so a map that stops there carries on at the speed it had.
+struct Ends([(f64, f64, f64); 2]);
+
+impl Ends {
+    fn of(retimed: &Retimed, (mut from, mut to): (f64, f64), r: f64) -> Self {
+        if let lumit_core::anim::Animation::Keyframed(keys) = &retimed.map.animation {
+            let frame = |key: &lumit_core::anim::Keyframe| {
+                ((key.time.to_f64() + retimed.origin_s) * r).round()
+            };
+            from = keys.first().map_or(from, |key| from.min(frame(key)));
+            to = keys.last().map_or(to, |key| to.max(frame(key)));
+        }
+        let step = (lumit_audio::speed::STEP as f64).min((to - from) / 2.0);
+        let end = |frame: f64, step: f64| {
+            let here = retimed.source_at(frame / r);
+            let speed = (retimed.source_at((frame + step) / r) - here) / step;
+            (frame, here, speed)
+        };
+        Self([end(from, step), end(to, -step)])
     }
-    let samples = if retimed.pitch_follows_speed {
-        lumit_audio::speed::tape(&src, &table, frames, cancel)
-    } else {
-        lumit_audio::speed::keep_pitch(&src, &table, frames, rate, cancel)
-    }?;
-    Some((start_frame, samples))
+
+    fn source_at(&self, retimed: &Retimed, frame: f64, r: f64) -> f64 {
+        let s = retimed.source_at(frame / r);
+        let [from, to] = self.0;
+        let (at, here, speed) = if frame < from.0 {
+            from
+        } else if frame > to.0 {
+            to
+        } else {
+            return match retimed.held {
+                Some((lo, hi)) if s < lo || s > hi => f64::NAN,
+                _ => s,
+            };
+        };
+        if (s - here).abs() <= speed.abs() + 1e-9 {
+            here + (frame - at) * speed
+        } else {
+            s
+        }
+    }
 }
 
 /// **The buses of a mix**, each with the index of the job it stands in line

@@ -24,16 +24,29 @@ fn an_effect_after_a_blur_measures_the_layer() {
         let mut inst =
             lumit_core::fx::builtins::instantiate_for_raster(name, side, side).expect("a built-in");
         for p in &mut inst.params {
+            if let EffectValue::Seed(seed) = &mut p.value {
+                *seed = 7;
+            }
             if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
                 p.value = match p.value {
                     EffectValue::Choice(_) => EffectValue::Choice(*v as u32),
+                    EffectValue::Bool(_) => EffectValue::Bool(*v != 0.0),
                     _ => EffectValue::Float(lumit_core::anim::Property::fixed(*v)),
                 };
             }
         }
         inst
     };
-    let draw = |inst: &lumit_core::model::EffectInstance, room: u32, grow: Option<u32>| {
+    let on = |inst: &lumit_core::model::EffectInstance,
+              room: u32,
+              grow: Option<u32>,
+              [left, top, right, bottom]: [u32; 4]| {
+        let (pw, ph) = (SIDE + left + right, SIDE + top + bottom);
+        let mut padded = vec![0.0; (pw * ph * 4) as usize];
+        for (y, row) in (top..).zip(px.chunks_exact((SIDE * 4) as usize)) {
+            let at = ((y * pw + left) * 4) as usize;
+            padded[at..at + row.len()].copy_from_slice(row);
+        }
         let schedules = grow.map(|by| lumit_core::fx::points::schedule::PointsSchedule {
             grow: [by; 2],
             ..Default::default()
@@ -47,12 +60,17 @@ fn an_effect_after_a_blur_measures_the_layer() {
             std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
         );
         ops.set_room([room; 2]);
+        ops.set_laid(lumit_core::fx::laid::Laid {
+            inset: [left, top],
+            past: [right, bottom],
+            ..Default::default()
+        });
         let out = run_ops(
             fx,
             &ctx,
-            lumit_gpu::fx::common::upload_linear_f32(&ctx, &px, SIDE, SIDE),
-            SIDE,
-            SIDE,
+            lumit_gpu::fx::common::upload_linear_f32(&ctx, &padded, pw, ph),
+            pw,
+            ph,
             &ops,
             &[],
             &[],
@@ -69,7 +87,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
         );
         let (w, h) = (out.width(), out.height());
         let got = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
-        let (x, y) = ((w - SIDE) / 2, (h - SIDE) / 2);
+        let (x, y) = ((w - pw) / 2 + left, (h - ph) / 2 + top);
         (y..y + SIDE)
             .flat_map(|y| {
                 let at = ((y * w + x) * 4) as usize;
@@ -77,10 +95,12 @@ fn an_effect_after_a_blur_measures_the_layer() {
             })
             .collect::<Vec<f32>>()
     };
+    let draw = |inst: &lumit_core::model::EffectInstance, room, grow| on(inst, room, grow, [0; 4]);
     let within = |i: usize, border: u32| {
         let (x, y) = (i as u32 / 4 % SIDE, i as u32 / 4 / SIDE);
         x.min(y).min(SIDE - 1 - x.max(y)) >= border
     };
+    let mut wrong = Vec::new();
     for (name, set) in [
         ("crop", [("left", 25.0), ("bottom", 12.5)]),
         ("vignette", [("amount", 0.9), ("radius", 0.4)]),
@@ -132,31 +152,63 @@ fn an_effect_after_a_blur_measures_the_layer() {
             "clone_deformer",
             [("position_x", 40.0), ("position_y", 60.0)],
         ),
+        ("noise", [("amount", 40.0), ("mix", 100.0)]),
+        ("add_grain", [("size", 3.0), ("intensity", 200.0)]),
+        ("block_glitch", [("block_size", 6.0), ("intensity", 1.0)]),
+        ("camera_sensor", [("noise", 200.0), ("mix", 100.0)]),
+        ("pixel_sort", [("max_span", 7.0), ("mix", 100.0)]),
+        ("film", [("dust", 100.0), ("mix", 100.0)]),
+        ("tv_signal", [("amount", 100.0), ("mix", 100.0)]),
+        ("gradient", [("scatter", 100.0), ("mix", 100.0)]),
+        ("shake", [("crop_left", 25.0), ("edge", 0.0)]),
+        ("linear_wipe", [("completion", 40.0), ("angle", 60.0)]),
+        ("card_wipe", [("completion", 50.0), ("randomness", 40.0)]),
+        ("venetian_blinds", [("completion", 50.0), ("width", 21.0)]),
+        ("vegas", [("source", 1.0), ("width", 6.0)]),
+        ("light_rays", [("source_x", 30.0), ("shimmer_radius", 10.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            "shake" => &[("scale", 150.0), ("rotation", 20.0)],
+            "light_rays" => &[("shimmer_amount", 200.0), ("source_affects_shimmer", 1.0)],
             _ => &[],
         };
         let inst = made(name, &[&set[..], more].concat());
         let alone = draw(&inst, 0, None);
-        assert!(
-            alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
-            "{name} does something"
-        );
-        let after = draw(&inst, ROOM, None);
+        if !alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1) {
+            wrong.push(format!("{name} does nothing"));
+        }
+        let sides = match name {
+            "energy_line" => [64, 32, 32, 64],
+            _ if lumit_core::fx::laid::measured_from_the_middle(name) => [40, 16, 40, 16],
+            _ => [24, 10, 40, 16],
+        };
+        let sweeps = matches!(name, "linear_wipe" | "card_wipe");
+        let spread = (!sweeps).then(|| ("spread", draw(&inst, ROOM, None)));
+        let after = spread
+            .into_iter()
+            .chain([("grown", on(&inst, 0, None, sides))]);
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,
             _ => 0,
         };
-        let off = alone
-            .iter()
-            .zip(&after)
-            .enumerate()
-            .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
-            .count();
-        assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+        for (how, after) in after {
+            let off: Vec<f32> = alone
+                .iter()
+                .zip(&after)
+                .enumerate()
+                .filter(|(i, _)| within(*i, border))
+                .map(|(_, (a, b))| (a - b).abs())
+                .filter(|off| *off > 0.02)
+                .collect();
+            if off.len() > alone.len() / 100 {
+                let most = off.iter().copied().fold(0.0, f32::max);
+                wrong.push(format!("{name} {how}: {} off, by up to {most}", off.len()));
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
     let lines = made(
         "grid",
         &[("kind", 1.0), ("position_x", 40.0), ("grid_size_x", 50.0)],
@@ -168,4 +220,19 @@ fn an_effect_after_a_blur_measures_the_layer() {
         let off = alone.iter().zip(&after).map(|(a, b)| (a - b).abs());
         assert!(off.fold(0.0, f32::max) < 0.02, "grid {room} {grow}");
     }
+}
+
+#[test]
+fn a_moving_energy_line_moves_with_the_picture_at_every_moment() {
+    use lumit_core::fx::effects::energy_line::{EnergyLine, EnergyLineDef};
+    use lumit_core::fx::params::{Params, Value};
+    let entries = [
+        (EnergyLine::DERIVED_PX_SCALE, Value::Float(0.5)),
+        (
+            EnergyLine::DERIVED_SAMPLE_LINE[3],
+            Value::Vec4([10.0, 20.0, 30.0, 40.0]),
+        ),
+    ];
+    let moved = crate::fxops::framed::places_moved(&EnergyLineDef, Params::new(&entries), [8, 4]);
+    assert_eq!(moved[1].1, Value::Vec4([26.0, 28.0, 46.0, 48.0]));
 }

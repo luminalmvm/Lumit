@@ -139,7 +139,7 @@ void main() {
     testWidgets('sound a layer is given later gets its strip', (tester) async {
       final p = await mount(tester);
       final item = p.state.project!.importFootage(path: 'C:/nowhere/a.mp4');
-      p.comp.addFootageLayer(footage: item, asSequence: false);
+      p.comp.addFootageLayer(footage: item);
       final layer = p.comp.getLayers().firstWhere(
           (l) => l.getInfo().source == ItemReference.footage(item));
       p.ui.model.refresh();
@@ -157,9 +157,9 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       final item = p.state.project!.importFootage(path: silentWavFile());
-      p.comp.addFootageLayer(footage: item, asSequence: false);
-      final layer = p.comp.getLayers().firstWhere(
-          (l) => l.getInfo().source == ItemReference.footage(item));
+      final before = p.comp.getLayers();
+      p.comp.addFootageLayer(footage: item);
+      final layer = p.comp.getLayers().firstWhere((l) => !before.contains(l));
       const minus = BridgeScalar.expression(
           'time * -10', BridgeExpressionLanguage.javaScript);
       layer.setVolumeDb(value: minus);

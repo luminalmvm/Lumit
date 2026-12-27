@@ -84,8 +84,11 @@ Future<void> closeWindow() async {
 
 /// Answer the runner. [hidden] runs when the window has been closed into the
 /// tray. Quit in the tray is an ordinary quit, so the unsaved work question
-/// is asked the way closing the window asks it.
-void listenToRunner({required VoidCallback hidden}) {
+/// is asked the way closing the window asks it. [reopen] is asked for the
+/// open project's path when the graphics driver was reset and the runner is
+/// about to start Lumit again.
+void listenToRunner(
+    {required VoidCallback hidden, required String? Function() reopen}) {
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'quit':
@@ -93,6 +96,8 @@ void listenToRunner({required VoidCallback hidden}) {
             .exitApplication(AppExitType.cancelable);
       case 'hidden':
         hidden();
+      case 'reopen':
+        return reopen();
       case 'backdrop':
         WindowBackdrop.refresh();
       case 'chrome':

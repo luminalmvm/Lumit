@@ -8,11 +8,19 @@
 
 use std::sync::Arc;
 
+use lumit_core::fx::effects::film_strip::whole;
+
 use super::{decode, CachedFrame, CompJob, FrameCacheKey, OpenDecoders, Request};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cells {
+    pub width: u32,
+    pub past: f64,
+}
 
 impl CompJob {
     pub fn neighbour_width(&self) -> Option<u32> {
-        self.cells.or(self.target_width)
+        self.cells.map(|c| c.width).or(self.target_width)
     }
 }
 
@@ -54,10 +62,10 @@ pub(super) fn cells_at(
     temporal: &[(i32, Arc<Vec<u8>>, u32, u32)],
     moment: f64,
 ) -> Vec<(i32, Arc<Vec<u8>>, u32, u32)> {
-    if job.cells.is_none() {
+    let Some(strip) = job.cells else {
         return Vec::new();
-    }
-    let on = moment.round() as i32;
+    };
+    let on = whole(strip.past + moment) as i32;
     let cells = temporal.iter();
     cells
         .map(|(o, rgba, w, h)| (o - on, Arc::clone(rgba), *w, *h))
@@ -71,8 +79,8 @@ pub(super) fn shared(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     req: &Request,
-) -> Option<(Arc<Vec<u8>>, u32, u32)> {
-    let key = (req.item, req.frame, req.target_width, req.channels.clone());
+) -> Option<Arc<Vec<u8>>> {
+    let key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     let filed = |cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>| {
         cache

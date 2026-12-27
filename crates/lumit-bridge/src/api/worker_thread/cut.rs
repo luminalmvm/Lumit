@@ -71,9 +71,13 @@ fn cut_to_prefix(
     // shader as for the shader's own chip, and then the shader's Result reads
     // that box instead. Its graph is part of the frame key, so the copy names
     // its own frame.
-    let (comp, layer, effect) = match (prefix.graph, prefix.layer) {
+    let (comp, layer, effect) = match (prefix.graph, prefix.layer.as_ref()) {
         (Some(point), _) => (point.comp, None, point.node),
-        (None, Some(layer)) => (layer.comp_id, Some(layer.layer_id), prefix.effect?),
+        (None, Some(layer)) => (
+            layer.comp_id,
+            Some((layer.layer_id, layer.graph_clip)),
+            prefix.effect?,
+        ),
         (None, None) => return cut,
     };
     let mut copy = cut.unwrap_or_else(|| document.clone());
@@ -92,18 +96,23 @@ fn cut_to_prefix(
 fn shader_mut(
     document: &mut lumit_core::model::Document,
     comp: uuid::Uuid,
-    layer: Option<uuid::Uuid>,
+    layer: Option<(uuid::Uuid, Option<uuid::Uuid>)>,
     effect: uuid::Uuid,
 ) -> Option<&mut lumit_core::model::EffectInstance> {
     let comp = document.comp_mut(comp)?;
     match layer {
-        Some(layer) => comp
-            .layers
-            .iter_mut()
-            .find(|l| l.id == layer)?
-            .effects
-            .iter_mut()
-            .find(|e| e.id == effect),
+        Some((id, clip)) => {
+            let layer = comp.layers.iter_mut().find(|l| l.id == id)?;
+            let effects = if let Some(clip) = clip {
+                let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind else {
+                    return None;
+                };
+                &mut clips.iter_mut().find(|c| c.id == clip)?.effects
+            } else {
+                &mut layer.effects
+            };
+            effects.iter_mut().find(|e| e.id == effect)
+        }
         None => comp.graph.as_mut()?.nodes.iter_mut().find_map(|n| match n {
             lumit_core::comp_graph::GraphNode::Fx(inst) if inst.id == effect => Some(inst),
             _ => None,
@@ -131,13 +140,50 @@ fn cut_stack(
         copy.comp_mut(point.comp)?.graph = Some(graph);
         return Some(std::sync::Arc::new(copy));
     }
-    let layer_ref = prefix.layer?;
+    let layer_ref = prefix.layer.as_ref()?;
     let comp = layer_ref.comp_id;
     let layer = document
         .comp(comp)?
         .layers
         .iter()
         .find(|l| l.id == layer_ref.layer_id)?;
+    if let Some(id) = layer_ref.graph_clip {
+        use lumit_core::{
+            graph::{prefix_len, NodeRef},
+            model::LayerKind,
+        };
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return None;
+        };
+        let clip = clips.iter().find(|c| c.id == id)?;
+        let keep = prefix_len(
+            &clip.effects,
+            prefix.effect.map_or(NodeRef::Source, NodeRef::Effect),
+        )?;
+        if keep >= clip.effects.len() {
+            return None;
+        }
+        let mut copy = (**document).clone();
+        let row = copy
+            .comp_mut(comp)?
+            .layers
+            .iter_mut()
+            .find(|l| l.id == layer_ref.layer_id)?;
+        let LayerKind::Sequence { clips } = &mut row.kind else {
+            return None;
+        };
+        let clip = clips.iter_mut().find(|c| c.id == id)?;
+        let mut i = 0;
+        clip.effects.retain(|fx| {
+            i += 1;
+            i <= keep || lumit_core::sequence::effect_stack::is_intrinsic(fx)
+        });
+        let clip = &mut **clip;
+        if let Some(graph) = &mut clip.graph {
+            graph.prune_rows(&clip.effects);
+        }
+        return Some(std::sync::Arc::new(copy));
+    }
     let keep = lumit_core::graph::prefix_len(
         &layer.effects,
         prefix

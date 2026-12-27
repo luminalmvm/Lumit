@@ -1,0 +1,1548 @@
+diff --git a/engine/src/flutter/shell/platform/embedder/BUILD.gn b/engine/src/flutter/shell/platform/embedder/BUILD.gn
+index c2325147..84538005 100644
+--- a/engine/src/flutter/shell/platform/embedder/BUILD.gn
++++ b/engine/src/flutter/shell/platform/embedder/BUILD.gn
+@@ -167,6 +167,8 @@ template("embedder_source_set") {
+ 
+     if (embedder_enable_vulkan) {
+       sources += [
++        "embedder_external_texture_vk.h",
++        "embedder_external_texture_vk.cc",
+         "embedder_surface_vulkan.cc",
+         "embedder_surface_vulkan.h",
+       ]
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder.cc b/engine/src/flutter/shell/platform/embedder/embedder.cc
+index d7f02e79..ba7ec220 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder.cc
++++ b/engine/src/flutter/shell/platform/embedder/embedder.cc
+@@ -2385,6 +2385,17 @@ FlutterEngineResult FlutterEngineInitialize(size_t version,
+           external_texture_metal_callback);
+     }
+   }
++#endif
++#ifdef SHELL_ENABLE_VULKAN
++  if (config->type == kVulkan) {
++    const auto* vk_config = &config->vulkan;
++    if (auto callback = SAFE_ACCESS(vk_config, external_texture_frame_callback, nullptr)) {
++      external_texture_resolver = std::make_unique<ExternalTextureResolver>(
++          flutter::EmbedderExternalTextureVK::Callback([callback,user_data](int64_t id, FlutterVulkanExternalImage* out) {
++            return callback(user_data, id, out);
++          }));
++    }
++  }
+ #endif
+   auto custom_task_runners = SAFE_ACCESS(args, custom_task_runners, nullptr);
+   auto thread_config_callback = [&custom_task_runners](
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder.h b/engine/src/flutter/shell/platform/embedder/embedder.h
+index e9f37699..c4a9b098 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder.h
++++ b/engine/src/flutter/shell/platform/embedder/embedder.h
+@@ -958,6 +958,19 @@ typedef bool (*FlutterVulkanPresentCallback)(
+     void* /* user data */,
+     const FlutterVulkanImage* /* image */);
+ 
++/// Immutable sampled image on the renderer device. The embedder enqueues its
++/// producer wait on the raster queue before returning it to the engine.
++typedef struct {
++  uint64_t image;
++  uint32_t width;
++  uint32_t height;
++  uint32_t format;
++  void* user_data;
++  void (*release)(void*);
++  void* draw_context;
++  void (*did_draw)(void*);
++} FlutterVulkanExternalImage;
++
+ typedef struct {
+   /// The size of this struct. Must be sizeof(FlutterVulkanRendererConfig).
+   size_t struct_size;
+@@ -1021,6 +1034,7 @@ typedef struct {
+   /// without any additional synchronization.
+   /// Not used if a FlutterCompositor is supplied in FlutterProjectArgs.
+   FlutterVulkanPresentCallback present_image_callback;
++  bool (*external_texture_frame_callback)(void*, int64_t, FlutterVulkanExternalImage*);
+ 
+ } FlutterVulkanRendererConfig;
+ 
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.cc b/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.cc
+index 4e4b41b8..a372c295 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.cc
++++ b/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.cc
+@@ -23,6 +23,9 @@ EmbedderExternalTextureResolver::EmbedderExternalTextureResolver(
+ 
+ std::unique_ptr<Texture>
+ EmbedderExternalTextureResolver::ResolveExternalTexture(int64_t texture_id) {
++#ifdef SHELL_ENABLE_VULKAN
++  if (vulkan_) return std::make_unique<EmbedderExternalTextureVK>(texture_id, vulkan_);
++#endif
+ #ifdef SHELL_ENABLE_GL
+   if (gl_callback_) {
+     return std::make_unique<EmbedderExternalTextureGL>(texture_id,
+@@ -41,6 +44,9 @@ EmbedderExternalTextureResolver::ResolveExternalTexture(int64_t texture_id) {
+ }
+ 
+ bool EmbedderExternalTextureResolver::SupportsExternalTextures() {
++#ifdef SHELL_ENABLE_VULKAN
++  if (vulkan_) return true;
++#endif
+ #ifdef SHELL_ENABLE_GL
+   if (gl_callback_) {
+     return true;
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.h b/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.h
+index 41230173..b4b84983 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.h
++++ b/engine/src/flutter/shell/platform/embedder/embedder_external_texture_resolver.h
+@@ -17,12 +17,19 @@
+ #include "flutter/shell/platform/embedder/embedder_external_texture_metal.h"
+ #endif
+ 
++#ifdef SHELL_ENABLE_VULKAN
++#include "flutter/shell/platform/embedder/embedder_external_texture_vk.h"
++#endif
++
+ namespace flutter {
+ class EmbedderExternalTextureResolver {
+  public:
+   EmbedderExternalTextureResolver() = default;
+ 
+   ~EmbedderExternalTextureResolver() = default;
++#ifdef SHELL_ENABLE_VULKAN
++  explicit EmbedderExternalTextureResolver(EmbedderExternalTextureVK::Callback callback) : vulkan_(std::move(callback)) {}
++#endif
+ 
+ #ifdef SHELL_ENABLE_GL
+   explicit EmbedderExternalTextureResolver(
+@@ -39,6 +46,9 @@ class EmbedderExternalTextureResolver {
+   bool SupportsExternalTextures();
+ 
+  private:
++#ifdef SHELL_ENABLE_VULKAN
++  EmbedderExternalTextureVK::Callback vulkan_;
++#endif
+ #ifdef SHELL_ENABLE_GL
+   EmbedderExternalTextureGL::ExternalTextureCallback gl_callback_;
+ #endif
+diff --git a/engine/src/flutter/flutter_vma/flutter_skia_vma.cc b/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
+index c6437fa0..78845345 100644
+--- a/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
++++ b/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
+@@ -62,7 +62,9 @@ sk_sp<skgpu::VulkanMemoryAllocator> FlutterSkiaVulkanMemoryAllocator::Make(
+   allocator_info.pVulkanFunctions = &proc_table;
+ 
+   VmaAllocator allocator;
+-  vmaCreateAllocator(&allocator_info, &allocator);
++  if (vmaCreateAllocator(&allocator_info, &allocator) != VK_SUCCESS) {
++    return nullptr;
++  }
+ 
+   return sk_sp<FlutterSkiaVulkanMemoryAllocator>(
+       new FlutterSkiaVulkanMemoryAllocator(vk, allocator,
+diff --git a/engine/src/flutter/shell/common/shell_io_manager.cc b/engine/src/flutter/shell/common/shell_io_manager.cc
+index cd22d723..86952465 100644
+--- a/engine/src/flutter/shell/common/shell_io_manager.cc
++++ b/engine/src/flutter/shell/common/shell_io_manager.cc
+@@ -70,6 +70,10 @@ ShellIOManager::~ShellIOManager() {
+   // underlying OpenGL context may be going away.
+   is_gpu_disabled_sync_switch_->Execute(
+       fml::SyncSwitch::Handlers().SetIfFalse([&] { unref_queue_->Drain(); }));
++  if (resource_context_ &&
++      resource_context_->backend() == GrBackendApi::kVulkan) {
++    unref_queue_->UpdateResourceContext(nullptr);
++  }
+ }
+ 
+ void ShellIOManager::NotifyResourceContextAvailable(
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
+index 07f26436..094a0ac4 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
++++ b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
+@@ -19,25 +19,15 @@
+ namespace flutter {
+ 
+ EmbedderSurfaceVulkan::EmbedderSurfaceVulkan(
+-    uint32_t version,
+-    VkInstance instance,
+-    size_t instance_extension_count,
+-    const char** instance_extensions,
+-    size_t device_extension_count,
+-    const char** device_extensions,
+-    VkPhysicalDevice physical_device,
+-    VkDevice device,
+-    uint32_t queue_family_index,
+-    VkQueue queue,
++    uint32_t version, VkInstance instance, size_t instance_extension_count,
++    const char** instance_extensions, size_t device_extension_count,
++    const char** device_extensions, VkPhysicalDevice physical_device,
++    VkDevice device, uint32_t queue_family_index, VkQueue queue,
+     const VulkanDispatchTable& vulkan_dispatch_table,
+     std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder)
+     : vk_(fml::MakeRefCounted<vulkan::VulkanProcTable>(
+           vulkan_dispatch_table.get_instance_proc_address)),
+-      device_(*vk_,
+-              vulkan::VulkanHandle<VkPhysicalDevice>{physical_device},
+-              vulkan::VulkanHandle<VkDevice>{device},
+-              queue_family_index,
+-              vulkan::VulkanHandle<VkQueue>{queue}),
++      queue_(queue),
+       vulkan_dispatch_table_(vulkan_dispatch_table),
+       external_view_embedder_(std::move(external_view_embedder)) {
+   // Make sure all required members of the dispatch table are checked.
+@@ -64,18 +54,57 @@ EmbedderSurfaceVulkan::EmbedderSurfaceVulkan(
+     return;
+   }
+ 
+-  main_context_ = CreateGrContext(instance, version, instance_extension_count,
+-                                  instance_extensions, device_extension_count,
+-                                  device_extensions, ContextType::kRender);
+-  // TODO(96954): Add a second (optional) queue+family index to the Embedder API
+-  //              to allow embedders to specify a dedicated transfer queue for
+-  //              use by the resource context. Queue families with graphics
+-  //              capability can always be used for memory transferring, but it
+-  //              would be advantageous to use a dedicated transter queue here.
+-  resource_context_ = CreateGrContext(
+-      instance, version, instance_extension_count, instance_extensions,
+-      device_extension_count, device_extensions, ContextType::kResource);
++  auto resolver = CreateSkiaGetProc(vk_);
++  if (!resolver) return;
++  queue_access_ =
++      lumit::UiQueue::Open(queue,
++                           reinterpret_cast<PFN_vkQueueSubmit>(
++                               resolver("vkQueueSubmit", instance, device)),
++                           reinterpret_cast<PFN_vkQueueWaitIdle>(
++                               resolver("vkQueueWaitIdle", instance, device)),
++                           reinterpret_cast<PFN_vkQueuePresentKHR>(resolver(
++                               "vkQueuePresentKHR", instance, device)));
+ 
++  VkPhysicalDeviceFeatures features;
++  vk_->GetPhysicalDeviceFeatures(physical_device, &features);
++
++  skgpu::VulkanExtensions extensions;
++
++  skgpu::VulkanBackendContext backend_context = {};
++  backend_context.fInstance = instance;
++  backend_context.fPhysicalDevice = physical_device;
++  backend_context.fDevice = device;
++  backend_context.fQueue = queue_;
++  backend_context.fGraphicsQueueIndex = queue_family_index;
++  backend_context.fMaxAPIVersion = version;
++  backend_context.fDeviceFeatures = &features;
++  backend_context.fVkExtensions = &extensions;
++  backend_context.fGetProc = [resolver](const char* name, VkInstance instance,
++                                        VkDevice device) -> PFN_vkVoidFunction {
++    if (strcmp(name, "vkQueueSubmit") == 0)
++      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Submit);
++    if (strcmp(name, "vkQueueWaitIdle") == 0)
++      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Wait);
++    return resolver(name, instance, device);
++  };
++
++  backend_context.fMemoryAllocator =
++      FlutterSkiaVulkanMemoryAllocator::Make(version, instance, physical_device,
++                                             device, vk_, true);
++  if (!backend_context.fMemoryAllocator) return;
++
++  extensions.init(backend_context.fGetProc, backend_context.fInstance,
++                  backend_context.fPhysicalDevice, instance_extension_count,
++                  instance_extensions, device_extension_count,
++                  device_extensions);
++
++  auto create = [&](ContextType type) {
++    auto options = MakeDefaultContextOptions(type, GrBackendApi::kVulkan);
++    options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
++    return GrDirectContexts::MakeVulkan(backend_context, options);
++  };
++  main_context_ = create(ContextType::kRender);
++  resource_context_ = create(ContextType::kResource);
+   valid_ = main_context_ && resource_context_;
+ }
+ 
+@@ -86,12 +115,13 @@ EmbedderSurfaceVulkan::~EmbedderSurfaceVulkan() {
+   if (resource_context_) {
+     resource_context_->releaseResourcesAndAbandonContext();
+   }
++  // The host owns the logical device. Its video and compute queues can
++  // continue working while the UI drains its own submissions.
++  if (queue_access_) lumit::UiQueue::Wait(queue_);
+ }
+ 
+ // |GPUSurfaceVulkanDelegate|
+-const vulkan::VulkanProcTable& EmbedderSurfaceVulkan::vk() {
+-  return *vk_;
+-}
++const vulkan::VulkanProcTable& EmbedderSurfaceVulkan::vk() { return *vk_; }
+ 
+ // |GPUSurfaceVulkanDelegate|
+ FlutterVulkanImage EmbedderSurfaceVulkan::AcquireImage(const DlISize& size) {
+@@ -104,9 +134,7 @@ bool EmbedderSurfaceVulkan::PresentImage(VkImage image, VkFormat format) {
+ }
+ 
+ // |EmbedderSurface|
+-bool EmbedderSurfaceVulkan::IsValid() const {
+-  return valid_;
+-}
++bool EmbedderSurfaceVulkan::IsValid() const { return valid_; }
+ 
+ // |EmbedderSurface|
+ std::unique_ptr<Surface> EmbedderSurfaceVulkan::CreateGPUSurface() {
+@@ -120,57 +148,4 @@ sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateResourceContext() const {
+   return resource_context_;
+ }
+ 
+-sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateGrContext(
+-    VkInstance instance,
+-    uint32_t version,
+-    size_t instance_extension_count,
+-    const char** instance_extensions,
+-    size_t device_extension_count,
+-    const char** device_extensions,
+-    ContextType context_type) const {
+-  VkPhysicalDeviceFeatures features;
+-  if (!device_.GetPhysicalDeviceFeatures(&features)) {
+-    FML_LOG(ERROR) << "Failed to get physical device features.";
+-
+-    return nullptr;
+-  }
+-
+-  auto get_proc = CreateSkiaGetProc(vk_);
+-  if (get_proc == nullptr) {
+-    FML_LOG(ERROR) << "Failed to create Vulkan getProc for Skia.";
+-    return nullptr;
+-  }
+-
+-  skgpu::VulkanExtensions extensions;
+-
+-  skgpu::VulkanBackendContext backend_context = {};
+-  backend_context.fInstance = instance;
+-  backend_context.fPhysicalDevice = device_.GetPhysicalDeviceHandle();
+-  backend_context.fDevice = device_.GetHandle();
+-  backend_context.fQueue = device_.GetQueueHandle();
+-  backend_context.fGraphicsQueueIndex = device_.GetGraphicsQueueIndex();
+-  backend_context.fMaxAPIVersion = version;
+-  backend_context.fDeviceFeatures = &features;
+-  backend_context.fVkExtensions = &extensions;
+-  backend_context.fGetProc = get_proc;
+-
+-  uint32_t vulkan_api_version = version;
+-  sk_sp<skgpu::VulkanMemoryAllocator> allocator =
+-      flutter::FlutterSkiaVulkanMemoryAllocator::Make(
+-          vulkan_api_version, instance, device_.GetPhysicalDeviceHandle(),
+-          device_.GetHandle(), vk_, true);
+-
+-  backend_context.fMemoryAllocator = allocator;
+-
+-  extensions.init(backend_context.fGetProc, backend_context.fInstance,
+-                  backend_context.fPhysicalDevice, instance_extension_count,
+-                  instance_extensions, device_extension_count,
+-                  device_extensions);
+-
+-  GrContextOptions options =
+-      MakeDefaultContextOptions(context_type, GrBackendApi::kVulkan);
+-  options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
+-  return GrDirectContexts::MakeVulkan(backend_context, options);
+-}
+-
+ }  // namespace flutter
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
+index 0d52ee01..4f6cb283 100644
+--- a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
++++ b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
+@@ -12,6 +12,7 @@
+ #include "flutter/shell/platform/embedder/embedder.h"
+ #include "flutter/shell/platform/embedder/embedder_external_view_embedder.h"
+ #include "flutter/shell/platform/embedder/embedder_surface.h"
++#include "flutter/shell/platform/embedder/ui_queue.h"
+ #include "flutter/vulkan/procs/vulkan_proc_table.h"
+ 
+ namespace flutter {
+@@ -28,16 +29,10 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
+   };
+ 
+   EmbedderSurfaceVulkan(
+-      uint32_t version,
+-      VkInstance instance,
+-      size_t instance_extension_count,
+-      const char** instance_extensions,
+-      size_t device_extension_count,
+-      const char** device_extensions,
+-      VkPhysicalDevice physical_device,
+-      VkDevice device,
+-      uint32_t queue_family_index,
+-      VkQueue queue,
++      uint32_t version, VkInstance instance, size_t instance_extension_count,
++      const char** instance_extensions, size_t device_extension_count,
++      const char** device_extensions, VkPhysicalDevice physical_device,
++      VkDevice device, uint32_t queue_family_index, VkQueue queue,
+       const VulkanDispatchTable& vulkan_dispatch_table,
+       std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder);
+ 
+@@ -55,9 +50,10 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
+  private:
+   bool valid_ = false;
+   fml::RefPtr<vulkan::VulkanProcTable> vk_;
+-  vulkan::VulkanDevice device_;
++  VkQueue queue_;
+   VulkanDispatchTable vulkan_dispatch_table_;
+   std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder_;
++  lumit::UiQueue::Lease queue_access_;
+   sk_sp<GrDirectContext> main_context_;
+   sk_sp<GrDirectContext> resource_context_;
+ 
+@@ -70,16 +66,6 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
+   // |EmbedderSurface|
+   sk_sp<GrDirectContext> CreateResourceContext() const override;
+ 
+-  sk_sp<GrDirectContext> CreateGrContext(VkInstance instance,
+-                                         uint32_t version,
+-                                         size_t instance_extension_count,
+-                                         const char** instance_extensions,
+-                                         size_t device_extension_count,
+-                                         const char** device_extensions,
+-                                         ContextType context_type) const;
+-
+-  void* GetInstanceProcAddress(VkInstance instance, const char* proc_name);
+-
+   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderSurfaceVulkan);
+ };
+ 
+diff --git a/engine/src/flutter/shell/platform/linux/BUILD.gn b/engine/src/flutter/shell/platform/linux/BUILD.gn
+index 66797b32..7f33e4a4 100644
+--- a/engine/src/flutter/shell/platform/linux/BUILD.gn
++++ b/engine/src/flutter/shell/platform/linux/BUILD.gn
+@@ -82,6 +82,8 @@ config("disable_warnings") {
+ }
+ 
+ source_set("flutter_linux_sources") {
++  libs = [ "X11", "Xext", "wayland-client", "dl" ]
++  include_dirs = [ "//flutter/third_party/vulkan-deps/vulkan-headers/src/include" ]
+   public = _public_headers + [
+              "fl_binary_messenger_private.h",
+              "fl_engine_private.h",
+@@ -124,6 +126,9 @@ source_set("flutter_linux_sources") {
+     "fl_display_monitor.cc",
+     "fl_egl_image.cc",
+     "fl_engine.cc",
++    "gtk_surface.cc",
++    "gtk_compositor.cc",
++    "swapchain.cc",
+     "fl_event_channel.cc",
+     "fl_framebuffer.cc",
+     "fl_gnome_settings.cc",
+diff --git a/engine/src/flutter/shell/platform/linux/fl_engine.cc b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+index f88d08cb..0931dd72 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_engine.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_engine.cc
+@@ -35,6 +35,8 @@ static constexpr size_t kPlatformTaskRunnerIdentifier = 1;
+ static constexpr int32_t kMousePointerDeviceId = 0;
+ static constexpr int32_t kPointerPanZoomDeviceId = 1;
+ 
++#include "flutter/shell/platform/linux/gtk_compositor.h"
++
+ struct _FlEngine {
+   GObject parent_instance;
+ 
+@@ -49,6 +51,7 @@ struct _FlEngine {
+ 
+   // Type of rendering performed.
+   FlutterRendererType renderer_type;
++  lumit::GtkCompositor* vulkan;
+ 
+   // Manages OpenGL contexts.
+   FlOpenGLManager* opengl_manager;
+@@ -359,6 +362,18 @@ static bool collect_software_backing_store(
+   return true;
+ }
+ 
++// Ask for a frame the window did not take again.
++static bool vulkan_frame(FlEngine* self, bool drawn) {
++  if (!drawn && self->vulkan->Retry()) {
++    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,[](gpointer data) -> gboolean {
++      auto* self=FL_ENGINE(data);
++      if(self->engine)self->embedder_api.ScheduleFrame(self->engine);
++      return G_SOURCE_REMOVE;
++    },g_object_ref(self),g_object_unref);
++  }
++  return drawn;
++}
++
+ // Called when engine needs a backing store for a specific #FlutterLayer.
+ static bool compositor_create_backing_store_callback(
+     const FlutterBackingStoreConfig* config,
+@@ -366,6 +381,8 @@ static bool compositor_create_backing_store_callback(
+     void* user_data) {
+   FlEngine* self = static_cast<FlEngine*>(user_data);
+   switch (self->renderer_type) {
++    case kVulkan:
++      return vulkan_frame(self, self->vulkan->Create(*config, backing_store_out));
+     case kOpenGL:
+       return create_opengl_backing_store(self, config, backing_store_out);
+     case kSoftware:
+@@ -381,6 +398,8 @@ static bool compositor_collect_backing_store_callback(
+     void* user_data) {
+   FlEngine* self = static_cast<FlEngine*>(user_data);
+   switch (self->renderer_type) {
++    case kVulkan:
++      return self->vulkan->Collect(backing_store);
+     case kOpenGL:
+       return collect_opengl_backing_store(self, backing_store);
+     case kSoftware:
+@@ -400,6 +419,7 @@ static bool compositor_present_view_callback(
+     return true;
+   }
+ 
++  if (self->renderer_type == kVulkan && !vulkan_frame(self, self->vulkan->Present(*info))) return false;
+   fl_renderable_present_layers(renderable, info->layers, info->layers_count);
+   return true;
+ }
+@@ -604,6 +624,7 @@ static void fl_engine_dispose(GObject* object) {
+     self->aot_data = nullptr;
+   }
+ 
++  g_clear_pointer(&self->vulkan, +[](lumit::GtkCompositor* vk){delete vk;});
+   fl_binary_messenger_shutdown(self->binary_messenger);
+   fl_texture_registrar_shutdown(self->texture_registrar);
+ 
+@@ -665,7 +686,6 @@ static void fl_engine_init(FlEngine* self) {
+     g_warning("Failed get get engine function pointers");
+   }
+ 
+-  self->opengl_manager = fl_opengl_manager_new();
+ 
+   self->display_monitor =
+       fl_display_monitor_new(self, gdk_display_get_default());
+@@ -691,21 +711,8 @@ static FlEngine* fl_engine_new_full(FlDartProject* project,
+   FlEngine* self = FL_ENGINE(g_object_new(fl_engine_get_type(), nullptr));
+ 
+   self->project = FL_DART_PROJECT(g_object_ref(project));
+-  const gchar* renderer = g_getenv("FLUTTER_LINUX_RENDERER");
+-  if (g_strcmp0(renderer, "software") == 0) {
+-    self->renderer_type = kSoftware;
+-    g_warning(
+-        "Using the software renderer. Not all features are supported. This is "
+-        "not recommended.\n"
+-        "\n"
+-        "To switch back to the default renderer, unset the "
+-        "FLUTTER_LINUX_RENDERER environment variable.");
+-  } else {
+-    if (renderer != nullptr && strcmp(renderer, "opengl") != 0) {
+-      g_warning("Unknown renderer type '%s', defaulting to opengl", renderer);
+-    }
+-    self->renderer_type = kOpenGL;
+-  }
++  self->renderer_type = kVulkan;
++  self->vulkan = lumit::GtkCompositor::Open().release();
+ 
+   if (binary_messenger != nullptr) {
+     self->binary_messenger =
+@@ -783,8 +790,20 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+       config.open_gl.gl_external_texture_frame_callback =
+           fl_engine_gl_external_texture_frame_callback;
+       break;
+-    case kMetal:
+     case kVulkan:
++      if (!self->vulkan) {
++        g_set_error_literal(error,fl_engine_error_quark(),FL_ENGINE_ERROR_FAILED,"Vulkan desktop device creation failed");
++        return FALSE;
++      }
++      config=self->vulkan->Config();
++      config.vulkan.get_instance_proc_address_callback=[](void* data,void* instance,const char* name) {
++        return static_cast<FlEngine*>(data)->vulkan->Resolve(instance,name);
++      };
++      config.vulkan.external_texture_frame_callback=[](void* data,int64_t token,FlutterVulkanExternalImage* out) {
++        return static_cast<FlEngine*>(data)->vulkan->Sample(token,out);
++      };
++      break;
++    case kMetal:
+     default:
+       g_set_error(error, fl_engine_error_quark(), FL_ENGINE_ERROR_FAILED,
+                   "Unsupported renderer type");
+@@ -863,6 +882,11 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+ 
+   FlutterProjectArgs args = {};
+   args.struct_size = sizeof(FlutterProjectArgs);
++  const gchar* profile = g_getenv("LUMIT_USER_DIRS");
++  g_autofree gchar* cache = profile && *profile
++      ? g_build_filename(profile, "cache", "flutter-vulkan", nullptr)
++      : g_build_filename(g_get_user_cache_dir(), "lumit", "flutter-vulkan", nullptr);
++  if (g_mkdir_with_parents(cache, 0700) == 0) args.persistent_cache_path = cache;
+   args.assets_path = fl_dart_project_get_assets_path(self->project);
+   args.icu_data_path = fl_dart_project_get_icu_data_path(self->project);
+   args.command_line_argc = command_line_args->len;
+@@ -881,6 +905,7 @@ gboolean fl_engine_start(FlEngine* self, GError** error) {
+ 
+   FlutterCompositor compositor = {};
+   compositor.struct_size = sizeof(FlutterCompositor);
++  compositor.avoid_backing_store_cache = true;
+   compositor.user_data = self;
+   compositor.create_backing_store_callback =
+       compositor_create_backing_store_callback;
+@@ -1596,3 +1621,30 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* self) {
+   g_return_val_if_fail(FL_IS_ENGINE(self), nullptr);
+   return self->mouse_cursor_handler;
+ }
++
++gboolean fl_engine_attach_vulkan(FlEngine* self,FlutterViewId id,GtkWidget* area) {
++  return self->vulkan && self->vulkan->Attach(id,area);
++}
++void fl_engine_position_vulkan(FlEngine* self,FlutterViewId id,GtkWidget* area) {
++  if(self->vulkan)self->vulkan->Position(id,area);
++}
++void fl_engine_detach_vulkan(FlEngine* self,FlutterViewId id) {
++  if(self->vulkan)self->vulkan->Detach(id);
++}
++// Opaque viewer mailbox channel used by the Lumit runner.
++extern "C" G_MODULE_EXPORT gboolean fl_desktop_vulkan_viewer(FlEngine* self,int operation,int64_t id,uint64_t* reads) {
++  if (!self || !self->vulkan) return FALSE;
++  switch(operation) {
++    case 0: return fl_engine_register_external_texture(self,id);
++    case 1:
++      if (!fl_engine_mark_texture_frame_available(self,id))return FALSE;
++      if (reads)*reads=self->vulkan->Reads(id);
++      return TRUE;
++    case 2: return fl_engine_unregister_external_texture(self,id);
++    // Whether the main window has a Vulkan surface to draw to.
++    case 3: return self->engine && self->vulkan->Attached(flutter::kFlutterImplicitViewId);
++    // Whether the windows show what is behind them.
++    case 4: self->vulkan->SeeThrough(id!=0); return TRUE;
++    default: return FALSE;
++  }
++}
+diff --git a/engine/src/flutter/shell/platform/linux/fl_engine_private.h b/engine/src/flutter/shell/platform/linux/fl_engine_private.h
+index bb36656d..98ac78c5 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_engine_private.h
++++ b/engine/src/flutter/shell/platform/linux/fl_engine_private.h
+@@ -639,6 +639,10 @@ FlMouseCursorHandler* fl_engine_get_mouse_cursor_handler(FlEngine* engine);
+  */
+ FlEngine* fl_engine_for_id(int64_t handle);
+ 
++gboolean fl_engine_attach_vulkan(FlEngine*,FlutterViewId,GtkWidget*);
++void fl_engine_position_vulkan(FlEngine*,FlutterViewId,GtkWidget*);
++void fl_engine_detach_vulkan(FlEngine*,FlutterViewId);
++
+ G_END_DECLS
+ 
+ #endif  // FLUTTER_SHELL_PLATFORM_LINUX_FL_ENGINE_PRIVATE_H_
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view.cc b/engine/src/flutter/shell/platform/linux/fl_view.cc
+index 43407460..8c704d3c 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view.cc
+@@ -456,6 +456,10 @@ static void gesture_zoom_end_cb(FlView* self) {
+ }
+ 
+ static void realize_cb(FlView* self) {
++  if (!fl_engine_attach_vulkan(self->engine,self->view_id,GTK_WIDGET(self->renderer))) {
++    g_warning("Could not create Vulkan surface for Flutter view");
++    return;
++  }
+   if (self->view_id != flutter::kFlutterImplicitViewId) {
+     setup_cursor(self);
+     return;
+@@ -474,7 +478,7 @@ static void realize_cb(FlView* self) {
+ 
+   // Flutter engine will need to make the context current from raster thread
+   // during initialization.
+-  fl_opengl_manager_clear_current(fl_engine_get_opengl_manager(self->engine));
++
+ 
+   g_autoptr(GError) error = nullptr;
+   if (!fl_engine_start(self->engine, &error)) {
+@@ -488,6 +492,7 @@ static void realize_cb(FlView* self) {
+ }
+ 
+ static void size_allocate_cb(FlView* self) {
++  fl_engine_position_vulkan(self->engine,self->view_id,GTK_WIDGET(self->renderer));
+   handle_geometry_changed(self);
+ }
+ 
+@@ -521,6 +526,7 @@ static void fl_view_dispose(GObject* object) {
+       fl_text_input_handler_set_widget(text_input_handler, nullptr);
+     }
+ 
++    fl_engine_detach_vulkan(self->engine,self->view_id);
+     // Release the view ID from the engine.
+     fl_engine_remove_view(self->engine, self->view_id, nullptr, nullptr,
+                           nullptr);
+diff --git a/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc b/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc
+index dba92d94..20c88fdc 100644
+--- a/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc
++++ b/engine/src/flutter/shell/platform/linux/fl_view_renderer.cc
+@@ -32,6 +32,7 @@ struct _FlViewRenderer {
+ 
+   // TRUE if have got the first frame to render.
+   gboolean have_first_frame;
++  gint vulkan_first_frame_queued;
+ };
+ 
+ enum { SIGNAL_FIRST_FRAME, LAST_SIGNAL };
+@@ -145,6 +146,7 @@ static void fl_view_renderer_realize(GtkWidget* widget) {
+ static gboolean fl_view_renderer_draw(GtkWidget* widget, cairo_t* cr) {
+   FlViewRenderer* self = FL_VIEW_RENDERER(widget);
+ 
++  if (fl_engine_get_renderer_type(self->engine)==kVulkan) return TRUE;
+   paint_background(self, cr);
+ 
+   // The compositor is created when the widget is realized; if it is not yet
+@@ -235,6 +237,23 @@ void fl_view_renderer_present_layers(FlViewRenderer* self,
+                                      size_t layers_count) {
+   g_return_if_fail(FL_IS_VIEW_RENDERER(self));
+ 
++  if(fl_engine_get_renderer_type(self->engine)==kVulkan) {
++    if (!layers_count) return;
++    if(self->sized_to_content || g_atomic_int_compare_and_exchange(&self->vulkan_first_frame_queued,0,1)) {
++      struct FrameSize {FlViewRenderer* self; size_t width,height;};
++      auto* size=new FrameSize{FL_VIEW_RENDERER(g_object_ref(self)),size_t(layers[0]->size.width),size_t(layers[0]->size.height)};
++      g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,[](gpointer data) -> gboolean {
++        auto* frame=static_cast<FrameSize*>(data);auto* self=frame->self;
++        if(!self->have_first_frame){self->have_first_frame=TRUE;g_signal_emit(self,fl_view_renderer_signals[SIGNAL_FIRST_FRAME],0);}
++        if(self->sized_to_content) {
++          GtkWidget* widget=GTK_WIDGET(self);const int scale=gtk_widget_get_scale_factor(widget);
++          gtk_widget_set_size_request(widget,frame->width/scale,frame->height/scale);
++        }
++        return G_SOURCE_REMOVE;
++      },size,[](gpointer data){auto* f=static_cast<FrameSize*>(data);g_object_unref(f->self);delete f;});
++    }
++    return;
++  }
+   // Frames may be presented before the widget is realized and the compositor
+   // is set up; ignore them.
+   if (self->compositor == nullptr) {
+diff --git a/engine/src/flutter/shell/platform/windows/BUILD.gn b/engine/src/flutter/shell/platform/windows/BUILD.gn
+index a6af78f4..14a4272b 100644
+--- a/engine/src/flutter/shell/platform/windows/BUILD.gn
++++ b/engine/src/flutter/shell/platform/windows/BUILD.gn
+@@ -44,10 +44,8 @@ source_set("flutter_windows_source") {
+     "accessibility_plugin.cc",
+     "accessibility_plugin.h",
+     "compositor.h",
+-    "compositor_opengl.cc",
+-    "compositor_opengl.h",
+-    "compositor_software.cc",
+-    "compositor_software.h",
++    "swapchain.cc",
++    "windows_compositor.cc",
+     "cursor_handler.cc",
+     "cursor_handler.h",
+     "direct_manipulation.cc",
+@@ -56,25 +54,9 @@ source_set("flutter_windows_source") {
+     "display_manager.h",
+     "dpi_utils.cc",
+     "dpi_utils.h",
+-    "egl/context.cc",
+-    "egl/context.h",
+-    "egl/egl.cc",
+-    "egl/egl.h",
+-    "egl/manager.cc",
+-    "egl/manager.h",
+-    "egl/proc_table.cc",
+-    "egl/proc_table.h",
+-    "egl/surface.cc",
+-    "egl/surface.h",
+-    "egl/window_surface.cc",
+-    "egl/window_surface.h",
+     "event_watcher.cc",
+     "event_watcher.h",
+     "external_texture.h",
+-    "external_texture_d3d.cc",
+-    "external_texture_d3d.h",
+-    "external_texture_pixelbuffer.cc",
+-    "external_texture_pixelbuffer.h",
+     "flutter_key_map.g.cc",
+     "flutter_platform_node_delegate_windows.cc",
+     "flutter_platform_node_delegate_windows.h",
+@@ -151,6 +133,8 @@ source_set("flutter_windows_source") {
+     "windowsx_shim.h",
+   ]
+ 
++  vulkan_sdk = string_replace(getenv("VULKAN_SDK"), "\\", "/")
++  include_dirs = [ "$vulkan_sdk/Include" ]
+   libs = [
+     "dwmapi.lib",
+     "imm32.lib",
+@@ -187,11 +171,6 @@ source_set("flutter_windows_source") {
+     "//flutter/shell/platform/embedder:embedder_as_internal_library",
+     "//flutter/shell/platform/windows/client_wrapper:client_wrapper_windows",
+ 
+-    # libEGL_static MUST be ordered before libGLESv2_static in this list. If
+-    # reversed, a linker error will occur, reporting DllMain already defined in
+-    # LIBCMTD.lib
+-    "//flutter/third_party/angle:libEGL_static",
+-    "//flutter/third_party/angle:libGLESv2_static",
+     "//flutter/third_party/rapidjson",
+   ]
+ }
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows.cc b/engine/src/flutter/shell/platform/windows/flutter_windows.cc
+index 616fcbaa..43898ea3 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows.cc
+@@ -296,17 +296,7 @@ IDXGIAdapter* FlutterDesktopViewGetGraphicsAdapter(FlutterDesktopViewRef view) {
+ 
+ bool FlutterDesktopEngineGetGraphicsAdapter(FlutterDesktopEngineRef engine,
+                                             IDXGIAdapter** adapter_out) {
+-  auto egl_manager = EngineFromHandle(engine)->egl_manager();
+-  if (egl_manager) {
+-    Microsoft::WRL::ComPtr<ID3D11Device> d3d_device;
+-    Microsoft::WRL::ComPtr<IDXGIDevice> dxgi_device;
+-    if (egl_manager->GetDevice(d3d_device.GetAddressOf()) &&
+-        SUCCEEDED(d3d_device.As(&dxgi_device))) {
+-      if (SUCCEEDED(dxgi_device->GetAdapter(adapter_out))) {
+-        return true;
+-      }
+-    }
+-  }
++  if (adapter_out) *adapter_out = nullptr;
+   return false;
+ }
+ 
+@@ -478,6 +468,17 @@ FlutterDesktopTextureRegistrarRef FlutterDesktopRegistrarGetTextureRegistrar(
+   return HandleForTextureRegistrar(registrar->engine->texture_registrar());
+ }
+ 
++// The Vulkan viewer token is an opaque mailbox shared with the compositor.
++extern "C" __declspec(dllexport) bool FlutterDesktopVulkanViewerRegister(FlutterDesktopPluginRegistrarRef registrar, int64_t token) {
++  return registrar->engine->RegisterExternalTexture(token);
++}
++extern "C" __declspec(dllexport) bool FlutterDesktopVulkanViewerMark(FlutterDesktopPluginRegistrarRef registrar, int64_t token) {
++  return registrar->engine->MarkExternalTextureFrameAvailable(token);
++}
++extern "C" __declspec(dllexport) void FlutterDesktopVulkanViewerUnregister(FlutterDesktopPluginRegistrarRef registrar, int64_t token) {
++  registrar->engine->UnregisterExternalTexture(token);
++}
++
+ int64_t FlutterDesktopTextureRegistrarRegisterExternalTexture(
+     FlutterDesktopTextureRegistrarRef texture_registrar,
+     const FlutterDesktopTextureInfo* texture_info) {
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
+index d9f797ca..d0cf673a 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
+@@ -3,9 +3,11 @@
+ // found in the LICENSE file.
+ 
+ #include "flutter/shell/platform/windows/flutter_windows_engine.h"
++#include "flutter/shell/platform/windows/windows_compositor.h"
+ 
+ #include <dwmapi.h>
+ 
++#include <algorithm>
+ #include <filesystem>
+ #include <shared_mutex>
+ #include <sstream>
+@@ -50,75 +52,6 @@ static std::chrono::nanoseconds SnapToNextTick(
+   return value + offset;
+ }
+ 
+-// Creates and returns a FlutterRendererConfig that renders to the view (if any)
+-// of a FlutterWindowsEngine, using OpenGL (via ANGLE).
+-// The user_data received by the render callbacks refers to the
+-// FlutterWindowsEngine.
+-FlutterRendererConfig GetOpenGLRendererConfig() {
+-  FlutterRendererConfig config = {};
+-  config.type = kOpenGL;
+-  config.open_gl.struct_size = sizeof(config.open_gl);
+-  config.open_gl.make_current = [](void* user_data) -> bool {
+-    auto host = static_cast<FlutterWindowsEngine*>(user_data);
+-    if (!host->egl_manager()) {
+-      return false;
+-    }
+-    return host->egl_manager()->render_context()->MakeCurrent();
+-  };
+-  config.open_gl.clear_current = [](void* user_data) -> bool {
+-    auto host = static_cast<FlutterWindowsEngine*>(user_data);
+-    if (!host->egl_manager()) {
+-      return false;
+-    }
+-    return host->egl_manager()->render_context()->ClearCurrent();
+-  };
+-  config.open_gl.present = [](void* user_data) -> bool { FML_UNREACHABLE(); };
+-  config.open_gl.fbo_reset_after_present = true;
+-  config.open_gl.fbo_with_frame_info_callback =
+-      [](void* user_data, const FlutterFrameInfo* info) -> uint32_t {
+-    FML_UNREACHABLE();
+-  };
+-  config.open_gl.gl_proc_resolver = [](void* user_data,
+-                                       const char* what) -> void* {
+-    return reinterpret_cast<void*>(eglGetProcAddress(what));
+-  };
+-  config.open_gl.make_resource_current = [](void* user_data) -> bool {
+-    auto host = static_cast<FlutterWindowsEngine*>(user_data);
+-    if (!host->egl_manager()) {
+-      return false;
+-    }
+-    return host->egl_manager()->resource_context()->MakeCurrent();
+-  };
+-  config.open_gl.gl_external_texture_frame_callback =
+-      [](void* user_data, int64_t texture_id, size_t width, size_t height,
+-         FlutterOpenGLTexture* texture) -> bool {
+-    auto host = static_cast<FlutterWindowsEngine*>(user_data);
+-    if (!host->texture_registrar()) {
+-      return false;
+-    }
+-    return host->texture_registrar()->PopulateTexture(texture_id, width, height,
+-                                                      texture);
+-  };
+-  return config;
+-}
+-
+-// Creates and returns a FlutterRendererConfig that renders to the view (if any)
+-// of a FlutterWindowsEngine, using software rasterization.
+-// The user_data received by the render callbacks refers to the
+-// FlutterWindowsEngine.
+-FlutterRendererConfig GetSoftwareRendererConfig() {
+-  FlutterRendererConfig config = {};
+-  config.type = kSoftware;
+-  config.software.struct_size = sizeof(config.software);
+-  config.software.surface_present_callback =
+-      [](void* user_data, const void* allocation, size_t row_bytes,
+-         size_t height) {
+-        FML_UNREACHABLE();
+-        return false;
+-      };
+-  return config;
+-}
+-
+ // Converts a FlutterPlatformMessage to an equivalent FlutterDesktopMessage.
+ static FlutterDesktopMessage ConvertToDesktopMessage(
+     const FlutterPlatformMessage& engine_message) {
+@@ -159,7 +92,6 @@ FlutterWindowsEngine::FlutterWindowsEngine(
+     windows_proc_table_ = std::make_shared<WindowsProcTable>();
+   }
+ 
+-  gl_ = egl::ProcTable::Create();
+ 
+   embedder_api_.struct_size = sizeof(FlutterEngineProcTable);
+   FlutterEngineGetProcAddresses(&embedder_api_);
+@@ -190,7 +122,7 @@ FlutterWindowsEngine::FlutterWindowsEngine(
+       std::make_unique<IncomingMessageDispatcher>(messenger_->ToRef());
+ 
+   texture_registrar_ =
+-      std::make_unique<FlutterWindowsTextureRegistrar>(this, gl_);
++      std::make_unique<FlutterWindowsTextureRegistrar>(this, nullptr);
+ 
+   // Check for impeller support.
+   auto& switches = project_->GetSwitches();
+@@ -210,8 +142,8 @@ FlutterWindowsEngine::FlutterWindowsEngine(
+   }
+   enable_impeller_ = enable_impeller;
+ 
+-  egl_manager_ = egl::Manager::Create(
+-      static_cast<egl::GpuPreference>(project_->gpu_preference()));
++  // The Vulkan desktop engine renders both Flutter and preview surfaces on Vulkan.
++  enable_impeller_ = false;
+   window_proc_delegate_manager_ = std::make_unique<WindowProcDelegateManager>();
+ 
+   display_manager_ = std::make_shared<DisplayManagerWin32>(this);
+@@ -378,6 +310,24 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
+ 
+   FlutterProjectArgs args = {};
+   args.struct_size = sizeof(FlutterProjectArgs);
++  // Flutter copies the cache directory into its settings during Run.
++  std::string cache_path;
++  std::wstring base(32768, L'\0');
++  auto length = GetEnvironmentVariableW(L"LUMIT_USER_DIRS", base.data(), static_cast<DWORD>(base.size()));
++  bool private_profile = length > 0;
++  if (!private_profile)
++    length = GetEnvironmentVariableW(L"LOCALAPPDATA", base.data(), static_cast<DWORD>(base.size()));
++  if (length && length < base.size()) {
++    base.resize(length);
++    auto directory = std::filesystem::path(base) /
++                     (private_profile ? L"cache" : L"lumit") / L"flutter-vulkan";
++    std::error_code error;
++    std::filesystem::create_directories(directory, error);
++    if (!error) {
++      cache_path = fml::PathToUtf8(directory);
++      args.persistent_cache_path = cache_path.c_str();
++    }
++  }
+   args.shutdown_dart_vm_when_done = true;
+   args.assets_path = assets_path_string.c_str();
+   args.icu_data_path = icu_path_string.c_str();
+@@ -473,22 +423,18 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
+     platform_view_plugin_ = std::make_unique<PlatformViewPlugin>(
+         messenger_wrapper_.get(), task_runner_.get());
+   }
+-  if (egl_manager_) {
+-    auto resolver = [](const char* name) -> void* {
+-      return reinterpret_cast<void*>(::eglGetProcAddress(name));
+-    };
+-
+-    // TODO(schectman) Pass the platform view manager to the compositor
+-    // constructors: https://github.com/flutter/flutter/issues/143375
+-    compositor_ =
+-        std::make_unique<CompositorOpenGL>(this, resolver, enable_impeller_);
+-  } else {
+-    compositor_ = std::make_unique<CompositorSoftware>();
++  auto native = CompositorVulkan::Create(this);
++  if (!native) {
++    FML_LOG(ERROR) << "Vulkan desktop device creation failed.";
++    return false;
+   }
++  FlutterRendererConfig renderer_config = native->Config();
++  compositor_ = std::move(native);
+ 
+   FlutterCompositor compositor = {};
+   compositor.struct_size = sizeof(FlutterCompositor);
+   compositor.user_data = this;
++  compositor.avoid_backing_store_cache = true;
+   compositor.create_backing_store_callback =
+       [](const FlutterBackingStoreConfig* config,
+          FlutterBackingStore* backing_store_out, void* user_data) -> bool {
+@@ -518,23 +464,7 @@ bool FlutterWindowsEngine::Run(std::string_view entrypoint) {
+ 
+   // The platform thread creates OpenGL contexts. These
+   // must be released to be used by the engine's threads.
+-  FML_DCHECK(!egl_manager_ || !egl_manager_->HasContextCurrent());
+ 
+-  FlutterRendererConfig renderer_config;
+-
+-  if (enable_impeller_) {
+-    // Impeller does not support a Software backend. Avoid falling back and
+-    // confusing the engine on which renderer is selected.
+-    if (!egl_manager_) {
+-      FML_LOG(ERROR) << "Could not create surface manager. Impeller backend "
+-                        "does not support software rendering.";
+-      return false;
+-    }
+-    renderer_config = GetOpenGLRendererConfig();
+-  } else {
+-    renderer_config =
+-        egl_manager_ ? GetOpenGLRendererConfig() : GetSoftwareRendererConfig();
+-  }
+ 
+   auto result = embedder_api_.Run(FLUTTER_ENGINE_VERSION, &renderer_config,
+                                   &args, this, &engine_);
+@@ -646,7 +576,7 @@ std::unique_ptr<FlutterWindowsView> FlutterWindowsEngine::CreateView(
+ }
+ 
+ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
+-  FML_DCHECK(running());
++  FML_DCHECK(running() || view_id == kImplicitViewId);
+ 
+   // Notify the engine to stop rendering to the view if it isn't the implicit
+   // view. The engine and framework assume the implicit view always exists and
+@@ -712,13 +642,19 @@ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
+ 
+     views_.erase(view_id);
+   }
++  if (compositor_) {
++    static_cast<CompositorVulkan*>(compositor_.get())->Detach(view_id);
++  }
+ }
+ 
+ void FlutterWindowsEngine::OnVsync(intptr_t baton) {
+   std::chrono::nanoseconds current_time =
+       std::chrono::nanoseconds(embedder_api_.GetCurrentTime());
+   std::chrono::nanoseconds frame_interval = FrameInterval();
+-  auto next = SnapToNextTick(current_time, start_time_, frame_interval);
++  const auto next = start_time_.count() == 0
++                        ? SnapToNextTick(current_time, start_time_, frame_interval)
++                        : (std::max)(current_time, start_time_ + frame_interval);
++  start_time_ = next;
+   embedder_api_.OnVsync(engine_, baton, next.count(),
+                         (next + frame_interval).count());
+ }
+@@ -742,6 +678,20 @@ std::chrono::nanoseconds FlutterWindowsEngine::FrameInterval() {
+   return std::chrono::nanoseconds(interval);
+ }
+ 
++void* FlutterWindowsEngine::ResolveVulkanProc(void* instance,const char* name) {
++  return static_cast<CompositorVulkan*>(compositor_.get())->Resolve(instance,name);
++}
++
++bool FlutterWindowsEngine::PopulateVulkanTexture(int64_t token, FlutterVulkanExternalImage* out) {
++  return static_cast<CompositorVulkan*>(compositor_.get())->AcquireTexture(token,out);
++}
++
++HWND FlutterWindowsEngine::WindowForVulkanView(FlutterViewId id) const {
++  std::shared_lock lock(views_mutex_);
++  auto found = views_.find(id);
++  return found == views_.end() ? nullptr : found->second->GetWindowHandle();
++}
++
+ FlutterWindowsView* FlutterWindowsEngine::view(FlutterViewId view_id) const {
+   std::shared_lock read_lock(views_mutex_);
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.h b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.h
+index 720a65a7..35f77938 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.h
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.h
+@@ -180,7 +180,11 @@ class FlutterWindowsEngine {
+ 
+   // The EGL manager object. If this is nullptr, then we are
+   // rendering using software instead of OpenGL.
+-  egl::Manager* egl_manager() const { return egl_manager_.get(); }
++  void* ResolveVulkanProc(void* instance,const char* name);
++  bool PopulateVulkanTexture(int64_t token, FlutterVulkanExternalImage* out);
++  HWND WindowForVulkanView(FlutterViewId id) const;
++
++  egl::Manager* egl_manager() const { return nullptr; }
+ 
+   WindowProcDelegateManager* window_proc_delegate_manager() {
+     return window_proc_delegate_manager_.get();
+@@ -458,7 +462,7 @@ class FlutterWindowsEngine {
+   // An object used for intializing ANGLE and creating / destroying render
+   // surfaces. If nullptr, ANGLE failed to initialize and software rendering
+   // should be used instead.
+-  std::unique_ptr<egl::Manager> egl_manager_;
++
+ 
+   // The compositor that creates backing stores for the engine to render into
+   // and then presents them onto views.
+@@ -525,7 +529,7 @@ class FlutterWindowsEngine {
+ 
+   std::shared_ptr<WindowsProcTable> windows_proc_table_;
+ 
+-  std::shared_ptr<egl::ProcTable> gl_;
++
+ 
+   std::unique_ptr<PlatformViewPlugin> platform_view_plugin_;
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_texture_registrar.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_texture_registrar.cc
+index f71da67b..ddd5ed48 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_texture_registrar.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_texture_registrar.cc
+@@ -8,8 +8,6 @@
+ 
+ #include "flutter/fml/logging.h"
+ #include "flutter/shell/platform/embedder/embedder_struct_macros.h"
+-#include "flutter/shell/platform/windows/external_texture_d3d.h"
+-#include "flutter/shell/platform/windows/external_texture_pixelbuffer.h"
+ #include "flutter/shell/platform/windows/flutter_windows_engine.h"
+ 
+ namespace {
+@@ -25,39 +23,7 @@ FlutterWindowsTextureRegistrar::FlutterWindowsTextureRegistrar(
+ 
+ int64_t FlutterWindowsTextureRegistrar::RegisterTexture(
+     const FlutterDesktopTextureInfo* texture_info) {
+-  if (!gl_) {
+-    return kInvalidTexture;
+-  }
+-
+-  if (texture_info->type == kFlutterDesktopPixelBufferTexture) {
+-    if (!texture_info->pixel_buffer_config.callback) {
+-      FML_LOG(ERROR) << "Invalid pixel buffer texture callback.";
+-      return kInvalidTexture;
+-    }
+-
+-    return EmplaceTexture(std::make_unique<flutter::ExternalTexturePixelBuffer>(
+-        texture_info->pixel_buffer_config.callback,
+-        texture_info->pixel_buffer_config.user_data, gl_));
+-  } else if (texture_info->type == kFlutterDesktopGpuSurfaceTexture) {
+-    const FlutterDesktopGpuSurfaceTextureConfig* gpu_surface_config =
+-        &texture_info->gpu_surface_config;
+-    auto surface_type = SAFE_ACCESS(gpu_surface_config, type,
+-                                    kFlutterDesktopGpuSurfaceTypeNone);
+-    if (surface_type == kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle ||
+-        surface_type == kFlutterDesktopGpuSurfaceTypeD3d11Texture2D) {
+-      auto callback = SAFE_ACCESS(gpu_surface_config, callback, nullptr);
+-      if (!callback) {
+-        FML_LOG(ERROR) << "Invalid GPU surface descriptor callback.";
+-        return kInvalidTexture;
+-      }
+-
+-      auto user_data = SAFE_ACCESS(gpu_surface_config, user_data, nullptr);
+-      return EmplaceTexture(std::make_unique<flutter::ExternalTextureD3d>(
+-          surface_type, callback, user_data, engine_->egl_manager(), gl_));
+-    }
+-  }
+-
+-  FML_LOG(ERROR) << "Attempted to register texture of unsupport type.";
++  // Vulkan viewers are registered by the desktop mailbox API.
+   return kInvalidTexture;
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
+index cc0505d6..76bdea80 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
+@@ -28,83 +28,6 @@ static const int kMaxPenPressure = 1024;
+ // for a window resize operation to complete.
+ constexpr std::chrono::milliseconds kWindowResizeTimeout{100};
+ 
+-/// Returns true if the surface will be updated as part of the resize process.
+-///
+-/// This is called on window resize to determine if the platform thread needs
+-/// to be blocked until the frame with the right size has been rendered. It
+-/// should be kept in-sync with how the engine deals with a new surface request
+-/// as seen in `CreateOrUpdateSurface` in `GPUSurfaceGL`.
+-bool SurfaceWillUpdate(size_t cur_width,
+-                       size_t cur_height,
+-                       size_t target_width,
+-                       size_t target_height) {
+-  // TODO (https://github.com/flutter/flutter/issues/65061) : Avoid special
+-  // handling for zero dimensions.
+-  bool non_zero_target_dims = target_height > 0 && target_width > 0;
+-  bool not_same_size =
+-      (cur_height != target_height) || (cur_width != target_width);
+-  return non_zero_target_dims && not_same_size;
+-}
+-
+-/// Update the surface's swap interval to block until the v-blank iff
+-/// the system compositor is disabled.
+-void UpdateVsync(const FlutterWindowsEngine& engine,
+-                 egl::WindowSurface* surface,
+-                 bool needs_vsync) {
+-  egl::Manager* egl_manager = engine.egl_manager();
+-  if (!egl_manager) {
+-    return;
+-  }
+-
+-  auto update_vsync = [egl_manager, surface, needs_vsync]() {
+-    if (!surface || !surface->IsValid()) {
+-      return;
+-    }
+-
+-    if (!surface->MakeCurrent()) {
+-      FML_LOG(ERROR) << "Unable to make the render surface current to update "
+-                        "the swap interval";
+-      return;
+-    }
+-
+-    if (!surface->SetVSyncEnabled(needs_vsync)) {
+-      FML_LOG(ERROR) << "Unable to update the render surface's swap interval";
+-    }
+-
+-    if (!egl_manager->render_context()->ClearCurrent()) {
+-      FML_LOG(ERROR) << "Unable to clear current surface after updating "
+-                        "the swap interval";
+-    }
+-  };
+-
+-  // Updating the vsync makes the EGL context and render surface current.
+-  // If the engine is running, the render surface should only be made current on
+-  // the raster thread. If the engine is initializing, the raster thread doesn't
+-  // exist yet and the render surface can be made current on the platform
+-  // thread.
+-  if (engine.running()) {
+-    engine.PostRasterThreadTask(update_vsync);
+-  } else {
+-    update_vsync();
+-  }
+-}
+-
+-/// Destroys a rendering surface that backs a Flutter view.
+-void DestroyWindowSurface(const FlutterWindowsEngine& engine,
+-                          std::unique_ptr<egl::WindowSurface> surface) {
+-  // EGL surfaces are used on the raster thread if the engine is running.
+-  // There may be pending raster tasks that use this surface. Destroy the
+-  // surface on the raster thread to avoid concurrent uses.
+-  if (engine.running()) {
+-    engine.PostRasterThreadTask(fml::MakeCopyable(
+-        [surface = std::move(surface)] { surface->Destroy(); }));
+-  } else {
+-    // There's no raster thread if engine isn't running. The surface can be
+-    // destroyed on the platform thread.
+-    surface->Destroy();
+-  }
+-}
+-
+ }  // namespace
+ 
+ FlutterWindowsView::FlutterWindowsView(
+@@ -133,67 +56,16 @@ FlutterWindowsView::FlutterWindowsView(
+ FlutterWindowsView::~FlutterWindowsView() {
+   // The view owns the child window.
+   // Notify the engine the view's child window will no longer be visible.
+-  engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
+-
+-  if (surface_) {
+-    DestroyWindowSurface(*engine_, std::move(surface_));
+-  }
+-}
+-
+-bool FlutterWindowsView::OnEmptyFrameGenerated() {
+-  // Called on the raster thread.
+-  std::unique_lock<std::mutex> lock(resize_mutex_);
+-
+-  if (surface_ == nullptr || !surface_->IsValid()) {
+-    return false;
+-  }
+-
+-  if (resize_status_ != ResizeState::kResizeStarted) {
+-    return true;
++  if (engine_->running()) {
++    engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
+   }
+ 
+-  if (!ResizeRenderSurface(resize_target_width_, resize_target_height_)) {
+-    return false;
+-  }
+-
+-  // Platform thread is blocked for the entire duration until the
+-  // resize_status_ is set to kDone by |OnFramePresented|.
+-  resize_status_ = ResizeState::kFrameGenerated;
+-  return true;
+ }
+ 
+-bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
+-  // Called on the raster thread.
+-  std::unique_lock<std::mutex> lock(resize_mutex_);
+-
+-  if (IsSizedToContent()) {
+-    if (!ResizeRenderSurface(width, height)) {
+-      return false;
+-    }
+-
+-    sizing_delegate_->DidUpdateViewSize(width, height);
+-    return true;
+-  }
+-
+-  if (surface_ == nullptr || !surface_->IsValid()) {
+-    return false;
+-  }
+-
+-  if (resize_status_ != ResizeState::kResizeStarted) {
+-    return true;
+-  }
+-
+-  if (resize_target_width_ != width || resize_target_height_ != height) {
+-    return false;
+-  }
++bool FlutterWindowsView::OnEmptyFrameGenerated() { return true; }
+ 
+-  if (!ResizeRenderSurface(resize_target_width_, resize_target_height_)) {
+-    return false;
+-  }
+-
+-  // Platform thread is blocked for the entire duration until the
+-  // resize_status_ is set to kDone by |OnFramePresented|.
+-  resize_status_ = ResizeState::kFrameGenerated;
++bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
++  if (IsSizedToContent()) sizing_delegate_->DidUpdateViewSize(width, height);
+   return true;
+ }
+ 
+@@ -206,54 +78,34 @@ void FlutterWindowsView::ForceRedraw() {
+ 
+ // Called on the platform thread.
+ bool FlutterWindowsView::OnWindowSizeChanged(size_t width, size_t height) {
+-  if (IsSizedToContent()) {
+-    // No resize synchronization needed for views sized to content.
+-    // Still send metrics so the engine renders at the correct viewport size
+-    // (e.g. after the child window is resized to the host's client area).
+-    SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
+-    return true;
+-  }
+-
+-  if (!engine_->egl_manager()) {
+-    SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
+-    return true;
+-  }
+-
+-  if (!surface_ || !surface_->IsValid()) {
+-    SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
+-    return true;
+-  }
+-
+-  // We're using OpenGL rendering. Resizing the surface must happen on the
+-  // raster thread.
+-  bool surface_will_update =
+-      SurfaceWillUpdate(surface_->width(), surface_->height(), width, height);
+-  if (!surface_will_update) {
+-    SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
+-    return true;
+-  }
+-
+-  {
++  // Windows moves the edge of the window as soon as this returns, so it waits
++  // for a picture of the new size. A window that has shown nothing yet has no
++  // edge to keep up with.
++  bool wait = false;
++  if (!IsSizedToContent() && width && height && engine_->running()) {
+     std::unique_lock<std::mutex> lock(resize_mutex_);
+-    resize_status_ = ResizeState::kResizeStarted;
+-    resize_target_width_ = width;
+-    resize_target_height_ = height;
++    wait = presented_width_ &&
++           (presented_width_ != width || presented_height_ != height);
++    if (wait) {
++      resize_status_ = ResizeState::kResizeStarted;
++      resize_target_width_ = width;
++      resize_target_height_ = height;
++    }
+   }
+ 
+   SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
+ 
+-  std::chrono::time_point<std::chrono::steady_clock> start_time =
+-      std::chrono::steady_clock::now();
+-
+-  while (true) {
+-    if (std::chrono::steady_clock::now() > start_time + kWindowResizeTimeout) {
++  const auto deadline = std::chrono::steady_clock::now() + kWindowResizeTimeout;
++  while (wait) {
++    if (std::chrono::steady_clock::now() > deadline) {
+       return false;
+     }
+-    std::unique_lock<std::mutex> lock(resize_mutex_);
+-    if (resize_status_ == ResizeState::kDone) {
+-      break;
++    {
++      std::unique_lock<std::mutex> lock(resize_mutex_);
++      if (resize_status_ == ResizeState::kDone) {
++        break;
++      }
+     }
+-    lock.unlock();
+     engine_->task_runner()->PollOnce(kWindowResizeTimeout);
+   }
+   return true;
+@@ -744,6 +596,20 @@ void FlutterWindowsView::FireFirstFrameCallbackIfSet() {
+   }
+ }
+ 
++void FlutterWindowsView::OnVulkanFramePresented(size_t width, size_t height) {
++  if (IsSizedToContent()) sizing_delegate_->DidUpdateViewSize(width, height);
++  {
++    std::unique_lock<std::mutex> lock(resize_mutex_);
++    presented_width_ = width;
++    presented_height_ = height;
++    if (resize_status_ == ResizeState::kResizeStarted &&
++        resize_target_width_ == width && resize_target_height_ == height) {
++      resize_status_ = ResizeState::kFrameGenerated;
++    }
++  }
++  OnFramePresented();
++}
++
+ void FlutterWindowsView::OnFramePresented() {
+   // Called on the engine's raster thread.
+   FireFirstFrameCallbackIfSet();
+@@ -804,62 +670,8 @@ bool FlutterWindowsView::IsImplicitView() const {
+   return view_id_ == kImplicitViewId;
+ }
+ 
+-void FlutterWindowsView::CreateRenderSurface() {
+-  FML_DCHECK(surface_ == nullptr);
+-
+-  if (engine_->egl_manager()) {
+-    PhysicalWindowBounds bounds = binding_handler_->GetPhysicalWindowBounds();
+-    surface_ = engine_->egl_manager()->CreateWindowSurface(
+-        GetWindowHandle(), bounds.width, bounds.height);
+-
+-    UpdateVsync(*engine_, surface_.get(), NeedsVsync());
+-
+-    resize_target_width_ = bounds.width;
+-    resize_target_height_ = bounds.height;
+-  }
+-}
+-
+-bool FlutterWindowsView::ResizeRenderSurface(size_t width, size_t height) {
+-  FML_DCHECK(surface_ != nullptr);
+-
+-  // No-op if the surface is already the desired size.
+-  if (width == surface_->width() && height == surface_->height()) {
+-    return true;
+-  }
+-
+-  auto const existing_vsync = surface_->vsync_enabled();
+-
+-  // TODO: Destroying the surface and re-creating it is expensive.
+-  // Ideally this would use ANGLE's automatic surface sizing instead.
+-  // See: https://github.com/flutter/flutter/issues/79427
+-  if (!surface_->Destroy()) {
+-    FML_LOG(ERROR) << "View resize failed to destroy surface";
+-    return false;
+-  }
+-
+-  std::unique_ptr<egl::WindowSurface> resized_surface =
+-      engine_->egl_manager()->CreateWindowSurface(GetWindowHandle(), width,
+-                                                  height);
+-  if (!resized_surface) {
+-    FML_LOG(ERROR) << "View resize failed to create surface";
+-    return false;
+-  }
+-
+-  if (!resized_surface->MakeCurrent() ||
+-      !resized_surface->SetVSyncEnabled(existing_vsync)) {
+-    // Surfaces block until the v-blank by default.
+-    // Failing to update the vsync might result in unnecessary blocking.
+-    // This regresses performance but not correctness.
+-    FML_LOG(ERROR) << "View resize failed to set vsync";
+-  }
+-
+-  surface_ = std::move(resized_surface);
+-  return true;
+-}
+-
+-egl::WindowSurface* FlutterWindowsView::surface() const {
+-  return surface_.get();
+-}
++// The Vulkan compositor owns each view's native swapchain.
++void FlutterWindowsView::CreateRenderSurface() {}
+ 
+ void FlutterWindowsView::OnHighContrastChanged() {
+   engine_->UpdateHighContrastMode();
+@@ -916,7 +728,7 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
+ }
+ 
+ void FlutterWindowsView::OnDwmCompositionChanged() {
+-  UpdateVsync(*engine_, surface_.get(), NeedsVsync());
++
+ }
+ 
+ void FlutterWindowsView::OnWindowStateEvent(HWND hwnd, WindowStateEvent event) {
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
+index d89d3baa..fd4d8312 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
+@@ -18,7 +18,9 @@ void FlutterWindowsViewController::Destroy() {
+   // Prevent the engine from rendering into this view.
+   if (view_->GetEngine()->running()) {
+     auto view_id = view_->view_id();
+-
++    if (engine_ && view_id == kImplicitViewId) {
++      engine_->Stop();
++    }
+     view_->GetEngine()->RemoveView(view_id);
+   }
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h b/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
+index 4e5c47fb..59374cf7 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
+@@ -87,7 +87,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   // Get the EGL surface that backs the Flutter view.
+   //
+   // This might be nullptr or an invalid surface.
+-  egl::WindowSurface* surface() const;
++
+ 
+   // Return the currently configured HWND.
+   virtual HWND GetWindowHandle() const;
+@@ -141,6 +141,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   //
+   // This completes a view resize if one is pending.
+   virtual void OnFramePresented();
++  void OnVulkanFramePresented(size_t width, size_t height);
+ 
+   // Set a callback that is invoked on the platform thread after the first
+   // frame is presented for this view. The callback is called exactly once
+@@ -357,7 +358,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   // current thread.
+   //
+   // Width and height are the surface's desired physical pixel dimensions.
+-  bool ResizeRenderSurface(size_t width, size_t height);
++
+ 
+   // Sends a window metrics update to the Flutter engine using current window
+   // dimensions in physical pixels.
+@@ -481,7 +482,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   //
+   // Null if using software rasterization, the surface hasn't been created yet,
+   // or if surface creation failed.
+-  std::unique_ptr<egl::WindowSurface> surface_ = nullptr;
++
+ 
+   // Keeps track of pointer states in relation to the window.
+   std::unordered_map<int32_t, std::unique_ptr<PointerState>> pointer_states_;
+@@ -504,6 +505,10 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
+   // resize_mutex_.
+   size_t resize_target_height_ = 0;
+ 
++  // The size of the last frame shown. Guarded by resize_mutex_.
++  size_t presented_width_ = 0;
++  size_t presented_height_ = 0;
++
+   // True when flutter's semantics tree is enabled.
+   bool semantics_enabled_ = false;
+ 

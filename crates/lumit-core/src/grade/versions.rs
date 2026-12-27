@@ -53,25 +53,9 @@ impl GradeVersions {
 pub fn respawn(versions: &mut Option<GradeVersions>) {
     for v in versions.iter_mut().flat_map(|s| s.versions.iter_mut()) {
         for e in &mut v.effects {
-            e.id = Uuid::now_v7();
+            e.id = crate::edits::twin_id(e.id);
         }
     }
-}
-
-/// A copy of `versions` with fresh ids and every stored key moved by `delta`,
-/// for a clip made from another: a duplicate, or the later piece of a cut,
-/// whose keys count from its own start.
-#[must_use]
-pub fn respawned(
-    versions: &Option<GradeVersions>,
-    delta: crate::time::Rational,
-) -> Option<GradeVersions> {
-    let mut copy = versions.clone();
-    respawn(&mut copy);
-    for v in copy.iter_mut().flat_map(|s| s.versions.iter_mut()) {
-        crate::preset::shift_keys(&mut v.effects, delta);
-    }
-    copy
 }
 
 fn places(stack: &[EffectInstance]) -> Vec<usize> {
@@ -168,7 +152,7 @@ pub fn add(doc: &Document, shot: Shot, copy: bool) -> Result<(Uuid, Option<Op>),
                 .iter()
                 .filter(|e| is_grade(e))
                 .map(|e| EffectInstance {
-                    id: Uuid::now_v7(),
+                    id: crate::edits::twin_id(e.id),
                     ..e.clone()
                 })
                 .collect();

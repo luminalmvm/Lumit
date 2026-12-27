@@ -5,7 +5,9 @@
 use super::{ModelPicture, COLOUR, INV_W};
 use crate::fx::blur::BlurOp;
 use crate::fx::FxEngine;
-use crate::{GpuContext, OwnShaders};
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
+use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -68,7 +70,7 @@ impl LensPasses {
             push_constant_ranges: &[],
         });
         let make = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-lens"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

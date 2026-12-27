@@ -40,10 +40,11 @@ pub(super) fn ready(
     req: &RenderCompRequest,
     document: &Document,
     divisor: u32,
+    cacheable: bool,
 ) -> bool {
     if state.playback.is_some()
         || cfg!(target_arch = "wasm32")
-        || !crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed)
+        || (!cacheable && !super::sharpen::dragged())
     {
         return true;
     }
@@ -56,23 +57,23 @@ pub(super) fn ready(
     let comp = req.comp.id;
     let wants = wanted(state, document, comp, req.frame, quality);
     let (steps, scrubbing) = steps(req, comp, &wants);
-    if !scrubbing {
+    if wants.is_empty() {
         return true;
     }
     let missing = missing(state, &wants);
     let queued = ask(state, &wants, &steps);
-    let dear = dear(comp, req.view, req.scale / divisor as f32);
-    if (missing.is_empty() && !dear) || !queued {
+    let dear = scrubbing && dear(comp, req.view, req.scale / divisor as f32);
+    if !scrubbing || (missing.is_empty() && !dear) || !queued {
         return true;
     }
-    if divisor == 1 && in_a_tier(state, document, comp, req.frame, quality) {
+    if cacheable && divisor == 1 && in_a_tier(state, document, comp, req.frame, quality) {
         return true;
     }
     let mut have = missing.is_empty();
     if !have && since < PACE {
         match arrive(state, &missing, &watch, Instant::now() + (PACE - since)) {
             Some(true) => have = true,
-            Some(false) => return stopped(state, req, document),
+            Some(false) => return stopped(state, req, document, cacheable),
             None => {}
         }
     }
@@ -83,10 +84,10 @@ pub(super) fn ready(
         stand_in(state, stream, comp, req.frame, quality, document);
     }
     if dear {
-        return stopped(state, req, document);
+        return stopped(state, req, document, cacheable);
     }
     match arrive(state, &missing, &watch, Instant::now() + LONGEST) {
-        Some(false) => stopped(state, req, document),
+        Some(false) => stopped(state, req, document, cacheable),
         _ => true,
     }
 }
@@ -305,7 +306,9 @@ fn arrive(
         if missing.iter().all(|m| held(state, m.0, m.1, m.2)) {
             return Some(true);
         }
-        if watch.iter().any(lumit_eval::epoch::EpochToken::cancelled) {
+        if lumit_render::cancel::requested()
+            || watch.iter().any(lumit_eval::epoch::EpochToken::cancelled)
+        {
             return Some(false);
         }
         let now = Instant::now();
@@ -319,7 +322,12 @@ fn arrive(
     }
 }
 
-fn stopped(state: &mut WorkerState, req: &RenderCompRequest, document: &Document) -> bool {
+fn stopped(
+    state: &mut WorkerState,
+    req: &RenderCompRequest,
+    document: &Document,
+    cacheable: bool,
+) -> bool {
     super::sharpen::after_coarse(
         state,
         &req.comp,
@@ -328,7 +336,7 @@ fn stopped(state: &mut WorkerState, req: &RenderCompRequest, document: &Document
         1,
         document.clone(),
         document.clone(),
-        true,
+        cacheable,
     );
     false
 }
@@ -368,7 +376,7 @@ fn stand_in(
 }
 
 #[cfg(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
@@ -378,21 +386,25 @@ fn show(
     prepared: &lumit_render::headless::PreparedFrame,
     stream: &mut WorkerResponseStream,
 ) {
-    super::send_shared(state, frame, prepared, stream);
+    super::presentation::send_shared(state, frame, prepared, stream);
 }
 
-#[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
+#[cfg(all(
+    target_os = "linux",
+    feature = "shared-texture-linux",
+    not(feature = "desktop-vulkan")
+))]
 fn show(
     state: &mut WorkerState,
     frame: u64,
     prepared: &lumit_render::headless::PreparedFrame,
     stream: &mut WorkerResponseStream,
 ) {
-    super::send_dmabuf(state, frame, prepared, stream);
+    super::presentation::send_dmabuf(state, frame, prepared, stream);
 }
 
 #[cfg(not(any(
-    all(windows, feature = "shared-texture"),
+    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
     all(target_os = "macos", feature = "shared-texture-macos"),
     all(target_os = "linux", feature = "shared-texture-linux"),
     target_arch = "wasm32"

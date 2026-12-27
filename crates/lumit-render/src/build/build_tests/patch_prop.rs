@@ -75,7 +75,7 @@ fn patch_layer_prop_overrides_the_previewed_value() {
         elsewhere: Vec::new(),
         width: 1920,
         height: 1080,
-        rgba: vec![0u8; 16].into(),
+        source: crate::decode::source::DecodedSource::Host(vec![0u8; 16].into()),
         format: lumit_media::decode::PixelFormat::Srgb8,
         natural_w: 1920,
         natural_h: 1080,

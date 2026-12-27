@@ -1,0 +1,54 @@
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/shell/export_dialog_frb.dart';
+import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/src/rust/api/remote.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
+
+Future<void> showExportDialogFrb({
+  required BuildContext context,
+  required CompositionReference comp,
+  Future<String?> Function()? picker,
+  List<double>? region,
+  int? queued,
+}) {
+  final ui = context.read<LumitUiState?>();
+  final project = context.read<LumitState?>()?.project;
+  return showLumitModal<void>(
+    context: context,
+    id: 'export',
+    builder: (close) => ExportSettingsBody(
+      comp: comp,
+      project: project,
+      colour: ui?.colourSummary ?? noColourConfig,
+      picker: picker,
+      region: region,
+      queued: queued,
+      cut: false,
+      selection: null,
+      onClose: () => close(null),
+    ),
+  );
+}
+
+Future<void> showExportQueueFrb({
+  required BuildContext context,
+  List<BridgeExportQueueItem> Function()? list,
+  void Function({required int id, required int index})? move,
+  List<BridgeRemoteJob> Function()? jobs,
+  List<BridgeComputer> Function()? computers,
+}) =>
+    showLumitModal<void>(
+      context: context,
+      id: 'export-queue',
+      builder: (close) => ExportQueueBody(
+        list: list,
+        move: move,
+        jobs: jobs,
+        computers: computers,
+        onClose: () => close(null),
+      ),
+    );

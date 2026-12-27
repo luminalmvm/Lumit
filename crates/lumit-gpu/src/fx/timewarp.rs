@@ -5,6 +5,8 @@
 //! synthesis reads two pictures, two fields and a mask at once, a shape no
 //! other kernel shares. Built once a device by whoever runs them.
 
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::work_texture;
@@ -39,10 +41,19 @@ struct Sizes {
 impl TimewarpKernels {
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = ctx.effect_shader(
-            "fx-timewarp",
-            &format!("{IN_BETWEEN}{}", include_str!("../fx_timewarp.wgsl")),
-        );
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-timewarp"),
+            source: wgpu::ShaderSource::Wgsl(
+                super::at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../in_between.wgsl"),
+                        include_str!("../fx_timewarp.wgsl")
+                    ),
+                )
+                .into(),
+            ),
+        });
         let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -82,9 +93,21 @@ impl TimewarpKernels {
                 },
             ],
         });
-        let pipeline_layout = ctx.effect_layout("fx-timewarp-pipeline-layout", &[&layout]);
-        let pipeline =
-            |entry: &str| ctx.compute_pipeline(entry, Some(&pipeline_layout), &module, entry);
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-timewarp-pipeline-layout"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = |entry: &str| {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
         Self {
             mix: pipeline("tw_mix"),
             synth: pipeline("tw_synth"),

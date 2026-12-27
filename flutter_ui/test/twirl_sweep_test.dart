@@ -33,9 +33,9 @@ void main() {
                         builder: (context, setState) => RowMarquee(
                           scroll: scroll,
                           onStart: (_) => boxes++,
-                          onSelect: (_, __, ___) => picks++,
-                          onEnd: () => ended++,
                           onCancel: () => dropped++,
+                          onEnd: () => ended++,
+                          onSelect: (_, __) => picks++,
                           child: ListView(
                             controller: scroll,
                             children: [

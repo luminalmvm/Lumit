@@ -1,6 +1,8 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::{Arc, Mutex};
 
-use crate::{ColourEngine, GpuContext, OwnShaders, PendingReadback, SpareReadback};
+use crate::{ColourEngine, GpuContext, PendingReadback, SpareReadback};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YuvWeights {
@@ -45,13 +47,13 @@ impl YuvPacker {
         let module = ctx.device.own_shader(wgpu::include_wgsl!("yuv_pack.wgsl"));
         let pipeline = ctx
             .device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("yuv-pack"),
                 layout: None,
                 module: &module,
                 entry_point: Some("main"),
                 compilation_options: Default::default(),
-                cache: ctx.pipeline_cache(),
+                cache: None,
             });
         Self {
             pipeline,
@@ -134,6 +136,12 @@ impl YuvPacker {
 }
 
 impl ColourEngine {
+    pub fn drop_pack_room(&self) {
+        if let Some(mut room) = self.yuv_packer.get().and_then(|p| p.room.lock().ok()) {
+            *room = None;
+        }
+    }
+
     pub fn start_yuv_readback(
         &self,
         ctx: &GpuContext,

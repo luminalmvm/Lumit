@@ -1,25 +1,9 @@
-//! Caption layers from the bridge's side: making one from a layer's speech or
-//! a subtitle file, what the Captions panel lists, and every edit it makes.
-//!
-//! # In plain terms
-//!
-//! The panel works in comp time, the way the Timeline reads. A caption made
-//! from a layer keeps its words in that layer's footage time, so every edit
-//! here turns the panel's moments into the caption's own clock first, and
-//! every caption it lists is placed back on the comp's clock through the
-//! source layer's clips. Each edit is one op and one undo step.
-//!
-//! # Thread role and contract
-//!
-//! Called on whichever thread the bridge call runs on. Reads a snapshot,
-//! commits through the store; no lock is held across anything slow.
-
 use std::sync::Arc;
 
 use lumit_core::{
     captions::{
         cues::{self, Cue, CueWord, Limits, SpeakerLabels},
-        show, srt, vtt, Captions, CaptionsEdit,
+        show, srt, titles, vtt, Captions,
     },
     model::{Composition, Document, Layer, LayerKind, TextDocument},
     ops::Op,
@@ -43,7 +27,10 @@ use crate::{
 
 pub(crate) mod edit;
 pub(crate) mod files;
+pub(crate) mod grouping;
 pub(crate) mod make;
+pub(crate) mod timing;
+pub(crate) mod titles_edit;
 
 const TYPED_SECONDS: i64 = 2;
 
@@ -75,11 +62,16 @@ pub(crate) fn limits_in(comp: &Composition, limits: &BridgeCaptionLimits) -> Lim
         chars_per_line: limits.chars_per_line.clamp(1, 200),
         lines: limits.lines.clamp(1, 4),
         words: limits.words,
-        min_duration: of_millis(limits.min_duration_ms),
-        max_duration: of_millis(limits.max_duration_ms.max(limits.min_duration_ms).max(100)),
+        min_duration: of_millis(limits.min_duration_ms.max(10)),
+        max_duration: of_millis(limits.max_duration_ms.max(limits.min_duration_ms).max(10)),
         gap: seconds_of_frames(comp, limits.gap_frames),
+        fill_gaps_up_to: of_millis(limits.fill_gaps_up_to_ms),
         reading_speed: limits.reading_speed,
         split_on_speaker: limits.split_on_speaker,
+        split_punctuation: limits.split_punctuation,
+        remove_punctuation: limits.remove_punctuation,
+        pause: of_millis(limits.pause_ms),
+        balance_lines: limits.balance_lines,
         speaker_labels: match limits.speaker_labels {
             BridgeSpeakerLabels::Off => SpeakerLabels::Off,
             BridgeSpeakerLabels::Names => SpeakerLabels::Names,
@@ -96,8 +88,13 @@ pub(crate) fn limits_out(comp: &Composition, limits: &Limits) -> BridgeCaptionLi
         min_duration_ms: millis(limits.min_duration),
         max_duration_ms: millis(limits.max_duration),
         gap_frames: frames_of_seconds(comp, limits.gap),
+        fill_gaps_up_to_ms: millis(limits.fill_gaps_up_to),
         reading_speed: limits.reading_speed,
         split_on_speaker: limits.split_on_speaker,
+        split_punctuation: limits.split_punctuation,
+        remove_punctuation: limits.remove_punctuation,
+        pause_ms: millis(limits.pause),
+        balance_lines: limits.balance_lines,
         speaker_labels: match limits.speaker_labels {
             SpeakerLabels::Off => BridgeSpeakerLabels::Off,
             SpeakerLabels::Names => BridgeSpeakerLabels::Names,
@@ -117,6 +114,14 @@ struct Held {
     captions: Arc<Captions>,
 }
 
+pub(crate) fn ordered(doc: &Document, row: &Layer) -> Option<Arc<Captions>> {
+    let mut list = titles::read(doc, row)?;
+    if !list.cues.is_sorted_by_key(|cue| cue.start) {
+        Arc::make_mut(&mut list).cues.sort_by_key(|cue| cue.start);
+    }
+    Some(list)
+}
+
 fn held(layer: &LayerReference) -> Result<Held, BridgeError> {
     let doc = layer.document()?;
     let comp = doc
@@ -129,22 +134,13 @@ fn held(layer: &LayerReference) -> Result<Held, BridgeError> {
         .find(|l| l.id == layer.layer_id)
         .cloned()
         .ok_or(BridgeError::InvalidLayer)?;
-    let LayerKind::Text { document } = &found.kind else {
-        return Err(BridgeError::NotCaptions);
-    };
-    let captions = document.captions.clone().ok_or(BridgeError::NotCaptions)?;
+    let captions = ordered(&doc, &found).ok_or(BridgeError::NotCaptions)?;
     Ok(Held {
         doc,
         comp,
         layer: found,
         captions,
     })
-}
-
-fn source_of<'c>(comp: &'c Composition, captions: &Captions) -> Option<&'c Layer> {
-    captions
-        .source
-        .and_then(|id| comp.layers.iter().find(|l| l.id == id))
 }
 
 pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, BridgeError> {
@@ -155,44 +151,38 @@ pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, Bri
         .iter()
         .find(|l| l.id == layer.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
-    let LayerKind::Text { document } = &found.kind else {
+    let Some(captions) = ordered(&doc, found) else {
         return Ok(None);
     };
-    let Some(captions) = document.captions.as_ref() else {
-        return Ok(None);
-    };
-    let placed = show::first_shown(&doc, captions, comp, found);
-    let source = source_of(comp, captions);
-    let offset = found.start_offset.0;
-    let mut cues: Vec<BridgeCue> = captions
+    let local = |v: Rational| v.checked_add(found.start_offset.0).ok().map(bridge_time);
+    let cues: Vec<BridgeCue> = captions
         .cues
         .iter()
-        .zip(&placed)
         .enumerate()
-        .map(|(index, (cue, at))| {
-            let to_comp = |t: Rational| -> Option<Rational> {
-                match at {
-                    // Linked words sit where their cue does, moved by how far
-                    // into the cue they come.
-                    Some((start, _)) if source.is_some() => {
-                        time_on_grid(start + (t.to_f64() - cue.start.to_f64())).ok()
-                    }
-                    _ => t.checked_add(offset).ok(),
-                }
-            };
-            let grid = |t: f64| time_on_grid(t).unwrap_or(Rational::ZERO);
+        .map(|(index, cue)| {
+            let displayed = cue.displayed(&captions.limits);
+            let original = matches!(displayed, std::borrow::Cow::Owned(_)).then(|| cue.text());
+            let cue = displayed.as_ref();
             BridgeCue {
+                original,
+                clip: titles::clip_id(cue),
+                can_group_next: captions
+                    .cues
+                    .get(index + 1)
+                    .is_some_and(|right| grouping::compatible(cue, right)),
+                protected: edit::protected(cue),
                 index: u32::try_from(index).unwrap_or(u32::MAX),
-                start: at.map(|(s, _)| bridge_time(grid(s))),
-                end: at.map(|(_, e)| bridge_time(grid(e))),
+                start: local(cue.start),
+                end: local(cue.end),
                 text: cue.lines().join("\n"),
                 words: cue
                     .words
                     .iter()
                     .map(|w| BridgeCueWord {
+                        needs_review: w.start >= w.end || cue.extra.contains_key("untimed"),
                         text: w.text.clone(),
-                        start: to_comp(w.start).map(bridge_time),
-                        end: to_comp(w.end).map(bridge_time),
+                        start: local(w.start),
+                        end: local(w.end),
                         emphasis: w.emphasis,
                     })
                     .collect(),
@@ -214,19 +204,8 @@ pub(crate) fn view(layer: &LayerReference) -> Result<Option<BridgeCaptions>, Bri
             }
         })
         .collect();
-    // In the order they show, and the ones out of the edit last.
-    cues.sort_by(|a, b| {
-        let key = |c: &BridgeCue| {
-            c.start
-                .map_or(f64::INFINITY, |t| t.num as f64 / t.den as f64)
-        };
-        key(a).total_cmp(&key(b)).then(a.index.cmp(&b.index))
-    });
     Ok(Some(BridgeCaptions {
         language: captions.language.clone(),
-        linked: source.is_some(),
-        source: source.map(|l| l.id),
-        source_name: source.map(|l| l.name.clone()),
         limits: limits_out(comp, &captions.limits),
         speakers: captions
             .speakers
@@ -247,28 +226,14 @@ pub(crate) fn caption_layers(
     Ok(found
         .layers
         .iter()
-        .filter(|l| matches!(&l.kind, LayerKind::Text { document } if document.captions.is_some()))
+        .filter(|l| titles::is_row(l) || titles::kept_layer(l).is_some())
         .map(|l| LayerReference::new(comp.project, comp.id, l.id))
         .collect())
 }
 
-/// Where comp time `t` falls on a cue's own clock, and how fast that clock
-/// runs against the comp's: its footage's source time for a linked cue, the
-/// caption layer's time otherwise. `None` when a linked cue's footage is not
-/// playing at `t`.
-fn clock_at(held: &Held, item: Option<Uuid>, t: f64) -> Option<(Rational, f64)> {
-    let (at, speed) = match (source_of(&held.comp, &held.captions), item) {
-        (Some(source), Some(item)) => {
-            let heard = show::heard_at(&held.doc, source, t, &|playing, _| playing == item)?;
-            (heard.source, heard.speed)
-        }
-        _ => (t - held.layer.start_offset.0.to_f64(), 1.0),
-    };
-    Some((time_on_grid(at.max(0.0)).ok()?, speed))
-}
-
-fn time_on_grid(t: f64) -> Result<Rational, lumit_core::time::TimeError> {
-    Rational::from_f64_on_grid(t, Rational::FLICK_DEN)
+fn local_time(held: &Held, t: Rational) -> Result<Rational, BridgeError> {
+    t.checked_sub(held.layer.start_offset.0)
+        .map_err(|_| BridgeError::InvalidTime)
 }
 
 fn commit_cues(
@@ -277,19 +242,17 @@ fn commit_cues(
     remove: usize,
     cues: Vec<Cue>,
 ) -> Result<(), BridgeError> {
-    layer.commit(Op::EditCaptions {
-        comp: layer.comp_id,
-        layer: layer.layer_id,
-        edit: Box::new(CaptionsEdit::Cues { at, remove, cues }),
-    })
+    let held = held(layer)?;
+    let mut next = (*held.captions).clone();
+    let end = at
+        .checked_add(remove)
+        .filter(|&v| v <= next.cues.len())
+        .ok_or(BridgeError::InvalidItem)?;
+    next.cues.splice(at..end, cues);
+    titles_edit::commit(layer, &held, next)
 }
-
 fn commit_all(layer: &LayerReference, captions: Captions) -> Result<(), BridgeError> {
-    layer.commit(Op::EditCaptions {
-        comp: layer.comp_id,
-        layer: layer.layer_id,
-        edit: Box::new(CaptionsEdit::Set(Some(Arc::new(captions)))),
-    })
+    titles_edit::commit(layer, &held(layer)?, captions)
 }
 
 fn cue(held: &Held, index: u32) -> Result<Cue, BridgeError> {

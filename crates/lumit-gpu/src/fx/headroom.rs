@@ -10,6 +10,10 @@ impl FxEngine {
         self.headroom = Some(wide);
     }
 
+    pub(crate) fn return_headroom(&mut self) {
+        self.headroom = None;
+    }
+
     pub fn with_headroom<T>(&self, ctx: &GpuContext, draw: impl FnOnce(&Self) -> T) -> T {
         match &self.headroom {
             Some(wide) if ctx.working() == wgpu::TextureFormat::Rgba8Unorm => {

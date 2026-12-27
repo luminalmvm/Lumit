@@ -7,18 +7,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
 
+mod animator;
+pub mod emoji;
 pub mod keys;
 pub mod number;
 pub mod orientation;
+pub mod pivot;
 pub mod ports;
 pub mod selector;
 mod spoken;
 #[cfg(test)]
 mod tests;
-pub mod weights;
 
-use selector::{Near, RangeSelector, SelectorBasis, SelectorKind};
-use weights::glyph_xforms_near;
+use selector::{Near, RangeSelector, SelectorBasis, SelectorCombine, SelectorKind, SelectorMode};
 
 /// One spoken word: which characters of the resolved text it is, and when it
 /// is said, in the layer's own seconds.
@@ -322,70 +323,14 @@ fn is_static_box_blue(p: &Property) -> bool {
     is_static(p, BOX[2])
 }
 
-impl TextAnimator {
-    #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            selector: RangeSelector::default(),
-            selectors: Vec::new(),
-            enabled: true,
-            solo: false,
-            amount: hundred(),
-            follow: None,
-            follow_offset: 0.0,
-            skew: Property::zero(),
-            skew_axis: Property::zero(),
-            tracking: Property::zero(),
-            blur: Property::zero(),
-            character_offset: Property::zero(),
-            position_x: Property::zero(),
-            position_y: Property::zero(),
-            rotation: Property::zero(),
-            position_z: Property::zero(),
-            rotation_x: Property::zero(),
-            rotation_y: Property::zero(),
-            scale_x: hundred(),
-            scale_y: hundred(),
-            opacity: hundred(),
-            fill_r: Property::zero(),
-            fill_g: Property::zero(),
-            fill_b: Property::zero(),
-            box_opacity: Property::zero(),
-            box_r: box_red(),
-            box_g: box_green(),
-            box_b: box_blue(),
-            axes: Vec::new(),
-            properties: None,
-            extra: serde_json::Map::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn has_box(&self) -> bool {
-        !is_static_zero(&self.box_opacity)
-    }
-
-    pub fn all_selectors(&self) -> impl Iterator<Item = &RangeSelector> {
-        std::iter::once(&self.selector).chain(&self.selectors)
-    }
-
-    #[must_use]
-    pub fn selector_at(&self, k: usize) -> Option<&RangeSelector> {
-        if k == 0 {
-            Some(&self.selector)
-        } else {
-            self.selectors.get(k - 1)
-        }
-    }
-
-    pub fn selector_at_mut(&mut self, k: usize) -> Option<&mut RangeSelector> {
-        if k == 0 {
-            Some(&mut self.selector)
-        } else {
-            self.selectors.get_mut(k - 1)
-        }
-    }
+/// The animators that count: those switched on, and of those only the
+/// soloed ones while any is.
+#[must_use]
+pub fn counting_animators(animators: &[TextAnimator]) -> Vec<usize> {
+    let solo = animators.iter().any(|a| a.enabled && a.solo);
+    (0..animators.len())
+        .filter(|&i| animators[i].enabled && (!solo || animators[i].solo))
+        .collect()
 }
 
 /// `ch` moved `by` places round its own run: a–z, A–Z, 0–9, or the
@@ -598,6 +543,17 @@ pub fn glyph_xforms(
     glyph_xforms_near(animators, text, lt, spoken, &Near::default())
 }
 
+#[must_use]
+pub fn glyph_xforms_near(
+    animators: &[TextAnimator],
+    text: &str,
+    lt: f64,
+    spoken: &[SpokenWord],
+    near: &Near,
+) -> Vec<GlyphXform> {
+    animator::glyph_xforms_near(animators, text, lt, spoken, near)
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -721,11 +677,10 @@ pub enum TextAlign {
 /// it holds its default, so a layer nobody has styled writes no `style` key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextStyle {
-    /// The font family as the system lists it. Empty is the built-in Inter.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub family: String,
-    /// The face inside the family, such as "Bold Italic". Empty is the
-    /// family's regular face.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub emoji_family: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub face: String,
     /// **A variable font's axes**, set for the whole layer on top of the face:
@@ -812,6 +767,7 @@ impl Default for TextStyle {
     fn default() -> Self {
         Self {
             family: String::new(),
+            emoji_family: String::new(),
             face: String::new(),
             axes: Vec::new(),
             axis_spacing: AxisSpacing::Adaptive,

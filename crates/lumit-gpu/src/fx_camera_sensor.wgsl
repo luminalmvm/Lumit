@@ -19,8 +19,8 @@ struct Params {
     kernel: array<vec4<f32>, 75>,
     low_pass: f32,
     debayer: f32,
-    _pad1: u32,
-    _pad2: u32,
+    origin_x: i32,
+    origin_y: i32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -94,8 +94,9 @@ fn camera_sensor(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var c = clip_to(mul3(p.to_ap1, u * p.gains.rgb));
     if (p.shot > 0.0 || p.read > 0.0) {
-        let lq = vec2<i32>(floor(pos * p.inv_size));
-        let cq = vec2<i32>(floor(pos * p.inv_chroma_size));
+        let grain = vec2<f32>(xy - vec2<i32>(p.origin_x, p.origin_y)) + vec2<f32>(0.5);
+        let lq = vec2<i32>(floor(grain * p.inv_size));
+        let cq = vec2<i32>(floor(grain * p.inv_chroma_size));
         let hl = nc_lattice_hash(p.seed, 0u, lq.x, lq.y, p.tick);
         let hc = nc_lattice_hash(p.seed, 1u, cq.x, cq.y, p.tick);
         let luma = gauss(hl, 0u) * sqrt(1.0 - p.chroma);
@@ -124,6 +125,11 @@ fn mirror_at(i: i32, n: i32) -> i32 {
 
 var<workgroup> tile: array<f32, 400>;
 
+fn site_at(xy: vec2<i32>) -> u32 {
+    let at = xy - vec2<i32>(p.origin_x, p.origin_y);
+    return u32((at.y & 1) * 2 + (at.x & 1));
+}
+
 fn weight(t: u32) -> f32 {
     return p.kernel[t >> 2u][t & 3u];
 }
@@ -145,11 +151,11 @@ fn debayer(
     for (var i = i32(lid.y * 8u + lid.x); i < 400; i = i + 64) {
         let r = vec2<i32>(mirror_at(origin.x + i % 20, size.x), mirror_at(origin.y + i / 20, size.y));
         let v = textureLoad(sensed, r, 0);
-        let site = (r.y & 1) * 2 + (r.x & 1);
+        let site = site_at(r);
         var ch = v.g;
-        if (site == 0) {
+        if (site == 0u) {
             ch = v.r;
-        } else if (site == 3) {
+        } else if (site == 3u) {
             ch = v.b;
         }
         tile[i] = ch;
@@ -158,7 +164,7 @@ fn debayer(
     for (var s = 0u; s < 4u; s = s + 1u) {
         let xy = vec2<i32>(gid.xy) * 2 + vec2<i32>(i32(s & 1u), i32(s >> 1u));
         if (xy.x < size.x && xy.y < size.y) {
-            let w0 = s * 75u;
+            let w0 = site_at(xy) * 75u;
             let base = (lid.y * 2u + (s >> 1u)) * 20u + lid.x * 2u + (s & 1u);
             let sum = tap(w0, base, 0, -2)
                 + tap(w0, base, -1, -1)

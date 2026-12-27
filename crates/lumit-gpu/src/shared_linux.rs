@@ -1,7 +1,29 @@
 //! The Linux zero-copy Viewer target: a GPU texture Flutter samples directly
 //! via DMA-BUF (the Linux sibling of [`crate::shared`]).
 //!
-//! A **DMA-BUF** is a file descriptor that names a piece of graphics memory.
+//! # In plain terms
+//!
+//! This is the Linux twin of the Windows shared-texture path. Normally the
+//! Viewer's picture makes a slow round trip every frame — drawn on the graphics
+//! card, copied *down* into ordinary memory, handed to Flutter, and uploaded
+//! *back* onto the card. The Vulkan desktop shell samples a mailbox directly. On
+//! Linux the equivalent primitive is a **DMA-BUF**: a file descriptor that names
+//! a piece of graphics memory, which another part of the program (Flutter's GTK
+//! embedder) can import into an OpenGL texture and show without any copy. The
+//! picture never leaves the graphics card.
+//!
+//! # How it works, precisely
+//!
+//! wgpu runs over Vulkan on Linux. We reach *through* wgpu to its Vulkan device
+//! (`Device::as_hal`), create a `VkImage` whose memory is **exportable as a
+//! DMA-BUF** (`VkExternalMemoryImageCreateInfo` + `VkExportMemoryAllocateInfo`
+//! with `VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT`), bind dedicated memory,
+//! and export a file descriptor for it (`vkGetMemoryFdKHR`, via ash's
+//! `khr::external_memory_fd::Device`). We then wrap that same `VkImage` back up
+//! as a `wgpu::Texture` (`create_texture_from_hal`) so the normal render path can
+//! copy the finished, display-encoded frame into it. The fd, plus the buffer's
+//! stride/offset and DRM format/modifier, is what Flutter's Linux runner imports
+//! as an `EGLImage` (`EGL_EXT_image_dma_buf_import`) and binds to a GL texture.
 //!
 //! # The DRM format/modifier story we ship
 //!
@@ -368,38 +390,6 @@ unsafe fn create_exportable_image(
     }
 }
 
-/// How big the card is, in bytes: the largest **device-local** Vulkan memory
-/// heap this adapter reports, or 0 if it is not a Vulkan adapter.
-///
-/// The number behind [`crate::video_memory_bytes`] on Linux; see it for why the
-/// largest heap and not the sum. Cheap — one `vkGetPhysicalDeviceMemoryProperties`
-/// against an adapter already open — so it is read once at context creation and
-/// stashed, rather than opening a Vulkan instance later just to ask.
-pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
-    // SAFETY: the closure only *reads* the adapter's memory properties. It
-    // creates and destroys nothing, and neither the instance nor the physical
-    // device handle outlives the call.
-    unsafe {
-        adapter.as_hal::<wgpu::hal::api::Vulkan, _, _>(|hal_adapter| {
-            let Some(hal_adapter) = hal_adapter else {
-                return 0;
-            };
-            let props = hal_adapter
-                .shared_instance()
-                .raw_instance()
-                .get_physical_device_memory_properties(hal_adapter.raw_physical_device());
-            props
-                .memory_heaps
-                .iter()
-                .take(props.memory_heap_count as usize)
-                .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
-                .map(|heap| heap.size)
-                .max()
-                .unwrap_or(0)
-        })
-    }
-}
-
 /// Which card this adapter is, as the kernel names it: the device nodes from
 /// `VkPhysicalDeviceDrmPropertiesEXT` (`VK_EXT_physical_device_drm`).
 ///
@@ -411,7 +401,7 @@ pub(crate) fn device_local_bytes(adapter: &wgpu::Adapter) -> u64 {
 /// before this existed.
 ///
 /// One `vkGetPhysicalDeviceProperties2` against an adapter already open, so it
-/// is read once at context creation and stashed, like [`device_local_bytes`].
+/// is read once at context creation and stashed, like [`crate::device_local_bytes`].
 pub(crate) fn drm_device(adapter: &wgpu::Adapter) -> DrmDevice {
     // SAFETY: the closure only *reads* the adapter's properties. It creates and
     // destroys nothing, and neither the instance nor the physical device handle
@@ -470,6 +460,7 @@ pub(crate) fn open_device(
     descriptor: &wgpu::DeviceDescriptor<'_>,
 ) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let features = descriptor.required_features;
+    let memory_hints = descriptor.memory_hints.clone();
     let extra: [&'static std::ffi::CStr; 3] = [
         vk::KHR_EXTERNAL_MEMORY_NAME,
         vk::KHR_EXTERNAL_MEMORY_FD_NAME,
@@ -513,7 +504,7 @@ pub(crate) fn open_device(
                     None,
                     &extensions,
                     features,
-                    &descriptor.memory_hints,
+                    &memory_hints,
                     family_index,
                     0,
                 )
@@ -539,8 +530,7 @@ pub(crate) fn plain_device(
 ) -> Result<(wgpu::Device, wgpu::Queue), crate::GpuError> {
     note!("lumit-gpu: {why}");
     let _ = REFUSED.set(why);
-    pollster::block_on(adapter.request_device(descriptor, None))
-        .map_err(|e| crate::GpuError::Device(e.to_string()))
+    crate::device::request(adapter, descriptor)
 }
 
 /// See [`REFUSED`]. `None` when export works or no context exists yet.

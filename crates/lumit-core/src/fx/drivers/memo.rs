@@ -22,14 +22,14 @@ impl StreamMemo {
         &self,
         graph: &LayerGraph,
         effect: Uuid,
-        t: f64,
+        (now, t): (f64, f64),
         context: Arc<ExpressionContext>,
         audio: Option<&dyn AudioTap>,
         projection: points::Projection,
         stack: Option<&[EffectInstance]>,
         clone: (u32, u32),
     ) -> Option<Rc<PointsStream>> {
-        let ev = self.walk(graph, t, context, audio, projection, stack, clone);
+        let ev = self.walk(graph, (now, t), context, audio, projection, stack, clone);
         let stream = ev.stream(effect, t, 0)?;
         self.keep(effect, t, &stream);
         Some(stream)
@@ -40,14 +40,14 @@ impl StreamMemo {
         &self,
         graph: &LayerGraph,
         node: Uuid,
-        t: f64,
+        (now, t): (f64, f64),
         context: Arc<ExpressionContext>,
         audio: Option<&dyn AudioTap>,
         projection: points::Projection,
         stack: Option<&[EffectInstance]>,
         clone: (u32, u32),
     ) -> Option<Rc<PointsStream>> {
-        let ev = self.walk(graph, t, context, audio, projection, stack, clone);
+        let ev = self.walk(graph, (now, t), context, audio, projection, stack, clone);
         let stream = ev.tap_stream(node, t, 0)?;
         self.keep(node, t, &stream);
         Some(stream)
@@ -57,7 +57,7 @@ impl StreamMemo {
     fn walk<'a>(
         &self,
         graph: &'a LayerGraph,
-        t: f64,
+        (now, t): (f64, f64),
         context: Arc<ExpressionContext>,
         audio: Option<&'a dyn AudioTap>,
         projection: points::Projection,
@@ -65,14 +65,19 @@ impl StreamMemo {
         clone: (u32, u32),
     ) -> Eval<'a> {
         let made = self.made.borrow();
-        let now = made.iter().filter(|(_, at, _)| *at == t.to_bits());
+        let ready = made.iter().filter(|(_, at, _)| *at == t.to_bits());
         Eval {
             graph,
             context,
             audio,
+            frame_t: now,
             projection,
             budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(now.map(|(id, at, s)| ((*id, *at), Rc::clone(s))).collect()),
+            streams: RefCell::new(
+                ready
+                    .map(|(id, at, s)| ((*id, *at), Rc::clone(s)))
+                    .collect(),
+            ),
             arenas: RefCell::new(ArenaPool::default()),
             cross: true,
             stack,

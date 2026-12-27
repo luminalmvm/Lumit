@@ -138,7 +138,7 @@ class TemplateControls extends ChangeNotifier {
     BridgeTemplate? next;
     try {
       // No revision is a composition that has gone.
-      next = comp == null || _model?.heldRevision == null
+      next = comp == null || _model?.heldIsTemplate != true
           ? null
           : comp.getTemplate();
     } catch (_) {

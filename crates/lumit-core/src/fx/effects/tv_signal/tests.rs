@@ -151,6 +151,21 @@ fn time_changes_the_glitch_only_when_asked() {
 }
 
 #[test]
+fn a_warp_speed_that_starts_at_zero_still_travels() {
+    let mut e = crate::fx::builtins::instantiate("tv_signal").expect("TV signal");
+    for p in &mut e.params {
+        match (p.id.as_str(), &mut p.value) {
+            ("warp_on", EffectValue::Bool(on)) => *on = true,
+            ("warp_speed", EffectValue::Float(speed)) => {
+                speed.animation = crate::anim::Animation::Expression("time * 2".into());
+            }
+            _ => {}
+        }
+    }
+    assert!(moves_with_time(&e));
+}
+
+#[test]
 fn shapes_hit_where_they_are_drawn() {
     let ring = [RINGS as i32, 10, 10, 5, 3, 0, 0, 0];
     assert!(hit(&ring, 14, 10));
@@ -492,6 +507,8 @@ fn compression_flattens_a_damaged_block_to_its_plane() {
         damaged: 1.0,
         detail: 0.0,
         levels: 256,
+        lead: [0; 2],
+        skip: [0; 2],
     };
     let (w, h) = (16u32, 8u32);
     let mut img = Vec::new();

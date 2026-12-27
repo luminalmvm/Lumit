@@ -103,7 +103,7 @@ class SavedGroup {
   }
 }
 
-enum _GroupDo { rename, colour, save, ungroup }
+enum _GroupDo { rename, colour, save, promote, ungroup }
 
 enum _NoteDo { edit, fold, colour, delete }
 
@@ -136,6 +136,18 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
   bool groupCarries(String key);
 
   String groupText(String name, int colour, List<String> members);
+
+  VoidCallback? promoteGroup(List<String> members) => null;
+
+  String graphNameFor(List<String> members) {
+    final ids = members.toSet();
+    for (final group in groups) {
+      if (group.members.length == ids.length && group.members.every(ids.contains)) {
+        return group.name;
+      }
+    }
+    return '';
+  }
 
   String get groupExtension;
 
@@ -426,7 +438,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
             .postNotice(l10n.graphGroupNotSaved, error: true);
       }
     }
-    refreshShelf();
+    savedGroupsChanged.value++;
   }
 
   Future<void> _openSaved() async {
@@ -440,7 +452,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       ),
     );
     if (!mounted) return;
-    refreshShelf();
+    savedGroupsChanged.value++;
     if (path != null) insertSavedGroup(path);
   }
 
@@ -497,6 +509,7 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
         );
 
   Future<void> _menu(int at, Offset position) async {
+    final promote = promoteGroup(groups[at].members);
     final picked = await showMenuAt<_GroupDo>(
       context: context,
       position: position,
@@ -513,6 +526,11 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
           child: Text(l10n.graphGroupColour),
         ),
         const MenuDivider(),
+        if (promote != null)
+          MenuRow(
+            onPressed: () => close(_GroupDo.promote),
+            child: MenuLabel(l10n.graphCopyToProject),
+          ),
         MenuRow(
           key: const ValueKey('graph-group-menu-save'),
           onPressed: () => close(_GroupDo.save),
@@ -534,6 +552,8 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
         final colour =
             await showLabelPicker(context, position, keyPrefix: 'graph-group');
         if (colour != null && mounted) _set(at, colour: colour);
+      case _GroupDo.promote:
+        promote?.call();
       case _GroupDo.save:
         await saveGroup(at);
       case _GroupDo.ungroup:
@@ -984,7 +1004,9 @@ class GraphGroupWash extends StatelessWidget {
         // canvas, which is what lets a selection box start there.
         Positioned.fill(
           child: IgnorePointer(
-            child: DecoratedBox(
+            child: AnimatedContainer(
+              duration: ThemeScope.of(context).motion.mark.duration,
+              curve: ThemeScope.of(context).motion.mark.curve,
               decoration: BoxDecoration(
                 color: colour.withValues(alpha: lit ? 0.14 : 0.07),
                 border: Border.all(
@@ -1015,7 +1037,9 @@ class GraphGroupWash extends StatelessWidget {
                   builder: (context, hover) => Listener(
                     onPointerDown: (_) => onPress(),
                     behavior: HitTestBehavior.opaque,
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: ThemeScope.of(context).motion.mark.duration,
+                      curve: ThemeScope.of(context).motion.mark.curve,
                       decoration: BoxDecoration(
                         color: colour.withValues(
                             alpha: picked ? 0.42 : 0.2 + 0.12 * hover),

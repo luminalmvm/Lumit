@@ -713,8 +713,6 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
         ("exposure", "stops", -0.5),
     ]);
 
-    // The pool lives inside a frame batch, so a walk outside one is the
-    // same chain with nothing reused.
     let before = ctx.work_textures_made();
     let plain = chain(fx, &ctx, &ops);
     let alone = ctx.work_textures_made() - before;
@@ -733,6 +731,18 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
     ctx.end_frame();
     assert_eq!(kept, plain, "and the cached walk draws the same picture");
     assert_eq!(made, alone, "a filed picture is never handed back");
+
+    let before = ctx.work_textures_made();
+    ctx.begin_frame();
+    let pooled = chain(fx, &ctx, &ops);
+    let batched = ctx.work_textures_made() - before;
+    ctx.end_frame();
+    assert_eq!(pooled, plain, "the same picture, whosever texture it is in");
+    assert_eq!(
+        batched, 3,
+        "the source and two textures for three ops, the third writing into the first"
+    );
+
     ctx.begin_frame();
     let again = run(fx, &ctx, &ops, &cache, 11);
     ctx.end_frame();
@@ -744,9 +754,9 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
     let batched = ctx.work_textures_made() - before;
     ctx.end_frame();
     assert_eq!(pooled, plain, "the same picture, whosever texture it is in");
-    assert_eq!(
-        batched, 3,
-        "the source and two textures for three ops, the third writing into the first"
+    assert!(
+        batched <= 3,
+        "no more than before, and one fewer while the last frame's spare is kept"
     );
 }
 
@@ -808,4 +818,44 @@ fn bars_after_a_tile_stay_on_the_layers_own_frame() {
     assert_eq!(both[..row], tiled[..row], "above the frame");
     assert_eq!(both[row..row * 2], bars[..], "the frame");
     assert_eq!(both[row * 2..], tiled[row * 2..], "below the frame");
+}
+
+#[test]
+fn a_loop_shown_again_later_is_kept_for_its_next_showing() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let card = lumit_budget::Tier::Vram;
+    let one = intermediate_bytes(source(&ctx).width(), source(&ctx).height()) as u64;
+    let made_with_room_for = |pictures: u64| {
+        let ledger = lumit_budget::Ledger::with_budgets(one * pictures * 4, one);
+        let mut c = FxCache::new(one as usize);
+        c.file_repeats(true);
+        c.account_against(std::sync::Arc::clone(&ledger));
+        let layers = [(0, uuid::Uuid::from_u128(1)), (4, uuid::Uuid::from_u128(2))];
+        let frames = (0..20).chain(17..37);
+        for frame in frames {
+            c.unpin_nested((uuid::Uuid::nil(), frame as u64));
+            for (offset, layer) in layers {
+                let key: u128 = 1000 + frame + offset;
+                c.shown_by(key, layer, None);
+                if c.nested(key).is_none() {
+                    let tex = source(&ctx);
+                    c.shown_by(key, layer, Some(&tex));
+                    c.put_nested(key, tex);
+                }
+            }
+            assert!(c.recurring_held() as u64 <= pictures);
+            assert!(ledger.used(card) <= ledger.budget(card));
+        }
+        c.make_room(ledger.budget(card));
+        assert_eq!(c.recurring_held(), 0);
+        c.nested_counts().0
+    };
+    assert!(
+        made_with_room_for(8) <= 52,
+        "drawn once each after the first few"
+    );
+    assert!(made_with_room_for(0) >= 70, "no room, so drawn each time");
 }

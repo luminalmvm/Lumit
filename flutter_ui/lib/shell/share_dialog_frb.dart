@@ -3465,12 +3465,7 @@ class _Veil extends StatelessWidget {
             Positioned.fill(
               child: Padding(
                 padding: inset,
-                child: _Ink(
-                  amount: hidden,
-                  colour: theme.theme.textSecondary,
-                  // The drift is a loop, so only Full plays it.
-                  still: !theme.motion.carries,
-                ),
+                child: _Ink(amount: hidden, colour: theme.theme.textSecondary),
               ),
             ),
         ],
@@ -3484,13 +3479,8 @@ class _Veil extends StatelessWidget {
 class _Ink extends StatefulWidget {
   final double amount;
   final Color colour;
-  final bool still;
 
-  const _Ink({
-    required this.amount,
-    required this.colour,
-    required this.still,
-  });
+  const _Ink({required this.amount, required this.colour});
 
   @override
   State<_Ink> createState() => _InkState();
@@ -3501,9 +3491,13 @@ class _InkState extends State<_Ink> with SingleTickerProviderStateMixin {
       AnimationController(vsync: this, duration: _inkLoop);
 
   @override
-  void initState() {
-    super.initState();
-    if (!widget.still) _loop.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (loops(context)) {
+      if (!_loop.isAnimating) _loop.repeat();
+    } else {
+      _loop.stop();
+    }
   }
 
   @override
