@@ -4257,9 +4257,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         entry: entry,
         hasAudio: ui.model.media.hasAudio(entry),
       )) {
-        final frame = keyFrame(key, ui.model.fps);
-        first = min(first ?? frame, frame);
-        last = max(last ?? frame, frame);
+        for (final frame in laneKeyFrames(
+            [key], ui.model.fps, onClock(compOfLayer(entry.layer), entry.layer))) {
+          first = min(first ?? frame, frame);
+          last = max(last ?? frame, frame);
+        }
       }
     }
     if (first == null || last == null) return false;
