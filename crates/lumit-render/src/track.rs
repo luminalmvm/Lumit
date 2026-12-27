@@ -80,6 +80,7 @@ use uuid::Uuid;
 
 use crate::sidecar;
 mod keys;
+use keys::{FORMAT_VERSION, MAGIC};
 mod luma;
 mod poses;
 use luma::analysis_scale;
@@ -99,9 +100,16 @@ use rescale::{rescale, rescale_planar};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AnalysisSettings {
+    /// Feature density, as the effect's Choice index (docs/08 §3.85).
     pub density: u32,
     pub use_masks: bool,
+    /// A Planar track's **Follow** index; zero — the surface — for a
+    /// Camera track, which has no such row. It is a setting rather than a field
+    /// of [`JobKind`] because it changes what the analysis *finds*, so it
+    /// belongs in the cache key: two runs over the same boxes asking different
+    /// questions are two answers.
     pub follow: u32,
+    /// The Focal length row's bits, so this stays `Eq`. Read by [`Self::focal`].
     pub focal_bits: u64,
 }
 
@@ -119,6 +127,8 @@ impl Default for AnalysisSettings {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskTrack {
     masks: Vec<lumit_core::mask::Mask>,
+    /// Layer pixels → analysis pixels. One for footage; the render scale for a
+    /// Precomp layer analysed at a reduced raster.
     to_analysis: f64,
     bounds: Vec<Vec<[f64; 2]>>,
 }
@@ -127,8 +137,16 @@ pub struct MaskTrack {
 pub struct AnalysisKey([u8; 32]);
 
 pub trait LumaFrames {
+    /// `(frames, width, height, frames per second)`.
     fn info(&self) -> (usize, u32, u32, f64);
+    /// Frame `n` as row-major 0..1 luma, `width · height` long. `None` ends the
+    /// run early — a clip that stops decoding part-way is tracked as far as it
+    /// went, which is more useful than nothing.
     fn luma(&mut self, n: usize) -> Option<Vec<f32>>;
+    /// Analysis pixels per source pixel. One for everything that hands over the
+    /// source at its own size; less than one for a source rendered smaller than
+    /// it really is, whose solve is scaled back up before it is published
+    /// ([`rescale`]). Defaulted, so only [`CompLuma`] says anything.
     fn analysis_scale(&self) -> f64 {
         1.0
     }
@@ -137,14 +155,23 @@ pub trait LumaFrames {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum JobKind {
     Camera,
-    Planar { quad: Quad },
-    Points { regions: PointRegions },
+    /// Where one flat surface is, as four corners per frame. The quad is
+    /// the reference shape, in the analysis's own pixels; the tracker is already
+    /// confined to it by the job's [`MaskTrack`].
+    Planar {
+        quad: Quad,
+    },
+    Points {
+        regions: PointRegions,
+    },
     TrackPoints(Analysis),
     Bake,
 }
 
+/// A point track's search regions, in the analysis's own pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointRegions {
+    /// The two points, of which only the first is read when `two` is false.
     pub points: [[f64; 2]; 2],
     pub two: bool,
     pub radius: f64,
@@ -152,12 +179,21 @@ pub struct PointRegions {
 
 pub struct Job {
     pub media: Uuid,
+    /// What the sidecar calls it, or `None` for a source with no content name
+    /// cheap enough to compute — a nested composition, whose picture is the
+    /// whole document beneath it at every frame (docs/impl/tracking.md §5e).
+    /// Such an analysis is neither read from nor written to the sidecar; it
+    /// lives in the store for the session.
     pub key: Option<AnalysisKey>,
     pub settings: AnalysisSettings,
     pub kind: JobKind,
+    /// Regions no track may be born in or wander into, in source raster pixels
+    /// and re-flattened at each frame's own moment.
     pub masks: MaskTrack,
     pub open: Box<dyn FnOnce() -> Option<Box<dyn LumaFrames>> + Send>,
     pub analyse: bool,
+    /// The source times to track, first and last, in seconds, or `None` for
+    /// the whole clip: the effect's Frames row. Set by [`Job::within`].
     pub range: Option<(f64, f64)>,
 }
 
@@ -191,17 +227,18 @@ pub enum AnalysisError {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Solved {
+    /// The media's own rate, which the solved frame numbers count at.
     pub fps: f64,
+    /// How many frames the **clip** has, or the Frames row's span of it, against
+    /// which the solved span is a whole answer or a partial one. See
+    /// [`Solved::is_partial`].
     pub clip_frames: usize,
     pub first_frame: i64,
     pub last_frame: i64,
+    /// One per frame from `first_frame`, in Lumit's camera terms.
     poses: Vec<CameraPose>,
     pub solve: CameraSolve,
 }
-
-const FORMAT_VERSION: u16 = 4;
-
-const MAGIC: &[u8; 7] = b"LUMTRK\0";
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Answer {
@@ -213,8 +250,11 @@ pub enum Answer {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Record {
+    /// Repeated inside the file as well as in its name, so a collision or a
+    /// renamed file is caught rather than believed.
     key: [u8; 32],
     fps: f64,
+    /// The clip's own length, so a cache hit knows a partial answer is partial.
     clip_frames: u64,
     answer: Answer,
 }
@@ -331,8 +371,13 @@ pub fn progress(media: Uuid) -> Option<Progress> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectedPoint {
     pub track: u32,
+    /// Pixels **from the frame's centre**, which is the only origin the tracker
+    /// has. The caller adds its own centre; the store cannot, because it is
+    /// asked about a media item and one clip lives in many comps (§5b's second
+    /// deviation).
     pub x: f64,
     pub y: f64,
+    /// Nearness, 0..1 over the points visible on this frame: 1 is the nearest.
     pub depth: f64,
 }
 

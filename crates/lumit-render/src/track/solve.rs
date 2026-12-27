@@ -11,6 +11,8 @@ fn running(media: Uuid) -> bool {
     held.is_ok_and(|held| held.running.as_ref().is_some_and(|(m, _)| *m == media))
 }
 
+/// The whole of one job, on the analysis thread: read the sidecar, and only if
+/// there is nothing there, track and solve.
 pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     let media = job.media;
     if !job.analyse && running(media) {
@@ -25,6 +27,8 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
         .zip(dir.as_deref())
         .and_then(|(key, d)| read_sidecar(d, key))
     {
+        // A shape that was lost part way is looked for again when asked. A file
+        // that held nothing readable is treated as no file.
         let lost = matches!(&answer, Answer::Planar(t) if t.frames.len() < clip_frames);
         if !(lost && job.analyse) && file(media, kind, fps, clip_frames, answer, cancel) {
             finish(media, Some(Progress::Done));
@@ -38,12 +42,22 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
         return;
     }
     if !job.analyse {
+        // A warm pass found nothing. That is not a failure and must not look
+        // like one: nobody asked for this clip to be tracked.
         finish(media, solved(media, 0).map(|_| Progress::Done));
         return;
     }
 
     match analyse(job, cancel, &|step| report(media, step)) {
         Ok((fps, clip_frames, answer)) => {
+            // Written before the store is filled, so a solve the interface can
+            // see is a solve the next session will find (and never the other
+            // way round). Cancellation writes nothing at all, which is what
+            // makes a stopped run leave no trace. A **partial** solve is
+            // cached like any other: it is the honest answer for that file at
+            // those settings, and re-deriving it would only take the same
+            // minutes to stop in the same place. A source with no key — a
+            // nested comp — is filed nowhere and lives for the session.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, fps, clip_frames, &answer);
             }
@@ -92,6 +106,9 @@ pub(super) fn file(
         }
         Answer::Planar(track) => if_open(cancel, || publish_planar(id, fps, clip_frames, *track)),
         Answer::Points(tracks) => if_open(cancel, || {
+            // The rows it was analysed under come from the job and not from the
+            // sidecar, so a file another project wrote is filed under this
+            // project's own footage item.
             if let JobKind::TrackPoints(analysis) = kind {
                 track_points::publish(
                     id,
@@ -109,6 +126,11 @@ pub(super) fn file(
     }
 }
 
+/// Decode, track, solve. The whole cost of an analysis, and — given the same
+/// frames — a pure function of its inputs.
+///
+/// Separated from [`run`] so the engine tests can drive it directly with a
+/// deterministic progress log, rather than racing a thread to observe one.
 pub(super) fn analyse(
     job: Job,
     cancel: &AtomicBool,
@@ -124,6 +146,9 @@ pub(super) fn analyse(
     report(Progress::Solving);
     let stop = || cancel.load(Ordering::Relaxed);
 
+    // The one branch by job kind, and it is here rather than anywhere earlier:
+    // every line above this point is the same work whichever question is being
+    // asked.
     if let JobKind::Points { regions } = kind {
         let first = set.frame_range().map_or(0, |(f, _)| f);
         let mut track = solve_points_cancellable(
@@ -178,13 +203,21 @@ pub(super) fn analyse(
     Ok((fps, clip_frames, Answer::Camera(Box::new(solve))))
 }
 
+/// The most a bake's file may say it unpacks to: twice what a bake is
+/// allowed to hold. A bake's frames are counted against
+/// [`bake_points::MAX_BYTES`] at the size they are written, and the rest of
+/// the file is under a megabyte, so every file this program wrote fits.
 const BAKE_BYTES: usize = 2 * bake_points::MAX_BYTES;
 
+/// A bake as its sidecar holds it: laid out for a compressor by
+/// [`bake_points::Baked::stored`], then LZ4.
 pub(super) fn pack_bake(baked: &bake_points::Baked) -> Option<Vec<u8>> {
     let body = bincode::serialize(&baked.stored()).ok()?;
     Some(lz4_flex::compress_prepend_size(&body))
 }
 
+/// The inverse. The size the file announces is checked before anything is
+/// allocated for it, since the file's number is not this program's.
 fn unpack_bake(bytes: &[u8]) -> Option<bake_points::Baked> {
     let announced = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?);
     if announced as usize > BAKE_BYTES {
@@ -197,6 +230,14 @@ fn unpack_bake(bytes: &[u8]) -> Option<bake_points::Baked> {
 pub(super) fn is_bake_points(fx: &&EffectInstance) -> bool {
     fx.effect.match_name == bake_points::MATCH_NAME
 }
+/// The whole of one bake, on the analysis thread: every frame of the layer's
+/// span inside the composition, and the stream wired into the effect at each.
+///
+/// Each frame is asked of the draw builder first, which answers without
+/// drawing anything for every stream it can work out. A stream whose points
+/// depend on a picture is not one of those. For that the frame is drawn, on a
+/// renderer this thread owns so the Viewer's is left alone, and the stream is
+/// read as the walk hands it to the effect.
 pub(super) fn bake(
     doc: &Arc<Document>,
     comp_id: Uuid,
@@ -225,6 +266,11 @@ pub(super) fn bake(
         return Err(AnalysisError::NoFrames);
     }
 
+    // What the frames are made from: the document with this effect on Bypass,
+    // so it is handed the live stream whatever bake is in hand, and with
+    // nothing after it on the layer, which no stream above could depend on.
+    // The layer is shown and nothing is soloed, so a walk reaches it, and
+    // there is no motion blur, so the one walk is at the frame's own moment.
     let mut staged = Document::clone(doc);
     if let Some(comp) = staged.comp_mut(comp_id) {
         comp.motion_blur.enabled = false;
@@ -306,6 +352,12 @@ pub(super) fn bake(
 
 const MAX_BLOBS: usize = 1000;
 
+/// A Track points analysis: every frame of the clip through the feature
+/// tracker or the blob tracker, and each followed point's whole path back.
+///
+/// [`track_frames`] is not reused because it stops where a camera solve would
+/// have nothing to stand on, and there is no solve here: a frame with three
+/// points on it is three points.
 fn follow_points(
     job: Job,
     analysis: Analysis,
@@ -319,6 +371,8 @@ fn follow_points(
     }
     let (w, h) = (width as usize, height as usize);
 
+    // The Camera track's own mapping of Feature density, and the tracker's
+    // defaults for everything the effect has no row for.
     let (across, down, per_bucket) =
         lumit_core::fx::effects::camera_track::density(analysis.density);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -327,6 +381,7 @@ fn follow_points(
         per_bucket,
         quality: analysis.quality,
         min_separation: f64::from(analysis.spacing),
+        // The row is the whole window, which is twice this and one more.
         half_window: (((analysis.window - 1.0) / 2.0).round().clamp(2.0, 31.0)) as usize,
         ..TrackSettings::default()
     });
@@ -339,6 +394,8 @@ fn follow_points(
         max_blobs: MAX_BLOBS,
     });
 
+    // The answer stays the clip's length, which is what a layer's frame is
+    // looked up against, and the span is only how far the progress runs.
     let (first, last) = frames_in(job.range, fps, total);
     let mut pushed = 0usize;
     for n in first..=last {
@@ -366,6 +423,7 @@ fn follow_points(
         total: last - first + 1,
     });
 
+    // The frames are numbered from nought, so a first frame always fits.
     let first = |frame: i64| u32::try_from(frame).unwrap_or(0);
     #[allow(clippy::cast_possible_truncation)]
     let tracks: Vec<Followed> = if analysis.blobs {
@@ -387,10 +445,15 @@ fn follow_points(
             .finish()
             .tracks()
             .iter()
+            // A feature seen on one frame and lost on the next was never
+            // followed anywhere. Empty buckets throw up a few of those every
+            // frame, and they would only flicker.
             .filter(|t| t.points.len() > 1)
             .map(|t| Followed {
                 id: t.id,
                 first: first(t.first_frame()),
+                // How well the patch still matched the one the track began
+                // with. The first frame is that patch, so it matches fully.
                 at: std::iter::once(1.0)
                     .chain(t.steps.iter().map(|s| s.ncc.clamp(0.0, 1.0)))
                     .zip(&t.points)
