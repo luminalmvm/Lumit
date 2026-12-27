@@ -187,3 +187,5 @@ section below, and when the release note is written the lines move into it.
 - An outline that turns straight back on itself is rounded at the turn whichever way it heads, where some turns were cut flat.
 - An OpenColorIO config that shares values between entries keeps the ones an entry sets for itself, so colours in a project using one can change.
 - An effect on a layer group now reads a hidden layer it points at, such as a displacement map or a matte, where it read it as empty.
+- Keyframes on an audio effect that sits after one that delays the sound now land with the sound, where they came early. A layer with both sounds different.
+- An EXR export at another size uses the resize filter you chose, where it always used the same one.

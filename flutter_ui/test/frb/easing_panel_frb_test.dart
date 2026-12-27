@@ -160,6 +160,24 @@ void main() {
       await tester.pump();
       expect(written.last, const KeyEase(inInfluence: 0.75));
 
+      final claim = m.ui.easingKey.value!;
+      m.ui.easingKey.value = KeyEaseClaim(
+        channelId: claim.channelId,
+        index: claim.index,
+        frame: claim.frame,
+        unit: claim.unit,
+        ease: const KeyEase(
+            inSpeed: 25, inInfluence: 0.75, outSpeed: 60, outInfluence: 0.5),
+        apply: claim.apply,
+      );
+      await tester.pump();
+      tester
+          .widget<DragValueField>(
+              find.byKey(const ValueKey('easing-key-speed-in')))
+          .onChanged(30);
+      await tester.pump();
+      expect(written.last, const KeyEase(inSpeed: 30));
+
       m.ui.easingKey.value = null;
       await tester.pump();
       expect(section, findsNothing);

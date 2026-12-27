@@ -123,7 +123,12 @@ class _KeyEaseFieldsState extends State<KeyEaseFields> {
   @override
   void didUpdateWidget(KeyEaseFields old) {
     super.didUpdateWidget(old);
-    if (old.ease != widget.ease) setState(() => _adopt(widget.ease));
+    if (old.ease != widget.ease) {
+      setState(() {
+        _adopt(widget.ease);
+        _continuous &= (_inSpeed - _outSpeed).abs() < 1e-9;
+      });
+    }
   }
 
   void _adopt(KeyEase ease) {

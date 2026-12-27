@@ -421,7 +421,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
                   options: [if (!_area.whole) true, false],
                   label: (work) => work
                       ? l10n.exportSpanWorkArea(
-                          '${_area.start}', '${_area.end}')
+                          '${_area.start}', '${_area.end - 1}')
                       : l10n.exportSpanWholeComp,
                   onChanged: (work) => setState(() => _workArea = work),
                 ),
