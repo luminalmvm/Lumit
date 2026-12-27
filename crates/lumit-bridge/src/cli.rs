@@ -24,7 +24,7 @@ macro_rules! out {
     };
 }
 
-mod host;
+pub(crate) mod host;
 mod interrupt;
 mod job;
 mod relay;

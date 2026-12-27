@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
+import '../src/rust/api/connections.dart' show readableFiles;
 import '../state/app_state.dart';
 import '../state/file_dialogs.dart';
 import '../widgets/controls.dart' show showLumitModal;
@@ -81,13 +82,16 @@ Future<String> _rememberLocation(String path, String? hint, String id) async {
   return path;
 }
 
+Future<bool> resolveFileReadable(String path) async =>
+    (await readableFiles(paths: [path])).isNotEmpty;
+
 Future<String?> locateResolveProject(LumitState app, String? hint, String? id,
     {required BuildContext context}) async {
   if (id != null && !_identity(id)) {
     throw FormatException(l10n.resolveInvalidIdentity);
   }
   // An explicitly chosen existing file wins over historical path hints.
-  if (id == null && hint != null && await File(hint).exists()) {
+  if (id == null && hint != null && await resolveFileReadable(hint)) {
     final actual = await resolveProjectIdentity(hint);
     return _rememberLocation(hint, hint, actual);
   }
@@ -118,7 +122,7 @@ Future<String?> locateResolveProject(LumitState app, String? hint, String? id,
     }
   }
   for (final path in {remembered, hint}) {
-    if (path == null || path.isEmpty || !await File(path).exists()) continue;
+    if (path == null || !await resolveFileReadable(path)) continue;
     try {
       final actual = await resolveProjectIdentity(path);
       if (id == null || actual == id) {

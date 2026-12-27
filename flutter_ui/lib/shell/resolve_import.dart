@@ -23,6 +23,10 @@ Future<void> _reply(File file, Map<String, String> value) async {
 Future<void> importResolveSelection(
     LumitState app, LumitUiState ui, String requestPath,
     {required BuildContext context}) async {
+  if (!await resolveFileReadable(requestPath)) {
+    app.postNotice(l10n.resolveImportFailed(l10n.resolveOneComp), error: true);
+    return;
+  }
   final file = File(requestPath);
   final reply = File('${file.parent.path}/imported.json');
   if (_importing) {
@@ -38,7 +42,9 @@ Future<void> importResolveSelection(
         jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     var path = request['project'] as String?;
     final source = request['source'] as String;
-    final comps = await compsInFile(path: source);
+    final comps = await resolveFileReadable(source)
+        ? await compsInFile(path: source)
+        : null;
     if (comps == null || comps.length != 1) {
       throw StateError(l10n.resolveOneComp);
     }

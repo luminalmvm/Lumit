@@ -10,7 +10,7 @@ fn opening_a_project_and_picking_files_remember_only_the_chosen_computers() {
     let footage = format!("{}.invalid", uuid::Uuid::now_v7());
     let file = format!(r"\\{footage}\clips\sunrise.mov");
     assert!(!allowed(&file));
-    opening(Path::new(&format!(r"\\{project}/work/shot.lum")));
+    assert!(opening(Path::new(&format!(r"\\{project}/work/shot.lum"))).is_some());
     assert!(allowed(&format!(
         r"\\{}\sound\rain.wav",
         project.to_uppercase()
@@ -111,4 +111,26 @@ fn connections_keep_waiting_paths_through_edits_saves_packing_and_recovery() {
     }
     verify(&empty);
     assert_eq!(empty.item(id).unwrap().name(), "Harbour");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_another_computer_is_not_followed_until_it_is_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let away = r"\\link.invalid\work\film.lum";
+    let doc = lumit_core::model::Document::new();
+    let film = format!("{}/{away}", dir.path().display());
+    lumit_project::save(&doc, Path::new(&film)).unwrap();
+    let link = dir.path().join("film.lum");
+    let again = dir.path().join("again.lum");
+    std::os::unix::fs::symlink(away, &link).unwrap();
+    std::os::unix::fs::symlink("film.lum", &again).unwrap();
+    for path in [&link, &again] {
+        assert!(lumit_project::open(path).is_err(), "{}", path.display());
+    }
+    picked([away]).unwrap();
+    for path in [&link, &again] {
+        assert_eq!(lumit_project::open(path).unwrap().0.id, doc.id);
+    }
+    forget("link.invalid").unwrap();
 }

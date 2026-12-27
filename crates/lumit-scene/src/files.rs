@@ -135,10 +135,8 @@ impl<'a> Reader<'a> {
 /// beside the model's own folder.
 pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     let as_named = Path::new(named);
-    if crate::ACCESS
-        .get()
-        .is_some_and(|allow| !allow(as_named) || !allow(dir))
-    {
+    let allowed = |path: &Path| crate::ACCESS.get().is_none_or(|allow| allow(path));
+    if !allowed(as_named) || !allowed(dir) {
         return None;
     }
     let direct = if as_named.is_absolute() {
@@ -150,7 +148,7 @@ pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
         .components()
         .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
     let sent = dir.iter().any(|part| part == SENT);
-    if (inside || !sent) && direct.is_file() {
+    if (inside || !sent) && allowed(&direct) && direct.is_file() {
         return Some(direct);
     }
     // Split on both slashes: a path written on Windows still reads elsewhere.

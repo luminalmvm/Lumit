@@ -38,7 +38,7 @@ pub(crate) fn plain(path: &Path) -> Result<&Path, ScriptError> {
         ))
     };
     let text = path.to_string_lossy();
-    if text.is_empty() || text.contains('\0') {
+    if text.is_empty() || text.contains('\0') || !lumit_core::connections::permits(path) {
         return Err(refused());
     }
     #[cfg(windows)]

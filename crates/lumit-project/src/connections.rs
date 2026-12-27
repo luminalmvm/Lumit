@@ -1,4 +1,4 @@
-use lumit_core::connections::{computer, key, set_known};
+use lumit_core::connections::{computer, key, permits, set_known};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -86,8 +86,36 @@ pub fn forget(name: &str) -> io::Result<Vec<String>> {
     Ok(names.into_iter().collect())
 }
 
-pub fn opening(path: &Path) {
+#[must_use]
+pub fn opening(path: &Path) -> Option<PathBuf> {
     if !matches!(picked(path.to_str()), Ok(true)) {
         known();
     }
+    behind_link(path.to_path_buf())
+}
+
+#[must_use]
+pub fn behind_link(path: PathBuf) -> Option<PathBuf> {
+    let mut real = path.clone();
+    for _ in 0..32 {
+        let Ok(to) = fs::read_link(&real) else {
+            return match real == path || cfg!(windows) {
+                true => Some(real),
+                false => fs::canonicalize(&real).ok().or(Some(path)),
+            };
+        };
+        let next = real.parent().unwrap_or(Path::new("")).join(&to);
+        let allowed = || permits(&to) && permits(&next);
+        if !allowed() {
+            known();
+            if !allowed() {
+                return None;
+            }
+        }
+        real = match cfg!(windows) {
+            true => std::path::absolute(&next).unwrap_or(next),
+            false => next,
+        };
+    }
+    None
 }

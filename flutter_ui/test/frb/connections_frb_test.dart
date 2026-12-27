@@ -12,13 +12,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/shell/connection_question.dart';
+import 'package:lumit_flutter/shell/resolve_project.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/connections.dart';
+import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/state/extension_host.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 
 import 'frb_test_support.dart';
+
+final class Touches extends IOOverrides {
+  final paths = <String>[];
+
+  @override
+  File createFile(String path) {
+    paths.add(path);
+    return super.createFile(path);
+  }
+
+  Iterable<String> get away => paths.where((p) => p.contains('host.invalid'));
+}
+
+class NoSurface implements ExtensionSurface {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 Future<String> projectWithFiles(
     WidgetTester tester, LumitState state, List<String> files) async {
@@ -217,5 +237,82 @@ void main() {
     await tester.tap(longRow);
     await settleFrb(tester, until: () => longRow.evaluate().isEmpty);
     expect(await tester.runAsync(knownComputers), isNot(contains(longName)));
+  }, skip: !engineAvailable);
+
+  testWidgets('a link cannot open or remember another computer',
+      (tester) async {
+    final p = freshProject();
+    late BuildContext host;
+    await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Builder(builder: (context) {
+          host = context;
+          return const SizedBox.expand();
+        })));
+    final touches = Touches();
+    for (final id in [null, '01900000-0000-7000-8000-000000000000']) {
+      String? opened = 'waiting';
+      unawaited(IOOverrides.runWithIOOverrides(
+          () => locateResolveProject(p.state, r'\\host.invalid\s\a.lum', id,
+                  context: host)
+              .then((path) => opened = path),
+          touches));
+      final cancel = find.byKey(const ValueKey('resolve-project-missing-cancel'));
+      await settleFrb(tester, until: () => cancel.evaluate().isNotEmpty);
+      await tester.tap(cancel);
+      await settleFrb(tester, until: () => opened == null);
+      expect(opened, isNull);
+    }
+    expect(touches.away, isEmpty);
+    expect(await tester.runAsync(knownComputers),
+        isNot(contains('host.invalid')));
+  }, skip: !engineAvailable);
+
+  testWidgets('an extension cannot look for files on another computer',
+      (tester) async {
+    final p = freshProject();
+    final replies = <Map<String, Object?>>[];
+    final host = ExtensionHost(
+      extension: const BridgeExtension(
+        id: 'guard',
+        name: 'Guard',
+        version: '1',
+        summary: '',
+        author: '',
+        homepage: '',
+        folder: '',
+        panel: true,
+        entry: '',
+        permissions: [BridgeExtensionPermission.import_],
+        hosts: [],
+        broken: false,
+        effects: [],
+        native: false,
+      ),
+      app: p.state,
+      surface: NoSurface(),
+      approvedFolders: {},
+      onFoldersChanged: () {},
+    )..post = replies.add;
+    final touches = Touches();
+    Future<void> ask(List<String> paths) async {
+      replies.clear();
+      unawaited(IOOverrides.runWithIOOverrides(
+          () => host.handle({
+                'id': 1,
+                'method': 'import.files',
+                'params': {'paths': paths},
+              }),
+          touches));
+      await settleFrb(tester, until: () => replies.isNotEmpty);
+    }
+
+    const away = r'\\host.invalid\s\a.wav';
+    await ask([away]);
+    expect(replies.single['ok'], isFalse);
+    await ask([away, silentWavFile(), 'missing.wav']);
+    expect(replies.single['result'], {'imported': 1});
+    expect(touches.away, isEmpty);
   }, skip: !engineAvailable);
 }

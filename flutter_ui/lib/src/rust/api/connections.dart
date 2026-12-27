@@ -18,6 +18,9 @@ Future<List<String>> forgetComputer({required String name}) =>
 Future<void> pickedFiles({required List<String> paths}) =>
     BridgeLib.instance.api.crateApiConnectionsPickedFiles(paths: paths);
 
+Future<List<String>> readableFiles({required List<String> paths}) =>
+    BridgeLib.instance.api.crateApiConnectionsReadableFiles(paths: paths);
+
 class BridgeConnection {
   final String name;
   final String location;

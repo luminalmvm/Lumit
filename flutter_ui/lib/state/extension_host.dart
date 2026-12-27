@@ -19,6 +19,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart';
+import 'package:lumit_flutter/src/rust/api/connections.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/share.dart';
@@ -737,11 +738,8 @@ class ExtensionHost with WidgetsBindingObserver {
 
   Future<Object?> _import(Map<Object?, Object?> params) async {
     final asked = params['paths'];
-    final paths = [
-      if (asked is List)
-        for (final path in asked)
-          if (path is String && File(path).existsSync()) path,
-    ];
+    final paths = await readableFiles(
+        paths: asked is List ? asked.whereType<String>().toList() : const []);
     if (paths.isEmpty || app.project == null) {
       throw const ExtensionRefusal(
           'bad-params', 'paths names no file, or no project is open');

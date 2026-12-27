@@ -397,18 +397,6 @@ fn run_migrations(
     value
 }
 
-pub fn behind_link(path: PathBuf) -> PathBuf {
-    let Ok(to) = fs::read_link(&path) else {
-        return path;
-    };
-    let real = if cfg!(windows) {
-        std::path::absolute(path.parent().unwrap_or(Path::new("")).join(to))
-    } else {
-        fs::canonicalize(&path)
-    };
-    real.unwrap_or(path)
-}
-
 pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let stem = path.file_name().map(|n| n.to_string_lossy().into_owned());
@@ -537,6 +525,9 @@ impl<R: std::io::Read + ?Sized> ZipEntry for zip::read::ZipFile<'_, R> {
 }
 
 pub fn open(path: &Path) -> Result<(Document, Manifest), ProjectError> {
+    if connections::behind_link(path.to_path_buf()).is_none() {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into());
+    }
     let mut zip = ZipArchive::new(lumit_ingress::files::open(path)?)?;
     let manifest = read_manifest(&mut zip, FORMAT)?;
     let doc = read_project(&mut zip, &manifest)?;
@@ -1960,10 +1951,10 @@ mod tests {
         let link = dir.path().join("film.lum");
         std::os::unix::fs::symlink("work/film.lum", &link).unwrap();
         let next = Document::new();
-        save(&next, &behind_link(link.clone())).unwrap();
+        save(&next, &connections::behind_link(link.clone()).unwrap()).unwrap();
         assert_eq!(open(&film).unwrap().0.id, next.id);
         assert_eq!(open(&link).unwrap().0.id, next.id);
-        assert_eq!(behind_link(film.clone()), film);
+        assert_eq!(connections::behind_link(film.clone()), Some(film));
     }
 
     #[cfg(windows)]

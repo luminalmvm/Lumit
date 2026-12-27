@@ -45,6 +45,12 @@ pub fn picked_files(paths: Vec<String>) -> Result<(), BridgeError> {
     Ok(())
 }
 
+pub fn readable_files(paths: Vec<String>) -> Vec<String> {
+    connections::known();
+    let readable = |path: &String| lumit_media::is_file(Path::new(path));
+    paths.into_iter().filter(readable).collect()
+}
+
 impl ProjectReference {
     pub fn connections(&self, item: Option<Uuid>) -> Result<Vec<BridgeConnection>, BridgeError> {
         let doc = self

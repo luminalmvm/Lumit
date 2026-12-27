@@ -84,7 +84,7 @@ pub(crate) fn start(
     // Drain first, so a job that finished between two polls frees the slot
     // rather than blocking the next one until somebody looks.
     let landed = drain(&mut guard);
-    if !source.path.is_file() {
+    if !lumit_media::is_file(&source.path) {
         drop(guard);
         attach(landed);
         return Err("that footage is not on this machine".to_owned());
@@ -166,7 +166,7 @@ fn drain(job: &mut Job) -> Option<(Uuid, Uuid, PathBuf)> {
     if finished {
         job.handle = None;
         while let Some(next) = job.waiting.pop_front() {
-            if !next.source.path.is_file() {
+            if !lumit_media::is_file(&next.source.path) {
                 continue;
             }
             job.handle = Some(lumit_render::proxy::start(next.source, next.dest));

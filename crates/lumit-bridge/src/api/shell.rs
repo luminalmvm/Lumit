@@ -396,7 +396,8 @@ impl ProjectReference {
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeRecovery, BridgeError> {
         crate::packing::begin();
-        let path = lumit_project::behind_link(std::path::PathBuf::from(project_path));
+        let path = lumit_project::connections::behind_link(project_path.into())
+            .ok_or(BridgeError::ReadFailed)?;
         let (mut doc, _manifest) =
             lumit_project::open(&path).map_err(|_| BridgeError::ReadFailed)?;
 

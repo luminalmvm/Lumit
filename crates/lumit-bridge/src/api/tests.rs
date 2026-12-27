@@ -45,6 +45,8 @@ mod paint_tests;
 mod path_key_clipboard_tests;
 mod template_tests;
 mod transcript_tests;
+#[cfg(all(unix, feature = "media"))]
+mod waiting_tests;
 
 /// A project holding a folder that lists one footage item, plus a second
 /// footage item at the root. Returns the project and the three references.
