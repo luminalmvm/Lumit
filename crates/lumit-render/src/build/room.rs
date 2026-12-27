@@ -207,7 +207,8 @@ impl Seat {
             let past = now.room.map_or([0; 2], |r| r.texels);
             let same = d.natural == [now.natural.0, now.natural.1]
                 && (d.tex_w, d.tex_h) == now.size
-                && d.rgba.margin() == past
+                && past == [0; 2]
+                && d.room() == past
                 && self.origin == now.origin;
             if same {
                 return;

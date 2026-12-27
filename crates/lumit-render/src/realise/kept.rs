@@ -292,7 +292,7 @@ impl Realiser<'_> {
         };
         let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
         let place = d.place.as_ref().map(|p| (p.placed, p.ground, p.part));
-        let lie = format!("{:?}", (place, d.natural, d.rgba.margin(), of));
+        let lie = format!("{:?}", (place, d.natural, d.room(), of));
         let working = format!("{:?}", self.ctx.working());
         let made = crate::cache::folded(b"moment/", made, &sizes);
         let made = crate::cache::folded(b"place/", made, lie.as_bytes());

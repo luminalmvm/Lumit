@@ -2300,7 +2300,7 @@ fn comp_walk(
                     let natural = (d.natural[0], d.natural[1]);
                     let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
                     if let Some(room) = room.filter(|_| art) {
-                        d.rgba = std::mem::take(&mut d.rgba).with_margin(room.texels);
+                        d.fx.set_room(room.texels);
                     }
                     let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
                     let to_comp = at;

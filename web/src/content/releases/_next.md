@@ -203,3 +203,4 @@ section below, and when the release note is written the lines move into it.
 - Time loop and Jolt's time hits show a Text or Shape layer at its own size and place while its letters move or its art changes size, where they stretched it.
 - Time loop's **Source layer**, and a Clone to points copy with its own time, stay where the source is in the composition when the layer they are on moves.
 - Depth points on text keeps the letters in place when one moves past the left or top edge, where the whole line moved the other way.
+- A 3D layer with Echo, Motion blur or Timewarp keeps in line with a moving camera when both are in one retimed layer group, where its earlier moments landed off to one side.
