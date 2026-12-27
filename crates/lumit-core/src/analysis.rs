@@ -63,7 +63,8 @@ impl Points {
         }
     }
 
-    pub fn with<R>(self: &Arc<Self>, read: impl FnOnce() -> R) -> R {
-        POINTS.with(self.clone(), read)
+    #[must_use]
+    pub fn hold(self: &Arc<Self>) -> Held<Self> {
+        POINTS.hold(self.clone())
     }
 }

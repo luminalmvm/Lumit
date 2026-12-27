@@ -1,6 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:lumit_flutter/panels/viewer_tool_cursor.dart' show paintMarquee;
+import '../widgets/marquee.dart';
 import '../widgets/controls.dart' show dragDevices;
 import 'package:lumit_flutter/widgets/drag_escape.dart';
 
@@ -31,15 +31,12 @@ class ViewerRegionLayer extends StatefulWidget {
   /// to mean anything, which reads as "clear".
   final void Function(List<double>? region) onRegion;
 
-  final Color accent;
-
   const ViewerRegionLayer({
     super.key,
     required this.arming,
     required this.fitted,
     required this.region,
     required this.onRegion,
-    required this.accent,
   });
 
   @override
@@ -93,13 +90,7 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
   @override
   Widget build(BuildContext context) {
     final outline = _dragged ?? _existing;
-    final painter = Positioned.fill(
-      child: IgnorePointer(
-        child: CustomPaint(
-          painter: _RegionPainter(box: outline, accent: widget.accent),
-        ),
-      ),
-    );
+    final painter = Positioned.fill(child: MarqueeFace(outline));
     // Not arming: the outline only, with nothing taking pointers. A region in
     // force must not make the picture beneath it unclickable.
     if (!widget.arming) return painter;
@@ -141,22 +132,4 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
       ),
     );
   }
-}
-
-class _RegionPainter extends CustomPainter {
-  final Rect? box;
-  final Color accent;
-
-  const _RegionPainter({required this.box, required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = box;
-    if (rect == null) return;
-    paintMarquee(canvas, rect, accent);
-  }
-
-  @override
-  bool shouldRepaint(_RegionPainter old) =>
-      old.box != box || old.accent != accent;
 }

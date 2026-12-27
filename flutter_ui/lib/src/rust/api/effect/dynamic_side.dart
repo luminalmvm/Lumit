@@ -21,17 +21,23 @@ class BridgeDynamicSide {
   final BridgeEaseDirection direction;
   final double amplitude;
   final double period;
+  final double damping;
 
   const BridgeDynamicSide({
     required this.kind,
     required this.direction,
     required this.amplitude,
     required this.period,
+    required this.damping,
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ direction.hashCode ^ amplitude.hashCode ^ period.hashCode;
+      kind.hashCode ^
+      direction.hashCode ^
+      amplitude.hashCode ^
+      period.hashCode ^
+      damping.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -41,7 +47,8 @@ class BridgeDynamicSide {
           kind == other.kind &&
           direction == other.direction &&
           amplitude == other.amplitude &&
-          period == other.period;
+          period == other.period &&
+          damping == other.damping;
 }
 
 enum BridgeEaseDirection {

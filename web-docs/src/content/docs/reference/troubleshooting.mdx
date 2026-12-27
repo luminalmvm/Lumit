@@ -15,7 +15,7 @@ reason to [the diagnostics file](#the-diagnostics-file).
 
 On Windows, if Lumit stops unexpectedly while opening the graphics card or drawing the first Viewer
 frame, the next run shows **Lumit stopped while starting the graphics card last time, so this run uses
-safe graphics mode**. The Viewer picture passes through RAM. Saved shader pipelines, other programs'
+safe graphics mode**. Saved shader pipelines, other programs'
 Vulkan layers and Vulkan Video are off. If the next normal start fails the same way, the status line
 reads **Lumit stopped twice while starting, so safe graphics mode stays until the driver changes**.
 
@@ -104,9 +104,7 @@ The Flatpak reads the home folder and anything mounted under `/media`, `/run/med
 On Windows or Linux, turn off **Settings ▸ Preview and cache ▸ Hardware video decoding**
 and open the project again.
 
-On Windows, setting `LUMIT_VULKAN_VIDEO=1` before start-up lets Lumit decode video with
-Vulkan where the build, card and footage support it. Lumit uses the usual decoder in safe
-graphics mode or if Vulkan Video is unavailable.
+On Windows, Lumit uses its usual decoder when Vulkan Video is unavailable or safe graphics mode is active.
 
 ## There is no sound
 

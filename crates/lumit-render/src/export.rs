@@ -1,17 +1,6 @@
-//! Export (docs/06-RENDER-PIPELINE.md §7): render every work-area frame
-//! through the compositor at full resolution and encode to H.264/mp4.
-//!
-//! In plain terms: the same pixels the Viewer shows, written to a file — the
-//! preview-equals-export promise holds because this path reuses the
-//! identical colour engine and compositor. Precomp layers render recursively:
-//! the nested comp becomes a texture the parent composites like any other
-//! source. Runs on its own thread with its own decoders; progress
-//! streams back; cancel is checked every frame.
-
 use crate::mix::jobs::AudioJob;
-use format::{AudioDepth, AudioFormat, ExportFormat};
-use lumit_core::model::{Document, LayerKind, ProjectItem};
-use lumit_core::retime::Interpolation;
+use format::{AudioDepth, ExportFormat};
+use lumit_core::model::{Document, ProjectItem};
 use lumit_media::encode::BitDepth;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -22,14 +11,19 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 pub mod captions;
+mod colour;
+mod deliver;
 mod earlier;
 pub mod format;
 mod frame;
 mod held;
+mod options;
 pub mod outputs;
 pub mod own_footage;
+pub mod preview;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod resume;
 mod sound_only;
-pub mod still;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 mod write;
@@ -49,6 +43,8 @@ pub enum ExportEvent {
 pub struct ExportHandle {
     pub events: Receiver<ExportEvent>,
     cancel: Arc<AtomicBool>,
+    #[cfg(not(target_arch = "wasm32"))]
+    control: Arc<resume::Control>,
 }
 
 impl ExportHandle {
@@ -109,9 +105,6 @@ pub struct PresetParams {
 pub const PRESET_AUDIO_BPS: i64 = 320_000;
 pub const EXPORT_AUDIO_RATE: u32 = 48_000;
 
-mod settings;
-use settings::*;
-
 /// The sample rates an export can write. Three, and only three: the CD rate,
 /// the delivery rate every preset uses, and the high-resolution master rate.
 /// A rate outside this list is refused rather than nudged to the nearest one
@@ -126,6 +119,18 @@ pub enum AudioLayout {
     Mono,
     #[default]
     Stereo,
+}
+
+impl AudioLayout {
+    pub const ALL: [AudioLayout; 2] = [AudioLayout::Mono, AudioLayout::Stereo];
+
+    /// The interleave width every buffer downstream of the fold-down uses.
+    pub fn channels(self) -> u16 {
+        match self {
+            AudioLayout::Mono => 1,
+            AudioLayout::Stereo => 2,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -202,61 +207,6 @@ pub const BUILT_IN_COLOUR_SPACES: &[ColourSpace] = &[
 /// still write this one honestly, and is refused any other.
 pub const UNTAGGED_COLOUR_SPACE: &[ColourSpace] = &[ColourSpace::SrgbRec709];
 
-mod colour_conversion;
-use colour_conversion::*;
-
-// ---------------------------------------------------------------------------
-// The built-in colour transforms.
-//
-// In plain terms: a colour space is two things — which three lights the three
-// numbers stand for (the *primaries*, given as CIE 1931 xy chromaticities plus
-// a white point), and what curve turns a number into an amount of light (the
-// *transfer function*). Converting between two spaces is therefore: undo the
-// source curve to get linear light, change the primaries with a 3×3 matrix,
-// then apply the destination curve. The matrix is derived from the published
-// chromaticities rather than typed out, so there are no transcribed digits to
-// get wrong, and `rec709_matrix_matches_the_published_one` checks the
-// derivation against BT.709's own printed matrix.
-// ---------------------------------------------------------------------------
-
-type Primaries = [[f64; 2]; 4];
-
-/// ITU-R BT.709-6, Table 1. Also IEC 61966-2-1's sRGB primaries — sRGB and
-/// Rec.709 share them; only the transfer curve differs.
-const REC709_PRIMARIES: Primaries = [
-    [0.640, 0.330],
-    [0.300, 0.600],
-    [0.150, 0.060],
-    [0.3127, 0.3290], // D65
-];
-
-/// ITU-R BT.2020-2, Table 1.
-const REC2020_PRIMARIES: Primaries = [
-    [0.708, 0.292],
-    [0.170, 0.797],
-    [0.131, 0.046],
-    [0.3127, 0.3290], // D65
-];
-
-/// SMPTE EG 432-1 / RP 431-2 P3 primaries on a D65 white — "Display P3".
-const DISPLAY_P3_PRIMARIES: Primaries = [
-    [0.680, 0.320],
-    [0.265, 0.690],
-    [0.150, 0.060],
-    [0.3127, 0.3290], // D65
-];
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Transfer {
-    Linear,
-    /// IEC 61966-2-1 (sRGB).
-    Srgb,
-    /// ITU-R BT.709-6 §1.2 opto-electronic transfer function.
-    Bt709,
-    /// ITU-R BT.2020-2, Table 4.
-    Bt2020,
-}
-
 /// One export's colour transform, worked out once and applied per pixel.
 ///
 /// In plain terms: the frame arrives sRGB-encoded. Undo that curve to get
@@ -268,7 +218,7 @@ pub struct ColourTransform {
     /// Linear-light primaries change, or `None` when the destination shares
     /// Rec.709's primaries and only the curve differs.
     matrix: Option<[[f64; 3]; 3]>,
-    transfer: Transfer,
+    transfer: colour::Transfer,
 }
 
 /// A crop applied on the way out, as pixel insets from each edge of the
@@ -426,6 +376,33 @@ pub struct RenderOptions {
     pub use_proxies: bool,
 }
 
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            quality: crate::plan::Quality::default(),
+            effects: true,
+            honour_solo: true,
+            render_guides: false,
+            motion_blur: MotionBlurOverride::default(),
+            retime_blend: RetimeBlendOverride::default(),
+            use_proxies: false,
+        }
+    }
+}
+
+impl RenderOptions {
+    /// Whether these options change anything about the document *by
+    /// themselves*. Guide layers are not here: skipping them is the default,
+    /// so whether it changes this document depends on the document — see
+    /// [`apply_render_overrides`].
+    pub fn changes_document(&self) -> bool {
+        !self.effects
+            || !self.honour_solo
+            || self.motion_blur != MotionBlurOverride::CompSetting
+            || self.retime_blend != RetimeBlendOverride::CompSetting
+    }
+}
+
 /// Apply the document-shaped render options to the export's own snapshot —
 /// effects off clears every layer's fx switch, solo ignored clears every solo
 /// switch, and both apply through nested comps, because "no effects" means no
@@ -436,7 +413,7 @@ pub struct RenderOptions {
 /// nothing. The copy is thrown away when the export finishes and never
 /// reaches the project (docs/06 §7.2: baking is invisible).
 pub fn apply_render_overrides(doc: &Arc<Document>, opts: &RenderOptions) -> Option<Arc<Document>> {
-    apply_overrides(doc, opts)
+    options::apply_overrides(doc, opts)
 }
 
 /// The composition frames an export of `comp` by `spec` writes, first and
@@ -448,8 +425,13 @@ pub fn frame_span(comp: &lumit_core::model::Composition, spec: &ExportSpec) -> (
     let comp_frames = (comp.duration.0.to_f64() * fps).round().max(1.0) as usize;
     match spec.range {
         Some((a, b)) => {
-            let s = a.min(comp_frames.saturating_sub(1));
-            let e = b.clamp(s + 1, comp_frames);
+            let limit = if b > comp_frames {
+                comp_frames.max(comp.content_frames() as usize)
+            } else {
+                comp_frames
+            };
+            let s = a.min(limit.saturating_sub(1));
+            let e = b.clamp(s + 1, limit);
             (s, e)
         }
         None => match comp.work_area {
@@ -780,8 +762,6 @@ pub fn fps_rational(fps: f64) -> (i32, i32) {
     (num as i32, den as i32)
 }
 
-/// One export waiting its turn. The document and audio jobs are snapshotted
-/// at queue time (docs/06 §7.1): later edits never alter a queued item.
 pub struct QueuedExport {
     pub doc: Arc<Document>,
     pub comp_id: Uuid,
@@ -791,9 +771,6 @@ pub struct QueuedExport {
     pub spec: ExportSpec,
 }
 
-mod desktop;
-#[cfg(test)]
-use desktop::run;
 pub fn start(
     doc: Arc<Document>,
     comp_id: Uuid,
@@ -801,8 +778,101 @@ pub fn start(
     out_path: PathBuf,
     spec: ExportSpec,
 ) -> ExportHandle {
-    desktop::start(doc, comp_id, audio, out_path, spec)
+    let (tx, events) = channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    #[cfg(not(target_arch = "wasm32"))]
+    let control = Arc::new(resume::Control::default());
+    #[cfg(not(target_arch = "wasm32"))]
+    let edits = control.clone();
+    held::set(false);
+    let analyses = crate::retained::ExportAnalyses::current(&doc);
+    std::thread::spawn(move || {
+        let _held = analyses.hold();
+        crate::model::stop_reads_with(Arc::clone(&flag));
+        let stopped = Arc::clone(&flag);
+        let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
+        if let Some(dir) = out_path.parent() {
+            let _ = lumit_ingress::files::create_dir_all(dir);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if spec.format.resumable() {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                resume::run(doc, comp_id, audio, &out_path, &spec, &tx, &flag, &edits)
+            }))
+            .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
+            let _ = tx.send(match result {
+                Ok(()) => ExportEvent::Done(out_path),
+                Err(message) => ExportEvent::Failed(message),
+            });
+            return;
+        }
+        let opened = AtomicBool::new(false);
+        let mut sidecars = Vec::new();
+        let mut beside = Vec::new();
+        let mut earlier = earlier::Earlier::default();
+        // The caption files go beside the file, and go first: one that
+        // cannot be written stops the export before the picture starts, not
+        // after it, when failing would take the finished file with it.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            earlier
+                .make_way(&doc, comp_id, &audio, &out_path, &spec, &flag)
+                .map(|written| sidecars = written)
+                .and_then(|()| {
+                    deliver::run(
+                        &doc,
+                        comp_id,
+                        &audio,
+                        &out_path,
+                        &spec,
+                        &tx,
+                        &flag,
+                        &opened,
+                        &mut beside,
+                        #[cfg(not(target_arch = "wasm32"))]
+                        None,
+                    )
+                })
+        }))
+        .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
+        // No half files, but only a file this export began. One that failed
+        // before it opened anything has written nothing, and an image
+        // sequence never writes to the name it was given, so whatever is
+        // there under that name was there before and is somebody's.
+        let unfinished = || {
+            if opened.load(Ordering::Relaxed) {
+                let _ = std::fs::remove_file(&out_path);
+            }
+            for file in sidecars.iter().chain(&beside) {
+                let _ = std::fs::remove_file(file);
+            }
+            earlier.put_back();
+        };
+        let _ = match result {
+            Ok(()) if flag.load(Ordering::Relaxed) => {
+                unfinished();
+                tx.send(ExportEvent::Failed("cancelled".into()))
+            }
+            Ok(()) => {
+                earlier.let_go();
+                tx.send(ExportEvent::Done(out_path))
+            }
+            Err(e) => {
+                unfinished();
+                tx.send(ExportEvent::Failed(e))
+            }
+        };
+    });
+    ExportHandle {
+        events,
+        cancel,
+        #[cfg(not(target_arch = "wasm32"))]
+        control,
+    }
 }
+
+mod sink;
+pub mod still;
 
 /// Coverage bytes → white RGBA whose alpha is the coverage (the layer-mask
 /// texture format the compositor samples).

@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'package:lumit_flutter/src/rust/api/routes.dart' show BridgeSidechainMonitor;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
+import 'package:lumit_flutter/src/rust/api/transcript.dart'
+    show BridgeSpeechActivity, speechActivity, unloadSpeechModel;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
+import '../l10n/engine_labels.dart' show engineLabel;
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -90,6 +94,7 @@ class LineBubble extends StatelessWidget {
 }
 
 enum LineMark {
+  sidechain,
   power,
   live,
   share,
@@ -104,6 +109,7 @@ enum LineMark {
 }
 
 const lineMarksKept = [
+  LineMark.sidechain,
   LineMark.activity,
   LineMark.update,
   LineMark.power,
@@ -123,6 +129,7 @@ List<Widget> lineMarks(BuildContext context,
   final state = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   return [
+    LayoutId(id: LineMark.sidechain, child: const _SidechainMark()),
     LayoutId(
         id: LineMark.power,
         child: const PowerSavingMark(wrap: LineBubble.new)),
@@ -582,10 +589,11 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
   void _open() {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
+    final model = speechActivity();
     showLumitPopup<void>(
       context: context,
       position: lineAnchor(box),
-      builder: (close) => _CacheDetail(tiers: _read),
+      builder: (close) => _CacheDetail(tiers: _read, model: model),
     );
   }
 
@@ -671,7 +679,8 @@ class _Tier {
 
 class _CacheDetail extends StatefulWidget {
   final List<_Tier> Function() tiers;
-  const _CacheDetail({required this.tiers});
+  final BridgeSpeechActivity? model;
+  const _CacheDetail({required this.tiers, required this.model});
 
   @override
   State<_CacheDetail> createState() => _CacheDetailState();
@@ -681,6 +690,78 @@ class _CacheDetailState extends State<_CacheDetail> {
   /// Read as the detail opens and again after a clear, never per build:
   /// each read takes the engine's lock.
   late List<_Tier> _tiers = widget.tiers();
+  late BridgeSpeechActivity? _model = widget.model;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+      final current = speechActivity();
+      if (current != _model) setState(() => _model = current);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Widget _speech(LumitTheme t) {
+    final m = _model;
+    final muted = t.small.copyWith(color: t.textMuted);
+    final tier = m?.provider == 'CPU' ? l10n.ramTier : l10n.vramTier;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text(m?.name ?? l10n.speechMemoryTitle,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: t.small),
+            ),
+            const SizedBox(width: 8),
+            Text(m?.provider ?? l10n.speechMemoryIdle, style: muted),
+          ]),
+          if (m != null)
+            Row(children: [
+              Expanded(
+                child: Text(
+                  m.idle
+                      ? l10n.speechModelReady
+                      : m.loading
+                          ? l10n.transcriptStageLoading
+                          : m.alignment
+                              ? l10n.speechAligning
+                              : l10n.speechMemoryTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              Flexible(
+                flex: 2,
+                child: Text(l10n.speechReserved(tier, _mibText(m.bytes)),
+                    style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              if (m.idle) ...[
+                const SizedBox(width: 8),
+                HouseButton(
+                  key: const ValueKey('speech-unload'),
+                  small: true,
+                  frameless: true,
+                  onPressed: unloadSpeechModel,
+                  child: Text(l10n.speechUnload, style: t.small),
+                ),
+              ],
+            ]),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -729,6 +810,8 @@ class _CacheDetailState extends State<_CacheDetail> {
                 ],
               ),
             ),
+          const MenuDivider(),
+          _speech(t),
         ],
       ),
     );
@@ -736,3 +819,104 @@ class _CacheDetailState extends State<_CacheDetail> {
 }
 
 String _mibText(int bytes) => (bytes / (1 << 20)).toStringAsFixed(0);
+class _SidechainMark extends StatefulWidget {
+  const _SidechainMark();
+
+  @override
+  State<_SidechainMark> createState() => _SidechainMarkState();
+}
+
+class _SidechainMarkState extends State<_SidechainMark> {
+  late final LumitUiState _ui;
+
+  @override
+  void initState() {
+    super.initState();
+    _ui = context.read<LumitUiState>();
+    _ui.sidechainMonitorChanged.addListener(_monitorChanged);
+    _ui.model.addListener(_monitorModelChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _monitorChanged();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ui.sidechainMonitorChanged.removeListener(_monitorChanged);
+    _ui.model.removeListener(_monitorModelChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final monitor = _sidechainMonitor;
+    if (monitor == null) return const SizedBox.shrink();
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: _sidechainMark(ThemeScope.of(context).theme, monitor),
+    );
+  }
+
+  BridgeSidechainMonitor? _sidechainMonitor;
+
+  BridgeSidechainMonitor? _readSidechainMonitor() {
+    try {
+      return _ui.selectedComp?.audioSidechainMonitor();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _monitorChanged() {
+    final monitor = _readSidechainMonitor();
+    if (monitor == _sidechainMonitor) return;
+    setState(() => _sidechainMonitor = monitor);
+  }
+
+  void _monitorModelChanged() {
+    if (_sidechainMonitor == null) return;
+    scheduleMicrotask(() {
+      if (mounted && _sidechainMonitor != null) _monitorChanged();
+    });
+  }
+
+  Widget _sidechainMark(LumitTheme t, BridgeSidechainMonitor monitor) =>
+      LumitTooltip(
+        message: l10n.statusSidechainRoute(
+          monitor.source,
+          monitor.customName ?? engineLabel(monitor.effectLabel),
+          monitor.layer,
+        ),
+        maxWidth: 360,
+        child: DecoratedBox(
+          decoration: t.m.badgeBox(context, hue: t.warning),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.only(start: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    l10n.statusSidechainListening(monitor.source),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.small.copyWith(color: t.textPrimary),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                HouseButton(
+                  small: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  onPressed: () {
+                    _ui.selectedComp?.audioStopSidechainMonitor();
+                    _monitorChanged();
+                  },
+                  child: Text(l10n.statusReturnToMix,
+                      style: TextStyle(fontSize: t.small.fontSize)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+}

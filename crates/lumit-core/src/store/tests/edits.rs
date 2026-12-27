@@ -276,7 +276,7 @@ fn sequence_clips_op_round_trips() {
                 id: seq_id,
                 name: "Seq".into(),
                 kind: LayerKind::Sequence {
-                    clips: vec![one.clone()],
+                    clips: vec![one.clone()].into(),
                 },
                 in_point: CompTime(r(0)),
                 out_point: CompTime(r(4)),

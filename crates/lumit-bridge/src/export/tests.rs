@@ -338,11 +338,11 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         .new_composition("Shot".into(), Some(settings))
         .unwrap();
     let footage = project.import_footage("tracked.mov".into()).unwrap();
-    comp.add_footage_layer(&footage, false, None, None).unwrap();
-    let shot = comp.get_layers().unwrap()[0];
+    comp.add_footage_layer(&footage, None, None).unwrap();
+    let shot = comp.get_layers().unwrap().remove(0);
     shot.add_effect(lumit_core::track::CAMERA_TRACK.to_owned())
         .unwrap();
-    crate::api::track::add_solved_camera(shot).unwrap();
+    crate::api::track::add_solved_camera(shot.clone()).unwrap();
     let solid = comp.add_solid_layer(None).unwrap();
     let store = project.state().unwrap().read().unwrap().store.clone();
     let mut doc = store.snapshot();
@@ -460,6 +460,13 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         project.close().unwrap();
         return;
     };
+    let paused = |export: &(u32, std::path::PathBuf)| {
+        queue_start();
+        queue_pause(export.0, true);
+        while !matches!(state(export.0), QueueRowState::Running { total: 6, .. }) {
+            wait();
+        }
+    };
     let early = queue("early.png");
     planes::publish(
         depth_id,
@@ -481,11 +488,7 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
 
     let (running, waiting) = (queue("running.png"), queue("waiting.png"));
     let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
-    queue_start();
-    queue_pause(running.0, true);
-    while !matches!(state(running.0), QueueRowState::Running { total: 6, .. }) {
-        wait();
-    }
+    paused(&running);
     project.close().unwrap();
     let next = LumitBridgeState::new_project(None).unwrap();
     assert!(planes::analysed(depth_id).is_none());

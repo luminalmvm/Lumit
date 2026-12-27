@@ -211,6 +211,10 @@ impl Host for EditHost<'_> {
         self.app.footage_layers(comp, item)
     }
 
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        self.app.layer_has_audio(doc, layer)
+    }
+
     fn footage_info(&self, item: Uuid) -> Option<lumit_script::FootageInfo> {
         self.app.footage_info(item)
     }

@@ -1,7 +1,9 @@
+use crate::own_shader::OwnShaders as _;
+use crate::pipeline_cache::DevicePipelines as _;
 use std::fmt::Write;
 
 use super::warm::Warm;
-use crate::{GpuContext, OwnShaders};
+use crate::GpuContext;
 
 const HEAD: &str = include_str!("../fx_median_net.wgsl");
 
@@ -18,8 +20,8 @@ pub(super) struct MedianNet {
     kernels: [Warm<wgpu::ComputePipeline>; 3],
 }
 
-pub(super) fn build(ctx: &GpuContext) {
-    let net = MedianNet::new(ctx, &super::engine::shared_layout(ctx));
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(super) fn build(ctx: &GpuContext, net: &MedianNet) {
     for radius in 1..=3 {
         net.of(ctx, radius, false);
     }
@@ -41,25 +43,20 @@ impl MedianNet {
     ) -> Option<&wgpu::ComputePipeline> {
         let radius = usize::try_from(radius).ok()?;
         let held = self.kernels.get(radius.checked_sub(1)?)?;
-        let (device, layout, cache, working) = (
-            ctx.device.clone(),
-            self.layout.clone(),
-            ctx.pipeline_cache().cloned(),
-            ctx.working(),
-        );
+        let (device, layout, working) = (ctx.device.clone(), self.layout.clone(), ctx.working());
         held.get_or_start(behind, move || {
             let source = kernel(radius);
             let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-median-net"),
-                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source)),
+                source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source).into()),
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("fx-median-net"),
                 layout: Some(&layout),
                 module: &module,
                 entry_point: Some("median_net"),
                 compilation_options: Default::default(),
-                cache: cache.as_ref(),
+                cache: None,
             })
         })
     }

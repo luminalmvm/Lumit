@@ -1,3 +1,4 @@
+import 'animation_lanes.dart';
 // The graph editor's maths, all pure so it unit-tests without a widget tree
 // and never crosses the bridge from a build or a paint.
 //
@@ -78,6 +79,7 @@ Map<String, String> keyIdsAfter(String rowId, List<BridgeKeyframe> rowKeys,
 }
 
 List<BridgeKeyframe> keysOf(BridgeScalar scalar) => switch (scalar) {
+      BridgeScalar_Layered(:final field0) => keysOf(field0),
       BridgeScalar_Keyframed(:final field0) => field0,
       BridgeScalar_Static() => const [],
       BridgeScalar_Expression() => const [],
@@ -263,21 +265,26 @@ BridgeSideInterp resolvedSide(List<BridgeKeyframe> keys, int index,
   };
 }
 
+int keyIndexAt(List<BridgeKeyframe> keys, double time, {bool after = false}) {
+  var lo = 0, hi = keys.length;
+  while (lo < hi) {
+    final mid = lo + ((hi - lo) >> 1);
+    final at = rationalSeconds(keys[mid].time);
+    if (at < time || (after && at == time)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 /// The span of a sorted key list holding `t` — the index of its first key, its
 /// two keys and their times. Callers have already handled `t` outside the
 /// keys, so a span always exists.
 (int, BridgeKeyframe, BridgeKeyframe, double, double) _spanAt(
     List<BridgeKeyframe> keys, double t) {
-  var idx = 0;
-  var hi = keys.length - 1;
-  while (hi - idx > 1) {
-    final mid = (idx + hi) >> 1;
-    if (t < rationalSeconds(keys[mid].time)) {
-      hi = mid;
-    } else {
-      idx = mid;
-    }
-  }
+  final idx = (keyIndexAt(keys, t, after: true) - 1).clamp(0, keys.length - 2);
   final a = keys[idx], b = keys[idx + 1];
   return (idx, a, b, rationalSeconds(a.time), rationalSeconds(b.time));
 }
@@ -328,6 +335,7 @@ double evaluateKeys(List<BridgeKeyframe> keys, double t) {
 }
 
 double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
+      final BridgeScalar_Layered stack => evaluateStack(stack,t),
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed(:final field0) => evaluateKeys(field0, t),
       // An expression has no curve to draw here: only the engine can run it,
@@ -1086,26 +1094,31 @@ const double maxInfluence = 10.0;
 /// The same framing for the speed lens: every span side's speed at its keys,
 /// plus dense samples of the derivative (a bezier span's speed peaks between
 /// keys), padded 15% and always including 0 so the axis has its floor.
-(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels) =>
-    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed);
+(double, double) fitSpeedRange(List<List<BridgeKeyframe>> channels,
+        {Iterable<double> samples = const [], (double,double)? window}) =>
+    _fitRate(channels, sideSpeedAtKey, evaluateKeysSpeed, samples,window);
 
 (double, double) fitAccelerationRange(List<List<BridgeKeyframe>> channels,
-        [(double, double)? window]) =>
-    _fitRate(channels, sideAccelerationAtKey, evaluateKeysAcceleration, window);
+        {Iterable<double> samples = const [], (double,double)? window}) =>
+    _fitRate(
+        channels, sideAccelerationAtKey, evaluateKeysAcceleration, samples,window);
 
 (double, double) _fitRate(
   List<List<BridgeKeyframe>> channels,
   double Function(List<BridgeKeyframe>, int, {required bool isOut}) atKey,
-  double Function(List<BridgeKeyframe>, double) along, [
-  (double, double)? window,
-]) {
-  final (w0, w1) = window ?? (double.negativeInfinity, double.infinity);
+  double Function(List<BridgeKeyframe>, double) along,
+  Iterable<double> samples,(double,double)? window,
+) {
+  final (w0,w1)=window??(double.negativeInfinity,double.infinity);
   var lo = 0.0, hi = 0.0;
   void grow(double v) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
 
+  for (final v in samples) {
+    grow(v);
+  }
   for (final keys in channels) {
     for (var i = 0; i < keys.length; i++) {
       final t = rationalSeconds(keys[i].time);
@@ -1166,7 +1179,8 @@ String easeToText(BridgeSideInterp side) => switch (side) {
             '(${_number(field0.speed)},${_number(field0.influence)})',
       BridgeSideInterp_Dynamic(:final field0) => '${field0.kind.name}'
           '(${_directionText[field0.direction]},'
-          '${_number(field0.amplitude)},${_number(field0.period)})',
+          '${_number(field0.amplitude)},${_number(field0.period)}'
+          '${field0.damping == 10 ? '' : ',${_number(field0.damping)}'})',
       _ => 'linear',
     };
 
@@ -1200,16 +1214,17 @@ BridgeSideInterp easeFromText(String text) {
     if (!cell.startsWith('${kind.name}(') || !cell.endsWith(')')) continue;
     final parts =
         cell.substring(kind.name.length + 1, cell.length - 1).split(',');
-    if (parts.length != 3) break;
+    if (parts.length != 3 && parts.length != 4) break;
     final direction = _directionText.entries
         .where((e) => e.value == parts[0])
         .firstOrNull
         ?.key;
     final amplitude = double.tryParse(parts[1]);
     final period = double.tryParse(parts[2]);
-    if (direction == null || amplitude == null || period == null) break;
+    final damping = parts.length == 4 ? double.tryParse(parts[3]) : 10.0;
+    if (direction == null || amplitude == null || period == null || damping == null || !damping.isFinite) break;
     return BridgeSideInterp.dynamic_(BridgeDynamicSide(
-        kind: kind, direction: direction, amplitude: amplitude, period: period));
+        kind: kind, direction: direction, amplitude: amplitude, period: period, damping: damping));
   }
   return const BridgeSideInterp.linear();
 }
@@ -1452,17 +1467,19 @@ double _stepShare(SpeedCurve curve) => switch (curve) {
 ///
 /// The last point after a Hold span arrives at the held speed, so its own
 /// is kept on its outgoing side, which plays nothing.
+double envelopeSpeedAtKey(List<BridgeKeyframe> keys, int i) =>
+    switch (keys[i].interpOut) {
+      BridgeSideInterp_Bezier(:final field0)
+          when i == keys.length - 1 &&
+              i > 0 &&
+              speedCurveOf(keys[i - 1].interpOut) == SpeedCurve.hold =>
+        field0.speed,
+      _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
+    } *
+    100;
+
 List<double> envelopeSpeeds(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i < keys.length; i++)
-        switch (keys[i].interpOut) {
-          BridgeSideInterp_Bezier(:final field0)
-              when i == keys.length - 1 &&
-                  i > 0 &&
-                  speedCurveOf(keys[i - 1].interpOut) == SpeedCurve.hold =>
-            field0.speed,
-          _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
-        } *
-            100,
+      for (var i = 0; i < keys.length; i++) envelopeSpeedAtKey(keys, i),
     ];
 
 /// Keys carrying [speeds] (per cent, one per key), with the source positions
@@ -1882,17 +1899,6 @@ List<BridgeKeyframe> setEnvelopeSpeed(
   return (lo < dlo ? lo - pad : dlo, hi > dhi ? hi + pad : dhi);
 }
 
-/// The speed, in per cent, at which footage shows every one of its frames
-/// once: the comp's rate over the footage's, so 300 fps footage in a 24 fps
-/// comp is 8. Below it frames repeat, above it frames are skipped.
-///
-/// Null unless the footage is the faster of the two. Rates half a per cent
-/// apart count as the same, so 24 against 23.976 draws no guide beside 100%.
-double? everyFrameSpeed(double compFps, double footageFps) =>
-    compFps > 0 && footageFps > compFps * 1.005
-        ? compFps / footageFps * 100
-        : null;
-
 /// How near the every-frame guide a dragged point has to come to land on it,
 /// in pixels.
 const double envelopeSnapReach = 3;
@@ -2007,7 +2013,7 @@ BridgeSideInterp inheritedSide(BridgeSideInterp? facing) => switch (facing) {
 List<BridgeKeyframe> rowKeysOf(Iterable<BridgeScalar> axes) {
   final keyed = [
     for (final axis in axes)
-      if (axis case BridgeScalar_Keyframed(:final field0)) field0,
+      if (axis.baseCurve case BridgeScalar_Keyframed(:final field0)) field0,
   ];
   if (keyed.isEmpty) return const [];
   final lead = keyed.first;
@@ -2263,3 +2269,8 @@ BridgeKeyframe keyframeAmong(
         : inheritedSide(after?.interpIn ?? carried),
   );
 }
+
+double? everyFrameSpeed(double compFps, double footageFps) =>
+    compFps > 0 && footageFps > compFps * 1.005
+        ? compFps / footageFps * 100
+        : null;

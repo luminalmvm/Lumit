@@ -12,32 +12,28 @@
 //!
 //! Layout per the spec: `frames/<first two hex chars>/<hash>.kfr`, each file
 //! a small header (magic, version, dimensions, pixel format, colourspace)
-//! followed by the frame, packed as [`crate::pack`] says. Format 1, from before
-//! that, holds LZ4-compressed RGBA8 and is still read. The format field is there
-//! so a new kind of frame can join.
+//! followed by LZ4-compressed pixels. The first pixel format is RGBA8 (what
+//! the preview compositor produces today); fp16 planes join as a new format
+//! tag when the working format reaches the CPU, which is why the header
+//! carries a format field at all.
 
-use crate::pack;
-use std::borrow::Cow;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use twox_hash::XxHash3_64;
 
-const MAGIC: [u8; 4] = *b"KFR1";
-/// Pixel format tag: 8-bit RGBA, display-referred sRGB.
-const FORMAT_RGBA8: u32 = 1;
-const FORMAT_PACKED_RGBA8: u32 = 4;
-const FORMAT_PACKED_BGRA8: u32 = 5;
-const COLOURSPACE_SRGB: u32 = 1;
-/// Header: magic + format + colourspace + width + height (5 × 4 bytes).
-const HEADER_LEN: usize = 20;
-const SUM_LEN: usize = 8;
+pub mod codec;
+
+fn path_for(root: &Path, hash: u128) -> PathBuf {
+    let hex = format!("{hash:032x}");
+    root.join("frames")
+        .join(&hex[..2])
+        .join(format!("{hex}.kfr"))
+}
 
 pub struct Parked<'a> {
     pub hash: u128,
     pub width: u32,
     pub height: u32,
-    /// The frame, plain or packed ([`crate::pack`]).
     pub bytes: &'a [u8],
     pub bgra: bool,
     /// What the frame cost to render, in milliseconds. Feeds the
@@ -45,15 +41,6 @@ pub struct Parked<'a> {
     pub cost_ms: u32,
     /// The preview scale it was made at, in thousandths.
     pub scale_q: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiskFrame {
-    pub width: u32,
-    pub height: u32,
-    /// The frame, plain or packed ([`crate::pack`]).
-    pub bytes: Vec<u8>,
-    pub bgra: bool,
 }
 
 /// The sidecar cache folder for a project file: `<project>.lum-cache/`
@@ -109,6 +96,7 @@ pub struct DiskCache {
     /// presence, the byte total and the eviction order are all answered without
     /// walking the folder (docs/06 §5.4).
     index: crate::index::FrameIndex,
+    blocks: codec::Blocks,
 }
 
 impl DiskCache {
@@ -121,6 +109,14 @@ impl DiskCache {
     /// index counts as needing a rebuild, so an index that loses everything can
     /// never quietly orphan the files it forgot.
     pub fn open(root: PathBuf, cap_bytes: u64) -> Self {
+        Self::with_ledger(root, cap_bytes, lumit_budget::Ledger::new())
+    }
+
+    pub fn with_ledger(
+        root: PathBuf,
+        cap_bytes: u64,
+        ledger: std::sync::Arc<lumit_budget::Ledger>,
+    ) -> Self {
         let mut index = crate::index::FrameIndex::open(root.clone());
         let frames = root.join("frames");
         if index.needs_scan() && frames.is_dir() {
@@ -130,6 +126,7 @@ impl DiskCache {
             root,
             cap_bytes,
             index,
+            blocks: codec::Blocks::new(ledger),
         }
     }
 
@@ -156,17 +153,6 @@ impl DiskCache {
         self.index.write_snapshot();
     }
 
-    fn path_for(&self, hash: u128) -> PathBuf {
-        let hex = format!("{hash:032x}");
-        self.root
-            .join("frames")
-            .join(&hex[..2])
-            .join(format!("{hex}.kfr"))
-    }
-
-    /// Whether a frame is parked, from the index rather than the filesystem.
-    /// Contents unverified — corruption is discovered and discarded at load, and
-    /// a file deleted behind the cache's back is dropped from the index then too.
     pub fn contains(&self, hash: u128) -> bool {
         self.index.contains(hash)
     }
@@ -178,18 +164,11 @@ impl DiskCache {
             hash,
             width,
             height,
-            bytes,
             bgra,
+            bytes,
             cost_ms,
             scale_q,
         } = frame;
-        let packed = if pack::is_whole(bytes, width, height) {
-            Cow::Borrowed(bytes)
-        } else if let Some(packed) = pack::pack(bytes, width, height) {
-            Cow::Owned(packed)
-        } else {
-            return Vec::new();
-        };
         if self.index.contains(hash) {
             // Content-addressed: already present means identical. Count the ask
             // as use, so a frame kept alive by being wanted is not evicted as
@@ -197,38 +176,30 @@ impl DiskCache {
             self.index.touch(hash, crate::index::now_secs());
             return Vec::new();
         }
-        let path = self.path_for(hash);
+        let path = path_for(&self.root, hash);
         let Some(dir) = path.parent() else {
             return Vec::new();
         };
         if fs::create_dir_all(dir).is_err() {
             return Vec::new();
         }
-        let mut buf = Vec::with_capacity(HEADER_LEN + packed.len() + SUM_LEN);
-        buf.extend_from_slice(&MAGIC);
-        let format = if bgra {
-            FORMAT_PACKED_BGRA8
-        } else {
-            FORMAT_PACKED_RGBA8
+        let Some((header, buf)) = self.blocks.encode(width, height, bgra, bytes) else {
+            return Vec::new();
         };
-        buf.extend_from_slice(&format.to_le_bytes());
-        buf.extend_from_slice(&COLOURSPACE_SRGB.to_le_bytes());
-        buf.extend_from_slice(&width.to_le_bytes());
-        buf.extend_from_slice(&height.to_le_bytes());
-        buf.extend_from_slice(&packed);
-        buf.extend_from_slice(&XxHash3_64::oneshot(&buf).to_le_bytes());
-        // Write to a sibling temp name then rename, so a torn write can never
-        // look like a valid entry.
         let tmp = path.with_extension("kfr.tmp");
         let write = fs::File::create(&tmp)
-            .and_then(|mut f| f.write_all(&buf))
+            .and_then(|mut f| {
+                f.write_all(&header)?;
+                f.write_all(buf)?;
+                f.write_all(&codec::sum(&header, buf))
+            })
             .and_then(|()| fs::rename(&tmp, &path));
         match write {
             Ok(()) => {
                 self.index.put(
                     hash,
                     crate::index::IndexEntry {
-                        bytes: buf.len() as u64,
+                        bytes: (header.len() + buf.len() + codec::SUM) as u64,
                         cost_ms: cost_ms.max(1),
                         scale_q,
                         last_used: crate::index::now_secs(),
@@ -243,42 +214,25 @@ impl DiskCache {
         }
     }
 
-    /// Load a frame back, or None. Anything unreadable — bad magic, unknown
-    /// format, truncation, failed decompression, wrong pixel count — deletes
-    /// the entry and returns None (the spec's silent discard).
-    pub fn load(&mut self, hash: u128) -> Option<DiskFrame> {
-        let parsed = parse_kfr(&self.read(hash)?);
-        if parsed.is_none() {
-            self.remove(hash);
-        }
-        parsed
+    pub fn load(&mut self, hash: u128) -> Option<codec::Pixels> {
+        let result = self.blocks.read(&self.root, hash, false);
+        self.finish_read(hash, result.as_ref().err().copied());
+        result.ok()
     }
 
-    pub fn read(&mut self, hash: u128) -> Option<Vec<u8>> {
-        let path = self.path_for(hash);
-        let mut bytes = Vec::new();
-        if fs::File::open(&path)
-            .and_then(|mut f| f.read_to_end(&mut bytes))
-            .is_err()
-        {
-            // Not there, or unreadable. Either way the index must stop claiming
-            // it: a folder emptied by hand, or reclaimed by the operating
-            // system, would otherwise leave every entry promising a frame that
-            // cannot be served.
-            self.remove(hash);
-            return None;
+    pub fn finish_read(&mut self, hash: u128, miss: Option<codec::Miss>) {
+        match miss {
+            None => self.index.touch(hash, crate::index::now_secs()),
+            Some(codec::Miss::Invalid) => self.remove(hash),
+            Some(codec::Miss::Unavailable) => {}
         }
-        // Wanted, so no longer stale: this is what keeps a frame the user
-        // keeps returning to from being evicted ahead of one nobody asks for.
-        self.index.touch(hash, crate::index::now_secs());
-        Some(bytes)
     }
 
     /// Drop one entry (corruption discard, or external invalidation). The index
     /// forgets it whether or not the file was there to delete — a file removed
     /// behind the cache's back must not stay in the index promising a frame.
     pub fn remove(&mut self, hash: u128) {
-        let _ = fs::remove_file(self.path_for(hash));
+        let _ = fs::remove_file(path_for(&self.root, hash));
         self.index.remove(hash);
     }
 
@@ -286,6 +240,7 @@ impl DiskCache {
     /// the tier keeps working; only the frames go. Best-effort like everything
     /// here: a file that will not delete is left, and the next scan counts it.
     pub fn clear(&mut self) {
+        self.blocks.clear();
         let frames = self.root.join("frames");
         remove_named(&frames, 1, &[".kfr", ".kfr.tmp"]);
         // Whatever survived deletion is what the index should now describe, so
@@ -391,42 +346,6 @@ pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
     held
 }
 
-pub fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
-    if bytes.len() < HEADER_LEN || bytes[..4] != MAGIC {
-        return None;
-    }
-    let word = |i: usize| -> u32 {
-        let mut b = [0u8; 4];
-        b.copy_from_slice(&bytes[i..i + 4]);
-        u32::from_le_bytes(b)
-    };
-    if word(8) != COLOURSPACE_SRGB {
-        return None; // a future format: not ours to read, silently ignore
-    }
-    let (width, height) = (word(12), word(16));
-    let body = &bytes[HEADER_LEN..];
-    let (bytes, bgra) = match word(4) {
-        FORMAT_RGBA8 => {
-            let plain = lz4_flex::decompress_size_prepended(body).ok()?;
-            pack::is_plain(&plain, width, height).then_some((plain, false))?
-        }
-        format @ (FORMAT_PACKED_RGBA8 | FORMAT_PACKED_BGRA8) => {
-            let (body, _) = body.split_last_chunk::<SUM_LEN>()?;
-            let (held, sum) = bytes.split_last_chunk()?;
-            let whole = XxHash3_64::oneshot(held) == u64::from_le_bytes(*sum)
-                && pack::is_whole(body, width, height);
-            whole.then(|| (body.to_vec(), format == FORMAT_PACKED_BGRA8))?
-        }
-        _ => return None,
-    };
-    Some(DiskFrame {
-        width,
-        height,
-        bytes,
-        bgra,
-    })
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -461,35 +380,62 @@ mod tests {
         assert!(c.used_bytes() > 0);
         let f = c.load(42).unwrap();
         assert_eq!((f.width, f.height), (8, 4));
-        assert_eq!(*pack::pixels(&f.bytes, 8, 4).unwrap(), *rgba);
+        assert_eq!(f.bytes, rgba);
         assert!(c.known_hashes().contains(&42));
-    }
-
-    #[test]
-    fn a_frame_parked_before_packing_still_loads() {
-        let rgba = frame(8, 4, 3);
-        let mut file = MAGIC.to_vec();
-        for word in [FORMAT_RGBA8, COLOURSPACE_SRGB, 8, 4] {
-            file.extend_from_slice(&word.to_le_bytes());
+        let mut native = rgba.clone();
+        for pixel in native.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
         }
-        file.extend_from_slice(&lz4_flex::compress_prepend_size(&rgba));
-        let read = parse_kfr(&file).unwrap();
-        assert_eq!((read.width, read.height, read.bgra), (8, 4, false));
-        assert_eq!(read.bytes, rgba);
+        let mut second = parked(43, 8, 4, &native, 8);
+        second.bgra = true;
+        c.store(second);
+        for hash in [42, 43] {
+            let decoded = c.blocks.read(dir.path(), hash, true).unwrap();
+            assert_eq!(decoded.bytes, native);
+            assert_eq!(c.load(hash).unwrap().bytes, rgba);
+        }
+        let tight = lumit_budget::Ledger::with_budgets(32, 32);
+        let miss = codec::Blocks::new(tight).read(dir.path(), 43, true).err();
+        assert_eq!(miss, Some(codec::Miss::Unavailable));
+        c.finish_read(43, miss);
+        assert_eq!(c.load(43).unwrap().bytes, rgba);
     }
 
     #[test]
-    fn a_packed_frame_is_kept_as_it_is_with_its_channel_order() {
+    fn packed_preview_survives_reopen_and_rejects_bad_offsets() {
         let dir = tempfile::tempdir().unwrap();
+        let base = u32::from_le_bytes([127, 2, 129, 4]);
+        let mut bytes: Vec<u8> = [4u32, 5, 3, base, 0, base, 0]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        bytes.push(crate::preview::VERSION);
         let mut c = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
-        let packed = pack::pack(&frame(9, 5, 1), 9, 5).unwrap();
-        c.store(Parked {
-            bgra: true,
-            ..parked(3, 9, 5, &packed, 8)
-        });
-        let read = c.load(3).unwrap();
-        assert!(read.bgra);
-        assert_eq!(read.bytes, packed);
+        let mut saved = parked(45, 65, 1, &bytes, 8);
+        saved.bgra = true;
+        c.store(saved);
+        c.flush_index();
+        drop(c);
+        let mut reopened = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+        let native = reopened
+            .blocks
+            .read_preview(dir.path(), 45, true, u64::MAX)
+            .unwrap();
+        assert_eq!(native.bytes, bytes);
+        for limit in [0, 511] {
+            let bgra = reopened
+                .blocks
+                .read_preview(dir.path(), 45, true, limit)
+                .unwrap();
+            assert_eq!(bgra.bytes, [1, 2, 3, 4].repeat(65));
+        }
+        assert_eq!(reopened.load(45).unwrap().bytes, [3, 2, 1, 4].repeat(65));
+        let path = super::path_for(dir.path(), 45);
+        let mut damaged = std::fs::read(&path).unwrap();
+        damaged[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(path, damaged).unwrap();
+        assert!(reopened.load(45).is_none());
+        assert!(!reopened.contains(45));
     }
 
     #[test]
@@ -503,21 +449,27 @@ mod tests {
             .join("frames")
             .join(&hex[..2])
             .join(format!("{hex}.kfr"));
+        let mut bad_size = fs::read(&path).unwrap();
+        bad_size[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+        fs::write(&path, bad_size).unwrap();
+        assert!(c.load(7).is_none());
+        assert!(!path.exists());
         fs::write(&path, b"KFR1 garbage").unwrap();
         assert!(c.load(7).is_none());
         assert!(!path.exists(), "corrupt entry must be deleted");
         c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
         let mut torn = fs::read(&path).unwrap();
         let end = torn.len();
-        torn[end - SUM_LEN - 6..].fill(0);
+        torn[end - codec::SUM - 6..].fill(0);
         fs::write(&path, &torn).unwrap();
         assert!(
             c.load(7).is_none(),
             "its last pixels never reached the disk"
         );
         c.store(parked(7, 4, 4, &frame(4, 4, 1), 8));
-        torn[end - SUM_LEN - 6..].copy_from_slice(&fs::read(&path).unwrap()[end - SUM_LEN - 6..]);
-        torn[HEADER_LEN + 40] ^= 1;
+        torn[end - codec::SUM - 6..]
+            .copy_from_slice(&fs::read(&path).unwrap()[end - codec::SUM - 6..]);
+        torn[codec::HEADER + 8] ^= 1;
         fs::write(&path, &torn).unwrap();
         assert!(c.load(7).is_none(), "one wrong bit");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -747,11 +699,11 @@ mod tests {
         for hash in [1, 2] {
             c.store(parked(hash, 8, 8, &frame(8, 8, 1), 20));
         }
-        let shard = c.path_for(1).parent().unwrap().to_path_buf();
+        let shard = path_for(&c.root, 1).parent().unwrap().to_path_buf();
         fs::write(shard.join("mine.txt"), b"mine").unwrap();
         c.clear();
         assert!(c.is_empty() && c.used_bytes() == 0);
-        assert!(!c.path_for(1).exists() && !c.path_for(2).exists());
+        assert!(!path_for(&c.root, 1).exists() && !path_for(&c.root, 2).exists());
         assert!(shard.join("mine.txt").exists());
         c.store(parked(1, 8, 8, &frame(8, 8, 1), 20));
         assert!(c.load(1).is_some(), "the cache still works");

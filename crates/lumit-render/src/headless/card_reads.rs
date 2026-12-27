@@ -43,27 +43,16 @@ impl HeadlessRenderer {
         then: impl FnOnce(Result<Vec<Vec<u8>>, String>) + Send + 'static,
     ) {
         match scope_kinds(kinds) {
-            Ok(kinds) => {
-                let size = (prepared.texture.width(), prepared.texture.height());
-                self.scope.start_trace(
-                    &self.gpu,
-                    &kinds,
-                    colours.into(),
-                    &prepared.texture,
-                    size,
-                    move |traces| then(traces.map_err(|e| e.to_string())),
-                );
-            }
+            Ok(kinds) => self.scope.start_trace(
+                &self.gpu,
+                &kinds,
+                colours.into(),
+                &prepared.texture,
+                prepared.size(),
+                move |traces| then(traces.map_err(|e| e.to_string())),
+            ),
             Err(unknown) => then(Err(unknown)),
         }
-    }
-
-    pub fn hear_back(&self, wait: bool) {
-        self.gpu.device.poll(if wait {
-            wgpu::Maintain::Wait
-        } else {
-            wgpu::Maintain::Poll
-        });
     }
 
     fn trace_texture(
@@ -73,6 +62,7 @@ impl HeadlessRenderer {
         colours: [[u8; 3]; 5],
     ) -> Result<Vec<Vec<u8>>, String> {
         let kinds = scope_kinds(kinds)?;
+        self.gpu.flush();
         self.scope
             .trace(
                 &self.gpu,
@@ -99,6 +89,12 @@ impl HeadlessRenderer {
         (x, y, width, height): (u32, u32, u32, u32),
     ) -> Option<Vec<u8>> {
         let held = self.frame_textures.peek(&(key, bgra))?;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        if self.viewer_readers.contains(&held.texture) {
+            let colour = &self.parts.as_ref()?.colour;
+            let patch = colour.snapshot_region(&self.gpu, &held.texture, (x, y, width, height));
+            return colour.readback8(&self.gpu, &patch).ok();
+        }
         lumit_gpu::readback::read8(
             &self.gpu,
             &held.texture,

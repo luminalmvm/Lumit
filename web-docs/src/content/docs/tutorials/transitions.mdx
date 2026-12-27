@@ -7,20 +7,23 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-A [transition](/use/cutting/#fades-and-dissolves) runs across the overlap of two clips in the
-Cut timeline. The same ones can be keyed between two layers.
+A [transition](/use/cutting/#fades-and-dissolves) can reveal a title over the picture
+beneath it or change from one shot to the next. The same clip controls work in the
+NLE timeline and on expanded clips in the Compositing timeline. To try it on a title,
+drag **Linear wipe** from **Effects ▸ Transitions** to its free left edge. Click the
+transition strip to edit the wipe, then drag the strip to change its length.
 
-**1. Open the edit.** Switch to the **Cut** workspace on the strip at the right of the
+**1. Open the edit.** Switch to the **NLE** workspace on the strip at the right of the
 toolbar, and open the composition.
 
 **2. Put a whip pan on a cut.** Right-click a picture clip near the end that meets the next
-clip and choose **Transition ▸ Moves ▸ Move ▸ Whip left**. The two clips overlap by a second,
+clip and choose **Transition ▸ Moves ▸ Move ▸ Whip left**. The two clips overlap by the default duration,
 and the transition's rows open in [Effect controls](/panels/effect-controls/), marked
 **Transition**. With no spare media at the cut it is refused.
 
-<Shot file="transitions-cut-menu.webp" caption="A clip's Transition menu in the Cut timeline, open on Moves ▸ Move." eager/>
+<Shot file="transitions-cut-menu.webp" caption="A clip's Transition menu in the NLE timeline, open on Moves ▸ Move." eager/>
 
-<Shot file="transitions-cut-move.webp" caption="The whip part way through: the two clips overlapping in the Cut timeline, and the Move's rows in Effect controls, marked Transition." />
+<Shot file="transitions-cut-move.webp" caption="The whip part way through: the two clips overlapping in the NLE timeline, and the Move's rows in Effect controls, marked Transition." />
 
 **3. Set its length.** Right-click the overlap, choose **Length…** and type the length in
 frames.
@@ -70,7 +73,7 @@ layer's Move heading choose **Presets ▸** and that side's preset. The keys sta
 playhead and keep the length they were saved with.
 
 :::note[Not built]
-Saving a look from an overlap in the Cut timeline, or applying a saved one to it.
+Saving a look from an overlap in the NLE timeline, or applying a saved one to it.
 :::
 
 ## Related

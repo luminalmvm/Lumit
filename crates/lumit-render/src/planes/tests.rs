@@ -541,7 +541,9 @@ fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
     other.id = Uuid::now_v7();
     let on_layer = other.id;
     layer.effects.push(other);
-    layer.kind = LayerKind::Sequence { clips: vec![clip] };
+    layer.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
     let mut doc = Document::clone(&doc);
     doc.items.pop();
     doc.items.push(ProjectItem::Composition(comp.into()));

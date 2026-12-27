@@ -1,4 +1,5 @@
-mod delivery;
+use super::deliver::run;
+use super::format::AudioFormat;
 use super::*;
 use lumit_media::encode::VideoCodec;
 
@@ -21,67 +22,69 @@ pub(super) fn solid_doc(w: u32, h: u32) -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     }));
     let comp_id = Uuid::now_v7();
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: comp_id,
-        name: "Scene".into(),
-        width: w,
-        height: h,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![lumit_core::model::Layer {
-            graph: Default::default(),
+    doc.items.push(ProjectItem::Composition(
+        Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: comp_id,
+            name: "Scene".into(),
+            width: w,
+            height: h,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: CompDuration(Rational::new(5, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![lumit_core::model::Layer {
+                graph: Default::default(),
+                markers: Vec::new(),
+                id: Uuid::now_v7(),
+                name: "Solid".into(),
+                kind: LayerKind::Solid { def: solid_id },
+                in_point: CompTime(Rational::new(0, 1).unwrap()),
+                out_point: CompTime(Rational::new(5, 1).unwrap()),
+                start_offset: CompTime(Rational::new(0, 1).unwrap()),
+                transform: Default::default(),
+                matte: None,
+                parent: None,
+                label: 0,
+                volume_db: lumit_core::anim::Property::zero(),
+                pan: lumit_core::anim::Property::zero(),
+                audio_only: false,
+                audio_streams: Default::default(),
+                adjustment: false,
+                pitch_follows_speed: false,
+                audio_routes: Default::default(),
+                audio_gain_db: 0.0,
+                automation: Default::default(),
+                duck: None,
+                retime: None,
+                interpolation: Default::default(),
+                parked_flow: None,
+                grade_versions: None,
+                graph_inputs: None,
+                blend: Default::default(),
+                masks: Vec::new(),
+                paint: Vec::new(),
+                puppet: None,
+                effects: Vec::new(),
+                styles: Vec::new(),
+                switches: Switches::default(),
+                extra: serde_json::Map::new(),
+            }],
             markers: Vec::new(),
-            id: Uuid::now_v7(),
-            name: "Solid".into(),
-            kind: LayerKind::Solid { def: solid_id },
-            in_point: CompTime(Rational::new(0, 1).unwrap()),
-            out_point: CompTime(Rational::new(5, 1).unwrap()),
-            start_offset: CompTime(Rational::new(0, 1).unwrap()),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: Vec::new(),
-            styles: Vec::new(),
-            switches: Switches::default(),
+            motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    doc.items.push(ProjectItem::Composition(comp.into()));
+        }
+        .into(),
+    ));
     (Arc::new(doc), comp_id)
 }
 
@@ -100,8 +103,13 @@ fn gradient_doc(w: u32, h: u32) -> (Arc<Document>, Uuid) {
         };
         p.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(set));
     }
-    if let Some(comp) = doc.comp_mut(comp_id) {
-        comp.layers[0].effects.push(fx.clone());
+    for item in &mut doc.items {
+        if let ProjectItem::Composition(comp) = item {
+            if comp.id == comp_id {
+                let comp = std::sync::Arc::make_mut(comp);
+                comp.layers[0].effects.push(fx.clone());
+            }
+        }
     }
     (Arc::new(doc), comp_id)
 }
@@ -135,12 +143,73 @@ pub(super) fn run_now(
         &cancel,
         &AtomicBool::new(false),
         &mut Vec::new(),
+        None,
     ) {
         Err(e) if e.starts_with("export renderer:") => {
             lumit_gpu::no_adapter();
             None
         }
         other => Some(other),
+    }
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[test]
+#[ignore = "requires a Vulkan Video encode adapter"]
+fn rendered_vulkan_frames_round_trip_through_export() {
+    use lumit_core::model::ProjectItem;
+    use lumit_core::time::{CompTime, Rational};
+    use lumit_media::encode::VideoCodec;
+    let (mut doc, id) = solid_doc(320, 240);
+    let ProjectItem::Composition(comp) = Arc::make_mut(&mut doc).item_mut(id).unwrap() else {
+        unreachable!()
+    };
+    let comp = std::sync::Arc::make_mut(comp);
+    comp.layers[0].out_point = CompTime(Rational::new(8, 30).unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    for codec in [VideoCodec::H264, VideoCodec::Hevc] {
+        let path = dir.path().join(format!("{codec:?}.mp4"));
+        let mut setup = spec(ExportFormat::Video(codec), 320, 240);
+        setup.range = Some((0, 16));
+        let (tx, rx) = channel();
+        crate::vulkan_export::COPIES.with(|n| n.set(0));
+        run(
+            &doc,
+            id,
+            &[],
+            &path,
+            &setup,
+            &tx,
+            &AtomicBool::new(false),
+            &AtomicBool::new(false),
+            &mut Vec::new(),
+            None,
+        )
+        .unwrap();
+        assert!(rx
+            .try_iter()
+            .any(|e| matches!(e, ExportEvent::Encoder("Vulkan Video"))));
+        crate::vulkan_export::COPIES.with(|n| assert_eq!(n.get(), 16));
+        let index = lumit_media::index::build_frame_index(&path).unwrap();
+        assert_eq!(index.frame_count(), 16);
+        let mut decoded =
+            lumit_media::decode::VideoDecoder::open_with(&path, index, false).unwrap();
+        let mut reference = crate::headless::HeadlessRenderer::new().unwrap();
+        for frame in [0, 7, 8, 15] {
+            let (pixels, _, _) = reference
+                .render_preview(&doc, id, frame as u64, setup.render.quality, 1.0)
+                .unwrap();
+            let actual = decoded.frame_rgba(frame, None).unwrap();
+            let at = (120 * 320 + 160) * 4;
+            for c in at..at + 3 {
+                assert!(
+                    pixels[c].abs_diff(actual.rgba[c]) <= 5,
+                    "{codec:?} frame {frame}: expected {:?}, got {:?}",
+                    &pixels[at..at + 3],
+                    &actual.rgba[at..at + 3]
+                );
+            }
+        }
     }
 }
 
@@ -171,127 +240,7 @@ fn an_explicit_range_exports_exactly_its_frames_as_stills() {
     );
 }
 
-/// The derived Rec.709 RGB→XYZ matrix against the one BT.709 prints. The
-/// matrices are worked out from the published chromaticities rather than
-/// typed in, so this is the check that the derivation — and therefore
-/// every colour value below — is the standard's and not an invention.
-#[test]
-fn the_derived_primaries_matrices_match_the_published_ones() {
-    let close = |got: [[f64; 3]; 3], want: [[f64; 3]; 3], tol: f64, what: &str| {
-        for r in 0..3 {
-            for c in 0..3 {
-                assert!(
-                    (got[r][c] - want[r][c]).abs() < tol,
-                    "{what}[{r}][{c}]: {} vs published {}",
-                    got[r][c],
-                    want[r][c]
-                );
-            }
-        }
-    };
-    // ITU-R BT.709-6, §1.4.1 (the four-figure matrix it prints).
-    close(
-        rgb_to_xyz(&REC709_PRIMARIES),
-        [
-            [0.4124, 0.3576, 0.1805],
-            [0.2126, 0.7152, 0.0722],
-            [0.0193, 0.1192, 0.9505],
-        ],
-        5e-4,
-        "Rec.709 RGB→XYZ",
-    );
-    // ITU-R BT.2020-2.
-    close(
-        rgb_to_xyz(&REC2020_PRIMARIES),
-        [
-            [0.6370, 0.1446, 0.1689],
-            [0.2627, 0.6780, 0.0593],
-            [0.0000, 0.0281, 1.0610],
-        ],
-        5e-4,
-        "Rec.2020 RGB→XYZ",
-    );
-    // SMPTE EG 432-1 P3-D65, as the ICC "Display P3" profile publishes it.
-    close(
-        rgb_to_xyz(&DISPLAY_P3_PRIMARIES),
-        [
-            [0.4866, 0.2657, 0.1982],
-            [0.2290, 0.6917, 0.0793],
-            [0.0000, 0.0451, 1.0439],
-        ],
-        5e-4,
-        "Display P3 RGB→XYZ",
-    );
-    // And the composed 709→2020 matrix against ITU-R BT.2087-0's own.
-    close(
-        primaries_change(&REC709_PRIMARIES, &REC2020_PRIMARIES),
-        [
-            [0.6274, 0.3293, 0.0433],
-            [0.0691, 0.9195, 0.0114],
-            [0.0164, 0.0880, 0.8956],
-        ],
-        5e-4,
-        "Rec.709→Rec.2020",
-    );
-}
-
-#[test]
-fn each_colour_space_transforms_known_values() {
-    assert!(ColourSpace::SrgbRec709.transform().is_none());
-    assert!(ColourSpace::Ocio("x".into()).transform().is_none());
-
-    // sRGB 0.5 is 0.2140 linear (IEC 61966-2-1: ((0.5+0.055)/1.055)^2.4).
-    let lin = ColourSpace::Linear.transform().unwrap();
-    let out = lin.apply([0.5, 0.5, 0.5]);
-    for v in out {
-        assert!((v - 0.214_041).abs() < 1e-5, "linear: {v}");
-    }
-    // The same light through BT.709's OETF: 1.099·0.214041^0.45 − 0.099.
-    let r709 = ColourSpace::Rec709.transform().unwrap();
-    for v in r709.apply([0.5, 0.5, 0.5]) {
-        assert!((v - 0.450_189).abs() < 1e-5, "rec709: {v}");
-    }
-
-    // White and black survive every space: the primaries matrices take
-    // D65 white to D65 white by construction, which is the whole point of
-    // the scaling step in `rgb_to_xyz`.
-    for space in BUILT_IN_COLOUR_SPACES {
-        let Some(t) = space.transform() else { continue };
-        for v in t.apply([1.0, 1.0, 1.0]) {
-            assert!((v - 1.0).abs() < 1e-6, "{} moved white", space.label());
-        }
-        for v in t.apply([0.0, 0.0, 0.0]) {
-            assert!(v.abs() < 1e-9, "{} moved black", space.label());
-        }
-        let g = t.apply([0.5, 0.5, 0.5]);
-        assert!(
-            (g[0] - g[1]).abs() < 1e-9 && (g[1] - g[2]).abs() < 1e-9,
-            "{} tinted a neutral: {g:?}",
-            space.label()
-        );
-    }
-
-    // Saturated Rec.709 red is inside Rec.2020's gamut, so it becomes a
-    // *less* saturated 2020 triple — some green and blue appear, and the
-    // red drops. (BT.2087's first column: 0.6274, 0.0691, 0.0164.)
-    let r2020 = ColourSpace::Rec2020.transform().unwrap();
-    let red = r2020.apply([1.0, 0.0, 0.0]);
-    assert!(red[0] < 1.0 && red[0] > 0.75, "2020 red: {red:?}");
-    assert!(red[1] > 0.0 && red[1] < red[0], "2020 red: {red:?}");
-    assert!(red[2] > 0.0 && red[2] < red[1], "2020 red: {red:?}");
-
-    // Display P3 is wider than 709 but narrower than 2020, so the same
-    // red lands between the two.
-    let p3 = ColourSpace::DisplayP3.transform().unwrap();
-    let p3_red = p3.apply([1.0, 0.0, 0.0]);
-    assert!(
-        p3_red[0] > red[0],
-        "P3 is narrower than 2020, so 709 red should stay redder in it: {p3_red:?} vs {red:?}"
-    );
-    assert!(p3_red[0] < 1.0, "P3 red: {p3_red:?}");
-
-    assert_eq!(r2020.apply([0.3, 0.6, 0.9]), r2020.apply([0.3, 0.6, 0.9]));
-}
+mod spec_check;
 
 #[test]
 fn crop_maths_keeps_the_window_it_says_it_keeps() {
@@ -443,368 +392,273 @@ fn the_bitrate_choice_resolves_auto_manual_and_neither() {
     assert_eq!(sound.resolved_bitrate((1920, 1080), 60.0), None);
 }
 
+/// A sound file takes no picture settings (the owner's 2026-08-30 ruling).
+///
+/// The one that actually reached the file was solo: `honour_solo: false`
+/// clears every layer's solo switch, and the mixer counts solos across
+/// *all* layers, so a picture setting decided what a `.wav`
+/// contained. An audio-only spec now runs at the defaults, so the solos
+/// stand and the mix is the mix.
 #[test]
-fn render_overrides_clear_fx_and_solo_everywhere_or_nothing_at_all() {
+fn a_sound_file_takes_no_picture_settings() {
     let (doc, comp_id) = solid_doc(32, 16);
     let mut seeded = Document::clone(&doc);
     for item in &mut seeded.items {
         if let ProjectItem::Composition(c) = item {
-            let c = Arc::make_mut(c);
+            let c = std::sync::Arc::make_mut(c);
             for l in &mut c.layers {
-                l.switches.fx = true;
                 l.switches.solo = true;
             }
         }
     }
     let seeded = Arc::new(seeded);
 
-    assert!(apply_render_overrides(&seeded, &RenderOptions::default()).is_none());
-
-    let off = RenderOptions {
+    let picture_settings = RenderOptions {
         effects: false,
         honour_solo: false,
+        render_guides: true,
+        quality: crate::plan::Quality {
+            divisor: 4,
+            ..crate::plan::Quality::default()
+        },
         ..RenderOptions::default()
     };
-    let patched = apply_render_overrides(&seeded, &off).expect("something changed");
-    let layer = &patched.comp(comp_id).unwrap().layers[0];
-    assert!(!layer.switches.fx, "effects off clears the fx switch");
-    assert!(!layer.switches.solo, "solo ignored clears the solo switch");
-    let original = &seeded.comp(comp_id).unwrap().layers[0];
-    assert!(original.switches.fx && original.switches.solo);
-
-    let fx_only = RenderOptions {
-        effects: false,
-        ..RenderOptions::default()
+    let with_settings = |format| ExportSpec {
+        format,
+        render: picture_settings,
+        ..ExportSpec::default()
     };
-    let patched = apply_render_overrides(&seeded, &fx_only).unwrap();
-    let layer = &patched.comp(comp_id).unwrap().layers[0];
-    assert!(!layer.switches.fx && layer.switches.solo);
+
+    let sound = with_settings(ExportFormat::Audio(AudioFormat::Wav));
+    assert_eq!(
+        sound.render_options(),
+        RenderOptions::default(),
+        "a sound file draws nothing, so it takes no drawing settings"
+    );
+    assert!(
+        apply_render_overrides(&seeded, &sound.render_options()).is_none(),
+        "so the mix is made from the document as it stands"
+    );
+    assert!(
+        seeded.comp(comp_id).unwrap().layers[0].switches.solo,
+        "and the solo the mixer counts is still there"
+    );
+
+    let video = with_settings(ExportFormat::Video(lumit_media::encode::VideoCodec::H264));
+    assert_eq!(video.render_options(), picture_settings);
+    let patched = apply_render_overrides(&seeded, &video.render_options())
+        .expect("a picture export still honours what was asked of it");
+    assert!(!patched.comp(comp_id).unwrap().layers[0].switches.solo);
 }
 
-fn nested_guide_doc() -> (Arc<Document>, Uuid, Uuid, Uuid) {
-    use lumit_core::model::{Composition, LayerKind, LinearColour};
-    use lumit_core::time::{Duration as CompDuration, FrameRate, Rational};
-    let (doc, inner_id) = solid_doc(32, 16);
-    let mut doc = Document::clone(&doc);
+#[test]
+fn the_audio_options_reach_the_written_file() {
+    let (doc, comp) = solid_doc(32, 16);
+    let dir = tempfile::tempdir().unwrap();
+    for (format, ext) in [(AudioFormat::Wav, "wav"), (AudioFormat::M4a, "m4a")] {
+        for rate in EXPORT_AUDIO_RATES.iter().copied() {
+            for depth in AudioDepth::ALL {
+                for layout in AudioLayout::ALL {
+                    let mut sp = spec(ExportFormat::Audio(format), 32, 16);
+                    sp.include_audio = true;
+                    sp.range = Some((0, 30));
+                    sp.audio_rate = rate;
+                    sp.audio_depth = depth;
+                    sp.audio_layout = layout;
+                    // AAC has no sample width, so only the default stands
+                    // there — that refusal is its own test below.
+                    if sp.check().is_err() {
+                        continue;
+                    }
+                    let path = dir.path().join(format!(
+                        "mix-{ext}-{rate}-{}-{}.{ext}",
+                        depth.bits(),
+                        layout.channels()
+                    ));
+                    let (tx, _rx) = channel();
+                    let cancel = AtomicBool::new(false);
+                    run(
+                        &doc,
+                        comp,
+                        &[],
+                        &path,
+                        &sp,
+                        &tx,
+                        &cancel,
+                        &AtomicBool::new(false),
+                        &mut Vec::new(),
+                        None,
+                    )
+                    .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
 
-    // The nested comp gains a guide layer above its solid.
-    let inner_guide = Uuid::now_v7();
-    // Half-opaque, so a guide layer over the whole frame does not occlude
-    // what is under it — the occlusion cull would hide the nested comp
-    // from the draw list and the test would prove nothing.
-    let mut template = doc.comp(inner_id).unwrap().layers[0].clone();
-    template.transform.opacity = lumit_core::anim::Property::fixed(50.0);
-    let template = template;
-    if let Some(c) = doc.comp_mut(inner_id) {
-        let mut g = template.clone();
-        g.id = inner_guide;
-        g.name = "Inner guide".into();
-        g.switches.guide = true;
-        c.layers.insert(0, g);
-    }
-
-    let outer_guide = Uuid::now_v7();
-    let mut precomp = template.clone();
-    precomp.transform.opacity = lumit_core::anim::Property::fixed(100.0);
-    precomp.id = Uuid::now_v7();
-    precomp.name = "Nested".into();
-    precomp.kind = LayerKind::Precomp { comp: inner_id };
-    let mut guide = template.clone();
-    guide.id = outer_guide;
-    guide.name = "Outer guide".into();
-    guide.switches.guide = true;
-    let outer_id = Uuid::now_v7();
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: outer_id,
-        name: "Outer".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![guide, precomp],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    doc.items.push(ProjectItem::Composition(comp.into()));
-    (Arc::new(doc), outer_id, outer_guide, inner_guide)
-}
-
-fn nested_comp_of(doc: &Arc<Document>, outer: Uuid) -> Uuid {
-    doc.comp(outer)
-        .unwrap()
-        .layers
-        .iter()
-        .find_map(|l| match l.kind {
-            lumit_core::model::LayerKind::Precomp { comp } => Some(comp),
-            _ => None,
-        })
-        .unwrap()
-}
-
-/// A two-level document for the motion-blur override: an outer comp
-/// holding a Precomp of [`solid_doc`]'s comp, both comp masters off, and
-/// the solid inside the nested comp **checked** for blur. Moving, so the
-/// sub-frame samples are genuinely different placements rather than the
-/// same one sixteen times. Answers the outer comp id and the nested one.
-fn checked_blur_doc() -> (Arc<Document>, Uuid, Uuid) {
-    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-    use lumit_core::model::{Composition, LayerKind, LinearColour};
-    use lumit_core::time::{Duration as CompDuration, FrameRate, Rational};
-    let (doc, inner_id) = solid_doc(32, 16);
-    let mut doc = Document::clone(&doc);
-
-    let mut template = doc.comp(inner_id).unwrap().layers[0].clone();
-    for item in &mut doc.items {
-        if let ProjectItem::Composition(c) = item {
-            if c.id == inner_id {
-                let c = Arc::make_mut(c);
-                for l in &mut c.layers {
-                    l.switches.motion_blur = true;
-                    // A layer standing still smears into itself, which no
-                    // test could tell from not smearing at all.
-                    let key = |t: i64, value: f64| Keyframe {
-                        time: Rational::new(t, 1).unwrap(),
-                        value,
-                        interp_in: SideInterp::Linear,
-                        interp_out: SideInterp::Linear,
-                    };
-                    l.transform.position_x = Property {
-                        animation: Animation::Keyframed(vec![key(0, 0.0), key(5, 400.0)]),
-                        extra: serde_json::Map::new(),
-                    };
+                    let probe = lumit_media::probe::probe(&path).unwrap();
+                    let audio = probe.audio.expect("it is all sound");
+                    assert_eq!(
+                        (audio.sample_rate as u32, audio.channels as u16),
+                        (rate, layout.channels()),
+                        "{ext} at {rate} Hz, {:?}",
+                        layout
+                    );
+                    if format == AudioFormat::Wav {
+                        let want = match depth {
+                            AudioDepth::Sixteen => "pcm_s16le",
+                            AudioDepth::TwentyFour => "pcm_s24le",
+                            AudioDepth::Float => "pcm_f32le",
+                        };
+                        assert_eq!(audio.codec, want);
+                    }
+                    assert!(
+                        (probe.duration_seconds - 1.0).abs() < 0.05,
+                        "one second, not {}",
+                        probe.duration_seconds
+                    );
                 }
-                template = c.layers[0].clone();
             }
         }
     }
-
-    let mut precomp = template.clone();
-    precomp.id = Uuid::now_v7();
-    precomp.name = "Nested".into();
-    precomp.kind = LayerKind::Precomp { comp: inner_id };
-    let outer_id = Uuid::now_v7();
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: outer_id,
-        name: "Outer".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![precomp],
-        markers: Vec::new(),
-        // Off, like the nested one: the point of *On for checked layers*
-        // is that it reaches a master that is off at every depth.
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    doc.items.push(ProjectItem::Composition(comp.into()));
-    (Arc::new(doc), outer_id, inner_id)
-}
-
-/// The blur the one shared helper works out for a comp and a
-/// layer: what the preview draws and what the export draws, from the same
-/// call, so this test reads the picture rather than the switches.
-fn blur_samples(doc: &Document, comp_id: Uuid) -> usize {
-    let comp = doc.comp(comp_id).unwrap();
-    let context = Arc::new(lumit_core::expression::ExpressionContext::detached());
-    crate::build::motion_blur::copies(comp, &comp.layers[0], 0.5, context)
-}
-
-#[test]
-fn the_motion_blur_override_reaches_every_comp_in_the_walk() {
-    let (doc, outer_id, inner_id) = checked_blur_doc();
-
-    assert!(
-        apply_render_overrides(&doc, &RenderOptions::default()).is_none(),
-        "the comp's own setting is passthrough, so nothing is copied"
-    );
-    assert_eq!(blur_samples(&doc, inner_id), 0);
-
-    let on = RenderOptions {
-        motion_blur: MotionBlurOverride::OnForChecked,
-        ..RenderOptions::default()
-    };
-    let delivery = apply_render_overrides(&doc, &on).expect("the masters change");
-    for comp in [outer_id, inner_id] {
-        assert!(
-            delivery.comp(comp).unwrap().motion_blur.enabled,
-            "the master goes on in every comp, nested ones included"
-        );
-    }
-    assert!(
-        delivery.comp(inner_id).unwrap().layers[0]
-            .switches
-            .motion_blur,
-        "the per-layer checks are what the phrase honours, so they stand"
-    );
-    assert_eq!(blur_samples(&delivery, inner_id), 16);
-    assert!(!doc.comp(inner_id).unwrap().motion_blur.enabled);
-
-    let mut seeded = Document::clone(&delivery);
-    for item in &mut seeded.items {
-        if let ProjectItem::Composition(c) = item {
-            Arc::make_mut(c).motion_blur.enabled = true;
-        }
-    }
-    let seeded = Arc::new(seeded);
-    assert_eq!(blur_samples(&seeded, inner_id), 16);
-    let off = RenderOptions {
-        motion_blur: MotionBlurOverride::OffForAll,
-        ..RenderOptions::default()
-    };
-    let delivery = apply_render_overrides(&seeded, &off).expect("the masters change back");
-    for comp in [outer_id, inner_id] {
-        assert!(!delivery.comp(comp).unwrap().motion_blur.enabled);
-    }
-    assert!(
-        !delivery.comp(inner_id).unwrap().layers[0]
-            .switches
-            .motion_blur,
-        "*for all layers* clears the checks too, not just the one gate"
-    );
-    assert_eq!(blur_samples(&delivery, inner_id), 0);
-}
-
-/// A comp whose one footage layer blends between source frames: 24fps
-/// media in a 30fps comp, so the moment asked for lands between two frames
-/// the file has. Answers the document, the comp and the probes.
-fn blending_footage_doc() -> (
-    Arc<Document>,
-    Uuid,
-    std::collections::HashMap<Uuid, crate::source::SourceProbe>,
-) {
-    use lumit_core::model::{
-        Composition, FootageItem, LayerKind, LinearColour, MediaRef, Switches,
-    };
-    use lumit_core::time::{Duration as CompDuration, FrameRate, Rational};
-    let mut doc = Document::new();
-    let item = Uuid::now_v7();
-    doc.items.push(ProjectItem::Footage(FootageItem {
-        sequence: None,
-        id: item,
-        name: "shot.mp4".into(),
-        media: MediaRef {
-            relative_path: "shot.mp4".into(),
-            absolute_path: "shot.mp4".into(),
-            fingerprint: None,
-            extra: serde_json::Map::new(),
-        },
-        extra: serde_json::Map::new(),
-        colour_space: None,
-        source_layer: None,
-        interpretation: Default::default(),
-    }));
-    let (solid, comp_id) = solid_doc(32, 16);
-    let mut layer = solid.comp(comp_id).unwrap().layers[0].clone();
-    layer.kind = LayerKind::Footage { item };
-    layer.interpolation = Interpolation::Blend;
-    layer.switches = Switches::default();
-    let comp_id = Uuid::now_v7();
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: comp_id,
-        name: "Scene".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    doc.items.push(ProjectItem::Composition(comp.into()));
-    let mut probes = std::collections::HashMap::new();
-    probes.insert(
-        item,
-        crate::source::SourceProbe::Video {
-            fps: 24.0,
-            width: 32,
-            height: 16,
-            frames: 120,
-            audio: false,
-        },
-    );
-    (Arc::new(doc), comp_id, probes)
-}
-
-fn plan_blends(doc: &Document, comp_id: Uuid, probes: &dyn crate::source::SourceProbes) -> bool {
-    let comp = doc.comp(comp_id).unwrap();
-    crate::plan::plan_comp_frame(doc, comp, 0.05, crate::plan::Quality::default(), probes)
-        .iter()
-        .any(|job| job.blend.is_some())
-}
-
-#[test]
-fn the_retime_blend_override_stops_the_blend_and_the_default_never_copies() {
-    let (doc, comp_id, probes) = blending_footage_doc();
-
-    assert!(
-        apply_render_overrides(&doc, &RenderOptions::default()).is_none(),
-        "current settings is passthrough, so nothing is copied"
-    );
-    assert!(
-        plan_blends(&doc, comp_id, &probes),
-        "the scenario has to blend before the override can stop it"
-    );
-
-    let off = RenderOptions {
-        retime_blend: RetimeBlendOverride::OffForAll,
-        ..RenderOptions::default()
-    };
-    let delivery = apply_render_overrides(&doc, &off).expect("the policy changes");
-    assert_eq!(
-        delivery.comp(comp_id).unwrap().layers[0].interpolation,
-        Interpolation::Nearest
-    );
-    assert!(
-        !plan_blends(&delivery, comp_id, &probes),
-        "off for all layers asks the decoder for whole source frames"
-    );
-    assert_eq!(
-        doc.comp(comp_id).unwrap().layers[0].interpolation,
-        Interpolation::Blend
-    );
 }
 
 mod alpha;
 mod crop;
+
+#[test]
+fn a_sixteen_bit_still_export_runs_end_to_end() {
+    let (doc, comp) = solid_doc(32, 16);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.png");
+    let mut sp = spec(
+        ExportFormat::Images(lumit_media::encode::ImageFormat::Png),
+        32,
+        16,
+    );
+    sp.range = Some((0, 2));
+    sp.depth = BitDepth::Sixteen;
+    sp.channels = Channels::RgbAlpha;
+    sp.alpha = AlphaMode::Straight;
+    let Some(result) = run_now(&doc, comp, &path, &sp) else {
+        return;
+    };
+    result.expect("export runs");
+    for n in 1..=2 {
+        let frame = lumit_media::encode::sequence_frame_path(&path, n);
+        let probe = lumit_media::probe::probe(&frame).unwrap();
+        let video = probe.video.expect("frame {n} reads back");
+        assert_eq!((video.width, video.height), (32, 16));
+    }
+}
+
+/// A smooth float gradient exported at sixteen bits carries **more than
+/// 256 distinct values a channel** — the assertion that fails on the old
+/// widened path, where every value was a multiple of 257 and there were
+/// never more than 256 of them (the recorded ceiling).
+///
+/// These are the two calls `run`'s frame loop makes at that depth, in that
+/// order, so the bytes counted here are the bytes the file gets; the file
+/// itself is proven by `a_sixteen_bit_still_export_runs_end_to_end`.
+#[test]
+fn a_sixteen_bit_export_carries_more_than_eight_bits_of_a_gradient() {
+    let (doc, comp_id) = gradient_doc(512, 512);
+    let mut renderer = match crate::headless::HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let quality = crate::plan::Quality::default();
+    let (deep, w, h) = renderer
+        .render_preview16(&doc, comp_id, 0, quality)
+        .expect("the deep read-back runs");
+    assert_eq!((w, h), (512, 512));
+    let bytes = pack_frame(&deep, Channels::RgbAlpha, AlphaMode::Premultiplied, None);
+    assert_eq!(bytes.len(), deep.len() * 2, "two bytes a channel");
+    let reds: Vec<u16> = bytes
+        .chunks_exact(8)
+        .map(|px| u16::from_le_bytes([px[0], px[1]]))
+        .collect();
+    let distinct: std::collections::BTreeSet<u16> = reds.iter().copied().collect();
+    assert!(
+        distinct.len() > 256,
+        "a sixteen-bit gradient must hold more than eight bits' worth: {} values",
+        distinct.len()
+    );
+    assert!(
+        reds.iter().any(|v| v % 257 != 0),
+        "values no widened byte could produce"
+    );
+
+    // The same frame at eight bits cannot, by construction — which is why
+    // widening it was a ceiling rather than an implementation.
+    let (shallow, _, _) = renderer
+        .render_preview(&doc, comp_id, 0, quality, 1.0)
+        .expect("the eight-bit read-back runs");
+    let shallow: std::collections::BTreeSet<u8> = shallow.chunks_exact(4).map(|px| px[0]).collect();
+    assert!(shallow.len() <= 256);
+}
+
+/// The file says what it is. An mp4 carries a `colr` box in `nclx` form —
+/// three ISO/IEC 23091-2 code points, sixteen bits each — and a player
+/// that cannot read it has to guess, which is how a wide-gamut delivery
+/// comes back looking wrong. Exported twice, the bytes are identical, so
+/// the colour transform costs the export nothing in determinism.
+#[test]
+fn the_colour_space_reaches_the_containers_colr_box() {
+    /// The `(primaries, transfer, matrix)` of the file's `colr` box.
+    fn nclx(bytes: &[u8]) -> Option<(u16, u16, u16)> {
+        let at = bytes
+            .windows(8)
+            .position(|w| &w[..4] == b"colr" && &w[4..] == b"nclx")?;
+        let p = at + 8;
+        let be = |i: usize| u16::from_be_bytes([bytes[i], bytes[i + 1]]);
+        (bytes.len() > p + 6).then(|| (be(p), be(p + 2), be(p + 4)))
+    }
+
+    let (doc, comp) = solid_doc(32, 16);
+    let dir = tempfile::tempdir().unwrap();
+
+    // The default space: Rec.709 primaries (1), transfer (1) and
+    // matrix (1).
+    let plain = dir.path().join("srgb.mp4");
+    let mut sp = spec(ExportFormat::Video(VideoCodec::H264), 32, 16);
+    sp.range = Some((0, 5));
+    let Some(result) = run_now(&doc, comp, &plain, &sp) else {
+        return;
+    };
+    result.expect("export runs");
+    let bytes = std::fs::read(&plain).unwrap();
+    assert_eq!(
+        nclx(&bytes),
+        Some((1, 1, 1)),
+        "the default export states Rec.709"
+    );
+    let at = bytes.windows(4).position(|w| w == b"nclx").unwrap();
+    assert_eq!(bytes[at + 10] & 0x80, 0, "and limited range");
+
+    // Rec.2020: primaries 9, the BT.2020 ten-bit curve 14, the
+    // non-constant-luminance matrix 9.
+    let wide = dir.path().join("rec2020.mp4");
+    sp.colour_space = ColourSpace::Rec2020;
+    run_now(&doc, comp, &wide, &sp)
+        .expect("the pipeline was there a moment ago")
+        .expect("export runs");
+    let wide_bytes = std::fs::read(&wide).unwrap();
+    assert_eq!(nclx(&wide_bytes), Some((9, 14, 9)), "Rec.2020 is stated");
+
+    // The pixels changed too, not just the label — a file that says 2020
+    // and carries 709 numbers is exactly the lie the tag exists to stop.
+    assert_ne!(bytes, wide_bytes, "the transform reached the picture");
+
+    let again = dir.path().join("rec2020-again.mp4");
+    run_now(&doc, comp, &again, &sp)
+        .expect("the pipeline was there a moment ago")
+        .expect("export runs");
+    assert_eq!(
+        wide_bytes,
+        std::fs::read(&again).unwrap(),
+        "two runs of one spec write the same bytes"
+    );
+}
+
 mod default_tags;
-mod spec_check;
+mod overrides;
 mod viewer_projection;

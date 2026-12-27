@@ -22,16 +22,21 @@
 //! cheaper than one decoded at 4K and thrown away.
 
 use crate::decode::{CompJob, Cut};
+use crate::overlap::under_incoming;
 use crate::source::SourceProbes;
-use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
+use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
 mod collect;
 pub(crate) mod comp_clips;
+mod graph;
+mod inputs;
+use graph::{collect_placed_graph, nested_graph_jobs};
 mod graph_time;
+mod media_requirements;
 mod media_source;
-mod moments;
+pub(crate) mod moments;
 mod outside;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
@@ -303,55 +308,10 @@ pub struct PlanContext<'a> {
     pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
+    media: &'a media_requirements::MediaRequirements<'a>,
     pub(crate) between: &'a [f64],
     pub(crate) filed: Option<f64>,
     pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
-}
-
-/// The neighbour frames a Precomp or adjustment layer's stack reads at layer
-/// time `lt`, each with whether a flow consumer wants motion measured against
-/// it. These layers have no decoded frames, so their picture is built again at
-/// each offset. The planner and the builder both ask here, so the footage one
-/// fetches is the footage the other draws. Empty for a stack that reads only
-/// its own frame.
-///
-/// The second half of each entry is the key each field measured against that
-/// picture is filed under and how it is wanted, empty when nothing measures
-/// it. On the frame before a cut (`crosses`, asked per offset) Motion blur is
-/// measured a frame back and filed as its own `1` turned round, so the next
-/// shot is never read as motion.
-pub(crate) fn rebuild_offsets(
-    layer: &lumit_core::model::Layer,
-    lt: f64,
-    comp_dt: f64,
-    crosses: impl Fn(i32) -> bool,
-) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
-    let fx_on = layer.switches.fx;
-    let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(&layer.effects, fx_on, crosses);
-    let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
-    if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, fx_on) {
-        // Asked at the layer's frame, as a footage layer's window is.
-        offsets.extend(lumit_core::fx::temporal::stack_temporal_window(
-            &layer.effects,
-            fx_on,
-            lt / comp_dt,
-            1.0 / comp_dt,
-        ));
-    }
-    offsets.retain(|&o| o != 0);
-    offsets.sort_unstable();
-    offsets.dedup();
-    offsets
-        .into_iter()
-        .map(|o| (o, flow_fields_on(&flow, o)))
-        .collect()
-}
-
-/// How far comp time `tau` is from the frame time `t`, in comp frames: the
-/// key a clip's picture at another moment is filed under and found by
-/// ([`CompLayerPixels::shutter`](crate::decode::CompLayerPixels::shutter)).
-pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
-    (tau - t) / comp_dt
 }
 
 fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
@@ -387,294 +347,11 @@ pub fn collect_comp_jobs(
     if crate::cancel::requested() {
         return;
     }
-    // **A node graph composition** (docs/impl/node-graph-comp.md §2.1). It has
-    // no layers, so the walk below would find nothing: what it has is Read
-    // boxes, each the layer it behaves like, and each planned by that layer.
     if let Some(graph) = &comp.graph {
-        // Viewed on its own or placed as a Precomp layer, so a picture Input's
-        // preview item is drawn and has to be decoded (§5.11).
-        let drawn: Vec<f64> = ctx.filed.map(|_| t).into_iter().collect();
-        let moments = &[&drawn, moments].concat()[..];
-        let t = ctx.filed.unwrap_or(t);
-        let ctx = &PlanContext {
-            filed: None,
-            ..*ctx
-        };
-        if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) {
-            let clock = lumit_core::comp_graph::time::Clock::of(comp);
-            let values = |at| ctx.inputs.map_or_else(Vec::new, |inputs| inputs(at));
-            let times = (t, moments);
-            graph_time::collect(
-                ctx,
-                (comp, graph),
-                (&values, false),
-                clock,
-                times,
-                jobs,
-                visited,
-            );
-        } else {
-            collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
-        }
+        collect_placed_graph(ctx, (comp, graph), t, moments, jobs, visited);
         return;
     }
     collect::walk(ctx, comp, t, moments, jobs, visited, spliced);
-}
-
-/// The decode jobs a **node graph's** Read boxes need (docs/impl/
-/// node-graph-comp.md §2.1): one per Read of footage, keyed by the box's own
-/// id - which is what the draw builder looks its pixels up by - and a
-/// recursion into a Read of a comp under the guard a Precomp layer takes.
-///
-/// A Read box is a layer at default placement with no Retime, no effects and
-/// no interpolation of its own, so everything the layer walk does beyond the
-/// frame pick is inert here: no Posterize hold, no accumulation shutter, no
-/// temporal neighbours, no flow. What is left is the proxy resolution, the
-/// slate and the frame pick, and those are the walk's own three.
-///
-/// A picture Input's **preview item** is planned by the same road, since it
-/// draws as a Read of that item - unless `pictures_fed` says a host is feeding
-/// the pictures, where no preview stands in and nothing of it is decoded
-/// (§5.11).
-///
-/// `moments` are [`collect_comp_jobs`]'s: the other times a temporal effect
-/// further up builds this comp again at.
-#[allow(clippy::too_many_arguments)]
-fn collect_graph_jobs(
-    ctx: &PlanContext<'_>,
-    comp: &Composition,
-    graph: &lumit_core::comp_graph::CompGraph,
-    t: f64,
-    moments: &[f64],
-    jobs: &mut Vec<CompJob>,
-    visited: &mut Vec<Uuid>,
-    pictures_fed: bool,
-) {
-    let PlanContext {
-        doc,
-        shared,
-        quality,
-        probes,
-        held,
-        ..
-    } = *ctx;
-    // Only what the Output reaches is fetched, and a Switch whose Index the box
-    // alone settles, the same at every moment, is followed down the socket it
-    // shows. A wired Index is only known to the builder, so all of its sockets
-    // are fetched.
-    let picks: Vec<(Uuid, i64)> = graph
-        .nodes
-        .iter()
-        .filter_map(|node| match node {
-            lumit_core::comp_graph::GraphNode::Fx(inst)
-                if inst.effect.match_name == lumit_core::comp_graph::SWITCH =>
-            {
-                let at = graph.plain_switch_index(inst, t)?;
-                moments
-                    .iter()
-                    .all(|m| graph.plain_switch_index(inst, *m) == Some(at))
-                    .then_some((inst.id, at))
-            }
-            _ => None,
-        })
-        .collect();
-    let live = graph
-        .output_id()
-        .map(|output| graph.cone_picked(output, &picks))
-        .unwrap_or_default();
-    for node in graph.nodes.iter().filter(|n| live.contains(&n.id())) {
-        // A nested Node graph box lowers the graph it names into this plan
-        // (§2.3), so the inner Read boxes' footage is planned here too.
-        if let lumit_core::comp_graph::GraphNode::Fx(inst) = node {
-            let host = graph_time::Host {
-                comp,
-                layer: None,
-                t,
-                between: ctx.between,
-            };
-            nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
-            continue;
-        }
-        let (id, item) = match node {
-            lumit_core::comp_graph::GraphNode::Read { id, item, .. } => (id, item),
-            lumit_core::comp_graph::GraphNode::Input { id, input } => {
-                match input.preview.as_ref().filter(|_| !pictures_fed) {
-                    Some(item) => (id, item),
-                    None => continue,
-                }
-            }
-            _ => continue,
-        };
-        // An item somebody deleted, or a folder: the box draws transparent and
-        // has nothing to decode.
-        let Some(project_item) = doc.item(*item) else {
-            continue;
-        };
-        let Some(layer) = lumit_core::comp_graph::read_layer(*id, project_item, comp) else {
-            continue;
-        };
-        match &layer.kind {
-            LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
-                    continue;
-                }
-                let Some(nested) = doc.comp(*nested_id) else {
-                    continue;
-                };
-                // A held nested frame wants no decodes: the realiser will
-                // serve the texture and never look at the pixels. A rebuild
-                // at another moment is made from pixels, as a Precomp's is.
-                if moments.is_empty()
-                    && held
-                        .zip(shared)
-                        .is_some_and(|(held, read)| held(read, nested, t, None, ctx.chain))
-                {
-                    continue;
-                }
-                visited.push(*nested_id);
-                let ctx = &PlanContext {
-                    inputs: None,
-                    ..*ctx
-                };
-                collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false);
-                visited.pop();
-            }
-            LayerKind::Footage { item } => {
-                let Some((media, probe)) = crate::source::effective_media(doc, probes, *item)
-                else {
-                    continue;
-                };
-                // Missing media still draws (docs/07 §3.3): a slate at comp
-                // size, because a file we cannot open has no size to report.
-                if probe.slates() {
-                    jobs.push(CompJob {
-                        channels: None,
-                        layer: *id,
-                        at: t,
-                        item: *item,
-                        source: media_source(doc, *item, media),
-                        source_frame: 0,
-                        target_width: None,
-                        natural_w: comp.width,
-                        natural_h: comp.height,
-                        blend: None,
-                        flow: None,
-                        temporal: Vec::new(),
-                        flow_neighbours: Vec::new(),
-                        slate: true,
-                        shutter: Vec::new(),
-                        shutter_flow: None,
-                        cuts: Vec::new(),
-                    });
-                    continue;
-                }
-                // Not probed yet, or audio-only: no picture. Retried once the
-                // probe lands.
-                let Some((fps, nat_w, nat_h, src_frames)) = probe.video() else {
-                    continue;
-                };
-                let (source_frame, blend) =
-                    lumit_core::pixels::frame_pick(t, fps, src_frames, false, None);
-                // A Read plays its file at comp time, at every moment too.
-                let mut shutter = Vec::new();
-                let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                let read = moments.iter().map(|&tau| {
-                    (
-                        moment_offset(tau, t, comp_dt),
-                        tau,
-                        moments::has(ctx.between, tau),
-                    )
-                });
-                moments::push_moments(&mut shutter, read, (fps, None), src_frames);
-                jobs.push(CompJob {
-                    channels: None,
-                    layer: *id,
-                    at: t,
-                    item: *item,
-                    source: media_source(doc, *item, media),
-                    source_frame,
-                    target_width: quality.target_width(nat_w),
-                    natural_w: nat_w,
-                    natural_h: nat_h,
-                    blend,
-                    flow: None,
-                    temporal: Vec::new(),
-                    flow_neighbours: Vec::new(),
-                    slate: false,
-                    shutter,
-                    shutter_flow: None,
-                    cuts: Vec::new(),
-                });
-            }
-            // A solid rasterises where it is drawn, and no other kind of item
-            // can be read into a graph.
-            _ => {}
-        }
-    }
-}
-
-/// The jobs one **Node graph effect** needs: the graph it names, planned under
-/// the guard a Precomp layer takes. The three places one can sit all come
-/// through here - a layer's stack, a live group's header, and a box nested
-/// inside another graph - so none of them can drift apart. The builder lowers
-/// that graph's Read boxes into this plan, and a Read whose pixels nobody
-/// decoded draws transparent.
-///
-/// A box that is bypassed, unbound, cyclic or naming a comp that is gone has
-/// nothing to plan, which is the passthrough the walk renders.
-///
-/// `moments` are the other times the graph is lowered at, on the clock `t` is
-/// on, so its Reads of footage are fetched at those too.
-fn nested_graph_jobs(
-    ctx: &PlanContext<'_>,
-    host: &graph_time::Host<'_>,
-    inst: &lumit_core::model::EffectInstance,
-    t: f64,
-    moments: &[f64],
-    jobs: &mut Vec<CompJob>,
-    visited: &mut Vec<Uuid>,
-) {
-    if !inst.enabled || inst.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
-        return;
-    }
-    let Some(named) = lumit_core::fx::effects::node_graph::comp_of(inst) else {
-        return;
-    };
-    if visited.contains(&named) {
-        return;
-    }
-    let Some(nested) = ctx.doc.comp(named) else {
-        return;
-    };
-    let ctx = &PlanContext {
-        between: host.between,
-        filed: None,
-        inputs: None,
-        ..*ctx
-    };
-    visited.push(named);
-    match nested.graph.as_ref() {
-        Some(graph) if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) => {
-            let values = |at| host.values(ctx, inst, graph, at);
-            let (clock, times) = (host.clock(), (t, moments));
-            graph_time::collect(
-                ctx,
-                (nested, graph),
-                (&values, true),
-                clock,
-                times,
-                jobs,
-                visited,
-            );
-        }
-        // Applied or nested, so every picture Input arrives on a socket and no
-        // preview item is drawn or decoded (§5.11).
-        Some(graph) => collect_graph_jobs(ctx, nested, graph, t, moments, jobs, visited, true),
-        // A comp with layers: the dangling reference the walk renders as a
-        // passthrough, planned as the Precomp it looks like.
-        None => collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false),
-    }
-    visited.pop();
 }
 
 #[must_use]
@@ -714,6 +391,7 @@ pub(crate) fn planned(
     held: Option<HeldNested<'_>>,
     shaders: Option<&PlannedShaders>,
 ) -> Vec<CompJob> {
+    let media = media_requirements::MediaRequirements::new(doc, shaders.is_some());
     let ctx = PlanContext {
         shaders,
         doc,
@@ -724,6 +402,7 @@ pub(crate) fn planned(
         seen_through: None,
         magnified: 1.0,
         chain: &[],
+        media: &media,
         between: &[],
         filed: None,
         inputs: None,
@@ -747,6 +426,7 @@ pub fn same_decode(a: &[CompJob], b: &[CompJob]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
             x.layer == y.layer
+                && x.needs_host == y.needs_host
                 && x.at.to_bits() == y.at.to_bits()
                 && x.item == y.item
                 && x.source == y.source
@@ -802,6 +482,7 @@ impl CompJob {
             item: self.item,
             source: self.source.clone(),
             source_frame: s.source_frame,
+            needs_host: self.needs_host,
             target_width: self.target_width,
             natural_w: self.natural_w,
             natural_h: self.natural_h,

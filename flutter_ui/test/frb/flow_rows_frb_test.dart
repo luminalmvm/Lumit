@@ -34,7 +34,7 @@ void main() {
       final footage =
           (p.state as LumitState).project!.importFootage(path: 'C:/c/shot.mov');
       (p.comp as CompositionReference)
-          .addFootageLayer(footage: footage, asSequence: false);
+          .addFootageLayer(footage: footage);
       final layer = (p.comp as CompositionReference).getLayers().single;
       (p.uiState as LumitUiState).selectedLayer.value = layer;
       return layer;

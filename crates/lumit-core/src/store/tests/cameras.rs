@@ -335,6 +335,7 @@ fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
     let routed = crate::routes::AudioRoutes {
         output: Some(bus_id),
         sends: Vec::new(),
+        ..Default::default()
     };
     store
         .commit(Op::SetLayerRoutes {
@@ -354,6 +355,7 @@ fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
                 routes: crate::routes::AudioRoutes {
                     output: Some(layer_id),
                     sends: Vec::new(),
+                    ..Default::default()
                 },
             })
             .is_err(),

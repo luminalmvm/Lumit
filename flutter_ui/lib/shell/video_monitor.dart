@@ -270,8 +270,7 @@ class _MonitorPictureState extends State<_MonitorPicture> {
   /// composition's otherwise. Null while it is not known.
   Size? _sizeOf(LumitUiState ui, ViewerSurface view) {
     if (view.mode == ViewMode.footage) {
-      final footage = ui.footageOf(view);
-      final facts = footage == null ? null : ui.itemFacts(footage);
+      final facts = ui.factsOfSource(view);
       if (facts == null || facts.width <= 0 || facts.height <= 0) return null;
       return Size(facts.width.toDouble(), facts.height.toDouble());
     }

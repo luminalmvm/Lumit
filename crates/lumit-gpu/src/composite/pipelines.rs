@@ -1,64 +1,13 @@
 use super::*;
 
-pub(super) const ATTACHMENTS_KEPT: usize = 4;
+pub(super) const SCRATCH_KEPT: usize = 4;
 
 impl Compositor {
-    /// Let go of the kept multisample attachment, and the motion blur's
-    /// scratch. The attachment is kept from one composite to the next because
-    /// making it costs more than drawing into it, at 4K and 8x it is half a
-    /// gigabyte, and a frame with an adjustment layer composites more than
-    /// once. The Viewer lets go of it when it goes
-    /// idle, so an idle project holds none.
-    pub fn drop_attachment(&self) {
-        if let Ok(mut k) = self.kept.lock() {
-            k.clear();
-        }
+    /// Release the compositing attachments when the Viewer goes idle.
+    pub fn drop_attachment(&self, ctx: &GpuContext) {
+        ctx.scratch.clear();
         if let Ok(mut k) = self.mb_kept.lock() {
             k.clear();
-        }
-    }
-
-    /// The kept attachment when it has this shape, or a new one. Every
-    /// composite clears it before drawing, so what it held last time never
-    /// shows.
-    pub(super) fn attachment(
-        &self,
-        ctx: &GpuContext,
-        desc: &wgpu::TextureDescriptor<'_>,
-    ) -> wgpu::Texture {
-        let fits = |t: &wgpu::Texture| {
-            t.size() == desc.size
-                && t.sample_count() == desc.sample_count
-                && t.format() == desc.format
-        };
-        let kept = self.kept.lock().ok().and_then(|mut k| {
-            let at = k.iter().position(|(t, _)| fits(t))?;
-            Some(k.remove(at).0)
-        });
-        kept.unwrap_or_else(|| ctx.device.create_texture(desc))
-    }
-
-    pub(super) fn give_back(&self, ctx: &GpuContext, texture: wgpu::Texture) {
-        let size = texture.size();
-        let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
-            .saturating_mul(u64::from(texture.sample_count()));
-        let Ok(mut kept) = self.kept.lock() else {
-            return;
-        };
-        let vram = lumit_budget::Tier::Vram;
-        if ctx.ledger().pressure(vram) != lumit_budget::Pressure::Easy {
-            kept.clear();
-        }
-        while kept.len() >= ATTACHMENTS_KEPT {
-            kept.remove(0);
-        }
-        let mut held = ctx.ledger().reserve(vram, bytes).ok();
-        if held.is_none() && !kept.is_empty() {
-            kept.clear();
-            held = ctx.ledger().reserve(vram, bytes).ok();
-        }
-        if held.is_some() || ctx.in_frame() {
-            kept.push((texture, held));
         }
     }
 
@@ -71,7 +20,7 @@ impl Compositor {
         samples: u32,
         format: wgpu::TextureFormat,
         cut: Option<wgpu::CompareFunction>,
-        entry: &str,
+        entry: &'static str,
     ) -> PipelineSet {
         let blend = wgpu::BlendState {
             color: OVER,
@@ -133,38 +82,42 @@ impl Compositor {
                 bias: Default::default(),
             })
         };
-        let draw = |entry: &str,
+        let draw = |entry: &'static str,
                     state: Option<wgpu::BlendState>,
-                    label: &str,
+                    label: &'static str,
                     write_mask: wgpu::ColorWrites,
-                    depth_stencil: Option<wgpu::DepthStencilState>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: shader,
-                    entry_point: Some("vs_layer"),
-                    buffers: &[],
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: shader,
-                    entry_point: Some(entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: state,
-                        write_mask,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: Default::default(),
-                depth_stencil,
-                multisample,
-                multiview: None,
-                cache: None,
-            })
+                    depth_stencil: Option<wgpu::DepthStencilState>|
+         -> crate::DeferredRenderPipeline {
+            let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
+            std::sync::LazyLock::new(Box::new(move || {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_layer"),
+                        buffers: &[],
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(entry),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: state,
+                            write_mask,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: Default::default(),
+                    depth_stencil,
+                    multisample,
+                    multiview: None,
+                    cache: None,
+                })
+            }))
         };
-        let make = |entry: &str, state: Option<wgpu::BlendState>, label: &str| {
+        let make = |entry: &'static str, state: Option<wgpu::BlendState>, label: &'static str| {
             draw(entry, state, label, wgpu::ColorWrites::ALL, tested(false))
         };
         // The nearest wins: layers that pass through each other cut in depth
@@ -244,49 +197,6 @@ impl Compositor {
         }
         .matrix(width as f32, height as f32, None, region)
         .to_cols_array_2d()
-    }
-
-    /// The pipeline set for `samples`, building and keeping it on first use.
-    ///
-    /// A poisoned lock cannot happen (nothing here panics while holding it) but
-    /// must not panic if it somehow did, so the fallback is to build a set and
-    /// not cache it: a slower frame, never a dead engine
-    /// (docs/14-ENGINEERING-RULES.md — no panics in engine crates).
-    pub(super) fn pipelines(
-        &self,
-        ctx: &GpuContext,
-        samples: u32,
-        cut: Option<wgpu::CompareFunction>,
-    ) -> std::sync::Arc<PipelineSet> {
-        self.pipelines_in(ctx, samples, ctx.working(), cut)
-    }
-
-    pub(super) fn pipelines_in(
-        &self,
-        ctx: &GpuContext,
-        samples: u32,
-        format: wgpu::TextureFormat,
-        cut: Option<wgpu::CompareFunction>,
-    ) -> std::sync::Arc<PipelineSet> {
-        // Keyed on the working format as well as the sample count, because
-        // wgpu bakes both into a pipeline: a project switched to thirty-two
-        // bits builds its own set once and then costs nothing (docs/06 §3.4).
-        let key = (samples, format, cut);
-        let build = || {
-            std::sync::Arc::new(Self::build_set(
-                &ctx.device,
-                &self.shader,
-                &self.pipeline_layout,
-                samples,
-                format,
-                cut,
-                "fs_layer",
-            ))
-        };
-        match self.pipelines.lock() {
-            Ok(mut map) => std::sync::Arc::clone(map.entry(key).or_insert_with(build)),
-            Err(_) => build(),
-        }
     }
 
     /// Render layers bottom-up over a linear background colour; returns the

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{source_bounded_output, FxEngine};
 
 /// The most aperture blades the depth-of-field polygon test carries. Bounds the
 /// kernel's per-tap loop and the uniform's normal array.
@@ -134,7 +134,8 @@ struct DofParams {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct AdjustParams {
     opacity: f32,
-    _pad: [f32; 3],
+    masked: u32,
+    _pad: [f32; 2],
     background: [f32; 4],
 }
 
@@ -256,8 +257,7 @@ impl FxEngine {
     /// (the effect's real depth input), or the exact R32Float map the §1.6
     /// oracle uploads. `depth` is consumed exactly as `lumit_core::fx::cpu::dof`
     /// (the CPU oracle) reads it and the shares are the same, so the two agree.
-    /// Shares [`Self::mb_layout`] with Motion blur — the depth field is the one
-    /// extra sampled input over the two-input convention. Both apertures zero,
+    /// Both apertures zero,
     /// a depth everywhere inside the sharp band, or a Mix of 0 are bit-exact
     /// passthroughs.
     pub fn dof(
@@ -270,7 +270,7 @@ impl FxEngine {
         op: &DofOp,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-dof-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-dof-out");
         let mut blade_normals = [[0.0f32; 4]; MAX_BLADES];
         for (dst, n) in blade_normals.iter_mut().zip(op.blade_normals.iter()) {
             let lies_flat = n[0].abs() < 3e-5;
@@ -322,7 +322,7 @@ impl FxEngine {
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-dof-bind"),
-            layout: &self.mb_layout,
+            layout: &self.dof_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -401,7 +401,7 @@ impl FxEngine {
         domain_max: [f32; 3],
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-lut-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-lut-out");
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -476,72 +476,28 @@ impl FxEngine {
         ctx: &GpuContext,
         below: &wgpu::Texture,
         processed: &wgpu::Texture,
-        coverage: &wgpu::Texture,
+        coverage: Option<&wgpu::Texture>,
         w: u32,
         h: u32,
         opacity: f32,
         background: [f64; 4],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-adjust-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-adjust-params"),
-                contents: bytemuck::bytes_of(&AdjustParams {
-                    opacity,
-                    _pad: [0.0; 3],
-                    background: background.map(|v| v as f32),
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-adjust-bind"),
-            layout: &self.adjust_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &below.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &processed.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &coverage.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-            ],
-        });
-        ctx.fills(&out, w, h, &[below]);
-        let mut enc = ctx.encoder("fx-adjust-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-adjust-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.adjust);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
+        self.three_input_pass(
+            ctx,
+            &self.adjust,
+            "fx-adjust-out",
+            below,
+            processed,
+            coverage.unwrap_or(below),
+            w,
+            h,
+            bytemuck::bytes_of(&AdjustParams {
+                opacity,
+                masked: u32::from(coverage.is_some()),
+                background: background.map(|v| v as f32),
+                _pad: [0.0; 2],
+            }),
+        )
     }
 
     /// The generic Matte dissolve (docs/08 §2.6): per-channel lerp from
@@ -565,64 +521,20 @@ impl FxEngine {
         h: u32,
         invert: bool,
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-matte-mix-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-matte-mix-params"),
-                contents: bytemuck::bytes_of(&MatteMixParams {
-                    invert: f32::from(invert),
-                    _pad: [0.0; 3],
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-matte-mix-bind"),
-            layout: &self.adjust_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &input.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &processed.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &matte.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-matte-mix-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-matte-mix-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.matte_mix);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
+        self.three_input_pass(
+            ctx,
+            &self.matte_mix,
+            "fx-matte-mix-out",
+            input,
+            processed,
+            matte,
+            w,
+            h,
+            bytemuck::bytes_of(&MatteMixParams {
+                invert: f32::from(invert),
+                _pad: [0.0; 3],
+            }),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -630,7 +542,7 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         pipeline: &wgpu::ComputePipeline,
-        label: &str,
+        label: &'static str,
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         c: &wgpu::Texture,
@@ -638,50 +550,35 @@ impl FxEngine {
         h: u32,
         params: &[u8],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, label);
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: params,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let out = source_bounded_output(ctx, a, w, h, label);
+        let ubuf = ctx.uniform_bytes(label, params);
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.adjust_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &a.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(a)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &b.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(b)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &c.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(c)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::TextureView(
-                        &out.create_view(&Default::default()),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(&out)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
-                    resource: ubuf.as_entire_binding(),
+                    resource: ubuf.binding(),
                 },
             ],
         });
-        ctx.fills(&out, w, h, &[a, b, c]);
+
         let mut enc = ctx.encoder(label);
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

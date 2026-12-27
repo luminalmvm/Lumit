@@ -54,6 +54,7 @@ const HIST_BUCKETS: usize = 1_100;
 /// A tonal peak stands at least this far over the floor around it, in dB.
 pub const TONAL_DB: f64 = 3.0;
 
+#[derive(Clone)]
 pub struct Framing {
     pub rate: u32,
     pub n: usize,
@@ -100,6 +101,7 @@ fn each_frame(
     channels: usize,
     only: Option<usize>,
     framing: &Framing,
+    cancel: &std::sync::atomic::AtomicBool,
     mut each: impl FnMut(&[f32]),
 ) {
     let len = interleaved.len() / channels.max(1);
@@ -112,6 +114,9 @@ fn each_frame(
             continue;
         }
         for j in 0..frame_count(len, framing.n, framing.hop) {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
             frame_at(
                 interleaved,
                 channels,
@@ -142,12 +147,19 @@ pub fn learned_points(interleaved: &[f32], channels: usize, rate: u32) -> Vec<f6
     let framing = Framing::at(rate);
     let mut sum = vec![0.0f64; framing.bins];
     let mut count = 0usize;
-    each_frame(interleaved, channels, None, &framing, |power| {
-        for (s, p) in sum.iter_mut().zip(power) {
-            *s += f64::from(*p);
-        }
-        count += 1;
-    });
+    each_frame(
+        interleaved,
+        channels,
+        None,
+        &framing,
+        &std::sync::atomic::AtomicBool::new(false),
+        |power| {
+            for (s, p) in sum.iter_mut().zip(power) {
+                *s += f64::from(*p);
+            }
+            count += 1;
+        },
+    );
     let density: Vec<f64> = sum
         .iter()
         .map(|s| {
@@ -216,6 +228,7 @@ pub fn adaptive_floor(
     channels: usize,
     channel: usize,
     framing: &Framing,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Option<Vec<f64>> {
     let bins = framing.bins;
     let mut hist = vec![0u32; bins * HIST_BUCKETS];
@@ -238,15 +251,25 @@ pub fn adaptive_floor(
             }
         }
     };
-    each_frame(interleaved, channels, Some(channel), framing, |power| {
-        if let Some(slot) = ring.get_mut(seen % 3) {
-            slot.copy_from_slice(power);
-        }
-        seen += 1;
-        if seen >= 3 {
-            add(&mut hist, &ring, 3);
-        }
-    });
+    each_frame(
+        interleaved,
+        channels,
+        Some(channel),
+        framing,
+        cancel,
+        |power| {
+            if let Some(slot) = ring.get_mut(seen % 3) {
+                slot.copy_from_slice(power);
+            }
+            seen += 1;
+            if seen >= 3 {
+                add(&mut hist, &ring, 3);
+            }
+        },
+    );
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     match seen {
         0 => return None,
         1 | 2 => add(&mut hist, &ring, seen),

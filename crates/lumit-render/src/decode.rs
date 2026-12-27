@@ -1,3 +1,6 @@
+use frame_cache::FrameCacheKey;
+use source::DecodedSource;
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -30,6 +33,7 @@ pub struct Request {
 
 pub struct CompJob {
     pub layer: Uuid,
+    pub(crate) needs_host: bool,
     /// The time of the walk of its comp that asked for this. A comp shown at
     /// two times in a frame wants its layers at both (`crate::placed`). Not
     /// in [`Self::source_key`], which names the pixels and not who asked.
@@ -153,7 +157,7 @@ pub struct CompLayerPixels {
     /// The decoded frame, held behind a handle so the build can share it
     /// rather than copy it: an ordinary layer's draw carries this same
     /// allocation, which at 8K is 133 MB a layer a frame.
-    pub rgba: Arc<Vec<u8>>,
+    pub(crate) source: DecodedSource,
     /// How wide `rgba`'s samples are, and those of every neighbour in
     /// `temporal` beside it — they come from the one decoder, so they agree.
     /// Float here is a source (OpenEXR) that kept its range and precision.
@@ -245,7 +249,12 @@ pub struct CompFrame {
 fn weigh(layers: &[CompLayerPixels]) -> u64 {
     fn count(layer: &CompLayerPixels, seen: &mut std::collections::HashSet<*const ()>) -> u64 {
         let mut total = 0u64;
-        for rgba in std::iter::once(&layer.rgba).chain(layer.temporal.iter().map(|(_, t)| t)) {
+        for rgba in layer
+            .source
+            .host()
+            .into_iter()
+            .chain(layer.temporal.iter().map(|(_, t)| t))
+        {
             if seen.insert(Arc::as_ptr(rgba).cast()) {
                 total = total.saturating_add(rgba.len() as u64);
             }
@@ -274,7 +283,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
 /// What names one decoded source frame: the item, the source frame, the decode
 /// width, and which of the file's channels were read (docs/08 §3.97). The last
 /// is `None` for every ordinary decode.
-type FrameCacheKey = (Uuid, usize, Option<u32>, Option<[Option<String>; 4]>);
+mod frame_cache;
 
 struct CachedFrame {
     width: u32,
@@ -455,6 +464,15 @@ fn flow_settings_key(s: &lumit_flow::FlowSettings) -> u64 {
 }
 
 impl DecodePool {
+    /// Reserve what a decoded frame's rasters weigh, for as long as the frame
+    /// lives (docs/13 §3).
+    ///
+    /// The rasters exist by the time this runs — they had to be decoded for
+    /// their weight to be known — so a refusal is **recorded, not obeyed**: the
+    /// ledger counts the denial and the pressure it reads from goes to the top,
+    /// which is what makes the *next* decode trim before it starts. Obeying it
+    /// would mean handing back a frame with layers missing, and changing the
+    /// picture on a memory reading is the one thing the ladder never does.
     fn charge(&self, made: &CompFrame) -> Option<lumit_budget::Reservation> {
         self.ledger
             .as_ref()?
@@ -469,20 +487,12 @@ fn decode(
     take: bool,
 ) -> Result<FramePixels, String> {
     if let Some((w, h)) = req.slate {
-        let (w, h) = (w.max(1), h.max(1));
-        return Ok(FramePixels {
-            width: w,
-            height: h,
-            rgba: Arc::new(lumit_media::slate::colour_bars(w, h)),
-            format: lumit_media::decode::PixelFormat::Srgb8,
-            frame: req.frame,
-            item: req.item,
-        });
+        return Ok(frame_cache::slate(cache, req, w, h));
     }
     // The extracted channels name the pixels as surely as the frame number
     // does — the same file read as `Z` is not the picture it opens as — so they
     // are part of the key rather than something the cache could get wrong.
-    let cache_key = (req.item, req.frame, req.target_width, req.channels.clone());
+    let cache_key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     // A frame of a run saved over since it was read: the decoder may still
     // hold the old picture as the last one it handed out.
@@ -966,6 +976,7 @@ pub(crate) mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
 mod pool;
+pub(crate) mod source;
 #[cfg(not(target_arch = "wasm32"))]
 mod video;
 

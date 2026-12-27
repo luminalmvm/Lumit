@@ -611,7 +611,7 @@ crate::catalogue![
     TimeNodeDef => TimeNode,
 ];
 
-pub(super) fn other_vst3_name(match_name: &str) -> Option<String> {
+pub(in crate::fx) fn other_vst3_name(match_name: &str) -> Option<String> {
     const ORDER: [usize; 8] = [3, 2, 1, 0, 5, 4, 7, 6];
     let id = match_name.strip_prefix(super::builtins::VST3_MATCH_PREFIX)?;
     let (first, rest) = id.split_at_checked(16).filter(|_| id.len() == 32)?;

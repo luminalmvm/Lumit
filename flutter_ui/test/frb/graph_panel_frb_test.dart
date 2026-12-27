@@ -28,7 +28,9 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/src/rust/api/comp_graph.dart' show BridgeInputKind;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -167,6 +169,110 @@ void main() {
       await tester.pump();
       expect(p.layer.getGraph().wiring.exposed, isEmpty,
           reason: 'one gesture, one undo step');
+    });
+
+    testWidgets('a clip driver stays with both halves and never reaches a neighbour',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final path = File('../web/src/assets/projects/stack.mp4').absolute.path;
+      comp.addFootageLayer(footage: project.importFootage(path: path));
+      final row = comp.getLayers().single;
+      row.cutClipAt(frame: 80);
+      final clip = row.getClips().first.id;
+      row.addClipEffect(clip: clip, name: 'blur');
+      final ui = p.uiState;
+      ui.setSelectedComp(comp);
+      ui.model.refresh();
+      ui.selectTimelineClip(row, clip);
+      final target = ui.graphLayer!;
+      expect(target.graphClip, clip);
+      final blur = target.getGraph().nodes.firstWhere((n) => n.matchName == 'blur');
+      target.setGraph(drivers: [], wiring: BridgeGraphWiring(
+          edges: [], layout: [], groups: [], exposed: [blur.node], outUnwired: false));
+      final driver = seedDriver(target, 'wiggle', const Offset(30, 300));
+      await mount(tester, p);
+      final from = tester.getCenter(socket('driver:$driver', 'value'));
+      await tester.dragFrom(from, tester.getCenter(socket(effectKey(target), 'radius')) - from);
+      await tester.pump();
+      expect(target.getGraph().wiring.edges, hasLength(1));
+      expect(row.getGraphDrivers(), isEmpty);
+      final source = row.getClipEffects(clip: clip, onCompClock: true).single.id();
+      final copied = row.copyEffects(effects: [source]);
+      final neighbour = row.forGraph(row.getClips().last.id);
+      neighbour.pasteEffects(text: copied, atFrame: 85);
+      expect(neighbour.getGraph().wiring.edges, hasLength(1));
+      expect(neighbour.getGraphDrivers().single.id(), isNot(driver));
+      project.undo();
+      expect(neighbour.getGraphDrivers(), isEmpty);
+      final saved = row.savePreset(name: 'Wired blur', only: source);
+      row.loadPreset(text: saved, clip: neighbour.graphClip);
+      expect(neighbour.getGraph().wiring.edges, hasLength(1));
+      project.undo();
+      row.duplicateClipEffects(clip: clip, effects: [source]);
+      expect(target.getGraph().wiring.edges, hasLength(2));
+      expect(target.getGraphDrivers(), hasLength(2));
+      project.undo();
+      expect(target.getGraphDrivers().single.id(), driver);
+      row.cutClipAt(frame: 40);
+      ui.model.refresh();
+      await tester.pump();
+      final parts = row.getClips();
+      final sources = <UuidValue>{};
+      for (final part in parts.take(2)) {
+        ui.selectTimelineClip(row, part.id);
+        await tester.pump();
+        final half = ui.graphLayer!;
+        final id = half.getGraphDrivers().single.id();
+        sources.add(id);
+        expect(half.getGraph().wiring.edges.single.from,
+            BridgeOutputRef.driver(node: id, port: 'value'));
+        expect(socket(effectKey(half), 'radius'), findsOneWidget);
+      }
+      expect(sources, hasLength(2));
+      ui.selectTimelineClip(row, parts.last.id);
+      await tester.pump();
+      expect(ui.graphLayer!.getGraphDrivers(), isEmpty);
+      expect(row.getEffects(), isEmpty);
+      project.undo();
+      ui.model.refresh();
+      expect(target.getGraphDrivers().single.id(), driver);
+      final partial = target.promoteNodeGroup(nodes: [blur.node], name: 'External');
+      final exposed = partial.getNodeGraph().wiring;
+      expect(exposed.inputs.map((i) => i.input.kind),
+          [BridgeInputKind.picture, BridgeInputKind.number]);
+      expect(exposed.edges.any((e) => e.toPort == 'radius'), isTrue);
+      project.undo();
+      final promoted = target.promoteNodeGroup(
+        name: 'Glow',
+        nodes: [blur.node, BridgeNodeRef.driver(driver)],
+      );
+      expect(promoted.getNodeGraph().wiring.edges, hasLength(3));
+      expect(promoted.getNodeGraphInstances(), hasLength(2));
+      expect(target.getGraphDrivers().single.id(), driver);
+      for (final owner in [row, neighbour]) {
+        owner.insertNodeGraph(graph: promoted);
+        final effect = owner.getEffects().single.id();
+        final independent = comp.makeGraphIndependent(layer: owner, effect: effect);
+        expect(independent, isNot(promoted));
+        expect(owner.getEffects().single.getInfo().nodeGraphComp, independent.internalid);
+        project.undo();
+        expect(owner.getEffects().single.getInfo().nodeGraphComp, promoted.internalid);
+        final ids = comp.expandGraphInstance(layer: owner, effect: effect,
+            grouped: true, x: 150, y: 120);
+        expect(ids, hasLength(2));
+        final local = owner.getGraph().wiring;
+        expect(local.groups.single.members, hasLength(2));
+        expect(local.edges.single.from, BridgeOutputRef.driver(
+            node: owner.getGraphDrivers().single.id(), port: 'value'));
+        expect(owner.getEffects().single.getInfo().name, 'blur');
+        expect(target.getGraphDrivers().single.id(), driver);
+        project.undo();
+        expect(owner.getEffects().single.id(), effect);
+        project.undo();
+        expect(owner.getEffects(), isEmpty);
+      }
     });
 
     testWidgets('dragging a driver output onto a parameter wires it, once',
@@ -701,11 +807,7 @@ void main() {
       expect(p.uiState.selectedEffects.value, [ids[0]]);
     });
 
-    /// **A box swept on empty canvas** — the application's own rubber band,
-    /// caught wholly inside as it is everywhere else. The chain lies in one
-    /// row, so a band that takes the two effects between Source and Layer out
-    /// proves both halves of that rule at once.
-    testWidgets('a marquee on empty canvas takes the boxes wholly inside it',
+    testWidgets('a marquee selects overlapping nodes during the drag',
         (tester) async {
       final p = withTwoEffects();
       await mount(tester, p);
@@ -716,9 +818,16 @@ void main() {
       final band = first.expandToInclude(second).inflate(8);
       // The corner it starts from is the gap between Source and the first
       // effect: empty canvas, which is what makes this a band and not a drag.
-      await tester.dragFrom(band.topLeft, band.bottomRight - band.topLeft);
+      final drag = await tester.startGesture(band.topLeft);
+      await drag.moveTo(second.center);
       await tester.pump();
-
+      expect(p.uiState.selectedEffects.value, ids);
+      await drag.moveTo(first.center);
+      await tester.pump();
+      expect(p.uiState.selectedEffects.value, [ids.first]);
+      await drag.moveTo(second.center);
+      await drag.up();
+      await tester.pumpAndSettle();
       expect(p.uiState.selectedEffects.value, ids);
       expect(find.byKey(const ValueKey('graph-marquee')), findsNothing,
           reason: 'the band goes when it is let go of');
@@ -764,6 +873,47 @@ void main() {
 
     Finder chainInput(LayerReference layer, int i) => find.byKey(ValueKey<String>(
         'graph-socket-effect:${stackIds(layer)[i]}-input'));
+
+    testWidgets('a graph dropped on the image chain preserves stack order through ungroup and undo',
+        (tester) async {
+      final p = withTwoEffects();
+      final project = p.state.project!;
+      final graph = p.layer.promoteNodeGroup(
+          nodes: [BridgeNodeRef.effect(p.layer.getEffects().first.id())],
+          name: 'Soft');
+      const size = Size(1400, 700);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(state: p.state, uiState: p.uiState,
+          size: size, child: Column(children: [
+            Draggable<CompDragData>(
+              data: NodeGraphDragData(graph, 'Soft'),
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              hitTestBehavior: HitTestBehavior.opaque,
+              feedback: const SizedBox(width: 8, height: 8),
+              child: const SizedBox(key: ValueKey('graph-drag-source'), width: 60, height: 20),
+            ),
+            const Expanded(child: GraphPanelFrb()),
+          ])));
+      await tester.pumpAndSettle();
+      final start = tester.getCenter(find.byKey(const ValueKey('graph-drag-source')));
+      final middle = (tester.getCenter(socket(effectKey(p.layer), 'output')) +
+          tester.getCenter(chainInput(p.layer, 1))) / 2;
+      await tester.dragFrom(start, middle - start);
+      await tester.pumpAndSettle();
+      expect(chainNames(p.layer), ['blur', 'node_graph', 'exposure']);
+      final placed = p.layer.getEffects()[1].id();
+      final comp = p.uiState.selectedComp!;
+      comp.expandGraphInstance(layer: p.layer, effect: placed,
+          grouped: false, x: 220, y: 120);
+      expect(chainNames(p.layer), ['blur', 'blur', 'exposure']);
+      expect(p.layer.getGraph().wiring.groups, isEmpty);
+      project.undo();
+      expect(p.layer.getEffects()[1].id(), placed);
+      project.undo();
+      expect(chainNames(p.layer), ['blur', 'exposure']);
+    });
 
     testWidgets('a chain wire dropped on empty bypasses the fed effect',
         (tester) async {

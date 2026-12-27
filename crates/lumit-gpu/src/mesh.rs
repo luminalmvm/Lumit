@@ -14,6 +14,7 @@ use crate::fx::lighting::{
     LightingShadows, ShadowCasters, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
 use look::uses;
@@ -201,18 +202,81 @@ pub(crate) struct MeshFx {
     white: wgpu::Texture,
     shared: look::Shared,
     models: Mutex<Vec<(Weak<ModelScene>, Arc<GpuModel>)>>,
-    scratch: Mutex<Option<Scratch>>,
     passes: OnceLock<passes::PassFx>,
 }
 
-struct Scratch {
-    shape: (u32, u32, u32),
-    msaa: Option<wgpu::Texture>,
-    z: wgpu::Texture,
-    held: Option<lumit_budget::Reservation>,
+fn targets(
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> (
+    Option<wgpu::TextureDescriptor<'static>>,
+    wgpu::TextureDescriptor<'static>,
+) {
+    use crate::composite::attachments::target;
+    (
+        (samples > 1).then(|| target("mesh-msaa", width, height, samples, COLOUR)),
+        target("mesh-depth", width, height, samples, DEPTH),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub struct MeshPreparation {
+    mesh: Arc<OnceLock<MeshFx>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl MeshPreparation {
+    pub fn warm_targets(&self, ctx: &GpuContext, (w, h): (u32, u32), samples: u32) {
+        if ctx.device_lost() || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        let (colour, depth) = targets(w, h, ctx.cut_sample_count(samples).max(1));
+        if let Some(desc) = colour {
+            ctx.scratch.warm(ctx, &desc);
+        }
+        ctx.scratch.warm(ctx, &depth);
+    }
+
+    pub fn upload(&self, ctx: &GpuContext, scene: &Arc<ModelScene>) {
+        if ctx.device_lost() || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        if let Some(fx) = self.mesh.get() {
+            let _ = fx.model_for(ctx, scene);
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl FxEngine {
+    pub fn mesh_preparation(&self) -> MeshPreparation {
+        MeshPreparation {
+            mesh: Arc::clone(&self.mesh),
+        }
+    }
 }
 
 impl MeshFx {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn prepare_pipelines(
+        ctx: &GpuContext,
+        mesh: &OnceLock<MeshFx>,
+        samples: u32,
+        checkpoint: &impl Fn() -> bool,
+    ) -> bool {
+        let fx = mesh.get_or_init(|| Self::new(ctx));
+        for set in 0..=WIRE {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(ctx, samples, (set, 0));
+        }
+        fx.shadow_pipeline(&ctx.device, false);
+        fx.shadow_pipeline(&ctx.device, true);
+        true
+    }
+
     fn pipeline(
         &self,
         ctx: &GpuContext,
@@ -238,7 +302,7 @@ impl MeshFx {
                 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             ];
             let make = |blend: bool, cull: Option<wgpu::Face>, writes: wgpu::ColorWrites| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh"),
                     layout: Some(&self.layout),
                     vertex: wgpu::VertexState {
@@ -280,7 +344,7 @@ impl MeshFx {
                         ..Default::default()
                     },
                     multiview: None,
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 })
             };
             let cull = set.is_multiple_of(2).then_some(wgpu::Face::Back);
@@ -290,10 +354,20 @@ impl MeshFx {
             };
             Arc::new(make(set == 2 || set == 3, cull, writes))
         };
-        match self.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, (set, uses))).or_insert_with(build)),
-            Err(_) => build(),
+        let key = (samples, (set, uses));
+        if let Some(pipeline) = self
+            .sets
+            .lock()
+            .ok()
+            .and_then(|sets| sets.get(&key).cloned())
+        {
+            return pipeline;
         }
+        let built = build();
+        self.sets.lock().map_or_else(
+            |_| built.clone(),
+            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
+        )
     }
 
     /// The model kept for `scene`, uploaded now if it has none. Models whose
@@ -340,6 +414,7 @@ impl MeshFx {
         if let Some(model) = kept {
             return Ok(model);
         }
+        let _upload = GpuContext::trace_cpu_phase("model upload");
         let model = Arc::new(GpuModel::upload(ctx, self, scene)?);
         if let Ok(mut models) = self.models.lock() {
             models.push((Arc::downgrade(scene), Arc::clone(&model)));
@@ -364,7 +439,7 @@ impl MeshFx {
             crate::texture_bytes(format, tw, th).saturating_mul(u64::from(samples))
         };
         let texture = |label, format, samples: u32, usage| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: tw,
@@ -384,36 +459,10 @@ impl MeshFx {
         ctx.charge_vram(bytes(COLOUR, 1) + bytes(INV_W, 1));
         let colour = texture("mesh-colour", COLOUR, 1, read);
         let depth = texture("mesh-inv-w", INV_W, 1, read);
-        let shape = (tw, th, samples);
-        let kept = self.scratch.lock().ok().and_then(|mut k| k.take());
-        let scratch = match kept.filter(|k| k.shape == shape) {
-            Some(kept) => kept,
-            None => {
-                let wanted = bytes(DEPTH, samples)
-                    + if samples > 1 {
-                        bytes(COLOUR, samples)
-                    } else {
-                        0
-                    };
-                let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, wanted).ok();
-                if held.is_none() {
-                    ctx.charge_vram(wanted);
-                }
-                Scratch {
-                    shape,
-                    msaa: (samples > 1)
-                        .then(|| texture("mesh-msaa", COLOUR, samples, U::RENDER_ATTACHMENT)),
-                    z: texture(
-                        "mesh-depth",
-                        DEPTH,
-                        samples,
-                        U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-                    ),
-                    held,
-                }
-            }
-        };
-        let (msaa, z) = (&scratch.msaa, &scratch.z);
+        let (msaa, z) = targets(tw, th, samples);
+        let pool = &ctx.scratch;
+        let msaa = msaa.map(|desc| pool.get(ctx, &desc));
+        let z = pool.get(ctx, &z);
 
         // Comp pixels to clip space, as the compositor maps them.
         let clip = Mat4::from_translation(Vec3::new(-1.0, 1.0, 0.0))
@@ -579,8 +628,8 @@ impl MeshFx {
         let surround = view.environment.filter(|_| !m.unlit);
         let shadows_group = self.shadows_group(ctx, lighting, casters, maps, surround);
         let view_of = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let (colour_view, z_view, depth_view) = (view_of(&colour), view_of(z), view_of(&depth));
-        let msaa_view = msaa.as_ref().map(view_of);
+        let (colour_view, z_view, depth_view) = (view_of(&colour), view_of(&z), view_of(&depth));
+        let msaa_view = msaa.as_deref().map(view_of);
         let blurred = draws.len() > 1;
         // Depth alone never blends, and is culled as the part is.
         let depth_set =
@@ -671,6 +720,7 @@ impl MeshFx {
                 pass.draw_indexed(lines, base, 0..places.len() as u32);
             }
         };
+        let _draw = ctx.trace_span("model");
         let mut encoder = ctx.encoder("mesh");
         for (k, these) in draws.iter().enumerate() {
             draw_parts(&mut mesh_pass(&mut encoder, "mesh"), these, k, false);
@@ -718,11 +768,10 @@ impl MeshFx {
         }
         drop(encoder);
         // Kept for the next draw only when the ledger had room for it.
-        if scratch.held.is_some() {
-            if let Ok(mut k) = self.scratch.lock() {
-                *k = Some(scratch);
-            }
+        if let Some(msaa) = msaa {
+            pool.put(ctx, msaa);
         }
+        pool.put(ctx, z);
         ModelPicture {
             colour,
             depth,
@@ -743,6 +792,7 @@ impl FxEngine {
         view: &ModelView<'_>,
     ) -> Result<ModelPicture, MeshError> {
         let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
+        let _prepare = GpuContext::trace_cpu_phase("model");
         let model = fx.model_for(ctx, scene)?;
         if view.display.draws_wires() && model.edges.get().is_none() {
             if let Some(edges) = display::edges(ctx, scene) {

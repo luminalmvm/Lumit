@@ -13,6 +13,7 @@ mod reshape;
 mod shared_project;
 mod spare_documents;
 mod staged_edits;
+mod transcription;
 
 /// **The arrangement is carried, not edited**. Moving a panel is not
 /// work done to the project, so recording it must not put a step on the undo

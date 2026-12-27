@@ -1,5 +1,5 @@
 use crate::{planes, roto, track};
-use lumit_core::analysis::{Points, View};
+use lumit_core::analysis::{Held, Points, View};
 use lumit_core::model::{Document, ProjectItem};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,8 +58,14 @@ impl ExportAnalyses {
             .unwrap_or_else(|| Self::new(doc))
     }
 
+    #[must_use]
+    pub fn hold(self: &Arc<Self>) -> (Held<Self>, Held<Points>) {
+        (EXPORT.hold(self.clone()), self.points.hold())
+    }
+
     pub fn with<R>(self: &Arc<Self>, read: impl FnOnce() -> R) -> R {
-        EXPORT.with(self.clone(), || self.points.with(read))
+        let _held = self.hold();
+        read()
     }
 }
 

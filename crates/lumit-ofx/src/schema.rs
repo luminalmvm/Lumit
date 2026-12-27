@@ -132,7 +132,7 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
     let params: &'static [ParamSchema] = leak_slice(rows);
 
     Ok(EffectSchema {
-        match_name: leak(&format!("ofx:{}", plugin.identifier)),
+        match_name: leak(&plugin.match_name()),
         label: leak(&plugin.label),
         version: plugin.version.0,
         // A plugin's own menu path is its grouping, kept on the descriptor and

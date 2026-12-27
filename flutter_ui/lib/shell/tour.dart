@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import '../l10n/strings.dart';
 import '../state/workspace.dart';
 import '../theme/theme.dart';
+import '../theme/motion.dart' show MotionSpec;
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 
@@ -299,7 +300,7 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
 
   /// The move from the last step to this one: 0 as it sets off, 1 at rest.
   /// The hole crosses the window over the whole of it, and the card goes with
-  /// the hole, changing its words part of the way while it is faded out.
+  /// the hole, changing its words part of the way while it is hidden.
   late final AnimationController _move =
       AnimationController(vsync: this, value: 1);
 
@@ -555,7 +556,7 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
       _index: _card(t, widget.steps[_index], _index),
       if (_fromIndex case final from?) from: _card(t, widget.steps[from], from),
     };
-    final fade = _fromIndex == null
+    final reveal = _fromIndex == null
         ? kAlwaysCompleteAnimation
         : _move.drive(TweenSequence<double>([
             TweenSequenceItem(
@@ -571,9 +572,7 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
       // the tour.
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        child: Entrance.fade(
-          spec: scope.motion.scrim,
-          child: AnimatedBuilder(
+        child: AnimatedBuilder(
             animation: _move,
             builder: (context, _) {
               final at = _move.value;
@@ -584,7 +583,9 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
               return Stack(
                 children: [
                   Positioned.fill(
-                    child: CustomPaint(
+                    child: Entrance.scrim(
+                      spec: scope.motion.scrim,
+                      child: CustomPaint(
                       key: const ValueKey('tour-wash'),
                       painter: _WashPainter(
                         hole: hole,
@@ -592,12 +593,12 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
                         ring: t.accent,
                         radius: t.tokens.rLg,
                       ),
-                    ),
+                    )),
                   ),
                   if (to != null && hole != null)
                     Positioned.fill(
                       child: FadeTransition(
-                        opacity: fade,
+                        opacity: reveal.drive(Tween(begin: 0.9, end: 1.0)),
                         child: Stack(
                           children: [
                             Positioned.fill(
@@ -615,7 +616,9 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
                                 ),
                                 child: KeyedSubtree(
                                   key: ValueKey<int>(showing),
-                                  child: cards[showing]!,
+                                  child: revealSwap(Entrance(
+                                    spec: _fromIndex == null ? scope.motion.reveal : MotionSpec.still,
+                                    child: cards[showing]!), reveal),
                                 ),
                               ),
                             ),
@@ -641,7 +644,6 @@ class _TourState extends State<_Tour> with SingleTickerProviderStateMixin {
               );
             },
           ),
-        ),
       ),
     );
   }

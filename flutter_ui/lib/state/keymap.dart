@@ -774,7 +774,11 @@ class KeymapState extends ChangeNotifier {
   Future<void> restore() async {
     final stored = _workspace?.keymapJson;
     if (stored == null || stored.isEmpty) {
-      await loadPreset(BridgeKeymapPreset.lumit);
+      if (_workspace?.earlierShortcuts == true) {
+        _adopt(await keymapLoadEarlier());
+      } else {
+        await loadPreset(BridgeKeymapPreset.lumit);
+      }
     } else {
       await fromJson(stored, set: _workspace?.keymapSet);
     }
@@ -786,7 +790,10 @@ class KeymapState extends ChangeNotifier {
   /// the store.
   Future<void> _restore() async {
     final stored = _workspace?.keymapJson;
-    if (stored == null || stored.isEmpty) return;
+    if (stored == null || stored.isEmpty) {
+      if (_workspace?.earlierShortcuts == true) await restore();
+      return;
+    }
     try {
       await keymapFromJson(json: stored);
       refresh();
