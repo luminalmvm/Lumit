@@ -263,7 +263,7 @@ class MixPeaks {
     final request = WaveformRequest.forView(
         startSeconds: viewStart, endSeconds: viewEnd, pixels: pixels);
     if (request == null) return;
-    final key = '${request.key}|$revision';
+    final key = '${comp.internalid}|${request.key}|$revision';
     if (_peakKey == key) return;
     if (_askKey != key) {
       _asks = 0;
@@ -278,8 +278,7 @@ class MixPeaks {
       buckets: waveBuckets(request),
     ).then((got) async {
       if (_peakKey != key || got == null) return;
-      if (got.buckets == 0) {
-        if (_asks >= 8) return;
+      if (got.buckets == 0 && _asks < 8) {
         _asks += 1;
         _retry?.cancel();
         _retry = Timer(const Duration(milliseconds: 400), () {

@@ -221,9 +221,7 @@ fn a_vst3_row_starts_at_the_value_the_plugin_starts_with() {
     let Some(module) = open_module() else {
         return skipped("a_vst3_row_starts_at_the_value_the_plugin_starts_with");
     };
-    let Some(echo) = class_of(&module, Kind::ParamEcho) else {
-        return;
-    };
+    let echo = class_of(&module, Kind::ParamEcho);
     let echo = describe(&module, &echo).expect("the echo plugin");
     assert_eq!(echo.defaults(), [(PARAM_SWEEP, SWEEP_START)]);
 }

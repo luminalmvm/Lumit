@@ -130,17 +130,20 @@ impl PeakBlock {
         rms: 0.0,
     };
 
-    /// The summary covering both of two neighbouring blocks. Extremes take the
-    /// wider pair; the energy is the root of the mean of the two mean squares,
-    /// which is exact when the two blocks are the same length — and inside a
-    /// tier they always are, bar the last.
+    /// The summary covering several neighbouring blocks. Extremes take the
+    /// widest; the energy is the root of the mean of the mean squares, which
+    /// is exact when the blocks are the same length, and inside a tier they
+    /// always are, bar the last.
     #[must_use]
-    fn merged(self, other: PeakBlock) -> PeakBlock {
-        PeakBlock {
-            min: self.min.min(other.min),
-            max: self.max.max(other.max),
-            rms: (0.5 * (self.rms * self.rms + other.rms * other.rms)).sqrt(),
+    fn joined(blocks: impl Iterator<Item = PeakBlock>) -> PeakBlock {
+        let mut all = Running::EMPTY;
+        for block in blocks {
+            all.min = all.min.min(block.min);
+            all.max = all.max.max(block.max);
+            all.sum_sq += f64::from(block.rms) * f64::from(block.rms);
+            all.count += 1;
         }
+        all.finish()
     }
 }
 
@@ -525,21 +528,10 @@ fn coarser_tiers(finest: Tier) -> Vec<Tier> {
         let mut coarse = vec![PeakBlock::SILENT; coarse_len * BAND_COUNT];
         for b in 0..BAND_COUNT {
             for i in 0..coarse_len {
-                let mut acc: Option<PeakBlock> = None;
-                for k in 0..TIER_RATIO {
-                    let src = i * TIER_RATIO + k;
-                    if src >= finer.len {
-                        break;
-                    }
-                    let block = finer.data.get(b * finer.len + src).copied();
-                    acc = match (acc, block) {
-                        (Some(a), Some(x)) => Some(a.merged(x)),
-                        (None, Some(x)) => Some(x),
-                        (a, None) => a,
-                    };
-                }
+                let from = b * finer.len + i * TIER_RATIO;
+                let to = (from + TIER_RATIO).min((b + 1) * finer.len);
                 if let Some(cell) = coarse.get_mut(b * coarse_len + i) {
-                    *cell = acc.unwrap_or(PeakBlock::SILENT);
+                    *cell = PeakBlock::joined(finer.data[from..to].iter().copied());
                 }
             }
         }
@@ -556,7 +548,7 @@ fn coarser_tiers(finest: Tier) -> Vec<Tier> {
 /// version of this layout. The same nine bytes every cache file of Lumit's
 /// opens with, and a file with another magic or a later version is not read.
 const PEAK_MAGIC: &[u8; 7] = b"LMTPEAK";
-const PEAK_VERSION: u16 = 2;
+const PEAK_VERSION: u16 = 3;
 
 /// How many frames are decoded and summarised at a time while a file's
 /// pyramid is built: about a third of a megabyte in hand, whatever the file.
@@ -970,11 +962,7 @@ impl PeakPyramid {
         if from > to {
             return PeakBlock::SILENT;
         }
-        let mut acc = tier.at(band, from);
-        for i in (from + 1)..=to {
-            acc = acc.merged(tier.at(band, i));
-        }
-        acc
+        PeakBlock::joined((from..=to).map(|i| tier.at(band, i)))
     }
 }
 
@@ -1020,6 +1008,28 @@ mod tests {
             high < 0.05,
             "60 Hz should not reach the high band, got {high}"
         );
+    }
+
+    #[test]
+    fn coarse_tiers_agree_with_the_fine_one() {
+        let mono: Vec<f32> = (0..48_000)
+            .map(|i| (i as f32 / 48_000.0 * 7.0).sin() * (i as f32 / 48_000.0))
+            .collect();
+        let p = PeakPyramid::build(&stereo(&mono), 48_000);
+        let coarse = p.range(Band::Full, 0.0, 1.0, 8);
+        for (i, block) in coarse.iter().enumerate() {
+            let a = i as f64 / 8.0;
+            let fine = p.window(Band::Full, a, a + 1.0 / 8.0);
+            assert!((fine.max - block.max).abs() < 1e-3, "bucket {i}");
+            assert!((fine.min - block.min).abs() < 1e-3, "bucket {i}");
+            let heard = &mono[i * 6_000..(i + 1) * 6_000];
+            let rms = (heard.iter().map(|x| x * x).sum::<f32>() / 6_000.0).sqrt();
+            assert!(
+                (block.rms - rms).abs() < 0.02,
+                "bucket {i}: {} not {rms}",
+                block.rms
+            );
+        }
     }
 
     #[test]

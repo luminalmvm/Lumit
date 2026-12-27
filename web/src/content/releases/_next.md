@@ -172,3 +172,5 @@ section below, and when the release note is written the lines move into it.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.
+- Keyframes on an audio effect that sits after one that delays the sound now land with the sound, where they came early. A layer with both sounds different.
+- An EXR export at another size uses the resize filter you chose, where it always used the same one.
