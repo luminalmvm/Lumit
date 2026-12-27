@@ -9,7 +9,6 @@ use super::graph::Cancelled;
 use super::jobs::{AudioChain, AudioJob, Retimed};
 use super::mixdown::{buses, dry_run, place};
 use super::stage::{in_a_bus, RunOf};
-use super::whole::Fed;
 
 /// What the racks made of each job the last time a plan was built, so the next
 /// build runs only the racks an edit changed.
@@ -22,7 +21,7 @@ use super::whole::Fed;
 /// A bake depends only on the stretch of file it was given, where that sits
 /// on the timeline, and the racks themselves, so a job that matches the last
 /// build on all three is handed the same sound back. A node's rack that has
-/// to hear its whole input is kept by what feeds it and by what it heard.
+/// to hear its whole input is kept the same way, by what it heard.
 ///
 /// Holds what the last plan held and no more: a build takes what it can use
 /// and leaves behind only what it used. A build that is stopped leaves it as
@@ -30,7 +29,7 @@ use super::whole::Fed;
 #[derive(Default)]
 pub struct RackBakes {
     held: Vec<(BakeKey, Baked)>,
-    pub(super) whole: Vec<KeptWhole>,
+    pub(super) whole: Vec<(WholeKey, Baked)>,
     /// Whatever else the racks' answers depend on that the keys cannot see:
     /// the caller's own stamp, and a changed one empties the lot.
     pub(super) stamp: u64,
@@ -100,12 +99,6 @@ pub(super) struct WholeKey {
     pub heard: [u8; 32],
 }
 
-pub(super) struct KeptWhole {
-    pub key: WholeKey,
-    pub fed: Option<Fed>,
-    pub baked: Baked,
-}
-
 impl RackBakes {
     /// Forget every bake unless `stamp` is the one they were made under. The
     /// caller folds in what a rack's sound depends on beyond the job itself,
@@ -123,7 +116,7 @@ impl RackBakes {
         self.held
             .iter()
             .map(|(_, baked)| baked)
-            .chain(self.whole.iter().map(|whole| &whole.baked))
+            .chain(self.whole.iter().map(|(_, baked)| baked))
             .filter_map(Option::as_ref)
             .map(|(source, _)| source.frames().unwrap_or(0) * 2 * std::mem::size_of::<f32>())
             .sum()

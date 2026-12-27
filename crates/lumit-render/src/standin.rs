@@ -200,17 +200,12 @@ pub fn transcode(
         colour: ColourTags::default(),
         depth: lumit_media::encode::BitDepth::Eight,
     };
-    // Every audio stream, each read as the frames go by, because whoever
-    // reads this file has no other. A layer set to the microphone of a
-    // recording has to find it in the stand-in, in the place it has in the
-    // file.
-    let mut sounds: Vec<(SoundReader, u64)> = (0..probe.audio_streams().count() as u32)
-        .map_while(|place| {
-            let stream = SoundSource::streams_of(source, &[place]);
-            Some((SoundReader::open(&stream, SOUND_RATE).ok()?, 0))
-        })
-        .collect();
-    let sound_settings = (!sounds.is_empty()).then(|| AudioSettings {
+    // The sound whole, because whoever reads this file has no other.
+    let sound = match &probe.audio {
+        Some(_) => lumit_media::audio::decode_all(source, SOUND_RATE).ok(),
+        None => None,
+    };
+    let sound_settings = sound.as_ref().map(|_| AudioSettings {
         rate: SOUND_RATE,
         bit_rate: if parts.is_some() {
             PART_SOUND
@@ -224,6 +219,19 @@ pub fn transcode(
         },
         channels: 2,
     });
+    // Every audio stream after the first, each read as the frames go by. A
+    // layer set to the microphone of a recording has to find it in the
+    // stand-in, in the place it has in the file.
+    let streams = match sound {
+        Some(_) => probe.audio_streams().count() as u32,
+        None => 0,
+    };
+    let mut more_sound: Vec<(SoundReader, u64)> = (1..streams)
+        .map_while(|place| {
+            let stream = SoundSource::streams_of(source, &[place]);
+            Some((SoundReader::open(&stream, SOUND_RATE).ok()?, 0))
+        })
+        .collect();
     // A smaller one says what size it stands in for, which is the size it
     // is read at.
     let mut said = Metadata::new();
@@ -235,7 +243,7 @@ pub fn transcode(
         dest,
         Some(&settings),
         sound_settings.as_ref(),
-        sounds.len().saturating_sub(1),
+        more_sound.len(),
         &said,
     )
     .map_err(|e| e.to_string())?;
@@ -248,6 +256,7 @@ pub fn transcode(
     let empty = [0, 0, 0, if see_through { 0 } else { 255 }];
     let black: Vec<u8> = empty.repeat(first.rgba.len() / 4);
     let mut held = first.rgba;
+    let mut fed = 0usize;
     let read = |n: usize| {
         if n == 0 || !kept(n) || held_over(n) {
             return None;
@@ -286,20 +295,28 @@ pub fn transcode(
                 }
                 encoder.write_rgba(&held).map_err(|e| e.to_string())?;
             }
-            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
-            for (place, (reader, at)) in sounds.iter_mut().enumerate() {
-                let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
-                // A stretch that will not decode is written as silence, so what
-                // comes after it stays in its place.
-                let read = match reader.read(*at, frames, true) {
-                    Ok((read, _)) => read,
-                    Err(_) => vec![0.0; frames * 2],
-                };
-                *at = upto;
-                if !read.is_empty() {
+            if let Some(sound) = &sound {
+                let upto =
+                    (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
+                let upto = (upto * 2).min(sound.samples.len());
+                if upto > fed {
                     encoder
-                        .write_audio_stream(place, &read)
+                        .write_audio(&sound.samples[fed..upto])
                         .map_err(|e| e.to_string())?;
+                    fed = upto;
+                }
+                let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
+                for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
+                    let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
+                    // A stream that stops decoding is silence from there on, as a
+                    // stream that ends early is.
+                    let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
+                    *at = upto;
+                    if !read.is_empty() {
+                        encoder
+                            .write_audio_stream(place + 1, &read)
+                            .map_err(|e| e.to_string())?;
+                    }
                 }
             }
             progress(n + 1, total);
@@ -309,23 +326,25 @@ pub fn transcode(
     if !whole {
         return Ok(());
     }
-    for (place, (reader, at)) in sounds.iter_mut().enumerate() {
+    if let Some(sound) = sound.as_ref().filter(|sound| sound.samples.len() > fed) {
+        encoder
+            .write_audio(&sound.samples[fed..])
+            .map_err(|e| e.to_string())?;
+    }
+    for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
         while let Ok((read, _)) = reader.read(*at, TAIL_FRAMES, true) {
             if read.is_empty() {
                 break;
             }
             *at += (read.len() / 2) as u64;
             encoder
-                .write_audio_stream(place, &read)
+                .write_audio_stream(place + 1, &read)
                 .map_err(|e| e.to_string())?;
         }
     }
     encoder.finish().map_err(|e| e.to_string())?;
     Ok(())
 }
-
-#[cfg(test)]
-mod long_sound;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

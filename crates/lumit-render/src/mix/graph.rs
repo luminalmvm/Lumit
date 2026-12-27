@@ -36,7 +36,6 @@ use super::jobs::{AudioChain, AudioJob, Carrier, DrivenVolume, ExpressionScope};
 use super::live::{place_clips, RackBakes};
 use super::order::{edges_on, order, Edges};
 use super::rack_stream::{sounds, NodeRack};
-use super::whole::Racked;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct GraphNode {
@@ -199,7 +198,7 @@ pub fn build_graph(
     let mut info = GraphInfo::default();
     let mut nodes = Vec::with_capacity(specs.len());
     let mut slots = 0usize;
-    let mut racked: Vec<Racked> = Vec::new();
+    let mut whole: Vec<(usize, Arc<AudioChain>)> = Vec::new();
     let mut racks: Vec<PlanRack> = Vec::new();
     for (i, (spec, e)) in specs.iter().zip(&edges).enumerate() {
         let scope = spec
@@ -281,11 +280,9 @@ pub fn build_graph(
             // is checked; until then its rack stands, so mixing its input
             // mixes only what feeds it.
             let opener = NodeRack::new(Arc::clone(chain), bakes.stamp);
-            racked.push(Racked {
-                node: i,
-                chain: Arc::clone(chain),
-                whole: opener.bakes_whole(rate),
-            });
+            if opener.bakes_whole(rate) {
+                whole.push((i, Arc::clone(chain)));
+            }
             node.rack = Some(racks.len() as u16);
             racks.push(PlanRack {
                 node: i as u16,
@@ -341,7 +338,7 @@ pub fn build_graph(
     plan.racks = racks;
     plan.carry = carry;
     let plan = match plan.finish() {
-        Ok(plan) => super::whole::bake_all(plan, &racked, rate, offline, bakes, cancel)?,
+        Ok(plan) => super::whole::bake_all(plan, whole, rate, offline, bakes, cancel)?,
         Err(_) => unrouted(fallback, total_frames),
     };
     Ok((plan, info))
