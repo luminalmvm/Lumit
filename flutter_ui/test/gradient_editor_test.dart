@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/panels/gradient_stops_popover.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/state/saved_gradients.dart';
+import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -231,6 +234,121 @@ void main() {
           inInclusiveRange(1, 8));
     });
   }
+
+  testWidgets('an open colour follows the ring that is clicked',
+      (tester) async {
+    final host = await _open(tester, _two.split(50));
+    final swatch = find.byKey(const ValueKey('grad-stop-colour'));
+    final square = find.byKey(const Key('colour-picker-square'));
+    String hex() => tester
+        .widget<EditableText>(find.descendant(
+            of: find.byType(FloatSurface), matching: find.byType(EditableText))
+          .last)
+        .controller
+        .text;
+    await tester.tap(swatch);
+    await tester.pumpAndSettle();
+    expect(hex(), 'FF0000');
+    await tester.tapAt(_at(tester, 100));
+    await tester.pumpAndSettle();
+    expect(square, findsOneWidget);
+    expect(hex(), '0000FF');
+    await tester.tapAt(tester.getTopLeft(square) + const Offset(1, 1));
+    await tester.pumpAndSettle();
+    expect(host.kept.end.colour.r, closeTo(1, 0.03));
+    expect(host.kept.start.colour, _rgb(1, 0, 0));
+    await tester.tapAt(_at(tester, 0));
+    await tester.pumpAndSettle();
+    expect(hex(), 'FF0000');
+    await tester.tap(find.byKey(const Key('colour-picker-cancel')));
+    await tester.pumpAndSettle();
+    expect(host.kept.end.colour.r, closeTo(1, 0.03),
+        reason: 'cancel is for the colour on show');
+    await tester.tap(swatch);
+    await tester.pumpAndSettle();
+    expect(square, findsOneWidget);
+    await tester.tap(swatch);
+    await tester.pumpAndSettle();
+    expect(square, findsNothing);
+    expect(find.byKey(_strip), findsOneWidget);
+    await tester.tapAt(const Offset(700, 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_strip), findsNothing);
+  });
+
+  testWidgets('an open colour keeps a colour brighter than white it turns to',
+      (tester) async {
+    final host = await _open(tester,
+        _two.copyWith(end: RampStop(position: 100, colour: _rgb(4, 2, 0.5))));
+    await tester.tap(find.byKey(const ValueKey('grad-stop-colour')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(_at(tester, 100));
+    await tester.pumpAndSettle();
+    final strip =
+        tester.getRect(find.byKey(const Key('colour-picker-strip')));
+    await tester.tapAt(strip.centerLeft + Offset(strip.width * 28 / 360, 0));
+    await tester.pumpAndSettle();
+    expect(host.kept.end.colour.r, closeTo(4, 0.05));
+  });
+
+  testWidgets('a midpoint goes half way or to a hard edge from its menu',
+      (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (_) async => null);
+    final host = await _open(tester, _two);
+    await tester.tapAt(_at(tester, 50), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hard edge'));
+    await tester.pumpAndSettle();
+    expect(host.kept.start.midpoint, 100);
+    final dot = Offset(
+        tester.getRect(find.byKey(_strip)).right - 26 - 13, _at(tester, 0).dy);
+    final hand = await tester.startGesture(dot);
+    await tester.pump(const Duration(seconds: 1));
+    await hand.up();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Halfway'));
+    await tester.pumpAndSettle();
+    expect(host.kept.start.midpoint, 50);
+    expect(host.kept.between, isEmpty);
+    expect(host.writes, 2);
+  });
+
+  testWidgets('a gradient is kept, used again and forgotten', (tester) async {
+    final folder = Directory.systemTemp.createTempSync('lumit_gradients');
+    Workspace.storeOverride = '${folder.path}/workspace.json';
+    SavedGradients.reload();
+    addTearDown(() {
+      Workspace.storeOverride = null;
+      SavedGradients.reload();
+      folder.deleteSync(recursive: true);
+    });
+    final host = await _open(tester, _two.split(30));
+    final add = find.byKey(const ValueKey('grad-saved-add'));
+    final first = find.byKey(const ValueKey('grad-saved-0'));
+    expect(first, findsNothing);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('grad-saved-1')), findsNothing,
+        reason: 'the same gradient is kept once');
+    await tester.tap(find.byKey(const ValueKey('grad-reverse')));
+    await tester.pumpAndSettle();
+    expect(host.kept.start.colour, _rgb(0, 0, 1));
+    SavedGradients.reload();
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(host.kept.start.colour, _rgb(1, 0, 0));
+    expect(host.kept.between.single.position, 30);
+    await tester.tap(first, buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget this gradient'));
+    await tester.pumpAndSettle();
+    expect(first, findsNothing);
+    SavedGradients.reload();
+    expect(SavedGradients.all, isEmpty);
+  });
 
   testWidgets('a number typed is kept when another stop is chosen',
       (tester) async {

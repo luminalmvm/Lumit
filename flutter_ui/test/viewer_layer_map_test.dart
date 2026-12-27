@@ -1,8 +1,11 @@
 
 import 'package:flutter/widgets.dart' show Matrix4;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/gradient_ramp.dart';
 import 'package:lumit_flutter/panels/viewer_layer_map.dart';
+import 'package:lumit_flutter/panels/viewer_ramp_points.dart';
 import 'package:lumit_flutter/panels/viewer_stage.dart' show parentMatrix;
+import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -99,6 +102,41 @@ void main() {
         expect(m.depthAt(screen)! - m.depthOf(p.dx, p.dy), closeTo(0, 1e-9));
       }
       expect(m.depthOf(50, 30), greaterThan(1));
+    });
+
+    test('a gradient has no place past the layer\'s horizon', () {
+      final id = UuidValue.fromString(const Uuid().v4());
+      final m = ViewerLayerMap.of(
+        positionX: 960,
+        positionY: 800,
+        anchorX: 0,
+        anchorY: 0,
+        scaleXPercent: 100,
+        scaleYPercent: 100,
+        rotationDegrees: 0,
+        origin: Offset.zero,
+        viewScale: 0.5,
+        depth: ViewerDepth(
+            view: () => rows, z: 0, rotationX: -75, rotationY: 0),
+      );
+      const stop = RampStop(
+          position: 0, colour: BridgeColourRgba(r: 1, g: 0, b: 0, a: 1));
+      final line = RampLine(
+        id: '',
+        layer: LayerReference(
+            internalprojectId: id, internalcompId: id, internallayerId: id),
+        item: id,
+        outline: false,
+        locked: false,
+        ramp: const GradientRamp(start: stop, end: stop),
+        lit: null,
+        map: m,
+        from: Offset.zero,
+        to: const Offset(0, -700),
+      );
+      final from = line.at(0), to = line.at(100);
+      expect(line.placeOf(to), closeTo(100, 1e-6));
+      expect(line.placeOf(to + (to - from) * 20), isNull);
     });
   });
 

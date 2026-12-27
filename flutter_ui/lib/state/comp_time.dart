@@ -323,6 +323,7 @@ void clearCompTimeCache({bool rate = true, CompositionReference? keepRuler}) {
   _scalarSamples.clear();
   _expressionSamples.clear();
   _orientationSamples.clear();
+  _colourSamples.clear();
   // [_hot] deliberately survives: it is not an answer that can go stale, only
   // the list of curves something drew last. Emptying it would cost the next
   // frame its batch — an edited scalar in it is sampled once for nothing and
@@ -335,10 +336,15 @@ List<double> sampledColour(
   if (channels.every((s) => s is BridgeScalar_Static)) {
     return [for (final s in channels) sampledScalar(s, time)];
   }
-  return sampleColourWithContext(
-      colour: colour,
-      time: time,
-      layer: layer,
-      effect: UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
-      param: '');
+  if (_colourSamples.length >= 2048) _colourSamples.clear();
+  return _colourSamples[(colour, layer.internallayerId, time)] ??=
+      sampleColourWithContext(
+          colour: colour,
+          time: time,
+          layer: layer,
+          effect: UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
+          param: '');
 }
+
+final Map<(BridgeColour, UuidValue, BridgeRational), List<double>>
+    _colourSamples = {};
