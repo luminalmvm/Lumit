@@ -678,10 +678,8 @@ pub fn layer_path(
     context: &crate::expression::ExpressionContext,
 ) -> MaskPolyline {
     use crate::model::LayerKind;
-    let comp = &*crate::group::retime::stilled(comp, t);
-    let here = |l: &crate::model::Layer| comp.layers.iter().find(|own| own.id == l.id);
-    let (owner, target) = (here(owner).unwrap_or(owner), here(target).unwrap_or(target));
-    let lt = crate::time::layer_time(t, target.start_offset.0);
+    let at = crate::expression::space::clock(comp, None, t);
+    let lt = crate::time::layer_time(at(target), target.start_offset.0);
     let line = match &target.kind {
         LayerKind::Shape { contents } => crate::shape::outline_at(contents, lt),
         _ => crate::mask::mask_path_at(&target.masks, None, true, lt),
@@ -689,9 +687,9 @@ pub fn layer_path(
     if target.id == owner.id || line.is_empty() {
         return line;
     }
-    let read = crate::expression::space::reader(context, comp.id, |_| t);
+    let read = crate::expression::space::reader(context, comp.id, &at);
     let world = |l: &crate::model::Layer| {
-        crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
+        crate::expression::space::space(&context.document, comp, l, &at, &read).world
     };
     let Some(back) = world(owner).invert() else {
         return MaskPolyline::default();

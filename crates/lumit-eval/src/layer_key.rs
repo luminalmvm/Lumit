@@ -112,7 +112,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"unlit");
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
-    let read = lumit_core::model::context_reader(&context, t);
+    let read = lumit_core::model::context_reader(&context, comp_time);
     material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.

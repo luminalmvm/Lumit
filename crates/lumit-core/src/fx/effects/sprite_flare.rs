@@ -532,7 +532,7 @@ pub struct Spots {
 /// One light the resolve found: comp x, y, gain and scale, and its colour.
 type Found = ([f32; 4], [f32; 3]);
 
-fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<Found> {
+fn lights_at(cx: &ResolveCx<'_>, (comp, t): (&Composition, f64), mode: u32, d: f64) -> Vec<Found> {
     let ctx = &cx.context;
     let on = |id: &str, default: bool| cx.inst.bool_of(id).unwrap_or(default);
     let at = |id: &str| {
@@ -540,7 +540,7 @@ fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<F
             .float_at_moment(id, cx.lt + d, (cx.lt, ctx))
             .unwrap_or(0.0)
     };
-    let t = ctx.comp_time + d;
+    let t = t + d;
     let (w, h) = (f64::from(comp.width), f64::from(comp.height));
     // Seen the way the 3D layers are, through the default camera when the
     // comp has none. Behind the eye is nowhere.
@@ -879,9 +879,10 @@ impl EffectDef for SpriteFlareDef {
             _ => POINT,
         };
         let ctx = &cx.context;
-        let Some(comp) = ctx.comp.and_then(|id| ctx.document.comp(id)) else {
+        let Some((comp, t)) = ctx.scene() else {
             return;
         };
+        let comp = &*comp;
         if mode == BRIGHT_SPOTS || mode == POINTS {
             return;
         }
@@ -897,7 +898,7 @@ impl EffectDef for SpriteFlareDef {
         if mode == POINT && shutter.is_empty() {
             return;
         }
-        let now = lights_at(cx, comp, mode, 0.0);
+        let now = lights_at(cx, (comp, t), mode, 0.0);
         // Fewer samples when there are many lights, so the frame stays in
         // budget.
         let room = (MAX_LIGHTS / now.len().max(1)) as u32;
@@ -908,7 +909,7 @@ impl EffectDef for SpriteFlareDef {
         let at = |shutter: &[f64]| -> Vec<Vec<Found>> {
             shutter
                 .iter()
-                .map(|off| lights_at(cx, comp, mode, off * dt))
+                .map(|off| lights_at(cx, (comp, t), mode, off * dt))
                 .collect()
         };
         let mut samples = at(&shutter);

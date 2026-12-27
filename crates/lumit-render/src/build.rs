@@ -365,6 +365,7 @@ pub fn parent_ops(
     let Some(c) = doc.comp(comp) else {
         return ops;
     };
+    let own = lumit_core::group::retime::GroupClocks::new(c).comp_time(layer, t_comp);
     let c = &*lumit_core::group::retime::stilled(c, t_comp);
     let Some(l) = c.layers.iter().find(|l| l.id == layer) else {
         return ops;
@@ -373,10 +374,14 @@ pub fn parent_ops(
         document: doc.clone(),
         comp: Some(comp),
         layer: Some(layer),
-        comp_time: t_comp,
+        comp_time: own,
         current_depth: 0,
         inputs: None,
     });
+    let _on = lumit_core::expression::OnLayer::at(
+        lumit_core::model::comp_context(doc, c, t_comp),
+        t_comp,
+    );
     ops.extend(
         reparented(c, l, parent, t_comp, context)
             .into_iter()

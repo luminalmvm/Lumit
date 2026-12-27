@@ -169,7 +169,8 @@ pub fn shading_material(
     if !layer.switches.three_d {
         return lumit_gpu::fx::lighting::LightingMaterial::default();
     }
-    let read = lumit_core::model::context_reader(context, t_comp);
+    let own = lumit_core::group::retime::GroupClocks::new(comp).comp_time(layer.id, t_comp);
+    let read = lumit_core::model::context_reader(context, own);
     let at = |p: &lumit_core::anim::Property| read(layer, p);
     let m = &layer.transform.material;
     let pct = |p: &lumit_core::anim::Property| (at(p) / 100.0).max(0.0) as f32;

@@ -191,18 +191,17 @@ impl EffectDef for LensFlareDef {
         if source != 2 {
             return;
         }
-        let Some(owner) = cx.context.comp.and_then(|id| cx.context.document.comp(id)) else {
+        let Some((owner, t)) = cx.context.scene() else {
             return;
         };
         let mut count = 0u32;
         // An ambient light is not anywhere, so it has no place to flare from.
-        let t = cx.context.comp_time;
         let read = crate::model::context_reader(&cx.context, t);
         let solves = crate::track::solve_store().map(|store| (&cx.context.document, store));
         let placed = owner
             .lights_at(t, &read, solves, cx.context.document.colour_mixing)
             .into_iter();
-        let view = crate::fx::flare::view::View::at(&cx.context.document, owner, t);
+        let view = crate::fx::flare::view::View::at(&cx.context.document, &owner, t);
         for resolved in placed.filter(|l| l.kind != crate::model::LightKind::Ambient) {
             let Some(&(geom, rgb)) = LensFlare::DERIVED_LIGHTS.get(count as usize) else {
                 break;
