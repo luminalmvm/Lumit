@@ -112,23 +112,14 @@ pub(crate) fn round(
 pub(super) fn of(
     comp: &lumit_core::model::Composition,
     layer: &lumit_core::model::Layer,
-    source: &crate::draw::DrawSource,
+    ((tex_w, tex_h), bent): ((u32, u32), [u32; 2]),
     natural: (f32, f32),
-    placed: lumit_gpu::composite::MbSample,
-    pre: Option<Place>,
+    raster: Place,
 ) -> Option<Room> {
-    let (tex_w, tex_h, bent) = match source {
-        crate::draw::DrawSource::Pixels {
-            rgba, tex_w, tex_h, ..
-        } => (*tex_w, *tex_h, rgba.margin()),
-        crate::draw::DrawSource::Video(src, _) => (src.width(), src.height(), [0; 2]),
-        _ => return None,
-    };
     let wanted = lumit_core::fx::room::wanted(layer);
     if !wanted && bent == [0; 2] || tex_w == 0 || tex_h == 0 {
         return None;
     }
-    let raster = raster(placed, pre);
     let frame = (comp.width as f32, comp.height as f32);
     let asked = match wanted {
         true => effect_room(frame, raster, natural, (tex_w, tex_h)),
@@ -146,4 +137,93 @@ pub(super) fn of(
         inset: texels.map(|n| n as f32 / scale),
         raster,
     })
+}
+
+pub(super) fn texels(source: &crate::draw::DrawSource) -> Option<((u32, u32), [u32; 2])> {
+    match source {
+        crate::draw::DrawSource::Pixels {
+            rgba, tex_w, tex_h, ..
+        } => Some(((*tex_w, *tex_h), rgba.margin())),
+        crate::draw::DrawSource::Video(src, _) => Some(((src.width(), src.height()), [0; 2])),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Host {
+    pub(super) wrap: Option<Option<crate::placement::BakedPlace>>,
+    pub(super) room: Option<Room>,
+    pub(super) raster: Option<Place>,
+}
+
+impl Host {
+    pub(super) fn placed(
+        &self,
+        how: lumit_core::fx::builtins::MapPlacement,
+        size: [f32; 2],
+        to_comp: impl FnOnce() -> Option<Place>,
+    ) -> Option<Option<Place>> {
+        use lumit_core::fx::builtins::MapPlacement;
+        Some(match how {
+            MapPlacement::Stretch => Some(match self.room {
+                Some(room) => room.stretched(size),
+                None => self.wrap??.stretched(size),
+            }),
+            MapPlacement::Centre => self.wrap.flatten().map(|place| place.centred(size)),
+            MapPlacement::AsPlaced => {
+                let to_comp = to_comp()?;
+                Some(match (self.room, self.raster) {
+                    (Some(room), _) => room.as_placed(to_comp)?,
+                    (None, Some(raster)) => {
+                        invert_place(raster).map_or(to_comp, |back| concat_place(back, to_comp))
+                    }
+                    (None, None) => to_comp,
+                })
+            }
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Raster {
+    pub(super) size: (u32, u32),
+    pub(super) natural: (f32, f32),
+    pub(super) origin: (f32, f32),
+    pub(super) room: Option<Room>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Seat {
+    pub(super) origin: (f32, f32),
+    pub(super) to_comp: Place,
+}
+
+impl Seat {
+    pub(super) fn put(self, d: &mut crate::draw::DofInputDraw, wrapped: bool, now: Option<Raster>) {
+        let placed = if wrapped {
+            self.to_comp
+        } else {
+            let Some(now) = now else { return };
+            let past = now.room.map_or([0; 2], |r| r.texels);
+            let same = d.natural == [now.natural.0, now.natural.1]
+                && (d.tex_w, d.tex_h) == now.size
+                && past == [0; 2]
+                && d.room() == past
+                && self.origin == now.origin;
+            if same {
+                return;
+            }
+            let inset = now.room.map_or([0.0; 2], |r| r.inset);
+            let corner = (
+                inset[0] + now.origin.0 - self.origin.0,
+                inset[1] + now.origin.1 - self.origin.1,
+            );
+            place_matrix(corner, (0.0, 0.0), (100.0, 100.0), 0.0, 0.0, 0.0, 0.0)
+        };
+        d.place = Some(Box::new(crate::draw::MapPlace {
+            placed: Some(placed),
+            ground: [0.0; 4],
+            part: false,
+        }));
+    }
 }

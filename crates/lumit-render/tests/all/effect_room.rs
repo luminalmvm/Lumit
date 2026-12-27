@@ -36,6 +36,7 @@ fn square() -> Vec<ShapeEntry> {
 enum Effect<'a> {
     Transform(&'a [(&'a str, f64)]),
     SourceRed,
+    Loop { placed: bool },
 }
 
 fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
@@ -62,6 +63,7 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             ..TransformGroup::default()
         },
     );
+    let loops = matches!(effect, Effect::Loop { .. });
     let effect = match effect {
         Effect::Transform(rows) => {
             let mut transform = lumit_core::fx::builtins::instantiate("transform").unwrap();
@@ -71,7 +73,7 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             }
             transform
         }
-        Effect::SourceRed => {
+        Effect::SourceRed | Effect::Loop { .. } => {
             let mut source = lumit_core::edits::base_layer(
                 "Source".into(),
                 LayerKind::Shape { contents: square() },
@@ -80,9 +82,13 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
             );
             source.transform.position_x = Property::fixed(200.0);
             source.switches.visible = false;
-            let mut channels = lumit_core::fx::builtins::instantiate("set_channels").unwrap();
+            let own = matches!(effect, Effect::Loop { placed: false });
+            let name = if loops { "time_loop" } else { "set_channels" };
+            let mut channels = lumit_core::fx::builtins::instantiate(name).unwrap();
             for p in &mut channels.params {
                 match p.id.as_str() {
+                    "duration" => p.value = EffectValue::Float(Property::fixed(0.4)),
+                    "source" if own => {}
                     "source" => p.value = EffectValue::Layer(Some(source.id)),
                     "red_from" => p.value = EffectValue::Choice(5),
                     _ => {}
@@ -112,7 +118,9 @@ fn ink(room: bool, effect: Effect<'_>) -> Option<(u32, u32, u32, u32)> {
     )
     .unwrap();
     let mut shared = HeadlessRenderer::shared().unwrap();
-    let (rgba, ..) = shared.render_rgba(&Arc::new(doc), comp, 0, 1.0).unwrap();
+    let frame = if loops { 30 } else { 0 };
+    let doc = Arc::new(doc);
+    let (rgba, ..) = shared.render_rgba(&doc, comp, frame, 1.0).unwrap();
     let mut found = None;
     for y in 0..SIZE {
         for x in 0..SIZE {
@@ -159,4 +167,8 @@ fn effect_room_keeps_what_an_effect_moves_past_the_art() {
     }
     assert_eq!(ink(false, Effect::SourceRed), Some((120, 120, 199, 199)));
     assert_eq!(ink(true, Effect::SourceRed), Some((160, 120, 199, 199)));
+    for (placed, right) in [(false, 199), (true, 239)] {
+        let looped = ink(true, Effect::Loop { placed });
+        assert_eq!(looped, Some((120, 120, right, 199)), "placed: {placed}");
+    }
 }

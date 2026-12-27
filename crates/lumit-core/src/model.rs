@@ -1628,6 +1628,23 @@ impl EffectInstance {
         }
     }
 
+    pub fn float_at_moment(
+        &self,
+        id: &str,
+        lt: f64,
+        (now, context): (f64, &Arc<ExpressionContext>),
+    ) -> Option<f64> {
+        match self.param(id)? {
+            EffectValue::Float(p)
+                if matches!(p.animation, crate::anim::Animation::Expression(_)) =>
+            {
+                Some(p.value_in(lt, &context.moved(lt - now)))
+            }
+            EffectValue::Float(p) => Some(p.value_at(lt)),
+            _ => None,
+        }
+    }
+
     pub fn float_at_with_context(
         &self,
         id: &str,
@@ -5620,15 +5637,17 @@ mod tests {
             doc.items.push(ProjectItem::Composition(comp.into()));
         }
 
-        let started = std::time::Instant::now();
-        let used = doc
-            .items
-            .iter()
-            .filter(|i| doc.item_is_used(i.id()))
-            .count();
-        let elapsed = started.elapsed();
-
-        assert_eq!(used, 1_000, "every footage item is placed; no comp is");
+        let sweep = || {
+            let started = std::time::Instant::now();
+            let used = doc.items.iter().filter(|i| doc.item_is_used(i.id()));
+            assert_eq!(
+                used.count(),
+                1_000,
+                "every footage item is placed; no comp is"
+            );
+            started.elapsed()
+        };
+        let elapsed = (0..5).map(|_| sweep()).min().unwrap_or_default();
         // Generous against a loaded CI machine; the point is the order of
         // magnitude, not the number.
         assert!(

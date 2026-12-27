@@ -255,7 +255,11 @@ impl GroupOrder {
             .collect::<Result<_, _>>()?;
         let mut value =
             serde_json::to_value((originals, &groups)).map_err(|_| OpError::InvalidGroup)?;
-        crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
+        crate::edits::refresh_ids(
+            std::slice::from_mut(&mut value),
+            std::iter::empty(),
+            crate::edits::other_id,
+        );
         let (mut layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
             serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
         crate::edits::fresh_clip_ties(&mut layers, &mut Default::default());
@@ -612,6 +616,23 @@ impl GroupOrder {
         let children = self.children.remove(&id).ok_or(OpError::UnknownGroup)?;
         self.insert(position, &children)?;
         Ok(position)
+    }
+
+    pub(crate) fn keep_only(
+        mut self,
+        groups: &HashSet<Uuid>,
+        layers: &HashSet<Uuid>,
+    ) -> Result<Self, OpError> {
+        let others: Vec<_> = self.children.keys().copied().collect();
+        for id in others.into_iter().filter(|id| !groups.contains(id)) {
+            self.dissolve(id)?;
+        }
+        let kept = |id: &Uuid| groups.contains(id) || layers.contains(id);
+        self.root.retain(kept);
+        for siblings in self.children.values_mut() {
+            siblings.retain(kept);
+        }
+        Ok(self)
     }
 
     pub(crate) fn move_entries(

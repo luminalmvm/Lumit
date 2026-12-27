@@ -693,8 +693,7 @@ fn shutter(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = |t: f64| {
-        let f =
-            |id: &str, or: f64| e.float_at_with_context(id, t, ctx.clone()).unwrap_or(or) as f32;
+        let f = |id: &str, or: f64| e.float_at_moment(id, t, (cx.lt, ctx)).unwrap_or(or) as f32;
         (
             [
                 f("start_x", 480.0),

@@ -803,40 +803,50 @@ pub fn dissolve(
 }
 
 pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Clip) -> bool {
+    incoming.drawn_transition().is_some()
+        || !(layer.is_adjustment()
+            || layer.puppet.is_some()
+            || layer.switches.fx
+                && reads_others(doc, &layer_own(layer, [outgoing, incoming]), true)
+            || outgoing.fx && reads_others(doc, &outgoing.effects, false)
+            || incoming.fx && reads_others(doc, &incoming.effects, false))
+}
+
+pub(super) fn keeps_to_itself(doc: &Document, layer: &Layer, clip: &Clip) -> bool {
+    let shown_elsewhen = |e: &EffectInstance| {
+        let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
+        e.enabled && def.is_some_and(|d| d.wants_own_moments(e, layer.id))
+    };
+    clip.fx
+        && !layer.is_adjustment()
+        && reads_others(doc, &clip.effects, true)
+        && !reads_others(doc, &clip.effects, false)
+        && !clip.effects.iter().any(shown_elsewhen)
+        && !(layer.switches.fx && reads_others(doc, &layer.effects, true))
+}
+
+fn reads_others(doc: &Document, effects: &[EffectInstance], neighbours: bool) -> bool {
     let backdrop = |e: &EffectInstance| {
         let def = crate::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
         e.enabled && e.effect.namespace == EffectNamespace::Lfx && def.is_some_and(|d| d.backdrop())
     };
-    let reads_others = |effects: &[EffectInstance], on: bool, layer: bool| {
-        let grouped;
-        let effects = if effects
-            .iter()
-            .any(crate::fx::effects::grade_group::is_reference)
-        {
-            grouped = crate::grade::groups::expanded(doc, effects, Rational::ZERO);
-            &grouped[..]
-        } else {
-            effects
-        };
-        let split = crate::fx::follow::stack_split(doc, effects);
-        let shutter = crate::fx::temporal::stack_accumulation_mb(effects, true, 0.0);
-        on && (shutter.is_some()
-            || effects.iter().any(backdrop)
-            || split.is_some_and(|(_, how)| layer || how != crate::fx::follow::Follow::Neighbours)
-            || layer
-                && (crate::fx::temporal::stack_is_temporal(effects, true)
-                    || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty()))
+    let grouped;
+    let effects = if effects
+        .iter()
+        .any(crate::fx::effects::grade_group::is_reference)
+    {
+        grouped = crate::grade::groups::expanded(doc, effects, Rational::ZERO);
+        &grouped[..]
+    } else {
+        effects
     };
-    incoming.drawn_transition().is_some()
-        || !(layer.is_adjustment()
-            || layer.puppet.is_some()
-            || reads_others(
-                &layer_own(layer, [outgoing, incoming]),
-                layer.switches.fx,
-                true,
-            )
-            || reads_others(&outgoing.effects, outgoing.fx, false)
-            || reads_others(&incoming.effects, incoming.fx, false))
+    let split = crate::fx::follow::stack_split(doc, effects);
+    crate::fx::temporal::stack_accumulation_mb(effects, true, 0.0).is_some()
+        || effects.iter().any(backdrop)
+        || split.is_some_and(|(_, how)| neighbours || how != crate::fx::follow::Follow::Neighbours)
+        || neighbours
+            && (crate::fx::temporal::stack_is_temporal(effects, true)
+                || !crate::fx::temporal::stack_flow_wants(effects, true).is_empty())
 }
 
 fn layer_own(layer: &Layer, clips: [&Clip; 2]) -> Vec<EffectInstance> {
