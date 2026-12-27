@@ -30,12 +30,18 @@ fn revised_export_keeps_the_prefix_and_replaces_the_changed_frames() {
 
 #[test]
 fn a_resumed_export_redraws_what_was_drawn_before_its_analysis() {
-    let (mut doc, id) = solid_doc(16, 16);
+    let (mut doc, child) = solid_doc(16, 16);
     let depth = lumit_core::fx::builtins::instantiate(lumit_core::planes::DEPTH).unwrap();
     let effect = depth.id;
-    if let Some(ProjectItem::Composition(c)) = Arc::make_mut(&mut doc).item_mut(id) {
-        Arc::make_mut(c).layers[0].effects.push(depth);
-    }
+    let mut parent = doc.comp(child).unwrap().clone();
+    let id = Uuid::now_v7();
+    parent.id = id;
+    parent.layers[0].id = Uuid::now_v7();
+    parent.layers[0].kind = lumit_core::model::LayerKind::Precomp { comp: child };
+    parent.layers[0].effects.push(depth);
+    Arc::make_mut(&mut doc)
+        .items
+        .push(ProjectItem::Composition(parent.into()));
     let plane = crate::planes::PlaneOut {
         width: 16,
         height: 16,
