@@ -602,7 +602,7 @@ void main() {
       double? height;
       for (var y = strip.top + 2; height == null && y < strip.bottom; y += 5) {
         final press =
-            await tester.startGesture(Offset(clipBox.right - 12, y));
+            await tester.startGesture(Offset(clipBox.right - 30, y));
         await press.moveBy(const Offset(0, 1));
         await tester.pump();
         final readout = find.byKey(const ValueKey('seq-envelope-readout'));
