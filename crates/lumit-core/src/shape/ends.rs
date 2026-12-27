@@ -493,13 +493,17 @@ fn arc(c: Point, r: f64, from: f64, to: f64) -> Vec<Point> {
     wound(out)
 }
 
-fn arc_steps(r: f64, sweep: f64) -> usize {
+pub(super) fn arc_step(r: f64) -> f64 {
     let step = if r <= ARC_TOLERANCE_PX {
         std::f64::consts::FRAC_PI_2
     } else {
         2.0 * (1.0 - ARC_TOLERANCE_PX / r).acos()
     };
-    ((sweep.abs() / step.max(1e-3)).ceil() as usize).clamp(2, 256)
+    step.max(1e-3)
+}
+
+fn arc_steps(r: f64, sweep: f64) -> usize {
+    ((sweep.abs() / arc_step(r)).ceil() as usize).clamp(2, 256)
 }
 
 fn wound(mut polygon: Vec<Point>) -> Vec<Point> {
