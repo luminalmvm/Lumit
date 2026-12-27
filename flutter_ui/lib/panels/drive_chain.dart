@@ -326,7 +326,7 @@ List<BridgeBand> bandsOf(LayerReference layer, int frame) {
   }
 }
 
-bool stageReaction({
+UuidValue? stageReaction({
   required LayerReference layer,
   required UuidValue? effect,
   required List<String> params,
@@ -335,14 +335,34 @@ bool stageReaction({
   required int frame,
 }) {
   try {
-    layer.react(
+    return layer.react(
         effect: effect,
         params: params,
         reaction: reaction,
         hearing: hearing,
         frame: frame);
   } catch (_) {
-    return false;
+    return null;
   }
-  return true;
+}
+
+List<(String, UuidValue)> soundLayers(LumitUiState ui) => [
+      for (final e in ui.model.heldLayers)
+        if (const {
+          BridgeLayerKind.footage,
+          BridgeLayerKind.audio,
+          BridgeLayerKind.sequence,
+          BridgeLayerKind.precomp,
+          BridgeLayerKind.bus,
+        }.contains(e.info.kind))
+          (e.info.name, e.layer.internallayerId),
+    ];
+
+BridgeReaction? reactionAt(
+    LayerReference layer, UuidValue? effect, String param, int frame) {
+  try {
+    return layer.reactionOn(effect: effect, param: param, frame: frame);
+  } catch (_) {
+    return null;
+  }
 }

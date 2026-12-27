@@ -25310,6 +25310,102 @@
       "to": { "type": "int" }
     }
   },
+  "reactionEdit": "Edit reaction…",
+  "@reactionEdit": {
+    "description": "Drive with, Audio reaction, on a row that already reacts to the sound: opens its window."
+  },
+  "reactionKind": "Reaction",
+  "@reactionKind": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the label of the list of reactions, Pulse, Bounce and the rest."
+  },
+  "reactionCustom": "Custom",
+  "@reactionCustom": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of reactions reads when the boxes in the node graph were rewired by hand."
+  },
+  "reactionSound": "Listens to",
+  "@reactionSound": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the label of the list of layers whose sound it hears."
+  },
+  "reactionOneClip": "One clip",
+  "@reactionOneClip": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of sounds reads when one clip was picked in the node graph."
+  },
+  "reactionNoSound": "Nothing",
+  "@reactionNoSound": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: what the list of sounds reads when the layer it heard is gone."
+  },
+  "reactionAmount": "Amount",
+  "@reactionAmount": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how far the row moves."
+  },
+  "reactionStartsAt": "Starts at",
+  "@reactionStartsAt": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the value the row has in silence."
+  },
+  "reactionSpeed": "Speed",
+  "@reactionSpeed": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how many waves, wanders, flashes or bounces a second."
+  },
+  "reactionSteps": "Steps",
+  "@reactionSteps": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how many steps before it starts again."
+  },
+  "reactionSmooth": "Fall",
+  "@reactionSmooth": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how slowly the level falls after a sound, in seconds."
+  },
+  "reactionThreshold": "Threshold",
+  "@reactionThreshold": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: how loud a hit has to be, as a share of the box."
+  },
+  "reactionPerSecond": "/s",
+  "@reactionPerSecond": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the unit after a number counted each second. Keep it short."
+  },
+  "reactionKick": "Kick",
+  "@reactionKick": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to a kick drum, 40 to 120 Hz."
+  },
+  "reactionBass": "Bass",
+  "@reactionBass": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the low sounds."
+  },
+  "reactionMid": "Mid",
+  "@reactionMid": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the middle sounds, voices among them."
+  },
+  "reactionTreble": "Treble",
+  "@reactionTreble": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that sets the range to the high sounds."
+  },
+  "reactionPlay": "Play",
+  "@reactionPlay": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the play button, read out by a screen reader."
+  },
+  "reactionPause": "Pause",
+  "@reactionPause": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: the pause button, read out by a screen reader."
+  },
+  "reactionKeyed": "The range is animated. Change its keyframes in the Node panel.",
+  "@reactionKeyed": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the range has keyframes or is wired, so the box cannot be dragged."
+  },
+  "reactionSilent": "No sound here to listen to.",
+  "@reactionSilent": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the chosen layer has no sound."
+  },
+  "reactionShared": "Other rows use this range too, and follow what you change here.",
+  "@reactionShared": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a line under the spectrum when the Frequency band feeds more than this reaction."
+  },
+  "reactionRemove": "Remove reaction",
+  "@reactionRemove": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that takes the reaction off the row."
+  },
+  "reactionShowNodes": "Show in Graph",
+  "@reactionShowNodes": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that shows the boxes in the Graph panel."
+  },
   "bandCopyRange": "Copy range",
   "@bandCopyRange": {
     "description": "Right-click menu of a Frequency band box in the node graph: copies its From, To, Floor, Ceiling and Threshold."

@@ -1,5 +1,7 @@
 use uuid::Uuid;
 
+pub mod live;
+
 use crate::anim::Property;
 use crate::fx::builtins;
 use crate::fx::drivers::{audio_level::SOURCE_LAYER, expression, frequency_band};
@@ -46,6 +48,14 @@ impl Reaction {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.iter().find(|(n, _)| *n == id).map(|(_, r)| *r)
     }
+
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(_, r)| *r == self)
+            .map_or("", |(n, _)| *n)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,13 +91,22 @@ enum Head {
 }
 
 struct Chain {
+    reaction: Reaction,
     nodes: Vec<EffectInstance>,
     edges: Vec<Edge>,
 }
 
 impl Chain {
-    fn mint(&mut self, name: &str, rows: &[(&str, f64)]) -> Result<Uuid, ReactionError> {
+    fn mint(
+        &mut self,
+        name: &str,
+        part: &str,
+        rows: &[(&str, f64)],
+    ) -> Result<Uuid, ReactionError> {
         let mut node = builtins::instantiate(name).ok_or(ReactionError::NotBuilt)?;
+        if !part.is_empty() {
+            live::mark(&mut node, self.reaction, part);
+        }
         for (id, value) in rows {
             set_number(&mut node, id, *value)?;
         }
@@ -105,18 +124,25 @@ impl Chain {
         });
     }
 
-    fn math(&mut self, op: u32, a: OutputRef, b: f64) -> Result<OutputRef, ReactionError> {
-        let node = self.mint("math", &[("operation", f64::from(op)), ("b", b)])?;
+    fn math(
+        &mut self,
+        part: &str,
+        op: u32,
+        a: OutputRef,
+        b: f64,
+    ) -> Result<OutputRef, ReactionError> {
+        let node = self.mint("math", part, &[("operation", f64::from(op)), ("b", b)])?;
         self.wire(a, node, "a");
         Ok(value_of(node))
     }
 
     fn written(
         &mut self,
+        part: &str,
         text: &str,
         inputs: &[Result<OutputRef, f64>],
     ) -> Result<OutputRef, ReactionError> {
-        let id = self.mint("expression", &[])?;
+        let id = self.mint("expression", part, &[])?;
         let node = self.nodes.last_mut().ok_or(ReactionError::NotBuilt)?;
         expression::set_source(node, text);
         let mut wires = Vec::new();
@@ -216,7 +242,7 @@ fn band(graph: &LayerGraph, chain: &mut Chain, hearing: Hearing) -> Result<Uuid,
             .map(|n| n.id)
             .ok_or(ReactionError::NoBand);
     }
-    let id = chain.mint(frequency_band::MATCH_NAME, &[])?;
+    let id = chain.mint(frequency_band::MATCH_NAME, "", &[])?;
     if let Hearing::Layer(layer) = hearing {
         let node = chain.nodes.last_mut().ok_or(ReactionError::NotBuilt)?;
         set_number(node, "source", f64::from(SOURCE_LAYER))?;
@@ -230,8 +256,9 @@ fn band(graph: &LayerGraph, chain: &mut Chain, hearing: Hearing) -> Result<Uuid,
 const STEP_BACK: &str = "(max(input_2 - 1.0, 1.0) \
     - abs(input_1 % (2.0 * max(input_2 - 1.0, 1.0)) - max(input_2 - 1.0, 1.0))) * input_3";
 const RISE: &str = "min(input_2, 1.0) * input_1 * input_3";
-const BOUNCE: &str =
-    "min(input_2, 1.0) * input_3 * exp(-4.0 * input_1) * cos(6.0 * 3.14159265 * input_1)";
+const BOUNCE: &str = "min(input_2, 1.0) * input_3 \
+    * exp(-4.0 / 3.0 * input_4 * input_1) * cos(2.0 * 3.14159265 * input_4 * input_1)";
+const BOUNCES: f64 = 3.0;
 
 fn head(
     chain: &mut Chain,
@@ -261,8 +288,12 @@ fn head(
                 Reaction::Strobe => wave(2, 0.0, fps / 4.0),
                 _ => wave(0, -amount, SPEED),
             };
-            let oscillator = chain.mint("oscillator", &rows)?;
-            let scaled = chain.math(2, value_of(oscillator), 0.0)?;
+            let part = match reaction {
+                Reaction::Strobe => "flash",
+                _ => "swing",
+            };
+            let oscillator = chain.mint("oscillator", part, &rows)?;
+            let scaled = chain.math("loud", 2, value_of(oscillator), 0.0)?;
             let node = chain
                 .nodes
                 .last()
@@ -272,28 +303,34 @@ fn head(
             Head::Moved(scaled)
         }
         Reaction::OscillateRunning => {
-            let phase = chain.math(2, total, 360.0 * SPEED)?;
-            let oscillator = chain.mint("oscillator", &wave(0, -amount, 0.0))?;
+            let phase = chain.math("phase", 2, total, 360.0 * SPEED)?;
+            let oscillator = chain.mint("oscillator", "arc", &wave(0, -amount, 0.0))?;
             chain.wire(phase, oscillator, "phase");
             Head::Moved(value_of(oscillator))
         }
         Reaction::Wiggle => {
-            let size = chain.math(2, level, amount)?;
-            let wiggle = chain.mint("wiggle", &[("frequency", 4.0)])?;
+            let size = chain.math("size", 2, level, amount)?;
+            let wiggle = chain.mint("wiggle", "wander", &[("frequency", 4.0)])?;
             chain.wire(size, wiggle, "amount");
             Head::Moved(value_of(wiggle))
         }
         Reaction::Step => {
-            let step = chain.math(6, count, STEPS)?;
-            Head::Moved(chain.math(2, step, amount / STEPS)?)
+            let step = chain.math("steps", 6, count, STEPS)?;
+            Head::Moved(chain.math("rate", 2, step, amount / STEPS)?)
         }
-        Reaction::StepBack => {
-            Head::Moved(chain.written(STEP_BACK, &[Ok(count), Err(STEPS), Err(amount / STEPS)])?)
+        Reaction::StepBack => Head::Moved(chain.written(
+            "turn",
+            STEP_BACK,
+            &[Ok(count), Err(STEPS), Err(amount / STEPS)],
+        )?),
+        Reaction::Rise => {
+            Head::Moved(chain.written("climb", RISE, &[Ok(since), Ok(count), Err(amount)])?)
         }
-        Reaction::Rise => Head::Moved(chain.written(RISE, &[Ok(since), Ok(count), Err(amount)])?),
-        Reaction::Bounce => {
-            Head::Moved(chain.written(BOUNCE, &[Ok(since), Ok(count), Err(amount)])?)
-        }
+        Reaction::Bounce => Head::Moved(chain.written(
+            "bounce",
+            BOUNCE,
+            &[Ok(since), Ok(count), Err(amount), Err(BOUNCES)],
+        )?),
     })
 }
 
@@ -308,11 +345,22 @@ pub fn react(
         .iter()
         .map(|port| row_of(effect, port, ask.at).ok_or(ReactionError::NoControl))
         .collect::<Result<_, _>>()?;
+    wire(comp, graph, effect.id, rows, ask)
+}
+
+fn wire(
+    comp: &Composition,
+    graph: &LayerGraph,
+    effect: Uuid,
+    rows: Vec<Row>,
+    ask: Ask,
+) -> Result<LayerGraph, ReactionError> {
     let amount = ask
         .amount
         .or_else(|| rows.first().map(|r| r.amount))
         .ok_or(ReactionError::NoControl)?;
     let mut chain = Chain {
+        reaction: ask.reaction,
         nodes: Vec::new(),
         edges: Vec::new(),
     };
@@ -325,21 +373,21 @@ pub fn react(
         let made = tails.iter().find(|(base, _)| *base == row.base.to_bits());
         let from = match (made, &head) {
             (Some((_, from)), _) => from.clone(),
-            (None, Head::Moved(from)) => chain.math(0, from.clone(), row.base)?,
+            (None, Head::Moved(from)) => chain.math("base", 0, from.clone(), row.base)?,
             (None, Head::Unit(from)) => {
                 let ends = [
                     ("clamp", 0.0),
                     ("out_low", row.base),
                     ("out_high", row.base + amount),
                 ];
-                let remap = chain.mint("remap", &ends)?;
+                let remap = chain.mint("remap", "ends", &ends)?;
                 chain.wire(from.clone(), remap, "value");
                 value_of(remap)
             }
         };
         tails.push((row.base.to_bits(), from.clone()));
         let to = InputRef::Param {
-            node: NodeRef::Effect(effect.id),
+            node: NodeRef::Effect(effect),
             port: row.port,
         };
         graph.edges.retain(|e| e.to != to);

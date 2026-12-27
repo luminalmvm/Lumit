@@ -3243,6 +3243,9 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
           that: this, clip: clip, crop: crop);
 
+  void aimBand({required UuidValue id, UuidValue? at}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceAimBand(that: this, id: id, at: at);
+
   void applyCaptionStyle({required BridgeTextDocument document}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceApplyCaptionStyle(
           that: this, document: document);
@@ -4385,6 +4388,22 @@ class LayerReference {
         that: this,
       );
 
+  Future<BridgeHeard> hearBand(
+          {required BridgeBand band,
+          required double decay,
+          required int frame,
+          required double low,
+          required double high,
+          required int points}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceHearBand(
+          that: this,
+          band: band,
+          decay: decay,
+          frame: frame,
+          low: low,
+          high: high,
+          points: points);
+
   /// The footage this layer plays sound from, down through any Precomp
   /// layers, each once: what has to be heard to caption it.
   List<FootageReference> heardItems() =>
@@ -4758,7 +4777,7 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceRaiseCues(
           that: this, cues: cues, raised: raised);
 
-  void react(
+  UuidValue react(
           {UuidValue? effect,
           required List<String> params,
           required String reaction,
@@ -4772,6 +4791,11 @@ class LayerReference {
           hearing: hearing,
           frame: frame);
 
+  BridgeReaction? reactionOn(
+          {UuidValue? effect, required String param, required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceReactionOn(
+          that: this, effect: effect, param: param, frame: frame);
+
   /// Delete these captions.
   void removeCues({required List<int> cues}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveCues(that: this, cues: cues);
@@ -4783,6 +4807,10 @@ class LayerReference {
   void removeEffect({required BridgeEffectInstance effect}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceRemoveEffect(that: this, effect: effect);
+
+  void removeReaction({required UuidValue effect, required String param}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveReaction(
+          that: this, effect: effect, param: param);
 
   void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);
@@ -5623,6 +5651,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetWordEmphasis(
           that: this, cue: cue, word: word, on_: on_);
 
+  void shapeBand(
+          {required BridgeBand band,
+          required double decay,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceShapeBand(
+          that: this, band: band, decay: decay, frame: frame);
+
   /// Share node `node` of this shot with `shots`: it moves into a new
   /// shared node, this shot keeps it where it was, and each of `shots`
   /// gets it after its last grade node. One undo step; answers the shared
@@ -5732,6 +5767,18 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretchTo(
           that: this, inPoint: inPoint, outPoint: outPoint);
 
+  void swapReaction(
+          {required UuidValue effect,
+          required String param,
+          required String reaction,
+          required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSwapReaction(
+          that: this,
+          effect: effect,
+          param: param,
+          reaction: reaction,
+          frame: frame);
+
   /// Show version `version` in place of the one showing.
   void switchGradeVersion({UuidValue? clip, required UuidValue version}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSwitchGradeVersion(
@@ -5815,6 +5862,14 @@ class LayerReference {
           required int endFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceTrimClip(
           that: this, clip: clip, startFrame: startFrame, endFrame: endFrame);
+
+  void tuneReaction(
+          {required UuidValue effect,
+          required String param,
+          required BridgeDial dial,
+          required double value}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTuneReaction(
+          that: this, effect: effect, param: param, dial: dial, value: value);
 
   @override
   int get hashCode =>

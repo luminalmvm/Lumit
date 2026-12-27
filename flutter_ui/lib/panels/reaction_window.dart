@@ -1,0 +1,792 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
+import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../icons/lumit_icon.dart' as glyph;
+import '../icons/lumit_icons.dart';
+import '../l10n/strings.dart';
+import '../shell/dialog_frame.dart';
+import '../state/dock.dart';
+import '../theme/theme.dart';
+import '../widgets/controls.dart';
+import 'drive_chain.dart';
+import 'viewer_strips.dart' show ViewerSpeedPicker;
+
+const double _width = 560;
+const double _labels = 96;
+const double _plotHeight = 210;
+const double _meter = 14;
+const double _grab = 7;
+const double _lowest = 20, _highest = 20000;
+const double _quietest = -72;
+const int _points = 160;
+
+const _levelled = {
+  'pulse',
+  'pulse_running',
+  'oscillate',
+  'oscillate_running',
+  'wiggle',
+  'strobe',
+};
+
+VoidCallback? _closeOpen;
+
+void showReactionWindow(BuildContext context,
+    {required LayerReference layer,
+    required UuidValue effect,
+    required String param}) {
+  final app = Provider.of<LumitState>(context, listen: false);
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  _closeOpen?.call();
+  VoidCallback? own;
+  unawaited(showLumitModal<void>(
+    context: context,
+    id: 'reaction',
+    modeless: true,
+    builder: (close) {
+      _closeOpen = own = () => close(null);
+      return ReactionWindow(
+          app: app,
+          ui: ui,
+          layer: layer,
+          effect: effect,
+          param: param,
+          onClose: () => close(null));
+    },
+  ).whenComplete(() {
+    if (identical(_closeOpen, own)) _closeOpen = null;
+  }));
+}
+
+enum _Hold { move, left, right, floor, ceiling, threshold, pan }
+
+class ReactionWindow extends StatefulWidget {
+  final LumitState app;
+  final LumitUiState ui;
+  final LayerReference layer;
+  final UuidValue effect;
+  final String param;
+  final VoidCallback onClose;
+
+  const ReactionWindow(
+      {super.key,
+      required this.app,
+      required this.ui,
+      required this.layer,
+      required this.effect,
+      required this.param,
+      required this.onClose});
+
+  @override
+  State<ReactionWindow> createState() => _ReactionWindowState();
+}
+
+class _ReactionWindowState extends State<ReactionWindow> {
+  BridgeReaction? _now;
+  BridgeBand? _band;
+  double _decay = 0;
+  BridgeHeard? _heard;
+  bool _asking = false, _again = false;
+  double _low = _lowest, _high = _highest;
+  Set<_Hold> _held = const {};
+  Offset _from = Offset.zero;
+  BridgeBand? _was;
+  (double, double) _view = (_lowest, _highest);
+  StreamSubscription<ScopedChange>? _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.app.onChange.listen((_) => _refresh());
+    widget.ui.model.addListener(_refresh);
+    widget.ui.playheadFrame.addListener(_listen);
+    widget.ui.playing.addListener(_repaint);
+    _read();
+    _listen();
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    widget.ui.model.removeListener(_refresh);
+    widget.ui.playheadFrame.removeListener(_listen);
+    widget.ui.playing.removeListener(_repaint);
+    super.dispose();
+  }
+
+  void _repaint() {
+    if (mounted) setState(() {});
+  }
+
+  int get _frame => widget.ui.playheadFrame.value;
+
+  void _read() {
+    BridgeReaction? now;
+    try {
+      now = widget.layer.reactionOn(
+          effect: widget.effect, param: widget.param, frame: _frame);
+    } catch (_) {}
+    _now = now;
+    if (now == null || _held.isNotEmpty) return;
+    _band = now.band;
+    _decay = now.decay;
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(_read);
+    if (_now == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _now == null) widget.onClose();
+      });
+      return;
+    }
+    _listen();
+  }
+
+  Future<void> _listen() async {
+    if (_asking) {
+      _again = true;
+      return;
+    }
+    _asking = true;
+    do {
+      _again = false;
+      final band = _band;
+      if (band == null) break;
+      BridgeHeard? heard;
+      try {
+        heard = await widget.layer.hearBand(
+            band: band,
+            decay: _decay,
+            frame: _frame,
+            low: _low,
+            high: _high,
+            points: _points);
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() => _heard = heard);
+    } while (_again);
+    _asking = false;
+  }
+
+  void _write(void Function() write) {
+    try {
+      write();
+    } catch (_) {
+      sayDriveRefused(context);
+      _refresh();
+      return;
+    }
+    widget.app.notifyDocumentChanged();
+    widget.ui.model.refresh();
+    _refresh();
+  }
+
+  void _keep() {
+    final band = _band;
+    if (band == null) return;
+    _write(() =>
+        widget.layer.shapeBand(band: band, decay: _decay, frame: _frame));
+  }
+
+  void _draft(BridgeBand band) {
+    setState(() => _band = band);
+    _listen();
+  }
+
+  void _tune(BridgeDial dial, num value) {
+    final now = _now;
+    if (now == null) return;
+    _write(() => widget.layer.tuneReaction(
+        effect: now.effect,
+        param: widget.param,
+        dial: dial,
+        value: value.toDouble()));
+  }
+
+  bool get _fixed =>
+      (_now?.keyed ?? true) ||
+      (widget.ui.model.byId(widget.layer.internallayerId)?.info.switches
+              .locked ??
+          false);
+
+  double _x(double hz, double width) =>
+      math.log(hz / _low) / math.log(_high / _low) * width;
+  double _hz(double x, double width) =>
+      _low * math.pow(_high / _low, x / width).toDouble();
+  double _y(double db) => db / _quietest * _plotHeight;
+  double _db(double y) => y / _plotHeight * _quietest;
+
+  bool get _uses => !_levelled.contains(_now?.reaction);
+
+  Set<_Hold> _holdAt(Offset at, double width) {
+    final band = _band;
+    if (band == null || _fixed) return const {_Hold.pan};
+    final box = Rect.fromLTRB(_x(band.from, width), _y(band.ceiling),
+        _x(band.to, width), _y(band.floor));
+    if (!box.inflate(_grab).contains(at)) return const {_Hold.pan};
+    final sides = {
+      if ((at.dx - box.left).abs() <= _grab)
+        _Hold.left
+      else if ((at.dx - box.right).abs() <= _grab)
+        _Hold.right,
+      if ((at.dy - box.top).abs() <= _grab)
+        _Hold.ceiling
+      else if ((at.dy - box.bottom).abs() <= _grab)
+        _Hold.floor,
+    };
+    if (sides.isNotEmpty) return sides;
+    final line = box.bottom - box.height * band.threshold / 100;
+    if (_uses && (at.dy - line).abs() <= _grab) return const {_Hold.threshold};
+    return const {_Hold.move};
+  }
+
+  MouseCursor _cursorAt(Offset at, double width) {
+    final hold = _holdAt(at, width);
+    if (hold.contains(_Hold.pan)) return MouseCursor.defer;
+    if (hold.contains(_Hold.move)) return SystemMouseCursors.move;
+    final across = hold.contains(_Hold.left) || hold.contains(_Hold.right);
+    final down = hold.contains(_Hold.ceiling) || hold.contains(_Hold.floor);
+    if (across && down) {
+      return hold.contains(_Hold.left) == hold.contains(_Hold.ceiling)
+          ? SystemMouseCursors.resizeUpLeftDownRight
+          : SystemMouseCursors.resizeUpRightDownLeft;
+    }
+    return across
+        ? SystemMouseCursors.resizeLeftRight
+        : SystemMouseCursors.resizeUpDown;
+  }
+
+  void _dragTo(Offset at, double width) {
+    final was = _was;
+    if (was == null) return;
+    if (_held.contains(_Hold.pan)) {
+      _look(_view.$1, _view.$2, (_from.dx - at.dx) / width);
+      return;
+    }
+    final times = _hz(at.dx, width) / _hz(_from.dx, width);
+    final rise = _db(at.dy) - _db(_from.dy);
+    var (from, to) = (was.from, was.to);
+    var (floor, ceiling) = (was.floor, was.ceiling);
+    var threshold = was.threshold;
+    if (_held.contains(_Hold.move)) {
+      final by = times.clamp(_lowest / from, _highest / to);
+      from *= by;
+      to *= by;
+      final up = rise.clamp(-60 - floor, -ceiling);
+      floor += up;
+      ceiling += up;
+    }
+    if (_held.contains(_Hold.left)) from = (from * times).clamp(_lowest, to / 1.05);
+    if (_held.contains(_Hold.right)) to = (to * times).clamp(from * 1.05, _highest);
+    if (_held.contains(_Hold.floor)) floor = (floor + rise).clamp(-60, ceiling - 1);
+    if (_held.contains(_Hold.ceiling)) ceiling = (ceiling + rise).clamp(floor + 1, 0);
+    if (_held.contains(_Hold.threshold)) {
+      threshold = (threshold + rise / (ceiling - floor) * 100).clamp(0, 100);
+    }
+    _draft(BridgeBand(
+        id: was.id,
+        from: from,
+        to: to,
+        floor: floor,
+        ceiling: ceiling,
+        threshold: threshold));
+  }
+
+  void _drop({bool keep = true}) {
+    final changed = _held.isNotEmpty && !_held.contains(_Hold.pan) && _band != _was;
+    final was = _was;
+    _held = const {};
+    _was = null;
+    if (!changed) return;
+    keep ? _keep() : _draft(was!);
+  }
+
+  void _look(double low, double high, double by) {
+    final span = high / low;
+    final from = (low * math.pow(span, by)).clamp(_lowest, _highest / span);
+    setState(() {
+      _low = from.toDouble();
+      _high = _low * span;
+    });
+    _listen();
+  }
+
+  void _zoom(double x, double width, double by) {
+    final at = _hz(x, width);
+    final span = math
+        .pow(_high / _low, by)
+        .clamp(4.0, _highest / _lowest)
+        .toDouble();
+    final low = (at / math.pow(span, x / width)).clamp(_lowest, _highest / span);
+    setState(() {
+      _low = low.toDouble();
+      _high = _low * span;
+    });
+    _listen();
+  }
+
+  void _range(double from, double to) {
+    final band = _band;
+    if (band == null || _fixed) return;
+    _band = BridgeBand(
+        id: band.id,
+        from: from,
+        to: to,
+        floor: band.floor,
+        ceiling: band.ceiling,
+        threshold: band.threshold);
+    _keep();
+  }
+
+  Widget _plot(LumitTheme t) => LayoutBuilder(builder: (context, box) {
+        final width = box.maxWidth;
+        var cursor = MouseCursor.defer;
+        return Listener(
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent) {
+              _zoom(e.localPosition.dx, width, e.scrollDelta.dy > 0 ? 1.15 : 1 / 1.15);
+            }
+          },
+          child: StatefulBuilder(
+            builder: (context, turn) => MouseRegion(
+              cursor: cursor,
+              onHover: (e) {
+                final next = _cursorAt(e.localPosition, width);
+                if (next != cursor) turn(() => cursor = next);
+              },
+              child: GestureDetector(
+                key: const ValueKey('reaction-plot'),
+                behavior: HitTestBehavior.opaque,
+                onPanDown: (e) {
+                  _held = _holdAt(e.localPosition, width);
+                  _from = e.localPosition;
+                  _was = _band;
+                  _view = (_low, _high);
+                },
+                onPanUpdate: (e) => _dragTo(e.localPosition, width),
+                onPanEnd: (_) => _drop(),
+                onPanCancel: () => _drop(keep: false),
+                onDoubleTap: () => setState(() {
+                  _low = _lowest;
+                  _high = _highest;
+                  _listen();
+                }),
+                child: CustomPaint(
+                  size: Size(width, _plotHeight),
+                  painter: _PlotPainter(
+                    curve: _heard?.curve ?? const [],
+                    band: _band,
+                    level: _heard?.level ?? 0,
+                    open: _heard?.open ?? false,
+                    threshold: _uses,
+                    low: _low,
+                    high: _high,
+                    ground: t.m.sunk,
+                    line: t.hairline,
+                    wave: t.textMuted,
+                    accent: _fixed ? t.textMuted : t.accent,
+                    words: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      });
+
+  Widget _levelMeter(LumitTheme t) => CustomPaint(
+        key: const ValueKey('reaction-level'),
+        size: const Size(_meter, _plotHeight),
+        painter: _MeterPainter(
+          level: _heard?.level ?? 0,
+          threshold: _uses ? (_band?.threshold ?? 0) / 100 : null,
+          ground: t.m.sunk,
+          fill: (_heard?.open ?? false) || !_uses ? t.accent : t.textMuted,
+          line: t.textPrimary,
+        ),
+      );
+
+  Widget _number(BridgeDial dial, double value,
+          {String? suffix, double speed = 0.1, int decimals = 1, double min = -1e6}) =>
+      DragValueField(
+        key: ValueKey<String>('reaction-${dial.name}'),
+        value: value,
+        min: min,
+        max: 1e6,
+        speed: speed,
+        decimals: decimals,
+        suffix: suffix,
+        onChanged: (v) => _tune(dial, v),
+      );
+
+  Widget _slider(String key, double value, double max,
+          {String? suffix,
+          int decimals = 0,
+          required void Function(double) live}) =>
+      HouseSlider(
+        key: ValueKey<String>(key),
+        value: value.clamp(0, max),
+        min: 0,
+        max: max,
+        width: 200,
+        decimals: decimals,
+        suffix: suffix,
+        onChanged: (v) {
+          live(v);
+          _keep();
+        },
+        onChangeStart: () {
+          _was = _band;
+          _held = const {_Hold.threshold};
+        },
+        onChangeLive: live,
+        onChangeEnd: () {
+          _held = const {};
+          _was = null;
+          _keep();
+        },
+        onChangeCancel: () {
+          _held = const {};
+          _was = null;
+          _refresh();
+        },
+      );
+
+  void _setThreshold(double v) {
+    final b = _band;
+    if (b == null) return;
+    _draft(BridgeBand(
+        id: b.id,
+        from: b.from,
+        to: b.to,
+        floor: b.floor,
+        ceiling: b.ceiling,
+        threshold: v));
+  }
+
+  void _setDecay(double v) {
+    setState(() => _decay = v);
+    _listen();
+  }
+
+  Widget _sound(LumitTheme t, BridgeReaction now) {
+    final layers = soundLayers(widget.ui);
+    final names = {
+      for (final (name, id) in layers) '$id': name,
+      if (now.hearsClip) 'clip': l10n.reactionOneClip,
+      '': l10n.driveWholeComposition,
+    };
+    final heard = now.hearsClip ? 'clip' : '${now.hears ?? ''}';
+    names.putIfAbsent(heard, () => l10n.reactionNoSound);
+    return dialogDropdown<String>(t,
+        id: 'reaction-sound',
+        value: heard,
+        options: names.keys.toList(),
+        label: (id) => names[id] ?? '',
+        onChanged: _fixed && !now.keyed
+            ? null
+            : (id) {
+                if (id == 'clip' || id == heard) return;
+                _write(() => widget.layer.aimBand(
+                    id: now.band.id,
+                    at: id.isEmpty ? null : UuidValue.fromString(id)));
+              });
+  }
+
+  Widget _kind(LumitTheme t, BridgeReaction now) {
+    final names = {
+      if (now.reaction == null) '': l10n.reactionCustom,
+      for (final (id, name) in reactions) id: name,
+    };
+    return dialogDropdown<String>(t,
+        id: 'reaction-kind',
+        value: now.reaction ?? '',
+        options: names.keys.toList(),
+        label: (id) => names[id] ?? '',
+        onChanged: (id) {
+          if (id.isEmpty || id == now.reaction) return;
+          _write(() => widget.layer.swapReaction(
+              effect: now.effect,
+              param: widget.param,
+              reaction: id,
+              frame: _frame));
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final now = _now;
+    final band = _band;
+    if (now == null || band == null) return const SizedBox.shrink();
+    final adds = const {'pulse_running', 'rise'}.contains(now.reaction);
+    Widget row(String label, Widget control) =>
+        dialogRow(t, label, Align(
+            alignment: AlignmentDirectional.centerStart, child: control),
+            labelColumn: _labels);
+    final playing = widget.ui.playing.value;
+    final (says, warns) = switch (_heard) {
+      _ when now.keyed => (l10n.reactionKeyed, false),
+      BridgeHeard(sounds: false) => (l10n.reactionSilent, true),
+      _ when now.shared => (l10n.reactionShared, false),
+      _ => ('', false),
+    };
+    return DialogFrame(
+      width: _width,
+      children: [
+        dialogTitleBar(t,
+            title: l10n.reactionMenu,
+            subject:
+                widget.ui.model.byId(widget.layer.internallayerId)?.info.name ??
+                    '',
+            onClose: widget.onClose,
+            keyPrefix: 'reaction'),
+        Padding(
+          padding: dialogBodyPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Expanded(child: _plot(t)),
+                const SizedBox(width: 8),
+                _levelMeter(t),
+              ]),
+              const SizedBox(height: 6),
+              Row(children: [
+                HouseButton(
+                  key: const ValueKey('reaction-play'),
+                  small: true,
+                  onPressed: widget.ui.togglePlay,
+                  child: glyph.LumitIcon(
+                      playing ? LumitIcons.pause : LumitIcons.play,
+                      size: 12,
+                      semanticLabel:
+                          playing ? l10n.reactionPause : l10n.reactionPlay),
+                ),
+                const SizedBox(width: 6),
+                const SizedBox(width: 56, child: ViewerSpeedPicker()),
+                const Spacer(),
+                for (final (id, name, from, to) in [
+                  ('kick', l10n.reactionKick, 40.0, 120.0),
+                  ('bass', l10n.reactionBass, 30.0, 250.0),
+                  ('mid', l10n.reactionMid, 250.0, 4000.0),
+                  ('treble', l10n.reactionTreble, 4000.0, 16000.0),
+                ]) ...[
+                  const SizedBox(width: 6),
+                  HouseButton(
+                    key: ValueKey<String>('reaction-range-$id'),
+                    small: true,
+                    onPressed: _fixed ? null : () => _range(from, to),
+                    child: Text(name),
+                  ),
+                ],
+              ]),
+              SizedBox(
+                height: 20,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(says,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.small
+                          .copyWith(color: warns ? t.warning : t.textMuted)),
+                ),
+              ),
+              row(l10n.reactionKind, _kind(t, now)),
+              row(l10n.reactionSound, _sound(t, now)),
+              if (now.amount case final v?)
+                row(l10n.reactionAmount,
+                    _number(BridgeDial.amount, v,
+                        suffix: adds ? l10n.reactionPerSecond : null,
+                        speed: math.max(v.abs() / 100, 0.01),
+                        decimals: 2)),
+              if (now.base case final v?)
+                row(l10n.reactionStartsAt,
+                    _number(BridgeDial.base, v, decimals: 2)),
+              if (now.speed case final v?)
+                row(l10n.reactionSpeed,
+                    _number(BridgeDial.speed, v,
+                        suffix: l10n.reactionPerSecond, min: 0)),
+              if (now.steps case final v?)
+                row(l10n.reactionSteps,
+                    _number(BridgeDial.steps, v, decimals: 0, min: 2)),
+              if (!_uses || now.reaction == null)
+                row(l10n.reactionSmooth,
+                    IgnorePointer(
+                        ignoring: _fixed,
+                        child: _slider('reaction-decay', _decay, 2,
+                            suffix: ' s', decimals: 2, live: _setDecay))),
+              if (_uses)
+                row(l10n.reactionThreshold,
+                    IgnorePointer(
+                        ignoring: _fixed,
+                        child: _slider(
+                            'reaction-threshold', band.threshold, 100,
+                            suffix: '%', live: _setThreshold))),
+            ],
+          ),
+        ),
+        dialogFooter(t,
+            keyPrefix: 'reaction',
+            leading: HouseButton(
+              key: const ValueKey('reaction-remove'),
+              onPressed: () => _write(() => widget.layer
+                  .removeReaction(effect: now.effect, param: widget.param)),
+              child: Text(l10n.reactionRemove),
+            ),
+            actions: [
+              HouseButton(
+                key: const ValueKey('reaction-nodes'),
+                onPressed: () => widget.ui.showNodeIn(Panel.graph, widget.layer,
+                    BridgeNodeRef.driver(now.band.id)),
+                child: Text(l10n.reactionShowNodes),
+              ),
+            ]),
+      ],
+    );
+  }
+}
+
+class _PlotPainter extends CustomPainter {
+  final List<double> curve;
+  final BridgeBand? band;
+  final double level, low, high;
+  final bool open, threshold;
+  final Color ground, line, wave, accent;
+  final TextStyle words;
+
+  const _PlotPainter({
+    required this.curve,
+    required this.band,
+    required this.level,
+    required this.open,
+    required this.threshold,
+    required this.low,
+    required this.high,
+    required this.ground,
+    required this.line,
+    required this.wave,
+    required this.accent,
+    required this.words,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, Paint()..color = ground);
+    double x(double hz) =>
+        math.log(hz / low) / math.log(high / low) * size.width;
+    double y(double db) => (db / _quietest * size.height).clamp(0, size.height);
+    final rule = Paint()..color = line;
+    void word(String text, Offset at) {
+      final paint = TextPainter(
+          text: TextSpan(text: text, style: words),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      paint.paint(canvas, at);
+      paint.dispose();
+    }
+
+    for (final db in [-12.0, -24.0, -36.0, -48.0, -60.0]) {
+      canvas.drawLine(Offset(0, y(db)), Offset(size.width, y(db)), rule);
+      word('${db.round()}', Offset(3, y(db) - 11));
+    }
+    for (final hz in [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+      if (hz <= low || hz >= high) continue;
+      final at = x(hz.toDouble());
+      canvas.drawLine(Offset(at, 0), Offset(at, size.height), rule);
+      word(hz < 1000 ? '$hz' : '${hz ~/ 1000}k', Offset(at + 3, size.height - 12));
+    }
+    if (curve.isNotEmpty) {
+      final path = Path()..moveTo(0, size.height);
+      for (final (i, db) in curve.indexed) {
+        path.lineTo((i + 0.5) / curve.length * size.width, y(db));
+      }
+      path
+        ..lineTo(size.width, size.height)
+        ..close();
+      canvas.drawPath(path, Paint()..color = wave.withValues(alpha: 0.35));
+    }
+    final b = band;
+    if (b == null) return;
+    final box = Rect.fromLTRB(x(b.from), y(b.ceiling), x(b.to), y(b.floor));
+    canvas.drawRect(box, Paint()..color = accent.withValues(alpha: 0.1));
+    canvas.drawRect(
+        Rect.fromLTRB(box.left,
+            box.bottom - box.height * level.clamp(0, 1), box.right, box.bottom),
+        Paint()..color = accent.withValues(alpha: open || !threshold ? 0.35 : 0.18));
+    canvas.drawRect(
+        box,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5);
+    if (threshold) {
+      final at = box.bottom - box.height * b.threshold / 100;
+      canvas.drawLine(
+          Offset(box.left, at),
+          Offset(box.right, at),
+          Paint()
+            ..color = accent
+            ..strokeWidth = 1.5);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PlotPainter old) =>
+      old.curve != curve ||
+      old.band != band ||
+      old.level != level ||
+      old.open != open ||
+      old.threshold != threshold ||
+      old.low != low ||
+      old.high != high ||
+      old.accent != accent ||
+      old.ground != ground;
+}
+
+class _MeterPainter extends CustomPainter {
+  final double level;
+  final double? threshold;
+  final Color ground, fill, line;
+
+  const _MeterPainter({
+    required this.level,
+    required this.threshold,
+    required this.ground,
+    required this.fill,
+    required this.line,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = ground);
+    final top = size.height * (1 - level.clamp(0, 1));
+    canvas.drawRect(Rect.fromLTRB(0, top, size.width, size.height),
+        Paint()..color = fill);
+    if (threshold case final at?) {
+      final y = size.height * (1 - at);
+      canvas.drawLine(Offset(0, y), Offset(size.width, y),
+          Paint()..color = line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MeterPainter old) =>
+      old.level != level ||
+      old.threshold != threshold ||
+      old.fill != fill ||
+      old.ground != ground;
+}

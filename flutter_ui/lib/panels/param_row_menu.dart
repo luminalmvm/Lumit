@@ -21,6 +21,7 @@ import '../widgets/colour_picker.dart'
     show ColourClipboard, PickedColour, numbersOnly;
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_window.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
 import 'graph_channels.dart' show GraphChannel, currentGraphChannels;
@@ -483,7 +484,7 @@ List<Widget> _driveRows(
     }
   }
 
-  final sources = _soundLayers(ui);
+  final sources = soundLayers(ui);
   Widget listening(String key, String label, DriveKind kind, VoidCallback close) =>
       SubmenuRow(
         key: ValueKey<String>('param-menu-drive-$key'),
@@ -563,18 +564,6 @@ List<Widget> _driveRows(
   ];
 }
 
-List<(String, UuidValue)> _soundLayers(LumitUiState ui) => [
-      for (final e in ui.model.heldLayers)
-        if (const {
-          BridgeLayerKind.footage,
-          BridgeLayerKind.audio,
-          BridgeLayerKind.sequence,
-          BridgeLayerKind.precomp,
-          BridgeLayerKind.bus,
-        }.contains(e.info.kind))
-          (e.info.name, e.layer.internallayerId),
-    ];
-
 Widget _reactions(BuildContext context, LayerReference layer, String label,
     VoidCallback close,
     {required UuidValue? effect,
@@ -585,17 +574,20 @@ Widget _reactions(BuildContext context, LayerReference layer, String label,
   final id = params.join('-');
   Widget heard(String reaction, String name, VoidCallback shut) {
     void stage(BridgeHearing hearing) {
-      if (stageReaction(
+      final moved = stageReaction(
           layer: layer,
           effect: effect,
           params: params,
           reaction: reaction,
           hearing: hearing,
-          frame: frame)) {
-        changed();
-      } else {
+          frame: frame);
+      if (moved == null) {
         sayDriveRefused(context);
+        return;
       }
+      changed();
+      showReactionWindow(context,
+          layer: layer, effect: moved, param: params.first);
     }
 
     final key = 'param-menu-react-$id-$reaction';
@@ -604,7 +596,7 @@ Widget _reactions(BuildContext context, LayerReference layer, String label,
       closeParent: shut,
       submenu: (dismiss) {
         final bands = bandsOf(layer, frame);
-        final sources = _soundLayers(ui);
+        final sources = soundLayers(ui);
         Widget pick(String at, String name, BridgeHearing hearing) =>
             _row('$key-$at', name, () {
               dismiss();
@@ -641,6 +633,15 @@ Widget _reactions(BuildContext context, LayerReference layer, String label,
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (reactionAt(layer, effect, params.first, frame)
+              case final now?) ...[
+            _row('param-menu-react-$id-edit', l10n.reactionEdit, () {
+              dismiss();
+              showReactionWindow(context,
+                  layer: layer, effect: now.effect, param: params.first);
+            }),
+            const MenuDivider(),
+          ],
           for (final (reaction, name) in reactions)
             heard(reaction, name, dismiss),
         ],

@@ -9,8 +9,8 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'reactions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `is_band`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `held_still`, `is_band`, `moves`, `room`, `seconds_at`, `shaped`, `source_of`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeBand {
   final UuidValue id;
@@ -51,6 +51,42 @@ class BridgeBand {
           threshold == other.threshold;
 }
 
+enum BridgeDial {
+  amount,
+  speed,
+  steps,
+  base,
+  ;
+}
+
+class BridgeHeard {
+  final bool sounds;
+  final Float32List curve;
+  final double level;
+  final bool open;
+
+  const BridgeHeard({
+    required this.sounds,
+    required this.curve,
+    required this.level,
+    required this.open,
+  });
+
+  @override
+  int get hashCode =>
+      sounds.hashCode ^ curve.hashCode ^ level.hashCode ^ open.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHeard &&
+          runtimeType == other.runtimeType &&
+          sounds == other.sounds &&
+          curve == other.curve &&
+          level == other.level &&
+          open == other.open;
+}
+
 @freezed
 sealed class BridgeHearing with _$BridgeHearing {
   const BridgeHearing._();
@@ -62,4 +98,71 @@ sealed class BridgeHearing with _$BridgeHearing {
   const factory BridgeHearing.band(
     UuidValue field0,
   ) = BridgeHearing_Band;
+}
+
+class BridgeReaction {
+  final UuidValue effect;
+  final String? reaction;
+  final BridgeBand band;
+  final double decay;
+  final UuidValue? hears;
+  final bool hearsClip;
+  final bool keyed;
+  final bool shared;
+  final List<String> params;
+  final double? amount;
+  final double? speed;
+  final double? steps;
+  final double? base;
+
+  const BridgeReaction({
+    required this.effect,
+    this.reaction,
+    required this.band,
+    required this.decay,
+    this.hears,
+    required this.hearsClip,
+    required this.keyed,
+    required this.shared,
+    required this.params,
+    this.amount,
+    this.speed,
+    this.steps,
+    this.base,
+  });
+
+  @override
+  int get hashCode =>
+      effect.hashCode ^
+      reaction.hashCode ^
+      band.hashCode ^
+      decay.hashCode ^
+      hears.hashCode ^
+      hearsClip.hashCode ^
+      keyed.hashCode ^
+      shared.hashCode ^
+      params.hashCode ^
+      amount.hashCode ^
+      speed.hashCode ^
+      steps.hashCode ^
+      base.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeReaction &&
+          runtimeType == other.runtimeType &&
+          effect == other.effect &&
+          reaction == other.reaction &&
+          band == other.band &&
+          decay == other.decay &&
+          hears == other.hears &&
+          hearsClip == other.hearsClip &&
+          keyed == other.keyed &&
+          shared == other.shared &&
+          params == other.params &&
+          amount == other.amount &&
+          speed == other.speed &&
+          steps == other.steps &&
+          base == other.base;
 }

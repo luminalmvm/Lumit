@@ -113,14 +113,45 @@ move several rows.
 | **Rise** | Grows until the next hit, then starts again. |
 | **Bounce** | Bounces and settles on each hit. |
 
-Each starts from the number the row shows and is built from ordinary boxes, so how far and
-how fast it moves is changed on them in the Node panel. The wire takes the place of the
-row's keyframes.
+Each starts from the number the row shows. The wire takes the place of the row's keyframes.
+
+#### The reaction window
+
+Adding a reaction opens its window, and a click on **driven** on the row opens it again, as
+does **Audio reaction ▸ Edit reaction…**. It stays open while you work and play.
+
+The spectrum shows the sound at the playhead, low notes on the left. The box is what the
+reaction listens to. Its sides are the lowest and highest frequency, its bottom edge the
+loudness that reads nothing and its top edge the loudness that reads full. The bar on the
+right is the result.
+
+- Drag the box to move it, or an edge or a corner to resize it. A drag is one undo step.
+- **Kick**, **Bass**, **Mid** and **Treble** set the range.
+- Drag the line inside the box to set the **Threshold**, on a reaction that counts hits.
+- Scroll to zoom in on a frequency, drag beside the box to move along, and double-click to
+  see everything again.
+- **Play** and the speed beside it are the Viewer's.
+
+| Control | What it sets |
+| --- | --- |
+| **Reaction** | Which reaction it is. A change keeps the range, the amount and the starting value. |
+| **Listens to** | The layer it hears, or **Whole composition**. |
+| **Amount** | How far the row moves. |
+| **Starts at** | The row's value in silence. |
+| **Speed** | How many waves, wanders, flashes or bounces a second. **Strobe** stops at a quarter of the composition's frame rate. |
+| **Steps** | How many steps before it starts again. |
+| **Fall** | How slowly the level drops after a sound. |
+| **Threshold** | How loud a hit has to be, on a reaction that counts hits. |
+
+**Remove reaction** takes it off every row it moves. **Show in Graph** shows its boxes, which
+are ordinary ones. Once they are rewired by hand, Reaction reads **Custom** and only the range
+is set here. A range with keyframes is changed in the Node panel.
 
 On **Position**, **Scale**, **Rotation** and **Opacity** the reaction goes through a
 [Transform](/effects/utility/transform/) effect it adds to the end of the stack, turning about
 the layer's anchor, so the layer's own keyframes still count. This Transform keeps what it
-moves past the layer's edges.
+moves past the layer's edges. It moves the layer's picture, so layers parented to it stay
+where they are. To move them together, precompose them and add the reaction to that layer.
 
 ### Points on the picture
 

@@ -659,7 +659,7 @@ GraphLayout _layoutOf(
   final folded = {...?looks?.collapsed.map(graphNodeKey)};
   final boxes = <GraphBox>[];
   var chainX = _autoX;
-  var drivers = 0;
+  final loose = <String>{};
   for (final node in graph.nodes) {
     final key = graphNodeKey(node.node);
     final isDriver = node.node is BridgeNodeRef_Driver;
@@ -673,11 +673,9 @@ GraphLayout _layoutOf(
             ? graphNodeOpenWidth
             : graphNodeWidth;
     final placed = positions[key] ??
-        (isDriver
-            ? graphAutoPlace(drivers, lower: true, width: graphNodeOpenWidth)
-            : Offset(chainX, _autoY));
+        (isDriver ? Offset.zero : Offset(chainX, _autoY));
     if (isDriver) {
-      drivers++;
+      if (!positions.containsKey(key)) loose.add(key);
     } else {
       chainX += shut + _chainAir;
     }
@@ -733,7 +731,73 @@ GraphLayout _layoutOf(
       collapsed: folded.contains(key),
     ));
   }
-  return GraphLayout(boxes);
+  return GraphLayout(
+      loose.isEmpty ? boxes : _seated(boxes, loose, graph.wiring.edges));
+}
+
+List<GraphBox> _seated(
+    List<GraphBox> boxes, Set<String> loose, List<BridgeGraphEdge> edges) {
+  final feeds = <String, Set<String>>{};
+  final near = <String, Set<String>>{for (final k in loose) k: {}};
+  for (final e in edges) {
+    final (from, to) = switch ((e.from, e.to)) {
+      (
+        BridgeOutputRef_Driver(node: final a),
+        BridgeInputRef_Param(node: final b)
+      ) =>
+        (graphNodeKey(BridgeNodeRef.driver(a)), graphNodeKey(b)),
+      _ => ('', ''),
+    };
+    if (!loose.contains(from) || !loose.contains(to) || from == to) continue;
+    (feeds[from] ??= {}).add(to);
+    near[from]!.add(to);
+    near[to]!.add(from);
+  }
+  final depths = <String, int>{};
+  int depth(String key, Set<String> above) {
+    if (depths[key] case final known?) return known;
+    if (!above.add(key)) return 0;
+    var deepest = 0;
+    for (final next in feeds[key] ?? const <String>{}) {
+      deepest = math.max(deepest, depth(next, above) + 1);
+    }
+    above.remove(key);
+    return depths[key] = deepest;
+  }
+
+  final sized = {for (final b in boxes) b.key: b.rect};
+  var top = _autoDriverY;
+  for (final b in boxes) {
+    if (!loose.contains(b.key)) top = math.max(top, b.rect.bottom + _autoAir);
+  }
+  final seats = <String, Offset>{};
+  final waiting = [for (final b in boxes) if (loose.contains(b.key)) b.key];
+  while (waiting.isNotEmpty) {
+    final group = <String>[waiting.first];
+    for (var i = 0; i < group.length; i++) {
+      for (final k in waiting) {
+        if (near[group[i]]!.contains(k) && !group.contains(k)) group.add(k);
+      }
+    }
+    waiting.removeWhere(group.contains);
+    final deepest = group.map((k) => depth(k, {})).reduce(math.max);
+    var bottom = top;
+    for (var column = 0; column <= deepest; column++) {
+      var y = top;
+      for (final k in group.where((k) => deepest - depths[k]! == column)) {
+        seats[k] =
+            Offset(_autoX + column * (graphNodeOpenWidth + _autoAir), y);
+        y += sized[k]!.height + _autoAir;
+      }
+      bottom = math.max(bottom, y);
+    }
+    top = bottom;
+  }
+  return [
+    for (final b in boxes)
+      if (seats[b.key] case final at?) GraphBox(b.card, at & b.rect.size, b.inputs, b.outputs, b.rows,
+            colour: b.colour, collapsed: b.collapsed) else b
+  ];
 }
 
 /// The picture's own ends, which are read off the effect list rather than put

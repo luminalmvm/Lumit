@@ -34,8 +34,8 @@ impl AudioTap for Hits {
     }
 }
 
-fn read(reaction: Reaction, base: f64, times: &[f64]) -> Vec<f64> {
-    let comp = Composition {
+pub(super) fn scene() -> Composition {
+    Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -58,7 +58,11 @@ fn read(reaction: Reaction, base: f64, times: &[f64]) -> Vec<f64> {
         markers: Vec::new(),
         motion_blur: Default::default(),
         extra: serde_json::Map::new(),
-    };
+    }
+}
+
+fn read(reaction: Reaction, base: f64, times: &[f64]) -> Vec<f64> {
+    let comp = scene();
     let mut blur = builtins::instantiate("blur").unwrap();
     set_number(&mut blur, "radius", base).unwrap();
     let ask = Ask {

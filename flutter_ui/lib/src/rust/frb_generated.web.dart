@@ -1047,6 +1047,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeRational dco_decode_box_autoadd_bridge_rational(dynamic raw);
 
   @protected
+  BridgeReaction dco_decode_box_autoadd_bridge_reaction(dynamic raw);
+
+  @protected
   BridgeRecording dco_decode_box_autoadd_bridge_recording(dynamic raw);
 
   @protected
@@ -1724,6 +1727,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDepthChannels dco_decode_bridge_depth_channels(dynamic raw);
 
   @protected
+  BridgeDial dco_decode_bridge_dial(dynamic raw);
+
+  @protected
   BridgeDiskCacheStats dco_decode_bridge_disk_cache_stats(dynamic raw);
 
   @protected
@@ -1989,6 +1995,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeHandleModifier dco_decode_bridge_handle_modifier(dynamic raw);
+
+  @protected
+  BridgeHeard dco_decode_bridge_heard(dynamic raw);
 
   @protected
   BridgeHearing dco_decode_bridge_hearing(dynamic raw);
@@ -2470,6 +2479,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRational dco_decode_bridge_rational(dynamic raw);
+
+  @protected
+  BridgeReaction dco_decode_bridge_reaction(dynamic raw);
 
   @protected
   BridgeReadNode dco_decode_bridge_read_node(dynamic raw);
@@ -4189,6 +4201,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeRational? dco_decode_opt_box_autoadd_bridge_rational(dynamic raw);
 
   @protected
+  BridgeReaction? dco_decode_opt_box_autoadd_bridge_reaction(dynamic raw);
+
+  @protected
   BridgeRecording? dco_decode_opt_box_autoadd_bridge_recording(dynamic raw);
 
   @protected
@@ -5491,6 +5506,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeReaction sse_decode_box_autoadd_bridge_reaction(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeRecording sse_decode_box_autoadd_bridge_recording(
       SseDeserializer deserializer);
 
@@ -6286,6 +6305,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeDial sse_decode_bridge_dial(SseDeserializer deserializer);
+
+  @protected
   BridgeDiskCacheStats sse_decode_bridge_disk_cache_stats(
       SseDeserializer deserializer);
 
@@ -6605,6 +6627,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeHandleModifier sse_decode_bridge_handle_modifier(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeHeard sse_decode_bridge_heard(SseDeserializer deserializer);
 
   @protected
   BridgeHearing sse_decode_bridge_hearing(SseDeserializer deserializer);
@@ -7158,6 +7183,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRational sse_decode_bridge_rational(SseDeserializer deserializer);
+
+  @protected
+  BridgeReaction sse_decode_bridge_reaction(SseDeserializer deserializer);
 
   @protected
   BridgeReadNode sse_decode_bridge_read_node(SseDeserializer deserializer);
@@ -9217,6 +9245,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeReaction? sse_decode_opt_box_autoadd_bridge_reaction(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeRecording? sse_decode_opt_box_autoadd_bridge_recording(
       SseDeserializer deserializer);
 
@@ -10563,6 +10595,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeRational self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_reaction(
+      BridgeReaction self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_recording(
       BridgeRecording self, SseSerializer serializer);
 
@@ -11405,6 +11441,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeDepthChannels self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_dial(BridgeDial self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_disk_cache_stats(
       BridgeDiskCacheStats self, SseSerializer serializer);
 
@@ -11753,6 +11792,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_handle_modifier(
       BridgeHandleModifier self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_heard(BridgeHeard self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_hearing(BridgeHearing self, SseSerializer serializer);
@@ -12377,6 +12419,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_rational(
       BridgeRational self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_reaction(
+      BridgeReaction self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_read_node(
@@ -14515,6 +14561,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_rational(
       BridgeRational? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_reaction(
+      BridgeReaction? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_recording(

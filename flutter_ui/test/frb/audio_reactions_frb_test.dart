@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -6,6 +8,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/reaction_window.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
@@ -74,6 +77,7 @@ void main() {
     ]);
     expect(bandsOn(p.layer), 1);
     final band = p.layer.frequencyBands(frame: 0).single;
+    await choose(tester, ['reaction-close']);
 
     await open();
     await choose(tester, [
@@ -104,6 +108,7 @@ void main() {
       'param-menu-react-scale_x-scale_y-pulse-comp',
     ]);
     expect(p.layer.getEffects().single.name(), 'transform');
+    expect(find.byType(ReactionWindow), findsOneWidget);
     expect(bandsOn(p.layer), 1);
     p.state.project!.undo();
     expect(p.layer.getEffects(), isEmpty);
@@ -162,5 +167,95 @@ void main() {
     final now = p.layer.frequencyBands(frame: 0).first;
     expect((now.from, now.to, now.floor, now.ceiling, now.threshold),
         (300, 3000, -50, -20, 40));
+  });
+
+  Future<({LumitState state, LumitUiState uiState, LayerReference layer})>
+      reacting(WidgetTester tester, String reaction) async {
+    final p = scene();
+    p.layer.addEffect(name: 'blur');
+    p.layer.react(
+        effect: p.layer.getEffects().single.id(),
+        params: ['radius'],
+        reaction: reaction,
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    await tester.tap(find.text('driven').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReactionWindow), findsOneWidget);
+    return p;
+  }
+
+  testWidgets('dragging the box writes one undo step', (tester) async {
+    final p = await reacting(tester, 'pulse');
+    BridgeBand band() => p.layer.frequencyBands(frame: 0).single;
+    final was = band();
+    final plot = find.byKey(const ValueKey('reaction-plot'));
+    final area = tester.getRect(plot);
+    double x(double hz) =>
+        area.left + math.log(hz / 20) / math.log(1000) * area.width;
+    double y(double db) => area.top + db / -72 * area.height;
+    final hand = await tester.startGesture(Offset(x(70), y(-25)));
+    for (var i = 1; i <= 5; i++) {
+      await hand.moveTo(Offset(x(70 * (1 + i / 5)), y(-25)));
+      await tester.pump();
+    }
+    expect(band(), was);
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(band().from, greaterThan(60));
+    expect(band().to / band().from, closeTo(3, 0.01));
+    expect(band().floor, closeTo(-40, 0.01));
+    p.state.project!.undo();
+    expect(band(), was);
+  });
+
+  testWidgets('the window changes the reaction, its numbers, and removes it',
+      (tester) async {
+    final p = await reacting(tester, 'pulse');
+    BridgeReaction? now() => p.layer.reactionOn(
+        effect: p.layer.getEffects().single.id(), param: 'radius', frame: 0);
+    final amount = now()!.amount;
+    await tester.tap(find.byKey(const ValueKey('reaction-kind')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Step').last);
+    await tester.pumpAndSettle();
+    expect((now()!.reaction, now()!.amount, now()!.steps), ('step', amount, 4));
+    expect(find.byKey(const ValueKey('reaction-steps')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reaction-threshold')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reaction-range-treble')));
+    await tester.pumpAndSettle();
+    expect((now()!.band.from, now()!.band.to), (4000, 16000));
+    await tester.tap(find.byKey(const ValueKey('reaction-remove')));
+    await tester.pumpAndSettle();
+    expect(now(), isNull);
+    expect(p.layer.getGraph().nodes.where((n) => n.node is BridgeNodeRef_Driver),
+        isEmpty);
+    expect(find.byType(ReactionWindow), findsNothing);
+  });
+
+  testWidgets('a reaction\'s boxes do not cover each other', (tester) async {
+    final p = scene();
+    p.layer.addEffect(name: 'blur');
+    final blur = p.layer.getEffects().single.id();
+    for (final (param, reaction) in [
+      ('radius', 'oscillate_running'),
+      ('mix', 'step')
+    ]) {
+      p.layer.react(
+          effect: blur,
+          params: [param],
+          reaction: reaction,
+          hearing: const BridgeHearing.comp(),
+          frame: 0);
+    }
+    final boxes = presetGraphLayout(p.layer.getGraph()).boxes;
+    expect(boxes.length, greaterThan(8));
+    for (final (i, a) in boxes.indexed) {
+      for (final b in boxes.skip(i + 1)) {
+        expect(a.overlaps(b), isFalse, reason: '$a $b');
+      }
+    }
   });
 }

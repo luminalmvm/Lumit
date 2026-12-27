@@ -49,7 +49,8 @@ import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../state/dock.dart' show Panel;
 import '../state/staged_edit.dart';
-import 'drive_chain.dart' show driveRange, graphNodeWithId, wiredInto;
+import 'drive_chain.dart'
+    show driveRange, graphNodeWithId, reactionAt, wiredInto;
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/comp_model.dart';
@@ -76,6 +77,7 @@ import 'graph_editor_frb.dart';
 import 'graph_panel.dart' show portColour;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart' show effectPath;
+import 'reaction_window.dart';
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
@@ -681,6 +683,12 @@ class EffectParamRowFrb extends StatelessWidget {
   void _showDriver(BuildContext context) {
     final layer = currentLayer;
     if (layer == null) return;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (reactionAt(layer, effectId, param.id, ui.playheadFrame.value) != null) {
+      showReactionWindow(context,
+          layer: layer, effect: effectId, param: param.id);
+      return;
+    }
     try {
       final graph = layer.getGraph();
       final node = graphNodeWithId(graph, effectId);

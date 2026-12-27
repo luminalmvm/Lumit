@@ -1,5 +1,7 @@
 use super::*;
+use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::ops::Op;
+use lumit_core::reactions::live::{self, Dial};
 use lumit_core::reactions::{self, Ask, Hearing, Reaction};
 
 #[frb(non_opaque)]
@@ -21,7 +23,66 @@ pub struct BridgeBand {
     pub threshold: f64,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeDial {
+    Amount,
+    Speed,
+    Steps,
+    Base,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeReaction {
+    pub effect: uuid::Uuid,
+    pub reaction: Option<String>,
+    pub band: BridgeBand,
+    pub decay: f64,
+    pub hears: Option<uuid::Uuid>,
+    pub hears_clip: bool,
+    pub keyed: bool,
+    pub shared: bool,
+    pub params: Vec<String>,
+    pub amount: Option<f64>,
+    pub speed: Option<f64>,
+    pub steps: Option<f64>,
+    pub base: Option<f64>,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeHeard {
+    pub sounds: bool,
+    pub curve: Vec<f32>,
+    pub level: f64,
+    pub open: bool,
+}
+
 const BAND_ROWS: [&str; 5] = ["from", "to", "floor", "ceiling", "threshold"];
+
+fn band_at(n: &EffectInstance, lt: f64) -> BridgeBand {
+    let [from, to, floor, ceiling, threshold] =
+        BAND_ROWS.map(|row| n.float_at(row, lt).unwrap_or(0.0));
+    BridgeBand {
+        id: n.id,
+        from,
+        to,
+        floor,
+        ceiling,
+        threshold,
+    }
+}
+
+fn band_rows(band: &BridgeBand) -> [(&'static str, f64); 5] {
+    [
+        ("from", band.from),
+        ("to", band.to),
+        ("floor", band.floor),
+        ("ceiling", band.ceiling),
+        ("threshold", band.threshold),
+    ]
+}
 
 fn is_band(e: &EffectInstance) -> bool {
     e.effect.match_name == lumit_core::fx::drivers::frequency_band::MATCH_NAME
@@ -36,7 +97,7 @@ impl LayerReference {
         reaction: String,
         hearing: BridgeHearing,
         frame: i64,
-    ) -> Result<(), BridgeError> {
+    ) -> Result<uuid::Uuid, BridgeError> {
         let layer = self.graph_subject()?;
         let comp = self.composition()?;
         let time = comp
@@ -57,23 +118,9 @@ impl LayerReference {
         let Some(id) = effect else {
             let (effects, graph) = reactions::react_transform(&comp, &layer, &rows, ask)
                 .map_err(|_| BridgeError::InvalidItem)?;
-            if self.graph_clip.is_some() {
-                return self.commit_graph(graph, Some(effects));
-            }
-            let (comp, layer) = (self.comp_id, self.layer_id);
-            let ops = vec![
-                Op::SetLayerEffects {
-                    comp,
-                    layer,
-                    effects,
-                },
-                Op::SetLayerGraph {
-                    comp,
-                    layer,
-                    graph: Box::new(graph),
-                },
-            ];
-            return self.commit(Op::Batch { ops });
+            let moved = room(&effects).ok_or(BridgeError::InvalidItem)?;
+            self.commit_both(effects, graph)?;
+            return Ok(moved);
         };
         let target = layer
             .effects
@@ -82,7 +129,8 @@ impl LayerReference {
             .ok_or(BridgeError::InvalidItem)?;
         let graph = reactions::react(&comp, &layer.graph, target, &rows, ask)
             .map_err(|_| BridgeError::InvalidItem)?;
-        self.commit_graph(graph, None)
+        self.commit_graph(graph, None)?;
+        Ok(id)
     }
 
     #[frb(sync)]
@@ -95,39 +143,306 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?;
         let lt = lumit_core::time::layer_time(time.0.to_f64(), layer.start_offset.0);
         let bands = layer.graph.nodes.iter().filter(|n| is_band(n));
-        Ok(bands
-            .map(|n| {
-                let [from, to, floor, ceiling, threshold] =
-                    BAND_ROWS.map(|row| n.float_at(row, lt).unwrap_or(0.0));
-                BridgeBand {
-                    id: n.id,
-                    from,
-                    to,
-                    floor,
-                    ceiling,
-                    threshold,
-                }
-            })
-            .collect())
+        Ok(bands.map(|n| band_at(n, lt)).collect())
     }
 
     #[frb(sync)]
     pub fn paste_band(&self, band: BridgeBand, onto: Vec<uuid::Uuid>) -> Result<(), BridgeError> {
         let mut graph = self.graph_subject()?.graph;
-        let values = [band.from, band.to, band.floor, band.ceiling, band.threshold];
         let picked = graph
             .nodes
             .iter_mut()
             .filter(|n| is_band(n) && onto.contains(&n.id));
         for node in picked {
-            for (row, value) in BAND_ROWS.iter().zip(values) {
-                for p in node.params.iter_mut().filter(|p| p.id == *row) {
-                    p.value = lumit_core::model::EffectValue::Float(
-                        lumit_core::anim::Property::fixed(value),
-                    );
-                }
-            }
+            live::shape_band(node, &band_rows(&band), None);
         }
         self.commit_graph(graph, None)
     }
+
+    #[frb(sync)]
+    pub fn reaction_on(
+        &self,
+        effect: Option<uuid::Uuid>,
+        param: String,
+        frame: i64,
+    ) -> Result<Option<BridgeReaction>, BridgeError> {
+        let layer = self.graph_subject()?;
+        let Some(effect) = effect.or_else(|| room(&layer.effects)) else {
+            return Ok(None);
+        };
+        let Some(now) = live::live(&layer.graph, effect, &param) else {
+            return Ok(None);
+        };
+        let Some(node) = layer.graph.node(now.band) else {
+            return Ok(None);
+        };
+        let lt = lumit_core::time::layer_time(self.seconds_at(frame)?, layer.start_offset.0);
+        let source = source_of(node);
+        Ok(Some(BridgeReaction {
+            effect,
+            reaction: now.reaction.map(|r| r.id().to_owned()),
+            band: band_at(node, lt),
+            decay: node.float_at("decay", lt).unwrap_or(0.0),
+            hears: (source != lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP)
+                .then(|| node.layer_ref("audio"))
+                .flatten(),
+            hears_clip: source == lumit_core::fx::drivers::audio_level::SOURCE_CLIP,
+            keyed: BAND_ROWS
+                .iter()
+                .chain(&["decay"])
+                .any(|row| !held_still(&layer.graph, node, row)),
+            shared: now.shared,
+            params: now.rows,
+            amount: now.amount,
+            speed: now.speed,
+            steps: now.steps,
+            base: now.base,
+        }))
+    }
+
+    #[frb(sync)]
+    pub fn tune_reaction(
+        &self,
+        effect: uuid::Uuid,
+        param: String,
+        dial: BridgeDial,
+        value: f64,
+    ) -> Result<(), BridgeError> {
+        let dial = match dial {
+            BridgeDial::Amount => Dial::Amount,
+            BridgeDial::Speed => Dial::Speed,
+            BridgeDial::Steps => Dial::Steps,
+            BridgeDial::Base => Dial::Base,
+        };
+        let layer = self.graph_subject()?;
+        let comp = self.composition()?;
+        let graph = live::tune(&comp, &layer.graph, effect, &param, dial, value)
+            .map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn swap_reaction(
+        &self,
+        effect: uuid::Uuid,
+        param: String,
+        reaction: String,
+        frame: i64,
+    ) -> Result<(), BridgeError> {
+        let layer = self.graph_subject()?;
+        let comp = self.composition()?;
+        let to = Reaction::from_id(&reaction).ok_or(BridgeError::UnknownEffectName)?;
+        let at = lumit_core::time::layer_time(self.seconds_at(frame)?, layer.start_offset.0);
+        let target = layer
+            .effects
+            .iter()
+            .find(|e| e.id == effect)
+            .ok_or(BridgeError::InvalidItem)?;
+        let graph = live::swap(&comp, &layer.graph, target, &param, to, at)
+            .map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn remove_reaction(&self, effect: uuid::Uuid, param: String) -> Result<(), BridgeError> {
+        let layer = self.graph_subject()?;
+        let graph =
+            live::remove(&layer.graph, effect, &param).map_err(|_| BridgeError::InvalidItem)?;
+        let own = NodeRef::Effect(effect);
+        let driven = graph
+            .edges
+            .iter()
+            .any(|e| matches!(&e.to, InputRef::Param { node, .. } if *node == own));
+        let spent =
+            |e: &EffectInstance| e.id == effect && !driven && reactions::keeps_room(e) && !moves(e);
+        if !layer.effects.iter().any(spent) {
+            return self.commit_graph(graph, None);
+        }
+        let mut effects = layer.effects.clone();
+        effects.retain(|e| !spent(e));
+        let mut graph = graph;
+        graph.prune_to(&effects);
+        self.commit_both(effects, graph)
+    }
+
+    #[frb(sync)]
+    pub fn shape_band(&self, band: BridgeBand, decay: f64, frame: i64) -> Result<(), BridgeError> {
+        let layer = self.graph_subject()?;
+        let lt = lumit_core::time::layer_time(self.seconds_at(frame)?, layer.start_offset.0);
+        let graph = shaped(layer.graph, &band, decay, lt);
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn aim_band(&self, id: uuid::Uuid, at: Option<uuid::Uuid>) -> Result<(), BridgeError> {
+        let layer = self.graph_subject()?;
+        let graph = live::aim(&layer.graph, id, at).map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    pub fn hear_band(
+        &self,
+        band: BridgeBand,
+        decay: f64,
+        frame: i64,
+        low: f64,
+        high: f64,
+        points: u32,
+    ) -> Result<BridgeHeard, BridgeError> {
+        let doc = {
+            let proj = self.project()?;
+            let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+            proj.store.snapshot()
+        };
+        let layer = self.graph_subject()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
+        let seconds = self.seconds_at(frame)?;
+        let lt = lumit_core::time::layer_time(seconds, layer.start_offset.0);
+        let graph = shaped(layer.graph.clone(), &band, decay, lt);
+        let node = graph.node(band.id).ok_or(BridgeError::InvalidItem)?;
+        let source = source_of(node);
+        let whole = source == lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP;
+        let hears = node.layer_ref("audio").filter(|_| !whole);
+        let clip = node
+            .clip_ref("clip")
+            .filter(|_| source == lumit_core::fx::drivers::audio_level::SOURCE_CLIP);
+        let tap = lumit_render::audio_tap::DocumentAudio::new(&doc, comp, seconds);
+        let silent = BridgeHeard {
+            sounds: false,
+            curve: vec![lumit_audio::bands::FLOOR_DB; points as usize],
+            level: 0.0,
+            open: false,
+        };
+        if !whole && hears.is_none() {
+            return Ok(silent);
+        }
+        let Some(heard) = tap.heard(hears, clip) else {
+            return Ok(silent);
+        };
+        let at = seconds - node.float_at("offset", lt).unwrap_or(0.0) - heard.first;
+        let step = (at / heard.grid.step_seconds()).round();
+        let curve = if step < 0.0 {
+            silent.curve
+        } else {
+            heard
+                .grid
+                .curve_db(step as usize, points as usize, low, high)
+        };
+        let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+            document: doc.clone(),
+            comp: Some(self.comp_id),
+            layer: Some(self.layer_id),
+            comp_time: seconds,
+            current_depth: 0,
+            inputs: None,
+        });
+        let probe = uuid::Uuid::nil();
+        let mut graph = graph;
+        for port in ["level", "gate"] {
+            graph.edges.push(Edge {
+                from: OutputRef::Driver {
+                    node: band.id,
+                    port: port.to_owned(),
+                },
+                to: InputRef::Param {
+                    node: NodeRef::Effect(probe),
+                    port: port.to_owned(),
+                },
+            });
+        }
+        let read = |port: &str| {
+            lumit_core::fx::drivers::driven_param(
+                &graph,
+                probe,
+                port,
+                lt,
+                context.clone(),
+                Some(&tap),
+            )
+            .unwrap_or(0.0)
+        };
+        Ok(BridgeHeard {
+            sounds: true,
+            curve,
+            level: read("level"),
+            open: read("gate") > 0.5,
+        })
+    }
+
+    #[frb(ignore)]
+    fn seconds_at(&self, frame: i64) -> Result<f64, BridgeError> {
+        let rate = self.composition()?.frame_rate;
+        let time = rate.time_of_frame(frame);
+        Ok(time.map_err(|_| BridgeError::InvalidTime)?.0.to_f64())
+    }
+
+    #[frb(ignore)]
+    fn commit_both(
+        &self,
+        effects: Vec<EffectInstance>,
+        graph: LayerGraph,
+    ) -> Result<(), BridgeError> {
+        if self.graph_clip.is_some() {
+            return self.commit_graph(graph, Some(effects));
+        }
+        let (comp, layer) = (self.comp_id, self.layer_id);
+        let ops = vec![
+            Op::SetLayerEffects {
+                comp,
+                layer,
+                effects,
+            },
+            Op::SetLayerGraph {
+                comp,
+                layer,
+                graph: Box::new(graph),
+            },
+        ];
+        self.commit(Op::Batch { ops })
+    }
 }
+
+fn room(effects: &[EffectInstance]) -> Option<uuid::Uuid> {
+    effects
+        .iter()
+        .rfind(|e| e.enabled && reactions::keeps_room(e))
+        .map(|e| e.id)
+}
+
+fn source_of(node: &EffectInstance) -> u32 {
+    match node.param("source") {
+        Some(lumit_core::model::EffectValue::Choice(source)) => *source,
+        _ => 0,
+    }
+}
+
+fn moves(e: &EffectInstance) -> bool {
+    e.params.iter().any(|p| {
+        matches!(&p.value, lumit_core::model::EffectValue::Float(v)
+            if !matches!(v.animation, lumit_core::anim::Animation::Static(_)))
+    })
+}
+
+fn held_still(graph: &LayerGraph, node: &EffectInstance, row: &str) -> bool {
+    let to = InputRef::Param {
+        node: NodeRef::Driver(node.id),
+        port: row.to_owned(),
+    };
+    graph.wire_into(&to).is_none()
+        && !matches!(node.param(row), Some(lumit_core::model::EffectValue::Float(p))
+            if !matches!(p.animation, lumit_core::anim::Animation::Static(_)))
+}
+
+fn shaped(mut graph: LayerGraph, band: &BridgeBand, decay: f64, lt: f64) -> LayerGraph {
+    for node in graph.nodes.iter_mut() {
+        if node.id == band.id && is_band(node) {
+            live::shape_band(node, &band_rows(band), Some(lt));
+            live::shape_band(node, &[("decay", decay)], Some(lt));
+        }
+    }
+    graph
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;
