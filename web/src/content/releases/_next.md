@@ -193,3 +193,4 @@ section below, and when the release note is written the lines move into it.
 - TV signal's warp moves when its **Speed** is an expression that starts at 0, where it stood still.
 - Expressions are read at each moment an effect looks at, where the current frame's value was used throughout. Smooth, a Trail of points, Particulate's **Emit rate** and bursts, and the motion blur of Energy line and Sprite flare can look different.
 - Particulate bursts set off by an Audio level follow the sound as it was at each earlier frame, where they followed the current one.
+- A matte or map set to **As placed** lines up with a Text layer whose letters have moved past its left or top edge, and with a caption moved from its place, where it was read off to one side.

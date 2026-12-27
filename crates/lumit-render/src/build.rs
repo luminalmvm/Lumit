@@ -1961,6 +1961,11 @@ fn comp_walk(
     let current_room = std::cell::Cell::new(None::<(usize, room::Room)>);
     // Whether the stack is a matte's, whose layer is not built at other moments.
     let gating = std::cell::Cell::new(false);
+    let picture_place = |l: &lumit_core::model::Layer| {
+        let (lt, context) = (clocks.local_time(l, t_comp), context_of(l.id));
+        let placed = kept_raster::lifted(drawn(l, lt, &context), origin_of(l.id, lt));
+        room::raster(placed, parent_world_placement(comp, l, t_comp, context))
+    };
     let map_place = |e: &lumit_core::model::EffectInstance,
                      param: &str,
                      size: [f32; 2]|
@@ -1991,19 +1996,14 @@ fn comp_walk(
                     .layers
                     .iter()
                     .find(|l| Some(l.id) == e.layer_ref(param))?;
-                let context = context_of(src.id);
+                let to_comp = picture_place(src);
                 if let Some(r) = &roomed {
-                    let lt = clocks.local_time(src, t_comp);
-                    let placed =
-                        kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
-                    let pre = parent_world_placement(comp, src, t_comp, context);
                     return Some(Box::new(crate::draw::MapPlace {
-                        placed: Some(r.as_placed(room::raster(placed, pre))?),
+                        placed: Some(r.as_placed(to_comp)?),
                         ground,
                         part: false,
                     }));
                 }
-                let to_comp = world_placement(comp, src, t_comp, context.clone());
                 let owner = comp
                     .layers
                     .iter()
@@ -2012,12 +2012,10 @@ fn comp_walk(
                 Some(match owner {
                     // A layer scaled to nothing shows nothing, so any answer
                     // will do.
-                    Some(owner) => lumit_gpu::composite::invert_place(world_placement(
-                        comp, owner, t_comp, context,
-                    ))
-                    .map_or(to_comp, |from_comp| {
-                        lumit_gpu::composite::concat_place(from_comp, to_comp)
-                    }),
+                    Some(owner) => lumit_gpu::composite::invert_place(picture_place(owner))
+                        .map_or(to_comp, |from_comp| {
+                            lumit_gpu::composite::concat_place(from_comp, to_comp)
+                        }),
                     None => to_comp,
                 })
             }
@@ -2090,19 +2088,18 @@ fn comp_walk(
         let src = &*groups::seen_at(doc, src, slt);
         let last = upto.map(|id| moments::index_of(id, src, stored));
         let context = context_of(src.id);
-        let place = upto.is_none().then(|| {
-            Box::new(crate::draw::MapPlace {
-                placed: Some(world_placement(comp, src, t_comp, context.clone())),
-                ground: [0.0; 4],
-                part: false,
-            })
-        });
         let mut input = match (below, nested_input_for(src, upto.is_none())) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
             (None, None) => moments::plain_input(doc, src, pixels_for(src)?),
         };
-        input.place = place;
+        input.place = upto.is_none().then(|| {
+            Box::new(crate::draw::MapPlace {
+                placed: Some(picture_place(src)),
+                ground: [0.0; 4],
+                part: false,
+            })
+        });
         input.moment = upto.is_some();
         if src.switches.fx {
             let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
