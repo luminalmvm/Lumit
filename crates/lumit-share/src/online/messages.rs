@@ -573,7 +573,7 @@ impl Inner {
                 line.limit = (flight.bytes / 2).max(1);
                 drop(line);
                 if let [(id, _)] = flight.edits[..] {
-                    self.store.reject(id).ok()?;
+                    crate::local::reject(&self.store, &[id], &self.events).ok()?;
                 }
                 self.wake();
             }

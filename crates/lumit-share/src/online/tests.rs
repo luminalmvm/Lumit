@@ -821,3 +821,26 @@ fn kept_by(id: &str) -> String {
 fn told(heard: &Mutex<Vec<Event>>, apart: &Versions) -> bool {
     heard.lock().contains(&Event::Versions(apart.clone()))
 }
+
+#[test]
+fn a_guest_hears_about_an_edit_that_can_no_longer_land() {
+    let store = Arc::new(DocumentStore::new(Document::new()));
+    let item = solid(&store, "before");
+    let (events, heard) = hearing();
+    let seat = Seat::new(Invite::online([1; 32], None), None, "B", token(), None);
+    let inner = Inner::new(store.clone(), events, seat, store.snapshot().id);
+    inner.seal.set([2; 32]).unwrap();
+    store.share(true, inner.tap());
+    rename(&store, item, "after");
+    store
+        .commit_remote(
+            &Op::RemoveItem { id: item },
+            None,
+            RemoteTag { peer: 2, id: 1 },
+        )
+        .unwrap();
+    assert!(matches!(store.pending().as_slice(), [(_, None)]));
+    assert!(inner.batch(0).is_none());
+    assert!(store.pending().is_empty());
+    assert!(matches!(&heard.lock()[..], [Event::Dropped(what)] if what.len() == 1));
+}

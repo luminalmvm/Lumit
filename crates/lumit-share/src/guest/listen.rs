@@ -37,7 +37,7 @@ impl Inner {
                     }
                 }
                 Ok(Message::Rejected { id }) => {
-                    if self.store.reject(id).is_err() {
+                    if crate::local::reject(&self.store, &[id], &self.events).is_err() {
                         break;
                     }
                 }

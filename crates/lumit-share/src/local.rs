@@ -53,6 +53,28 @@ pub(crate) fn sane_document(doc: &Document) -> bool {
     })
 }
 
+pub(crate) fn reject(
+    store: &lumit_core::store::DocumentStore,
+    ids: &[u64],
+    events: &crate::Events,
+) -> Result<(), lumit_core::ops::OpError> {
+    let before = store.snapshot();
+    let refused: Vec<_> = ids
+        .iter()
+        .filter_map(|&id| store.pending_edit(id))
+        .take(MAX_DROPPED)
+        .collect();
+    for &id in ids {
+        store.reject(id)?;
+    }
+    if !refused.is_empty() {
+        let what = dropped(&refused, &before);
+        crate::kept::keep_before(&before, ids.len(), &what);
+        events(crate::Event::Dropped(what));
+    }
+    Ok(())
+}
+
 /// What each of the first [`MAX_DROPPED`] of `refused`, the edits a return
 /// dropped, was to, by the names in `before`, this machine's document from
 /// just before the merge.

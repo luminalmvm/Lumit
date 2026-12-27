@@ -439,7 +439,7 @@ impl Inner {
             .filter_map(|(id, landed)| landed.is_none().then_some(*id))
             .collect();
         if !gone.is_empty() {
-            if gone.iter().any(|id| self.store.reject(*id).is_err()) {
+            if crate::local::reject(&self.store, &gone, &self.events).is_err() {
                 self.hang_up();
                 return None;
             }
