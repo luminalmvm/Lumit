@@ -67,39 +67,34 @@ impl<'a> Stamper<'a> {
 }
 
 impl Stamper<'_> {
-    /// The file's stamp when it has been saved over since it was brought in,
-    /// so the frames made from the old one, on disk too, are never shown for
-    /// it. Nothing for a file still as it was, so every name from before this
-    /// still stands. In a run of stills it is the frame's own file, and only a
-    /// file written after the run was brought in counts.
-    fn saved_over(&self, item: Uuid, media: &lumit_core::model::MediaRef, frame: usize) -> String {
-        let secs = |t: std::time::SystemTime| {
-            t.duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        };
-        let fingerprint = media.fingerprint.as_ref();
+    /// Keep the live file stamp even when it matches the import. Replacing a
+    /// movie and importing it again used to drop both matching stamps, so
+    /// two different movies at one path shared the same finished frames.
+    fn file_version(
+        &self,
+        item: Uuid,
+        media: &lumit_core::model::MediaRef,
+        frame: usize,
+    ) -> Option<(u64, std::time::SystemTime)> {
         let run = match self.doc.item(item) {
             Some(lumit_core::model::ProjectItem::Footage(f)) if std::ptr::eq(&f.media, media) => {
                 f.sequence_fps()
             }
             _ => None,
         };
-        let stamp = match run {
+        match run {
             Some(fps) => lumit_media::sequence::MediaSource {
                 path: (&media.absolute_path).into(),
                 sequence_fps: Some(fps),
                 ..Default::default()
             }
-            .frame_stamp(frame)
-            .filter(|(_, at)| fingerprint.is_none_or(|fp| secs(*at) > fp.mtime_secs)),
-            None => lumit_media::sequence::MediaSource::file(&media.absolute_path)
-                .stamped()
-                .stamp
-                .filter(|(size, at)| {
-                    fingerprint.is_none_or(|fp| *size != fp.size || secs(*at) != fp.mtime_secs)
-                }),
-        };
-        stamp.map(|s| format!("#s{s:?}")).unwrap_or_default()
+            .frame_stamp(frame),
+            None => {
+                lumit_media::sequence::MediaSource::file(&media.absolute_path)
+                    .stamped()
+                    .stamp
+            }
+        }
     }
 }
 
@@ -310,10 +305,16 @@ impl Stamper<'_> {
         } else {
             settled.target_width_shown(width, shown)
         };
-        let on_disk = self.saved_over(item, media, source_frame);
+        let on_disk = self.file_version(item, media, source_frame);
+        // Borrow the existing digest. Even a replacement with preserved size
+        // and timestamp can be distinguished after a fresh import.
+        let digest = media
+            .fingerprint
+            .as_ref()
+            .map_or("", |fp| fp.head_tail_hash.as_str());
         Some((
             format!(
-                "{}#w{}#c{space}{source_layer}{read_as}{on_disk}",
+                "{}#w{}#c{space}{source_layer}{read_as}#media/{digest}/{on_disk:?}",
                 media.absolute_path,
                 target.unwrap_or(0)
             ),
@@ -719,6 +720,33 @@ mod tests {
         assert_ne!(names[0], names[1]);
         assert_ne!(names[2], names[1]);
         assert_ne!(names[0], names[2]);
+    }
+
+    #[test]
+    fn reimport_at_the_same_path_retires_old_composites() {
+        let (doc, comp, item) = footage_comp();
+        let probes = probed(item);
+        let name = |hash: &str| {
+            let mut doc = (*doc).clone();
+            let ProjectItem::Footage(f) = &mut doc.items[0] else {
+                unreachable!()
+            };
+            f.media.fingerprint = Some(lumit_core::model::Fingerprint {
+                size: 1024,
+                mtime_secs: 1,
+                head_tail_hash: hash.into(),
+            });
+            frame_key(
+                &std::sync::Arc::new(doc),
+                &comp,
+                60,
+                Quality::default(),
+                &probes,
+            )
+            .unwrap()
+        };
+        assert_eq!(name("transparent"), name("transparent"));
+        assert_ne!(name("opaque"), name("transparent"));
     }
 
     #[test]
