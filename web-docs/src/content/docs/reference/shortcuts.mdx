@@ -30,13 +30,13 @@ tooltips and **Settings ▸ Shortcuts** show each key as the layout prints it.
 - **Anywhere** works in every panel.
 - A panel's own group works while that panel is the active one, and takes a key from
   **Anywhere** there. As shipped, `L` in the Timeline and `I`, `O`, `,`, `.`, `B`, `N`,
-  `Ctrl+K` and `Ctrl+Shift+K` in the Cut timeline are taken this way. So are `1` to `9` in
-  the Cut timeline and the Viewer, `Home`, `End` and `Alt+L` in the Colour panels, `Home`
+  `Ctrl+K` and `Ctrl+Shift+K` in the NLE timeline are taken this way. So are `1` to `9` in
+  the NLE timeline and the Viewer, `Home`, `End` and `Alt+L` in the Colour panels, `Home`
   in the Mixer, and `Delete`, `Backspace`, `,`, `.`, `Shift+F3` and `Ctrl+Shift+F` in the
   Transcript panel.
 - **Tools** and **Panels** work in every panel, on keys the active panel and **Anywhere**
   have not taken.
-- The **Timeline** group also works in the Audio timeline. The **Cut timeline** group also
+- The **Timeline** group also works in the Audio timeline. The **NLE timeline** group also
   works in a Viewer showing a source view.
 - The **Colour panels** group works in the Grade, Grade nodes, Shots and Gallery panels.
 
@@ -50,6 +50,8 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Shuttle backwards | `J` |
 | Shuttle pause | `K` |
 | Shuttle forwards | `L` |
+| Fine shuttle backwards | `Shift+J` |
+| Fine shuttle forwards | `Shift+L` |
 | Next frame | `Ctrl+→`, `Page Down` |
 | Previous frame | `Ctrl+←`, `Page Up` |
 | Forward ten frames | `Shift+Page Down` |
@@ -122,8 +124,8 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | New Light layer | `Ctrl+Alt+Shift+L` |
 | New Adjustment layer | `Ctrl+Alt+Y` |
 | New Null layer | `Ctrl+Alt+Shift+Y` |
-| New Sequence layer | `Ctrl+Alt+Shift+S` |
-| New Audio layer | `Ctrl+Alt+Shift+A` |
+| New video track | `Ctrl+Alt+Shift+S` |
+| New audio track | `Ctrl+Alt+Shift+A` |
 | New bus | `Ctrl+Alt+Shift+B` |
 | Layer settings | `Ctrl+Shift+Y` |
 | Next blend mode | `Shift+=` |
@@ -231,7 +233,7 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Reveal Masks | `M` |
 | Reveal animated properties | `U` |
 | Reveal changed properties | `Shift+U` |
-| Reveal Audio, again for the waveform | `L`, `Shift+L` |
+| Reveal Audio, again for the waveform | `Alt+Shift+L` |
 | Move the layer's in point to the playhead | `[` |
 | Move the layer's out point to the playhead | `]` |
 | Trim the layer's in point to the playhead | `Alt+[` |
@@ -263,6 +265,7 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Full resolution | `Ctrl+J` |
 | Half resolution | `Ctrl+Shift+J` |
 | Quarter resolution | `Ctrl+Alt+J` |
+| Show or hide guides | Unassigned |
 | Show or hide the rulers | `Ctrl+R` |
 | Show or hide the transparency grid | `Ctrl+'` |
 | Open another Viewer | `Ctrl+Alt+V` |
@@ -335,7 +338,7 @@ their markers when no multicam clip is under the playhead.
 | Focus the panel's search box | `Ctrl+F` |
 | Show or hide the Project panel | `Ctrl+0` |
 | Show or hide Effect controls | `F3` |
-| Show or hide Effects & presets | `Ctrl+5` |
+| Show or hide Effects | `Ctrl+5` |
 | Show or hide the Audio panel | `Ctrl+4` |
 | Show or hide the Text panel | `Ctrl+6` |
 | Show or hide the Paragraph panel | `Ctrl+7` |
@@ -350,7 +353,7 @@ their markers when no multicam clip is under the playhead.
 | Duplicate the selected effects | `Ctrl+D` |
 | Add to controls | `Ctrl+Alt+A` |
 
-## Cut timeline
+## NLE timeline
 
 | Action | Shortcut |
 | --- | --- |
@@ -368,7 +371,7 @@ their markers when no multicam clip is under the playhead.
 | Ripple trim | `B` |
 | Roll an edit point | `N` |
 | Slip a clip | `Y` |
-| Slide a clip | `U` |
+| Slide a clip | `Shift`+`Y` |
 | Ripple trim the start to the playhead | `Q` |
 | Ripple trim the end to the playhead | `W` |
 | Trim the start to the playhead | `Alt+Q` |
@@ -385,7 +388,7 @@ their markers when no multicam clip is under the playhead.
 | Move clips down a track | `Alt+↓` |
 | Select the clip at the playhead | `D` |
 | Turn snapping on or off | `S` |
-| Turn linked selection on or off | `Shift+L` |
+| Turn linked selection on or off | `Ctrl+Shift+U` |
 | Turn auto ripple on or off | `Shift+B` |
 | Turn automatic crossfades on or off | `Shift+X` |
 | Turn quantise to frames on or off | `Alt+F8` |
@@ -504,7 +507,7 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | Action | As shipped |
 | --- | --- |
 | Break or join graph handles | `Alt` |
-| Clip drags in Cut | **Lumit default** |
+| Clip drags in NLE | **Lumit default** |
 
 ## The After Effects preset
 
@@ -517,6 +520,9 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | Anywhere | Shuttle backwards | Not set |
 | Anywhere | Shuttle pause | Not set |
 | Anywhere | Shuttle forwards | Not set |
+| Anywhere | Fine shuttle backwards | Not set |
+| Anywhere | Fine shuttle forwards | Not set |
+| Timeline | Reveal Audio, again for the waveform | `L`, `Shift+L`, `Alt+Shift+L` |
 | Tools | Camera tool | `C` |
 | Tools | Razor tool | `Shift+C` |
 | Scroll wheel | Zoom the Timeline | `Alt` |
@@ -529,49 +535,47 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | Group | Action | Vegas preset |
 | --- | --- | --- |
 | Anywhere | Add a marker at the playhead | `M` |
-| Anywhere | Stop and keep the playhead there | `Enter` |
-| Anywhere | New Audio layer | `Ctrl+Q` |
-| Anywhere | New Sequence layer | `Ctrl+Shift+Q` |
+| Anywhere | New audio track | `Ctrl+Q` |
+| Anywhere | New video track | `Ctrl+Shift+Q` |
 | Anywhere | New Adjustment layer | `Ctrl+Alt+Shift+Q` |
 | Timeline | Reveal Masks | `Shift+M` |
 | Timeline | Reveal Scale | `Shift+S` |
 | Timeline | Split the layer at the playhead | `S` |
-| Timeline | Reveal Audio, again for the waveform | `Shift+L` |
 | Timeline | Set work-area start to the playhead | `I` |
 | Timeline | Set work-area end to the playhead | `O` |
 | Timeline | Zoom in | `↑` |
 | Timeline | Zoom out | `↓` |
-| Cut timeline | Turn snapping on or off | `F8` |
-| Cut timeline | Cut at the playhead | `S` |
-| Cut timeline | Trim the start to the playhead | `Alt+[` |
-| Cut timeline | Trim the end to the playhead | `Alt+]` |
-| Cut timeline | Ripple trim the start to the playhead | `Alt+Shift+[` |
-| Cut timeline | Ripple trim the end to the playhead | `Alt+Shift+]` |
-| Cut timeline | Go to the start | `W` |
-| Cut timeline | Nudge clips one frame earlier | `Numpad 1` |
-| Cut timeline | Nudge clips one frame later | `Numpad 3` |
-| Cut timeline | Move clips up a track | `Numpad 8` |
-| Cut timeline | Move clips down a track | `Numpad 2` |
-| Cut timeline | Previous frame | `Alt+←` |
-| Cut timeline | Next frame | `Alt+→` |
-| Cut timeline | Previous edit point | `Ctrl+Alt+←` |
-| Cut timeline | Next edit point | `Ctrl+Alt+→` |
-| Cut timeline | Zoom in | `↑` |
-| Cut timeline | Zoom out | `↓` |
-| Cut timeline | Turn linked selection on or off | `Ctrl+Shift+U` |
-| Cut timeline | Turn auto ripple on or off | `Ctrl+L` |
-| Cut timeline | Turn automatic crossfades on or off | `Ctrl+Shift+X` |
-| Cut timeline | Show or hide speed lines | `Ctrl+Shift+E` |
-| Cut timeline | Show or hide the volume envelope | `V` |
-| Cut timeline | Show or hide the pan envelope | `P` |
-| Cut timeline | Paste a clip's attributes onto the picked clips | `Ctrl+Shift+V` |
-| Cut timeline | Turn looping on or off | `Q` |
-| Cut timeline | Group the picked clips | `G` |
-| Cut timeline | Take the picked clips out of their group | `U` |
-| Cut timeline | Select clips | `Shift+V` |
-| Cut timeline | Slide a clip | Not set |
+| NLE timeline | Turn snapping on or off | `F8` |
+| NLE timeline | Cut at the playhead | `S` |
+| NLE timeline | Trim the start to the playhead | `Alt+[` |
+| NLE timeline | Trim the end to the playhead | `Alt+]` |
+| NLE timeline | Ripple trim the start to the playhead | `Alt+Shift+[` |
+| NLE timeline | Ripple trim the end to the playhead | `Alt+Shift+]` |
+| NLE timeline | Go to the start | `W` |
+| NLE timeline | Nudge clips one frame earlier | `Numpad 1` |
+| NLE timeline | Nudge clips one frame later | `Numpad 3` |
+| NLE timeline | Move clips up a track | `Numpad 8` |
+| NLE timeline | Move clips down a track | `Numpad 2` |
+| NLE timeline | Previous frame | `Alt+←` |
+| NLE timeline | Next frame | `Alt+→` |
+| NLE timeline | Previous edit point | `Ctrl+Alt+←` |
+| NLE timeline | Next edit point | `Ctrl+Alt+→` |
+| NLE timeline | Zoom in | `↑` |
+| NLE timeline | Zoom out | `↓` |
+| NLE timeline | Turn linked selection on or off | `Ctrl+Shift+U` |
+| NLE timeline | Turn auto ripple on or off | `Ctrl+L` |
+| NLE timeline | Turn automatic crossfades on or off | `Ctrl+Shift+X` |
+| NLE timeline | Show or hide speed lines | `Ctrl+Shift+E` |
+| NLE timeline | Show or hide the volume envelope | `V` |
+| NLE timeline | Show or hide the pan envelope | `P` |
+| NLE timeline | Paste a clip's attributes onto the picked clips | `Ctrl+Shift+V` |
+| NLE timeline | Turn looping on or off | `Q` |
+| NLE timeline | Group the picked clips | `G` |
+| NLE timeline | Take the picked clips out of their group | `U` |
+| NLE timeline | Select clips | `Shift+V` |
+| NLE timeline | Slide a clip | Not set |
 | Scroll wheel | Zoom the Timeline | **No key** |
-| Dragging | Clip drags in Cut | **Vegas** |
+| Dragging | Clip drags in NLE | **Vegas** |
 
 While something plays, `Enter` stops it in every panel. With nothing playing it renames, as
 shipped.

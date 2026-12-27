@@ -44,7 +44,7 @@ fn held_pixels<'a>(
     (held, frame_t, dt): (&Moment, f64, f64),
 ) -> Pixels<'a> {
     let (tag, frame) = held.on.map_or((0.0, frame_t), |on| (on.tag, on.frame));
-    let offset = tag + crate::plan::moment_offset(held.time, frame, dt);
+    let offset = tag + crate::plan::moments::moment_offset(held.time, frame, dt);
     let filed = |lp: &&CompLayerPixels| {
         let mut moments = lp.shutter.iter();
         offset == 0.0 || moments.any(|(o, _)| o.to_bits() == offset.to_bits())
@@ -167,11 +167,11 @@ type Decoded = (i32, Arc<Vec<u8>>, u32, u32);
 impl Spliced {
     pub(super) fn decoded(&self, now: &CompLayerPixels, t: f64, fps: f64) -> Vec<Decoded> {
         let then = |(o, at): &(i32, f64)| {
-            let off = crate::plan::moment_offset(*at, t, 1.0 / fps.max(1.0));
+            let off = crate::plan::moments::moment_offset(*at, t, 1.0 / fps.max(1.0));
             let mut moments = now.shutter.iter();
             let (_, p) = moments.find(|(m, _)| m.to_bits() == off.to_bits())?;
             let p = p.as_deref()?;
-            Some((*o, Arc::clone(&p.rgba), p.width, p.height))
+            Some((*o, Arc::clone(p.source.host()?), p.width, p.height))
         };
         if self.echoes.is_empty() {
             let frames = now.temporal.iter();
@@ -328,10 +328,11 @@ pub(super) fn wrap(
         follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
+                let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
                 (
                     offset,
                     then(tau, false, false, None),
-                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
+                    Some(crate::track::camera_pose(doc, &seen, at)),
                     measure.into_iter().collect(),
                 )
             })
@@ -384,15 +385,15 @@ pub(super) fn wrap(
                 .into_iter()
                 .enumerate()
                 .map(|(i, tau)| {
-                    let at = tau.beside(frame_t);
-                    let camera = Some(crate::track::camera_pose(doc, comp, at));
+                    let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
+                    let camera = Some(crate::track::camera_pose(doc, &seen, at));
                     let draws = then(tau, true, false, None);
                     if i == nearer {
-                        placed = placed_in(&draws, layer.id, comp, camera);
+                        placed = placed_in(&draws, layer.id, &seen, camera);
                     }
                     LayerInputDraw::Layer(crate::draw::DofInputDraw {
                         moment: true,
-                        ..picture_of(comp, draws, camera, at)
+                        ..picture_of(&seen, draws, camera, at)
                     })
                 })
                 .collect(),
@@ -430,11 +431,9 @@ pub(super) fn wrap(
                 on,
             };
             let draws = then(tau, !at.bounded, at.sample, at.forced);
-            let beside = tau.beside(frame_t);
-            let camera = Some(crate::track::camera_pose(doc, comp, beside));
-            Some(LayerInputDraw::Layer(picture_of(
-                comp, draws, camera, beside,
-            )))
+            let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
+            let camera = Some(crate::track::camera_pose(doc, &seen, at));
+            Some(LayerInputDraw::Layer(picture_of(&seen, draws, camera, at)))
         });
     }
     let (w, h) = (comp.width as f32, comp.height as f32);

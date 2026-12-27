@@ -160,19 +160,20 @@ fn effect_with(name: &str, rows: &[(&str, f64)]) -> lumit_core::model::EffectIns
 #[test]
 fn time_effects_follow_the_layers_own_motion() {
     let x_at = |t: f64| 20.0 + 60.0 * t;
-    let draw = |effects| {
+    let draw_at = |effects, t: f64| {
         let (doc, comp) = moving_solid(effects);
         let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
         let mut draws = build_comp_draws(
             &std::sync::Arc::new(doc),
             &comp,
-            0.55,
+            t,
             &map,
             &mut vec![comp.id],
         );
         assert_eq!(draws.len(), 1);
         draws.remove(0)
     };
+    let draw = |effects| draw_at(effects, 0.55);
     let members = |d: &crate::draw::CompLayerDraw| match &d.source {
         DrawSource::Nested { draws, .. } => draws[0].position.0,
         _ => panic!("drawn as a comp-sized picture"),
@@ -186,6 +187,9 @@ fn time_effects_follow_the_layers_own_motion() {
     assert_eq!((*offset, measure.clone()), (1, vec![(1, full)]));
     let next = 0.55 + 1.0 / 30.0;
     assert!((f64::from(then[0].position.0) - x_at(next)).abs() < 1e-3);
+    let last = draw_at(vec![effect_with("motion_blur", &[])], 299.0 / 30.0);
+    let (offset, _, _, measure) = &last.flow_below[0];
+    assert_eq!((*offset, measure.clone()), (-1, vec![(256, full)]));
 
     let held = draw(vec![effect_with("posterize_time", &[("rate", 2.0)])]);
     assert!(

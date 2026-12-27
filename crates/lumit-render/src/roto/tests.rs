@@ -304,6 +304,8 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     write_sidecar(dir.path(), key, &run);
     let path = dir.path().join(key.file_name());
     assert!(path.exists());
+    assert!(!lendable(dir.path(), key, (run.width, run.height)).is_empty());
+    assert!(lendable(dir.path(), key, (run.width * 2, run.height)).is_empty());
     std::fs::remove_file(&path).expect("removes");
     assert!(read_sidecar(dir.path(), key).is_none());
     let mut again = job(block, 4);

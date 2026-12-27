@@ -40,11 +40,17 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{
     int32, kInvalidArgument, kNotImplemented, kResultFalse, kResultOk, kResultTrue, tresult,
-    FIDString, FUnknown, IBStream, IBStreamTrait, IPlugView, IPluginBaseTrait, IPluginFactory,
+    FIDString, FUnknown, IBStream, IPlugView, IPluginBaseTrait, IPluginFactory,
     IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, PFactoryInfo,
     PFactoryInfo_::FactoryFlags_, TBool, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComRef, ComWrapper, Interface};
+
+mod bytes;
+pub mod fixture;
+mod test_editor;
+
+use bytes::{fill, read_all, trim, wide, write_all};
 
 use crate::{
     note, param_log, Kind, ParamDecl, CRASH_ON_BLOCK_ENV, HANG_ENV, KINDS, LATENCY_DEFAULT,
@@ -478,7 +484,8 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host guarantees live process data for the call.
         let data = unsafe { &*data };
-        if data.numInputs != self.kind.inputs() as i32 {
+        let flushing = data.numSamples == 0;
+        if !flushing && data.numInputs != self.kind.inputs() as i32 {
             return kInvalidArgument;
         }
         let block = self.block.get();
@@ -487,6 +494,9 @@ impl IAudioProcessorTrait for Plug {
         // SAFETY: the parameter changes, when present, are the host's and live
         // for the call.
         unsafe { self.read_changes(data, block) };
+        if flushing {
+            return kResultOk;
+        }
 
         if self.kind == Kind::Hang && std::env::var_os(HANG_ENV).is_some() {
             loop {
@@ -614,6 +624,7 @@ struct Ctrl {
     /// What the host last set, normalised, by parameter id.
     values: RefCell<Vec<(u32, f64)>>,
     state: RefCell<Vec<u8>>,
+    handler: RefCell<Option<vst3::ComPtr<IComponentHandler>>>,
     host: RefCell<Option<ComPtr<IHostApplication>>>,
     told: Cell<i64>,
 }
@@ -624,6 +635,7 @@ impl Ctrl {
             kind,
             values: RefCell::new(Vec::new()),
             state: RefCell::new(Vec::new()),
+            handler: RefCell::new(None),
             host: RefCell::new(None),
             told: Cell::new(0),
         }
@@ -765,6 +777,12 @@ impl IEditControllerTrait for Ctrl {
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
+        if self.kind == Kind::Gain
+            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE")
+                .is_some_and(|mode| mode == "held-native")
+        {
+            info.flags = 0;
+        }
         kResultOk
     }
 
@@ -812,6 +830,13 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         note(self.kind, "setParamNormalized");
+        if id == crate::PARAM_GAIN
+            && std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some_and(|path| {
+                std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok()
+            })
+        {
+            test_editor::stall();
+        }
         let Ok(mut values) = self.values.try_borrow_mut() else {
             return kInvalidArgument;
         };
@@ -822,11 +847,32 @@ impl IEditControllerTrait for Ctrl {
         kResultOk
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        if let Ok(mut held) = self.handler.try_borrow_mut() {
+            *held = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
+        }
         kResultOk
     }
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
+        if self.kind == Kind::Gain {
+            let Some(mode) = std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE") else {
+                return std::ptr::null_mut();
+            };
+            return self
+                .handler
+                .try_borrow()
+                .ok()
+                .and_then(|held| held.clone())
+                .and_then(|handler| {
+                    ComWrapper::new(test_editor::View::new(
+                        handler,
+                        mode == "held" || mode == "held-native",
+                    ))
+                    .to_com_ptr::<IPlugView>()
+                })
+                .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
+        }
         std::ptr::null_mut()
     }
 }
@@ -916,76 +962,4 @@ fn plain_of(kind: Kind, id: u32, normalised: f64) -> f64 {
         .iter()
         .find(|decl| decl.id == id)
         .map_or(normalised, |decl| plain_of_decl(decl, normalised))
-}
-
-fn read_all(stream: &ComRef<'_, IBStream>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0u8; 256];
-    loop {
-        let mut got = 0i32;
-        // SAFETY: the stream's own function, with a buffer writable for its own
-        // length and a live count.
-        let ok = unsafe {
-            stream.read(
-                chunk.as_mut_ptr().cast::<c_void>(),
-                i32::try_from(chunk.len()).unwrap_or(0),
-                &mut got,
-            )
-        };
-        if ok != kResultOk || got <= 0 {
-            return bytes;
-        }
-        let Some(read) = chunk.get(..got as usize) else {
-            return bytes;
-        };
-        bytes.extend_from_slice(read);
-    }
-}
-
-fn write_all(stream: &ComRef<'_, IBStream>, bytes: &[u8]) -> tresult {
-    let mut sent = 0usize;
-    while sent < bytes.len() {
-        let Some(rest) = bytes.get(sent..) else {
-            return kInvalidArgument;
-        };
-        let mut wrote = 0i32;
-        // SAFETY: the stream's own function, with a live slice and a live count.
-        let ok = unsafe {
-            stream.write(
-                rest.as_ptr().cast::<c_void>().cast_mut(),
-                i32::try_from(rest.len()).unwrap_or(i32::MAX),
-                &mut wrote,
-            )
-        };
-        if ok != kResultOk || wrote <= 0 {
-            return kInvalidArgument;
-        }
-        sent = sent.saturating_add(wrote as usize);
-    }
-    kResultOk
-}
-
-fn trim(text: &'static [u8]) -> &'static [u8] {
-    text.strip_suffix(b"\0").unwrap_or(text)
-}
-
-fn fill(dst: &mut [c_char], text: &[u8]) {
-    for (slot, byte) in dst.iter_mut().zip(text.iter()) {
-        *slot = *byte as c_char;
-    }
-    let cut = text.len().min(dst.len().saturating_sub(1));
-    if let Some(slot) = dst.get_mut(cut) {
-        *slot = 0;
-    }
-}
-
-fn wide(dst: &mut [TChar], text: &str) {
-    let mut written = 0;
-    for (slot, unit) in dst.iter_mut().zip(text.encode_utf16()) {
-        *slot = unit;
-        written += 1;
-    }
-    if let Some(slot) = dst.get_mut(written.min(dst.len().saturating_sub(1))) {
-        *slot = 0;
-    }
 }

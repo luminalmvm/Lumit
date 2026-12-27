@@ -193,9 +193,9 @@ pub(super) fn feed_layer_clocked(
             let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
             h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
-            let whole = comp;
+            let (whole, seen_at) = clocks.seen_then(comp, &m, t);
             let comp = &*clocks.on_clock(comp, m.on);
-            let seen = (whole, m.beside(t));
+            let seen = (&*whole, seen_at);
             crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
@@ -346,7 +346,7 @@ pub(super) fn feed_layer_clocked(
                         ClipSource::Footage(item) => {
                             stamper.stamp(item, clip.held_source_time(at), native)
                         }
-                        ClipSource::Comp(_) => None,
+                        ClipSource::Comp(_) | ClipSource::Adjustment => None,
                         ClipSource::Solid(def) => {
                             feed_solid(h, doc, def);
                             return;
@@ -398,7 +398,7 @@ pub(super) fn feed_layer_clocked(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    crate::paint_key::feed_painted(h, &layer.paint, lt);
+    crate::paint_key::feed_painted(h, doc, comp, layer, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -414,7 +414,7 @@ pub(super) fn feed_layer_clocked(
     // nobody has pinned — which is nearly all of them — keeps the name it had.
     puppet_key::feed_puppet(h, layer, lt);
 
-    matte::feed_masks(h, layer, lt);
+    matte::feed_masks(h, doc, comp, layer, lt);
 
     // Matte: the matte source's content at this time, plus the mode flags.
     // The source layer's own visibility is irrelevant (mattes render alone).
@@ -434,10 +434,10 @@ pub(super) fn feed_layer_clocked(
         let mlt = clocks.local_time(src, t);
         let src = &*lumit_core::grade::groups::seen_at(doc, src, mlt);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
-        crate::paint_key::feed_painted(h, &src.paint, mlt);
+        crate::paint_key::feed_painted(h, doc, comp, src, mlt);
         puppet_key::feed_puppet(h, src, mlt);
         if mr.source.applies_masks() {
-            matte::feed_masks(h, src, mlt);
+            matte::feed_masks(h, doc, comp, src, mlt);
         }
         if src.parent.is_some() {
             feed_parents(h, doc, comp, src, t, stamper);

@@ -427,7 +427,7 @@ impl FxEngine {
         };
         let ([x0, y0, x1, y1], reach) = seen.unwrap_or(([0, 0, w, h], 0));
         let rows = [x0, y0.saturating_sub(reach), x1, (y1 + reach).min(h)];
-        ctx.fills(&tmp, w, h, &[]);
+
         self.gaussian_part(ctx, [src, src], &tmp, rows, params([1.0, 0.0]));
         self.gaussian_part(ctx, [&tmp, src], &out, [x0, y0, x1, y1], params([0.0, 1.0]));
         ctx.recycle(tmp);

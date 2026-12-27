@@ -3,6 +3,7 @@
 //! for anything but the look they export with.
 
 use super::{upload::triangles, Vertex, COLOUR, DEPTH};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use lumit_scene::ModelScene;
 use wgpu::util::DeviceExt;
@@ -83,7 +84,7 @@ pub(super) fn wire_pipeline(
         0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
         3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
     ];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mesh-wire"),
         layout: Some(layout),
         vertex: wgpu::VertexState {

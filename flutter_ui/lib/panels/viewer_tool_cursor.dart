@@ -31,6 +31,7 @@ import 'package:lumit_flutter/state/tools.dart';
 
 import '../icons/icons.dart';
 import '../theme/theme.dart';
+import '../widgets/controls/base.dart' show ThemeScope;
 import '../widgets/controls.dart' show dragDevices;
 
 /// Where the pointer is, for a tool that draws its own, and the hidden system
@@ -174,17 +175,6 @@ void paintTwoPassStroke(
   }
 }
 
-void paintMarquee(Canvas canvas, Rect rect, Color accent) {
-  canvas.drawRect(rect, Paint()..color = accent.withValues(alpha: 0.12));
-  canvas.drawRect(
-    rect,
-    Paint()
-      ..color = accent
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke,
-  );
-}
-
 void paintAnchorMark(Canvas canvas, Offset at, Color colour,
     {double reach = 8}) {
   final paint = Paint()
@@ -221,6 +211,7 @@ const double maxBrushRingRadius = 200;
 class ToolPointer extends StatelessWidget {
   final Offset? at;
   final ToolMode tool;
+  final String? caption;
 
   final Color mark;
   final Color outline;
@@ -235,12 +226,14 @@ class ToolPointer extends StatelessWidget {
     required this.mark,
     required this.outline,
     this.ringRadius,
+    this.caption,
   });
 
   @override
   Widget build(BuildContext context) {
     final at = this.at;
     if (at == null) return const SizedBox.shrink();
+    final theme = caption == null ? null : ThemeScope.of(context).theme;
     return Positioned.fill(
       // Its own layer, so moving the pointer repaints the pointer and not the
       // picture or the shape being dragged out under it.
@@ -264,14 +257,28 @@ class ToolPointer extends StatelessWidget {
                 // The icon twice: the halo copy a pixel down and across, then the
                 // ink one over it. Cheaper than an outlined glyph and legible on
                 // any picture, which is the whole requirement.
-                child: Stack(
+                child: Row(
                   children: [
-                    Transform.translate(
-                      offset: const Offset(1, 1),
-                      child: lumitIcon(tool.icon,
-                          size: toolBadgeSize, color: outline),
+                    Stack(
+                      children: [
+                        Transform.translate(
+                          offset: const Offset(1, 1),
+                          child: lumitIcon(tool.icon,
+                              size: toolBadgeSize, color: outline),
+                        ),
+                        lumitIcon(tool.icon, size: toolBadgeSize, color: mark),
+                      ],
                     ),
-                    lumitIcon(tool.icon, size: toolBadgeSize, color: mark),
+                    if (caption case final label?)
+                      Container(
+                        margin: const EdgeInsetsDirectional.only(start: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: theme!.m.overlay,
+                          borderRadius: BorderRadius.circular(theme.m.rSm),
+                        ),
+                        child: Text(label, style: theme.small.copyWith(color: mark)),
+                      ),
                   ],
                 ),
               ),

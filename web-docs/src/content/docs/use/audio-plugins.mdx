@@ -20,22 +20,27 @@ The standard folders of each format and the folders inside them, read at start-u
 | macOS | `/Library/Audio/Plug-Ins/CLAP` and `~/Library/Audio/Plug-Ins/CLAP`<br/>`/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `/usr/lib/clap` and `~/.clap`<br/>`/usr/lib/vst3` and `~/.vst3` |
 
-Anything on the `CLAP_PATH` and `VST3_PATH` environment variables is read too.
+**Settings ▸ Audio plugins** lists the standard scan folders. Use **Add a folder** to
+include a custom location. Lumit searches vendor folders inside each location, and
+also reads folders in the `CLAP_PATH` and `VST3_PATH` environment variables.
 
-A plugin installed while Lumit is running appears at the next launch.
+Use **Rescan** to find plugins installed while Lumit is running. The scan lists plugins
+it could not load, with a reason and a **Retry** button. Rescan after moving a
+plugin to another folder or updating it in place.
 
 ## What is hosted
 
-Stereo effects. These are left out:
+Lumit hosts mono and stereo effects, including VST3 effects whose default is a wider
+layout if they also offer a mono or stereo mode. These are left out:
 
 - An instrument, which has no audio input.
-- A plugin whose main input and output are not both two channels.
+- A plugin that cannot run with a mono or stereo main input and output.
 - A plugin that declares no audio ports.
 - A file that will not load. The other plugins in the folder are unaffected.
 
 ## Where they appear
 
-In the [Effects & presets](/panels/effects-presets/) panel under **Audio**, with Lumit's own audio effects, and
+In the [Effects](/panels/effects-presets/) panel under **Audio**, with Lumit's own audio effects, and
 under the same heading in the Add effect menu of
 [Effect controls](/panels/effect-controls/).
 
@@ -43,7 +48,8 @@ A plugin is added to a layer's effect stack like any effect. In the
 [Audio timeline](/panels/audio/#a-clips-header) it can also go on one clip. A clip's
 effects run first, then its layer's, then the layer's Volume and Pan.
 
-A plugin's parameters are rows in Effect controls and take keyframes. A layer's strip in the
+Use **Effect controls** to adjust a plugin or keyframe its parameters. Both work with
+the plugin editor closed. A layer's strip in the
 [Mixer](/panels/audio/#mixer) has an **fx** switch while audio effects are on in its stack.
 
 - Only a parameter the plugin lets a host automate gets a row.
@@ -62,11 +68,55 @@ A plugin that follows tempo reads the tempo of the composition's
 [beat detection](/use/audio/#beat-markers) found, the **Beats per bar** set in the
 [Beats](/panels/audio/#beats) section, and its position in the composition. A composition
 with neither plays to plugins at 120 BPM in 4/4.
+## Open the plugin editor
+
+Right-click an effect in **Effect controls** and choose **Open plugin editor**.
+Choose it again to bring that editor forward. Drag its title bar to move it
+during playback. Use the close button to dismiss it. Reopening the editor
+in the same session restores its position where the window system permits.
+
+Windows uses Lumit's title bar and keeps the editor above the workspace.
+On Linux, the plugin needs an X11 editor and an X11 or XWayland display.
+On macOS, the plugin needs a Cocoa editor. If a plugin has no compatible
+editor, you can still adjust its exposed parameters in **Effect controls**.
+
+Adjust a control while the composition plays to hear it move, either in the plugin's
+editor or in Lumit. A completed control adjustment is one undo step. Opening and
+closing the editor adds no extra step. If you close it mid-drag, Lumit keeps
+the last value. Lumit also saves presets and changes the plugin reports for
+settings available only in its editor, even when playback is paused.
+
+If a parameter already has keyframes, moving its control in the plugin editor
+during playback records the movement against the sound you hear. Several changes
+can land between two video frames. With playback paused, the change goes at the
+playhead. An unanimated parameter keeps a single value until you keyframe it.
+
+## Sidechain
+
+On a track or bus effect that exposes a sidechain input, right-click the effect and use
+**Sidechain** to choose a source in the same composition. The source feeds that input
+after its fader while keeping its usual destination. For example, put a compressor on
+the music bus and select the dialogue track as its sidechain. The routing menu blocks
+choices that would feed the signal back to itself. The built-in **Compressor**
+and **Gate** can also use a sidechain. Muting the source silences its key input.
+
+When you duplicate the receiving effect, the copy keeps its sidechain. Duplicate
+the source and receiver together to route the copies to one another. If the
+effect is inside a nested composition, the parent hears that composition's mix,
+including its bus effects and sidechains.
+
+Choose **Sidechain ▸ Listen** to audition the plug-in's key input. A badge in the status
+line names the source while you listen, even when you pause or change workspaces.
+Hover over it to see which effect receives the signal. Choose **Return to mix** there
+to hear the full mix again. Opening another composition, removing the route or
+bypassing the receiving effect also ends the audition. Listening changes the monitor
+on this machine.
 
 ## Switch one off
 
-**Switch this plugin off**, on the plugin's right-click menu in Effects & presets. It stops
-being offered and stops processing, and the choice is kept after a restart. See
+Use the switch beside a plugin in **Settings ▸ Audio plugins** to turn it off or on.
+You can also turn it off from its right-click menu in Effects. A switched-off
+plugin stops being offered and stops processing, and the choice is kept after a restart. See
 [Plugins](/use/plugins/#switch-one-off).
 
 An effect already in a project using a switched-off plugin is kept as it was saved, and
@@ -74,9 +124,11 @@ the sound passes through it unchanged.
 
 ## When something goes wrong
 
-Each plugin file runs in a **process of its own**. A plugin that crashes or hangs passes
-the sound through unprocessed for that moment and is started again. After three failures in
-a row every plugin in that file is left off until Lumit is restarted.
+Each plugin file runs in a **process of its own**. When one audio block misses its
+deadline, Lumit plays that block unprocessed and gives the plug-in time to catch up.
+A crash or sustained hang starts the process again from its last saved state.
+After three consecutive failures every plugin in that file is left off until
+Lumit is restarted.
 
 An export waits up to ten seconds for a plugin before it does the same.
 
@@ -91,11 +143,11 @@ The effect's card in Effect controls says why a plugin is not working:
 <Shot file="audio-plugins-badges.webp" caption="Effect controls with one plugin switched off, and one that did not render with the reason under its badge." eager/>
 
 :::note[Not built yet]
-A plugin's own window. Sidechain and other extra inputs. VST2 is not hosted.
+Plugin editor windows outside Windows. Surround, extra outputs and VST2 hosting.
 :::
 
 ## Related
 
 - [Audio](/use/audio/)
 - [Plugins](/use/plugins/)
-- [Effects & presets](/panels/effects-presets/)
+- [Effects](/panels/effects-presets/)

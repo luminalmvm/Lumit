@@ -12,6 +12,8 @@ use serde_json::Value;
 pub(crate) struct Facts {
     pub(crate) name: String,
     pub(crate) keyed: bool,
+    pub(crate) audio_only: Option<bool>,
+    pub(crate) has_animators: Option<bool>,
     kind: Option<String>,
     single: Option<bool>,
 }
@@ -112,7 +114,20 @@ fn read(text: &str, path: &Path) -> Option<Facts> {
         .name
         .filter(|n| !n.trim().is_empty())
         .or_else(|| Some(path.file_stem()?.to_string_lossy().into_owned()))?;
+    let audio_only = named.effects.as_ref().and_then(Value::as_array).map(|fx| {
+        !fx.is_empty()
+            && fx.iter().all(|effect| {
+                effect
+                    .pointer("/effect/match_name")
+                    .and_then(Value::as_str)
+                    .is_some_and(lumit_core::fx::builtins::is_audio_effect)
+            })
+    });
     Some(Facts {
+        audio_only,
+        has_animators: (named.animators.as_ref())
+            .and_then(Value::as_array)
+            .map(|animators| !animators.is_empty()),
         name,
         keyed: named.transform.is_some() || named.animators.is_some(),
         kind: named.effects.as_ref().and_then(kind_of),

@@ -424,7 +424,7 @@ pub fn driven_param(
     graph: &LayerGraph,
     effect: Uuid,
     param: &str,
-    lt: f64,
+    (now, lt): (f64, f64),
     context: Arc<ExpressionContext>,
     audio: Option<&dyn AudioTap>,
 ) -> Option<f64> {
@@ -436,7 +436,7 @@ pub fn driven_param(
         graph,
         context,
         audio,
-        frame_t: lt,
+        frame_t: now,
         projection: points::Projection::FLAT,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
@@ -501,7 +501,16 @@ pub fn effect_stream_in(
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     let kept = memo::StreamMemo::default();
-    let stream = kept.effect(graph, effect, t, context, audio, projection, stack, clone)?;
+    let stream = kept.effect(
+        graph,
+        effect,
+        (t, t),
+        context,
+        audio,
+        projection,
+        stack,
+        clone,
+    )?;
     drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
@@ -552,7 +561,16 @@ pub fn driver_stream_in(
     clone: (u32, u32),
 ) -> Option<PointsStream> {
     let kept = memo::StreamMemo::default();
-    let stream = kept.driver(graph, node, t, context, audio, projection, stack, clone)?;
+    let stream = kept.driver(
+        graph,
+        node,
+        (t, t),
+        context,
+        audio,
+        projection,
+        stack,
+        clone,
+    )?;
     drop(kept);
     Some(Rc::try_unwrap(stream).unwrap_or_else(|shared| (*shared).clone()))
 }
@@ -643,6 +661,10 @@ struct Eval<'a> {
 }
 
 impl Eval<'_> {
+    fn context_at(&self, t: f64) -> Arc<ExpressionContext> {
+        self.context.moved(t - self.frame_t)
+    }
+
     fn with_arena<R>(&self, f: impl FnOnce(&mut ResolvedStack) -> R) -> R {
         let mut pool = self.arenas.borrow_mut();
         let mut arena = pool.arenas.pop().unwrap_or_default();
@@ -725,7 +747,7 @@ impl Eval<'_> {
                 node,
                 inst,
                 lt: t,
-                context: &self.context,
+                context: &self.context_at(t),
                 params: fx.params,
                 audio: self.audio,
                 from_frame: t - self.frame_t,
@@ -760,7 +782,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             run(bag)
@@ -808,7 +830,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             let fx = bag.get(0)?;
@@ -816,7 +838,7 @@ impl Eval<'_> {
                 node: effect,
                 inst,
                 lt: t,
-                context: &self.context,
+                context: &self.context_at(t),
                 params: fx.params,
                 audio: self.audio,
                 from_frame: t - self.frame_t,
@@ -943,12 +965,15 @@ impl Eval<'_> {
             .iter()
             .find(|l| Some(l.id) == self.context.layer);
         let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
-        let there = |t: f64| crate::time::layer_time(t + offset, layer.start_offset.0);
+        let clocks = crate::group::retime::GroupClocks::new(comp);
+        let shown = |t: f64| clocks.comp_time_from(self.context.layer, layer_id, t + offset);
+        let there = |t: f64| crate::time::layer_time(shown(t), layer.start_offset.0);
         let far_t = there(t);
         let far = Eval {
             graph: &layer.graph,
             context: Arc::new(ExpressionContext {
                 layer: Some(layer_id),
+                comp_time: shown(self.frame_t),
                 ..(*self.context).clone()
             }),
             audio: self.audio,
@@ -1092,7 +1117,7 @@ impl Eval<'_> {
                     1.0,
                     &MarkerContext::NONE,
                     bag,
-                    self.context.clone(),
+                    self.context_at(t),
                     &wired,
                 );
                 // No picture exists during this walk, so a modifier that
@@ -1129,7 +1154,7 @@ impl Eval<'_> {
                 1.0,
                 &MarkerContext::NONE,
                 bag,
-                self.context.clone(),
+                self.context_at(t),
                 &wired,
             );
             let params = bag.get(0)?.params;
@@ -1155,7 +1180,7 @@ impl Eval<'_> {
                         inst,
                         layer,
                         t,
-                        (1.0 / dt, &self.context, self.audio),
+                        (1.0 / dt, &self.context_at(t), self.audio),
                         self.projection,
                     ),
                 ))),
@@ -2565,6 +2590,30 @@ mod tests {
         assert_eq!(value(1.5), Value::Float(3.0));
         assert_eq!(value(1.5), value(1.5), "the same frame, the same number");
         assert_ne!(value(0.25), value(1.5));
+    }
+
+    #[test]
+    fn smooth_averages_an_expression_over_its_window() {
+        let e = expression("if time < 1.0 { 0.0 } else { 10.0 }");
+        let mut smooth = inst("smooth");
+        set(&mut smooth, "time", 1.0);
+        let blur = inst("blur");
+        let graph = LayerGraph {
+            edges: vec![
+                edge(&e, "value", NodeRef::Driver(smooth.id), "value"),
+                edge(&smooth, "value", NodeRef::Effect(blur.id), "radius"),
+            ],
+            nodes: vec![e, smooth],
+            ..LayerGraph::default()
+        };
+        let context = Arc::new(ExpressionContext {
+            comp_time: 1.0,
+            ..ExpressionContext::detached()
+        });
+        let got = driven_param(&graph, blur.id, "radius", (1.0, 1.0), context.clone(), None);
+        assert!((got.expect("a number") - 5.0).abs() < 1.5, "{got:?}");
+        let before = driven_param(&graph, blur.id, "radius", (1.0, 0.0), context, None);
+        assert_eq!(before, Some(0.0));
     }
 
     #[test]

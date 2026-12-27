@@ -444,7 +444,7 @@ pub fn document(
             Vec::new(),
         );
     }
-    let counting: Vec<_> = lumit_core::text::weights::counting_animators(&document.animators)
+    let counting: Vec<_> = lumit_core::text::counting_animators(&document.animators)
         .into_iter()
         .map(|i| &document.animators[i])
         .collect();

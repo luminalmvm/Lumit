@@ -1,7 +1,7 @@
 use lumit_core::mask::colour::without_colours;
-use lumit_core::model::{Composition, Layer, MatteRef};
+use lumit_core::model::{Composition, Document, Layer, MatteRef};
 
-use super::feed_f64;
+use super::{feed_f64, kept_text};
 
 pub fn sources<'a>(
     comp: &'a Composition,
@@ -24,7 +24,13 @@ pub fn sources<'a>(
     })
 }
 
-pub(super) fn feed_masks(h: &mut blake3::Hasher, layer: &Layer, lt: f64) {
+pub(super) fn feed_masks(
+    h: &mut blake3::Hasher,
+    doc: &Document,
+    comp: &Composition,
+    layer: &Layer,
+    lt: f64,
+) {
     // Masks: static paths are plain data, so the serialised list names them.
     //
     // A *keyframed* path serialises identically at every frame, and this key
@@ -39,7 +45,12 @@ pub(super) fn feed_masks(h: &mut blake3::Hasher, layer: &Layer, lt: f64) {
         h.update(b"nomask");
     } else {
         h.update(b"masks");
-        lumit_core::feed_json::feed_json(h, &*without_colours(&layer.masks));
+        kept_text::feed(
+            h,
+            (doc, comp, layer),
+            |l| l.masks.as_slice(),
+            |out| serde_json::to_writer(out, &*without_colours(&layer.masks)),
+        );
         for mask in layer.masks.iter().filter(|m| m.path_is_animated()) {
             h.update(b"maskpath");
             let path = mask.path_at(lt);

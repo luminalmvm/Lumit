@@ -158,6 +158,27 @@ fn the_deep_display_agrees_with_the_eight_bit_one() {
     assert_eq!(deep[3], 65_535);
 }
 
+#[test]
+fn a_card_that_refuses_the_usual_limits_is_asked_for_its_own() {
+    let Ok(adapter) = crate::device::engine_adapter() else {
+        crate::no_adapter();
+        return;
+    };
+    let asked = std::cell::RefCell::new(Vec::new());
+    let opened = crate::device::open(&adapter, |desc| {
+        asked.borrow_mut().push(desc.required_limits.clone());
+        match asked.borrow().len() {
+            1 => Err(crate::GpuError::Device("limits refused".into())),
+            _ => Ok(()),
+        }
+    });
+    assert!(opened.is_ok());
+    assert_eq!(
+        asked.into_inner(),
+        [crate::device::widest_texture(&adapter), adapter.limits()]
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn a_start_up_crash_is_plain_once_and_lasting_only_when_it_repeats() {

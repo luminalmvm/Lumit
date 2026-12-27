@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/graph_edits.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' 
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
     show
         FoldFlowRow,
         FoldMaskValueRow,
@@ -91,7 +91,7 @@ void main() {
     ).whereType<FoldMaskValueRow>();
     for (final value in [MaskValue.opacity, MaskValue.feather]) {
       expect(
-          moveLaneKeys(
+          moveLaneKeys(writeClips: (_) => fail("unexpected clip write"),
               entry: entry,
               row: rows.firstWhere((r) => r.value == value),
               times: {1: const BridgeRational(num: 2, den: 1)}),
@@ -123,10 +123,10 @@ void main() {
     layer.setFlowInputRate(value: keyed(12, 24));
     final entry = comp.getModel().layers.single;
     expect(
-        moveLaneKeys(
+        moveLaneKeys(writeClips: (_) => fail("unexpected clip write"),
             entry: entry,
             row: FoldFlowRow(FlowRowKind.inputRate,
-                rate: entry.info.flowInputRate, depth: 1),
+                rate: entry.info.flowInputRate, params: entry.info.flow!, depth: 1),
             times: {1: const BridgeRational(num: 2, den: 1)}),
         isTrue);
     final channel = graphChannels(

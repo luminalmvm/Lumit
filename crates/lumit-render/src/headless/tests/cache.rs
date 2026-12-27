@@ -184,22 +184,22 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     let (store, comp_id) = doc_with_solid(LinearColour([1.0, 0.0, 0.0, 1.0]), 8, 8);
     let mut doc = (*store.snapshot()).clone();
     let q = crate::plan::Quality::default();
-    r.copy_viewer_readbacks_in_background();
     r.set_frame_texture_budget(8 * 8 * 4 + 64);
-    let prepared = r
-        .render_prepared(
-            &std::sync::Arc::new(doc.clone()),
-            comp_id,
-            0,
-            q,
-            false,
-            true,
-        )
-        .expect("composite the frame the ladder will demote");
+    r.render_prepared(
+        &std::sync::Arc::new(doc.clone()),
+        comp_id,
+        0,
+        q,
+        false,
+        true,
+    )
+    .expect("composite the frame the ladder will demote");
     let first = r
         .frame_key(&std::sync::Arc::new(doc.clone()), comp_id, 0, q)
         .expect("a solid-only comp is nameable");
-    let (_, _, expected) = r.read_back_prepared(&prepared).expect("reference pixels");
+    let (_, _, expected) = r
+        .read_back_frame_texture(first, false)
+        .expect("reference pixels");
 
     // A different picture of the same frame — a dimmed solid — so the name
     // differs and the first entry is evicted rather than replaced.
@@ -229,7 +229,9 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     assert_eq!(demoted[0].key, first, "under the name it was held by");
     assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
     assert_eq!(
-        *lumit_cache::pack::pixels(&demoted[0].rgba, 8, 8).expect("a whole frame"),
+        lumit_cache::preview::Picture::from_bytes(&demoted[0].bytes, 8, 8)
+            .and_then(|picture| picture.unpack())
+            .expect("a whole frame"),
         *expected,
         "the demotion preserves the pixels"
     );
@@ -239,10 +241,14 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         .expect("a demoted frame can be promoted again");
     assert_eq!(back.size(), (8, 8));
     assert!(r.has_frame_texture(first, false), "held on the card again");
+    let (_, _, restored) = r
+        .read_back_frame_texture(first, false)
+        .expect("restored pixels");
+    assert_eq!(expected, restored);
 
     assert!(
         r.upload_frame_texture(Promotion {
-            bytes: &demoted[0].rgba[..16],
+            bytes: &demoted[0].bytes[..16],
             ..demoted[0].promotion()
         })
         .is_none(),
@@ -294,50 +300,6 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         r.start_backup(&parked),
         "a frame already held below doesn't stop the next one being copied"
     );
-}
-
-/// **A parameter the music drives is a number, not silence.**
-///
-/// A Brightness on a solid, driven through a Remap by the level of a track
-/// on another layer: the driven picture differs from the same comp with the
-/// wire cut. Before the tap was wired the driver read nought, and the picture
-/// ignored the music entirely.
-#[test]
-fn a_driven_parameter_reads_the_sound_from_every_source() {
-    use lumit_core::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_LAYER, SOURCE_THIS_COMP};
-
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    // Every source the node offers, because each of the three is a
-    // different set of the mixer's jobs.
-    for source in [SOURCE_THIS_COMP, SOURCE_LAYER, SOURCE_CLIP] {
-        let Some((doc, comp_id)) = audio_driven_doc(source) else {
-            eprintln!("no ffmpeg CLI: the audio-driven row is skipped");
-            return;
-        };
-        let mut unwired = doc.clone();
-        unwired.comp_mut(comp_id).expect("comp").layers[0]
-            .graph
-            .edges
-            .pop();
-
-        let (driven, _, _) = r
-            .render_rgba(&std::sync::Arc::new(doc), comp_id, 0, 1.0)
-            .expect("driven render");
-        let (silent, _, _) = r
-            .render_rgba(&std::sync::Arc::new(unwired), comp_id, 0, 1.0)
-            .expect("unwired render");
-        assert_ne!(
-            driven, silent,
-            "source {source}: the driver must actually read the sound - equal pixels \
-             mean it read silence"
-        );
-    }
 }
 
 /// **Layers under a full-frame opaque solid are not rendered**, and

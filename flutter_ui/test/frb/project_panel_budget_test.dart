@@ -76,6 +76,9 @@ void main() {
         WidgetTester tester,
         {int items = 240}) async {
       final p = freshProject();
+      p.uiState.workspace.assetBrowser
+        ..['navigator'] = false
+        ..['project'] = {'size': 0, 'info': true, 'selection_strip': false};
       final ids = [
         for (var i = 0; i < items; i++)
           p.state.project!

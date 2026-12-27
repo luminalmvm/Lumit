@@ -63,8 +63,9 @@ pub fn trace(
 ) -> Vec<[f64; 3]> {
     use crate::expression::space;
     let t = context.comp_time;
-    let read = space::reader(context, comp.id, |_| t);
-    let Some(back) = space::space(&context.document, comp, owner, &|_| t, &read)
+    let at = space::clock(comp, context.layer, t);
+    let read = space::reader(context, comp.id, &at);
+    let Some(back) = space::space(&context.document, comp, owner, &at, &read)
         .world
         .invert()
     else {
@@ -85,6 +86,7 @@ pub fn trace(
                 times.extend(keys.iter().map(|k| k.time.to_f64()));
             }
             Animation::Expression(_) => return Vec::new(),
+            Animation::Layered(_) => axis.animation.visit_times(&mut |t| times.push(t.to_f64())),
             Animation::Static(_) => {}
         }
     }
@@ -152,7 +154,7 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
     let mut times = Vec::new();
     for axis in axes {
         match &axis.animation {
-            Animation::Expression(_) => return None,
+            Animation::Layered(_) | Animation::Expression(_) => return None,
             Animation::Static(_) => {}
             Animation::Keyframed(keys) => {
                 // A held key steps, and a step has no path to curve.
@@ -175,7 +177,7 @@ fn curved(tr: &TransformGroup, lt: f64, flat: bool, straight: Point) -> Option<P
             *out = match &axis.animation {
                 Animation::Static(v) => *v,
                 Animation::Keyframed(keys) => evaluate(keys, times[j]).unwrap_or(0.0),
-                Animation::Expression(_) => 0.0,
+                Animation::Layered(_) | Animation::Expression(_) => 0.0,
             };
         }
         p

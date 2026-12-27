@@ -471,7 +471,9 @@ fn sequence_keys_the_active_clip() {
         Clip::new(ClipSource::Footage(b), r(0), r(2), r(3), r(2)),
     ];
     let mut l = text_layer("", 0.0, 10.0, 0.0);
-    l.kind = LayerKind::Sequence { clips };
+    l.kind = LayerKind::Sequence {
+        clips: clips.into(),
+    };
     let comp = comp_with(vec![l]);
     let k = |t| {
         comp_frame_key(
@@ -502,7 +504,7 @@ fn a_composition_clip_is_named_by_what_its_composition_holds() {
         row.id = Uuid::from_u128(3);
         let plays = ClipSource::Comp(Uuid::from_u128(2));
         row.kind = LayerKind::Sequence {
-            clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))],
+            clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))].into(),
         };
         let mut outer = comp_with(vec![row]);
         outer.id = Uuid::from_u128(4);
@@ -521,7 +523,9 @@ fn a_mixed_sequence_moment_is_named_for_all_it_shows() {
     let row = |clips: Vec<Clip>| {
         let mut l = text_layer("", 0.0, 10.0, 0.0);
         l.id = Uuid::from_u128(3);
-        l.kind = LayerKind::Sequence { clips };
+        l.kind = LayerKind::Sequence {
+            clips: clips.into(),
+        };
         let mut comp = comp_with(vec![l]);
         comp.id = Uuid::from_u128(4);
         comp
@@ -789,6 +793,7 @@ fn a_retimed_precomps_key_follows_its_map() {
     );
 }
 
+mod kept_lists;
 mod paint_keys;
 mod past_views;
 mod picture_free_edits;

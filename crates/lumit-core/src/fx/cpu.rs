@@ -9179,6 +9179,7 @@ pub struct PathDrawParams {
     /// Where in the wobble's evolution this frame sits — taken from layer time
     /// host-side, so the kernel never sees a clock (§2.4).
     pub wiggle_tick: f32,
+    pub origin: [f32; 2],
     pub seed: u32,
     /// The drawing's colour, scene-linear RGB.
     pub colour: [f32; 3],
@@ -9274,7 +9275,8 @@ pub fn path_draw_warp(px: f32, py: f32, p: &PathDrawParams) -> (f32, f32) {
     if p.wiggle_amp <= 0.0 {
         return (px, py);
     }
-    let (qx, qy) = (px * p.wiggle_freq, py * p.wiggle_freq);
+    let [ox, oy] = p.origin;
+    let (qx, qy) = ((px - ox) * p.wiggle_freq, (py - oy) * p.wiggle_freq);
     let wx = value3(p.seed, 0, qx, qy, p.wiggle_tick, 0);
     let wy = value3(p.seed, 1, qx, qy, p.wiggle_tick, 0);
     (px + wx * p.wiggle_amp, py + wy * p.wiggle_amp)

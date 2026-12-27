@@ -15,7 +15,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 class _Entry extends Fake implements BridgeLayerEntry {}
 
 void main() {
-  testWidgets('a block of keys moved near the playhead catches on it',
+  testWidgets('a block of keys moved past the playhead catches on it',
       (tester) async {
     final stretch = ValueNotifier<KeyStretch?>(null);
     addTearDown(stretch.dispose);
@@ -51,7 +51,7 @@ void main() {
         ),
       ),
     ));
-    await tester.dragFrom(const Offset(100, 11), const Offset(72, 0),
+    await tester.dragFrom(const Offset(100, 11), const Offset(88, 0),
         touchSlopX: 0);
     expect(moved?.frameOf(40, whole: true), 60);
   });

@@ -496,7 +496,8 @@ pub fn property_speed_at(retime: Option<&crate::anim::Property>, lt: f64) -> f64
             from = lt.min(b - H).max(a);
         }
     }
-    (p.value_at(from + H) - p.value_at(from)) / H
+    let at = |t| crate::sequence::placement::mapped_time(p, t);
+    (at(from + H) - at(from)) / H
 }
 
 /// A map's keys said over a span `k` times as long, scaled about local time

@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -30,14 +29,7 @@ Widget captionsEmpty(BuildContext context, LumitUiState ui,
           HouseButton(
             key: const ValueKey('captions-empty-create'),
             small: true,
-            onPressed: canCreate
-                ? () {
-                    final layer = ui.selectedLayer.value;
-                    if (layer != null) {
-                      unawaited(createCaptionsFrb(context, layer));
-                    }
-                  }
-                : null,
+            onPressed: canCreate ? () => unawaited(captionsFromDialogue(context)) : null,
             child: Text(l10n.captionsCreate),
           ),
           HouseButton(
@@ -51,8 +43,8 @@ Widget captionsEmpty(BuildContext context, LumitUiState ui,
     );
 
 (String, String) _says(LumitState app, BridgeTranscribeEvent event) {
-  final step =
-      transcriptionStep(event, footageItemName(app.project, event.item));
+  final step = transcriptionStep(event, app.transcription.file,
+      app.transcription.model, app.transcription.cancelling);
   final rest = [
     if (transcriptionSpeed(event) case final speed?) speed,
     if (transcriptionTimeLeft(event) case final left?) left,
@@ -82,7 +74,8 @@ Widget captionsRunning(LumitState app, BridgeTranscribeEvent event) {
           HouseButton(
             key: const ValueKey('captions-running-cancel'),
             small: true,
-            onPressed: app.transcription.cancel,
+            onPressed:
+                app.transcription.cancelling ? null : app.transcription.cancel,
             child: Text(l10n.cancel),
           ),
         ],
@@ -113,7 +106,8 @@ Widget captionsStrip(
         HouseButton(
           small: true,
           frameless: true,
-          onPressed: app.transcription.cancel,
+          onPressed:
+              app.transcription.cancelling ? null : app.transcription.cancel,
           child: Text(l10n.cancel, style: t.small),
         ),
       ],
@@ -195,11 +189,17 @@ Widget captionsReplaceBar(
               child: Text(l10n.captionsReplaceAll),
             ),
             const SizedBox(width: 6),
-            captionsMark(t, 'captions-match-case', l10n.captionsMatchCase,
+            captionsMark(
+                t,
+                'captions-match-case',
+                l10n.captionsMatchCase,
                 glyphFor(LumitIcons.allCaps, on: matchCase),
                 (_) => onMatchCase(),
                 active: matchCase),
-            captionsMark(t, 'captions-whole-word', l10n.captionsWholeWord,
+            captionsMark(
+                t,
+                'captions-whole-word',
+                l10n.captionsWholeWord,
                 glyphFor(LumitIcons.wholeWord, on: wholeWord),
                 (_) => onWholeWord(),
                 active: wholeWord),

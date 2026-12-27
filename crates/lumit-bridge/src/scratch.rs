@@ -33,11 +33,22 @@ pub(crate) const SCRATCH_NAMESPACE: Uuid = Uuid::from_bytes([
     0x6c, 0x75, 0x6d, 0x69, 0x74, 0x00, 0x50, 0x00, 0x80, 0x00, 0x73, 0x63, 0x72, 0x61, 0x74, 0x63,
 ]);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone)]
 pub enum ScratchOf {
+    Library {
+        doc: Arc<Document>,
+        id: Uuid,
+        package: bool,
+    },
     Footage(Uuid),
-    Layer { comp: Uuid, layer: Uuid },
-    Angles { comp: Uuid, page: u32 },
+    Layer {
+        comp: Uuid,
+        layer: Uuid,
+    },
+    Angles {
+        comp: Uuid,
+        page: u32,
+    },
 }
 
 impl ScratchOf {
@@ -48,11 +59,16 @@ impl ScratchOf {
     /// nothing each time. Namespaced so it can never collide with a
     /// composition the document actually has.
     #[must_use]
-    pub fn comp_id(self) -> Uuid {
+    pub fn comp_id(&self) -> Uuid {
         // A version 5 uuid is exactly this: a name inside a namespace, always
         // the same answer. No hash of our own, and no new dependency.
         let name = match self {
-            ScratchOf::Footage(item) => format!("footage/{item}"),
+            ScratchOf::Library {
+                id, package: true, ..
+            } => return *id,
+            ScratchOf::Library { id: item, .. } | ScratchOf::Footage(item) => {
+                format!("footage/{item}")
+            }
             ScratchOf::Layer { comp, layer } => format!("layer/{comp}/{layer}"),
             ScratchOf::Angles { comp, page } => format!("angles/{comp}/{page}"),
         };
@@ -76,20 +92,20 @@ pub fn document_with(
     rate: FrameRate,
     duration: Duration,
 ) -> Option<Arc<Document>> {
-    if let ScratchOf::Angles { comp, page } = of {
-        return crate::api::multicam::grid::document(
-            document,
-            of.comp_id(),
-            comp,
-            page,
-            size,
-            rate,
-            duration,
-        );
-    }
     let (name, layer) = match of {
-        ScratchOf::Angles { .. } => return None,
-        ScratchOf::Footage(item) => {
+        ScratchOf::Angles { comp, page } => {
+            return crate::api::multicam::grid::document(
+                document,
+                of.comp_id(),
+                comp,
+                page,
+                size,
+                rate,
+                duration,
+            );
+        }
+        ScratchOf::Library { package: true, .. } => return Some(document.clone()),
+        ScratchOf::Library { id: item, .. } | ScratchOf::Footage(item) => {
             let Some(ProjectItem::Footage(f)) = document.item(item) else {
                 return None;
             };

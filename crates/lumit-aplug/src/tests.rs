@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, SWEEP_START};
-use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_core::fx::{params::ParamId, schema::ParamKind};
 
 use crate::abi::AnyModule;
 use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
@@ -262,10 +262,13 @@ fn a_row_is_named_by_the_plugins_own_parameter_id() {
         row.kind
     );
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, schema);
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
-    assert!(!def.is_image_op(), "an audio effect touches no picture");
+    assert_eq!(
+        def.schema.category,
+        lumit_core::fx::schema::FxCategory::Audio
+    );
 }
 
 #[test]

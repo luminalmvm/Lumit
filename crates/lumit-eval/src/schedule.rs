@@ -99,6 +99,15 @@ impl RealtimeController {
     /// frame rate; the answer is the divisor to render the *next* frame at.
     /// Nonsense measurements or frame rates change nothing.
     pub fn record(&mut self, cost_secs: f64, fps: f64) -> u32 {
+        self.record_limited(cost_secs, fps, COARSEST_TIER)
+    }
+
+    pub fn record_limited(&mut self, cost_secs: f64, fps: f64, limit: u32) -> u32 {
+        let limit = limit.clamp(FINEST_TIER, COARSEST_TIER);
+        if self.tier > limit {
+            self.tier = limit;
+            self.after_tier_change(true);
+        }
         if !cost_secs.is_finite() || cost_secs < 0.0 || !fps.is_finite() || fps <= 0.0 {
             return self.tier;
         }
@@ -117,7 +126,7 @@ impl RealtimeController {
             self.last_change_was_rise = false;
         }
 
-        if ewma > DROP_BUDGET_FRACTION * budget && self.tier < COARSEST_TIER {
+        if ewma > DROP_BUDGET_FRACTION * budget && self.tier < limit {
             if self.last_change_was_rise && self.frames_at_tier <= FLAP_WINDOW_FRAMES {
                 self.required_rise_streak =
                     (self.required_rise_streak * 2).min(MAX_RISE_SUSTAIN_FRAMES);
@@ -159,6 +168,13 @@ mod tests {
         let mut rc = RealtimeController::new();
         for _ in 0..120 {
             assert_eq!(rc.record(0.004, fps), FINEST_TIER);
+        }
+        for limit in [1, 2] {
+            let mut capped = RealtimeController::new();
+            for _ in 0..10 {
+                assert!(capped.record_limited(0.2, fps, limit) <= limit);
+            }
+            assert_eq!(capped.tier(), limit);
         }
         let mut frames_to_drop = 0;
         for frame in 1..=10 {

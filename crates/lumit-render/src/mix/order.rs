@@ -12,6 +12,7 @@ pub(crate) struct Edges {
     pub quiet: Vec<usize>,
     /// The node it is lowered behind.
     pub key: Option<usize>,
+    pub sidechains: Vec<usize>,
     /// What the solo rule reads: soloed or solo safe, and soloed.
     pub marked: bool,
     pub solo: bool,
@@ -30,7 +31,10 @@ pub(crate) fn order(nodes: &mut [Edges]) -> Vec<usize> {
     let mut done = vec![false; n];
     let mut order = Vec::with_capacity(n);
     let feeds = |nodes: &[Edges], u: usize, v: usize| {
-        nodes[u].out == Some(v) || nodes[u].sends.contains(&v) || nodes[v].key == Some(u)
+        nodes[u].out == Some(v)
+            || nodes[u].sends.contains(&v)
+            || nodes[v].key == Some(u)
+            || nodes[v].sidechains.contains(&u)
     };
     while order.len() < n {
         let next = (0..n)
@@ -49,6 +53,7 @@ pub(crate) fn order(nodes: &mut [Edges]) -> Vec<usize> {
                     nodes[u].sends.retain(|&s| s != v);
                 }
                 nodes[v].key = None;
+                nodes[v].sidechains.retain(|&source| done[source]);
                 v
             }
         };
@@ -79,15 +84,25 @@ pub(crate) fn edges_on(nodes: &[Edges]) -> Vec<(bool, Vec<bool>)> {
         up[v] = nodes[v].marked || into(v).any(|u| up[u]);
     }
     let mut down = vec![false; n];
+    let mut keys = vec![false; n];
+    for (receiver, node) in nodes.iter().enumerate() {
+        if !node.muted {
+            for &key in &nodes[receiver].sidechains {
+                keys[key] = true;
+            }
+        }
+    }
     for v in (0..n).rev() {
         let e = &nodes[v];
         down[v] = e.solo
             || e.out.is_some_and(|w| down[w])
             || e.sends.iter().any(|&w| sends_to(e, w) && down[w]);
+        keys[v] |=
+            e.out.is_some_and(|w| keys[w]) || e.sends.iter().any(|&w| sends_to(e, w) && keys[w]);
     }
     let on = |u: usize, to: Option<usize>| {
         let muted = nodes[u].muted || to.is_some_and(|w| nodes[w].muted);
-        let solo = !any_solo || up[u] || to.is_some_and(|w| down[w]);
+        let solo = !any_solo || up[u] || to.is_some_and(|w| down[w] || keys[w]);
         !muted && solo
     };
     let mut flags: Vec<(bool, Vec<bool>)> = nodes
@@ -109,7 +124,8 @@ pub(crate) fn edges_on(nodes: &[Edges]) -> Vec<(bool, Vec<bool>)> {
     for v in (0..n).rev() {
         let e = &nodes[v];
         let (out, sends) = &flags[v];
-        heard[v] = (*out && e.out.is_none_or(|w| heard[w]))
+        heard[v] = keys[v]
+            || (*out && e.out.is_none_or(|w| heard[w]))
             || e.sends.iter().zip(sends).any(|(&w, &s)| s && heard[w]);
     }
     for (v, (out, sends)) in flags.iter_mut().enumerate() {

@@ -39,6 +39,10 @@ fn an_item_is_used_when_some_comps_layer_names_it() {
     doc.items.push(ProjectItem::Composition(inner.into()));
     doc.items.push(ProjectItem::Composition(outer.into()));
 
+    let placed = doc.used_items();
+    for item in &doc.items {
+        assert_eq!(placed.contains(&item.id()), doc.item_is_used(item.id()));
+    }
     assert!(doc.item_is_used(used_footage));
     assert!(doc.item_is_used(solid_id));
     assert!(
@@ -51,4 +55,21 @@ fn an_item_is_used_when_some_comps_layer_names_it() {
         "the outer comp is in nothing, however much is in it"
     );
     assert!(!doc.item_is_used(Uuid::now_v7()), "an id nobody knows");
+}
+
+#[test]
+fn the_used_stretches_of_a_clip_are_joined_in_its_own_time() {
+    let item = Uuid::now_v7();
+    let layer = |start: i64, end: i64, offset: i64| {
+        let mut layer = bare_layer(LayerKind::Footage { item });
+        (layer.in_point, layer.out_point) = (secs(start), secs(end));
+        layer.start_offset = secs(offset);
+        layer
+    };
+    let mut comp = bare_comp("Comp");
+    comp.layers = vec![layer(10, 14, 10), layer(3, 6, 0), layer(9, 10, 0)];
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+
+    assert_eq!(doc.used_ranges()[&item], [(0.0, 6.0), (9.0, 10.0)]);
 }

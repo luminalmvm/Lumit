@@ -863,6 +863,7 @@ void main() {
 
       p.uiState.playheadFrame.value = 75;
       await tester.pump();
+      p.comp.addSolidLayer();
       expect(p.uiState.pasteClaim!(), isTrue);
       await tester.pumpAndSettle();
 

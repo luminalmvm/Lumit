@@ -52,6 +52,34 @@ keyframe on a property is linear. With **New keyframes** set to **Linear**, **Be
 a Bezier one as an easy ease, and one added partway along an eased curve changes the curve
 around it. Removing a property's last keyframe leaves it at the value that keyframe held.
 
+Small diamonds on a clip show when its properties have keyframes, including those on animation lanes and their Weight rows. Open the clip to edit them. Nearby keys can share a diamond. At a cut, the diamond sits just inside the clip. The expanded rows show the exact key times.
+
+You can apply an expression to a lane’s value or Weight. Applying an expression keeps the underlying keys. In JavaScript, use `value` to read their current value.
+
+## Layer animations on one property
+
+Hover a numeric property and choose **+** after its name in either timeline or Effect Controls. Choose how the new lane affects the result of the rows above it.
+
+| Mode | Example when Scale is 150% |
+| --- | --- |
+| Additive | Enter 20 to get 170%. A value of 0 leaves Scale unchanged. |
+| Multiply | Enter 120% to get 180%. A value of 100% leaves Scale unchanged. |
+| Override | Enter 80% to set Scale to 80%. The lane starts at the current value. |
+
+The original row edits the base animation. Once you add a lane, use the arrow beside the property name to collapse or reopen all its lanes. When collapsed, the property shows small diamonds for the keys on its lanes and their Weight rows. The larger keys still edit the base animation. Expand the property to edit a lane. Adding another lane opens the group. Each lane remembers whether you expanded its Weight. Each lane has its own stopwatch, keys and **Weight**. At 0% weight the lane has no effect. At 50% the result is halfway between the incoming and adjusted values. Select the lane name to edit its curve in the Graph Editor.
+
+Adding a lane or picking its name or keys makes it active. A dot marks the active lane and stays beside the property when you collapse it. Select the property name to work on the base again. A row’s stopwatch and diamond always edit that row. The keyframe shortcuts and Viewer follow the active lane for each property. Select **Weight** to key its influence separately.
+
+When you resize or move something in the Viewer, Lumit works out the lane value that gives you the result you dragged to. For example, with Scale at 150% and a Multiply lane at full weight, dragging to 180% sets the lane to 120%. A disabled lane, a zero weight or a later full Override can prevent a drag from changing the result. You can still edit the lane directly.
+
+On a linked property such as Scale, each new lane has its own axes and link button.
+Unlink the lane to change width and height independently. The base and other lanes keep
+their own link settings. A lane has one Weight for all its axes.
+
+For a pulse during a zoom, animate Scale on the base row. Add a Multiply lane and key it at 100%, 115% and 100%. Moving those three keys changes the pulse without moving the zoom.
+
+A lane holds its first and last values beyond its keys. Expand it to edit **Weight**. Key Weight at 0% before and after the part you want to affect. Use Hold keys for a hard switch or ease the weight for a smooth change. The lane menu lets you rename, disable, reorder or delete a lane. Order matters. Lumit applies the rows from top to bottom.
+
 ## Move and delete
 
 - Drag a keyframe along the layer's row to move it in time. It can go past other keyframes,
@@ -68,7 +96,7 @@ around it. Removing a property's last keyframe leaves it at the value that keyfr
 `,` and `.` move the playhead to the previous and the next keyframe on the selected layers,
 or on every layer when none is selected.
 
-Every gesture on a lane is listed under [Timeline](/panels/timeline/#keyframes-on-a-lane),
+Every gesture on a lane is listed under [Compositing timeline](/panels/timeline/#keyframes-on-a-lane),
 and on a curve under [Graph editor](/panels/graph-editor/#keyframes).
 
 ## Copy and paste
@@ -87,6 +115,8 @@ first row selected.
   then by position; effects
   by kind. A layer lacking the effect gets a copy of it, and anything else a layer lacks is
   skipped.
+- You can paste into a clip’s **Transform** before you’ve changed its values. Select the
+  property row on the clip to keep the layer’s own keyframes untouched.
 - Keyframes of a **Path**, a mask's or a shape's, paste onto any **Path** row and start a
   still one animating. A rectangle, ellipse, polygon or star takes none until
   [**Convert to path**](/use/shapes/#rectangles-ellipses-polygons-and-stars).
@@ -184,6 +214,8 @@ Each shape has its own numbers:
 - **Amplitude**, on Elastic: how far it swings, from 1.00 to 10.00.
 - **Period**, on Elastic: how long one swing lasts as a share of the stretch, from 0.02 to
   2.00.
+- **Damping** sets how quickly an elastic swing settles. Higher values settle sooner.
+  The default is 10.
 - **Overshoot**, on Back: how far it passes its end, from 0 to 17.02. At 1.70 it passes it
   by a tenth of the move.
 

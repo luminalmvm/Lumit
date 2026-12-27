@@ -12,9 +12,124 @@ use uuid::Uuid;
 
 mod follow;
 mod light_expressions;
+mod matte_place;
 mod proximity;
 mod puppet_reference;
+mod slowed_group;
 mod text_points;
+
+// Regression: under auto res a footage layer decodes at a reduced size that
+// changes with viewport zoom. Its comp-space geometry must use the *native*
+// source size, not the decoded size — otherwise a small layer balloons as
+// you zoom in (the auto-res bug Mack reported, 2026-07-13).
+#[test]
+fn footage_geometry_uses_native_size_not_decoded_size() {
+    let item = Uuid::now_v7();
+    let layer = Layer {
+        graph: Default::default(),
+        markers: Vec::new(),
+        id: Uuid::now_v7(),
+        name: "clip".into(),
+        kind: LayerKind::Footage { item },
+        in_point: CompTime(Rational::ZERO),
+        out_point: CompTime(Rational::new(10, 1).unwrap()),
+        start_offset: CompTime(Rational::ZERO),
+        transform: TransformGroup::default(),
+        matte: None,
+        parent: None,
+        label: 0,
+        volume_db: lumit_core::anim::Property::zero(),
+        pan: lumit_core::anim::Property::zero(),
+        audio_only: false,
+        audio_streams: Default::default(),
+        adjustment: false,
+        pitch_follows_speed: false,
+        audio_routes: Default::default(),
+        audio_gain_db: 0.0,
+        automation: Default::default(),
+        duck: None,
+        retime: None,
+        interpolation: Default::default(),
+        parked_flow: None,
+        grade_versions: None,
+        graph_inputs: None,
+        blend: Default::default(),
+        masks: Vec::new(),
+        paint: Vec::new(),
+        puppet: None,
+        effects: Vec::new(),
+        styles: Vec::new(),
+        switches: Switches::default(),
+        extra: serde_json::Map::new(),
+    };
+    let comp = Composition {
+        graph: None,
+        master_volume_db: 0.0,
+        master_keys: None,
+        master_automation: Default::default(),
+        loudness_target: None,
+        lighting: Default::default(),
+        blending: Default::default(),
+        sound_mix: false,
+        groups: Vec::new(),
+        beat_grid: None,
+        id: Uuid::now_v7(),
+        name: "Comp".into(),
+        width: 1920,
+        height: 1080,
+        frame_rate: FrameRate::new(60, 1).unwrap(),
+        duration: Duration(Rational::new(10, 1).unwrap()),
+        background: LinearColour::BLACK,
+        work_area: None,
+        layers: vec![layer.clone()],
+        markers: Vec::new(),
+        motion_blur: Default::default(),
+        extra: serde_json::Map::new(),
+    };
+    let lp = CompLayerPixels {
+        layer: layer.id,
+        at: 0.0,
+        elsewhere: Vec::new(),
+        width: 480,
+        height: 270,
+        source: crate::decode::source::DecodedSource::Host(vec![0u8; 480 * 270 * 4].into()),
+        format: lumit_media::decode::PixelFormat::Srgb8,
+        natural_w: 1920,
+        natural_h: 1080,
+        temporal: Vec::new(),
+        flow_fields: Vec::new(),
+        shutter: Vec::new(),
+        source_key: 0,
+        source_frame: 0,
+        blend: None,
+    };
+    let mut map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+    map.insert(layer.id, &lp);
+    let doc = Document::new();
+    let doc = std::sync::Arc::new(doc);
+    let mut comp = comp;
+    let compare = |comp: &Composition| {
+        let draws = build_comp_draws(&doc, comp, 0.0, &map, &mut vec![comp.id]);
+        assert_eq!(draws.len(), 1);
+        let draw = &draws[0];
+        assert_eq!(draw.natural_size, (1920.0, 1080.0));
+        match &draw.source {
+            DrawSource::Pixels {
+                tex_w, tex_h, rgba, ..
+            } => {
+                assert_eq!((*tex_w, *tex_h), (480, 270));
+                assert!(std::sync::Arc::ptr_eq(rgba, lp.source.host().unwrap()));
+            }
+            _ => panic!("expected a pixel source for footage"),
+        }
+        (draw.position, draw.scale, draw.anchor)
+    };
+    let before = compare(&comp);
+    comp.layers[0] = lumit_core::sequence::placement::as_sequence(&layer)
+        .unwrap()
+        .unwrap();
+    assert_eq!(compare(&comp), before);
+}
 
 #[test]
 fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
@@ -92,6 +207,69 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         0.0,
     );
     assert_eq!(draws[0].pre, Some(expect));
+
+    let mut cut = parent.clone();
+    cut.layers[0] = lumit_core::sequence::placement::as_sequence(&pre_layer)
+        .expect("valid span")
+        .expect("composition placement");
+    let LayerKind::Sequence { clips } = &mut cut.layers[0].kind else {
+        unreachable!()
+    };
+    let mid = clips[0]
+        .place_duration
+        .checked_div(Rational::new(2, 1).unwrap())
+        .unwrap();
+    let (left, right) = clips[0].cut(mid).expect("split");
+    *clips = vec![left, right].into();
+    for at in [0.0, mid.to_f64()] {
+        let shots = build_comp_draws(
+            &std::sync::Arc::new(doc.clone()),
+            &cut,
+            at,
+            &map,
+            &mut vec![cut.id],
+        );
+        assert_eq!(shots.len(), 1);
+        assert!(matches!(shots[0].source, DrawSource::Pixels { .. }));
+        assert_eq!(shots[0].pre, Some(expect));
+        assert_eq!(shots[0].natural_size, draws[0].natural_size);
+    }
+
+    let mut timed = pre_layer.clone();
+    let seconds = |value| Rational::new(value, 1).unwrap();
+    timed.start_offset = CompTime(seconds(2));
+    timed.in_point = CompTime(seconds(3));
+    timed.out_point = CompTime(seconds(7));
+    let nested = doc.comp(nested_id).unwrap();
+    let mut bounce = lumit_core::anim::Property::zero();
+    bounce.animation = lumit_core::anim::Animation::Keyframed(
+        [(1, 0.0), (3, 4.0), (5, 0.0)]
+            .into_iter()
+            .map(|(at, value)| lumit_core::anim::Keyframe {
+                time: seconds(at),
+                value,
+                interp_in: lumit_core::anim::SideInterp::Linear,
+                interp_out: lumit_core::anim::SideInterp::Linear,
+            })
+            .collect(),
+    );
+    let mut expression = lumit_core::anim::Property::zero();
+    expression.animation = lumit_core::anim::Animation::Expression("time".into());
+    for property in [bounce, expression] {
+        timed.retime = Some(property);
+        let placement = lumit_core::sequence::placement::from_layer(&timed)
+            .unwrap()
+            .unwrap();
+        let split = placement.cut(seconds(2));
+        for local in [1.0, 2.0, 3.0, 4.0] {
+            let at = lumit_core::model::nested_source_time(&timed, nested, local);
+            assert_eq!(placement.nested_time(nested, local), at);
+            if let Some((a, b)) = &split {
+                let piece = if a.contains(local) { a } else { b };
+                assert_eq!(piece.nested_time(nested, local), at);
+            }
+        }
+    }
 
     // Switch off → the Nested intermediate as before, no pre. The
     // intermediate clears to nothing, never to the nested comp's own
@@ -272,7 +450,7 @@ fn a_puppet_pin_carries_the_layers_pixels() {
         };
         let [left, top] = rgba.margin();
         let w = *tex_w + left * 2;
-        let rgba = rgba.clone();
+        let rgba = std::sync::Arc::clone(rgba);
         move |x: u32, y: u32| {
             let i = (((y + top) * w + x + left) as usize) * 4;
             [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
@@ -325,12 +503,15 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
             extra: serde_json::Map::new(),
         },
     ));
-    let mut layer = base_layer(
+    let base = base_layer(
         "under".into(),
         LayerKind::Solid { def: solid_def },
         Rational::new(10, 1).unwrap(),
         TransformGroup::default(),
     );
+
+    let mut layer = base.clone();
+    layer.id = Uuid::now_v7();
     let mut bypassed = lumit_core::fx::builtins::instantiate("saturation").unwrap();
     bypassed.enabled = false;
     let mut pointed = lumit_core::fx::builtins::instantiate("glow").unwrap();
@@ -339,6 +520,14 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
             p.value = lumit_core::model::EffectValue::Layer(Some(layer.id));
         }
     }
+    let mut shared = lumit_core::fx::builtins::instantiate("glow").unwrap();
+    for p in &mut shared.params {
+        if p.id == lumit_core::fx::schema::MATTE_PARAM {
+            p.value = lumit_core::model::EffectValue::Layer(Some(base.id));
+        }
+    }
+    let mut repeated = shared.clone();
+    repeated.id = Uuid::now_v7();
     layer.effects = vec![
         lumit_core::fx::builtins::instantiate("blur").unwrap(),
         bypassed,
@@ -347,14 +536,19 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         // Claims the matte under its own older id: still one slot on
         // the one carriage, filled from `depth` rather than `matte`.
         lumit_core::fx::builtins::instantiate("dof").unwrap(),
+        shared,
+        repeated,
     ];
 
-    let mut comp = comp_with(60, vec![layer]);
+    let mut comp = comp_with(60, vec![layer.clone(), base]);
     (comp.width, comp.height) = (64, 64);
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![comp.id];
     let draws = build_comp_draws(&std::sync::Arc::new(doc), &comp, 0.0, &map, &mut visited);
-    let held = draws.first().expect("one layer, one draw");
+    let held = draws
+        .iter()
+        .find(|draw| draw.layer == layer.id)
+        .expect("held layer");
     let DrawSource::Nested { draws: inside, .. } = &held.source else {
         panic!("a held layer is drawn as a picture");
     };
@@ -371,10 +565,6 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
          fewer ({} ops in all)",
         drawn.fx.len()
     );
-    // Blur (unset), Glow (this layer), Depth of field (unset `depth`): three
-    // ops, three slots, and the DoF's comes off the SAME list even though its
-    // parameter is called something else — that is the one carriage, and a
-    // DoF that fell out of this list would shift the glow's slot onto it.
     assert!(
         matches!(
             drawn.mattes.as_slice(),
@@ -382,6 +572,8 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
                 crate::draw::LayerInputDraw::Absent,
                 crate::draw::LayerInputDraw::ThisLayer,
                 crate::draw::LayerInputDraw::Absent,
+                crate::draw::LayerInputDraw::Layer(_),
+                crate::draw::LayerInputDraw::Reused(3),
             ]
         ),
         "the bypassed and orchestration-only effects fill no slot, and the \

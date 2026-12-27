@@ -69,7 +69,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(workspace.interface.retimeOpensToSpeed, isTrue);
-    expect(workspace.interface.videoAsSequenceLayer, isTrue);
     expect(workspace.firstRunDone, isTrue);
     expect(find.byKey(const ValueKey('first-run-workspace-cut')), findsNothing,
         reason: 'answering closes the screen');

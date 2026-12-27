@@ -31,8 +31,12 @@ fn an_expression_reads_a_layer_in_a_retimed_group_at_the_moment_it_is_drawn() {
     child.parent = Some(inside.id);
     let outside = still("Outside", Property::fixed(0.0));
     let (inner, outer) = (beside.id, outside.id);
-    let members = vec![inside.id, beside.id];
-    let (doc, id) = doc_with(vec![inside, beside, child, outside]);
+    let mut looped = still("Loop", ramp(0.0, 50.0));
+    if let Animation::Keyframed(keys) = &mut looped.transform.position_x.animation {
+        keys[1].time = Rational::new(5, 1).unwrap();
+    }
+    let members = vec![inside.id, beside.id, looped.id];
+    let (doc, id) = doc_with(vec![inside, beside, looped, child, outside]);
     let mut doc = (*doc).clone();
     let comp: &mut Composition = doc.comp_mut(id).unwrap();
     comp.groups.push(LayerGroup {
@@ -78,6 +82,16 @@ fn an_expression_reads_a_layer_in_a_retimed_group_at_the_moment_it_is_drawn() {
             Language::JavaScript,
             format!("{inside}.key(2).value[0]"),
             100.0,
+        ),
+        (
+            Language::JavaScript,
+            format!("{inside}.nearestKey(2).index"),
+            2.0,
+        ),
+        (
+            Language::JavaScript,
+            "thisComp.layer(\"Loop\").transform.position.loopOut(\"cycle\")[0]".to_owned(),
+            30.0,
         ),
         (
             Language::JavaScript,

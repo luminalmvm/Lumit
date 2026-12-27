@@ -25,7 +25,7 @@ import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/gallery_panel_frb.dart';
 import 'package:lumit_flutter/panels/grade_nodes_frb.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
@@ -117,7 +117,7 @@ void main() {
       final layer = comp.addSolidLayer();
       layer.addEffect(name: 'blur');
       final clip = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: clip, asSequence: false);
+      comp.addFootageLayer(footage: clip);
       p.uiState
         ..setSelectedComp(comp)
         ..selectedLayer.value = layer;
@@ -129,6 +129,7 @@ void main() {
       ('Viewer', Panel.viewer, const ViewerPanelFrb()),
       ('Effect controls', Panel.effectControls, const EffectControlsPanelFrb()),
       ('Effects and presets', Panel.effectsAndPresets, const EffectsPresetsPanelFrb()),
+      ('Presets', Panel.presets, PresetsPanelFrb(presetsLister: () => const [])),
       ('Timeline', Panel.timeline, const TimelinePanelFrb()),
       ('Graph', Panel.graph, const GraphPanelFrb()),
       ('Node', Panel.node, const NodePanelFrb()),
@@ -139,7 +140,8 @@ void main() {
       ('Expressions', Panel.expressions, const ExpressionsPanelFrb()),
       ('Transcript', Panel.transcript, const TranscriptPanelFrb()),
       ('Gallery', Panel.gallery, const GalleryPanelFrb()),
-      ('Audio timeline', Panel.audioTimeline, const AudioTimelinePanelFrb()),
+      ('Audio timeline', Panel.audioTimeline, const CutTimelinePanelFrb(audio: true)),
+      ('NLE timeline', Panel.cutTimeline, const CutTimelinePanelFrb(audio: false)),
       for (final mode in TranscriptFindMode.values)
         (
           'Transcript, ${mode.name} review',

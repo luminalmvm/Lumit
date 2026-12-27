@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -101,6 +102,12 @@ BridgeExportState exportPoll() =>
 /// reports `Failed` with "cancelled" — a cancelled export leaves no half-file
 /// pretending to be a finished one.
 void exportCancel() => BridgeLib.instance.api.crateApiExportExportCancel();
+
+Future<bool> exportQueueRestore() =>
+    BridgeLib.instance.api.crateApiExportExportQueueRestore();
+
+Future<bool> exportQueueFlush() =>
+    BridgeLib.instance.api.crateApiExportExportQueueFlush();
 
 /// Every item in the queue, oldest first.
 ///
@@ -445,6 +452,9 @@ class BridgeExportPresetEntry {
 /// was snapshotted then (docs/06 §7.1), and so was the comp's name. Editing the
 /// composition afterwards changes nothing about a queued export.
 class BridgeExportQueueItem {
+  final bool armed;
+  final BridgeExportActivity? activity;
+  final bool held;
   final int id;
 
   /// The run of a graphics template's rows this item was queued with, and
@@ -483,6 +493,9 @@ class BridgeExportQueueItem {
   final List<String> also;
 
   const BridgeExportQueueItem({
+    this.armed = false,
+    this.activity,
+    this.held = false,
     required this.id,
     this.group,
     required this.groupName,
@@ -503,6 +516,9 @@ class BridgeExportQueueItem {
 
   @override
   int get hashCode =>
+      armed.hashCode ^
+      activity.hashCode ^
+      held.hashCode ^
       id.hashCode ^
       group.hashCode ^
       groupName.hashCode ^
@@ -525,6 +541,9 @@ class BridgeExportQueueItem {
       identical(this, other) ||
       other is BridgeExportQueueItem &&
           runtimeType == other.runtimeType &&
+          armed == other.armed &&
+          activity == other.activity &&
+          held == other.held &&
           id == other.id &&
           group == other.group &&
           groupName == other.groupName &&

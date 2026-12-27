@@ -1,4 +1,5 @@
 
+import '../widgets/tab_wheel.dart';
 import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math';
@@ -23,6 +24,9 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
+import '../state/dock.dart' show WorkspacePreset;
+import '../state/export_session.dart';
+import '../state/settings.dart' show LoopMode;
 import '../shell/flowchart_frb.dart' show openFlowchartFrb;
 import '../shell/menu_bar_frb.dart' show stepToMarkerFrb, trimCompAction;
 import '../shell/dock_widget.dart'
@@ -36,8 +40,9 @@ import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import '../widgets/zoom_anchored_scroll.dart';
+import 'timeline_clip_window.dart';
 import 'timeline_beat_grid.dart';
-import '../widgets/tab_wheel.dart';
 import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
 import 'layer_link.dart';
@@ -62,6 +67,7 @@ class CompTabsFrb extends StatelessWidget {
   final VoidCallback onExport;
 
   final String? title;
+  final bool showLayerFocus;
 
   /// Which view is up and how to ask for another. Lantern draws the Layers
   /// and Graph pair on this line rather than on the chrome row under it; a
@@ -75,9 +81,19 @@ class CompTabsFrb extends StatelessWidget {
     required this.uiState,
     required this.onExport,
     this.title,
+    this.showLayerFocus = false,
     this.mode,
     this.onMode,
   });
+
+  Widget _wheeled(List<(CompositionReference, String)> comps, Widget line) =>
+      TabWheel(
+        count: comps.length,
+        front: () => comps.indexWhere(
+            (c) => c.$1.internalid == uiState.selectedComp?.internalid),
+        onFront: (i) => uiState.setSelectedComp(comps[i].$1),
+        child: line,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -100,40 +116,48 @@ class CompTabsFrb extends StatelessWidget {
           // every other panel title (§7.1), and lit because the Timeline is
           // the container these tabs belong to rather than one of them.
           // It lifts the pane too, since a Timeline standing alone has no tab.
-          DockPaneHandle(
-            child: Stack(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Center(
-                    widthFactor: 1,
-                    child: Text(t.paneTitleCase(title ?? l10n.panelTimeline),
-                        style: t.paneTitleOn),
+          Expanded(
+            child: LayoutBuilder(builder: (context, box) => Row(children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+                child: DockPaneHandle(
+                  child: Stack(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(t.paneTitleCase(title ?? l10n.panelCompositingTimeline),
+                              style: t.paneTitleOn, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
+                      const PositionedDirectional(
+                        start: 10,
+                        end: 10,
+                        bottom: 0,
+                        height: 1.5,
+                        child: DockTabMark(),
+                      ),
+                    ],
                   ),
                 ),
-                const PositionedDirectional(
-                  start: 10,
-                  end: 10,
-                  bottom: 0,
-                  height: 1.5,
-                  child: DockTabMark(),
+              ),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const DockPaneHandle(child: SizedBox.expand()),
+                    _strip(context, t, comps, selected),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ])),
           ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const DockPaneHandle(child: SizedBox.expand()),
-                _strip(context, t, comps, selected),
-              ],
-            ),
-          ),
+          if (showLayerFocus && uiState.focusedTimelineLayers.value.isNotEmpty) _showAll(),
           // The single filled action this surface is allowed (§3.1, §12A.1):
           // the same Export the File menu and the command palette run, one
           // click from the composition it would write.
-          Padding(
+          if (uiState.workspace.activePreset != WorkspacePreset.export) Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: LumitTooltip(
               message: l10n.keyExportTheComposition,
@@ -154,14 +178,12 @@ class CompTabsFrb extends StatelessWidget {
     )));
   }
 
-  Widget _wheeled(List<(CompositionReference, String)> comps, Widget line) =>
-      TabWheel(
-        count: comps.length,
-        front: () => comps.indexWhere(
-            (c) => c.$1.internalid == uiState.selectedComp?.internalid),
-        onFront: (i) => uiState.setSelectedComp(comps[i].$1),
-        child: line,
-      );
+  Widget _showAll() => HouseButton(
+    key: const ValueKey('timeline-show-all-layers'),
+    small: true,
+    onPressed: () => uiState.focusedTimelineLayers.value = const {},
+    child: Text(l10n.cutShowAllLayers),
+  );
 
   /// The open comps in the strip's own order. Served from LumitState's cached
   /// walk: the item tree is only re-read when the engine says it changed
@@ -235,71 +257,80 @@ class CompTabsFrb extends StatelessWidget {
                 ),
                 LayoutId(
                   id: _LinePart.title,
-                  child: DockPaneHandle(
-                    child: Container(
-                      height: Segment.height,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      decoration: t.m.raisedBox(context, const {}),
-                      child: Center(
-                        widthFactor: 1,
-                        child: Text(
-                            t.paneTitleCase(title ?? l10n.panelTimeline),
-                            key: const ValueKey('tl-title'),
-                            style: t.paneTitleOn),
+                  child: LayoutBuilder(builder: (context, room) {
+                    if (room.maxWidth < 80) return const SizedBox.shrink();
+                    return DockPaneHandle(
+                      child: Container(
+                        height: Segment.height,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: t.m.raisedBox(context, const {}),
+                        child: Center(
+                          widthFactor: 1,
+                          child: Text(
+                              t.paneTitleCase(title ?? l10n.panelCompositingTimeline),
+                              key: const ValueKey('tl-title'),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: t.paneTitleOn),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
                 ),
                 LayoutId(
                   id: _LinePart.controls,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (mode != null && onMode != null) ...[
-                        Segment(key: const ValueKey('tl-mode-tabs'), children: [
-                          for (final (keyName, label, tip, which) in [
-                            (
-                              'tl-view-lanes',
-                              l10n.timelineModeLayers,
-                              l10n.tipLaneView,
-                              TimelineMode.layers
-                            ),
-                            (
-                              'tl-graph',
-                              l10n.timelineModeGraph,
-                              l10n.tipGraphView,
-                              TimelineMode.graph
-                            ),
-                          ])
-                            LumitTooltip(
-                              message: tip,
-                              action: 'graph.toggle',
-                              child: SegmentOption(
-                                key: ValueKey<String>(keyName),
-                                active: mode == which,
-                                onTap: () => onMode(which),
-                                child: Text(t.kickerCase(label),
-                                    style:
-                                        mode == which ? t.kickerOn : t.kicker),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (showLayerFocus && uiState.focusedTimelineLayers.value.isNotEmpty)
+                          _showAll(),
+                        if (mode != null && onMode != null) ...[
+                          Segment(key: const ValueKey('tl-mode-tabs'), children: [
+                            for (final (keyName, label, tip, which) in [
+                              (
+                                'tl-view-lanes',
+                                l10n.timelineModeLayers,
+                                l10n.tipLaneView,
+                                TimelineMode.layers
                               ),
-                            ),
-                        ]),
-                        const SizedBox(width: 6),
-                      ],
-                      LumitTooltip(
-                        message: l10n.keyExportTheComposition,
-                        action: 'file.export',
-                        child: HouseButton(
-                          key: const ValueKey('tl-export'),
-                          small: true,
-                          primary: true,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 4),
-                          onPressed: onExport,
-                          child: Text(l10n.exportAction),
+                              (
+                                'tl-graph',
+                                l10n.timelineModeGraph,
+                                l10n.tipGraphView,
+                                TimelineMode.graph
+                              ),
+                            ])
+                              LumitTooltip(
+                                message: tip,
+                                action: 'graph.toggle',
+                                child: SegmentOption(
+                                  key: ValueKey<String>(keyName),
+                                  active: mode == which,
+                                  onTap: () => onMode(which),
+                                  child: Text(t.kickerCase(label),
+                                      style:
+                                          mode == which ? t.kickerOn : t.kicker),
+                                ),
+                              ),
+                          ]),
+                          const SizedBox(width: 6),
+                        ],
+                        if (uiState.workspace.activePreset != WorkspacePreset.export) LumitTooltip(
+                          message: l10n.keyExportTheComposition,
+                          action: 'file.export',
+                          child: HouseButton(
+                            key: const ValueKey('tl-export'),
+                            small: true,
+                            primary: true,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 4),
+                            onPressed: onExport,
+                            child: Text(l10n.exportAction),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -346,8 +377,31 @@ class CompTabsFrb extends StatelessWidget {
     List<(CompositionReference, String)> comps,
     UuidValue? selected,
   ) {
+    final ancestors = uiState.timelineAncestors.toList();
+    final names = {if (ancestors.isNotEmpty) for (final (comp, name) in state.comps()) comp: name};
+    final path = [
+        for (final parent in ancestors)
+          if (names.containsKey(parent))
+            LumitTooltip(
+              message: l10n.timelineReturnTo(names[parent]!),
+              child: SegmentOption(
+                key: ValueKey('timeline-parent-${parent.internalid}'),
+                active: false,
+                onTap: () => uiState.returnToTimeline(parent),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text('${names[parent]} ›', style: t.small, maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+    ];
     return [
+        if (selected != null && !comps.any((entry) => entry.$1.internalid == selected))
+          ...path,
         for (var i = 0; i < comps.length; i++)
+          if (!ancestors.contains(comps[i].$1)) ...[
+          if (selected == comps[i].$1.internalid) ...path,
           DragTarget<UuidValue>(
             onWillAcceptWithDetails: (d) => d.data != comps[i].$1.internalid,
             onAcceptWithDetails: (d) =>
@@ -364,6 +418,7 @@ class CompTabsFrb extends StatelessWidget {
               child: _CompTab(
                 key: ValueKey<String>('tl-tab-${comps[i].$1.internalid}'),
                 name: comps[i].$2,
+                uses: selected == comps[i].$1.internalid ? uiState.nestedSourceUses : 0,
                 active: selected == comps[i].$1.internalid,
                 dropping: candidate.isNotEmpty,
                 onTap: () => uiState.setSelectedComp(comps[i].$1),
@@ -383,6 +438,7 @@ class CompTabsFrb extends StatelessWidget {
               ),
             ),
           ),
+          ],
     ];
   }
 }
@@ -396,14 +452,15 @@ class _LanternLine extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
+    const gap = 12.0;
+    final reserved = min(96.0, size.width / 3);
     final controls = layoutChild(_LinePart.controls,
-        BoxConstraints(maxWidth: size.width, maxHeight: size.height));
+        BoxConstraints(maxWidth: size.width - reserved, maxHeight: size.height));
     final title = layoutChild(
         _LinePart.title,
         BoxConstraints(
-            maxWidth: max(0, size.width - controls.width),
+            maxWidth: max(0, size.width - controls.width - reserved - gap),
             maxHeight: size.height));
-    const gap = 12.0;
     final titleAt = max(
         0.0,
         min((size.width - title.width) / 2,
@@ -457,24 +514,19 @@ class Segment extends StatelessWidget {
   }
 }
 
-class SegmentOption extends StatefulWidget {
+class SegmentOption extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final Widget child;
   final bool focusable;
+  final double horizontalPadding;
   const SegmentOption(
       {super.key,
       required this.active,
       required this.onTap,
       required this.child,
+      this.horizontalPadding = 10,
       this.focusable = false});
-
-  @override
-  State<SegmentOption> createState() => _SegmentOptionState();
-}
-
-class _SegmentOptionState extends State<SegmentOption> {
-  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -482,16 +534,13 @@ class _SegmentOptionState extends State<SegmentOption> {
     final m = t.m;
     final radius = max(0.0, m.trayRadius - Segment._pad(t));
     final slides = SlideTray.around(context);
-    final face = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: SlideTarget(
-        active: widget.active,
-        child: HoverMark(
+    final face = SlideTarget(
+      active: active,
+      child: HoverMark(
         builder: (context, lit) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           alignment: Alignment.center,
-          decoration: widget.active
+          decoration: active
               ? (slides
                   ? null
                   : m.raisedBox(context, const {}, radius: radius))
@@ -499,24 +548,13 @@ class _SegmentOptionState extends State<SegmentOption> {
                   color: m.wash.withValues(alpha: m.wash.a * lit),
                   borderRadius: BorderRadius.circular(radius),
                 ),
-          foregroundDecoration:
-              _focused ? m.focusRing(radius: radius, inset: true) : null,
-          child: widget.child,
-        ),
+          child: child,
         ),
       ),
     );
-    if (!widget.focusable) return face;
-    return FocusableActionDetector(
-      actions: <Type, Action<Intent>>{
-        ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
-          widget.onTap();
-          return null;
-        }),
-      },
-      onShowFocusHighlight: (on) => setState(() => _focused = on),
-      child: face,
-    );
+    if (focusable) return ControlTap(onTap: onTap, radius: radius, child: face);
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: onTap, child: face);
   }
 }
 
@@ -692,6 +730,7 @@ Future<void> showMarkerMenuFrb({
   String keyPrefix = 'marker-menu',
   VoidCallback? onGoTo,
   ValueChanged<bool>? onStep,
+  List<Widget> Function(VoidCallback close)? regionRows,
 }) async {
   final isRegion = (marker.durationFrames ?? 0) > 0;
   int? fitted(int? frames) => frames == null || regionRoom == null
@@ -711,6 +750,10 @@ Future<void> showMarkerMenuFrb({
         ),
       if (onStep != null) ..._markerStepRows(keyPrefix, close),
       if (onGoTo != null || onStep != null) const MenuDivider(),
+      if (isRegion && regionRows != null) ...[
+        ...regionRows(() => close(null)),
+        const MenuDivider(),
+      ],
       MenuRow(
         key: ValueKey<String>('$keyPrefix-edit'),
         onPressed: () => close('edit'),
@@ -915,6 +958,7 @@ Future<void> showCompTabMenuFrb({
 
 class _CompTab extends StatefulWidget {
   final String name;
+  final int uses;
   final bool active;
 
   final bool dropping;
@@ -925,6 +969,7 @@ class _CompTab extends StatefulWidget {
   const _CompTab({
     super.key,
     required this.name,
+    required this.uses,
     required this.active,
     required this.dropping,
     required this.onTap,
@@ -964,6 +1009,7 @@ class _CompTabState extends State<_CompTab> {
     final t = ThemeScope.of(context).theme;
     final round = t.tokens.rAction == ShapeTokens.stadium;
     final name = widget.name;
+    final title = widget.uses > 1 ? '$name · ${l10n.projectUsedCount(widget.uses)}' : name;
     final active = widget.active;
     final dropping = widget.dropping;
     final tab = Container(
@@ -990,7 +1036,7 @@ class _CompTabState extends State<_CompTab> {
                   // text (§7.1), and the mockup sets both states at 11. Only
                   // the colour tells the fronted tab from the rest.
                   child: LumitTooltip(
-                    message: name,
+                    message: title,
                     child: Text(
                       name,
                       style: t.bodyStrong.copyWith(
@@ -1211,6 +1257,7 @@ class MattePickerFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final matte = info.matte;
+    final media = context.read<LumitUiState>().model.media;
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
@@ -1254,7 +1301,7 @@ class MattePickerFrb extends StatelessWidget {
               // itself has no meaning.
               offered: (e) =>
                   e.layer.internallayerId != layer.internallayerId &&
-                  e.layer.hasPicture(),
+                  media.hasPicture(e),
               onChanged: (id) => _set(id == null
                   ? null
                   : BridgeMatte(
@@ -1613,7 +1660,7 @@ class TimelineCacheBar extends StatefulWidget {
 }
 
 class _TimelineCacheBarState extends State<TimelineCacheBar> {
-  Uint8List _tiers = Uint8List(0);
+  List<(int, int, int)> _runs = const [];
 
   int? _readFrames;
   double? _readScale;
@@ -1674,15 +1721,16 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
     final t = ThemeScope.of(context).theme;
     // Listened to, so a tab brought back to the front catches up.
     TickerMode.valuesOf(context);
-    final frames = widget.axis.frames;
+    final axis = widget.axis;
+    final frames = axis is TimelineAxis ? axis.outputFrames : axis.frames;
     final scale = Provider.of<LumitUiState>(context, listen: false).viewerScale;
     if (_readFrames != frames || _readScale != scale) {
-      _tiers = frames <= 0
-          ? Uint8List(0)
-          : widget.comp.cachedFrames(
+      _runs = frames <= 0
+          ? const []
+          : cacheBarRuns(widget.comp.cachedFrames(
               frames: frames,
               scale: scale,
-            );
+            ));
       _readFrames = frames;
       _readScale = scale;
     }
@@ -1691,7 +1739,7 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
       child: CustomPaint(
         key: const ValueKey('tl-cache-bar'),
         painter: _CacheBarPainter(
-          tiers: _tiers,
+          runs: _runs,
           axis: widget.axis,
           held: t.success,
           onDisk: t.cacheDisk,
@@ -1720,11 +1768,13 @@ class TimelineAxis implements CacheBarAxis {
   final double width;
 
   final double inset;
+  final int outputFrames;
   const TimelineAxis({
     required this.frames,
     required this.width,
     this.inset = pad,
-  });
+    int? outputFrames,
+  }) : outputFrames = outputFrames ?? frames;
 
   /// The few pixels either side of the frames (docs/15 §12A.1). Without them a
   /// handle on the first or last frame is half outside the area that draws it,
@@ -1767,6 +1817,8 @@ class TimelineAxis implements CacheBarAxis {
 
   double travel(double from, double dx) => framesOfPx(dx);
 
+  double viewLeft(double offset, double viewport) => offset;
+
   double drag(double dx) => dx;
 
   double landed(num frame, double dx) =>
@@ -1808,6 +1860,9 @@ class ClockedAxis extends TimelineAxis {
 
   double _side(double x) => mirrored ? width - x : x;
 
+  double get runLeft => _side(_flat.xOf(mirrored ? run.to : run.from));
+  double get runRight => _side(_flat.xOf(mirrored ? run.from : run.to));
+
   @override
   double xOf(num frame) =>
       _side(_flat.xOf(clock.compWithin(frame.toDouble(), run)));
@@ -1820,6 +1875,10 @@ class ClockedAxis extends TimelineAxis {
   @override
   double travel(double from, double dx) =>
       frameAtExact(from + dx) - frameAtExact(from);
+
+  @override
+  double viewLeft(double offset, double viewport) =>
+      mirrored ? width - offset - viewport : offset;
 
   @override
   double drag(double dx) => mirrored ? -dx : dx;
@@ -1879,6 +1938,28 @@ class ClockedAxis extends TimelineAxis {
 
   @override
   int get hashCode => Object.hash(super.hashCode, clock, run, mirrored);
+}
+
+typedef ShownTime = ({
+  Object key,
+  double Function(double shown) own,
+  double Function(double own) shown
+});
+
+ShownTime? shownTime(TimelineAxis axis, num opens, double left, double fps) {
+  if (axis is! ClockedAxis) return null;
+  final second = axis.perFrame * fps;
+  return (
+    key: (axis, opens, left),
+    own: (shown) => (axis.frameAtExact(left + shown * second) - opens) / fps,
+    shown: (own) => (axis.xOf(opens + own * fps) - left) / second,
+  );
+}
+
+String runId(TimelineAxis axis, String id) {
+  if (axis is! ClockedAxis) return id;
+  final nth = axis.clock.runs.indexOf(axis.run);
+  return nth > 0 ? '$id~$nth' : id;
 }
 
 class ClockedRows extends StatelessWidget {
@@ -2015,14 +2096,19 @@ class TimelineRuler extends StatefulWidget {
   final TimelineAxis axis;
 
   final double fps;
+  final double height;
   final ValueChanged<int> onSeek;
 
   /// Dragging a work-area edge, or double-clicking the band to give
   /// the whole comp back (docs/07 §4.1) — which is what the **null span**
-  /// means, the same "not narrowed" the engine holds.
-  final void Function(BridgeSpan? span) onWorkArea;
+  /// means, the same "not narrowed" the engine holds. The callback itself
+  /// being null leaves the edges as plain marks, which is what a caller with
+  /// nothing to commit to wants.
+  final void Function(BridgeSpan? span)? onWorkArea;
 
   final List<SnapTarget> snapTargets;
+  final SnapTarget? laneSnap;
+  final ValueChanged<SnapTarget?>? onPlayheadSnap;
 
   /// Whether the magnet is on. `Ctrl` held suspends it for the moment, the
   /// same escape hatch every other drag in the panel offers.
@@ -2031,7 +2117,7 @@ class TimelineRuler extends StatefulWidget {
   /// Where the work area falls, in frames — worked out once by the panel and
   /// handed down, because asking the engine again in each widget that draws it
   /// is a per-rebuild cost on a panel that rebuilds a lot (docs/13).
-  final ({int start, int end, bool whole}) work;
+  final ({int start, int end, bool whole})? work;
 
   /// The staged span while a work-area edge is mid-drag, null once it is
   /// over. The document hears nothing until the pointer lifts, so without
@@ -2041,8 +2127,8 @@ class TimelineRuler extends StatefulWidget {
 
   /// A marker was moved, renamed or removed on the ruler — the ruler
   /// has already written it to the document, and this is the panel being told
-  /// so the rest of it redraws.
-  final VoidCallback onMarkersChanged;
+  /// so the rest of it redraws. Null in a ruler with no markers to edit.
+  final VoidCallback? onMarkersChanged;
 
   /// Where a marker being dragged, or a region being resized, has got to, and
   /// null once the drag is over. The document hears nothing until the pointer
@@ -2056,33 +2142,95 @@ class TimelineRuler extends StatefulWidget {
   final Widget? cache;
 
   final List<Widget> Function(VoidCallback close)? groundRows;
+  final List<Widget> Function(BridgeMarker region, VoidCallback close)?
+      regionRows;
 
   const TimelineRuler({
     super.key,
     required this.comp,
     required this.axis,
     required this.fps,
+    required this.height,
     required this.onSeek,
-    required this.work,
-    required this.onWorkArea,
+    this.work,
+    this.onWorkArea,
     this.onWorkPreview,
-    required this.onMarkersChanged,
+    this.onMarkersChanged,
     this.onMarkerPreview,
     this.cache,
     this.groundRows,
+    this.regionRows,
     this.snapTargets = const [],
     this.magnet = true,
+    this.laneSnap,
+    this.onPlayheadSnap,
   });
 
   @override
   State<TimelineRuler> createState() => _TimelineRulerState();
 }
 
+class TimelineMarkerMotion {
+  Object? _owner;
+  Map<Object, (BridgeMarker, int)> _last = {};
+  final _leaving = <Object, (BridgeMarker, int)>{};
+
+  Iterable<Widget> exits(BuildContext context, Object owner, TimelineAxis axis,
+      Iterable<(BridgeMarker, int)> markers, {double bottom = 0, int shift = 0}) {
+    final scope = ThemeScope.of(context);
+    final motion = scope.motion.hoverIn.exit;
+    if (owner != _owner || motion.isStill) {
+      _owner = owner;
+      _last.clear();
+      _leaving.clear();
+    }
+    if (motion.isStill) return const [];
+    final now = {for (final entry in markers) if (!entry.$1.isBeat) entry.$1.id: entry};
+    _last.removeWhere((id, _) => now.containsKey(id));
+    _leaving.removeWhere((id, _) => now.containsKey(id));
+    _leaving.addAll(_last);
+    _last = now;
+    final t = scope.theme;
+    return [
+      for (final (marker, frame) in _leaving.values)
+        Positioned(
+          key: ValueKey(('exit', marker.id)),
+          left: axis.xOf(frame + shift) - MarkerFlag.width / 2,
+          bottom: bottom,
+          child: IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 1, end: 0),
+              duration: motion.duration,
+              curve: motion.curve,
+              onEnd: () => _leaving.remove(marker.id),
+              builder: (_, scale, child) => scale == 0 ? const SizedBox.shrink() :
+                  Transform.scale(scale: scale, alignment: Alignment.bottomLeft,
+                      origin: const Offset(MarkerFlag.width / 2, 0), child: child),
+              child: Stack(clipBehavior: Clip.none, children: [
+                if (bottom > 0 && (marker.durationFrames ?? 0) > 0)
+                  Positioned(left: MarkerFlag.width / 2, bottom: 0,
+                    width: axis.perFrame * marker.durationFrames!,
+                    height: MarkerFlag.spanHeight,
+                    child: ColoredBox(color: markerColour(t, marker).withValues(alpha: .5))),
+                MarkerFlag(label: marker.label, fill: markerColour(t, marker),
+                    text: markerLabelStyle(t), departing: true),
+              ]),
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
 class _TimelineRulerState extends State<TimelineRuler> {
+  final _flags = TimelineMarkerMotion();
   /// The frame a work-area edge has been dragged to, and which edge it is.
   ///
-  /// Held here so the handle follows the pointer at once: this decides where
-  /// the edge is drawn while the button is down.
+  /// Held here so the handle follows the pointer at once: committing a drag
+  /// goes through the engine and comes back out as a fresh `work`, and drawing
+  /// the edge from *that* left it visibly trailing the mouse. The commit still
+  /// happens on every frame the drag crosses — this only decides where the
+  /// edge is drawn while the button is down.
   int? _dragFrame;
   bool _dragIsStart = false;
 
@@ -2108,6 +2256,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
 
   /// The scrub's pointer, in global coordinates.
   Offset _pointer = Offset.zero;
+  final PlayheadSnap _playheadSnap = PlayheadSnap();
 
   /// Asked again after every step, as the pointer may be held still. The rect
   /// is 40 wide so the lanes start scrolling 20 pixels short of their end: a
@@ -2115,11 +2264,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _scrollToPointer() => _edgeScroll?.startAutoScrollIfNecessary(
       Rect.fromCenter(center: _pointer, width: 40, height: 0));
 
-  bool _scrubbing = false;
+  final _scrub = PlayheadScrub();
 
   void _scrubBy(DragUpdateDetails d) {
-    _scrubbing = true;
-    playheadDragged(true);
     _pointer = d.globalPosition;
     // From the global position, through the ruler as it stands now. The
     // drag's own local position is measured through the transform taken at
@@ -2148,15 +2295,13 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _scrubStopped() {
     _edgeScroll?.stopAutoScroll();
     _edgeScroll = null;
-    _endJog();
     _scrubEnded();
   }
 
   @override
   void dispose() {
     _edgeScroll?.stopAutoScroll();
-    _endJog();
-    if (_scrubbing) playheadDragged(false);
+    _scrub.end();
     _escape.dispose();
     // A ruler closed with a marker in hand must not leave its line stranded.
     if (_dragMarker != null || _dragSpan != null) markerDragPreview.value = null;
@@ -2170,64 +2315,24 @@ class _TimelineRulerState extends State<TimelineRuler> {
     super.dispose();
   }
 
-  bool _jogging = false;
-
-  void _endJog() {
-    if (!_jogging) return;
-    _jogging = false;
-    widget.comp.audioJogEnd();
-  }
-
-  /// Whether the playhead sounds as it moves: `Ctrl` held (`Cmd` on a Mac),
-  /// or any drag when Settings says so.
-  bool get _sounds {
-    final keys = HardwareKeyboard.instance;
-    return keys.isControlPressed ||
-        keys.isMetaPressed ||
-        (Provider.of<LumitUiState?>(context, listen: false)
-                ?.workspace
-                .scrubOnDrag ??
-            false);
-  }
-
-  /// Move the playhead to the pointer at [x], and while [_sounds] hear the
-  /// comp under it: a [press] sounds one short burst of the frame it lands
-  /// on, and a drag jogs, the pointer's speed the speed it plays at, which
-  /// finds a beat without playing up to it.
-  ///
-  /// With `Shift` held the playhead lands on whatever the pointer comes near:
-  /// a marker, a layer's end, a keyframe, a work-area edge. Held rather than
-  /// left to the magnet, because a scrub is mostly looking, and a playhead
-  /// that stuck to every beat marker it passed would be a worse scrub. It is
-  /// the key After Effects uses for the same thing.
   void _seek(double x, {bool press = false}) {
     var frame = widget.axis.frameAt(x);
-    SnapTarget? caught;
-    if (HardwareKeyboard.instance.isShiftPressed) {
-      caught = snapFrame(
-        frame: widget.axis.frameAtExact(x),
-        targets: widget.snapTargets.where((s) => s.kind != SnapKind.playhead),
-        perFrame: widget.axis.perFrame,
-        magnet: true,
-      ).caught;
-      if (caught != null) frame = caught.frame.round();
+    final caught = press ? null : _playheadSnap.update(
+      frame: widget.axis.frameAtExact(x),
+      perFrame: widget.axis.perFrame,
+      targets: widget.snapTargets,
+      enabled: widget.magnet && !HardwareKeyboard.instance.isShiftPressed,
+      lastFrame: widget.axis.frames - 1,
+    );
+    if (caught != null) frame = caught.frame.round();
+    if (caught != _caught) {
+      setState(() => _caught = caught);
+      widget.onPlayheadSnap?.call(caught);
     }
-    if (caught != _caught) setState(() => _caught = caught);
     widget.onSeek(frame);
-    if (!_sounds) {
-      _endJog();
-      return;
-    }
-    final last = max(0, widget.axis.frames - 1);
-    // After the seek, which stops playback first: the engine only sounds a
-    // scrub while the transport is stopped.
-    if (press) {
-      widget.comp.audioScrub(frame: frame.clamp(0, last));
-      return;
-    }
-    _jogging = true;
-    final exact = caught == null ? widget.axis.frameAtExact(x) : frame;
-    widget.comp.audioJog(frame: exact.clamp(0, last).toDouble());
+    _scrub.audition(Provider.of<LumitUiState?>(context, listen: false),
+        widget.comp, frame.clamp(0, max(0, widget.axis.frames - 1)),
+        press: press);
   }
 
   /// Where a drag on the ruler lands: the pointer's own frame, taken to the
@@ -2237,17 +2342,21 @@ class _TimelineRulerState extends State<TimelineRuler> {
   ///
   /// [except] drops the thing being dragged out of its own target list — an
   /// edge that can snap to itself is an edge pinned where it started.
+  final _rulerDragSnap = PlayheadSnap();
+
   int _snapped(double frame, {required bool Function(SnapTarget) except}) {
-    final result = snapFrame(
+    final caught = _rulerDragSnap.update(
       frame: frame,
-      targets: widget.snapTargets.where((s) => !except(s)),
+      targets: widget.snapTargets,
+      exclude: except,
       perFrame: widget.axis.perFrame,
-      magnet: widget.magnet &&
+      includePlayhead: true,
+      enabled: widget.magnet &&
           !snapSuspended(
               controlPressed: ctrlHeld()),
     );
-    _caught = result.caught;
-    return result.frame.round();
+    _caught = caught;
+    return (caught?.frame ?? frame).round();
   }
 
   /// Double-clicking empty ruler makes a marker there and asks what it says
@@ -2287,7 +2396,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   int _roomAfter(BridgeMarker marker) =>
-      widget.axis.frames - frameAtTime(widget.comp, marker.time);
+      widget.axis.outputFrames - frameAtTime(widget.comp, marker.time);
 
   /// The press now on the ruler, and the last press that landed on a flag or a
   /// region's handle, by pointer number. A flag is opaque, but that only hides
@@ -2332,25 +2441,23 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// is a document change.
   void _writeMarkers(List<BridgeMarker> markers) {
     writeMarkers(widget.comp, markers);
-    widget.onMarkersChanged();
+    widget.onMarkersChanged?.call();
     if (mounted) setState(() {});
   }
 
   /// Follow the pointer. **Nothing is written while the button is down**: the
   /// flag draws from [_dragMarkerFrame] and the document hears about the move
-  /// once, on release. Committing per frame crossed would cost a document
-  /// write, a cache flush and a panel rebuild for every frame of travel.
+  /// once, on release. Committing per frame crossed — the way the work-area
+  /// edges do — cost a document write, a cache flush and a panel rebuild for
+  /// every frame of travel, which is what made the drag feel heavy. A
+  /// work-area edge can afford it because the Viewer preview range changes as
+  /// it moves; a marker has nothing to show until it lands.
   void _dragMarkerTo(BridgeMarker marker, double frame) {
     setState(() {
       // Snapped like every other drag on the timeline (docs/07 §4.5), and not
       // to the flag's own frame — which would pin it where it started. Within
-      // half a frame rather than equal: the target's frame is worked out in
-      // seconds and back, and at a rate like 59.94 that is not always the
-      // whole number the flag's own frame is.
       final at = _snapped(frame,
-          except: (s) =>
-              s.kind == SnapKind.marker &&
-              (s.frame - _dragMarkerFrom).abs() < 0.5);
+          except: (s) => s.markerId == marker.id.toString());
       final int span = marker.durationFrames ?? 0;
       final int last = _dragMarkerLast - (span > 1 ? span - 1 : 0);
       _dragMarkerFrame = at.clamp(0, last < 0 ? 0 : last);
@@ -2366,10 +2473,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
     markerDragPreview.value = staged;
     widget.onMarkerPreview?.call(staged);
   }
-
-  /// Where the flag being dragged sits in the document, so it can be kept out
-  /// of its own snap targets.
-  double _dragMarkerFrom = 0;
 
   void _abandonMarkerDrag() {
     if (!mounted) return;
@@ -2397,7 +2500,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _dragSpanTo(BridgeMarker marker, double frame) {
     final from = frameAtTime(widget.comp, marker.time);
     setState(() {
-      final at = _snapped(frame, except: (_) => false);
+      final at = _snapped(frame, except: (s) => s.markerId == marker.id.toString());
       _dragSpanFrames =
           (at - from).clamp(1, max(1, _dragMarkerLast + 1 - from));
     });
@@ -2431,13 +2534,11 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   void _scrubEnded() {
-    if (_scrubbing) {
-      _scrubbing = false;
-      playheadDragged(false);
-    }
+    _scrub.end();
     if (_caught == null || _dragMarker != null || _dragSpan != null) return;
     if (_dragFrame != null) return;
     setState(() => _caught = null);
+    widget.onPlayheadSnap?.call(null);
   }
 
   void _abandonWorkDrag() {
@@ -2466,6 +2567,41 @@ class _TimelineRulerState extends State<TimelineRuler> {
     _stageMarker(null);
   }
 
+  bool _latchedMarker(BridgeMarker marker, {bool end = false}) {
+    final caught = widget.laneSnap ?? _caught;
+    if (caught == null || caught.markerId != marker.id.toString()) return false;
+    return caught.frame.round() == _markerFrame(marker) + (end ? _markerSpan(marker) : 0);
+  }
+
+  List<Widget> _savedRangeRows(BridgeMarker marker, VoidCallback close) {
+    final comp = widget.comp;
+    final start = frameAtTime(comp, marker.time);
+    final end = min(comp.durationFrames(), start + (marker.durationFrames ?? 0));
+    if (start < 0 || end <= start) return const [];
+    final range = (start: start, end: end);
+    MenuRow action(String key, String text, VoidCallback? run) => MenuRow(
+      key: ValueKey(key),
+      enabled: run != null,
+      onPressed: () { close(); run?.call(); },
+      child: Text(text),
+    );
+    return [
+      if (widget.onWorkArea case final apply?)
+        action('region-work-area', l10n.setWorkAreaToRegion, () {
+          apply(BridgeSpan(inPoint: comp.timeOfFrame(frame: start),
+              outPoint: comp.timeOfFrame(frame: end), startOffset: comp.timeOfFrame(frame: 0)));
+        }),
+      action('region-loop', l10n.cutLoopRegion, end - start < 2 ? null : () {
+        final ui = context.read<LumitUiState>();
+        ui.scrubTo(start);
+        ui.play(loopMode: LoopMode.workArea, range: range);
+      }),
+      action('region-export', l10n.cutExportRegion, () {
+        openExportPage(context: context, comp: comp, timeRange: range);
+      }),
+    ];
+  }
+
   void _markerMenu(BuildContext context, BridgeMarker marker, Offset at) {
     showMarkerMenuFrb(
       context: context,
@@ -2479,6 +2615,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
       regionFrames: max(1, widget.fps.round()),
       onGoTo: () => widget.onSeek(frameAtTime(widget.comp, marker.time)),
       onStep: _step,
+      regionRows: (close) => widget.regionRows?.call(marker, close) ??
+          _savedRangeRows(marker, close),
     );
   }
 
@@ -2491,13 +2629,14 @@ class _TimelineRulerState extends State<TimelineRuler> {
         comp: widget.comp,
         at: at,
         frame: frame,
-        addMarker: _createMarkerAt,
+        addMarker: widget.onMarkersChanged == null ? null : _createMarkerAt,
         setWork: widget.onWorkArea,
         extra: widget.groundRows,
         onStep: _step,
       );
 
-  bool _onWorkHandle(double x, ({int start, int end, bool whole}) work) {
+  bool _onWorkHandle(double x, ({int start, int end, bool whole})? work) {
+    if (work == null || widget.onWorkArea == null) return false;
     const half = _workHandleWidth / 2;
     return (x - widget.axis.xOf(work.start)).abs() <= half ||
         (x - widget.axis.xOf(work.end)).abs() <= half;
@@ -2506,15 +2645,15 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// The work area as it should draw right now: the panel's, with the edge
   /// being dragged moved to where the pointer is. Each edge stops one frame
   /// short of the other, the rule [workAreaWith] commits.
-  ({int start, int end, bool whole}) get _work {
+  ({int start, int end, bool whole})? get _work {
     final work = widget.work;
     final frame = _dragFrame;
-    if (frame == null) return work;
+    if (work == null || frame == null) return work;
     return _dragIsStart
         ? (start: frame.clamp(0, work.end - 1), end: work.end, whole: false)
         : (
             start: work.start,
-            end: frame.clamp(work.start + 1, widget.axis.frames),
+            end: frame.clamp(work.start + 1, max(work.start + 1, widget.axis.outputFrames)),
             whole: false
           );
   }
@@ -2527,21 +2666,29 @@ class _TimelineRulerState extends State<TimelineRuler> {
     final work = _work;
     final markers = markersOf(comp);
     final look = t.m.timeline;
-    final waist = (t.density.ruler / 2).floorToDouble();
+    final waist = (widget.height / 2).floorToDouble();
     final scrolled =
         Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
 
     return Listener(
       // Heard after a flag's own listener, which is nearer the pointer, so by
       // the time the tap below fires both numbers are in (see [_flagPress]).
-      onPointerDown: (event) => _press = event.pointer,
+      onPointerDown: (event) {
+        _press = event.pointer;
+        _playheadSnap.begin(axis.frameAtExact(event.localPosition.dx));
+      },
       child: GestureDetector(
       supportedDevices: dragDevices,
       key: const ValueKey('tl-ruler'),
       behavior: HitTestBehavior.opaque,
       // **The scrub begins where the button went down**, not where the
-      // recogniser finally admitted it was a drag: the press already seeks, and
-      // from there the line is the pointer's.
+      // recogniser finally admitted it was a drag. A drag's default is to take
+      // its origin from the point at which the pointer had travelled far
+      // enough to win the arena and to throw that travel away — so the first
+      // movement of every scrub moved the pointer and not the playhead, and
+      // the line only caught up on the second. A scrub is not a gesture that
+      // has to be told apart from a tap by how far it goes: the press already
+      // seeks, and from there the line is the pointer's.
       dragStartBehavior: DragStartBehavior.down,
       onTapDown: (d) {
         // **A press on a work-area handle is that handle's** (owner, desk
@@ -2570,25 +2717,29 @@ class _TimelineRulerState extends State<TimelineRuler> {
         if (onFlag) {
           final id = _flagPressed;
           final hit = markers.where((m) => m.id == id).firstOrNull;
-          if (hit != null) _editMarker(hit);
+          if (hit != null && widget.onMarkersChanged != null) _editMarker(hit);
           return;
         }
         // On ground nothing else claimed.
         // **On the band**: the work area goes back to the whole comp
         // (docs/07 §4.1). Anywhere else: a marker is made at that frame.
         //
-        // **The waist divides this one gesture**, though nothing is drawn along
-        // it. It has to: a comp nobody has narrowed has a work area of the
-        // whole comp, so a ruler-wide double-click would clear a work area that
-        // is already whole and there would be nowhere left on the ruler to make
-        // a marker.
+        // **The waist divides this one gesture**, though nothing is drawn
+        // along it any more. It has to: a comp nobody has narrowed
+        // has a work area of the whole comp, so a ruler-wide double-click
+        // would clear a work area that is already whole and there would be
+        // nowhere left on the ruler to make a marker. The highlight is on the
+        // second row again, so the line this gesture reads by is now
+        // the line the highlight itself draws.
         final x = d.localPosition.dx;
-        final onBand = d.localPosition.dy >= t.density.ruler / 2 &&
+        final onBand = widget.onWorkArea != null &&
+            work != null &&
+            d.localPosition.dy >= widget.height / 2 &&
             x >= axis.xOf(work.start) &&
             x <= axis.xOf(work.end);
         if (onBand) {
-          widget.onWorkArea(null);
-        } else {
+          widget.onWorkArea?.call(null);
+        } else if (widget.onMarkersChanged != null) {
           _createMarkerAt(axis.frameAt(x));
         }
       },
@@ -2600,7 +2751,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       onSecondaryTapUp: (d) =>
           _groundMenu(d.globalPosition, axis.frameAt(d.localPosition.dx)),
       child: Container(
-        height: t.density.ruler,
+        height: widget.height,
         color: look.ground,
         foregroundDecoration: BoxDecoration(
           border: Border(
@@ -2614,7 +2765,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 // label again.
                 child: RepaintBoundary(
                   child: CustomPaint(
-                    painter: _RulerTicksPainter(
+                    key: const ValueKey('tl-ruler-ticks'),
+                    painter: TimelineTicksPainter(
                       axis: axis,
                       fps: widget.fps,
                       start: widget.fps <= 0
@@ -2632,23 +2784,25 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       // in the interface does.
                       label:
                           t.mono.copyWith(fontSize: 9, color: t.textMuted),
-                      scroll: rulerLabelStepSeconds(
-                                  pixelsPerSecond: axis.perFrame * widget.fps) <
-                              0.5
-                          ? Scrollable.maybeOf(context, axis: Axis.horizontal)
-                              ?.position
-                          : null,
+                      scroll: Scrollable.maybeOf(context, axis: Axis.horizontal)
+                          ?.position,
                     ),
                   ),
                 ),
               ),
             ),
             // The work area: the span the Viewer previews and the export
-            // writes. **The ruler's second row**, not the whole of it: a wash
-            // over the clock makes the numbers harder to read. It is still the
-            // top of *one* highlight, carrying on behind the cache bar and down
-            // through the lanes (docs/15 §12A.1).
-            Positioned(
+            // writes. **The ruler's second row**, not the whole of it (the
+            // owner tried the full-height highlight on a real composition
+            // and asked for the lower row back). A wash over the clock made
+            // the numbers harder to read for no gain: the band's job is to
+            // say *which stretch of time*, and the row that carries the
+            // markers is the row that says where things sit in time. It is
+            // still the top of *one* highlight, carrying on behind the cache
+            // bar and down through the lanes (docs/15 §12A.1) — it simply
+            // starts at the waist again.
+            if (work != null)
+              Positioned(
               left: axis.xOf(work.start),
               width:
                   (axis.xOf(work.end) - axis.xOf(work.start)).clamp(1.0, 1e6),
@@ -2719,101 +2873,105 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // to take hold of. Each edge stops one frame short of the other,
             // so a drag can never invert the span.
             //
-            // **The full height of the ruler**, both rows: the handle is a
-            // *thing to take hold of*, so it stands where the eye and the
-            // pointer are.
-            for (final isStart in const [true, false])
-              Positioned(
-                left: axis.xOf(isStart ? work.start : work.end) -
-                    _workHandleWidth / 2,
-                width: _workHandleWidth,
-                top: 0,
-                bottom: 0,
-                child: MouseRegion(
-                  // The cursor is the whole of what the pointer changes
-                  // here: the tab itself is solid and does not brighten, so
-                  // there is no hover state to hold.
-                  cursor: SystemMouseCursors.resizeLeftRight,
-                  child: GestureDetector(
-                    key: ValueKey('tl-work-${isStart ? 'start' : 'end'}'),
-                    behavior: HitTestBehavior.opaque,
-                    supportedDevices: dragDevices,
-                    onHorizontalDragStart: (_) {
-                      setState(() => _dragIsStart = isStart);
-                      _escape.begin(_abandonWorkDrag);
-                    },
-                    // The drag is staged: the band and handle draw from
-                    // `_dragFrame` alone, and the document hears nothing
-                    // until the pointer lifts — one write, one undo step,
-                    // and no bridge chatter while the hand is moving
-                    // (owner, 2026-08-21: a mid-drag commit per frame made
-                    // the drag lag and undo walk back through every frame
-                    // it crossed).
-                    // Nothing moves once `Escape` has taken the drag, though
-                    // the pointer carries on.
-                    onHorizontalDragUpdate: (d) {
-                      if (!_escape.running) return;
-                      final at = axis
-                          .frameAtExact(_rulerX(context, d.globalPosition));
-                      setState(() {
-                        // Snapped to the shared targets, the work area's own
-                        // two edges excepted. An edge that snaps to itself
-                        // never moves, and one that snaps to the other has
-                        // no length left to land on.
-                        _dragFrame = _snapped(at,
-                            except: (s) =>
-                                s.kind == SnapKind.workAreaStart ||
-                                s.kind == SnapKind.workAreaEnd);
-                      });
-                      widget.onWorkPreview?.call(_work);
-                    },
-                    onHorizontalDragEnd: (_) {
-                      final commit = _escape.end();
-                      // The edge as it is drawn, which stops a frame short
-                      // of the other one. The pointer's own frame can be
-                      // past it, and writing that would move both edges.
-                      final frame = _dragFrame == null
-                          ? null
-                          : isStart
-                              ? _work.start
-                              : _work.end;
-                      setState(() {
-                        _dragFrame = null;
-                        _caught = null;
-                      });
-                      widget.onWorkPreview?.call(null);
-                      if (frame == null || !commit) return;
-                      if (frame == (isStart ? _work.start : _work.end)) {
-                        return;
-                      }
-                      // A refusal is not an exception for a drag to carry:
-                      // a degenerate comp (no frames to work on) has no
-                      // valid span, and the document keeps the one it has.
-                      try {
-                        widget.onWorkArea(workAreaWith(
-                          comp: comp,
-                          current: comp.getWorkArea(),
-                          wanted: frame,
-                          isStart: isStart,
-                        ));
-                      } catch (_) {
-                      }
-                    },
-                    onHorizontalDragCancel: () {
-                      _escape.end();
-                      _abandonWorkDrag();
-                    },
-                    child: const SizedBox.expand(),
+            // **The full height of the ruler**, both rows (kept full where
+            // the highlight was not): the band says which stretch of time,
+            // and the handle is a *thing to take hold of* — so it stands up
+            // the whole ruler where the eye and the pointer are, rather than
+            // hiding in the lower row with the markers. The ten pixels either
+            // side of an edge are the edge's.
+            if (work != null && widget.onWorkArea != null)
+              for (final isStart in const [true, false])
+                Positioned(
+                  left: axis.xOf(isStart ? work.start : work.end) -
+                      _workHandleWidth / 2,
+                  width: _workHandleWidth,
+                  top: 0,
+                  bottom: 0,
+                  child: MouseRegion(
+                    // The cursor is the whole of what the pointer changes
+                    // here: the tab itself is solid and does not brighten, so
+                    // there is no hover state to hold.
+                    cursor: SystemMouseCursors.resizeLeftRight,
+                    child: GestureDetector(
+                      key: ValueKey('tl-work-${isStart ? 'start' : 'end'}'),
+                      behavior: HitTestBehavior.opaque,
+                      supportedDevices: dragDevices,
+                      onHorizontalDragStart: (_) {
+                        _rulerDragSnap.begin((isStart ? work.start : work.end).toDouble());
+                        setState(() => _dragIsStart = isStart);
+                        _escape.begin(_abandonWorkDrag);
+                      },
+                      // The drag is staged: the band and handle draw from
+                      // `_dragFrame` alone, and the document hears nothing
+                      // until the pointer lifts — one write, one undo step,
+                      // and no bridge chatter while the hand is moving
+                      // (owner, 2026-08-21: a mid-drag commit per frame made
+                      // the drag lag and undo walk back through every frame
+                      // it crossed).
+                      // Nothing moves once `Escape` has taken the drag, though
+                      // the pointer carries on.
+                      onHorizontalDragUpdate: (d) {
+                        if (!_escape.running) return;
+                        final at = axis
+                            .frameAtExact(_rulerX(context, d.globalPosition));
+                        setState(() {
+                          // Snapped to the shared targets, the work area's own
+                          // two edges excepted. An edge that snaps to itself
+                          // never moves, and one that snaps to the other has
+                          // no length left to land on.
+                          _dragFrame = _snapped(at,
+                              except: (s) =>
+                                  s.kind == SnapKind.workAreaStart ||
+                                  s.kind == SnapKind.workAreaEnd);
+                        });
+                        widget.onWorkPreview?.call(_work);
+                      },
+                      onHorizontalDragEnd: (_) {
+                        final commit = _escape.end();
+                        // The edge as it is drawn, which stops a frame short
+                        // of the other one. The pointer's own frame can be
+                        // past it, and writing that would move both edges.
+                        final span = _dragFrame == null ? null : _work;
+                        final frame = isStart ? span?.start : span?.end;
+                        setState(() {
+                          _dragFrame = null;
+                          _caught = null;
+                        });
+                        widget.onWorkPreview?.call(null);
+                        if (frame == null || !commit) return;
+                        if (frame == (isStart ? widget.work?.start : widget.work?.end)) {
+                          return;
+                        }
+                        // A refusal is not an exception for a drag to carry:
+                        // a degenerate comp (no frames to work on) has no
+                        // valid span, and the document keeps the one it has.
+                        try {
+                          widget.onWorkArea!(workAreaWith(
+                            comp: comp,
+                            current: comp.getWorkArea(),
+                            wanted: frame,
+                            isStart: isStart,
+                          ));
+                        } catch (_) {
+                        }
+                      },
+                      onHorizontalDragCancel: () {
+                        _escape.end();
+                        _abandonWorkDrag();
+                      },
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                 ),
-              ),
             if (widget.cache != null)
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
                 height: t.density.cacheBar,
-                child: IgnorePointer(child: widget.cache!),
+                child: IgnorePointer(child: _ExportRuler(
+                  comp: widget.comp,axis:axis,cache:widget.cache!,
+                )),
               ),
             // A spanning marker's bar (docs/15 §12A.1): a marker can
             // carry a duration, and the ruler draws it as a bar running from
@@ -2822,6 +2980,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // the pointer finds; the bar is scenery, not a target, so it takes
             // no gestures of its own. The flag moves the region and the handle
             // at its far end, below, is what resizes it.
+            ..._flags.exits(context, comp, axis,
+                markers.where((m) => !m.isBeat).map((m) => (m, _markerFrame(m))), bottom: t.density.cacheBar),
             for (final marker in markers)
               if (_markerSpan(marker) > 0)
                 Positioned(
@@ -2848,59 +3008,62 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // by pulling this, the way After Effects sizes a marker by its out
             // handle. Before the flags in the stack, so a flag parked on
             // another region's end is still the thing the pointer finds.
-            for (final marker in markers)
-              if (_markerSpan(marker) > 0 && !marker.isBeat)
-                Positioned(
-                  left:
-                      axis.xOf(_markerFrame(marker) + _markerSpan(marker)) -
-                          _regionHandleWidth / 2,
-                  width: _regionHandleWidth,
-                  bottom: t.density.cacheBar,
-                  height: MarkerFlag.height,
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.resizeLeftRight,
-                    child: Listener(
-                      onPointerDown: (event) => _claimPress(event, null),
-                      child: GestureDetector(
-                        key: ValueKey<String>('tl-marker-out-${marker.id}'),
-                        behavior: HitTestBehavior.opaque,
-                        supportedDevices: dragDevices,
-                        onHorizontalDragStart: (_) {
-                          setState(() {
-                            _dragSpan = marker.id;
-                            _dragSpanFrames = null;
-                            _dragMarkerLast = comp.durationFrames() - 1;
-                          });
-                          _escape.begin(_abandonSpanDrag);
-                        },
-                        onHorizontalDragUpdate: (d) {
-                          if (!_escape.running) return;
-                          _dragSpanTo(
-                              marker,
-                              axis.frameAtExact(
-                                  _rulerX(context, d.globalPosition)));
-                        },
-                        onHorizontalDragEnd: (_) {
-                          if (_escape.end()) {
-                            _dropSpan(marker);
-                          } else {
+            if (widget.onMarkersChanged != null)
+              for (final marker in markers)
+                if (_markerSpan(marker) > 0 && !marker.isBeat)
+                  Positioned(
+                    left:
+                        axis.xOf(_markerFrame(marker) + _markerSpan(marker)) -
+                            _regionHandleWidth / 2,
+                    width: _regionHandleWidth,
+                    bottom: t.density.cacheBar,
+                    height: MarkerFlag.height,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.resizeLeftRight,
+                      child: Listener(
+                        onPointerDown: (event) => _claimPress(event, null),
+                        child: GestureDetector(
+                          key: ValueKey<String>('tl-marker-out-${marker.id}'),
+                          behavior: HitTestBehavior.opaque,
+                          supportedDevices: dragDevices,
+                          onHorizontalDragStart: (_) {
+                            setState(() {
+                              _rulerDragSnap.begin((_markerFrame(marker) + _markerSpan(marker)).toDouble());
+                              _dragSpan = marker.id;
+                              _dragSpanFrames = null;
+                              _dragMarkerLast = comp.durationFrames() - 1;
+                            });
+                            _escape.begin(_abandonSpanDrag);
+                          },
+                          onHorizontalDragUpdate: (d) {
+                            if (!_escape.running) return;
+                            _dragSpanTo(
+                                marker,
+                                axis.frameAtExact(
+                                    _rulerX(context, d.globalPosition)));
+                          },
+                          onHorizontalDragEnd: (_) {
+                            if (_escape.end()) {
+                              _dropSpan(marker);
+                            } else {
+                              _abandonSpanDrag();
+                            }
+                          },
+                          onHorizontalDragCancel: () {
+                            _escape.end();
                             _abandonSpanDrag();
-                          }
-                        },
-                        onHorizontalDragCancel: () {
-                          _escape.end();
-                          _abandonSpanDrag();
-                        },
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: SizedBox(
-                            width: 3,
-                            height: MarkerFlag.height - 2,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: markerColour(t, marker),
-                                borderRadius: const BorderRadius.vertical(
-                                    top: Radius.circular(ShapeTokens.stadium)),
+                          },
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: SizedBox(
+                              width: 3,
+                              height: MarkerFlag.height - 2,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: _latchedMarker(marker, end: true) ? t.textPrimary : markerColour(t, marker),
+                                  borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(ShapeTokens.stadium)),
+                                ),
                               ),
                             ),
                           ),
@@ -2908,7 +3071,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       ),
                     ),
                   ),
-                ),
             // Comp markers (docs/07 §4.1): After Effects' bookmark flags, in
             // the ruler's lower row where the work-area band lives. The clock
             // above stays legible, and a flag never sits on a tick.
@@ -2919,6 +3081,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // edge could not be picked up at all.
             for (final marker in markers)
               Positioned(
+                key: ValueKey(marker.id),
                 // Centred on the frame, so the flag's point sits *on* the
                 // playhead rather than beside it — the point is what says
                 // where, and a shape hung off to one side reads as marking the
@@ -2943,8 +3106,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       setState(() {
                         _dragMarker = marker.id;
                         _dragMarkerFrame = null;
-                        _dragMarkerFrom =
-                            frameAtTime(comp, marker.time).toDouble();
+                        _rulerDragSnap.begin(_markerFrame(marker).toDouble());
                         // Measured from the point, not the flag's left edge,
                         // because the point is what the frame means.
                         _dragMarkerGrab =
@@ -2978,17 +3140,19 @@ class _TimelineRulerState extends State<TimelineRuler> {
                     // same drag, menu and snapping — only the clothing
                     // changed.
                     child: marker.isBeat
-                        ? BeatTick(fill: t.animated)
+                        ? BeatTick(fill: _latchedMarker(marker) ? t.textPrimary : t.animated)
                         : MarkerFlag(
                             label: marker.label,
-                            fill: markerColour(t, marker),
+                            key: _latchedMarker(marker) ? const ValueKey('tl-latched-marker') : null,
+                            fill: _latchedMarker(marker) ? Color.lerp(markerColour(t, marker), t.textPrimary, 0.65)! : markerColour(t, marker),
+
                             text: markerLabelStyle(t),
                           ),
                   ),
                   ),
                 ),
               ),
-            if (_caught != null)
+            if (_caught != null && (_dragFrame != null || _dragMarker != null || _dragSpan != null))
               Positioned(
                 key: const ValueKey('tl-ruler-snap-caught'),
                 left: axis.xOf(_caught!.frame) - 0.5,
@@ -3109,6 +3273,10 @@ class _MarkerRegionsPainter extends CustomPainter {
   @override
   bool shouldRepaint(_MarkerRegionsPainter old) =>
       !listEquals(old.spans, spans);
+
+  /// Never takes the pointer, it is the ground and not a control.
+  @override
+  bool? hitTest(Offset position) => false;
 }
 
 const double markerRegionFillAlpha = 0.14;
@@ -3363,6 +3531,10 @@ class _MarkerLinesPainter extends CustomPainter {
       (grid.length > 0 && old.window != window) ||
       !listEquals(old.lines, lines) ||
       !listEquals(old.bands, bands);
+
+  /// Never takes the pointer, it is the ground and not a control.
+  @override
+  bool? hitTest(Offset position) => false;
 }
 
 /// A comp marker on the time ruler: an **upward triangle sitting on the cache
@@ -3395,7 +3567,10 @@ class MarkerFlag extends StatefulWidget {
   /// the cache bar with the flag so the two share one floor.
   static const double spanHeight = 3;
 
+  final bool departing;
+
   const MarkerFlag({
+    this.departing = false,
     super.key,
     required this.label,
     required this.fill,
@@ -3433,10 +3608,20 @@ class _MarkerFlagState extends State<MarkerFlag> {
         ),
       ),
     );
+    final content = label.isEmpty ? flag : _labelled(t, flag);
+    if (widget.departing) return content;
+    final motion = ThemeScope.of(context).motion.hoverIn;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: label.isEmpty ? flag : _labelled(t, flag),
+      child: motion.isStill ? content : TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.0, end: _hovered ? 1.12 : 1.0),
+        duration: motion.duration,
+        curve: motion.curve,
+        builder: (_, scale, child) => Transform.scale(
+          scale: scale, alignment: Alignment.bottomCenter, child: child),
+        child: content,
+      ),
     );
   }
 
@@ -3676,6 +3861,7 @@ List<({int bar, double frame})> beatBarLabels({
   required double fps,
   required double perFrame,
   required double untilFrame,
+  double minLabelPx = 34,
 }) {
   if (grid.bpm <= 0 ||
       grid.beatsPerBar <= 0 ||
@@ -3688,7 +3874,7 @@ List<({int bar, double frame})> beatBarLabels({
   final barPx = secondsPerBar * fps * perFrame;
   if (barPx <= 0) return const [];
   var step = 1;
-  while (barPx * step < 34 && step < 1 << 16) {
+  while (barPx * step < minLabelPx && step < 1 << 16) {
     step *= 2;
   }
   final out = <({int bar, double frame})>[];
@@ -3950,12 +4136,32 @@ extension MarkerEdit on BridgeMarker {
 
 /// Put a marker labelled [label] at [frame], replacing anything already on that
 /// frame and any marker already carrying that label.
+///
+/// Two replacement rules, each for its own reason. **One per frame**, because
+/// markers do not stack: two flags on the same moment are two things to click
+/// and one place, and the second would hide the first exactly. **One per
+/// number**, because `1` has to name one place — `Ctrl+1` pressed again *moves*
+/// marker 1 rather than leaving two for the bare `1` to choose between. An
+/// empty label never replaces by label; unlabelled cues are told apart by where
+/// they are, which the frame rule already keeps distinct.
 void addMarkerFrb(
   CompositionReference comp, {
   required int frame,
   String label = '',
 }) =>
     writeMarkers(comp, markersWithFrb(comp, frame: frame, label: label));
+
+/// Add a region over the Cut time selection, or a marker at the playhead.
+void addMarkerAtPlayheadFrb(LumitUiState ui, CompositionReference comp) {
+  final range = ui.activeCutTimeSelection;
+  if (range == null) {
+    addMarkerFrb(comp, frame: ui.playheadFrame.value);
+    return;
+  }
+  final markers = markersWithFrb(comp, frame: range.start, label: '');
+  markers[markers.length - 1] = markers.last.withSpan(range.end - range.start);
+  writeMarkers(comp, markers);
+}
 
 List<Widget> _markerStepRows(
         String keyPrefix, void Function(String?) close,
@@ -3980,61 +4186,67 @@ Future<void> showRulerMenu(
   required CompositionReference comp,
   required Offset at,
   required int frame,
-  required Future<void> Function(int frame) addMarker,
-  required ValueChanged<BridgeSpan?> setWork,
+  Future<void> Function(int frame)? addMarker,
+  ValueChanged<BridgeSpan?>? setWork,
   List<Widget> Function(VoidCallback close)? extra,
   ValueChanged<bool>? onStep,
 }) async {
-  final trim = trimCompAction(Provider.of<LumitState>(context, listen: false),
-      Provider.of<LumitUiState>(context, listen: false), comp);
+  if (setWork == null && addMarker == null) return;
+  final trim = setWork == null
+      ? null
+      : trimCompAction(Provider.of<LumitState>(context, listen: false),
+          Provider.of<LumitUiState>(context, listen: false), comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: at,
     rows: (close) => [
-      MenuRow(
-          key: const ValueKey('tl-ruler-add-marker'),
-          onPressed: () => close('marker'),
-          child: MenuLabel(l10n.menuAddMarkerHere, action: 'marker.add')),
+      if (addMarker != null)
+        MenuRow(
+            key: const ValueKey('tl-ruler-add-marker'),
+            onPressed: () => close('marker'),
+            child: MenuLabel(l10n.menuAddMarkerHere, action: 'marker.add')),
       if (onStep != null)
         ..._markerStepRows('tl-ruler', close,
             enabled: markersOf(comp).isNotEmpty ||
                 (beatGridOf(comp)?.byHand ?? false)),
-      const MenuDivider(),
-      MenuRow(
-          key: const ValueKey('tl-ruler-work-in'),
-          onPressed: () => close('work-in'),
-          child: Text(l10n.workAreaStart)),
-      MenuRow(
-          key: const ValueKey('tl-ruler-work-out'),
-          onPressed: () => close('work-out'),
-          child: Text(l10n.workAreaEnd)),
-      MenuRow(
-          key: const ValueKey('tl-ruler-work-clear'),
-          enabled: comp.getWorkArea() != null,
-          onPressed: () => close('work-clear'),
-          child: Text(l10n.workAreaClear)),
-      MenuRow(
-          key: const ValueKey('tl-ruler-trim-comp'),
-          enabled: trim != null,
-          onPressed: () => close('trim-comp'),
-          child: Text(l10n.menuTrimCompToWorkArea)),
+      if (setWork != null) ...[
+        if (addMarker != null) const MenuDivider(),
+        MenuRow(
+            key: const ValueKey('tl-ruler-work-in'),
+            onPressed: () => close('work-in'),
+            child: Text(l10n.workAreaStart)),
+        MenuRow(
+            key: const ValueKey('tl-ruler-work-out'),
+            onPressed: () => close('work-out'),
+            child: Text(l10n.workAreaEnd)),
+        MenuRow(
+            key: const ValueKey('tl-ruler-work-clear'),
+            enabled: comp.getWorkArea() != null,
+            onPressed: () => close('work-clear'),
+            child: Text(l10n.workAreaClear)),
+        MenuRow(
+            key: const ValueKey('tl-ruler-trim-comp'),
+            enabled: trim != null,
+            onPressed: () => close('trim-comp'),
+            child: Text(l10n.menuTrimCompToWorkArea)),
+      ],
       if (extra != null) ...extra(() => close(null)),
     ],
   );
   if (picked == null || !context.mounted) return;
   switch (picked) {
     case 'marker':
-      await addMarker(frame);
+      await addMarker?.call(frame);
     case 'prev' || 'next':
       onStep?.call(picked == 'prev');
     case 'work-clear':
-      setWork(null);
+      setWork?.call(null);
     case 'trim-comp':
       trim?.call();
     case _:
       // A comp with no frames has no valid span: it keeps the one it has.
       try {
-        setWork(workAreaWith(
+        setWork?.call(workAreaWith(
           comp: comp,
           current: comp.getWorkArea(),
           wanted: picked == 'work-in' ? frame : frame + 1,
@@ -4173,10 +4385,14 @@ class PlayheadMarker extends StatelessWidget {
 /// The playhead, standing over a view and following [playhead] **on its own
 /// layer**.
 ///
-/// **Why it is not simply a `Positioned` that moves.** Moving a `Positioned`
-/// child changes the parent `Stack`'s layout: the stack is relaid out and
-/// repainted, and repainting a stack repaints every child of it that has no
-/// layer of its own.
+/// **Why it is not simply a `Positioned` that moves.** It was, and moving a
+/// `Positioned` child changes the parent `Stack`'s layout: the stack relaid out
+/// and repainted, and repainting a stack repaints every child of it that has no
+/// layer of its own. So one frame of a scrub — a frame the cache already held,
+/// with nothing on screen changed but a vertical line — redrew every bar and
+/// every lane under it, and the cost grew with the number of rows a `U` had
+/// opened. That is the whole of "scrubbing with many lanes open is laggy even
+/// over cached frames".
 ///
 /// Here the marker is laid out once, at the left edge, and *painted* at the
 /// frame through a transform: a transform is a paint-time property, so the
@@ -4396,6 +4612,9 @@ class _ShareKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ShareKeysPainter old) => !listEquals(old.marks, marks);
+
+  @override
+  bool? hitTest(Offset position) => false;
 }
 
 class _PlayheadHeadPainter extends CustomPainter {
@@ -4465,12 +4684,22 @@ double rulerLabelStepSeconds({required double pixelsPerSecond}) {
     60.0,
     120.0,
     300.0,
-    600.0
+    600.0,
+    900.0,
+    1800.0,
+    3600.0,
+    7200.0,
+    10800.0,
+    21600.0,
+    43200.0,
+    86400.0,
   ];
   for (final step in nice) {
     if (step * pixelsPerSecond >= 80) return step;
   }
-  return nice.last;
+  return pixelsPerSecond > 0
+      ? nice.last * (80 / (nice.last * pixelsPerSecond)).ceil()
+      : nice.last;
 }
 
 /// How many pixels a second must span before the ruler labels finer than half
@@ -4493,10 +4722,16 @@ double rulerMinorStepSeconds({
   required double labelStep,
   required double fps,
 }) {
-  // **Thirty pixels** is the density the mockup draws, and it is a floor rather
+  // **Thirty pixels, not six** (the approved mockup). The mockup's ruler
+  // at the resting zoom labels every two seconds 140px apart and puts three
+  // minor ticks between them — a half-second apart, at 35px. Six pixels was a
+  // floor on *legibility*, and at 70 pixels a second it let the ladder fall two
+  // rungs further, to a tick every fifth of a second: a comb rather than a
+  // ruler. Thirty is the density the mockup draws, and it is a floor rather
   // than a fixed subdivision, so the ladder still refines as the zoom deepens —
   // full zoom shows twenty frames across the lanes (35px a frame), which clears
-  // this and lands the finest rung, one tick per frame.
+  // this and lands the finest rung, one tick per frame, exactly where it was
+  // always meant to arrive.
   const minPixels = 30.0;
   final frame = fps > 0 ? 1 / fps : 0.0;
   final ladder = <double>[
@@ -4532,6 +4767,9 @@ TextStyle markerLabelStyle(LumitTheme t) => t.small.copyWith(
     color: t.textPrimary,
     height: 1);
 
+Color timelineAudioTint(LumitTheme theme, int label) =>
+    Color.lerp(theme.labelColour(label), theme.port.audio, 0.65)!;
+
 /// The waveform of a clip on the Cut or Audio timeline, in the clip's own
 /// colour: the label lifted toward the text colour, so it reads bright on the
 /// tint the clip is filled with, and dark on a light scheme. The bands keep
@@ -4561,44 +4799,39 @@ const double clipEdgeHoverLift = 0.3;
 /// that reads on a 2px edge shouts on a 12px pill.
 const double markerHoverLift = 0.15;
 
-/// A ruler label. Seconds and minutes are zero-padded (`00s 02s`, `01:05`) so
-/// a row of labels keeps one rhythm; hours are not (`1:00:00`) — the owner's
-/// ruling. Deep zoom labels fractions as decimals, at most two places and
-/// with trailing zeros dropped: `0.5s`, `0.25s`, `02.5s`. The finest steps
-/// keep up to four places: `04.5005s`.
 String rulerLabelOf(double seconds) {
-  final whole = seconds.round();
-  final isWhole = (seconds - whole).abs() < 1e-9;
-  if (seconds < 60) {
-    if (!isWhole) {
-      final hundredths = seconds * 100;
-      var text = seconds.toStringAsFixed(2);
-      if ((hundredths - hundredths.round()).abs() > 1e-6) {
-        text = seconds.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
-      } else if (text.endsWith('0')) {
-        text = text.substring(0, text.length - 1);
-      }
-      final dot = text.indexOf('.');
-      // Sub-second labels keep their bare `0.` — `00.5s` reads as a timecode.
-      final head = seconds >= 1
-          ? text.substring(0, dot).padLeft(2, '0')
-          : text.substring(0, dot);
-      return '$head${text.substring(dot)}s';
-    }
-    return '${whole.toString().padLeft(2, '0')}s';
+  final ticks = (seconds.abs() * 10000).round();
+  final sign = seconds < 0 && ticks != 0 ? '−' : '';
+  final whole = ticks ~/ 10000;
+  final fraction = ticks % 10000;
+  final hours = whole ~/ 3600;
+  final minutes = whole ~/ 60 % 60;
+  final secs = whole % 60;
+  if (whole >= 60 && secs == 0 && fraction == 0) {
+    if (hours == 0) return '$sign$minutes${l10n.unitSymbolMinutes}';
+    final h = '$sign$hours${l10n.unitSymbolHours}';
+    return minutes == 0 ? h : '$h $minutes${l10n.unitSymbolMinutes}';
   }
-  final h = whole ~/ 3600;
-  final m = (whole % 3600) ~/ 60;
-  final ss = (whole % 60).toString().padLeft(2, '0');
-  final mm = m.toString().padLeft(2, '0');
-  return h > 0 ? '$h:$mm:$ss' : '$mm:$ss';
+  final decimal = fraction == 0 ? '' :
+      '.${fraction.toString().padLeft(4, '0').replaceFirst(RegExp(r'0+$'), '')}';
+  final ss = secs.toString().padLeft(whole == 0 && fraction != 0 ? 1 : 2, '0');
+  if (whole < 60) return '$sign$ss$decimal${l10n.unitSymbolSeconds}';
+  final mm = minutes.toString().padLeft(2, '0');
+  return hours == 0 ? '$sign$mm:$ss$decimal' : '$sign$hours:$mm:$ss$decimal';
 }
 
 /// The ruler's ticks and time labels (docs/15 §12A.1).
 ///
-/// Minor ticks hang from the waist upward only, so a subdivided ruler still
-/// reads as a row of labels rather than as a comb.
-class _RulerTicksPainter extends CustomPainter {
+/// **One band, not two**. The ruler used to be ruled across its waist,
+/// with the clock above the line and the markers and work area below it; the
+/// owner's ruling after desktop testing is that it should read as a single
+/// ruler. So the seam is gone, and a **labelled** tick now crosses the waist
+/// and carries on into the lower half — [labelledTick] above it and the same
+/// again below — which is what ties the two readings together where the line
+/// used to hold them apart. Minor ticks are unchanged: they hang from the
+/// waist upward only, so a subdivided ruler still reads as a row of labels
+/// rather than as a comb.
+class TimelineTicksPainter extends CustomPainter {
   static const double minorTickLength = 4;
 
   final TimelineAxis axis;
@@ -4606,13 +4839,15 @@ class _RulerTicksPainter extends CustomPainter {
   final Color tick;
   final TextStyle label;
 
+
+  /// Keep ticks and text layout inside the scroll window at every zoom.
   final ScrollPosition? scroll;
 
   final double start;
 
   final double inset;
 
-  const _RulerTicksPainter({
+  const TimelineTicksPainter({
     required this.axis,
     required this.fps,
     this.start = 0,
@@ -4650,13 +4885,14 @@ class _RulerTicksPainter extends CustomPainter {
       _laidOut.clear();
       _laidOutIn = label;
     }
-    return _laidOut.putIfAbsent(
-      rulerLabelOf(seconds),
-      () => TextPainter(
-        text: TextSpan(text: rulerLabelOf(seconds), style: label),
-        textDirection: TextDirection.ltr,
-      )..layout(),
-    );
+    final text = rulerLabelOf(seconds);
+    final hit = _laidOut[text];
+    if (hit != null) return hit;
+    if (_laidOut.length >= 256) _laidOut.remove(_laidOut.keys.first)?.dispose();
+    return _laidOut[text] = TextPainter(
+      text: TextSpan(text: text, style: label),
+      textDirection: TextDirection.ltr,
+    )..layout();
   }
 
   @override
@@ -4696,7 +4932,7 @@ class _RulerTicksPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RulerTicksPainter old) =>
+  bool shouldRepaint(TimelineTicksPainter old) =>
       old.fps != fps ||
       old.start != start ||
       old.inset != inset ||
@@ -4852,7 +5088,7 @@ double cacheTierOpacity(int divisor) => switch (divisor) {
     };
 
 class _CacheBarPainter extends CustomPainter {
-  final Uint8List tiers;
+  final List<(int, int, int)> runs;
   final CacheBarAxis axis;
 
   /// The two **families**: mint for a frame in memory or on the card, steel
@@ -4862,7 +5098,7 @@ class _CacheBarPainter extends CustomPainter {
   final Color onDisk;
 
   const _CacheBarPainter({
-    required this.tiers,
+    required this.runs,
     required this.axis,
     required this.held,
     required this.onDisk,
@@ -4871,7 +5107,7 @@ class _CacheBarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint();
-    for (final (start, end, byte) in cacheBarRuns(tiers)) {
+    for (final (start, end, byte) in runs) {
       // Two nibbles. The low one is the storage state the bar has
       // always drawn: 1 held coarser, 2 held at this resolution, 3 on disk
       // coarser, 4 on disk at this resolution. The high one is the preview
@@ -4898,14 +5134,14 @@ class _CacheBarPainter extends CustomPainter {
     }
   }
 
-  /// The bytes are compared by identity on purpose: the bar holds one read
+  /// The runs are compared by identity: the bar holds one read
   /// until a frame arrives (see [TimelineCacheBar]), so a new list *is* new
   /// news, and comparing a byte per frame of the composition every rebuild
   /// would cost more than the paint it saves. The mapping is compared by value,
   /// because a zoom hands the same bytes a different width.
   @override
   bool shouldRepaint(_CacheBarPainter old) =>
-      !identical(old.tiers, tiers) ||
+      !identical(old.runs, runs) ||
       old.axis.frames != axis.frames ||
       old.axis.xOf(axis.frames) != axis.xOf(axis.frames) ||
       old.held != held ||
@@ -4936,7 +5172,12 @@ class WorkAreaGroundPainter extends CustomPainter {
   ///
   /// Everything else in this painter works in the area's pixels, and the area
   /// is [TimelineAxis.pad] wider than the comp at each end: six pixels of room
-  /// so a handle on the first or last frame can be grabbed.
+  /// so a handle on the first or last frame can be grabbed. The ground used to
+  /// be painted across the whole of it, which put the wash — and, on a comp
+  /// with no work area set, the band itself — six pixels left of frame zero
+  /// and six past the end. The ruler's band has always been laid out from
+  /// `xOf(start)`, so the two disagreed by exactly that pad, and the lane
+  /// area read as a strip that began before the composition did.
   ///
   /// Clipping here rather than clamping each rectangle keeps the edges honest
   /// too: a work-area edge dragged onto frame zero draws its line *on* frame
@@ -5020,6 +5261,9 @@ class WorkAreaGroundPainter extends CustomPainter {
       old.edge != edge ||
       old.compStartX != compStartX ||
       old.compEndX != compEndX;
+
+  @override
+  bool? hitTest(Offset position) => false;
 }
 
 /// The work area's ground, standing over a view and following the edge being
@@ -5027,8 +5271,13 @@ class WorkAreaGroundPainter extends CustomPainter {
 ///
 /// **Why the span is a listenable and not a field.** The band spans the ruler
 /// and every lane under it, so an edge drag has to move three washes at once —
-/// the lanes' ground, the wash over the bars and the graph's ground. Calling
-/// `setState` per pointer move would rebuild the whole Timeline.
+/// the lanes' ground, the wash over the bars and the graph's ground. The panel
+/// used to do that by holding the staged span in its own state and calling
+/// `setState` per pointer move, which rebuilt the whole Timeline: the outline,
+/// every row, the lanes, the snap targets, the key counts. Measured at ~2,950
+/// widgets a move on a twenty-layer comp twirled open, and it grows with the
+/// document — that is the whole of "dragging a work-area edge on a large
+/// timeline is incredibly laggy".
 ///
 /// Here the staged span is a `ValueListenable` the grounds listen to for
 /// themselves, behind a boundary each: a pointer move repaints three washes and
@@ -5088,13 +5337,44 @@ class WorkAreaGround extends StatelessWidget {
       );
 }
 
+extension ClipViewport on TimelineClipWindow {
+  List<BridgeClip> visible(TimelineAxis axis, ScrollController? scroll,
+      {int travel = 0}) {
+    if (clips.isEmpty || scroll == null || !scroll.hasClients) return clips;
+    final position = scroll.position;
+    if (!position.hasContentDimensions || !position.hasViewportDimension ||
+        axis.perFrame <= 0) {
+      return clips;
+    }
+    final width = position.viewportDimension;
+    final end = max(0.0, axis.width - width);
+    var left = position.pixels;
+    if (scroll is ZoomAnchoredScrollController) {
+      if (scroll.pendingPixels case final offset?) {
+        left = offset;
+      } else if (scroll.anchor case final anchor?) {
+        left = zoomAnchorOffset(anchor, viewportDimension: width,
+            minScrollExtent: 0, maxScrollExtent: end);
+      }
+    }
+    left = axis.viewLeft(left.clamp(0, end), width);
+    final startFrame = axis.frameAtExact(left - 12);
+    final endFrame = axis.frameAtExact(left + width + 12);
+    final (first, last) = window(min(startFrame, endFrame).floor() - travel,
+        max(startFrame, endFrame).ceil() + travel);
+    if (first == 0 && last == clips.length) return clips;
+    return clips.sublist(first, last);
+  }
+}
+
 /// The stretches of a collapsed Sequence layer's bar that no clip covers.
 ///
 /// A Sequence layer's bar runs from its first clip to its last, and the gaps
 /// in between render transparent — they are legal, and never closed for you.
-/// This washes the gaps out, the same idea as the faint outline a trimmed
-/// footage layer draws over the source it is not using: the bar says what is
-/// there, and what is only reserved.
+/// Shut, that used to be invisible: the bar read as solid footage all the way
+/// across. This washes the gaps out, the same idea as the faint outline a
+/// trimmed footage layer draws over the source it is not using: the
+/// bar says what is there, and what is only reserved.
 class SequenceGapsPainter extends CustomPainter {
   final List<BridgeClip> clips;
   final TimelineAxis axis;
@@ -5114,32 +5394,78 @@ class SequenceGapsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (clips.isEmpty) return;
-    final spans = [
-      for (final c in clips)
-        (
-          axis.xOf(c.startFrame.toInt()) - left,
-          axis.xOf(c.endFrame.toInt()) - left
-        ),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-
-    final paint = Paint()..color = ink.withValues(alpha: 0.55);
-    var x = 0.0;
-    for (final (start, end) in spans) {
+    final paint = Paint()..color = ink;
+    final view = canvas.getLocalClipBounds().intersect(Offset.zero & size);
+    if (view.isEmpty) return;
+    final ordered = TimelineClipWindow.of(clips);
+    final (first, last) = ordered.window(
+        axis.frameAtExact(left + view.left - 1).floor(),
+        axis.frameAtExact(left + view.right + 1).ceil());
+    var x = view.left;
+    for (var i = first; i < last; i++) {
+      final clip = ordered.clips[i];
+      final start = axis.xOf(clip.startFrame) - left;
+      if (start >= view.right) break;
       if (start > x) {
-        canvas.drawRect(
-            Rect.fromLTRB(x, 0, start.clamp(0.0, size.width), size.height),
-            paint);
+        canvas.drawRect(Rect.fromLTRB(x, 0, start, size.height), paint);
       }
+      if (start > 0) {
+        canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
+      }
+      final end = axis.xOf(clip.endFrame) - left;
       if (end > x) x = end;
     }
-    if (x < size.width) {
-      canvas.drawRect(
-          Rect.fromLTRB(x.clamp(0.0, size.width), 0, size.width, size.height),
-          paint);
+    if (x < view.right) {
+      canvas.drawRect(Rect.fromLTRB(x, 0, view.right, size.height), paint);
     }
   }
 
   @override
   bool shouldRepaint(SequenceGapsPainter old) =>
-      old.clips != clips || old.left != left || old.ink != ink;
+      old.clips != clips || old.axis != axis || old.left != left || old.ink != ink;
+
+  @override
+  bool? hitTest(Offset position) => false;
+}
+
+class _ExportRuler extends StatelessWidget {
+  const _ExportRuler({required this.comp,required this.axis,required this.cache});
+  final CompositionReference comp;
+  final TimelineAxis axis;
+  final Widget cache;
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = context.read<LumitUiState?>();
+    if (ui == null || ui.workspace.activePreset != WorkspacePreset.export) return cache;
+    final d = ui.exportSession.delivery;
+    return ListenableBuilder(listenable:d,builder:(context,_) {
+      final item = d.active;
+      if (item == null || item.comp!=comp.internalid || d.total==0) return cache;
+      final info = item.activity;
+      final first = info?.first ?? item.rangeStartFrame;
+      final end = info?.end ?? item.rangeEndFrame;
+      if (first < 0 || end <= first) return cache;
+      final scope = ThemeScope.of(context);
+      final t = scope.theme;
+      final motion = scope.motion.slide;
+      final start = axis.xOf(first);
+      final width = axis.xOf(end)-start;
+      return TweenAnimationBuilder<double>(
+        key: ValueKey(item.id),
+        tween: Tween(end:d.fraction),
+        duration:motion.duration,curve:motion.curve,
+        builder:(context,amount,_)=>Stack(fit:StackFit.expand,children:[
+          Positioned(left:start,width:width,top:0,bottom:0,
+              child:ColoredBox(color:t.textMuted.withValues(alpha:0.22))),
+          if(info!=null && info.revision>0 && info.previous>info.kept && !d.checking)
+            Positioned(left:start+width*info.kept/d.total,
+              width:width*(info.previous-info.kept).clamp(0,d.total-info.kept.clamp(0,d.total))/d.total,top:0,bottom:0,
+              child:ColoredBox(color:t.animated.withValues(alpha:0.50))),
+          Positioned(left:start,width:width*amount.clamp(0,1),top:0,bottom:0,
+              child:ColoredBox(color:t.textPrimary)),
+        ]),
+      );
+    });
+  }
 }

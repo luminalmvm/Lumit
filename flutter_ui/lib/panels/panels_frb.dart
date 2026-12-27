@@ -1,5 +1,8 @@
 
 import 'package:flutter/widgets.dart';
+import '../shell/export_controls.dart';
+import '../shell/export_dialog_frb.dart' show ExportSettingsPanel;
+import '../shell/export_queue_frb.dart' show ExportQueuePanel;
 import 'package:lumit_flutter/main.dart' show LumitUiState;
 import 'package:lumit_flutter/panels/debug_panel.dart';
 import 'package:provider/provider.dart';
@@ -8,7 +11,6 @@ import '../state/dock.dart';
 import '../widgets/controls.dart' show ValueTabScope;
 import 'align_panel.dart';
 import 'audio_panel_frb.dart';
-import 'audio_timeline_panel_frb.dart';
 import 'cut_timeline_panel_frb.dart';
 import 'easing_panel_frb.dart';
 import 'effect_controls_panel_frb.dart';
@@ -44,6 +46,7 @@ const Set<Panel> _changing = {
   Panel.effectControls,
   Panel.properties,
   Panel.effectsAndPresets,
+  Panel.presets,
   Panel.grade,
   Panel.gallery,
   Panel.gradeNodes,
@@ -122,11 +125,20 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
       // pane is what tells it which views it holds.
-      Panel.viewer => ViewerPanelFrb(pane: pane),
+      Panel.viewer => pane.instance == 0 ? LayoutBuilder(
+        builder: (context, size) => Column(children: [
+          Expanded(child: ViewerPanelFrb(pane: pane)),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
+            child: const ExportControls(),
+          ),
+        ]),
+      ) : ViewerPanelFrb(pane: pane),
       Panel.timeline => const TimelinePanelFrb(),
       Panel.effectControls => const EffectControlsPanelFrb(),
       Panel.properties => const PropertiesPanelFrb(),
       Panel.effectsAndPresets => const EffectsPresetsPanelFrb(),
+      Panel.presets => const PresetsPanelFrb(),
       Panel.scopes => ScopesPanelFrb(instance: pane.instance),
       Panel.grade => const GradePanelFrb(),
       Panel.gallery => const GalleryPanelFrb(),
@@ -138,7 +150,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.node => const NodePanelFrb(),
       Panel.mixer => const MixerPanelFrb(),
       Panel.audio => const AudioPanelFrb(),
-      Panel.audioTimeline => const AudioTimelinePanelFrb(),
+      Panel.audioTimeline => const CutTimelinePanelFrb(audio: true),
       Panel.cutTimeline => const CutTimelinePanelFrb(),
       Panel.text => const TextPanelFrb(),
       Panel.paragraph => const ParagraphPanelFrb(),
@@ -150,6 +162,8 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.graphicsTemplate => const TemplatePanelFrb(),
       Panel.transcript => const TranscriptPanelFrb(),
       Panel.align => const AlignPanel(),
+      Panel.exportSettings => const ExportSettingsPanel(),
+      Panel.exportQueue => const ExportQueuePanel(),
       Panel.debug => const DebugPanel(),
       Panel.extension => ExtensionPanel(slot: pane.instance),
     };

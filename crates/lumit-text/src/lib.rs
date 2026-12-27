@@ -76,11 +76,12 @@ impl<'a> TextBlock<'a> {
         }
     }
 
-    /// One unstyled line, which draws as every Text layer drew before there
-    /// was a style, so old projects and their cached frames stay as they were.
     fn plain(&self) -> bool {
         let unstyled = self.style.is_default() && self.paragraph.is_default();
-        unstyled && !self.boxed && !self.text.contains(['\n', '\r', '\t'])
+        unstyled
+            && !self.boxed
+            && !self.text.contains(lumit_core::text::emoji::candidate)
+            && !self.text.contains(['\n', '\r', '\t'])
     }
 }
 

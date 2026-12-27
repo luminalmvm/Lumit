@@ -28,6 +28,12 @@ pub struct DynamicEase {
     pub direction: EaseDirection,
     pub amplitude: f64,
     pub period: f64,
+    #[serde(default = "default_damping")]
+    pub damping: f64,
+}
+
+fn default_damping() -> f64 {
+    10.0
 }
 
 const BACK_STRENGTH: f64 = 1.70158;
@@ -42,6 +48,7 @@ impl DynamicEase {
             direction,
             amplitude: 1.0,
             period: 0.3,
+            damping: default_damping(),
         }
     }
 
@@ -105,7 +112,9 @@ impl DynamicEase {
     fn elastic(self, u: f64) -> f64 {
         let a = self.amplitude.max(1.0);
         let p = self.elastic_period();
-        let decay = |x: f64| (2f64.powf(-10.0 * x) - 2f64.powi(-10)) / (1.0 - 2f64.powi(-10));
+        let damping = self.damping.clamp(0.1, 30.0);
+        let floor = 2f64.powf(-damping);
+        let decay = |x: f64| (2f64.powf(-damping * x) - floor) / (1.0 - floor);
         let out_e = |u: f64, p: f64| {
             let s = p / TAU * (1.0 / a).asin();
             a * decay(u) * ((u - s) * TAU / p).sin() + 1.0
@@ -117,6 +126,13 @@ impl DynamicEase {
             EaseDirection::InOut if u < 0.5 => 0.5 * in_e(2.0 * u, 2.0 * p),
             EaseDirection::InOut => 0.5 * out_e(2.0 * u - 1.0, 2.0 * p) + 0.5,
         }
+    }
+
+    #[must_use]
+    pub fn slope_at(self, u: f64) -> f64 {
+        let h = 1e-4;
+        let (lo, hi) = ((u - h).max(0.0), (u + h).min(1.0));
+        (self.shape(hi) - self.shape(lo)) / (hi - lo)
     }
 
     fn one_sided_slope(self, u: f64, h: f64) -> f64 {

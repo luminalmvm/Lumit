@@ -62,10 +62,20 @@ const _bannedWordIsAnotherSense = {
   'keyMoveClipsDownATrack',
   'keyMinimiseEveryTrackOrRestoreThem',
   'cutRefusedLocked',
-  'cutSoundOnItsOwnTrack',
   'cutRefusedBusTrack',
   'clipColourFromTrack',
   'cutSelectTrack',
+  'cutTrackHeightWheel',
+  'cutInsertAudioTrack',
+  'cutInsertVideoTrack',
+  'cutMicTarget',
+  'cutMicDifferentLayer',
+  'keyNewSequenceLayer',
+  'keyNewAudioLayer',
+  'cutSoundOnItsOwnTrack',
+  'cutNewVideoDestination',
+  'cutNewAudioDestination',
+  'captionsUseTrackStyle',
 };
 
 Map<String, dynamic> _arb() =>

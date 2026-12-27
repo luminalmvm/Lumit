@@ -46,7 +46,8 @@ pub(crate) fn feed_own_moments(
     }
     h.update(b"own-moments/");
     for m in times {
-        let seen = (comp, m.beside(t));
+        let (whole, seen_at) = clocks.seen_then(comp, &m, t);
+        let seen = (&*whole, seen_at);
         let (tau, comp) = (m.time, &*clocks.on_clock(comp, m.on));
         crate::lights::feed_view_then(h, doc, seen, (comp, tau), stamper);
         feed_f64(h, tau);

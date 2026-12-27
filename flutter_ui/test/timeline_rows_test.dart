@@ -68,7 +68,7 @@ void main() {
         keyed(3),
         heading('transform', 1),
       ];
-      final shut = withHeadingsShut(rows, {'effects'});
+      final shut = withRevealFolds(rows, {'effects':false}, 'layer');
       expect(shut, hasLength(2));
       expect(keysOfRows((shut.first as FoldGroupRow).inside), hasLength(1));
     });
@@ -157,6 +157,7 @@ void main() {
         unit: BridgeUnit.raw,
         derived: false);
     final info = BridgeEffectInstanceInfo(
+      transformCrop: false,
         id: fxId,
         name: 'lumit.glow',
         enabled: true,

@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;
 
@@ -39,6 +40,7 @@ struct Kernels {
     working: wgpu::TextureFormat,
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub(super) fn build(ctx: &GpuContext) {
     drop(Kernels::new(ctx));
 }
@@ -84,7 +86,7 @@ impl Kernels {
             let whole = ctx.effect_layout(label, &[&layout]);
             let pipe = ctx
                 .device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&whole),
                     module: &module,
@@ -93,7 +95,7 @@ impl Kernels {
                         zero_initialize_workgroup_memory: false,
                         ..Default::default()
                     },
-                    cache: ctx.pipeline_cache(),
+                    cache: None,
                 });
             Pass { layout, pipe }
         };

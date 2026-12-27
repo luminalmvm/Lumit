@@ -90,7 +90,9 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let Some(mut s) = state.sharpen.take() else {
         return false;
     };
-    s.scrub = false;
+    if s.scrub && !dragged() && s.steps.len() > 1 {
+        s.steps.remove(0);
+    }
     if s.steps.is_empty() || s.stage.is_some_and(|at| !still_staged(state, at)) {
         return false;
     }
@@ -102,7 +104,11 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let shown = state.refusals.shown;
     let yields = state.renderer.frames_yielded();
     let before = super::over_budget::mark(state);
-    watched(state, stream, s.frame, false, |state, stream| {
+    let measure = s.stage.is_none() && !s.reduced && s.steps.is_empty() && !dragged();
+    if measure {
+        state.pending_measure = None;
+    }
+    watched(state, stream, s.frame, measure, |state, stream| {
         publish_frame(
             state,
             s.comp.id,
@@ -124,11 +130,13 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
         s.retried = true;
     }
     if stopped || yielded {
+        s.scrub = false;
         s.steps.insert(0, step);
     }
     if let Some(by) = super::over_budget::smaller(state, before).filter(|_| !s.reduced) {
         s.steps = vec![(scale / by as f32, document, false, Duration::ZERO)];
         s.reduced = true;
+        s.scrub = false;
     } else {
         let (revision, can_undo) = revision(state);
         super::over_budget::tell(state, stream, before, revision, s.comp.id, can_undo);
@@ -159,7 +167,7 @@ pub(super) fn take<T>(
     taken
 }
 
-fn dragged() -> bool {
+pub(super) fn dragged() -> bool {
     crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -218,6 +226,7 @@ pub(super) fn still_size(
     req: &super::RenderCompRequest,
     document: &Arc<lumit_core::model::Document>,
     cacheable: bool,
+    draft: bool,
     revision: u64,
 ) -> StillSize {
     let now = Instant::now();
@@ -227,23 +236,25 @@ pub(super) fn still_size(
         crate::preview_size::still_asked(comp, view, scale, req.frame, revision, now);
     let edited = edited && req.active && cacheable;
     let quality = super::still_quality(scale);
-    if recent
+    state.pending_measure = None;
+    let moving = dragged() && !draft;
+    let measure = !moving && (!recent || state.renderer.batched_frame_timings());
+    if !measure
         && crate::profiling::wanted()
         && crate::preview_size::measured_later(comp, view, scale)
     {
         state.pending_measure = Some((comp, req.frame, quality));
     }
     let limit = crate::realtime::drag_limit();
-    let adaptive = cacheable && !crate::realtime::full_res_drags();
-    let divisor = if adaptive && edited {
-        crate::preview_size::edit_divisor(comp, view, scale, limit)
-    } else if adaptive && scrubbing {
+    let divisor = if moving && !crate::realtime::full_res_drags() {
         crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
+    } else if edited && !crate::realtime::full_res_drags() {
+        crate::preview_size::edit_divisor(comp, view, scale, limit)
     } else {
         1
     };
     let held = |state: &mut WorkerState| {
-        if !crate::framecache::caching::on()
+        if !cacheable
             || (state.renderer.frame_texture_stats().2 == 0 && crate::framecache::stats().2 == 0)
         {
             return false;
@@ -268,9 +279,9 @@ pub(super) fn still_size(
         } else {
             divisor
         },
-        measure: !recent,
+        measure,
         edited,
-        scrubbing,
+        scrubbing: scrubbing || moving,
     }
 }
 
@@ -309,7 +320,7 @@ pub(super) fn after_still(
         if size.edited && s.steps.len() > 1 {
             s.steps.remove(0);
         }
-        s.scrub = dragged();
+        s.scrub = size.scrubbing && divisor > 1 || dragged();
     }
 }
 
@@ -345,6 +356,9 @@ pub(super) fn after_yield(
 
 #[frb(ignore)]
 pub(super) fn measure(state: &mut WorkerState) {
+    if dragged() || state.sharpen.is_some() {
+        return;
+    }
     let Some((comp, _, quality)) = state.pending_measure else {
         return;
     };
@@ -368,12 +382,12 @@ pub(super) fn measure(state: &mut WorkerState) {
 }
 
 #[frb(ignore)]
-pub(super) fn fill_lull(state: &WorkerState) -> Option<Duration> {
+pub(super) fn fill_lull(state: &WorkerState) -> Duration {
     match &state.last_shown {
         Some((view, comp, _, scale)) => {
             crate::preview_size::fill_lull(comp.id, *view, *scale, revision(state).0)
         }
-        None => Some(Duration::from_millis(200)),
+        None => Duration::from_millis(200),
     }
 }
 

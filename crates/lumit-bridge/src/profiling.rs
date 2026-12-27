@@ -4,9 +4,7 @@
 //!
 //! The render-time indicators — the Timeline's column, the numbers on the
 //! effect rows — are only worth their cost while something is showing them.
-//! Measuring a frame makes the processor wait for the graphics card at every
-//! layer and every effect (see `lumit_render::profile`), which is exactly the
-//! overlap a fast preview depends on. So the frontend says when it wants the
+//! The frontend says when it wants the
 //! numbers, and the worker reads that wish before each frame. A frame a tier
 //! already holds is served regardless, and measured on the idle turn after:
 //! the picture never waits for its own numbers.

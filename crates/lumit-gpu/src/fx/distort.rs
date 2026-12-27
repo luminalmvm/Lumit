@@ -10,7 +10,7 @@
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{source_bounded_output, work_texture, FxEngine};
 
 /// One resolved Turbulent displace (docs/08 §3.38). Mirrors
 /// `lumit_core::fx::cpu::TurbulentDisplaceParams` with its `FractalField`
@@ -553,7 +553,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &CornerPinOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-corner-pin-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-corner-pin-out");
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         self.dispatch_matted(
             ctx,

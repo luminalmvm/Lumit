@@ -27,6 +27,7 @@ pub(crate) fn merged(planned: Vec<CompJob>) -> Vec<CompJob> {
             jobs.push(job);
             continue;
         };
+        same.needs_host |= job.needs_host;
         for s in job.shutter {
             if same
                 .shutter
@@ -127,7 +128,7 @@ pub(crate) fn pixels_on_clock<'a>(
             continue;
         };
         let placed = lp.placed_at(lt, frame_lt);
-        let offset = crate::plan::moment_offset(lt, frame_lt, graph_dt);
+        let offset = crate::plan::moments::moment_offset(lt, frame_lt, graph_dt);
         let moment = placed
             .shutter
             .iter()

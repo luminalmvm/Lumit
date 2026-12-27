@@ -98,6 +98,35 @@ fn a_fade_is_an_eased_pair_that_leaves_the_rest_of_the_curve_alone() {
 }
 
 #[test]
+fn evaluate_speed_is_the_exact_derivative() {
+    let lin = [
+        key(rat(0, 1), 0.0, SideInterp::Linear),
+        key(rat(1, 1), 10.0, SideInterp::Linear),
+    ];
+    assert!((evaluate_speed_span(&lin, 0, 0.5) - 10.0).abs() < 1e-9);
+
+    let ease = [
+        key(rat(0, 1), 0.0, EASY_EASE),
+        key(rat(1, 1), 10.0, EASY_EASE),
+    ];
+    let (start, middle) = (
+        evaluate_speed_span(&ease, 0, 0.02),
+        evaluate_speed_span(&ease, 0, 0.5),
+    );
+    assert!((0.0..2.0).contains(&start) && start < middle * 0.2);
+    assert!((middle - 15.0).abs() < 1e-6);
+    for &t in &[0.15_f64, 0.4, 0.6, 0.85] {
+        let h = 1e-4;
+        let fd = (evaluate(&ease, t + h).unwrap() - evaluate(&ease, t - h).unwrap()) / (2.0 * h);
+        assert!(
+            (evaluate_speed_span(&ease, 0, t) - fd).abs() < 1e-3,
+            "at t={t}: analytic {} vs finite {fd}",
+            evaluate_speed_span(&ease, 0, t)
+        );
+    }
+}
+
+#[test]
 fn linear_hold_and_clamping() {
     let keys = [
         key(rat(0, 1), 0.0, SideInterp::Linear),
@@ -514,6 +543,9 @@ fn dynamic_spans_follow_their_shape_and_bake_to_the_same_curve() {
     assert!((shape(K::Bounce, D::In, 0.5) - 0.234375).abs() < 1e-12);
     assert!((shape(K::Bounce, D::InOut, 0.25) - 0.1171875).abs() < 1e-12);
     assert!((shape(K::Elastic, D::Out, 0.5) - (1.0 + 31.0 / 2046.0)).abs() < 1e-12);
+    let mut spring = DynamicEase::new(K::Elastic, D::Out);
+    spring.damping = 4.0;
+    assert!((spring.shape(0.5) - 1.1).abs() < 1e-12);
 
     for kind in [K::Back, K::Bounce, K::Elastic] {
         for direction in [D::In, D::Out, D::InOut] {

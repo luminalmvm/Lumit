@@ -92,6 +92,8 @@ void main() {
         (tester) async {
       final p = freshProject();
       await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('fx-group-transitions')));
+      await tester.pumpAndSettle();
 
       expect(find.text('Example/Distort'), findsOneWidget);
       expect(find.byKey(const ValueKey('fx-item-ofx:com.example.wobbler')),
@@ -125,7 +127,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       layer.addEffect(name: 'blur');
       layer.loadPreset(
