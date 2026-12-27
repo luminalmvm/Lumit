@@ -41,11 +41,16 @@ pub(super) fn permitted(out: &Path) -> Result<(), String> {
     if lumit_core::connections::permits(out) {
         return Ok(());
     }
-    Err(format!(
-        "{}: {}",
-        out.display(),
-        std::io::ErrorKind::PermissionDenied
-    ))
+    Err(
+        match out.to_str().and_then(lumit_core::connections::computer) {
+            Some(host) => format!(r"\\{} isn't in Allowed computers", host.name),
+            None => format!(
+                "{}: {}",
+                out.display(),
+                std::io::ErrorKind::PermissionDenied
+            ),
+        },
+    )
 }
 
 pub fn refuse<'a>(
@@ -156,6 +161,19 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn an_export_to_another_computer_that_is_not_allowed_names_it() {
+        let (doc, comp) = solid_doc(32, 16);
+        let out = Path::new(r"\\gone.invalid\exports\shot.mp4");
+        let why = refused(
+            &doc,
+            comp,
+            out,
+            spec(ExportFormat::Video(VideoCodec::H264), 32, 16),
+        );
+        assert!(why.starts_with(r"\\gone.invalid "), "{why}");
     }
 
     #[test]

@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
-static SETTINGS: Mutex<()> = Mutex::new(());
+static UNSAVED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 fn folder() -> Option<PathBuf> {
     Some(
@@ -36,60 +36,96 @@ fn read(folder: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-pub fn known() -> Vec<String> {
-    let _guard = SETTINGS
+fn unsaved() -> MutexGuard<'static, BTreeSet<String>> {
+    UNSAVED
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let names = folder().map_or_else(BTreeSet::new, |dir| read(&dir));
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn list(unsaved: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut names = folder().map_or_else(BTreeSet::new, |dir| read(&dir));
+    names.extend(unsaved.iter().cloned());
+    names
+}
+
+fn save(unsaved: &mut BTreeSet<String>) -> io::Result<()> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    fs::create_dir_all(&folder)?;
+    while let Some(name) = unsaved.first() {
+        fs::write(record(&folder, name), name)?;
+        unsaved.pop_first();
+    }
+    Ok(())
+}
+
+pub fn known() -> Vec<String> {
+    let unsaved = unsaved();
+    let names = list(&unsaved);
     set_known(names.clone());
     names.into_iter().collect()
 }
 
-pub fn picked<'a>(paths: impl IntoIterator<Item = &'a str>) -> io::Result<bool> {
+pub fn picked<'a>(paths: impl IntoIterator<Item = &'a str>) -> bool {
     let names: BTreeSet<_> = paths
         .into_iter()
         .filter_map(computer)
         .map(|host| key(&host.name))
         .collect();
     if names.is_empty() {
-        return Ok(false);
+        return false;
     }
-    let _guard = SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-    fs::create_dir_all(&folder)?;
-    let mut known = read(&folder);
-    let mut changed = false;
-    for name in names {
-        if !known.contains(&name) {
-            fs::write(record(&folder, &name), &name)?;
-            known.insert(name);
-            changed = true;
+    let mut unsaved = unsaved();
+    let mut known = list(&unsaved);
+    let new: Vec<_> = names
+        .into_iter()
+        .filter(|name| known.insert(name.clone()))
+        .collect();
+    let changed = !new.is_empty();
+    set_known(known);
+    unsaved.extend(new);
+    let _ = save(&mut unsaved);
+    changed
+}
+
+pub fn start<'a>(chosen: impl IntoIterator<Item = &'a str>) {
+    let done = folder().map(|dir| dir.join("chosen"));
+    if !done.as_deref().is_some_and(Path::exists) {
+        picked(chosen);
+        if let (Ok(()), Some(done)) = (save(&mut unsaved()), done) {
+            let _ = fs::write(done, "");
         }
     }
-    set_known(known);
-    Ok(changed)
+    known();
 }
 
 pub fn forget(name: &str) -> io::Result<Vec<String>> {
-    let _guard = SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-    match fs::remove_file(record(&folder, &key(name))) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        other => other?,
+    let mut unsaved = unsaved();
+    let name = key(name);
+    let unwritten = unsaved.remove(&name);
+    let removed = folder().map_or(Ok(()), |dir| fs::remove_file(record(&dir, &name)));
+    if let Err(e) = removed {
+        if !unwritten && e.kind() != io::ErrorKind::NotFound {
+            return Err(e);
+        }
     }
-    let names = read(&folder);
+    let names = list(&unsaved);
     set_known(names.clone());
     Ok(names.into_iter().collect())
 }
 
 #[must_use]
 pub fn opening(path: &Path) -> Option<PathBuf> {
-    if !matches!(picked(path.to_str()), Ok(true)) {
+    if !picked(path.to_str()) {
         known();
+    }
+    behind_link(path.to_path_buf())
+}
+
+#[must_use]
+pub fn chosen_before(path: &Path) -> Option<PathBuf> {
+    known();
+    if !permits(path) {
+        return None;
     }
     behind_link(path.to_path_buf())
 }

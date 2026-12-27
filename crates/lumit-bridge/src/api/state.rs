@@ -792,7 +792,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let Some(path) = lumit_project::connections::opening(Path::new(path)) else {
+        let Some(path) = lumit_project::connections::chosen_before(Path::new(path)) else {
             return Ok(BridgeOpened::NotOpened);
         };
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {

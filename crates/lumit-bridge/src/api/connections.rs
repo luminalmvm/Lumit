@@ -21,6 +21,13 @@ pub fn known_computers() -> Vec<String> {
     connections::known()
 }
 
+pub fn start_computers(chosen: Vec<String>) {
+    let export = crate::export::defaults_get().folder;
+    let extensions = lumit_project::plugins::PluginPrefs::load_default().extension_folders;
+    let chosen = chosen.iter().chain([&export]).map(String::as_str);
+    connections::start(chosen.chain(extensions.iter().filter_map(|folder| folder.to_str())));
+}
+
 pub fn forget_computer(name: String) -> Result<Vec<String>, BridgeError> {
     let list = connections::forget(&name).map_err(|_| BridgeError::WriteFailed)?;
     if let Some(project) = LumitBridgeState::get_current_project()? {
@@ -30,9 +37,7 @@ pub fn forget_computer(name: String) -> Result<Vec<String>, BridgeError> {
 }
 
 pub fn picked_files(paths: Vec<String>) -> Result<(), BridgeError> {
-    if connections::picked(paths.iter().map(String::as_str))
-        .map_err(|_| BridgeError::WriteFailed)?
-    {
+    if connections::picked(paths.iter().map(String::as_str)) {
         if let Some(project) = LumitBridgeState::get_current_project()? {
             let names: Vec<_> = paths
                 .iter()
@@ -92,8 +97,7 @@ impl ProjectReference {
         let Some(request) = pending(&doc).into_iter().find(|r| r.name == name) else {
             return Ok(());
         };
-        connections::picked(request.files.iter().map(String::as_str))
-            .map_err(|_| BridgeError::WriteFailed)?;
+        connections::picked(request.files.iter().map(String::as_str));
         refresh(self, &[name])
     }
 }

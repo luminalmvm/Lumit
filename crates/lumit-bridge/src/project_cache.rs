@@ -167,7 +167,7 @@ mod tests {
             root.starts_with(folder)
         };
         assert!(!away());
-        picked([folder]).unwrap();
+        picked([folder]);
         assert!(away());
         forget("scratch.invalid").unwrap();
         assert!(!away());

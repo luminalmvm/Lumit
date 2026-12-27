@@ -64,18 +64,20 @@ Lumit starts with the computer holding the most files. **Not now** stops
 the questions until you open the project again. Click a missing file's badge
 in the Project panel to ask again for that computer.
 
-The question names the computer, its port if there is one, and the shared folder
-when its name is short and plain. A computer name with letters outside A to Z
-is followed by its `xn--` form.
+The question names the computer, its port if there is one, and
+the shared folder when its name is short and plain. A computer name with
+letters outside A to Z is followed by its plain-letter form, which starts
+`xn--`.
 
 Lumit already knows the computer holding the project and any computer you
-choose a file or folder from. Drives with a letter and mounted volumes are
-already connected. To remove a computer, go to **Settings ▸ General ▸ Allowed computers**.
+choose a file or folder from or type on the command line. Drives with a letter
+and mounted volumes are already connected. To remove a computer, go to
+**Settings ▸ General ▸ Allowed computers**.
 
 A symbolic link to a project on an unknown computer does not open.
 
-A command-line render or background export leaves files on an unknown
-computer missing and reports their paths.
+An export from the command line leaves files on an unknown computer missing
+and names them. An export to a computer you removed stops and names it.
 
 ## Packed projects
 

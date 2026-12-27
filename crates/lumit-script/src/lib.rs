@@ -522,6 +522,10 @@ pub fn dispatch(host: &dyn Host, name: &str, args: Value) -> Result<Value, Scrip
     commands::run(host, None, name, args)
 }
 
+pub fn pack(host: &dyn Host, path: &Path, collect: bool) -> Result<Value, ScriptError> {
+    commands::project::pack_to(host, None, reach::permitted(path)?, collect)
+}
+
 pub fn dispatch_without_files(
     host: &dyn Host,
     name: &str,

@@ -31,18 +31,11 @@ pub(crate) struct Reach {
 /// device, a stream of a file or a raw system path is refused, by its text
 /// alone.
 pub(crate) fn plain(path: &Path) -> Result<&Path, ScriptError> {
-    let refused = || {
-        ScriptError::BadArgs(format!(
-            "{} is not a file on this computer.",
-            path.display()
-        ))
-    };
-    let text = path.to_string_lossy();
-    if text.is_empty() || text.contains('\0') || !lumit_core::connections::permits(path) {
-        return Err(refused());
-    }
+    permitted(path)?;
     #[cfg(windows)]
     {
+        let refused = || refused(path);
+        let text = path.to_string_lossy();
         let separator = |c: char| c == '\\' || c == '/';
         let mut chars = text.chars();
         // \\server, \\?\ and \\.\ all start with two separators, and \??\
@@ -66,6 +59,21 @@ pub(crate) fn plain(path: &Path) -> Result<&Path, ScriptError> {
                 return Err(refused());
             }
         }
+    }
+    Ok(path)
+}
+
+fn refused(path: &Path) -> ScriptError {
+    ScriptError::BadArgs(format!(
+        "{} is not a file on this computer.",
+        path.display()
+    ))
+}
+
+pub(crate) fn permitted(path: &Path) -> Result<&Path, ScriptError> {
+    let text = path.to_string_lossy();
+    if text.is_empty() || text.contains('\0') || !lumit_core::connections::permits(path) {
+        return Err(refused(path));
     }
     Ok(path)
 }

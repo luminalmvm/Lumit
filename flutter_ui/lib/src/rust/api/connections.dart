@@ -12,6 +12,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<List<String>> knownComputers() =>
     BridgeLib.instance.api.crateApiConnectionsKnownComputers();
 
+Future<void> startComputers({required List<String> chosen}) =>
+    BridgeLib.instance.api.crateApiConnectionsStartComputers(chosen: chosen);
+
 Future<List<String>> forgetComputer({required String name}) =>
     BridgeLib.instance.api.crateApiConnectionsForgetComputer(name: name);
 

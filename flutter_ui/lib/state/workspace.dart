@@ -1480,6 +1480,17 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
+  List<String> get chosenPaths => [
+        projectTemplate,
+        titleTemplate,
+        scriptsFolder,
+        blenderPath,
+        performance.diskCacheFolder ?? '',
+        ...remoteFolders,
+        ...eventScripts.values,
+        for (final folders in extensionFolders.values) ...folders,
+      ];
+
   static const int maxShareHosted = 16;
 
   /// For each project this machine has shared and not stopped sharing, by the

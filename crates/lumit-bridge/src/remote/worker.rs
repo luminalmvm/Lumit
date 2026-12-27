@@ -835,7 +835,9 @@ fn kept_path(file: &str, codec: &str) -> String {
             .unwrap_or_else(std::env::temp_dir)
             .join("Lumit")
     };
-    let _ = std::fs::create_dir_all(&folder);
+    if lumit_core::connections::permits(&folder) {
+        let _ = std::fs::create_dir_all(&folder);
+    }
     let path = folder.join(file).to_string_lossy().into_owned();
     let burn = crate::api::export::BridgeCaptionsOut::Burn;
     if crate::export::taken::path_taken(&path, codec, burn, &[]) {

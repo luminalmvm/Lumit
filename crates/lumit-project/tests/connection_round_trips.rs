@@ -55,7 +55,7 @@ fn removing_a_computer_after_import_keeps_the_location() {
     let dir = tempfile::tempdir().unwrap();
     let mut doc = Document::new();
     let file = r"\\stage.invalid\media\shot.wav";
-    picked([file]).unwrap();
+    picked([file]);
     let id = add(&mut doc, media("shot.wav", file));
     let mut expected = doc.clone();
     expected.packed_ref_mut(id).unwrap().relative_path = file.into();
@@ -96,7 +96,7 @@ fn a_replacement_on_another_drive_supersedes_the_old_share() {
 fn removing_a_computer_between_undo_and_redo_keeps_the_choice() {
     let dir = tempfile::tempdir().unwrap();
     let file = r"\\grade.invalid\media\show.ocio";
-    picked([file]).unwrap();
+    picked([file]);
     let store = DocumentStore::new(Document::new());
     store
         .commit(Op::SetColourConfig {

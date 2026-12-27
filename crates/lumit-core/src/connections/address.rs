@@ -97,7 +97,7 @@ pub(super) fn valid_name(s: &str) -> bool {
     s.len() <= 253
         && visible(s)
         && s.chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '$'))
         && !s.split('.').any(str::is_empty)
         && !["GLOBALROOT", "Global", "pipe"]
             .iter()

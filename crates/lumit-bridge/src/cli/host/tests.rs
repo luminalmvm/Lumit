@@ -215,3 +215,40 @@ fn rendering_without_a_window_reports_the_computer_and_never_substitutes_a_local
     assert!(media.absolute_path.is_empty());
     assert_eq!(media.relative_path, file);
 }
+
+#[test]
+fn a_typed_path_is_known_and_one_from_the_project_or_a_script_is_not() {
+    use crate::cli::{parse, remember_typed};
+    use lumit_core::connections::allowed;
+    let typed = |line: &str| {
+        let args = line.split(' ').map(std::ffi::OsString::from);
+        remember_typed(&parse(args.collect()).unwrap());
+    };
+    for line in [
+        r"export a.lum --out \\typed.invalid\s\a.mp4",
+        r"export a.lum --data \\typed.invalid\s\a.csv",
+        r"export a.lum --spec \\typed.invalid\s\a.json",
+        r"export \\typed.invalid\s\a.lum",
+        r"pack a.lum --out \\typed.invalid\s\a.lum",
+        r"run \\typed.invalid\s\a.js",
+        r"run a.js --project \\typed.invalid\s\a.lum",
+        r"run a.js --save-as \\typed.invalid\s\a.lum",
+        r"run a.js --arg file=\\typed.invalid\s\a.mov",
+        r"mcp --project \\typed.invalid\s\a.lum",
+    ] {
+        typed(line);
+        assert!(allowed(r"\\typed.invalid\s"), "{line}");
+        lumit_project::connections::forget("typed.invalid").unwrap();
+    }
+
+    let host = Headless::new_project();
+    for args in [
+        serde_json::json!({ "paths": [r"\\asked.invalid\s\a.mov"] }),
+        serde_json::json!({ "path": r"\\asked.invalid\s\a.lum" }),
+    ] {
+        for command in ["footage.import", "project.pack", "project.save"] {
+            assert!(lumit_script::dispatch(&host, command, args.clone()).is_err());
+        }
+    }
+    assert!(!allowed(r"\\asked.invalid\s"));
+}

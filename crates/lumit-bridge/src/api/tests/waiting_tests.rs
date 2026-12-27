@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::export::{export_poll, BridgeExportSpec, BridgeExportState};
 use crate::api::state::BridgeOpened;
-use lumit_core::connections::permits;
+use lumit_core::connections::{allowed, permits};
 use lumit_core::model::{Document, EffectValue, FileParam, ProxyRef};
 use lumit_core::template::{author, data::Table, feed, ControlKind, Target, Template};
 use lumit_media::{index::tests_support::fixture, sequence::MediaSource};
@@ -101,7 +101,7 @@ fn check() {
 
     let near = |name: &str| near.join(name).to_string_lossy().into_owned();
     let model = PathBuf::from(near("guarded-model.gltf"));
-    run(&folder.join("one"), &near, &model);
+    run(&folder.join("one"), &near, &model, true);
     let touched = seen.next();
     for name in FOOTAGE
         .into_iter()
@@ -113,7 +113,7 @@ fn check() {
 
     let away = |name: &str| format!(r"{AWAY}\{name}");
     let model = Path::new(MODEL_FOLDER).join("model.gltf");
-    run(&folder.join("two"), &away, &model);
+    run(&folder.join("two"), &away, &model, false);
     let elsewhere = away("guarded.lum");
     std::fs::copy(folder.join("two/scene.lum"), &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, folder.join("link.lum")).unwrap();
@@ -123,26 +123,49 @@ fn check() {
     let followed = !matches!(linked, BridgeOpened::NotOpened);
     asked.extend(seen.next());
 
-    if let Some(clip) = fixture(&folder) {
-        let queued = away("guarded-queued.mp4");
-        std::fs::copy(&clip, &queued).unwrap();
-        picked([queued.as_str()]).unwrap();
-        for file in [clip.to_str().unwrap(), &queued] {
-            proxy(file, &folder).unwrap();
-        }
-        forget("host.invalid").unwrap();
-        seen.next();
-        wait_for_proxies();
-        asked.extend(seen.next());
-        let _ = proxy(&queued, &folder);
-        wait_for_proxies();
-        asked.extend(seen.next());
+    let clip = clip(&folder);
+    let queued = away("guarded-queued.mp4");
+    std::fs::copy(&clip, &queued).unwrap();
+    picked([queued.as_str()]);
+    for file in [clip.to_str().unwrap(), &queued] {
+        proxy(file, &folder).unwrap();
     }
+    forget("host.invalid").unwrap();
+    seen.next();
+    wait_for_proxies();
+    asked.extend(seen.next());
+    let _ = proxy(&queued, &folder);
+    wait_for_proxies();
+    asked.extend(seen.next());
     asked.retain(|path| path.contains("host.invalid"));
     asked.sort();
     asked.dedup();
     assert!(asked.is_empty(), "{asked:#?}");
     assert!(!followed);
+    chosen_folders();
+}
+
+fn chosen_folders() {
+    let (saved, cache) = (r"\\saved.invalid\exports", r"\\cache.invalid\lumit");
+    let mut defaults = crate::export::defaults_get();
+    defaults.folder = saved.into();
+    crate::export::defaults_set(&defaults).unwrap();
+    let start = || crate::api::connections::start_computers(vec![cache.into()]);
+    start();
+    assert!(allowed(saved) && allowed(cache));
+    forget("saved.invalid").unwrap();
+    start();
+    assert!(!allowed(saved) && allowed(cache));
+}
+
+fn clip(folder: &Path) -> PathBuf {
+    fixture(folder).expect("FFmpeg made no clip")
+}
+
+fn worked<T, E: std::fmt::Debug>(near: bool, done: Result<T, E>) {
+    if let (true, Err(error)) = (near, done) {
+        panic!("{error:?}");
+    }
 }
 
 fn proxy(file: &str, folder: &Path) -> Result<(), String> {
@@ -176,10 +199,9 @@ fn write_files(near: &Path) {
     ] {
         std::fs::write(near.join(name), &picture).unwrap();
     }
-    if let Some(clip) = fixture(near) {
-        for name in ["guarded-clip.mp4", PROXY] {
-            std::fs::copy(&clip, near.join(name)).unwrap();
-        }
+    let clip = clip(near);
+    for name in ["guarded-clip.mp4", PROXY] {
+        std::fs::copy(&clip, near.join(name)).unwrap();
     }
     for name in FOOTAGE
         .into_iter()
@@ -332,7 +354,7 @@ fn opened(file: &Path) -> ProjectReference {
     }
 }
 
-fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path) {
+fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) {
     let file = write_project(folder, at);
     let text = |name: &str| folder.join(name).to_string_lossy().into_owned();
     let project = opened(&file);
@@ -368,7 +390,8 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path) {
     for proxies in [true, false] {
         project.set_use_proxies(proxies).unwrap();
         let out = folder.join(format!("{proxies}.png"));
-        let _ = crate::render::save_frame(&document(&project), scene.id, 0, 0.1, &out, &stop);
+        let still = crate::render::save_frame(&document(&project), scene.id, 0, 0.1, &out, &stop);
+        worked(near, still);
         let spec = BridgeExportSpec {
             width: 64,
             height: 36,
@@ -377,11 +400,17 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path) {
             use_proxies: proxies,
             ..BridgeExportSpec::default()
         };
-        let _ = scene.start_export(spec, text(&format!("{proxies}.mp4")));
+        worked(
+            near,
+            scene.start_export(spec, text(&format!("{proxies}.mp4"))),
+        );
         let begun = Instant::now();
         while matches!(export_poll(), BridgeExportState::Running { .. }) {
             assert!(begun.elapsed() < Duration::from_secs(120));
             std::thread::sleep(Duration::from_millis(20));
+        }
+        if let (true, BridgeExportState::Failed { error }) = (near, export_poll()) {
+            panic!("{error}");
         }
     }
 
@@ -436,7 +465,8 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path) {
     let (host, _) = crate::cli::host::Headless::open(&file).unwrap();
     let doc = lumit_script::Host::store(&host).snapshot();
     let out = folder.join("host.png");
-    let _ = lumit_script::Host::render_frame(&host, scene.id, 0, 0.1, &out);
+    let frame = lumit_script::Host::render_frame(&host, scene.id, 0, 0.1, &out);
+    worked(near, frame);
     for item in &doc.items {
         let _ = lumit_script::Host::footage_info(&host, item.id());
     }
