@@ -113,6 +113,8 @@ pub const AUDIO_LEVEL_ENABLED_WHEN: &[EnabledWhen] = &[
     },
 ];
 
+pub const LISTENERS: [&str; 3] = ["audio_level", "beat_trigger", "frequency_band"];
+
 pub const SOURCE_OPTIONS: [&str; 3] = ["This comp", "Layer", "Clip"];
 pub const SOURCE_THIS_COMP: u32 = 0;
 pub const SOURCE_LAYER: u32 = 1;

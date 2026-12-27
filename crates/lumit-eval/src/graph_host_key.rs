@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::comp_graph::{CompGraph, GraphNode};
+use lumit_core::fx::drivers::audio_level::LISTENERS;
 use lumit_core::fx::effects::audio_spectrum::MATCH_NAME;
 use lumit_core::model::{Composition, Document, EffectInstance, EffectNamespace, Layer};
 use uuid::Uuid;
@@ -14,7 +15,7 @@ pub(super) fn is_spectrum(e: &EffectInstance) -> bool {
 fn hears(e: &EffectInstance) -> bool {
     is_spectrum(e)
         || e.effect.namespace == EffectNamespace::Builtin
-            && matches!(e.effect.match_name.as_str(), "audio_level" | "beat_trigger")
+            && LISTENERS.contains(&e.effect.match_name.as_str())
 }
 
 pub(super) fn feed_clock(h: &mut blake3::Hasher, comp: &Composition, t: f64) {

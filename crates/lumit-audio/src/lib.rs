@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use std::sync::Arc;
 use transport::now as nanos;
 
+pub mod bands;
 pub mod beat;
 pub mod block;
 #[cfg(not(target_arch = "wasm32"))]

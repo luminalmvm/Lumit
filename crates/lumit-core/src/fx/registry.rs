@@ -12,6 +12,7 @@
 pub mod working;
 use std::sync::Arc;
 
+use super::drivers::frequency_band::track::{BandTrack, BandWant};
 use super::effects::audio_spectrum::sound::{Blocks, Channel, Reach, Stretch};
 use super::markers::MarkerContext;
 use super::optics::state::LensRole;
@@ -270,6 +271,11 @@ pub trait AudioTap: Sync {
     ) -> bool {
         let _ = (layer, clip, band, until, out);
         false
+    }
+
+    fn band_track(&self, want: &BandWant<'_>) -> Option<BandTrack> {
+        let _ = want;
+        None
     }
 
     fn stretch(&self, want: Stretch, out: &mut Vec<f32>) -> Option<f64> {

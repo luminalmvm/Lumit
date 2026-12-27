@@ -61831,6 +61831,132 @@
       "matte_role": "none"
     },
     {
+      "slug": "frequency-band",
+      "match_name": "frequency_band",
+      "label": "Frequency band",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "source",
+          "label": "Source",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "This comp",
+            "Layer",
+            "Clip"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "audio",
+          "label": "Audio",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "clip",
+          "label": "Clip",
+          "kind": "clip",
+          "unit": "raw"
+        },
+        {
+          "id": "from",
+          "label": "From",
+          "kind": "slider",
+          "unit": "raw",
+          "default": 40.0,
+          "slider_min": 20.0,
+          "slider_max": 20000.0,
+          "hard_min": 20.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "to",
+          "label": "To",
+          "kind": "slider",
+          "unit": "raw",
+          "default": 120.0,
+          "slider_min": 20.0,
+          "slider_max": 20000.0,
+          "hard_min": 20.0,
+          "hard_max": 20000.0
+        },
+        {
+          "id": "floor",
+          "label": "Floor",
+          "kind": "slider",
+          "unit": "raw",
+          "default": -40.0,
+          "slider_min": -60.0,
+          "slider_max": 0.0,
+          "hard_min": -60.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "ceiling",
+          "label": "Ceiling",
+          "kind": "slider",
+          "unit": "raw",
+          "default": -10.0,
+          "slider_min": -60.0,
+          "slider_max": 0.0,
+          "hard_min": -60.0,
+          "hard_max": 0.0
+        },
+        {
+          "id": "threshold",
+          "label": "Threshold",
+          "kind": "slider",
+          "unit": "percent",
+          "default": 50.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "decay",
+          "label": "Decay",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "offset",
+          "label": "Offset",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": -1.0,
+          "slider_max": 1.0
+        }
+      ],
+      "groups": [],
+      "enabled_when": [
+        {
+          "param": "audio",
+          "on": "source",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "clip",
+          "on": "source",
+          "cond": "choice_is",
+          "value": 2
+        }
+      ],
+      "matte_role": "none"
+    },
+    {
       "slug": "stagger",
       "match_name": "stagger",
       "label": "Stagger",

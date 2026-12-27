@@ -341,9 +341,9 @@ impl AudioChain {
 
     #[must_use]
     pub fn hears(&self) -> bool {
-        const HEARERS: [&str; 2] = ["audio_level", "beat_trigger"];
+        use lumit_core::fx::drivers::audio_level::LISTENERS;
         let mut nodes = self.graph.nodes.iter();
-        nodes.any(|n| HEARERS.contains(&n.effect.match_name.as_str()))
+        nodes.any(|n| LISTENERS.contains(&n.effect.match_name.as_str()))
     }
 
     pub(super) fn tap(&self, t_comp: f64) -> Option<crate::audio_tap::DocumentAudio<'_>> {

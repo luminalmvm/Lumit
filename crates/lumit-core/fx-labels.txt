@@ -1142,6 +1142,7 @@ Free
 Freeze
 Freeze frame
 Frequency
+Frequency band
 Frequency x
 Frequency y
 Friction
@@ -2833,6 +2834,7 @@ Top right tangent y
 Top to bottom
 Torch
 Torn tape
+Total
 Towards the middle
 Towering
 Towering cumulus

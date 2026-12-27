@@ -60,6 +60,7 @@ pub mod clone_index;
 pub mod colour_cycle;
 pub mod combine;
 pub mod expression;
+pub mod frequency_band;
 pub mod layer_points;
 pub mod math;
 pub mod measure;
@@ -2940,6 +2941,7 @@ mod tests {
         assert_eq!([count(0.1), count(0.5), count(0.7)], [1.0, 1.0, 2.0]);
     }
 
+    mod frequency_band;
     mod group_clock;
     mod other_times;
     mod refused_expression;
