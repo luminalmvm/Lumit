@@ -19,7 +19,9 @@ pub(super) fn unillustrable(match_name: &str) -> Option<&'static str> {
         // through a wire in the node graph. There is no picture of one.
         "wiggle" | "smooth" | "math" | "remap" | "audio_level" | "colour_cycle"
         | "points_sample" | "layer_points" | "split" | "combine" | "expression" | "clone_index"
-        | "measure" | "beat_trigger" | "frequency_band" => Some("a driver: it answers with a value, not a picture"),
+        | "measure" | "beat_trigger" | "frequency_band" => {
+            Some("a driver: it answers with a value, not a picture")
+        }
         // The Compositing family. Merge lays one picture over another, Switch
         // picks between several and Time offset shows its input at another
         // moment, and Split and Combine channels take a picture apart and put
