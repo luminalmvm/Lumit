@@ -9,7 +9,7 @@ The other docs here:
 |---|---|
 | [01-GLOSSARY.md](01-GLOSSARY.md) | What things are called. Binding on code, UI text and commits |
 | [Editing across workspaces](cut-editing-design.md#what-owns-an-edit) | How sources, placements and layers share editing commands across NLE, Layers, Nodes and Audio |
-| [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, the evaluation graph, the GPU |
+| [05-ARCHITECTURE.md](05-ARCHITECTURE.md) | Threads, snapshots, how a frame is worked out, the GPU |
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |
 | [17-BRIDGE-CONTRACT.md](17-BRIDGE-CONTRACT.md) | How the frontend and the engine talk |
@@ -264,7 +264,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 |---|---|
 | `lumit-core` | Rational time, the document, ops and undo, the snapshot store, expressions, the effect declarations |
 | `lumit-project` | The `.lum` file and the footage packed into it, the op journal, autosave, crash recovery |
-| `lumit-eval` | Frame keys, the graph compiler, epochs, the worker thread count, the scheduler core |
+| `lumit-eval` | Frame keys, epochs, the worker thread count, the scheduler core |
 | `lumit-render` | The pixel pass: decode worker, draw lists, compositor, effect dispatch, cache tiers, export, the headless renderer |
 | `lumit-gpu` | The one wgpu device, the WGSL kernels, the compositor, colour, readback |
 | `lumit-cache` | The frame cache: RAM and disk tiers with byte budgets |
