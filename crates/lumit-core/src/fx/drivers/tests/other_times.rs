@@ -212,3 +212,42 @@ fn a_wire_into_beat_triggers_threshold_is_read() {
     assert_eq!(count(Some(0.05)), 2.0);
     assert_eq!(count(Some(0.9)), 0.0);
 }
+
+struct Starts;
+
+impl AudioTap for Starts {
+    fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn strip(
+        &self,
+        _: Option<Uuid>,
+        _: Option<Uuid>,
+        by: f64,
+        _: f64,
+        out: &mut Vec<f32>,
+    ) -> Option<f64> {
+        out.resize(480, if by > 0.0 { 0.9 } else { 0.0 });
+        Some(48_000.0)
+    }
+}
+
+#[test]
+fn smooth_reads_a_level_at_each_of_its_times() {
+    let (level, mut smooth, blur) = (inst("audio_level"), inst("smooth"), inst("blur"));
+    set(&mut smooth, "time", 1.0);
+    let graph = LayerGraph {
+        edges: vec![
+            edge(&level, "amplitude", NodeRef::Driver(smooth.id), "value"),
+            edge(&smooth, "value", NodeRef::Effect(blur.id), "radius"),
+        ],
+        nodes: vec![level, smooth],
+        ..LayerGraph::default()
+    };
+    let read = resolve_drivers(&graph, 3.0, ctx(), Some(&Starts))
+        .param(NodeRef::Effect(blur.id), ParamId::new("radius"))
+        .expect("the wire carries something")
+        .as_f32();
+    assert!((read - 0.4).abs() < 1e-3, "{read}");
+}
