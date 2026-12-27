@@ -233,7 +233,7 @@ void _options(BuildContext context, Offset at, List<_Choice> choices) {
 
 Widget _button(
         LumitTheme t, String label, String icon, void Function(Offset)? run,
-        {bool active = false, Key? key}) =>
+        {bool active = false, Color? colour, Key? key}) =>
     Builder(
         builder: (context) => LumitTooltip(
             message: label,
@@ -251,11 +251,12 @@ Widget _button(
                       },
                 child: glyph.LumitIcon(icon,
                     size: 14,
-                    colour: run == null
-                        ? t.textDisabled
-                        : active
-                            ? t.textPrimary
-                            : t.textMuted))));
+                    colour: colour ??
+                        (run == null
+                            ? t.textDisabled
+                            : active
+                                ? t.textPrimary
+                                : t.textMuted)))));
 
 void _restoreScroll(ScrollController scroll, _Browse b) {
   WidgetsBinding.instance.addPostFrameCallback((_) {

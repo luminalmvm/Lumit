@@ -143,6 +143,7 @@ extension _AssetNavigator on _ProjectPanelFrbState {
     for (final folder in [...pinned, ...?children['']]) {
       add(folder, 0);
     }
+    final carets = folders.any((f) => children.containsKey(f.$1.id));
     final height = math.max(
         t.tokens.roomed ? 29.0 : 25.0, t.density.timelineChromeControl ?? 0.0);
     return EdgeFade(
@@ -185,13 +186,17 @@ extension _AssetNavigator on _ProjectPanelFrbState {
                           t, scope, place, box.maxWidth, live,
                           depth: depth,
                           pin: pins.contains(place.id),
+                          carets: carets,
                           fold: children.containsKey(place.id))));
             }));
   }
 
   Widget _navRow(LumitTheme t, _Browse scope, _Place place, double width,
       _LibraryContentsState? live,
-      {required int depth, required bool pin, required bool fold}) {
+      {required int depth,
+      required bool pin,
+      required bool carets,
+      required bool fold}) {
     final id = place.id,
         root = id.isEmpty,
         folder = id.isNotEmpty && !id.startsWith('~');
@@ -252,12 +257,12 @@ extension _AssetNavigator on _ProjectPanelFrbState {
             onSecondaryTapUp: folder ? (d) => menu(d.globalPosition) : null,
             child: Padding(
                 padding: EdgeInsetsDirectional.only(
-                    start: folder
+                    start: folder && carets
                         ? math.min(3 + depth * 12.0, math.max(3.0, width - 110))
                         : 7,
-                    end: canPin ? 3 : 8),
+                    end: 8),
                 child: Row(children: [
-                  if (folder)
+                  if (folder && carets)
                     SizedBox(
                         width: 16,
                         child: fold
@@ -286,23 +291,27 @@ extension _AssetNavigator on _ProjectPanelFrbState {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis)),
                   if (entry?.kind == AssetKind.external) _connectedMark(t),
+                  if (canPin)
+                    FxQuiet(
+                        rest: pin ? 1 : 0,
+                        child: _button(
+                            t,
+                            pin ? l10n.assetsUnpinFolder : l10n.assetsPinFolder,
+                            pin ? LumitIcons.puppetPinOn : LumitIcons.puppetPin,
+                            (_) => _pin(scope, id),
+                            colour: pin ? t.textPrimary : null,
+                            key: ValueKey(
+                                'asset-${pin ? "unpin" : "pin-button"}-${scope._key}-$id'))),
                   if (place.count != null && width >= (folder ? 145 : 112))
-                    Padding(
+                    Container(
+                        constraints: const BoxConstraints(minWidth: 18),
+                        alignment: AlignmentDirectional.centerEnd,
                         padding: const EdgeInsetsDirectional.only(start: 4),
                         child:
                             Text('${place.count}', style: projectMetaStyle(t))),
-                  if (canPin)
-                    _button(
-                        t,
-                        pin ? l10n.assetsUnpinFolder : l10n.assetsPinFolder,
-                        pin ? LumitIcons.puppetPinOn : LumitIcons.puppetPin,
-                        (_) => _pin(scope, id),
-                        active: pin,
-                        key: ValueKey(
-                            'asset-${pin ? "unpin" : "pin-button"}-${scope._key}-$id'))
                 ]))));
     if (!folder && !root) return row;
-    Widget result = row;
+    Widget result = canPin ? FxRowHoverRegion(child: row) : row;
 
     final projectFolder = _itemById[id];
     final Object? data = !folder
@@ -321,7 +330,7 @@ extension _AssetNavigator on _ProjectPanelFrbState {
               child: Padding(
                   padding: const EdgeInsets.all(7),
                   child: Text(place.name, style: t.body))),
-          child: row);
+          child: result);
     }
     if (scope.library) {
       if (folder && entry?.kind != AssetKind.folder) return result;

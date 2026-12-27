@@ -41,6 +41,7 @@ import '../icons/lumit_icons.dart';
 import '../shell/theme_name_dialog.dart';
 import '../shell/settings_account.dart' show askBefore;
 import 'asset_preview_frame.dart';
+import 'fx_section.dart' show FxQuiet, FxRowHoverRegion;
 import 'media_placement.dart';
 import 'media_waveform.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, Segment, SegmentOption, TimelineAxis;
