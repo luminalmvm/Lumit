@@ -71,6 +71,7 @@ import '../state/expression_language.dart' show PropertyRef;
 import 'expression_editor.dart'
     show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
+import 'reaction_marks.dart';
 
 /// How wide one value cell is. Fixed rather than flexible so the columns line
 /// up down the card, which is what makes a stack of numbers readable.
@@ -1050,6 +1051,17 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             )),
           ControlMark(
               transformControlRow(widget.layer.internallayerId, group)),
+          if (widget.placement == null && widget.artwork == null)
+            ReactionMark(
+              key: ValueKey<String>(
+                  '${widget.keyPrefix}-reacts-${group.axes.first.prop.name}'),
+              layer: widget.layer,
+              params: [
+                for (final (_, rows)
+                    in _reactionRows([for (final a in group.axes) a.prop]))
+                  ...rows,
+              ],
+            ),
           if ((widget.graphColours?.length ?? 0) > 1)
             for (final colour in widget.graphColours!)
               Padding(

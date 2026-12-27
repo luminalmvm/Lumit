@@ -39,7 +39,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_colour_pairs.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart'
-    show BridgeInputRef, BridgeNodeRef, BridgeOutputRef_Driver, BridgePortType;
+    show BridgeInputRef, BridgeNodeRef, BridgeOutputRef_Driver;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, rootBundle;
@@ -74,9 +74,10 @@ import 'gradient_stops_popover.dart';
 import 'layer_fold_frb.dart' show stillColour;
 import 'fx_section.dart';
 import 'graph_editor_frb.dart';
-import 'graph_panel.dart' show portColour;
+import 'graph_panel.dart' show DrivenParam, portColour;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart' show effectPath;
+import 'reaction_marks.dart' show ReactionMark;
 import 'reaction_window.dart';
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -314,7 +315,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// is the documented empty-stream answer rather than anything the picture
   /// contains. It is a fact about the *wiring*, not a value — the panel never
   /// asks for a driven number, which is what keeps this off the rebuild path.
-  final ({String driver, BridgePortType type, bool noStream})? driven;
+  final DrivenParam? driven;
 
   /// Whether a closed range draws its track beside the number. The Timeline's
   /// fold-out passes false: its value column is one well wide, and the track
@@ -388,7 +389,7 @@ class EffectParamRowFrb extends StatelessWidget {
       valueListenable: playhead,
       builder: (context, frame, _) => _build(context, frame),
     );
-    if(!twoColumn || valueColumn!=null || !enabled || driven!=null) return child;
+    if(!twoColumn || valueColumn!=null || !enabled || _held!=null) return child;
     final axes=_animatableScalarsOf(value);
     if(axes==null || axes.isEmpty)return child;
     final path=rowPath ?? ParamRowPath.of(context) ?? '${effectPath('$ownerLayerId','$effectId')}/${param.id}';
@@ -396,8 +397,10 @@ class EffectParamRowFrb extends StatelessWidget {
       ()=>context.read<LumitUiState>().model.refreshIfMoved());
   }
 
+  DrivenParam? get _held => driven?.adds ?? false ? null : driven;
+
   bool get _still {
-    if (driven != null) return false;
+    if (_held != null) return false;
     // A Curve's plot draws the shape its keyed Ease out / Ease in make of it
     // at the playhead (Stagger's), so it moves while the curve itself is still.
     if (param.kind is BridgeParamKind_Curve &&
@@ -421,7 +424,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // has none either**: the wire decides its value, so there is no key
     // to add and no neighbour to step to, and the mark takes the column.
     final fixed = twoColumn && valueColumn == null;
-    final keyframes = driven != null
+    final keyframes = _held != null
         ? _drivenMark(t, id, alone: fixed)
         : scalars == null
             ? null
@@ -446,7 +449,7 @@ class EffectParamRowFrb extends StatelessWidget {
     // tooltip an [IgnorePointer] would swallow.
     final keyframeSlot = keyframes == null
         ? null
-        : (driven != null ? keyframes : _greyed(keyframes));
+        : (_held != null ? keyframes : _greyed(keyframes));
 
     // The name is the row's handle for the graph editor, so it is built once
     // and drawn by whichever layout the row takes. A greyed row's name is
@@ -468,18 +471,28 @@ class EffectParamRowFrb extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       );
       final why = disabledReason;
-      return !enabled && driven == null && why != null
+      return !enabled && _held == null && why != null
           ? LumitTooltip(message: why, child: text)
           : text;
     }
     Widget name(double lit) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onLabelTap,
-          child: nameGroup == null && controlRow == null && valueColumn == null
+          child: nameGroup == null &&
+                  controlRow == null &&
+                  valueColumn == null &&
+                  !(driven?.reacts ?? false)
               ? labelText(lit)
               : Row(mainAxisSize: MainAxisSize.min, children: [
                   propertyLabel(t, nameGroup, labelText(lit)),
                   ControlMark(controlRow),
+                  if ((driven?.reacts ?? false) && currentLayer != null)
+                    ReactionMark(
+                      key: ValueKey<String>('fx-reacts-$effectId-${param.id}'),
+                      layer: currentLayer!,
+                      effect: effectId,
+                      params: [param.id],
+                    ),
                 ]),
         );
     final label = onLabelTap == null
@@ -496,7 +509,7 @@ class EffectParamRowFrb extends StatelessWidget {
     final greyed = _greyed(_withReset(context, t, id, _withRiders(t, id,
         noRider ? drawn : withUnitRider(t, param.unit, drawn))));
     final control =
-        driven == null ? greyed : Opacity(opacity: 0.5, child: greyed);
+        _held == null ? greyed : Opacity(opacity: 0.5, child: greyed);
 
     // **An Action is a button, and a button says its own name**. Drawn
     // in the value column with the name column left empty, rather than as a
@@ -527,13 +540,13 @@ class EffectParamRowFrb extends StatelessWidget {
           keyframeControls: keyframeSlot,
           control: control,
           grows: riders.isNotEmpty,
-          rowEnd: driven == null ? null : _drivenWord(t, id),
+          rowEnd: _held == null ? null : _drivenWord(t, id),
           trailing: _linkMark(scalars),
           compactControl: param.kind is BridgeParamKind_Bool ? 40 : null,
           controlNeeds: _needs(t),
           // The keyframe strip's lane: the same channels and write the
           // stopwatch has, so a key moved there is committed as one added here.
-          lane: scalars == null || driven != null
+          lane: scalars == null || _held != null
               ? null
               : FxKeyLane(
                   rowKey: '$id-${param.id}',
@@ -592,7 +605,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// can read what Focus distance *would* be. Being off is not being gone.
   /// **A driven row is off for the same reason**: the wire decides the
   /// value, so the field draws what the row holds and answers nothing.
-  bool get _off => !enabled || driven != null;
+  bool get _off => !enabled || _held != null;
 
   Widget _greyed(Widget child) {
     if (!_off) return child;
@@ -614,7 +627,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// [alone] is the panel's fixed columns, where the column holds the ring and
   /// the word stands at the far end of the row ([_drivenWord]).
   Widget _drivenMark(LumitTheme t, UuidValue id, {bool alone = false}) {
-    final it = driven!;
+    final it = _held!;
     // The wire is honest about its type until it is dry: a source with no
     // stream behind it draws in the warning family, because what this row is
     // following is a no-op and not a measurement.
@@ -652,7 +665,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// by anything, it is following a documented no-op, so the row says which of
   /// the two it is.
   Widget _drivenWord(LumitTheme t, UuidValue id) {
-    final it = driven!;
+    final it = _held!;
     final word = Text(
       it.noStream ? l10n.graphNoStream : l10n.graphDriven,
       key: it.noStream
@@ -842,7 +855,7 @@ class EffectParamRowFrb extends StatelessWidget {
       BridgeEffectValue_Float(field0: final BridgeScalar_Expression e) => e,
       _ => null,
     };
-    final numeric = scalars != null && expression == null && driven == null;
+    final numeric = scalars != null && expression == null && _held == null;
     final float = param.kind is! BridgeParamKind_Colour;
     final colourExpression = numeric &&
         !float &&
@@ -871,7 +884,7 @@ class EffectParamRowFrb extends StatelessWidget {
           : (link) => _linkRef(link, ui.model.byId(ownerLayerId)),
       linkFrom: _link(scalars),
       keys: numeric ? keys : null,
-      reset: driven != null || fallback == null
+      reset: _held != null || fallback == null
           ? null
           : onReset ?? () => _resetTo(context, fallback),
       canReset: onReset != null ||
@@ -993,7 +1006,7 @@ class EffectParamRowFrb extends StatelessWidget {
                 colour: !float,
                 current: () => _seed
                     ? (low + high) / 2
-                    : float && driven == null
+                    : float && _held == null
                         ? read(scalars.first)
                         : 0,
                 low: low,
@@ -1168,7 +1181,7 @@ class EffectParamRowFrb extends StatelessWidget {
     if (_seed) return null;
     if (scalars == null ||
         scalars.length != 1 ||
-        driven != null ||
+        _held != null ||
         scalars.first is BridgeScalar_Expression ||
         param.kind is BridgeParamKind_Colour ||
         currentLayer == null) {
@@ -1312,8 +1325,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
     // Driven: the field shows what the wire carries at this frame (the
     // engine samples it in the row's place), not what the row holds.
-    if (driven case (noStream: false, driver: _, type: _)
-        when currentLayer != null) {
+    if (_held?.noStream == false && currentLayer != null) {
       BridgeScalar carried(BridgeScalar held) =>
           BridgeScalar.static_(sampleScalarWithContext(
               scalar: held,

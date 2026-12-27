@@ -6,6 +6,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:provider/provider.dart';
 
@@ -17,6 +18,8 @@ import '../widgets/controls.dart';
 import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
+import 'param_row_menu.dart' show reactionsSubmenu;
+import 'reaction_marks.dart' show retimeSpeed;
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'package:lumit_flutter/state/group_clock.dart';
@@ -552,6 +555,16 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(close, retimed ? l10n.menuDisableRetime : l10n.menuEnableRetime,
           () => setRetime(context, targets, !retimed),
           action: 'layer.retime.enable', keyName: 'retime-menu-toggle'),
+      if (targets.length == 1 && canRetime(targets.single))
+        reactionsSubmenu(
+          context,
+          targets.single.layer,
+          l10n.reactionMenu,
+          () => close(null),
+          effect: retimeSubject(),
+          params: const [retimeSpeed],
+          changed: () {},
+        ),
       if (more != null) ...[
         const MenuDivider(),
         ...more(() => close(null)),

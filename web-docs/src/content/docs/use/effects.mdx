@@ -113,22 +113,29 @@ move several rows.
 | **Rise** | Grows until the next hit, then starts again. |
 | **Bounce** | Bounces and settles on each hit. |
 
-Each starts from the number the row shows. The wire takes the place of the row's keyframes.
+Each adds to the row's own number, so its keyframes still play and stay editable. A sound icon
+beside the row's name marks it, on Transform rows too. The same icon at the top of Effect
+controls lists every reaction on the layer. [Retime](/use/retime/#retime-to-the-sound) reacts
+as well.
 
 For a visualiser that already reacts, apply one of the
 [Visualisers](/use/presets/#visualisers) presets.
 
 #### The reaction window
 
-Adding a reaction opens its window, and a click on **driven** on the row opens it again, as
-does **Audio reaction ▸ Edit reaction…**. It stays open while you work and play.
+Adding a reaction opens its window, and a click on the row's sound icon opens it again, as
+does **Audio reaction ▸ Edit reaction…**. It stays open while you work and play. Drag its
+bottom right corner to resize it.
 
 The spectrum shows the sound at the playhead, low notes on the left. The box is what the
 reaction listens to. Its sides are the lowest and highest frequency, its bottom edge the
 loudness that reads nothing and its top edge the loudness that reads full. The bar on the
 right is the result.
 
-- Drag the box to move it, or an edge or a corner to resize it. A drag is one undo step.
+- Drag the box to move it, or an edge or a corner to resize it. An edge glows when a drag
+  would take it. A drag is one undo step.
+- Hold `Shift` to move the box from anywhere, however small it is.
+- Drag with the right button to draw a new box.
 - **Kick**, **Bass**, **Mid** and **Treble** set the range.
 - Drag the line inside the box to set the **Threshold**, on a reaction that counts hits.
 - Scroll to zoom in on a frequency, drag beside the box to move along, and double-click to
@@ -140,7 +147,7 @@ right is the result.
 | **Reaction** | Which reaction it is. A change keeps the range, the amount and the starting value. |
 | **Listens to** | The layer it hears, or **Whole composition**. |
 | **Amount** | How far the row moves. |
-| **Starts at** | The row's value in silence. |
+| **Starts at** | The value in silence, on Retime and on a reaction made before rows kept their own number. |
 | **Speed** | How many waves, wanders, flashes or bounces a second. **Strobe** stops at a quarter of the composition's frame rate. |
 | **Steps** | How many steps before it starts again. |
 | **Fall** | How slowly the level drops after a sound. |

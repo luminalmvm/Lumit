@@ -75,6 +75,7 @@ import 'properties_panel_frb.dart' show LayerPropertySections, hasAuthoredProper
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
+import 'reaction_marks.dart' show ReactionsButton;
 import 'node_panel.dart' show NodePanelFrb;
 import 'camera_track_display_frb.dart';
 import 'denoise_display_frb.dart';
@@ -510,7 +511,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// path is exactly the traffic `bridge_call_budget_test` guards against.
   /// Empty for every layer that has never been wired, which is nearly all of
   /// them, and empty costs one call that answers "no drivers".
-  Map<String, ({String driver, BridgePortType type, bool noStream})> _driven =
+  Map<String, DrivenParam> _driven =
       const {};
 
   /// Every Points input on the layer's effects, by `effectId/portId`, with
@@ -1877,6 +1878,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           reading: [_builds, layer, shownLayerName(info)],
           card: () => _Header(
           layerName: shownLayerName(info),
+          layer: layer,
           onAdd: addToLayer,
           onMenu: stackMenu,
           onFilter: _filter.show,
@@ -2775,8 +2777,10 @@ class _Header extends StatelessWidget {
   final Widget? filter;
 
   final VoidCallback? onFilter;
+  final LayerReference? layer;
   const _Header({
     required this.layerName,
+    this.layer,
     this.clipOn,
     this.mark,
     this.onAdd,
@@ -2832,6 +2836,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+        if (layer case final layer?) ReactionsButton(layer),
         if (onFilter case final show? when filter == null)
           rowFilterMark(context, show, key: const ValueKey('fx-filter-mark')),
         const FxKeyStripToggle(),
@@ -3149,7 +3154,7 @@ class _EffectSection extends StatelessWidget {
   /// Which of this layer's parameters a driver is wired to, by
   /// `effectId/paramId`. Read once by the panel and passed down, so a
   /// card costs no question of its own.
-  final Map<String, ({String driver, BridgePortType type, bool noStream})>
+  final Map<String, DrivenParam>
       driven;
 
   /// The layer's Points inputs, by `effectId/portId`, with each port's label

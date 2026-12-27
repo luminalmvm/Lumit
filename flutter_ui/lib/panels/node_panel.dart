@@ -65,7 +65,13 @@ import 'effect_param_row_frb.dart';
 import 'fx_section.dart'
     show fxEnableMark, fxGroupHeaderRow, fxTwoColumnRow;
 import 'graph_panel.dart'
-    show graphCompById, graphNodeKey, graphNoStream, graphToolbarHeight;
+    show
+        DrivenParam,
+        graphCompById,
+        graphNodeKey,
+        graphNoStream,
+        graphToolbarHeight,
+        reactingIn;
 import 'denoise_display_frb.dart' show DenoiseDisplayFrb;
 import 'levels_display_frb.dart' show LevelsDisplayFrb, levelsChannels;
 import 'repair_display_frb.dart' show RepairDisplayFrb, repairEffects;
@@ -147,7 +153,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// id, with the driver's name and what its wire carries — the same shape
   /// Effect controls holds, keyed by parameter alone because there is only
   /// ever one box here.
-  Map<String, ({String driver, BridgePortType type, bool noStream})> _driven =
+  Map<String, DrivenParam> _driven =
       const {};
 
   final RowFilter _filter = RowFilter();
@@ -275,7 +281,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     };
     _Picked? picked;
     var driven =
-        const <String, ({String driver, BridgePortType type, bool noStream})>{};
+        const <String, DrivenParam>{};
     if (layer != null && id != null) {
       try {
         for (final instance
@@ -337,7 +343,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     BridgeGraphInput? input;
     _Picked? row;
     var driven =
-        const <String, ({String driver, BridgePortType type, bool noStream})>{};
+        const <String, DrivenParam>{};
     if (picked != null) {
       try {
         final graph = comp.getNodeGraph();
@@ -514,10 +520,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     );
   }
 
-  Map<String, ({String driver, BridgePortType type, bool noStream})>
+  Map<String, DrivenParam>
       _drivenInGraph(BridgeCompGraph graph, UuidValue id) {
     final out =
-        <String, ({String driver, BridgePortType type, bool noStream})>{};
+        <String, DrivenParam>{};
     final byId = {for (final n in graph.nodes) n.id: n};
     for (final edge in graph.wiring.edges) {
       if (edge.to != id) continue;
@@ -529,6 +535,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         driver: source.customName ?? engineLabel(source.label),
         type: socket.first.portType,
         noStream: false,
+        reacts: false,
+        adds: false,
       );
     }
     return out;
@@ -537,15 +545,16 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// Which of [node]'s parameters a wire is feeding, by parameter id. A wire's
   /// colour is its **source** port's type — what the parameter is now
   /// following — which is the same reading Effect controls takes.
-  Map<String, ({String driver, BridgePortType type, bool noStream})> _drivenOf(
+  Map<String, DrivenParam> _drivenOf(
     LayerReference layer,
     BridgeNodeRef node,
   ) {
     final out =
-        <String, ({String driver, BridgePortType type, bool noStream})>{};
+        <String, DrivenParam>{};
     final graph = layer.getGraph();
     final byRef = {for (final n in graph.nodes) graphNodeKey(n.node): n};
     final want = graphNodeKey(node);
+    final picked = node is BridgeNodeRef_Effect ? node.field0 : null;
     for (final edge in graph.wiring.edges) {
       if (edge.to case BridgeInputRef_Param(node: final to, :final port)) {
         if (graphNodeKey(to) != want) continue;
@@ -572,10 +581,13 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         if (source == null) continue;
         final socket = source.outputs.where((o) => o.id == fromPort);
         if (socket.isEmpty) continue;
+        final reacting = reactingIn(graph, picked, port);
         out[port] = (
           driver: source.customName ?? engineLabel(source.label),
           type: socket.first.portType,
           noStream: graphNoStream(source),
+          reacts: reacting.reacts,
+          adds: reacting.adds,
         );
       }
     }

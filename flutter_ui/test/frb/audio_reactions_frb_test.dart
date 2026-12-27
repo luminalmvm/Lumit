@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,12 +10,50 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/reaction_marks.dart';
 import 'package:lumit_flutter/panels/reaction_window.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
+
+String _tone() {
+  const rate = 48000;
+  final file = File(
+      '${Directory.systemTemp.createTempSync('lumit-tone').path}/tone.wav');
+  final data = ByteData(44 + rate * 4);
+  for (final (at, word) in [
+    (0, 'RIFF'),
+    (8, 'WAVEfmt '),
+    (36, 'data'),
+  ]) {
+    for (final (i, unit) in word.codeUnits.indexed) {
+      data.setUint8(at + i, unit);
+    }
+  }
+  void u32(int at, int v) => data.setUint32(at, v, Endian.little);
+  void u16(int at, int v) => data.setUint16(at, v, Endian.little);
+  u32(4, 36 + rate * 4);
+  u32(16, 16);
+  u16(20, 1);
+  u16(22, 1);
+  u32(24, rate);
+  u32(28, rate * 2);
+  u16(32, 2);
+  u16(34, 16);
+  u32(40, rate * 4);
+  for (var i = 0; i < rate * 2; i++) {
+    data.setInt16(44 + i * 2,
+        (math.sin(2 * math.pi * 80 * i / rate) * 16000).round(), Endian.little);
+  }
+  file.writeAsBytesSync(data.buffer.asUint8List());
+  return file.path;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -181,7 +221,8 @@ void main() {
         frame: 0);
     p.uiState.model.refresh();
     await mount(tester, p, const EffectControlsPanelFrb());
-    await tester.tap(find.text('driven').first);
+    expect(find.text('driven'), findsNothing);
+    await tester.tap(find.byType(ReactionMark).first);
     await tester.pumpAndSettle();
     expect(find.byType(ReactionWindow), findsOneWidget);
     return p;
@@ -211,6 +252,161 @@ void main() {
     expect(band(), was);
   });
 
+  (Offset Function(double, double), Rect) plotOf(WidgetTester tester) {
+    final area = tester.getRect(find.byKey(const ValueKey('reaction-plot')));
+    return (
+      (hz, db) => Offset(
+          area.left + math.log(hz / 20) / math.log(1000) * area.width,
+          area.top + db / -72 * area.height),
+      area
+    );
+  }
+
+  Future<void> pull(WidgetTester tester, Offset from, Offset by) async {
+    final hand = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    for (var i = 1; i <= 4; i++) {
+      await hand.moveTo(from + by * (i / 4));
+      await tester.pump();
+    }
+    await hand.up();
+    await hand.removePointer();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a threshold at the top or the bottom comes back in the plot',
+      (tester) async {
+    final p = await reacting(tester, 'gate');
+    BridgeBand band() => p.layer.frequencyBands(frame: 0).single;
+    final first = band();
+    for (final (put, inside, by) in [(100.0, 2.0, 40.0), (0.0, -2.0, -40.0)]) {
+      p.layer.pasteBand(
+          band: BridgeBand(
+              id: first.id,
+              from: first.from,
+              to: first.to,
+              floor: first.floor,
+              ceiling: first.ceiling,
+              threshold: put),
+          onto: [first.id]);
+      p.state.notifyDocumentChanged();
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final (at, _) = plotOf(tester);
+      final edge = put > 50 ? first.ceiling : first.floor;
+      final from = at(math.sqrt(first.from * first.to), edge);
+      await pull(tester, from + Offset(0, inside), Offset(0, by));
+      await tester.pumpAndSettle();
+      expect(band().threshold, isNot(put));
+      expect((band().floor, band().ceiling), (first.floor, first.ceiling));
+    }
+  });
+
+  testWidgets('a tiny box moves from its middle, and Shift moves it from afar',
+      (tester) async {
+    final p = await reacting(tester, 'pulse');
+    BridgeBand band() => p.layer.frequencyBands(frame: 0).single;
+    final first = band();
+    p.layer.pasteBand(
+        band: BridgeBand(
+            id: first.id,
+            from: 1000,
+            to: 1060,
+            floor: -31,
+            ceiling: -29,
+            threshold: 50),
+        onto: [first.id]);
+    p.state.notifyDocumentChanged();
+    p.uiState.model.refresh();
+    await tester.pumpAndSettle();
+    final (at, _) = plotOf(tester);
+    await pull(tester, at(1030, -30), const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(band().to / band().from, closeTo(1.06, 0.001));
+    expect(band().from, greaterThan(1200));
+    final moved = band();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await pull(tester, at(60, -60), const Offset(-60, 0));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(band().to / band().from, closeTo(1.06, 0.001));
+    expect(band().from, lessThan(moved.from));
+  });
+
+  testWidgets('the right button draws the box anew, in one undo step',
+      (tester) async {
+    final p = await reacting(tester, 'pulse');
+    BridgeBand band() => p.layer.frequencyBands(frame: 0).single;
+    final was = band();
+    final (at, _) = plotOf(tester);
+    final hand = await tester.startGesture(at(4000, -50),
+        buttons: kSecondaryButton);
+    await hand.moveTo(at(1000, -20));
+    await tester.pump();
+    await hand.moveTo(at(500, -10));
+    await tester.pump();
+    expect(band(), was);
+    await hand.up();
+    await tester.pumpAndSettle();
+    expect(band().from, closeTo(500, 5));
+    expect(band().to, closeTo(4000, 40));
+    expect(band().floor, closeTo(-50, 0.5));
+    expect(band().ceiling, closeTo(-10, 0.5));
+    p.state.project!.undo();
+    expect(band(), was);
+  });
+
+  testWidgets('the window grows, and holds every control at its smallest',
+      (tester) async {
+    for (final reaction in ['bounce', 'step']) {
+      await reacting(tester, reaction);
+      final (_, before) = plotOf(tester);
+      final grip = find.byKey(const ValueKey('window-resize-grip'));
+      await tester.drag(grip, const Offset(200, 150));
+      await tester.pumpAndSettle();
+      final (_, after) = plotOf(tester);
+      expect(after.width, closeTo(before.width + 200, 25));
+      expect(after.height, closeTo(before.height + 150, 25));
+      await tester.drag(grip, const Offset(-900, -700));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(plotOf(tester).$2.height, greaterThan(70), reason: reaction);
+    }
+  });
+
+  testWidgets('a row that reacts keeps its own number, its keys and its mark',
+      (tester) async {
+    final p = await reacting(tester, 'pulse');
+    await choose(tester, ['reaction-close']);
+    final fx = p.layer.getEffects().single.id();
+    expect(find.byKey(ValueKey<String>('fx-reacts-$fx-radius')), findsOneWidget);
+    expect(find.byKey(ValueKey<String>('fx-driven-$fx-radius')), findsNothing);
+    await choose(tester, ['fx-reactions', 'fx-reactions-$fx-radius']);
+    expect(find.byType(ReactionWindow), findsOneWidget);
+  });
+
+  testWidgets('a Transform row and the top of the panel show the reaction',
+      (tester) async {
+    final p = scene();
+    p.uiState.workspace.interface.transformInEffectControls = true;
+    p.layer.react(
+        params: ['scale_x', 'scale_y'],
+        reaction: 'pulse',
+        hearing: const BridgeHearing.comp(),
+        frame: 0);
+    p.uiState.model.refresh();
+    await mount(tester, p, const EffectControlsPanelFrb());
+    await tester.tap(find
+        .descendant(
+            of: find.byWidgetPredicate((w) =>
+                w is ReactionMark && w.effect == null && w.params.contains('scale_x')),
+            matching: find.byType(HoverMark))
+        .first);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReactionWindow), findsOneWidget);
+    await choose(tester, ['reaction-close', 'fx-reactions']);
+    expect(find.text('Pulse'), findsOneWidget);
+  });
+
   testWidgets('the window changes the reaction, its numbers, and removes it',
       (tester) async {
     final p = await reacting(tester, 'pulse');
@@ -232,6 +428,69 @@ void main() {
     expect(now(), isNull);
     expect(p.layer.getGraph().nodes.where((n) => n.node is BridgeNodeRef_Driver),
         isEmpty);
+    expect(find.byType(ReactionWindow), findsNothing);
+  });
+
+  testWidgets('Retime takes a reaction from its menu, tunes it and gives it up',
+      (tester) async {
+    final p = scene();
+    final comp = p.uiState.selectedComp!;
+    final clip = comp.precompose(
+        layerIds: [p.layer.internallayerId],
+        name: 'Clip',
+        leaveAttributes: false,
+        adjustDuration: false);
+    final song = p.state.project!.importFootage(path: _tone());
+    await tester.runAsync(() => comp.addAudioLayer(footage: song));
+    final sound = comp
+        .getLayers()
+        .firstWhere((l) => l.internallayerId != clip.internallayerId);
+    p.uiState.model.refresh();
+    await mount(
+        tester,
+        p,
+        Builder(
+            builder: (context) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () =>
+                    showRetimeMenuFor(context, clip, const Offset(40, 40)),
+                child: const SizedBox.expand())));
+    Future<void> settle(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    BridgeReaction? now() => clip.reactionOn(
+        effect: retimeSubject(), param: retimeSpeed, frame: 0);
+    int keys() => switch (clip.getRetimeProperty()) {
+          BridgeScalar_Keyframed(:final field0) => field0.length,
+          _ => 0,
+        };
+    await tester.tapAt(const Offset(1200, 700));
+    await tester.pumpAndSettle();
+    const menu = 'param-menu-react-speed';
+    await choose(tester,
+        [menu, '$menu-gate', '$menu-gate-${sound.internallayerId}']);
+    await settle(() => find.byType(ReactionWindow).evaluate().isNotEmpty);
+    expect(find.byType(ReactionWindow), findsOneWidget);
+    expect((now()!.base, now()!.amount), (100, 100));
+    expect(keys(), greaterThan(2));
+
+    await tester.tap(find.byKey(const ValueKey('reaction-range-treble')));
+    await settle(() => now()!.band.from == 4000);
+    expect(now()!.band.to, 16000);
+    expect(keys(), 2);
+    p.state.project!.undo();
+    expect(keys(), greaterThan(2));
+    p.state.notifyDocumentChanged();
+    p.uiState.model.refresh();
+    await tester.pumpAndSettle();
+    await choose(tester, ['reaction-remove']);
+    expect(clip.getRetimeProperty(), isNull);
     expect(find.byType(ReactionWindow), findsNothing);
   });
 

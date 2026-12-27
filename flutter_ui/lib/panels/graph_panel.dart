@@ -396,7 +396,21 @@ Offset? graphPointerIn(GlobalKey key) {
 /// What a parameter row needs to know about the wire feeding it: the
 /// driver's name, the type the wire carries, and whether the source is a box
 /// reading a points stream that has none.
-typedef DrivenParam = ({String driver, BridgePortType type, bool noStream});
+typedef DrivenParam = ({
+  String driver,
+  BridgePortType type,
+  bool noStream,
+  bool reacts,
+  bool adds,
+});
+
+({bool reacts, bool adds}) reactingIn(
+    BridgeLayerGraph graph, UuidValue? effect, String port) {
+  final now = graph.reactions
+      .where((r) => r.effect == effect && r.params.contains(port))
+      .firstOrNull;
+  return (reacts: now != null, adds: now?.adds ?? false);
+}
 
 /// Which of [layer]'s effect parameters a driver is wired to, by
 /// `effectId/paramId`. A wire's colour is its **source** port's type, which is
@@ -449,10 +463,13 @@ Map<String, DrivenParam> drivenParamsIn(BridgeLayerGraph graph) {
       if (source == null) continue;
       final socket = source.outputs.where((o) => o.id == fromPort);
       if (socket.isEmpty) continue;
+      final reacting = reactingIn(graph, node.field0, port);
       out['${node.field0}/$port'] = (
         driver: source.customName ?? engineLabel(source.label),
         type: socket.first.portType,
         noStream: graphNoStream(source),
+        reacts: reacting.reacts,
+        adds: reacting.adds,
       );
     }
   }

@@ -3,6 +3,8 @@
 // and in the Timeline's fold-out, so a property answers the same way wherever it
 // is shown and wherever on the row it is pressed.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'preset_actions.dart';
@@ -11,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
+import 'package:lumit_flutter/src/rust/api/layer/reactions/retimed.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -21,6 +24,7 @@ import '../widgets/colour_picker.dart'
     show ColourClipboard, PickedColour, numbersOnly;
 import '../widgets/controls.dart';
 import 'drive_chain.dart';
+import 'reaction_marks.dart' show startRetimeReaction;
 import 'reaction_window.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
@@ -419,7 +423,7 @@ List<Widget> _driveRows(
     final wiggle = drive.wiggle;
     if (wiggle == null && drive.moves.isEmpty) return const [];
     Widget moving(List<String> params, String label, VoidCallback close) =>
-        _reactions(context, drive.layer, label, close,
+        reactionsSubmenu(context, drive.layer, label, close,
             effect: null, params: params, changed: changed);
     return [
       SubmenuRow(
@@ -530,7 +534,7 @@ List<Widget> _driveRows(
                   DriveKind.audioLevel, dismiss),
               listening('beat', engineLabel('Beat trigger'),
                   DriveKind.beatTrigger, dismiss),
-              _reactions(context, drive.layer, l10n.reactionMenu, dismiss,
+              reactionsSubmenu(context, drive.layer, l10n.reactionMenu, dismiss,
                   effect: drive.instance,
                   params: [drive.port],
                   changed: changed),
@@ -564,7 +568,7 @@ List<Widget> _driveRows(
   ];
 }
 
-Widget _reactions(BuildContext context, LayerReference layer, String label,
+Widget reactionsSubmenu(BuildContext context, LayerReference layer, String label,
     VoidCallback close,
     {required UuidValue? effect,
     required List<String> params,
@@ -574,6 +578,10 @@ Widget _reactions(BuildContext context, LayerReference layer, String label,
   final id = params.join('-');
   Widget heard(String reaction, String name, VoidCallback shut) {
     void stage(BridgeHearing hearing) {
+      if (effect == retimeSubject()) {
+        unawaited(startRetimeReaction(context, layer, reaction, hearing));
+        return;
+      }
       final moved = stageReaction(
           layer: layer,
           effect: effect,
@@ -595,7 +603,9 @@ Widget _reactions(BuildContext context, LayerReference layer, String label,
       key: ValueKey<String>(key),
       closeParent: shut,
       submenu: (dismiss) {
-        final bands = bandsOf(layer, frame);
+        final bands = effect == retimeSubject()
+            ? const <BridgeBand>[]
+            : bandsOf(layer, frame);
         final sources = soundLayers(ui);
         Widget pick(String at, String name, BridgeHearing hearing) =>
             _row('$key-$at', name, () {

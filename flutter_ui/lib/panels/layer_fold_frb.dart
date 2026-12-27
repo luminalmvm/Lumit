@@ -77,7 +77,7 @@ List<BridgeScalar> animationAxes(LayerFoldRow row) => switch(row) {
   FoldTransformRow(:final group,:final transform)=>[
     for(final a in group.axes)read(transform,a.prop)
   ],
-  FoldEffectParamRow(driven: _?)=> const [],
+  FoldEffectParamRow(held: _?)=> const [],
   FoldEffectParamRow(:final info,:final param,value:BridgeEffectValue_Float(:final field0))=>[
     field0,
     for (final pair in cachedListPairs(info.name))
@@ -229,6 +229,8 @@ final class FoldEffectParamRow extends LayerFoldRow {
   /// Read once per document revision by the panel and carried here, like every
   /// other answer on a fold row.
   final DrivenParam? driven;
+
+  DrivenParam? get held => driven?.adds ?? false ? null : driven;
 
   /// This row's instance is a **layer style** rather than a stack entry
   /// (docs/impl/layer-styles.md §5).

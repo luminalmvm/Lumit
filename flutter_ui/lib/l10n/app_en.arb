@@ -25418,6 +25418,22 @@
   "@reactionShowNodes": {
     "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the word driven on its row: a button that shows the boxes in the Graph panel."
   },
+  "reactionUpdate": "Update",
+  "@reactionUpdate": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a button on a Retime reaction that listens to the sound again and writes its keyframes anew."
+  },
+  "reactionWriting": "Listening and writing the Retime keyframes…",
+  "@reactionWriting": {
+    "description": "The audio reaction window, opened by adding a reaction to the sound or by clicking the sound icon on its row: a line under the spectrum, and a notice, while the sound is read and the Retime keyframes are written."
+  },
+  "reactionUpdateWhen": "Listen again after changing the sound or the layer's timing",
+  "@reactionUpdateWhen": {
+    "description": "Tooltip of the Update button in the audio reaction window, shown for a reaction on Retime."
+  },
+  "reactionList": "Audio reactions on this layer",
+  "@reactionList": {
+    "description": "Tooltip of the sound button at the top of the Effect controls panel: it lists every row of the layer that reacts to the sound."
+  },
   "bandCopyRange": "Copy range",
   "@bandCopyRange": {
     "description": "Right-click menu of a Frequency band box in the node graph: copies its From, To, Floor, Ceiling and Threshold."
