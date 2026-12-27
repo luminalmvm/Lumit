@@ -104,7 +104,7 @@ fn wobble(cx: &DriverCx<'_>, frequency: f32) -> f32 {
 /// A node's id folded to a noise seed. Any stable fold would do; this one is
 /// the two halves of the uuid exclusive-ored together, which is cheap and
 /// spreads two ids that differ in one byte.
-fn seed_of(node: uuid::Uuid) -> u32 {
+pub(crate) fn seed_of(node: uuid::Uuid) -> u32 {
     let n = node.as_u128();
     (n as u32) ^ ((n >> 32) as u32) ^ ((n >> 64) as u32) ^ ((n >> 96) as u32)
 }

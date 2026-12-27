@@ -348,7 +348,7 @@ impl Realiser<'_> {
     ) -> crate::fxops::LayerInput {
         use crate::fxops::LayerInput;
         let moment = |slot: &LayerInputDraw| match slot {
-            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), || {
+            LayerInputDraw::Layer(d) if d.moment => Some(self.kept_moment(d, (w, h), of, || {
                 self.render_layer_inputs(std::slice::from_ref(slot), w, h, of, below)
                     .pop()
                     .unwrap_or(LayerInput::Absent)
@@ -474,7 +474,7 @@ impl Realiser<'_> {
                     return made.clone();
                 }
                 let past = match &d.place {
-                    Some(_) => d.rgba.margin(),
+                    Some(_) => d.room(),
                     None => [0; 2],
                 };
                 let (natural, place) = d.past_edges(past);
@@ -583,7 +583,7 @@ impl Realiser<'_> {
                     // at that size, its distances scaled to match.
                     let mut fx = d.fx.clone();
                     fx.rescale_spatial(lw as f32 / d.tex_w.max(1) as f32);
-                    fx.set_room(d.rgba.margin());
+                    fx.set_room(d.room());
                     crate::fxops::run_ops(
                         self.fx,
                         &self.ctx,

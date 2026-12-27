@@ -62,6 +62,24 @@ fn a_shifted_full_turn_matches_the_unshifted_stroke() {
 }
 
 #[test]
+fn image_noise_stays_with_the_frame() {
+    let points = [[20.0, 40.0], [120.0, 60.0]];
+    let fx = Turbiniu {
+        distortion_coordinates: 0,
+        distortion_amplitude: 30.0,
+        ..controls()
+    };
+    let here = path(&points, false);
+    let there = path(&points.map(|[x, y]| [x + 32.0, y + 16.0]), false);
+    let still = fx.geometry(&here, &here, 1.0, [160, 100]);
+    let moved = fx.geometry_in(&there, &there, 1.0, [32.0, 16.0, 160.0, 100.0]);
+    assert_eq!(still.len(), moved.len());
+    for (a, b) in still.iter().zip(&moved) {
+        assert!((a[0] + 32.0 - b[0]).abs() < 0.01 && (a[1] + 16.0 - b[1]).abs() < 0.01);
+    }
+}
+
+#[test]
 fn markers_align_to_the_displaced_path() {
     let guide = path(&[[20.0, 40.0], [120.0, 40.0]], false);
     let fx = Turbiniu {

@@ -624,6 +624,7 @@ pub struct PathDrawOp {
     pub wiggle_freq: f32,
     /// Where in the wobble's evolution this frame sits, taken host-side.
     pub wiggle_tick: f32,
+    pub origin: [f32; 2],
     pub seed: u32,
     /// The drawing's colour, scene-linear RGB.
     pub colour: [f32; 3],
@@ -654,8 +655,7 @@ struct PathDrawParams {
     style: u32,
     /// 1 = the matte scales Opacity per pixel.
     matte_on: f32,
-    _pad1: u32,
-    _pad2: u32,
+    origin: [f32; 2],
     segs: [[f32; 4]; PATH_PRIMITIVES],
     // Four distances-along to an element, which is what a uniform array's
     // 16-byte stride costs if they are stored one to an element instead.
@@ -918,8 +918,7 @@ impl FxEngine {
                 count: op.count,
                 style: op.style,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0,
-                _pad2: 0,
+                origin: op.origin,
                 segs: op.segments,
                 arcs,
             }),

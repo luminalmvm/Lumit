@@ -434,6 +434,9 @@ pub(super) fn feed_effect_stack(
                 let samples = row(Trail::SAMPLES_PARAM).unwrap_or(1.0).clamp(1.0, 256.0) as usize;
                 let step = row(Trail::STEP_PARAM).unwrap_or(0.0).max(0.0);
                 h.update(b"points-history/");
+                let clocks = GroupClocks::new(comp);
+                let starts = marker_layer.map_or(0.0, |l| l.start_offset.0.to_f64());
+                let _on = OnLayer::at(context.clone(), lt);
                 for k in 1..samples {
                     let when = lt - k as f64 * step;
                     if when < 0.0 {
@@ -451,6 +454,10 @@ pub(super) fn feed_effect_stack(
                             .layer_ref(lumit_core::fx::drivers::layer_points::SOURCE_PARAM)
                             .and_then(|id| comp.layers.iter().find(|l| l.id == id));
                         if let Some(far) = named {
+                            let reader = marker_layer.map(|l| l.id);
+                            let shown = clocks.comp_time_from(reader, far.id, when + starts);
+                            let when = lumit_core::time::layer_time(shown, far.start_offset.0);
+                            let _on = OnLayer::of(far, when);
                             feed_points_rows_at(
                                 h,
                                 &far.effects,
@@ -799,52 +806,59 @@ pub(super) fn feed_effect_stack(
                             h.update(&[1]);
                             h.update(src.id.as_bytes());
                             let clocks = GroupClocks::new(comp);
-                            h.update(&[u8::from(clocks.in_span(src, t))]);
-                            let slt = clocks.local_time(src, t);
-                            let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
-                            feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
-                            if !src.paint.is_empty() {
-                                crate::paint_key::feed(h, doc, comp, src, slt);
-                            }
-                            let comp_time = clocks.comp_time(src.id, t);
-                            feed_placement(h, doc, comp, src, slt, comp_time);
-                            if src.parent.is_some() {
-                                feed_parents(h, doc, comp, src, t, stamper);
-                            }
-                            h.update(&[u8::from(src.switches.three_d)]);
-                            // Layer-input source mode: None / Masks /
-                            // Effects and masks. The discriminant is content
-                            // (switching modes changes the sampled input), so it
-                            // joins the key.
-                            let mode = e.layer_source(&p.id);
-                            h.update(&[mode.key_byte()]);
-                            if mode.applies_masks() && !src.masks.is_empty() {
-                                matte::feed_masks(h, doc, comp, src, slt);
-                            }
-                            puppet_key::feed_puppet(h, src, slt);
-                            // Effects-and-masks input: the referenced layer is
-                            // consumed *after* its own stack, so that stack is
-                            // content. Fold it once — the nested call disables
-                            // further effect-refs, so the source's own
-                            // layer-inputs stay source-only, matching the render
-                            // (they resolve to passthrough) and bounding recursion.
-                            if allow_after_effects_refs && mode.folds_effects() {
-                                h.update(b"ref-fx/");
-                                for stack in [&src.effects, &src.styles] {
-                                    feed_effect_stack(
-                                        h,
-                                        src.switches.fx,
-                                        stack,
-                                        Some((src, comp_time)),
-                                        comp,
-                                        doc,
-                                        t,
-                                        slt,
-                                        quality,
-                                        stamper,
-                                        visited,
-                                        false,
-                                    )?;
+                            let on = marker_layer.and_then(|l| clocks.on(l.id, t));
+                            let own = on.map(|on| (on.frame, clocks.on_clock(comp, Some(on))));
+                            let plain = (t, std::borrow::Cow::Borrowed(comp));
+                            for (t, comp) in std::iter::once(plain).chain(own) {
+                                let comp = &*comp;
+                                let clocks = GroupClocks::new(comp);
+                                h.update(&[u8::from(clocks.in_span(src, t))]);
+                                let slt = clocks.local_time(src, t);
+                                let src = &*lumit_core::grade::groups::seen_at(doc, src, slt);
+                                feed_source(h, doc, comp, src, slt, t, quality, stamper, visited)?;
+                                if !src.paint.is_empty() {
+                                    crate::paint_key::feed(h, doc, comp, src, slt);
+                                }
+                                let comp_time = clocks.comp_time(src.id, t);
+                                feed_placement(h, doc, comp, src, slt, comp_time);
+                                if src.parent.is_some() {
+                                    feed_parents(h, doc, comp, src, t, stamper);
+                                }
+                                h.update(&[u8::from(src.switches.three_d)]);
+                                // Layer-input source mode: None / Masks /
+                                // Effects and masks. The discriminant is content
+                                // (switching modes changes the sampled input), so it
+                                // joins the key.
+                                let mode = e.layer_source(&p.id);
+                                h.update(&[mode.key_byte()]);
+                                if mode.applies_masks() && !src.masks.is_empty() {
+                                    matte::feed_masks(h, doc, comp, src, slt);
+                                }
+                                puppet_key::feed_puppet(h, src, slt);
+                                // Effects-and-masks input: the referenced layer is
+                                // consumed *after* its own stack, so that stack is
+                                // content. Fold it once — the nested call disables
+                                // further effect-refs, so the source's own
+                                // layer-inputs stay source-only, matching the render
+                                // (they resolve to passthrough) and bounding recursion.
+                                if allow_after_effects_refs && mode.folds_effects() {
+                                    h.update(b"ref-fx/");
+                                    for stack in [&src.effects, &src.styles] {
+                                        feed_effect_stack(
+                                            h,
+                                            src.switches.fx,
+                                            stack,
+                                            Some((src, comp_time)),
+                                            comp,
+                                            doc,
+                                            t,
+                                            slt,
+                                            quality,
+                                            stamper,
+                                            visited,
+                                            false,
+                                        )?;
+                                    }
                                 }
                             }
                         }
