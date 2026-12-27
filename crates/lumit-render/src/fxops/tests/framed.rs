@@ -27,6 +27,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
                 p.value = match p.value {
                     EffectValue::Choice(_) => EffectValue::Choice(*v as u32),
+                    EffectValue::Bool(_) => EffectValue::Bool(*v != 0.0),
                     _ => EffectValue::Float(lumit_core::anim::Property::fixed(*v)),
                 };
             }
@@ -161,9 +162,11 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("card_wipe", [("completion", 50.0), ("randomness", 40.0)]),
         ("venetian_blinds", [("completion", 50.0), ("width", 21.0)]),
         ("vegas", [("source", 1.0), ("width", 6.0)]),
+        ("light_rays", [("source_x", 30.0), ("shimmer_radius", 10.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            "light_rays" => &[("shimmer_amount", 200.0), ("source_affects_shimmer", 1.0)],
             _ => &[],
         };
         let inst = made(name, &[&set[..], more].concat());
