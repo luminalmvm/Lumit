@@ -178,58 +178,205 @@ class _GradePanelFrbState extends State<GradePanelFrb>
         final shot = _shot;
         final enabled =
             shot != null && ui.selectedComp != null && _gradeable(shot);
-        return Column(
+        return LayoutBuilder(
           key: ValueKey(_epoch),
+          builder: (context, box) {
+            final wide = box.maxWidth >= _wideAt;
+            if (wide &&
+                (!enabled || _onCorrection) &&
+                _wheelMode != GradeWheelMode.hdr) {
+              return _split(t, box.biggest, enabled);
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(t, enabled),
+                Expanded(
+                  child: GradeMenu(
+                    rows: _groundMenu,
+                    child: Container(
+                      color: t.m.panel,
+                      child: _single(t, enabled, wide: wide),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _single(LumitTheme t, bool enabled, {required bool wide}) =>
+      LayoutBuilder(builder: (context, box) {
+        if (enabled && !_onCorrection) return _scroll(_generic(t));
+        final stacked = box.maxWidth < _stackBelow &&
+            box.maxHeight > box.maxWidth * 2;
+        _room = stacked
+            ? null
+            : Size(box.maxWidth, box.maxHeight - Segment.height - 16);
+        if (stacked) return _scroll(_stacked(t, enabled));
+        final picked = ui.grade.page.value;
+        final page =
+            wide && picked == GradePage.look ? GradePage.match : picked;
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _header(t, enabled),
+            _pageBar(t, page, enabled, wide: wide),
             Expanded(
-              child: GradeMenu(
-                rows: _groundMenu,
-                child: Container(
-                  color: t.m.panel,
-                  child: LayoutBuilder(builder: (context, box) {
-                    if (enabled && !_onCorrection) {
-                      return _scroll(_generic(t));
-                    }
-                    final stacked = box.maxWidth < _stackBelow &&
-                        box.maxHeight > box.maxWidth * 2;
-                    _room = stacked
-                        ? null
-                        : Size(box.maxWidth,
-                            box.maxHeight - Segment.height - 16);
-                    if (stacked) return _scroll(_stacked(t, enabled));
-                    final wide = box.maxWidth >= _wideAt;
-                    var page = grade.page.value;
-                    if (_besideWheels(wide) && page == GradePage.adjust) {
-                      page = GradePage.wheels;
-                    }
-                    if (wide && page == GradePage.look) {
-                      page = GradePage.match;
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _pageBar(t, page, enabled, wide: wide),
-                        Expanded(
-                          child: _scroll(
-                            KeyedSubtree(
-                              key: ValueKey<GradePage>(page),
-                              child: _page(t, page, enabled, wide: wide),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
+              child: _scroll(
+                KeyedSubtree(
+                  key: ValueKey<GradePage>(page),
+                  child: _page(t, page, enabled, wide: wide),
                 ),
               ),
             ),
           ],
         );
-      },
+      });
+
+  static const double _barHeight = Segment.height + 8;
+
+  Widget _split(LumitTheme t, Size size, bool enabled) {
+    final height = size.height - _barHeight;
+    final left = math.min(
+        _wheelsSideWidth(t, _GradePrimaries._sideWheel(height)),
+        size.width * _leftMost);
+    final beside = _besideFits(t, left);
+    final wheel = _GradePrimaries._sideWheel(beside ? height : height - 32);
+    final right = size.width - left - 1;
+    _room = Size(right, height);
+    final folded = right >= _lookBeside;
+    final page = switch (ui.grade.page.value) {
+      GradePage.wheels => GradePage.curves,
+      GradePage.look when folded => GradePage.match,
+      final p => p,
+    };
+    final leftRows = [..._wheelRows, ..._adjustRows];
+    final rightRows = _sideRows(page);
+    final pages = [
+      GradePage.curves,
+      GradePage.qualifier,
+      GradePage.windows,
+      GradePage.match,
+      if (!folded) GradePage.look,
+      GradePage.adjust,
+    ];
+    String label(GradePage p) =>
+        p == GradePage.adjust ? l10n.gradeMixer : _pageLabel(p);
+    final named = right * 0.4;
+    final rule = Container(width: 1, color: t.hairline);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          height: _barHeight,
+          color: t.surface1,
+          child: Row(
+            children: [
+              SizedBox(
+                width: left,
+                child: GradeMenu(
+                  rows: (close) => _menuFor(close, rows: leftRows),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: gradeInset, right: 4),
+                    child: Row(
+                      children: [
+                        Expanded(child: _modePick(t, enabled)),
+                        if (enabled && _anyChanged(leftRows))
+                          GradeIconButton(
+                            key: const ValueKey('grade-wheels-reset'),
+                            glyph: LumitIcons.reset,
+                            tip: l10n.gradeResetPage,
+                            onPressed: () => _reset(leftRows),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              rule,
+              Expanded(
+                child: GradeMenu(
+                  rows: (close) => _menuFor(close, rows: rightRows),
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: gradeInset, right: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _pagePick(
+                            t,
+                            pages,
+                            page,
+                            enabled,
+                            label: label,
+                            rows: _sideRows,
+                          ),
+                        ),
+                        ..._pageTools(page, rightRows, enabled),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                              maxWidth:
+                                  _pagesNeed(t, pages, label) + named + 60 <=
+                                          right
+                                      ? named
+                                      : right - 170),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(child: _headerName(t, enabled)),
+                              const SizedBox(width: 6),
+                              if (enabled) Flexible(child: _chips(t)),
+                              ..._headerTools(t, enabled),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: GradeMenu(
+            rows: _groundMenu,
+            child: Container(
+              color: t.m.panel,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: left,
+                    child: _scroll(
+                        _wheelsSide(t, enabled, wheel, beside: beside)),
+                  ),
+                  rule,
+                  Expanded(
+                    child: _scroll(
+                      KeyedSubtree(
+                        key: ValueKey<GradePage>(page),
+                        child: page == GradePage.adjust
+                            ? _mixerPage(t, enabled)
+                            : _page(t, page, enabled, wide: folded),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
+
+  static const double _leftMost = 0.62, _lookBeside = 700;
+
+  List<String> _sideRows(GradePage p) =>
+      p == GradePage.adjust ? _mixerRows : _pageRows(p);
 
   Widget _scroll(Widget child) => EdgeFade(
         axis: Axis.vertical,
@@ -265,23 +412,9 @@ class _GradePanelFrbState extends State<GradePanelFrb>
         GradePage.match || GradePage.look => const [],
       };
 
-  /// Whether Adjust stands beside the wheels: in a wide pane, unless HDR
-  /// wants the whole width for its seven cells.
-  bool _besideWheels(bool wide) => wide && _wheelMode != GradeWheelMode.hdr;
-
   Widget _page(LumitTheme t, GradePage p, bool enabled, {bool wide = false}) =>
       switch (p) {
-        GradePage.wheels => _besideWheels(wide)
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                      width: _wheelsWidth(t), child: _wheelsPage(t, enabled)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _adjustPage(t, enabled)),
-                ],
-              )
-            : _wheelsPage(t, enabled),
+        GradePage.wheels => _wheelsPage(t, enabled),
         GradePage.adjust => _adjustPage(t, enabled),
         GradePage.curves => _curvesPage(t, enabled),
         GradePage.qualifier => _qualifierPage(t, enabled),
@@ -295,15 +428,18 @@ class _GradePanelFrbState extends State<GradePanelFrb>
                     (1, l10n.fxLook, _lookPage(t, enabled)),
                   ]) ...[
                     if (i > 0) const SizedBox(width: 12),
-                    SizedBox(
-                      width: _paletteWidth,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          GradeHeading(
-                              label: label, changed: false, onReset: null),
-                          page,
-                        ],
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints:
+                            const BoxConstraints(maxWidth: _paletteWidth),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            GradeHeading(
+                                label: label, changed: false, onReset: null),
+                            page,
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -317,12 +453,6 @@ class _GradePanelFrbState extends State<GradePanelFrb>
 
   Widget _pageBar(LumitTheme t, GradePage page, bool enabled,
       {required bool wide}) {
-    final pages = [
-      for (final p in GradePage.values)
-        if (!(_besideWheels(wide) && p == GradePage.adjust) &&
-            !(wide && p == GradePage.look))
-          p
-    ];
     final rows = _pageRows(page);
     return GradeMenu(
       rows: (close) => _menuFor(close, rows: rows),
@@ -333,57 +463,19 @@ class _GradePanelFrbState extends State<GradePanelFrb>
           child: Row(
             children: [
               Expanded(
-                child: LayoutBuilder(builder: (context, box) {
-                  final need = Segment.height +
-                      pages.fold<double>(
-                          0, (sum, p) => sum + _textWidth(t, _pageLabel(p)) + 27);
-                  if (need > box.maxWidth) {
-                    return Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: BareDropdown<GradePage>(
-                        key: const ValueKey('grade-page-menu'),
-                        value: page,
-                        options: pages,
-                        label: _pageLabel,
-                        onChanged: (p) => ui.grade.page.value = p,
-                      ),
-                    );
-                  }
-                  return Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Segment(children: [
-                      for (final p in pages)
-                        SegmentOption(
-                          key: ValueKey<String>('grade-page-${p.name}'),
-                          active: p == page,
-                          onTap: () => ui.grade.page.value = p,
-                          child: gradeDotted(
-                              t,
-                              Text(_pageLabel(p),
-                                  style: t.small.copyWith(
-                                      color: p == page
-                                          ? t.textPrimary
-                                          : t.textSecondary)),
-                              enabled &&
-                                  _anyChanged([
-                                    ..._pageRows(p),
-                                    if (_besideWheels(wide) &&
-                                        p == GradePage.wheels)
-                                      ..._pageRows(GradePage.adjust),
-                                  ])),
-                        ),
-                    ]),
-                  );
-                }),
-              ),
-              if (page == GradePage.qualifier) _highlightButton(enabled),
-              if (enabled && _anyChanged(rows))
-                GradeIconButton(
-                  key: const ValueKey('grade-page-reset'),
-                  glyph: LumitIcons.reset,
-                  tip: l10n.gradeResetPage,
-                  onPressed: () => _reset(rows),
+                child: _pagePick(
+                  t,
+                  [
+                    for (final p in GradePage.values)
+                      if (!wide || p != GradePage.look) p
+                  ],
+                  page,
+                  enabled,
+                  label: _pageLabel,
+                  rows: _pageRows,
                 ),
+              ),
+              ..._pageTools(page, rows, enabled),
             ],
           ),
         ),
@@ -391,14 +483,69 @@ class _GradePanelFrbState extends State<GradePanelFrb>
     );
   }
 
-  static double _textWidth(LumitTheme t, String text) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: t.small),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    return painter.width;
-  }
+  List<Widget> _pageTools(GradePage page, List<String> rows, bool enabled) => [
+        if (page == GradePage.qualifier) _highlightButton(enabled),
+        if (enabled && _anyChanged(rows))
+          GradeIconButton(
+            key: const ValueKey('grade-page-reset'),
+            glyph: LumitIcons.reset,
+            tip: l10n.gradeResetPage,
+            onPressed: () => _reset(rows),
+          ),
+      ];
+
+  static double _pagesNeed(LumitTheme t, List<GradePage> pages,
+          String Function(GradePage) label) =>
+      pages.fold(
+          Segment.height, (sum, p) => sum + _textWidth(t, label(p)) + 27);
+
+  Widget _pagePick(
+          LumitTheme t, List<GradePage> pages, GradePage page, bool enabled,
+          {required String Function(GradePage) label,
+          required List<String> Function(GradePage) rows}) =>
+      LayoutBuilder(builder: (context, box) {
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: _pagesNeed(t, pages, label) > box.maxWidth
+              ? BareDropdown<GradePage>(
+                  key: const ValueKey('grade-page-menu'),
+                  value: page,
+                  options: pages,
+                  label: label,
+                  onChanged: (p) => ui.grade.page.value = p,
+                )
+              : Segment(children: [
+                  for (final p in pages)
+                    SegmentOption(
+                      key: ValueKey<String>('grade-page-${p.name}'),
+                      active: p == page,
+                      onTap: () => ui.grade.page.value = p,
+                      child: gradeDotted(
+                          t,
+                          Text(label(p),
+                              style: t.small.copyWith(
+                                  color: p == page
+                                      ? t.textPrimary
+                                      : t.textSecondary)),
+                          enabled && _anyChanged(rows(p))),
+                    ),
+                ]),
+        );
+      });
+
+  static final Map<(String?, double?, String), double> _textWidths = {};
+
+  static double _textWidth(LumitTheme t, String text) =>
+      _textWidths.putIfAbsent((t.small.fontFamily, t.small.fontSize, text), () {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: t.small),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width;
+      });
 
   Widget _stacked(LumitTheme t, bool enabled) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -452,7 +599,32 @@ class _GradePanelFrbState extends State<GradePanelFrb>
         ],
       );
 
-  Widget _header(LumitTheme t, bool enabled) {
+  Widget _header(LumitTheme t, bool enabled) => GradeMenu(
+        rows: _groundMenu,
+        child: Container(
+          height: 26,
+          color: t.surface1,
+          padding: const EdgeInsets.only(left: gradeInset, right: 4),
+          child: Row(
+            children: [
+              Expanded(child: _headerName(t, enabled)),
+              if (enabled)
+                Flexible(
+                  flex: 3,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Flexible(flex: 2, child: _chips(t)),
+                      ..._headerTools(t, enabled),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _headerName(LumitTheme t, bool enabled) {
     final shot = _shot;
     final targets = enabled ? _targets.length : 0;
     final scope = enabled ? gradeScopeOf(ui) : null;
@@ -467,52 +639,40 @@ class _GradePanelFrbState extends State<GradePanelFrb>
                 ? l10n.gradeLayerCount(targets)
                 : l10n.gradeClipCount(targets))
             : _shotName(shot!);
-    return GradeMenu(
-      rows: _groundMenu,
-      child: Container(
-        height: 26,
-        color: t.surface1,
-        padding: const EdgeInsets.only(left: gradeInset, right: 4),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                name,
-                style: t.small.copyWith(color: t.textMuted),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (enabled) Flexible(flex: 2, child: _chips(t)),
-            // A group's grade has no versions of its own.
-            if (enabled && scope == null) _versionButton(t),
-            if (enabled && _anyPresent)
-              Listener(
-                onPointerDown: (_) => _beforeDown(),
-                onPointerUp: (_) => _beforeUp(),
-                onPointerCancel: (_) => _beforeUp(),
-                child: GradeIconButton(
-                  key: const ValueKey('grade-before'),
-                  // The effect bypass glyph: held, the grade is bypassed. The
-                  // layer's eye one panel down means hide, which this is not.
-                  glyph: LumitIcons.bypass,
-                  tip: l10n.gradeBefore,
-                  active: _before,
-                  onPressed: () {},
-                ),
-              ),
-            if (enabled && _anyPresent)
-              GradeIconButton(
-                key: const ValueKey('grade-reset-all'),
-                glyph: LumitIcons.reset,
-                tip: l10n.gradeResetAll,
-                onPressed: _resetGrade,
-              ),
-          ],
-        ),
-      ),
+    return Text(
+      name,
+      style: t.small.copyWith(color: t.textMuted),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
   }
+
+  List<Widget> _headerTools(LumitTheme t, bool enabled) => [
+        // A group's grade has no versions of its own.
+        if (enabled && gradeScopeOf(ui) == null) _versionButton(t),
+        if (enabled && _anyPresent)
+          Listener(
+            onPointerDown: (_) => _beforeDown(),
+            onPointerUp: (_) => _beforeUp(),
+            onPointerCancel: (_) => _beforeUp(),
+            child: GradeIconButton(
+              key: const ValueKey('grade-before'),
+              // The effect bypass glyph: held, the grade is bypassed. The
+              // layer's eye one panel down means hide, which this is not.
+              glyph: LumitIcons.bypass,
+              tip: l10n.gradeBefore,
+              active: _before,
+              onPressed: () {},
+            ),
+          ),
+        if (enabled && _anyPresent)
+          GradeIconButton(
+            key: const ValueKey('grade-reset-all'),
+            glyph: LumitIcons.reset,
+            tip: l10n.gradeResetAll,
+            onPressed: _resetGrade,
+          ),
+      ];
 
   Widget _chips(LumitTheme t) {
     final nodes = gradeNumberedOf(_stack);
@@ -551,36 +711,33 @@ class _GradePanelFrbState extends State<GradePanelFrb>
             ),
           ),
         );
-    return Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        reverse: true,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < nodes.length; i++)
-              GradeMenu(
-                rows: (close) {
-                  ui.grade.setNode(nodes[i].id);
-                  return _groundMenu(close);
-                },
-                child: chip(
-                  'grade-node-${i + 1}',
-                  '${i + 1}',
-                  nodes[i].id == current?.id,
-                  !nodes[i].enabled,
-                  () => ui.grade.setNode(nodes[i].id),
-                  tip: sharedNodeOf(ui, nodes[i].id)?.name ??
-                      nodes[i].customName ??
-                      engineLabel(_effectLabel(nodes[i].name)),
-                ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      reverse: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < nodes.length; i++)
+            GradeMenu(
+              rows: (close) {
+                ui.grade.setNode(nodes[i].id);
+                return _groundMenu(close);
+              },
+              child: chip(
+                'grade-node-${i + 1}',
+                '${i + 1}',
+                nodes[i].id == current?.id,
+                !nodes[i].enabled,
+                () => ui.grade.setNode(nodes[i].id),
+                tip: sharedNodeOf(ui, nodes[i].id)?.name ??
+                    nodes[i].customName ??
+                    engineLabel(_effectLabel(nodes[i].name)),
               ),
-            chip('grade-node-add', '+', false, false,
-                () => _addNode(GradeNodeKind.serial),
-                tip: l10n.gradeAddSerial),
-          ],
-        ),
+            ),
+          chip('grade-node-add', '+', false, false,
+              () => _addNode(GradeNodeKind.serial),
+              tip: l10n.gradeAddSerial),
+        ],
       ),
     );
   }
