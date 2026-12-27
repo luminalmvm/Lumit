@@ -353,7 +353,7 @@ mod tests {
         for (theirs, mine) in [(&corrected, &emphasised), (&emphasised, &corrected)] {
             let mut added = [mine.clone()];
             follow(
-                &[theirs.clone()],
+                std::slice::from_ref(theirs),
                 &mut 0,
                 1,
                 std::slice::from_ref(&old),
