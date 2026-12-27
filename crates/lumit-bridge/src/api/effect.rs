@@ -2539,8 +2539,8 @@ impl BridgeEffectValue {
                     }
                 };
                 *target = lumit_core::fx::colour_stops::ColourRamp {
-                    start: held(*start, 0.0),
-                    end: held(*end, 100.0),
+                    start: held(start, 0.0),
+                    end: held(end, 100.0),
                     stops: crate::expr_notes::keep(&target.stops, written),
                 };
                 Ok(())
