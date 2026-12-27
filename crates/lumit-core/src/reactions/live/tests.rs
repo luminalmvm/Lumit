@@ -27,11 +27,11 @@ fn every_reaction_reads_back_what_it_was_made_with_and_takes_a_new_number() {
         let now = live(&graph, fx.id, "scale_y").unwrap();
         assert_eq!(now.reaction, Some(reaction), "{name}");
         assert_eq!(now.rows, ["scale_x", "scale_y"], "{name}");
-        assert_eq!((now.amount, now.base), (Some(12.0), Some(100.0)), "{name}");
+        assert_eq!((now.amount, now.base), (Some(12.0), None), "{name}");
         assert!(!now.shared, "{name}");
         let dials = [
             (Dial::Amount, Some(12.0), 30.0),
-            (Dial::Base, Some(100.0), 80.0),
+            (Dial::Base, None, 80.0),
             (Dial::Speed, now.speed, 5.0),
             (Dial::Steps, now.steps, 8.0),
         ];
@@ -42,7 +42,7 @@ fn every_reaction_reads_back_what_it_was_made_with_and_takes_a_new_number() {
             tuned = next.unwrap_or(tuned);
         }
         let then = live(&tuned, fx.id, "scale_x").unwrap();
-        assert_eq!((then.amount, then.base), (Some(30.0), Some(80.0)), "{name}");
+        assert_eq!((then.amount, then.base), (Some(30.0), None), "{name}");
         assert_eq!(then.speed, now.speed.map(|_| 5.0), "{name}");
         assert_eq!(then.steps, now.steps.map(|_| 8.0), "{name}");
     }
@@ -54,11 +54,11 @@ fn a_swap_keeps_the_band_the_numbers_and_leaves_nothing_behind() {
         for (other, to) in Reaction::ALL {
             let (comp, fx, graph) = wired(from);
             let band = live(&graph, fx.id, "scale_x").unwrap().band;
-            let next = swap(&comp, &graph, &fx, "scale_x", to, 0.0).unwrap();
+            let next = swap(&comp, &graph, (fx.id, Some(&fx)), "scale_x", to, 0.0).unwrap();
             next.validate(std::slice::from_ref(&fx)).unwrap();
             let now = live(&next, fx.id, "scale_x").unwrap();
             assert_eq!((now.reaction, now.band), (Some(to), band), "{name} {other}");
-            assert_eq!((now.amount, now.base), (Some(12.0), Some(100.0)));
+            assert_eq!((now.amount, now.base), (Some(12.0), None));
             assert_eq!(next.nodes.len(), wired(to).2.nodes.len(), "{name} {other}");
             let gone = remove(&next, fx.id, "scale_y").unwrap();
             assert!(gone.nodes.is_empty() && gone.edges.is_empty(), "{other}");

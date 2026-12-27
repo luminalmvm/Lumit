@@ -27,6 +27,7 @@ import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
 import 'layer/puppet.dart';
 import 'layer/reactions.dart';
+import 'layer/reactions/retimed.dart';
 import 'lens.dart';
 import 'mixer.dart';
 import 'model.dart';
@@ -832,6 +833,7 @@ enum BridgeFadeShape {
 /// out of the snapshot — plus two time↔frame trips per bar.
 class BridgeLayerInfo {
   final bool captionRow;
+  final List<BridgeReacting> reactions;
   final bool hasTimelineSpan;
   final String name;
   final BridgeLayerKind kind;
@@ -1052,6 +1054,7 @@ class BridgeLayerInfo {
 
   const BridgeLayerInfo({
     this.captionRow = false,
+    this.reactions = const [],
     required this.hasTimelineSpan,
     required this.name,
     required this.kind,
@@ -1111,6 +1114,7 @@ class BridgeLayerInfo {
   @override
   int get hashCode =>
       captionRow.hashCode ^
+      reactions.hashCode ^
       hasTimelineSpan.hashCode ^
       name.hashCode ^
       kind.hashCode ^
@@ -1172,6 +1176,7 @@ class BridgeLayerInfo {
       other is BridgeLayerInfo &&
           runtimeType == other.runtimeType &&
           captionRow == other.captionRow &&
+          reactions == other.reactions &&
           hasTimelineSpan == other.hasTimelineSpan &&
           name == other.name &&
           kind == other.kind &&
@@ -4791,6 +4796,10 @@ class LayerReference {
           hearing: hearing,
           frame: frame);
 
+  Future<void> reactRetime({required BridgeRetimeChange change}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceReactRetime(that: this, change: change);
+
   BridgeReaction? reactionOn(
           {UuidValue? effect, required String param, required int frame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceReactionOn(
@@ -4811,6 +4820,11 @@ class LayerReference {
   void removeReaction({required UuidValue effect, required String param}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveReaction(
           that: this, effect: effect, param: param);
+
+  void removeRetimeReaction() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRemoveRetimeReaction(
+        that: this,
+      );
 
   void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);

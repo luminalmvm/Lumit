@@ -1157,6 +1157,8 @@ pub struct BridgeSourceMap {
 pub struct BridgeLayerInfo {
     #[frb(default = false)]
     pub caption_row: bool,
+    #[frb(default = "const []")]
+    pub reactions: Vec<reactions::BridgeReacting>,
     pub has_timeline_span: bool,
     pub name: String,
     pub kind: BridgeLayerKind,

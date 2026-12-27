@@ -9,8 +9,8 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'reactions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `held_still`, `is_band`, `moves`, `room`, `seconds_at`, `shaped`, `source_of`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `moves`, `reacting`, `room`, `seconds_at`, `shaped`, `source_of`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeBand {
   final UuidValue id;
@@ -100,6 +100,41 @@ sealed class BridgeHearing with _$BridgeHearing {
   ) = BridgeHearing_Band;
 }
 
+class BridgeReacting {
+  final UuidValue effect;
+  final List<String> params;
+  final String? reaction;
+  final bool room;
+  final bool adds;
+
+  const BridgeReacting({
+    required this.effect,
+    required this.params,
+    this.reaction,
+    required this.room,
+    required this.adds,
+  });
+
+  @override
+  int get hashCode =>
+      effect.hashCode ^
+      params.hashCode ^
+      reaction.hashCode ^
+      room.hashCode ^
+      adds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeReacting &&
+          runtimeType == other.runtimeType &&
+          effect == other.effect &&
+          params == other.params &&
+          reaction == other.reaction &&
+          room == other.room &&
+          adds == other.adds;
+}
+
 class BridgeReaction {
   final UuidValue effect;
   final String? reaction;
@@ -114,6 +149,7 @@ class BridgeReaction {
   final double? speed;
   final double? steps;
   final double? base;
+  final bool retime;
 
   const BridgeReaction({
     required this.effect,
@@ -129,6 +165,7 @@ class BridgeReaction {
     this.speed,
     this.steps,
     this.base,
+    required this.retime,
   });
 
   @override
@@ -145,7 +182,8 @@ class BridgeReaction {
       amount.hashCode ^
       speed.hashCode ^
       steps.hashCode ^
-      base.hashCode;
+      base.hashCode ^
+      retime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -164,5 +202,6 @@ class BridgeReaction {
           amount == other.amount &&
           speed == other.speed &&
           steps == other.steps &&
-          base == other.base;
+          base == other.base &&
+          retime == other.retime;
 }

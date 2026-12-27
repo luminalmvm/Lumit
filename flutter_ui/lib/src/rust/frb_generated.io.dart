@@ -74,6 +74,7 @@ import 'api/layer/editorial_clips.dart';
 import 'api/layer/property_edit.dart';
 import 'api/layer/puppet.dart';
 import 'api/layer/reactions.dart';
+import 'api/layer/reactions/retimed.dart';
 import 'api/layer_source.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
@@ -1060,6 +1061,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRenderedFrame dco_decode_box_autoadd_bridge_rendered_frame(dynamic raw);
+
+  @protected
+  BridgeRetimeChange dco_decode_box_autoadd_bridge_retime_change(dynamic raw);
 
   @protected
   BridgeRetimeInterp dco_decode_box_autoadd_bridge_retime_interp(dynamic raw);
@@ -2479,6 +2483,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeRational dco_decode_bridge_rational(dynamic raw);
 
   @protected
+  BridgeReacting dco_decode_bridge_reacting(dynamic raw);
+
+  @protected
   BridgeReaction dco_decode_bridge_reaction(dynamic raw);
 
   @protected
@@ -2525,6 +2532,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRepairView dco_decode_bridge_repair_view(dynamic raw);
+
+  @protected
+  BridgeRetimeChange dco_decode_bridge_retime_change(dynamic raw);
 
   @protected
   BridgeRetimeInterp dco_decode_bridge_retime_interp(dynamic raw);
@@ -3541,6 +3551,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeRational> dco_decode_list_bridge_rational(dynamic raw);
+
+  @protected
+  List<BridgeReacting> dco_decode_list_bridge_reacting(dynamic raw);
 
   @protected
   List<BridgeReadNode> dco_decode_list_bridge_read_node(dynamic raw);
@@ -5524,6 +5537,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeRetimeChange sse_decode_box_autoadd_bridge_retime_change(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeRetimeInterp sse_decode_box_autoadd_bridge_retime_interp(
       SseDeserializer deserializer);
 
@@ -7183,6 +7200,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeRational sse_decode_bridge_rational(SseDeserializer deserializer);
 
   @protected
+  BridgeReacting sse_decode_bridge_reacting(SseDeserializer deserializer);
+
+  @protected
   BridgeReaction sse_decode_bridge_reaction(SseDeserializer deserializer);
 
   @protected
@@ -7236,6 +7256,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRepairView sse_decode_bridge_repair_view(SseDeserializer deserializer);
+
+  @protected
+  BridgeRetimeChange sse_decode_bridge_retime_change(
+      SseDeserializer deserializer);
 
   @protected
   BridgeRetimeInterp sse_decode_bridge_retime_interp(
@@ -8462,6 +8486,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeRational> sse_decode_list_bridge_rational(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeReacting> sse_decode_list_bridge_reacting(
       SseDeserializer deserializer);
 
   @protected
@@ -10613,6 +10641,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeRenderedFrame self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_retime_change(
+      BridgeRetimeChange self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_retime_interp(
       BridgeRetimeInterp self, SseSerializer serializer);
 
@@ -12419,6 +12451,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeRational self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_reacting(
+      BridgeReacting self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_reaction(
       BridgeReaction self, SseSerializer serializer);
 
@@ -12481,6 +12517,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_repair_view(
       BridgeRepairView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_retime_change(
+      BridgeRetimeChange self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_retime_interp(
@@ -13780,6 +13820,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_rational(
       List<BridgeRational> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_reacting(
+      List<BridgeReacting> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_read_node(

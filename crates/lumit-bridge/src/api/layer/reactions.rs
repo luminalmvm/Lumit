@@ -2,7 +2,10 @@ use super::*;
 use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::ops::Op;
 use lumit_core::reactions::live::{self, Dial};
+use lumit_core::reactions::retime::{self, Recipe};
 use lumit_core::reactions::{self, Ask, Hearing, Reaction};
+
+pub mod retimed;
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,6 +51,64 @@ pub struct BridgeReaction {
     pub speed: Option<f64>,
     pub steps: Option<f64>,
     pub base: Option<f64>,
+    pub retime: bool,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeReacting {
+    pub effect: uuid::Uuid,
+    pub params: Vec<String>,
+    pub reaction: Option<String>,
+    pub room: bool,
+    pub adds: bool,
+}
+
+#[frb(ignore)]
+pub(crate) fn reacting(layer: &Layer) -> Vec<BridgeReacting> {
+    let mut found: Vec<BridgeReacting> = Vec::new();
+    let recipe = retime::reacts(layer).then(|| Recipe::of(layer)).flatten();
+    if let Some(now) = recipe.and_then(|r| live::live(&r.graph, retime::SUBJECT, retime::SPEED)) {
+        found.push(BridgeReacting {
+            effect: retime::SUBJECT,
+            params: now.rows,
+            reaction: now.reaction.map(|r| r.id().to_owned()),
+            room: false,
+            adds: true,
+        });
+    }
+    for edge in &layer.graph.edges {
+        let InputRef::Param {
+            node: NodeRef::Effect(effect),
+            port,
+        } = &edge.to
+        else {
+            continue;
+        };
+        if found
+            .iter()
+            .any(|r| r.effect == *effect && r.params.contains(port))
+        {
+            continue;
+        }
+        let Some(target) = layer.effects.iter().find(|e| e.id == *effect) else {
+            continue;
+        };
+        let tail = match &edge.from {
+            OutputRef::Driver { node, .. } => layer.graph.node(*node),
+            _ => None,
+        };
+        if let Some(now) = live::live(&layer.graph, *effect, port) {
+            found.push(BridgeReacting {
+                effect: *effect,
+                params: now.rows,
+                reaction: now.reaction.map(|r| r.id().to_owned()),
+                room: reactions::keeps_room(target),
+                adds: tail.is_some_and(live::adds),
+            });
+        }
+    }
+    found
 }
 
 #[frb(non_opaque)]
@@ -106,11 +167,7 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?;
         let ask = Ask {
             reaction: Reaction::from_id(&reaction).ok_or(BridgeError::UnknownEffectName)?,
-            hearing: match hearing {
-                BridgeHearing::Comp => Hearing::Comp,
-                BridgeHearing::Layer(id) => Hearing::Layer(id),
-                BridgeHearing::Band(id) => Hearing::Band(id),
-            },
+            hearing: hearing_of(hearing),
             amount: None,
             at: lumit_core::time::layer_time(time.0.to_f64(), layer.start_offset.0),
         };
@@ -170,10 +227,15 @@ impl LayerReference {
         let Some(effect) = effect.or_else(|| room(&layer.effects)) else {
             return Ok(None);
         };
-        let Some(now) = live::live(&layer.graph, effect, &param) else {
+        let retimed = effect == retime::SUBJECT;
+        let graph = match Recipe::of(&layer) {
+            Some(recipe) if retimed => recipe.graph,
+            _ => layer.graph,
+        };
+        let Some(now) = live::live(&graph, effect, &param) else {
             return Ok(None);
         };
-        let Some(node) = layer.graph.node(now.band) else {
+        let Some(node) = graph.node(now.band) else {
             return Ok(None);
         };
         let lt = lumit_core::time::layer_time(self.seconds_at(frame)?, layer.start_offset.0);
@@ -190,13 +252,14 @@ impl LayerReference {
             keyed: BAND_ROWS
                 .iter()
                 .chain(&["decay"])
-                .any(|row| !held_still(&layer.graph, node, row)),
+                .any(|row| !held_still(&graph, node, row)),
             shared: now.shared,
             params: now.rows,
             amount: now.amount,
             speed: now.speed,
             steps: now.steps,
             base: now.base,
+            retime: retimed,
         }))
     }
 
@@ -208,15 +271,9 @@ impl LayerReference {
         dial: BridgeDial,
         value: f64,
     ) -> Result<(), BridgeError> {
-        let dial = match dial {
-            BridgeDial::Amount => Dial::Amount,
-            BridgeDial::Speed => Dial::Speed,
-            BridgeDial::Steps => Dial::Steps,
-            BridgeDial::Base => Dial::Base,
-        };
         let layer = self.graph_subject()?;
         let comp = self.composition()?;
-        let graph = live::tune(&comp, &layer.graph, effect, &param, dial, value)
+        let graph = live::tune(&comp, &layer.graph, effect, &param, dial_of(dial), value)
             .map_err(|_| BridgeError::InvalidItem)?;
         self.commit_graph(graph, None)
     }
@@ -233,12 +290,8 @@ impl LayerReference {
         let comp = self.composition()?;
         let to = Reaction::from_id(&reaction).ok_or(BridgeError::UnknownEffectName)?;
         let at = lumit_core::time::layer_time(self.seconds_at(frame)?, layer.start_offset.0);
-        let target = layer
-            .effects
-            .iter()
-            .find(|e| e.id == effect)
-            .ok_or(BridgeError::InvalidItem)?;
-        let graph = live::swap(&comp, &layer.graph, target, &param, to, at)
+        let target = layer.effects.iter().find(|e| e.id == effect);
+        let graph = live::swap(&comp, &layer.graph, (effect, target), &param, to, at)
             .map_err(|_| BridgeError::InvalidItem)?;
         self.commit_graph(graph, None)
     }
@@ -295,10 +348,16 @@ impl LayerReference {
             proj.store.snapshot()
         };
         let layer = self.graph_subject()?;
+        let recipe = Recipe::of(&layer).filter(|r| r.graph.node(band.id).is_some());
+        let doc = match &recipe {
+            Some(recipe) => recipe.unheard(&doc, self.comp_id, self.layer_id),
+            None => doc,
+        };
+        let graph = recipe.map_or_else(|| layer.graph.clone(), |recipe| recipe.graph);
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let seconds = self.seconds_at(frame)?;
         let lt = lumit_core::time::layer_time(seconds, layer.start_offset.0);
-        let graph = shaped(layer.graph.clone(), &band, decay, lt);
+        let graph = shaped(graph, &band, decay, lt);
         let node = graph.node(band.id).ok_or(BridgeError::InvalidItem)?;
         let source = source_of(node);
         let whole = source == lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP;
@@ -399,6 +458,23 @@ impl LayerReference {
             },
         ];
         self.commit(Op::Batch { ops })
+    }
+}
+
+fn hearing_of(hearing: BridgeHearing) -> Hearing {
+    match hearing {
+        BridgeHearing::Comp => Hearing::Comp,
+        BridgeHearing::Layer(id) => Hearing::Layer(id),
+        BridgeHearing::Band(id) => Hearing::Band(id),
+    }
+}
+
+fn dial_of(dial: BridgeDial) -> Dial {
+    match dial {
+        BridgeDial::Amount => Dial::Amount,
+        BridgeDial::Speed => Dial::Speed,
+        BridgeDial::Steps => Dial::Steps,
+        BridgeDial::Base => Dial::Base,
     }
 }
 

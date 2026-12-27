@@ -1,6 +1,7 @@
 use uuid::Uuid;
 
 pub mod live;
+pub mod retime;
 
 use crate::anim::Property;
 use crate::fx::builtins;
@@ -194,7 +195,10 @@ struct Row {
     port: String,
     base: f64,
     amount: f64,
+    own: bool,
 }
+
+pub(crate) const OWN: &str = "own";
 
 fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
     let def = builtins::def(&effect.effect.match_name)?;
@@ -230,6 +234,7 @@ fn row_of(effect: &EffectInstance, port: &str, at: f64) -> Option<Row> {
         port: port.to_owned(),
         base,
         amount,
+        own: true,
     })
 }
 
@@ -375,15 +380,18 @@ fn wire(
         edges: Vec::new(),
     };
     let ear = band(graph, &mut chain, ask.hearing)?;
-    let head = head(&mut chain, ear, ask.reaction, amount, fps)?;
-    let mut tails: Vec<(u64, OutputRef)> = Vec::new();
+    let mut head = head(&mut chain, ear, ask.reaction, amount, fps)?;
+    if let (Head::Unit(from), true) = (&head, rows.iter().all(|r| r.own)) {
+        head = Head::Moved(chain.math("size", 2, from.clone(), amount)?);
+    }
     let mut graph = graph.clone();
     for row in rows {
-        let made = tails.iter().find(|(base, _)| *base == row.base.to_bits());
-        let from = match (made, &head) {
-            (Some((_, from)), _) => from.clone(),
-            (None, Head::Moved(from)) => chain.math("base", 0, from.clone(), row.base)?,
-            (None, Head::Unit(from)) => {
+        let from = match &head {
+            Head::Moved(from) => {
+                let part = if row.own { OWN } else { "base" };
+                chain.math(part, 0, from.clone(), row.base)?
+            }
+            Head::Unit(from) => {
                 let ends = [
                     ("clamp", 0.0),
                     ("out_low", row.base),
@@ -394,7 +402,6 @@ fn wire(
                 value_of(remap)
             }
         };
-        tails.push((row.base.to_bits(), from.clone()));
         let to = InputRef::Param {
             node: NodeRef::Effect(effect),
             port: row.port,

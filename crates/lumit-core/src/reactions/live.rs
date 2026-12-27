@@ -1,12 +1,15 @@
+use std::sync::Arc;
+
 use serde_json::json;
 use uuid::Uuid;
 
 use super::{react, set_number, wire, Ask, Hearing, Reaction, ReactionError, Row};
 use crate::anim::{Animation, Property};
+use crate::expression::ExpressionContext;
 use crate::fx::drivers::audio_level::{SOURCE_LAYER, SOURCE_THIS_COMP};
 use crate::fx::drivers::frequency_band;
 use crate::graph::{InputRef, LayerGraph, NodeRef, OutputRef};
-use crate::model::{Composition, EffectInstance, EffectValue};
+use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
 
 const MARK: &str = "reaction";
 const MOST_STEPS: f64 = 64.0;
@@ -35,6 +38,53 @@ pub struct Live {
 pub(super) fn mark(node: &mut EffectInstance, reaction: Reaction, part: &str) {
     let told = json!({ "kind": reaction.id(), "part": part });
     node.extra.insert(MARK.to_owned(), told);
+}
+
+#[must_use]
+pub fn adds(node: &EffectInstance) -> bool {
+    marked(node).is_some_and(|(_, part)| part == super::OWN)
+}
+
+#[must_use]
+pub fn own(
+    graph: &LayerGraph,
+    stack: Option<&[EffectInstance]>,
+    context: &Arc<ExpressionContext>,
+    adder: &EffectInstance,
+    t: f64,
+) -> Option<f32> {
+    if !adds(adder) {
+        return None;
+    }
+    let (effect, port) = graph.edges.iter().find_map(|e| match (&e.from, &e.to) {
+        (
+            OutputRef::Driver { node, .. },
+            InputRef::Param {
+                node: NodeRef::Effect(effect),
+                port,
+            },
+        ) if *node == adder.id => Some((*effect, port)),
+        _ => None,
+    })?;
+    let value = |e: &EffectInstance| e.float_at_with_context(port, t, Arc::clone(context));
+    if let Some(boxes) = stack {
+        return boxes
+            .iter()
+            .find(|e| e.id == effect)
+            .and_then(value)
+            .map(|v| v as f32);
+    }
+    let comp = context.document.comp(context.comp?)?;
+    let layer = comp.layers.iter().find(|l| Some(l.id) == context.layer)?;
+    let clips = match &layer.kind {
+        LayerKind::Sequence { clips } => clips.as_slice(),
+        _ => &[],
+    };
+    let clips = clips.iter().flat_map(|c| &c.effects);
+    let mut all = layer.effects.iter().chain(clips);
+    all.find(|e| e.id == effect)
+        .and_then(value)
+        .map(|v| v as f32)
 }
 
 fn marked(node: &EffectInstance) -> Option<(Reaction, &str)> {
@@ -287,12 +337,12 @@ pub fn tune(
 pub fn swap(
     comp: &Composition,
     graph: &LayerGraph,
-    effect: &EffectInstance,
+    (effect, target): (Uuid, Option<&EffectInstance>),
     port: &str,
     reaction: Reaction,
     at: f64,
 ) -> Result<LayerGraph, ReactionError> {
-    let found = find(graph, effect.id, port).ok_or(ReactionError::NoBand)?;
+    let found = find(graph, effect, port).ok_or(ReactionError::NoBand)?;
     let amount = found
         .reaction
         .and_then(|_| read(graph, &found.chain, Dial::Amount));
@@ -302,19 +352,21 @@ pub fn swap(
         amount,
         at,
     };
-    let bases: Option<Vec<Row>> = amount.and_then(|amount| {
-        let row = |(port, tail): &(String, Uuid)| {
-            Some(Row {
-                port: port.clone(),
-                base: read(graph, &[*tail], Dial::Base)?,
-                amount,
-            })
-        };
-        found.rows.iter().map(row).collect()
-    });
+    let row = |(port, tail): &(String, Uuid)| {
+        let amount = amount?;
+        let base = read(graph, &[*tail], Dial::Base)?;
+        Some(Row {
+            port: port.clone(),
+            base,
+            amount,
+            own: false,
+        })
+    };
+    let bases: Option<Vec<Row>> = found.rows.iter().map(row).collect();
     let mut next = match bases {
-        Some(rows) => wire(comp.frame_rate.fps(), graph, effect.id, rows, ask)?,
+        Some(rows) => wire(comp.frame_rate.fps(), graph, effect, rows, ask)?,
         None => {
+            let effect = target.ok_or(ReactionError::NoControl)?;
             let rows: Vec<&str> = found.rows.iter().map(|(row, _)| row.as_str()).collect();
             react(comp, graph, effect, &rows, ask)?
         }

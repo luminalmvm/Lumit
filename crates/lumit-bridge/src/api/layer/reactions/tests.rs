@@ -111,3 +111,82 @@ fn a_shipped_visualiser_arrives_wired_and_opens_in_the_window() {
         assert_eq!(on.hears, None, "{name}");
     }
 }
+
+#[test]
+fn a_retime_reaction_is_written_as_keys_tuned_and_taken_off() {
+    use super::retimed::{retime_subject, BridgeRetimeChange};
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("tone.wav");
+    std::fs::write(&song, tone_file()).unwrap();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let nested = project.new_composition("Clip".into(), None).unwrap();
+    let comp = project.new_composition("Scene".into(), None).unwrap();
+    let footage = project
+        .import_footage(song.to_string_lossy().into_owned())
+        .unwrap();
+    comp.add_audio_layer(&footage, None).unwrap();
+    let sound = comp.get_layers().unwrap().remove(0);
+    if !sound.has_audio().unwrap() {
+        return;
+    }
+    let clip = comp.add_solid_layer(None).unwrap();
+    let mut layer = clip.item().unwrap();
+    layer.kind = lumit_core::model::LayerKind::Precomp {
+        comp: nested.composition().unwrap().id,
+    };
+    clip.commit(Op::Batch {
+        ops: vec![
+            Op::RemoveLayer {
+                comp: clip.comp_id,
+                layer: layer.id,
+            },
+            Op::AddLayer {
+                comp: clip.comp_id,
+                index: 0,
+                layer: Box::new(layer),
+            },
+        ],
+    })
+    .unwrap();
+    let before = clip.item().unwrap();
+    let on = || {
+        clip.reaction_on(Some(retime_subject()), "speed".into(), 0)
+            .unwrap()
+    };
+    assert!(on().is_none());
+    let start = BridgeRetimeChange::React {
+        reaction: "gate".into(),
+        hearing: BridgeHearing::Layer(sound.layer_id),
+    };
+    clip.react_retime(start).unwrap();
+    let now = on().unwrap();
+    assert!(now.retime && now.hears == Some(sound.layer_id));
+    assert_eq!((now.base, now.amount), (Some(100.0), Some(100.0)));
+    let shown = |t: f64| clip.item().unwrap().source_time_at(t);
+    assert!((shown(1.0) - 2.0).abs() < 0.1, "{}", shown(1.0));
+    let fps = comp.composition().unwrap().frame_rate.fps();
+    let heard = clip
+        .hear_band(now.band, 0.0, fps as i64, 20.0, 20_000.0, 10)
+        .unwrap();
+    assert!(heard.sounds && heard.open);
+    let still = BridgeRetimeChange::Tune {
+        dial: BridgeDial::Base,
+        value: 0.0,
+    };
+    clip.react_retime(still).unwrap();
+    assert!((shown(1.0) - 1.0).abs() < 0.1, "{}", shown(1.0));
+    let high = BridgeRetimeChange::Shape {
+        band: BridgeBand {
+            from: 1000.0,
+            to: 3000.0,
+            ..now.band
+        },
+        decay: 0.0,
+    };
+    clip.react_retime(high).unwrap();
+    assert!(shown(1.0) < 0.1, "{}", shown(1.0));
+    clip.remove_retime_reaction().unwrap();
+    let after = clip.item().unwrap();
+    assert_eq!((after.retime, after.in_point), (None, before.in_point));
+    assert!(on().is_none());
+}

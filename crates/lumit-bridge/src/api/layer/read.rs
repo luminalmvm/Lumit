@@ -42,6 +42,7 @@ pub(crate) fn info<'a>(
     BridgeLayerInfo {
         precomp_camera: crate::api::precomp_camera::selection(doc, layer),
         caption_row,
+        reactions: super::reactions::reacting(layer),
         has_timeline_span: occupied.is_some(),
         name: layer.name.clone(),
         kind: bridge_kind(layer),

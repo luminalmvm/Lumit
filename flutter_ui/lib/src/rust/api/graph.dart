@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import 'layer/reactions.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -217,14 +218,16 @@ class BridgeLayerGraph {
   /// path, because the stack *is* the path (§1.1).
   final List<BridgeGraphNode> nodes;
   final BridgeGraphWiring wiring;
+  final List<BridgeReacting> reactions;
 
   const BridgeLayerGraph({
     required this.nodes,
     required this.wiring,
+    this.reactions = const [],
   });
 
   @override
-  int get hashCode => nodes.hashCode ^ wiring.hashCode;
+  int get hashCode => nodes.hashCode ^ wiring.hashCode ^ reactions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -232,7 +235,8 @@ class BridgeLayerGraph {
       other is BridgeLayerGraph &&
           runtimeType == other.runtimeType &&
           nodes == other.nodes &&
-          wiring == other.wiring;
+          wiring == other.wiring &&
+          reactions == other.reactions;
 }
 
 /// A named region of the canvas: a tinted wash behind a set of boxes.

@@ -716,6 +716,10 @@ impl Eval<'_> {
                 subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
             }
         }
+        let own = crate::reactions::live::own(self.graph, self.stack, &self.context, inst, t);
+        if let Some(v) = own {
+            subs.push((NodeRef::Driver(node), ParamId::new("b"), Value::Float(v)));
+        }
         subs.sort_by_key(|s| (s.0, s.1));
         let wired = ResolvedDrivers {
             subs,

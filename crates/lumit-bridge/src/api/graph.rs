@@ -347,6 +347,8 @@ pub struct BridgeLayerGraph {
     /// path, because the stack *is* the path (§1.1).
     pub nodes: Vec<BridgeGraphNode>,
     pub wiring: BridgeGraphWiring,
+    #[frb(default = "const []")]
+    pub reactions: Vec<crate::api::layer::reactions::BridgeReacting>,
 }
 
 /// Build one layer's whole graph — the body of `LayerReference::get_graph`.
@@ -577,6 +579,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
     }
 
     BridgeLayerGraph {
+        reactions: crate::api::layer::reactions::reacting(layer),
         nodes,
         wiring: BridgeGraphWiring::of(g),
     }
