@@ -547,6 +547,7 @@ pub struct PlaneRun {
     /// is an LRU at this size; the lock is held for a `Vec` scan and never
     /// across a decompression that misses.
     warm: Mutex<Vec<(i64, Arc<Vec<u8>>)>>,
+    fit: OnceLock<Vec<[f32; 2]>>,
 }
 
 /// How many decompressed planes stay warm. Four covers a scrub back and forth
@@ -714,6 +715,7 @@ pub(crate) fn record_to_run(record: Record) -> Option<PlaneRun> {
         made_with: record.made_with,
         records: record.frames,
         warm: Mutex::new(Vec::new()),
+        fit: OnceLock::new(),
     })
 }
 
@@ -880,7 +882,7 @@ pub fn progress(instance: Uuid) -> Option<Progress> {
 
 pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
     let run = run.into();
-    steady::hold(instance, &run);
+    run.fit.get_or_init(|| steady::fit(&run.records));
     if let Ok(mut held) = runs().write() {
         held.insert(instance, run);
     }
@@ -900,6 +902,7 @@ pub fn clear() {
 /// shared by every project in the process. The sidecar is untouched, so
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
     if let Ok(mut held) = runs().write() {
         held.retain(|id, _| !ids.contains(id));
     }
@@ -917,22 +920,8 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        let boxes = comp
-            .graph
-            .iter()
-            .flat_map(|g| &g.nodes)
-            .filter_map(|n| match n {
-                lumit_core::comp_graph::GraphNode::Fx(inst) => Some(inst),
-                _ => None,
-            });
         ids.extend(
-            comp.layers
-                .iter()
-                .flat_map(|layer| {
-                    let worn = sources::shown_by(layer).into_iter();
-                    layer.effects.iter().chain(worn.flat_map(|(_, fx)| fx))
-                })
-                .chain(boxes)
+            comp.effects()
                 .filter(|e| lumit_core::planes::task_of(e).is_some())
                 .map(|e| e.id),
         );
@@ -963,6 +952,7 @@ pub fn run_from_planes(
         content: content_of(&records, made_with),
         records,
         warm: Mutex::new(Vec::new()),
+        fit: OnceLock::new(),
     })
 }
 
@@ -1124,7 +1114,6 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
             // same minutes to reach the same place.
             if let (Some(key), Some(dir)) = (key, dir.as_deref()) {
                 write_sidecar(dir, key, &run);
-                shared::written(dir, key, &run);
             }
             publish(instance, run);
             finish(
@@ -1271,6 +1260,7 @@ pub fn analyse(
             made_with,
             records,
             warm: Mutex::new(Vec::new()),
+        fit: OnceLock::new(),
         },
         ended,
     ))
@@ -1396,7 +1386,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
 ///
 /// **Not [`request`], deliberately** - `request` owns the one-at-a-time slot, so
 /// warming the second effect of a project would answer `Busy` and simply not
-/// happen. A warm pass is a file read per shot and opens no model at all.
+/// happen. A warm pass is a file read per instance and opens no model at all.
 pub fn warm(jobs: Vec<PlaneJob>) {
     if jobs.is_empty() {
         return;

@@ -551,6 +551,14 @@ fn copies_of_an_effect_hold_one_analysis_between_them() {
     assert!(Arc::ptr_eq(&first, &second));
     assert_eq!(steady::of(ids[0], 2), steady::of(ids[1], 2));
 
+    let path = dir.path().join(key.file_name());
+    let stamp = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(stamp).unwrap();
+    assert!(shared::read(dir.path(), key).is_none());
+
     file(6);
     let (third, fourth) = (read(ids[2], false), read(ids[3], false));
     assert!(Arc::ptr_eq(&third, &fourth));
@@ -581,8 +589,11 @@ fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
 
     let (run, _) =
         analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    let run = Arc::new(run);
+    let weak = Arc::downgrade(&run);
     publish(instance, run);
     forget(&owned_ids(&doc));
+    assert!(weak.upgrade().is_none());
     assert!(analysed(instance).is_none());
 }
 

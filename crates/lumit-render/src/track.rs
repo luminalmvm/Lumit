@@ -1042,6 +1042,7 @@ pub fn clear() {
 /// process and another one's solves are not this one's to drop. The sidecar is
 /// untouched, so reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
     solves::retain(|id| !ids.contains(id));
     if let Ok(mut held) = planars().write() {
         held.retain(|id, _| !ids.contains(id));
@@ -1063,12 +1064,7 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         match item {
             lumit_core::model::ProjectItem::Footage(f) => ids.push(f.id),
             lumit_core::model::ProjectItem::Composition(comp) => ids.extend(
-                comp.layers
-                    .iter()
-                    .flat_map(|layer| {
-                        let worn = lumit_core::planes::sources::shown_by(layer).into_iter();
-                        layer.effects.iter().chain(worn.flat_map(|(_, fx)| fx))
-                    })
+                comp.effects()
                     .filter(|e| {
                         e.effect.match_name == PLANAR_TRACK
                             || e.effect.match_name == track_points::MATCH_NAME
