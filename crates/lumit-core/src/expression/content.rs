@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{ExpressionContext, OnLayer};
 use crate::anim::Property;
-use crate::group::retime::{on_own_clock, GroupClocks, Moment};
+use crate::group::retime::{on_own_clock, GroupClocks};
 use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use crate::shape::contents_bounds;
 use crate::text::{selector::SelectorKind, TextAnimator};

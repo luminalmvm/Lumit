@@ -77,7 +77,7 @@ pub fn shading_lights(
 pub(super) fn seen_lights(
     comp: &lumit_core::model::Composition,
     t_comp: f64,
-    context: &ExpressionContext,
+    context: &Arc<ExpressionContext>,
 ) -> Vec<lumit_core::model::ResolvedLight> {
     let scene = context.rebuilt_scene();
     let (seen, at) = match &scene {
