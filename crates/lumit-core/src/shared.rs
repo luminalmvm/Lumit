@@ -3,9 +3,11 @@
 //!
 //! Pure functions over documents and ops. Any thread.
 
-use crate::model::{Composition, Document, ProjectItem};
+use crate::captions::{cues::Cue, CaptionsEdit};
+use crate::model::{Composition, Document, LayerKind, MediaRef, ProjectItem, ProxyRef};
 use crate::ops::{apply, Op, OpError};
 use crate::template::feed::Data;
+use crate::transcript::{TranscriptEdit, Word};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
@@ -40,12 +42,24 @@ pub fn any_overlap<'a>(
         .any(|x| b.clone().into_iter().any(|y| overlaps(x, y)))
 }
 
+fn shared_proxy(proxy: Option<&ProxyRef>) -> serde_json::Result<Value> {
+    let mut value = serde_json::to_value(proxy)?;
+    if let Some(media) = value.get_mut("media").and_then(Value::as_object_mut) {
+        media.remove(MediaRef::SENT_BY_NAME);
+        if let Some(Value::String(path)) = media.get_mut("relative_path") {
+            let name = path.rsplit(['/', '\\', ':']).next().unwrap_or_default();
+            *path = name.to_owned();
+        }
+    }
+    Ok(value)
+}
+
 /// The parts of the document that differ between `before` and `after`.
 ///
 /// Worked out from the two documents rather than from the op that made the
 /// change, so it needs no arm per op and cannot fall behind when one is added.
-/// Only what a peer would be sent counts: a footage item's path on this
-/// machine, its proxy, the cache folder and the panel layout are left out.
+/// Only what a peer would be sent counts: a file's path on this machine, the
+/// cache folder and the panel layout are left out.
 #[must_use]
 pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
     let mut keys = BTreeSet::new();
@@ -83,6 +97,22 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         )+};
     }
     by_item!(footage_trims, footage_markers, transcripts);
+    for id in before.proxies.keys().chain(
+        after
+            .proxies
+            .keys()
+            .filter(|id| !before.proxies.contains_key(*id)),
+    ) {
+        let (was, now) = (before.proxies.get(id), after.proxies.get(id));
+        if was != now {
+            match (shared_proxy(was), shared_proxy(now)) {
+                (Ok(was), Ok(now)) => walk(*id, &was, &now, &mut "proxy".into(), &mut keys),
+                _ => {
+                    keys.insert((*id, "proxy".into()));
+                }
+            }
+        }
+    }
     macro_rules! settings {
         ($($field:ident),+) => {$(
             if before.$field != after.$field {
@@ -440,6 +470,42 @@ fn merged_op(was: &Op, mine: &Op, now: &Op) -> Option<Op> {
     if let Some(merged) = merged_children(was, mine, now) {
         return merged;
     }
+    if let (
+        Op::SetItemProxy {
+            proxy: Some(old), ..
+        },
+        Op::SetItemProxy {
+            id,
+            proxy: Some(edit),
+        },
+        Op::SetItemProxy {
+            proxy: Some(here), ..
+        },
+    ) = (was, mine, now)
+    {
+        let old_value = shared_proxy(Some(old)).ok()?;
+        let switched = |p: &ProxyRef| {
+            if p.enabled == old.enabled {
+                return false;
+            }
+            let mut unchanged = p.clone();
+            unchanged.enabled = old.enabled;
+            shared_proxy(Some(&unchanged)).is_ok_and(|value| value == old_value)
+        };
+        let (file, switch) = if switched(edit) {
+            (here, edit)
+        } else if switched(here) {
+            (edit, here)
+        } else {
+            return None;
+        };
+        let mut proxy = file.clone();
+        proxy.enabled = switch.enabled;
+        return Some(Op::SetItemProxy {
+            id: *id,
+            proxy: Some(proxy),
+        });
+    }
     let value = |op| serde_json::to_value(op).ok();
     let (was, mine, now) = (value(was)?, value(mine)?, value(now)?);
     let kind = mine.get("op_type")?;
@@ -494,6 +560,8 @@ fn fit(doc: &mut Document, op: &Op) -> Result<(Op, Op), OpError> {
     }
 }
 
+mod timed;
+
 /// Apply an edit to a document other people may have changed since it was
 /// made. Answers the op as it was applied, and its inverse. The document is
 /// untouched when it fails.
@@ -544,6 +612,12 @@ pub fn land(doc: &mut Document, op: &Op, was: Option<&Op>) -> Result<(Op, Op), O
         }
         inverses.reverse();
         return Ok((Op::Batch { ops: landed }, Op::Batch { ops: inverses }));
+    }
+    if let Some(was) = was {
+        if let Some(moved) = timed::followed(doc, op, was)? {
+            let inverse = apply(doc, &moved)?;
+            return Ok((moved, inverse));
+        }
     }
     let (applied, now) = fit(doc, op)?;
     let merged = was
