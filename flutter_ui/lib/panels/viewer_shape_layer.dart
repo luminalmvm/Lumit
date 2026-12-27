@@ -22,6 +22,8 @@
 // The geometry is in viewer_shapes.dart and is pure; this is the gesture and
 // the drawing.
 
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -790,6 +792,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       gradientEndY: const BridgeScalar.static_(0),
       gradientStartOpacity: const BridgeScalar.static_(100),
       gradientEndOpacity: const BridgeScalar.static_(100),
+      gradientStartPosition: const BridgeScalar.static_(0),
+      gradientEndPosition: const BridgeScalar.static_(100),
+      gradientMidpoints: Float64List(0),
       gradientHighlight: const BridgeScalar.static_(0),
       gradientHighlightAngle: const BridgeScalar.static_(0),
       gradientStops: const [],

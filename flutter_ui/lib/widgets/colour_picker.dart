@@ -528,6 +528,7 @@ class ColourPickerTap extends StatefulWidget {
   final double min;
   final double max;
   final bool linear;
+  final RenderObject? Function()? beside;
   final Widget child;
 
   const ColourPickerTap({
@@ -539,22 +540,23 @@ class ColourPickerTap extends StatefulWidget {
     this.min = 0,
     this.max = 1,
     this.linear = false,
+    this.beside,
     required this.child,
   });
 
   @override
-  State<ColourPickerTap> createState() => _ColourPickerTapState();
+  State<ColourPickerTap> createState() => ColourPickerTapState();
 }
 
-class _ColourPickerTapState extends State<ColourPickerTap> {
+class ColourPickerTapState extends State<ColourPickerTap> {
   late ColourPickerTap _at = widget;
 
-  void _open() {
+  void open() {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     showColourPicker(
       context: context,
-      position: box.localToGlobal(Offset(0, box.size.height + 4)),
+      position: _beside() ?? box.localToGlobal(Offset(0, box.size.height + 4)),
       initial: widget.initial,
       scale: widget.scale,
       min: widget.min,
@@ -566,10 +568,25 @@ class _ColourPickerTapState extends State<ColourPickerTap> {
     );
   }
 
+  Offset? _beside() {
+    final box = widget.beside?.call();
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (box is! RenderBox || overlay is! RenderBox) return null;
+    Offset at(Offset p) => box.localToGlobal(p, ancestor: overlay);
+    final wide = _pickerWidth + ThemeScope.of(context).theme.m.pad * 2;
+    final from = at(Offset.zero);
+    final right = at(Offset(box.size.width, 0)).dx + 4;
+    final left = from.dx - 4 - wide;
+    final x = right + wide <= overlay.size.width ? right : left;
+    if (x < 0) return null;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return overlay.localToGlobal(Offset(rtl ? x + wide : x, from.dy));
+  }
+
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _open,
+        onTap: open,
         child: widget.child,
       );
 }
@@ -613,8 +630,13 @@ class ColourSwatchButton extends StatelessWidget {
 
   final Size size;
 
+  final GlobalKey<ColourPickerTapState>? picker;
+  final RenderObject? Function()? beside;
+
   const ColourSwatchButton({
     super.key,
+    this.picker,
+    this.beside,
     required this.colour,
     required this.onPicked,
     this.scale = ColourScale.bytes,
@@ -640,6 +662,8 @@ class ColourSwatchButton extends StatelessWidget {
               resetTo: resetTo,
               linear: linear),
       child: ColourPickerTap(
+        key: picker,
+        beside: beside,
         initial: initial ?? PickedColour.of(colour),
         scale: scale,
         max: max,

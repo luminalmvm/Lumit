@@ -192,6 +192,9 @@ fn gradient(
         end_y,
         start_opacity: number(4),
         end_opacity: number(ROW + 4),
+        start_position: Property::zero(),
+        end_position: Property::fixed(100.0),
+        midpoints: lumit_core::shape::gradient::middles(),
         highlight,
         highlight_angle,
         stops: (0..inside)
@@ -200,6 +203,7 @@ fn gradient(
                 position: number(at),
                 colour: channels(&track, at + 1, &clock),
                 opacity: number(at + 4),
+                midpoint: lumit_core::shape::gradient::middle(),
             })
             .collect(),
         mixing: oklab::CHOSEN_RGB,

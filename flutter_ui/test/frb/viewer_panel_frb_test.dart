@@ -26,6 +26,7 @@ library;
 import 'dart:io';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart' show cachedListParameters, pairIsPoint;
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -2301,6 +2302,9 @@ void main() {
             gradientEndY: const BridgeScalar.static_(0),
             gradientStartOpacity: const BridgeScalar.static_(100),
             gradientEndOpacity: const BridgeScalar.static_(100),
+            gradientStartPosition: const BridgeScalar.static_(0),
+            gradientEndPosition: const BridgeScalar.static_(100),
+            gradientMidpoints: Float64List(0),
             gradientHighlight: const BridgeScalar.static_(0),
             gradientHighlightAngle: const BridgeScalar.static_(0),
             gradientStops: const [],

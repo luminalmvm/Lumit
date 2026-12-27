@@ -9,6 +9,7 @@ use crate::api::shape::{BridgeGradientStop, BridgeStrokeEnds, BridgeStrokeGradie
 use crate::api::BridgeError;
 use crate::mask_shape::same_shape;
 use crate::shape_paint::{read as read_colour, write as write_colour};
+use lumit_core::shape::gradient::{held_middle, middle};
 
 impl BridgeShapeItem {
     pub(crate) fn read_at(item: &lumit_core::shape::ShapeItem, offset: Rational) -> Self {
@@ -32,6 +33,9 @@ impl BridgeShapeItem {
                 end_y: BridgeScalar::read_at(&g.end_y, offset),
                 start_opacity: BridgeScalar::read_at(&g.start_opacity, offset),
                 end_opacity: BridgeScalar::read_at(&g.end_opacity, offset),
+                start_position: BridgeScalar::read_at(&g.start_position, offset),
+                end_position: BridgeScalar::read_at(&g.end_position, offset),
+                midpoints: g.midpoints.to_vec(),
                 highlight: BridgeScalar::read_at(&g.highlight, offset),
                 highlight_angle: BridgeScalar::read_at(&g.highlight_angle, offset),
                 stops: read_stops(&g.stops, offset),
@@ -55,6 +59,9 @@ impl BridgeShapeItem {
             gradient_end_y: BridgeScalar::read_at(&item.gradient_end_y, offset),
             gradient_start_opacity: BridgeScalar::read_at(&item.gradient_start_opacity, offset),
             gradient_end_opacity: BridgeScalar::read_at(&item.gradient_end_opacity, offset),
+            gradient_start_position: BridgeScalar::read_at(&item.gradient_start_position, offset),
+            gradient_end_position: BridgeScalar::read_at(&item.gradient_end_position, offset),
+            gradient_midpoints: item.gradient_midpoints.to_vec(),
             gradient_highlight: BridgeScalar::read_at(&item.gradient_highlight, offset),
             gradient_highlight_angle: BridgeScalar::read_at(&item.gradient_highlight_angle, offset),
             gradient_stops: read_stops(&item.gradient_stops, offset),
@@ -176,6 +183,19 @@ impl BridgeShapeItem {
                 100.0,
             )?,
             gradient_end_opacity: clamped_property(&self.gradient_end_opacity, offset, 0.0, 100.0)?,
+            gradient_start_position: clamped_property(
+                &self.gradient_start_position,
+                offset,
+                0.0,
+                100.0,
+            )?,
+            gradient_end_position: clamped_property(
+                &self.gradient_end_position,
+                offset,
+                0.0,
+                100.0,
+            )?,
+            gradient_midpoints: write_middles(&self.gradient_midpoints),
             // Per cent of the radius either way, and degrees.
             gradient_highlight: clamped_property(&self.gradient_highlight, offset, -100.0, 100.0)?,
             gradient_highlight_angle: clamped_property(
@@ -363,6 +383,9 @@ impl BridgeStrokeGradient {
             end_y: point(&self.end_y)?,
             start_opacity: clamped_property(&self.start_opacity, offset, 0.0, 100.0)?,
             end_opacity: clamped_property(&self.end_opacity, offset, 0.0, 100.0)?,
+            start_position: clamped_property(&self.start_position, offset, 0.0, 100.0)?,
+            end_position: clamped_property(&self.end_position, offset, 0.0, 100.0)?,
+            midpoints: write_middles(&self.midpoints),
             highlight: clamped_property(&self.highlight, offset, -100.0, 100.0)?,
             highlight_angle: clamped_property(
                 &self.highlight_angle,
@@ -387,8 +410,13 @@ fn read_stops(
             position: BridgeScalar::read_at(&s.position, offset),
             colour: read_colour(&s.colour, offset),
             opacity: BridgeScalar::read_at(&s.opacity, offset),
+            midpoint: s.midpoint,
         })
         .collect()
+}
+
+pub(crate) fn write_middles(at: &[f64]) -> [f64; 2] {
+    std::array::from_fn(|i| at.get(i).map_or_else(middle, |at| held_middle(*at)))
 }
 
 /// Held inside the ramp, every key of them, and left in the order they came
@@ -405,6 +433,7 @@ fn write_stops(
                 position: clamped_property(&s.position, offset, 0.0, 100.0)?,
                 colour: write_colour(&s.colour, offset)?,
                 opacity: clamped_property(&s.opacity, offset, 0.0, 100.0)?,
+                midpoint: held_middle(s.midpoint),
             })
         })
         .collect()
@@ -455,10 +484,14 @@ mod tests {
             position: Property::fixed(40.0),
             colour: end.clone(),
             opacity: keyed(100.0, 20.0),
+            midpoint: 100.0,
         }];
         let mut item = ShapeItem::filled("Orb", path, LinearColour([1.0, 0.9, 0.8, 1.0]));
         item.gradient = 2;
         item.gradient_colour = Some(end.clone());
+        item.gradient_start_position = Property::fixed(20.0);
+        item.gradient_end_position = keyed(100.0, 70.0);
+        item.gradient_midpoints = [35.0, 50.0];
         item.gradient_highlight = keyed(0.0, 60.0);
         item.gradient_highlight_angle = Property::fixed(-135.0);
         item.gradient_stops = stops.clone();
@@ -476,6 +509,9 @@ mod tests {
             end_y: Property::zero(),
             start_opacity: Property::fixed(100.0),
             end_opacity: Property::fixed(50.0),
+            start_position: keyed(0.0, 30.0),
+            end_position: Property::fixed(80.0),
+            midpoints: [50.0, 5.0],
             highlight: Property::fixed(30.0),
             highlight_angle: Property::zero(),
             stops,

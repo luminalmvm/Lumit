@@ -1,5 +1,5 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
@@ -25,6 +25,7 @@ import 'package:lumit_flutter/state/staged_edit.dart';
 import 'content_expression.dart';
 import 'control_rows.dart' show ControlMark, shapeControlRow;
 import 'clip_artwork_binding.dart';
+import 'gradient_ramp.dart';
 import 'gradient_stops_popover.dart';
 import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'keyframe_controls_frb.dart';
@@ -1305,10 +1306,14 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           (-10000, 10000, ' px'),
         ShapeValue.gradientStartOpacity ||
         ShapeValue.gradientEndOpacity ||
+        ShapeValue.gradientStartPosition ||
+        ShapeValue.gradientEndPosition ||
         ShapeValue.gradientStopPosition ||
         ShapeValue.gradientStopOpacity ||
         ShapeValue.strokeGradientStartOpacity ||
         ShapeValue.strokeGradientEndOpacity ||
+        ShapeValue.strokeGradientStartPosition ||
+        ShapeValue.strokeGradientEndPosition ||
         ShapeValue.strokeGradientStopPosition ||
         ShapeValue.strokeGradientStopOpacity =>
           (0, 100, '%'),
@@ -1661,82 +1666,61 @@ class ShapePaintRow extends StatelessWidget {
     return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
   }
 
-  GradientRamp _rampOf(BridgeShapeItem i, LumitUiState ui) => GradientRamp(
-        startColour: _nowColour(i.fill, ui),
-        startOpacity: _now(i.gradientStartOpacity, ui),
-        endColour: _nowColour(i.gradientColour, ui),
-        endOpacity: _now(i.gradientEndOpacity, ui),
-        between: [
-          for (final s in i.gradientStops)
-            RampStop(
-              stored: s,
-              position: _now(s.position, ui),
-              colour: _nowColour(s.colour, ui),
-              opacity: _now(s.opacity, ui),
-            ),
-        ],
-      );
-
-  /// [was] holding [to] now. A keyed number takes a key at the playhead, and
-  /// one an expression drives is left to the expression.
-  BridgeScalar _held(BridgeScalar was, double to, LumitUiState ui,
-      {double? from, double within = 0.05}) {
-    if (was is BridgeScalar_Static) return BridgeScalar.static_(to);
-    final comp = artwork?.source ?? ui.selectedComp;
-    if (was is! BridgeScalar_Keyframed || comp == null) return was;
-    if (((from ?? _now(was, ui)) - to).abs() < within) return was;
-    return artwork == null
-        ? scalarWithValueAt(
-            was, to, onClock(comp, layer), ui.playheadFrame.value)
-        : scalarWithValueAt(was, to, comp, artwork!.playhead.value);
-  }
-
-  /// [was] holding [to] now, channel by channel as [_held] holds a number.
-  /// The alpha is left as it is: the ramp's opacities fade it.
-  BridgeColour _heldColour(
-      BridgeColour? was, BridgeColourRgba to, LumitUiState ui,
-      [BridgeColourRgba? from]) {
-    if (was == null) return stillColour(to);
-    final now = from ?? _nowColour(was, ui);
-    return BridgeColour(
-        r: _held(was.r, to.r, ui, from: now.r, within: 1e-4),
-        g: _held(was.g, to.g, ui, from: now.g, within: 1e-4),
-        b: _held(was.b, to.b, ui, from: now.b, within: 1e-4),
-        a: was.a);
+  GradientRamp _rampOf(BridgeShapeItem i, LumitUiState ui) {
+    RampStop stop(BridgeGradientStop s) => RampStop(
+          stored: s,
+          position: _now(s.position, ui),
+          colour: _nowColour(s.colour, ui),
+          opacity: _now(s.opacity, ui),
+          midpoint: s.midpoint,
+        );
+    double middle(int end) => i.gradientMidpoints.elementAtOrNull(end) ?? 50;
+    final mixing = rampMixing(ui, layer);
+    return GradientRamp(
+      start: stop(BridgeGradientStop(
+        position: i.gradientStartPosition,
+        colour: i.fill ?? stillColour(_defaultEnd),
+        opacity: i.gradientStartOpacity,
+        midpoint: middle(0),
+      )),
+      end: stop(BridgeGradientStop(
+        position: i.gradientEndPosition,
+        colour: i.gradientColour ?? stillColour(_defaultEnd),
+        opacity: i.gradientEndOpacity,
+        midpoint: middle(1),
+      )),
+      between: [for (final s in i.gradientStops) stop(s)],
+      choice: i.gradientMixing.clamp(0, 3),
+      project: mixing.project,
+      display: mixing.display,
+    );
   }
 
   /// [i] with the editor's ramp written into it.
   BridgeShapeItem _withRamp(
-          BridgeShapeItem i, GradientRamp ramp, LumitUiState ui) =>
-      shapeItemWith(
-        i,
-        fill: _heldColour(
-            i.fill, ramp.startColour, ui, ramp.was?.startColour),
-        gradientColour: _heldColour(
-            i.gradientColour, ramp.endColour, ui, ramp.was?.endColour),
-        gradientStartOpacity: _held(
-            i.gradientStartOpacity, ramp.startOpacity, ui,
-            from: ramp.was?.startOpacity),
-        gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui,
-            from: ramp.was?.endOpacity),
-        gradientStops: [
-          for (final s in ramp.between)
-            switch (s.stored) {
-              final was? => BridgeGradientStop(
-                  position:
-                      _held(was.position, s.position, ui, from: s.was?.position),
-                  colour: _heldColour(was.colour, s.colour, ui, s.was?.colour),
-                  opacity:
-                      _held(was.opacity, s.opacity, ui, from: s.was?.opacity),
-                ),
-              null => BridgeGradientStop(
-                  position: BridgeScalar.static_(s.position),
-                  colour: stillColour(s.colour),
-                  opacity: BridgeScalar.static_(s.opacity),
-                ),
-            },
-        ],
-      );
+      BridgeShapeItem i, GradientRamp ramp, LumitUiState ui) {
+    final comp = artwork?.source ?? ui.selectedComp;
+    BridgeScalar key(BridgeScalar was, double to) => comp == null
+        ? was
+        : artwork == null
+            ? scalarWithValueAt(
+                was, to, onClock(comp, layer), ui.playheadFrame.value)
+            : scalarWithValueAt(was, to, comp, artwork!.playhead.value);
+    final start = ramp.start.written(key), end = ramp.end.written(key);
+    return shapeItemWith(
+      i,
+      fill: start.colour,
+      gradientColour: end.colour,
+      gradientStartOpacity: start.opacity,
+      gradientEndOpacity: end.opacity,
+      gradientStartPosition: start.position,
+      gradientEndPosition: end.position,
+      gradientMidpoints:
+          Float64List.fromList([start.midpoint, end.midpoint]),
+      gradientStops: [for (final s in ramp.between) s.written(key)],
+      gradientMixing: ramp.choice,
+    );
+  }
 
   /// The ramp on the row. It follows the playhead only where one of the
   /// gradient's numbers is keyed, as a still one has nothing to follow.
@@ -1746,18 +1730,12 @@ class ShapePaintRow extends StatelessWidget {
     Widget chip() => RampChip(
           key: ValueKey<String>(key),
           ramp: _rampOf(view, ui),
-          onOpen: (at, live) => _editStops(context, at, live),
+          edits: _rampEdits(ui),
         );
-    final fill = view.fill;
-    final end = view.gradientColour;
-    final still = [
-      if (fill != null) ...[fill.r, fill.g, fill.b],
-      if (end != null) ...[end.r, end.g, end.b],
-      view.gradientStartOpacity,
-      view.gradientEndOpacity,
-      for (final s in view.gradientStops)
-        ...[s.position, s.colour.r, s.colour.g, s.colour.b, s.opacity],
-    ].every((s) => s is BridgeScalar_Static);
+    final still = _rampOf(view, ui)
+        .stops
+        .expand((s) => scalarsOf(s.stored!))
+        .every((s) => s is BridgeScalar_Static);
     if (still) return chip();
     return ValueListenableBuilder<int>(
       valueListenable: artwork?.playhead ?? ui.playheadFrame,
@@ -1765,12 +1743,11 @@ class ShapePaintRow extends StatelessWidget {
     );
   }
 
-  /// Open the gradient editor under the ramp. A drag in it previews, and
-  /// letting go writes the whole list back as one step.
-  void _editStops(
-      BuildContext context, Offset at, ValueListenable<GradientRamp> live) {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    final tick = StagedEdit();
+  static final StagedEdit _rampTick = StagedEdit();
+
+  /// How the gradient editor writes. A drag in it previews, and letting go
+  /// writes the whole list back as one step.
+  RampEdits _rampEdits(LumitUiState ui) {
     void write(GradientRamp ramp) {
       List<BridgeShapeEntry> change(List<BridgeShapeEntry> entries) =>
           entries.withItem(item.id,
@@ -1783,23 +1760,19 @@ class ShapePaintRow extends StatelessWidget {
       }
     }
 
-    showGradientStopsPopover(
-      context: context,
-      position: at,
-      live: live,
-      onCancel: tick.cancel,
-      onPreview: (ramp) => tick.tick(
+    return RampEdits(
+      onCancel: _rampTick.cancel,
+      onPreview: (ramp) => _rampTick.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => write(ramp)),
       onCommit: (ramp) {
         try {
           write(ramp);
           onChanged();
-        } catch (_) {
-        }
-        tick.cancel();
+        } catch (_) {}
+        _rampTick.cancel();
       },
-    ).whenComplete(tick.cancel);
+    );
   }
 
   @override

@@ -21,6 +21,7 @@ import 'animation_lanes.dart';
 import '../state/text_documents.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
@@ -400,6 +401,8 @@ enum ShapeValue {
   /// under the colours they fade.
   gradientStartOpacity,
   gradientEndOpacity,
+  gradientStartPosition,
+  gradientEndPosition,
 
   /// One of the stops between the ends: where it sits, its colour, and how
   /// opaque it is. Which stop comes from the row, as a gradient can hold
@@ -436,6 +439,8 @@ enum ShapeValue {
   /// The outline's ramp, one for each of the fill's above ([fillTwin]).
   strokeGradientStartOpacity,
   strokeGradientEndOpacity,
+  strokeGradientStartPosition,
+  strokeGradientEndPosition,
   strokeGradientStopPosition,
   strokeGradientStopColour,
   strokeGradientStopOpacity,
@@ -501,6 +506,9 @@ ShapeValue? fillTwin(ShapeValue value) => switch (value) {
       ShapeValue.strokeGradientColour => ShapeValue.gradientColour,
       ShapeValue.strokeGradientStartOpacity => ShapeValue.gradientStartOpacity,
       ShapeValue.strokeGradientEndOpacity => ShapeValue.gradientEndOpacity,
+      ShapeValue.strokeGradientStartPosition =>
+        ShapeValue.gradientStartPosition,
+      ShapeValue.strokeGradientEndPosition => ShapeValue.gradientEndPosition,
       ShapeValue.strokeGradientStopPosition => ShapeValue.gradientStopPosition,
       ShapeValue.strokeGradientStopColour => ShapeValue.gradientStopColour,
       ShapeValue.strokeGradientStopOpacity => ShapeValue.gradientStopOpacity,
@@ -695,6 +703,8 @@ bool isGradientStopValue(ShapeValue value) => switch (fillTwin(value) ?? value) 
 bool isGradientValue(ShapeValue value) => switch (value) {
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
+      ShapeValue.gradientStartPosition ||
+      ShapeValue.gradientEndPosition ||
       ShapeValue.gradientStopPosition ||
       ShapeValue.gradientStopColour ||
       ShapeValue.gradientStopOpacity ||
@@ -724,17 +734,20 @@ bool isGradientPointValue(ShapeValue value) => switch (value) {
     };
 
 /// An outline with no ramp yet: flat, both ends opaque, nothing aimed.
-const BridgeStrokeGradient _flatOutline = BridgeStrokeGradient(
+final BridgeStrokeGradient _flatOutline = BridgeStrokeGradient(
   kind: 0,
-  startX: BridgeScalar.static_(0),
-  startY: BridgeScalar.static_(0),
-  endX: BridgeScalar.static_(0),
-  endY: BridgeScalar.static_(0),
-  startOpacity: BridgeScalar.static_(100),
-  endOpacity: BridgeScalar.static_(100),
-  highlight: BridgeScalar.static_(0),
-  highlightAngle: BridgeScalar.static_(0),
-  stops: [],
+  startX: const BridgeScalar.static_(0),
+  startY: const BridgeScalar.static_(0),
+  endX: const BridgeScalar.static_(0),
+  endY: const BridgeScalar.static_(0),
+  startOpacity: const BridgeScalar.static_(100),
+  endOpacity: const BridgeScalar.static_(100),
+  startPosition: const BridgeScalar.static_(0),
+  endPosition: const BridgeScalar.static_(100),
+  midpoints: Float64List(0),
+  highlight: const BridgeScalar.static_(0),
+  highlightAngle: const BridgeScalar.static_(0),
+  stops: const [],
   mixing: 0,
 );
 
@@ -755,6 +768,9 @@ BridgeShapeItem shapeOutlineAsFill(BridgeShapeItem item) {
     gradientEndY: g.endY,
     gradientStartOpacity: g.startOpacity,
     gradientEndOpacity: g.endOpacity,
+    gradientStartPosition: g.startPosition,
+    gradientEndPosition: g.endPosition,
+    gradientMidpoints: g.midpoints,
     gradientHighlight: g.highlight,
     gradientHighlightAngle: g.highlightAngle,
     gradientStops: g.stops,
@@ -776,6 +792,9 @@ BridgeStrokeGradient _outlineOf(BridgeShapeItem view) => BridgeStrokeGradient(
       endY: view.gradientEndY,
       startOpacity: view.gradientStartOpacity,
       endOpacity: view.gradientEndOpacity,
+      startPosition: view.gradientStartPosition,
+      endPosition: view.gradientEndPosition,
+      midpoints: view.gradientMidpoints,
       highlight: view.gradientHighlight,
       highlightAngle: view.gradientHighlightAngle,
       stops: view.gradientStops,
@@ -1564,6 +1583,7 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.opacity ||
       ShapeValue.gradientStartOpacity ||
       ShapeValue.gradientEndOpacity ||
+      ShapeValue.gradientEndPosition ||
       ShapeValue.gradientStopOpacity ||
       ShapeValue.trimEnd ||
       ShapeValue.repeatScale ||
@@ -1573,6 +1593,7 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.taperStart ||
       ShapeValue.taperEnd =>
         100,
+      ShapeValue.gradientStartPosition ||
       ShapeValue.gradientHighlight ||
       ShapeValue.gradientHighlightAngle ||
       ShapeValue.roundness ||
@@ -1942,6 +1963,8 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
         l10n.shapeGradientStopOpacityRow(stop + 1),
       ShapeValue.gradientStartOpacity => l10n.shapeGradientStartOpacity,
       ShapeValue.gradientEndOpacity => l10n.shapeGradientEndOpacity,
+      ShapeValue.gradientStartPosition => l10n.shapeGradientStartPosition,
+      ShapeValue.gradientEndPosition => l10n.shapeGradientEndPosition,
       ShapeValue.gradientStartX => l10n.shapeGradientStartX,
       ShapeValue.gradientStartY => l10n.shapeGradientStartY,
       ShapeValue.gradientEndX => l10n.shapeGradientEndX,
@@ -1952,6 +1975,10 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.strokeGradientStartOpacity =>
         l10n.shapeStrokeGradientStartOpacity,
       ShapeValue.strokeGradientEndOpacity => l10n.shapeStrokeGradientEndOpacity,
+      ShapeValue.strokeGradientStartPosition =>
+        l10n.shapeStrokeGradientStartPosition,
+      ShapeValue.strokeGradientEndPosition =>
+        l10n.shapeStrokeGradientEndPosition,
       ShapeValue.strokeGradientStopPosition =>
         l10n.shapeStrokeGradientStopPositionRow(stop + 1),
       ShapeValue.strokeGradientStopColour =>
@@ -2044,7 +2071,10 @@ BridgeShapeItem shapeWithColour(
             index != stop
                 ? s
                 : BridgeGradientStop(
-                    position: s.position, colour: to, opacity: s.opacity),
+                    position: s.position,
+                    colour: to,
+                    opacity: s.opacity,
+                    midpoint: s.midpoint),
         ]),
       _ => switch (fillTwin(value)) {
           final twin? => shapeOutlineFrom(item,
@@ -2092,6 +2122,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.innerRoundness => item.primitive?.innerRoundness ?? _none,
       ShapeValue.gradientStartOpacity => item.gradientStartOpacity,
       ShapeValue.gradientEndOpacity => item.gradientEndOpacity,
+      ShapeValue.gradientStartPosition => item.gradientStartPosition,
+      ShapeValue.gradientEndPosition => item.gradientEndPosition,
       ShapeValue.gradientStartX => item.gradientStartX,
       ShapeValue.gradientStartY => item.gradientStartY,
       ShapeValue.gradientEndX => item.gradientEndX,
@@ -2102,6 +2134,8 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.strokeGradientColour ||
       ShapeValue.strokeGradientStartOpacity ||
       ShapeValue.strokeGradientEndOpacity ||
+      ShapeValue.strokeGradientStartPosition ||
+      ShapeValue.strokeGradientEndPosition ||
       ShapeValue.strokeGradientStopPosition ||
       ShapeValue.strokeGradientStopColour ||
       ShapeValue.strokeGradientStopOpacity ||
@@ -2191,6 +2225,9 @@ BridgeShapeItem shapeItemWith(
   BridgeScalar? gradientEndY,
   BridgeScalar? gradientStartOpacity,
   BridgeScalar? gradientEndOpacity,
+  BridgeScalar? gradientStartPosition,
+  BridgeScalar? gradientEndPosition,
+  Float64List? gradientMidpoints,
   BridgeScalar? gradientHighlight,
   BridgeScalar? gradientHighlightAngle,
   List<BridgeGradientStop>? gradientStops,
@@ -2263,6 +2300,11 @@ BridgeShapeItem shapeItemWith(
         at(ShapeValue.gradientStartOpacity, item.gradientStartOpacity),
     gradientEndOpacity: gradientEndOpacity ??
         at(ShapeValue.gradientEndOpacity, item.gradientEndOpacity),
+    gradientStartPosition: gradientStartPosition ??
+        at(ShapeValue.gradientStartPosition, item.gradientStartPosition),
+    gradientEndPosition: gradientEndPosition ??
+        at(ShapeValue.gradientEndPosition, item.gradientEndPosition),
+    gradientMidpoints: gradientMidpoints ?? item.gradientMidpoints,
     gradientHighlight: gradientHighlight ??
         at(ShapeValue.gradientHighlight, item.gradientHighlight),
     gradientHighlightAngle: gradientHighlightAngle ??
@@ -2279,6 +2321,7 @@ BridgeShapeItem shapeItemWith(
                     position: s.position,
                     colour: colourWithChannel(s.colour, stop % 4, to!),
                     opacity: s.opacity,
+                    midpoint: s.midpoint,
                   ),
             ],
           ShapeValue.gradientStopPosition || ShapeValue.gradientStopOpacity => [
@@ -2294,6 +2337,7 @@ BridgeShapeItem shapeItemWith(
                     opacity: value == ShapeValue.gradientStopOpacity
                         ? to!
                         : s.opacity,
+                    midpoint: s.midpoint,
                   ),
             ],
           _ => item.gradientStops,

@@ -872,9 +872,9 @@ pub(super) fn feed_effect_stack(
                     }
                 }
                 // The stops as the render reads them at this time.
-                EffectValue::Gradient(stops) => {
-                    lumit_core::fx::colour_stops::ColourStops::sanitised(
-                        stops,
+                EffectValue::Gradient(ramp) => {
+                    lumit_core::fx::colour_stops::ColourStops::of(
+                        ramp,
                         lt,
                         context.document.colour_mixing,
                     )
