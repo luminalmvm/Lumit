@@ -196,8 +196,8 @@ source** in the menu. `Alt`+dragging a composition [unpacks its layers](/use/cut
 
 Footage, solid and precomp layers take each other's sources. So does a Sequence layer whose
 clips all play the same item, and every clip then plays the new one. The transform, keys,
-masks, effects and markers stay, and the anchor point keeps its place on the picture. A name that was the
-old source's follows the new one. A layer that becomes a solid loses its Retime, and a notice
+masks, effects and markers stay, and the anchor point keeps its place on the picture. Trims stay
+too, even past the end of a shorter source. A name that was the old source's follows the new one. A layer that becomes a solid loses its Retime, and a notice
 says so.
 
 The menu offers sources that fit all the selected layers. If you select picture and
@@ -322,7 +322,7 @@ blur. Drag a column's seam wider to show the rest.
 | **3D** | Places the layer in depth. See [Cameras and 3D](/use/camera/#3d-layers). |
 | **Motion blur** | See [Motion blur](#motion-blur). |
 | **Adjustment** | See [Adjustment](#adjustment). |
-| **Flow** | Footage and Precomp layers. See [Retime](/use/retime/#frames-in-between). |
+| **Flow** | Footage and Precomp layers, and Sequence layers with footage clips. See [Retime](/use/retime/#frames-in-between). |
 | **Collapse** | Precomp layers. See [Collapse transformations](#collapse-transformations). |
 | **Effect room** | Shape and Text layers. Lets effects reach [past the layer's edges](/use/effects/#past-the-layers-edges). |
 
@@ -594,7 +594,7 @@ or a light but never stretches or mirrors it. See
 | **Replace source ▸** | [Points the layers at another item](#replace-a-layers-source). |
 | **Audio ▸** | **Detach audio** puts the layer's sound on a layer of its own directly below and mutes this one. **Split audio streams** and **Merge audio streams** are on [Audio](/use/audio/#audio-streams). **Normalise** brings every selected layer to **Normalise to** in [Settings](/use/settings/#audio). **Create captions…** makes a [caption layer](/use/captions/#make-captions) from what the layer says. Detaching a layer that makes no sound is **refused**, and a notice says so. |
 | **Retime ▸** | **Enable Retime** or **Disable Retime** (`Ctrl+Alt+T`), **Reverse**, **Freeze frame** (`Ctrl+Shift+R`) and **Ramp…** (`Ctrl+Alt+R`). See [Retime](/use/retime/). On a Sequence layer holding one clip they work on that clip. |
-| **Flow** | The [Flow](/use/retime/#frames-in-between) switch of a Footage or Precomp layer. |
+| **Flow** | The [Flow](/use/retime/#frames-in-between) switch of a Footage or Precomp layer, or of a Sequence layer with footage clips. |
 | **3D layer** | The [3D switch](/use/camera/#3d-layers). |
 | **Lock**, **Unlock all layers** | The [lock switch](#switches). |
 | **Arrange ▸** | [Moves layers in the stack](#order-and-selection). |

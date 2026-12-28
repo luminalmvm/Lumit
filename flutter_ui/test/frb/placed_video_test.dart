@@ -11,6 +11,8 @@ import 'package:lumit_flutter/shell/menu_animation_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show MenuEntry;
 import 'package:lumit_flutter/shell/menu_layer_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
@@ -85,6 +87,33 @@ void main() {
     stabiliseRow(p.state, ui).onPressed!();
     ui.model.refresh();
     expect(entry().info.effects.single.name, 'stabilise');
+    expect(stabiliseRow(p.state, ui).onPressed, isNull);
+  });
+
+  testWidgets('Stabilise goes on the clip picked in the NLE timeline',
+      (tester) async {
+    final p = _place();
+    final ui = p.uiState;
+    final footage = p.layer.getSourceItem() as ItemReference_Footage;
+    BridgeRational secs(int n) => BridgeRational(num: n, den: 1);
+    p.comp.cutPlace(
+        footage: footage.field0,
+        sourceIn: secs(0),
+        sourceOut: secs(1),
+        atFrame: 0,
+        insert: false,
+        linked: true);
+    ui.model.refresh();
+    final row = p.comp.getLayers().first;
+    ui.setSelection([row]);
+    expect(stabiliseRow(p.state, ui).onPressed, isNull);
+
+    ui.selectTimelineClip(row, row.getClips().single.id);
+    stabiliseRow(p.state, ui).onPressed!();
+    ui.model.refresh();
+    final info = ui.model.byId(row.internallayerId)!.info;
+    expect(info.effects, isEmpty);
+    expect(info.clips.single.effects.map((e) => e.name), contains('stabilise'));
     expect(stabiliseRow(p.state, ui).onPressed, isNull);
   });
 

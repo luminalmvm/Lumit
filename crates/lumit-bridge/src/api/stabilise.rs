@@ -23,6 +23,7 @@ use lumit_core::model::{
     Composition, Document, EffectInstance, EffectParam, EffectValue, Layer, LayerKind,
 };
 use lumit_core::planes::sources;
+use lumit_core::sequence::effect_stack::is_intrinsic;
 use lumit_render::track::{AnalysisError, Progress};
 use uuid::Uuid;
 
@@ -150,6 +151,25 @@ fn whole(layer: &Layer, effect: Uuid) -> bool {
         }
         _ => true,
     }
+}
+
+#[frb(sync)]
+#[must_use]
+pub fn can_stabilise(layer: LayerReference, clip: Option<Uuid>) -> bool {
+    let Ok(row) = layer.item() else {
+        return false;
+    };
+    let has = |stack: &[EffectInstance]| stack.iter().any(|e| e.effect.match_name == MATCH_NAME);
+    let worn = match &row.kind {
+        LayerKind::Sequence { clips } => clips
+            .iter()
+            .any(|c| clip.is_none_or(|id| c.id == id) && has(&c.effects)),
+        _ => false,
+    };
+    !worn
+        && !row.audio_only
+        && !has(&row.effects)
+        && fx::source_of(&sources::playing(&row, clip)).is_some()
 }
 
 /// The analysis job `fx` on `item` of `comp` would be asked for now. `fresh`
@@ -313,8 +333,8 @@ pub fn stabilise_status(layer: LayerReference, effect: Uuid) -> BridgeStabiliseS
             fx::Held::Making => status.scale_ready = false,
             fx::Held::Nothing => {}
         }
-        status.can_convert = fx.enabled && !item.switches.guide && whole(row, effect);
-        status.can_precomp = status.can_convert;
+        status.can_precomp = fx.enabled && !item.switches.guide && whole(row, effect);
+        status.can_convert = status.can_precomp && !item.effects.iter().any(is_intrinsic);
     }
     // Whether what is filed is still what the rows ask for. Asked before the
     // progress is read, so the read that asks already says it is waiting.
@@ -591,7 +611,8 @@ pub(crate) fn press(
                 .map_err(|_| BridgeError::InvalidTime)?
                 .0
                 .to_f64();
-            let lt = lumit_core::group::retime::shown_at(&comp, item, t).max(0.0);
+            let from = sources::wearing(item, fx.id).map_or(0.0, |c| c.place_start.to_f64());
+            let lt = (lumit_core::group::retime::shown_at(&comp, item, t) - from).max(0.0);
             let mut inst = fx.clone();
             set(
                 &mut inst,

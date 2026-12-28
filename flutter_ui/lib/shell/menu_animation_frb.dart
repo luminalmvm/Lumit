@@ -21,6 +21,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeLayerEnt
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/stabilise.dart' show canStabilise;
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
@@ -46,9 +47,10 @@ import '../panels/layer_fold_frb.dart'
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import 'keyframe_dialogs_frb.dart';
-import 'menu_bar_frb.dart' show MenuEntry;
+import 'menu_bar_frb.dart' show MenuEntry, addEffectsToTargets;
 import 'menu_layer_frb.dart' show onSelection;
 
 /// The curves behind the property rows the Timeline has picked.
@@ -619,19 +621,33 @@ bool _filmed(BridgeLayerInfo info) => switch (info.kind) {
 const String _cameraTrack = 'camera_track';
 
 /// Animation ▸ Stabilise: adds the effect, whose analysis starts by itself,
-/// to each selected footage or Precomp layer that has none.
-MenuEntry stabiliseRow(LumitState app, LumitUiState ui) => MenuEntry(
-      l10n.menuStabilise,
-      onSelection(
-        app,
-        ui,
-        (entry) => entry.layer.addEffect(name: _stabilise),
-        when: (entry) =>
-            _filmed(entry.info) &&
-            _worn(entry.info, _stabilise).isEmpty,
-      ),
-      action: 'layer.stabilise',
-    );
+/// to each picked clip or selected layer it can steady that has none.
+MenuEntry stabiliseRow(LumitState app, LumitUiState ui) {
+  final targets = [
+    for (final target in selectedEffectTargets(ui, ui.selectedLayers.value))
+      if (_steadies(ui, target)) target,
+  ];
+  return MenuEntry(
+    l10n.menuStabilise,
+    targets.isEmpty
+        ? null
+        : () => addEffectsToTargets(app, ui, targets, _stabilise),
+    action: 'layer.stabilise',
+  );
+}
+
+bool _steadies(LumitUiState ui, EffectTarget target) {
+  final (:layer, :clip) = target;
+  final info =
+      ui.model.byId(layer.internallayerId, placement: clip != null)?.info;
+  return switch (info?.kind) {
+    BridgeLayerKind.footage ||
+    BridgeLayerKind.precomp =>
+      _worn(info!, _stabilise).isEmpty,
+    BridgeLayerKind.sequence => canStabilise(layer: layer, clip: clip),
+    _ => false,
+  };
+}
 
 const String _stabilise = 'stabilise';
 

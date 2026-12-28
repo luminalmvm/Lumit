@@ -214,11 +214,8 @@ pub fn forward(layer: &Layer) -> Option<&EffectInstance> {
 }
 
 pub fn forwards(layer: &Layer) -> impl Iterator<Item = &EffectInstance> {
-    let clips = match &layer.kind {
-        LayerKind::Sequence { clips } => clips.as_slice(),
-        _ => &[],
-    };
-    let stacks = clips.iter().map(|c| c.effects.as_slice());
+    let clips = crate::planes::sources::clips(layer);
+    let stacks = clips.into_iter().map(|c| c.effects.as_slice());
     std::iter::once(layer.effects.as_slice())
         .chain(stacks)
         .filter_map(|stack| stack.iter().find(|e| takes_out(e)))

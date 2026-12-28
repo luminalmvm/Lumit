@@ -140,6 +140,18 @@ pub(crate) fn policy(layer: &Layer) -> &Interpolation {
 }
 
 #[frb(ignore)]
+pub(crate) fn all_set_to(layer: &Layer, value: BridgeRetimeInterp) -> bool {
+    let set = |policy| BridgeRetimeInterp::read(policy) == value;
+    match &layer.kind {
+        LayerKind::Sequence { clips } => {
+            let mut held = clips.iter().filter(|c| picks(c));
+            held.all(|c| set(&c.interpolation))
+        }
+        _ => set(&layer.interpolation),
+    }
+}
+
+#[frb(ignore)]
 pub(crate) fn has_policy(layer: &Layer) -> bool {
     match &layer.kind {
         LayerKind::Footage { .. } | LayerKind::Precomp { .. } => true,

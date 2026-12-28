@@ -29,6 +29,7 @@ use crate::fx::effects::stabilise::planned;
 use crate::model::{Document, TransformProp};
 use crate::ops::Op;
 use crate::planes::sources::{played, rewrite};
+use crate::sequence::effect_stack::is_intrinsic;
 use crate::time::Rational;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -154,13 +155,16 @@ fn kept_with(own: &Property, mut baked: Vec<Keyframe>) -> Vec<Keyframe> {
 /// moved edges, and the shutter's lean stays in it.
 ///
 /// `None` when the effect is not a switched-on Stabilise taking the shake out,
-/// when nothing is analysed for what the layer shows, or when no frame of the
-/// layer falls in the analysis.
+/// when nothing is analysed for what the layer shows, when no frame of the
+/// layer falls in the analysis, or on a clip with a transform of its own.
 #[must_use]
 pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Option<(Op, u32)> {
     let c = doc.comp(comp)?;
     let raw = c.layers.iter().find(|l| l.id == layer)?;
     let l = &*played(raw, effect);
+    if l.effects.iter().any(is_intrinsic) {
+        return None;
+    }
     let inst = l
         .effects
         .iter()

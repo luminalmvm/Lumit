@@ -1,9 +1,11 @@
 use super::analysis::{self, Filed};
 use super::path::sigma_frames;
 use super::rows::{choice, Reader};
-use crate::anim::Animation;
-use crate::fx::effects::stabilise::{EDGES_DEFAULT, EDGES_FILL, RESULT_NO_MOTION};
+use crate::anim::{remapped, Animation};
+use crate::fx::effects::stabilise::{EDGES_DEFAULT, EDGES_FILL, MATCH_NAME, RESULT_NO_MOTION};
 use crate::model::{EffectInstance, EffectValue};
+use crate::planes::sources::wearing;
+use crate::time::Rational;
 
 const PIECES_FROM: u32 = 2;
 
@@ -29,9 +31,8 @@ pub fn reads(r: &Reader<'_>) -> Reads {
         return Reads::Between(span);
     }
     let (mut from, mut to) = crate::planes::source_walked(r.inst, r.layer, r.comp).unwrap_or(span);
-    if let Some(at) = held_on(r).filter(|&at| at != 0.0) {
-        let shown = r.layer.source_time_at(at);
-        if shown.is_finite() {
+    if let Some((at, shown)) = held_on(r) {
+        if at != 0.0 && shown.is_finite() {
             (from, to) = (from.min(shown), to.max(shown));
         }
     }
@@ -74,8 +75,33 @@ pub fn runs_out(r: &Reader<'_>, lt: f64) -> bool {
     pick(from) < a.first || pick(to) >= a.first + i64::from(a.frames)
 }
 
-pub(super) fn held_on(r: &Reader<'_>) -> Option<f64> {
-    (choice(r.inst, "result", 0) == RESULT_NO_MOTION).then(|| r.float("reference", 0.0, 0.0))
+pub(super) fn held_on(r: &Reader<'_>) -> Option<(f64, f64)> {
+    if !holds(r.inst) {
+        return None;
+    }
+    let at = r.float("reference", 0.0, 0.0);
+    let raw = r.comp.layers.iter().find(|l| l.id == r.layer.id);
+    let shown = match raw.and_then(|l| wearing(l, r.inst.id)) {
+        Some(clip) => clip.source_time(clip.place_start.to_f64() + at),
+        None => r.layer.source_time_at(at),
+    };
+    Some((at, shown))
+}
+
+fn holds(inst: &EffectInstance) -> bool {
+    choice(inst, "result", 0) == RESULT_NO_MOTION
+}
+
+pub(crate) fn shift_reference(effects: &mut [EffectInstance], delta: Rational) {
+    let held = |e: &&mut EffectInstance| e.effect.match_name == MATCH_NAME && holds(e);
+    let rows = effects.iter_mut().filter(held).flat_map(|e| &mut e.params);
+    for row in rows.filter(|p| p.id == "reference") {
+        row.for_each_property_mut(|p| {
+            if let Some(moved) = remapped(&p.animation, 1.0, delta.to_f64()) {
+                p.animation = moved;
+            }
+        });
+    }
 }
 
 fn beside(r: &Reader<'_>) -> f64 {
@@ -107,9 +133,9 @@ mod tests {
     use super::*;
     use crate::anim::{Keyframe, Property, SideInterp};
     use crate::fx::builtins::{backfill_builtin_params, instantiate};
-    use crate::fx::effects::stabilise::MATCH_NAME;
     use crate::model::{Composition, Document, Layer, LayerKind, LinearColour};
-    use crate::time::{CompTime, Duration, FrameRate, Rational};
+    use crate::sequence::{Clip, ClipSource};
+    use crate::time::{CompTime, Duration, FrameRate};
     use std::sync::Arc;
     use uuid::Uuid;
 
@@ -154,6 +180,94 @@ mod tests {
             extra: serde_json::Map::new(),
         };
         (comp, layer)
+    }
+
+    fn clip_of(comp: &mut Composition, layer: &mut Layer, clips: Vec<Clip>) {
+        layer.kind = LayerKind::Sequence {
+            clips: clips.into(),
+        };
+        comp.layers = vec![layer.clone()];
+    }
+
+    fn secs_of(n: i64) -> Rational {
+        Rational::new(n, 1).unwrap()
+    }
+
+    #[test]
+    fn a_clip_is_held_on_the_same_picture_when_it_moves_and_when_it_is_cut() {
+        let (mut comp, mut layer) = piece_of_a_clip();
+        let mut inst = instantiate(MATCH_NAME).unwrap();
+        set(&mut inst, "result", EffectValue::Choice(RESULT_NO_MOTION));
+        let at = EffectValue::Float(Property::fixed(1.5));
+        set(&mut inst, "reference", at);
+        let source = ClipSource::Footage(Uuid::nil());
+        let [three, four, seven] = [3, 4, 7].map(secs_of);
+        let mut clip = Clip::new(source, three, seven, secs_of(100), four);
+        clip.effects = vec![inst];
+        let (left, right) = clip.cut(secs_of(102)).unwrap();
+        let moved = clip.slide(secs_of(-1)).unwrap();
+        for (row, held) in [
+            (vec![clip], 1),
+            (vec![moved], 1),
+            (vec![left, right.clone()], 2),
+        ] {
+            clip_of(&mut comp, &mut layer, row.clone());
+            let shown = row.iter().map(|clip| {
+                let inst = &clip.effects[0];
+                let r = Reader {
+                    doc: &Arc::new(Document::new()),
+                    comp: &comp,
+                    layer: &crate::planes::sources::played(&layer, inst.id),
+                    inst,
+                };
+                held_on(&r).unwrap().1
+            });
+            assert_eq!(shown.collect::<Vec<_>>(), vec![4.5; held]);
+        }
+        let inst = &right.effects[0];
+        let played = crate::planes::sources::played(&layer, inst.id);
+        let Reads::Pieces((from, _)) = read_by(&comp, &played, inst) else {
+            panic!("a new one reads in pieces");
+        };
+        assert_eq!(from, 4.5, "the picture it is held on is analysed");
+    }
+
+    #[test]
+    fn a_clips_pixels_land_where_its_own_transform_puts_them() {
+        use crate::sequence::geometry::{PicturePlacement, Sizing};
+        use crate::stabilise::{motion::apply, place::layer_to_comp};
+        let (mut comp, mut layer) = piece_of_a_clip();
+        layer.transform = crate::edits::centred_transform(64.0, 36.0, 64, 36);
+        let source = ClipSource::Footage(Uuid::nil());
+        let four = secs_of(4);
+        let mut clip = Clip::new(source, secs_of(0), four, secs_of(100), four);
+        let mut placed = PicturePlacement::new((32.0, 18.0), (64.0, 36.0), Sizing::Fit);
+        placed.transform.rotation = Property::fixed(30.0);
+        placed.transform.position_x = Property::fixed(40.0);
+        clip.placement = Some(Box::new(placed));
+        let id = clip.id;
+        clip_of(&mut comp, &mut layer, vec![clip]);
+        let played = crate::planes::sources::playing(&layer, Some(id));
+        let doc = Arc::new(Document::new());
+        let to_comp = layer_to_comp(&doc, &comp, &played, 101.0).unwrap();
+        let ([a, b, c, d], [x, y]) = crate::fx::maths::transform_inverse(
+            [16.0, 9.0],
+            [40.0, 18.0],
+            [200.0, 200.0],
+            30.0,
+            [0.0; 2],
+        )
+        .unwrap();
+        for p in [[0.0, 0.0], [32.0, 5.0], [7.0, 18.0]] {
+            let q = apply(&to_comp, p).unwrap().map(|v| v as f32);
+            let back = [a * q[0] + b * q[1] + x, c * q[0] + d * q[1] + y];
+            for i in 0..2 {
+                assert!(
+                    (f64::from(back[i]) - p[i]).abs() < 1e-3,
+                    "{back:?} for {p:?}"
+                );
+            }
+        }
     }
 
     fn read_by(comp: &Composition, layer: &Layer, inst: &EffectInstance) -> Reads {

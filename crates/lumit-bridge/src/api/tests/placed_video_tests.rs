@@ -1,13 +1,20 @@
 use super::*;
+use crate::api::assets::{BridgeColourRgba, BridgeSolidDef};
 use crate::api::composition::layer_edit::BridgeLayerEdit;
+use crate::api::cut::BridgeCutResult;
 use crate::api::retime::BridgeRetimeInterp;
-use crate::api::stabilise::stabilise_status;
+use crate::api::solid::SolidReference;
+use crate::api::stabilise::{
+    can_stabilise, make_stabilised_precomp, stabilise_bake_keyframes, stabilise_status,
+};
 use crate::api::template::{BridgeRowKind, BridgeRowRef};
-use crate::api::track::fire_effect_action;
+use crate::api::track::{fire_effect_action, BridgeTrackStage};
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::fx::drivers::measure;
 use lumit_core::fx::effects::{bake_points, track_points};
 use lumit_core::model::{Document, Layer, LayerKind};
 use lumit_core::planes::sources;
+use lumit_core::sequence::geometry::{PicturePlacement, Sizing};
 use lumit_core::sequence::{Clip, ClipSource};
 use lumit_core::stabilise::analysis::{publish, Analysis, Step};
 use lumit_core::stabilise::resolve::stamp;
@@ -70,6 +77,51 @@ impl Placed {
             .expect("an effect");
         self.clips()[0].effects.last().expect("worn").id
     }
+
+    fn replace(&self, source: ItemReference) {
+        self.comp
+            .edit_layers(
+                vec![self.layer.id()],
+                BridgeLayerEdit::ReplaceSource { item: source },
+                None,
+            )
+            .expect("replaced");
+    }
+
+    fn on_the_cut_page(self) -> Self {
+        let at = |num| BridgeRational { num, den: 1 };
+        let done = self
+            .comp
+            .cut_place(None, &self.footage, at(0), at(1), 0, false, true, None);
+        assert_eq!(done.expect("placed"), BridgeCutResult::Done);
+        let layer = self.comp.get_layers().expect("layers").remove(0);
+        Self { layer, ..self }
+    }
+
+    fn solid(&self) -> (LayerReference, SolidReference) {
+        let layer = self.comp.add_solid_layer(None).expect("a solid");
+        let Ok(Some(ItemReference::Solid(solid))) = layer.get_source_item() else {
+            panic!("a solid layer names its solid");
+        };
+        (layer, solid)
+    }
+}
+
+fn seconds(num: i64) -> Rational {
+    Rational::new(num, 1).expect("seconds")
+}
+
+fn straight(from: f64, to: f64) -> Option<Property> {
+    let key = |time, value| Keyframe {
+        time: seconds(time),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    Some(Property {
+        animation: Animation::Keyframed(vec![key(0, from), key(1, to)]),
+        extra: serde_json::Map::new(),
+    })
 }
 
 fn row_clips(layer: &Layer) -> Vec<Clip> {
@@ -422,4 +474,332 @@ colorspaces:
         .set_colour_space(Some("dark".into()))
         .expect("tagged");
     assert_ne!(plain, drawn());
+}
+
+#[test]
+fn a_videos_picture_becomes_a_solid_and_comes_back_and_its_sound_stays() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
+        return;
+    };
+    comp.add_footage_layer(&footage, None, None)
+        .expect("placed");
+    let rows = comp.get_layers().expect("layers");
+    let [picture, sound] = [false, true].map(|heard| {
+        let of_kind = |l: &&LayerReference| l.item().expect("a layer").audio_only == heard;
+        rows.iter().find(of_kind).expect("a row").clone()
+    });
+    let p = Placed {
+        _dir: dir,
+        project,
+        comp,
+        footage,
+        layer: picture,
+    };
+    let heard = sound.item().expect("sound");
+    let before = p.clips();
+    let (_, solid) = p.solid();
+    p.replace(ItemReference::Solid(solid.clone()));
+    assert_eq!(p.clips()[0].source, ClipSource::Solid(solid.id));
+    assert_eq!(
+        sound.item().expect("sound"),
+        heard,
+        "the sound is untouched"
+    );
+    p.project.undo().expect("undone");
+    assert_eq!(p.clips(), before);
+}
+
+#[test]
+fn a_clip_placed_in_the_nle_takes_the_size_of_what_replaces_it() {
+    let Some(p) = placed().map(Placed::on_the_cut_page) else {
+        return;
+    };
+    let held = |p: &Placed| p.clips()[0].placement.clone().expect("a placement");
+    assert_eq!(held(&p).source, (320.0, 240.0));
+    let (_, solid) = p.solid();
+    let def = solid.definition().expect("a solid");
+    p.replace(ItemReference::Solid(solid));
+    assert_eq!(
+        held(&p).source,
+        (f64::from(def.width), f64::from(def.height))
+    );
+}
+
+fn orange(name: &str, r: f64, width: u32) -> BridgeSolidDef {
+    BridgeSolidDef {
+        name: name.into(),
+        colour: BridgeColourRgba {
+            r,
+            g: 0.5,
+            b: 0.0,
+            a: 1.0,
+        },
+        width,
+        height: 48,
+    }
+}
+
+#[test]
+fn layer_settings_change_a_row_of_one_solid() {
+    let Some(p) = placed() else { return };
+    let (other, solid) = p.solid();
+    let shared = solid.definition().expect("a solid");
+    p.cut_in_two();
+    p.replace(ItemReference::Solid(solid.clone()));
+    assert_eq!(p.layer.solid_layer_count().expect("counted"), 2);
+
+    let mut staged = (*p.doc()).clone();
+    let picked = orange("Row", 1.0, 64).colour;
+    crate::api::layer_solid::stage_solid(&mut staged, &p.layer, picked, false);
+    let row = staged.comp(p.comp.id()).and_then(|c| {
+        let found = c.layers.iter().find(|l| l.id == p.layer.id());
+        found.and_then(|l| sources::item(&staged, l))
+    });
+    let shown = row.and_then(|id| staged.solid(id)).expect("a solid");
+    assert_ne!(shown.colour, shared.colour, "seen while picking");
+
+    let own = |p: &Placed| match p.layer.get_source_item().expect("source") {
+        Some(ItemReference::Solid(solid)) => solid,
+        other => panic!("{other:?}"),
+    };
+    p.layer
+        .set_solid_settings(orange("Row", 1.0, 64), false)
+        .expect("its own solid");
+    let made = own(&p);
+    assert_ne!(made, solid);
+    assert_eq!(made.definition().expect("made").width, 64);
+    assert_eq!(solid.definition().expect("shared"), shared);
+    assert_eq!(p.layer.solid_layer_count().expect("counted"), 1);
+    assert_eq!(other.solid_layer_count().expect("counted"), 1);
+
+    p.layer
+        .set_solid_settings(orange("Row", 0.2, 80), false)
+        .expect("edited where it is");
+    assert_eq!(own(&p), made);
+    assert_eq!(made.definition().expect("made").width, 80);
+}
+
+#[test]
+fn in_between_frames_are_evened_out_where_the_clips_differ() {
+    let Some(p) = placed() else { return };
+    p.cut_in_two();
+    let mut clips = p.clips();
+    clips[1].interpolation = lumit_core::retime::Interpolation::Blend;
+    p.set_clips(clips);
+    p.layer
+        .set_interpolation(BridgeRetimeInterp::Nearest)
+        .expect("set");
+    for clip in p.clips() {
+        assert_eq!(
+            BridgeRetimeInterp::read(&clip.interpolation),
+            BridgeRetimeInterp::Nearest
+        );
+    }
+}
+
+#[test]
+fn a_reversed_videos_template_picture_is_as_long_as_it_is_read() {
+    use lumit_core::template::{rows, Fit, Picture, Target, Value};
+    let Some(p) = placed() else { return };
+    let mut clip = p.clips().remove(0);
+    clip.retime = straight(2.0, 1.0);
+    clip.source_in = seconds(2);
+    clip.source_out = seconds(1);
+    clip.place_duration = seconds(1);
+    p.set_clips(vec![clip]);
+    let made = p.comp.add_controls(vec![BridgeRowRef {
+        kind: BridgeRowKind::Source,
+        layer: p.layer.id(),
+        props: Vec::new(),
+        owner: None,
+        param: None,
+        param_y: None,
+        label: "Footage".into(),
+    }]);
+    assert_eq!(made.expect("added").len(), 1);
+    let mut doc = (*p.doc()).clone();
+    let template = doc.comp(p.comp.id()).and_then(|c| c.template());
+    let target: Target = template.expect("a template").controls[0].target.clone();
+    doc.comp_mut(p.comp.id()).expect("comp").duration.0 = seconds(1);
+    let picture = Value::Picture(Picture {
+        item: p.footage.id(),
+        size: (640, 480),
+        fit: Fit::Fill,
+    });
+    assert!(rows::write(&mut doc, p.comp.id(), &target, &picture));
+    let ClipSource::Comp(fitted) =
+        row_clips(&doc.comp(p.comp.id()).expect("comp").layers[0])[0].source
+    else {
+        panic!("the clip shows the picture given");
+    };
+    assert_eq!(doc.comp(fitted).expect("fitted").duration.0, seconds(2));
+}
+
+fn wandering(frames: u32) -> Analysis {
+    let mut analysis = shaken(frames);
+    for (i, step) in (0u8..).zip(&mut analysis.steps) {
+        step.similarity[2] = 5.0 * (f64::from(i) * 0.9).sin();
+    }
+    analysis
+}
+
+#[test]
+fn stabilise_follows_a_cut_row_whose_clips_were_moved_and_sped_up() {
+    let Some(p) = placed() else { return };
+    p.cut_in_two();
+    let mut clips = p.clips();
+    clips[0].place_start = seconds(1);
+    clips[1].place_start = seconds(0);
+    clips[0].retime = straight(0.0, 1.5);
+    clips[0].source_out = Rational::new(3, 2).expect("three halves");
+    p.set_clips(clips);
+    assert!(can_stabilise(p.layer.clone(), None));
+    let effect = p.effect("stabilise");
+    publish(effect, [9; 32], p.footage.id(), wandering(120));
+    assert!(stabilise_status(p.layer.clone(), effect).can_convert);
+    let keys = stabilise_bake_keyframes(p.layer.clone(), effect).expect("converted");
+    let Animation::Keyframed(anchor) = p.row().transform.anchor_x.animation else {
+        panic!("keys");
+    };
+    assert_eq!(anchor.len(), keys as usize);
+    for half in [0, 1] {
+        let within = |k: &&Keyframe| k.time >= seconds(half) && k.time < seconds(half + 1);
+        let held: Vec<f64> = anchor.iter().filter(within).map(|k| k.value).collect();
+        let moves = held.windows(2).filter(|w| (w[0] - w[1]).abs() > 1e-3);
+        assert!(moves.count() > held.len() / 2, "second {half}: {held:?}");
+    }
+}
+
+#[test]
+fn stabilise_is_offered_where_it_steadies() {
+    let Some(p) = placed() else { return };
+    assert!(can_stabilise(p.layer.clone(), None));
+    p.effect("stabilise");
+    assert!(!can_stabilise(p.layer.clone(), None), "it has one");
+
+    let p = p.on_the_cut_page();
+    let clip = p.clips()[0].id;
+    let inert = p.effect("stabilise");
+    assert!(!stabilise_status(p.layer.clone(), inert).analysable);
+    p.project.undo().expect("undone");
+    assert!(!can_stabilise(p.layer.clone(), None));
+    assert!(can_stabilise(p.layer.clone(), Some(clip)));
+    let effect = p.clip_effect("stabilise");
+    assert!(!can_stabilise(p.layer.clone(), Some(clip)), "it has one");
+    publish(effect, [9; 32], p.footage.id(), shaken(120));
+    let status = stabilise_status(p.layer.clone(), effect);
+    assert!(status.analysable && status.can_precomp && !status.can_convert);
+    assert!(stabilise_bake_keyframes(p.layer.clone(), effect).is_err());
+
+    let made = make_stabilised_precomp(p.layer.clone(), effect, "Steady".into()).expect("made");
+    let doc = p.doc();
+    let comp = doc.comp(p.comp.id()).expect("comp");
+    let row = comp.layers.iter().find(|l| l.id == made.id());
+    let row = row.expect("the precomp layer");
+    let LayerKind::Precomp { comp: inner } = row.kind else {
+        panic!("a precomp");
+    };
+    let inner = &doc.comp(inner).expect("inner").layers[0];
+    assert!(sources::wearing(inner, effect).is_some());
+    assert!(p.clips()[0].effects.is_empty(), "the original gave it up");
+    let status = stabilise_status(made.clone(), row.effects[0].id);
+    assert_eq!(status.stage, BridgeTrackStage::Done);
+    assert_eq!(status.reversing.as_deref(), Some(inner.name.as_str()));
+
+    let nested = p.project.new_composition("Nested".into(), None);
+    p.replace(ItemReference::Composition(nested.expect("comp")));
+    assert!(!can_stabilise(p.layer.clone(), Some(clip)), "no footage");
+}
+
+#[test]
+fn a_frame_a_clip_is_held_on_goes_with_the_clip() {
+    let Some(p) = placed().map(Placed::on_the_cut_page) else {
+        return;
+    };
+    let mut clip = p.clips().remove(0);
+    clip.place_start = seconds(1);
+    p.set_clips(vec![clip]);
+    let effect = p.clip_effect("stabilise");
+    let fps = p.comp.composition().expect("comp").frame_rate.fps();
+    let frame = (1.5 * fps).round() as u64;
+    fire_effect_action(p.layer.clone(), effect, "use_frame".into(), Some(frame))
+        .expect("the frame is taken");
+    let row = p.row();
+    let inst = sources::instance(&row, effect).expect("worn");
+    let Some(lumit_core::model::EffectValue::Float(at)) = inst.param("reference") else {
+        panic!("a reference");
+    };
+    assert!((at.value_at(0.0) - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn the_viewer_is_told_what_a_clips_stabilise_shows() {
+    let Some(p) = placed() else { return };
+    let effect = p.clip_effect("stabilise");
+    let info = p.layer.get_info().expect("info");
+    assert!(!info.clips[0].controls_loaded);
+    let worn = info.clips[0].effects.iter().find(|e| e.id == effect);
+    let values = &worn.expect("worn").values;
+    for id in ["mode", "show_points", "point_size"] {
+        assert!(values.iter().any(|v| v.id == id), "{id}");
+    }
+}
+
+#[test]
+fn a_clip_with_a_transform_of_its_own_is_steadied_as_a_layer_is() {
+    let Some(p) = placed() else { return };
+    let Ok(mut renderer) = lumit_render::headless::HeadlessRenderer::new() else {
+        return;
+    };
+    let effect = p.clip_effect("stabilise");
+    let mut drawn = || {
+        let frame = renderer.render_rgba(&p.doc(), p.comp.id(), 7, 0.5);
+        frame.expect("a frame").0
+    };
+    let as_shot = drawn();
+    publish(effect, [9; 32], p.footage.id(), wandering(120));
+    let steady = drawn();
+    assert_ne!(as_shot, steady);
+
+    let settings = p.comp.composition().expect("comp");
+    let canvas = (f64::from(settings.width), f64::from(settings.height));
+    let mut clip = p.clips().remove(0);
+    let mut own = PicturePlacement::new((320.0, 240.0), canvas, Sizing::Original);
+    own.transform = p.row().transform;
+    clip.placement = Some(Box::new(own));
+    let centred = PicturePlacement::new(canvas, canvas, Sizing::Original).transform;
+    use lumit_core::model::TransformProp as T;
+    let mut ops: Vec<Op> = [
+        (T::AnchorX, centred.anchor_x),
+        (T::AnchorY, centred.anchor_y),
+        (T::PositionX, centred.position_x),
+        (T::PositionY, centred.position_y),
+        (T::ScaleX, centred.scale_x),
+        (T::ScaleY, centred.scale_y),
+    ]
+    .into_iter()
+    .map(|(prop, value)| Op::SetTransformProperty {
+        comp: p.comp.id(),
+        layer: p.layer.id(),
+        prop,
+        animation: value.animation,
+    })
+    .collect();
+    ops.push(Op::SetSequenceClips {
+        comp: p.comp.id(),
+        layer: p.layer.id(),
+        clips: vec![clip],
+    });
+    p.layer.commit(Op::Batch { ops }).expect("placed");
+    let on_canvas = drawn();
+    let off = |a: &[u8], b: &[u8]| {
+        let sum: u64 = a
+            .iter()
+            .zip(b)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)))
+            .sum();
+        sum as f64 / a.len() as f64
+    };
+    assert!(off(&steady, &on_canvas) < 0.25 * off(&as_shot, &steady));
 }

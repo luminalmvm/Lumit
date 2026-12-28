@@ -105,8 +105,7 @@ impl Reader<'_> {
             _ => Model::Perspective,
         };
         let shown = shown_span(self.layer, self.comp_fps(), rate, a, inst.id);
-        let lock = held_on(self).map(|at| {
-            let src = self.layer.source_time_at(at);
+        let lock = held_on(self).map(|(at, src)| {
             let frame = crate::pixels::nearest_frame(src, rate) as i64;
             if at == 0.0 && in_pieces(inst) {
                 frame.clamp(a.first + shown.0 as i64, a.first + shown.1 as i64)

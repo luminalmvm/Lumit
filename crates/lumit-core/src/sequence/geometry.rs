@@ -189,6 +189,17 @@ impl ClipData {
         stack.extend_from_slice(effects);
         Cow::Owned(stack)
     }
+    pub(crate) fn sized_stack(&self) -> Vec<EffectInstance> {
+        let mut stack = self.control_stack().into_owned();
+        let place = stack.first_mut().filter(|fx| is_intrinsic(fx));
+        if let (Some(p), Some(fx)) = (&self.placement, place) {
+            let (mut sized, (x, y)) = (p.transform.clone(), p.factors());
+            sized.scale_x.animation.scale_values(x);
+            sized.scale_y.animation.scale_values(y);
+            write_group(fx, &sized);
+        }
+        stack
+    }
     pub fn set_control_stack(&mut self, mut list: Vec<EffectInstance>) {
         if let Some(index) = list.iter().position(is_intrinsic) {
             let transform = read_group(&list.remove(index));

@@ -13,6 +13,8 @@ use std::sync::Arc;
 use super::motion::{four_point, Mat3};
 use crate::expression::ExpressionContext;
 use crate::model::{Composition, Document, Layer};
+use crate::sequence::effect_stack::is_intrinsic;
+use crate::sequence::geometry::read_group;
 
 /// `layer`'s own pixels to `comp`'s at comp time `t`. `None` when the layer
 /// is placed edge on, with no area on the picture.
@@ -36,7 +38,22 @@ pub fn layer_to_comp(
     // Any four points in general position settle the map; a square a hundred
     // pixels across keeps the numbers well scaled.
     let probe = [[0.0, 0.0], [100.0, 0.0], [0.0, 100.0], [100.0, 100.0]];
+    let clip = layer.effects.iter().find(|e| is_intrinsic(e)).map(|e| {
+        let g = read_group(e);
+        let pair = |x, y| [read(layer, x), read(layer, y)];
+        (
+            pair(&g.anchor_x, &g.anchor_y),
+            pair(&g.scale_x, &g.scale_y),
+            read(layer, &g.rotation).to_radians().sin_cos(),
+            pair(&g.position_x, &g.position_y),
+        )
+    });
     let to = probe.map(|p| {
+        let p = clip.map_or(p, |(anchor, scale, (sin, cos), at)| {
+            let x = (p[0] - anchor[0]) * scale[0] / 100.0;
+            let y = (p[1] - anchor[1]) * scale[1] / 100.0;
+            [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos]
+        });
         let q = space.to_comp((p[0], p[1], 0.0));
         [q.0, q.1]
     });

@@ -241,7 +241,10 @@ pub(crate) fn fitted(
     // As long as the slot ever reads: its own out point on its own clock, and
     // never shorter than the template.
     let read_to = match &slot.kind {
-        LayerKind::Sequence { clips } => clips.iter().map(|c| c.source_out).max(),
+        LayerKind::Sequence { clips } => {
+            let latest = |c: &Clip| c.source_bounds().map_or(c.source_out, |b| b.1);
+            clips.iter().map(latest).max()
+        }
         _ => slot.out_point.0.checked_sub(slot.start_offset.0).ok(),
     };
     let reach = read_to

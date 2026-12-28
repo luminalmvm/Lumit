@@ -247,9 +247,8 @@ impl Plan<'_> {
             Retime { enabled } => (enabled != l.retime.is_some())
                 .then(|| reference.toggle_op(l, enabled))
                 .transpose()?,
-            Interpolation { value } => (value
-                != BridgeRetimeInterp::read(crate::api::retime::policy(l)))
-            .then(|| reference.interpolation_op(l, value)),
+            Interpolation { value } => (!crate::api::retime::all_set_to(l, value))
+                .then(|| reference.interpolation_op(l, value)),
             Stretch { speed_percent } => {
                 Some(reference.stretch_op(l, self.comp.frame_rate, speed_percent)?)
             }
