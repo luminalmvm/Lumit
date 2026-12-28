@@ -253,6 +253,12 @@ fn export_format(codec: &str) -> Result<lumit_render::export::format::ExportForm
         "vp9" => ExportFormat::Video(VideoCodec::Vp9),
         #[cfg(not(target_arch = "wasm32"))]
         "qtrle" => ExportFormat::Video(VideoCodec::QtAnimation),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap" => ExportFormat::Video(VideoCodec::Hap),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap_alpha" => ExportFormat::Video(VideoCodec::HapAlpha),
+        #[cfg(not(target_arch = "wasm32"))]
+        "hap_q" => ExportFormat::Video(VideoCodec::HapQ),
         "hevc" => ExportFormat::Video(VideoCodec::Hevc),
         "prores_proxy" => ExportFormat::Video(VideoCodec::ProRes422Proxy),
         "prores_lt" => ExportFormat::Video(VideoCodec::ProRes422Lt),
@@ -315,6 +321,9 @@ fn format_key(format: lumit_render::export::format::ExportFormat) -> &'static st
         ExportFormat::Video(VideoCodec::ProRes4444Xq) => "prores_4444xq",
         ExportFormat::Video(VideoCodec::Vp9) => "vp9",
         ExportFormat::Video(VideoCodec::QtAnimation) => "qtrle",
+        ExportFormat::Video(VideoCodec::Hap) => "hap",
+        ExportFormat::Video(VideoCodec::HapAlpha) => "hap_alpha",
+        ExportFormat::Video(VideoCodec::HapQ) => "hap_q",
         ExportFormat::Images(ImageFormat::Png) => "png",
         ExportFormat::Images(ImageFormat::Tiff) => "tiff",
         ExportFormat::Images(ImageFormat::Exr) => "exr",

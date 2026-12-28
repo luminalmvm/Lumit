@@ -559,3 +559,75 @@ fn sixteen_bit_stills_write_wide_files() {
         assert_eq!((video.width, video.height), (w, h), "{name}");
     }
 }
+
+#[test]
+fn hap_keeps_its_exact_size_colour_alpha_and_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    for (codec, tag) in [
+        (VideoCodec::Hap, b"Hap1"),
+        (VideoCodec::HapAlpha, b"Hap5"),
+        (VideoCodec::HapQ, b"HapY"),
+    ] {
+        for (w, h) in [(320u32, 240u32), (183, 109), (2201, 1083)] {
+            let path = dir.path().join(format!("{}-{w}.mov", codec.label()));
+            let mut enc = Encoder::open(
+                &path,
+                Some(&video_settings(codec, w, h)),
+                Some(&AudioSettings {
+                    rate: 48_000,
+                    bit_rate: 0,
+                    codec: AudioCodec::PcmS24,
+                    channels: 2,
+                }),
+                &Metadata::new(),
+            )
+            .unwrap();
+            let left = [200u8, 60, 40, 255];
+            let right = if codec.has_alpha() {
+                [30, 90, 210, 128]
+            } else {
+                [30, 90, 210, 255]
+            };
+            let row = [left.repeat(w as usize / 8 * 4), right.repeat(w as usize)].concat();
+            let rgba = row[..w as usize * 4].repeat(h as usize);
+            for _ in 0..3 {
+                enc.write_rgba(&rgba).unwrap();
+                enc.write_audio(&[0.5; 800 * 2]).unwrap();
+            }
+            enc.finish().unwrap();
+
+            let probe = crate::probe::probe(&path).unwrap();
+            let video = probe.video.unwrap();
+            assert_eq!(video.codec, "hap");
+            assert_eq!((video.width, video.height), (w, h), "{codec:?}");
+            let input = crate::probe::open_input(&(&path).into()).unwrap();
+            let written = input.streams()[0].codecpar().codec_tag;
+            assert_eq!(&written.to_le_bytes(), tag);
+
+            let index = crate::index::build_frame_index(&path).unwrap();
+            assert_eq!(index.frame_count(), 3);
+            let mut dec =
+                crate::decode::VideoDecoder::open_with(&path, index, codec.has_alpha()).unwrap();
+            let frame = dec.frame_rgba(2, None).unwrap();
+            assert_eq!((frame.width, frame.height), (w, h));
+            for (x, y, want) in [
+                (0, 0, left),
+                (0, h - 1, left),
+                (w - 1, 0, right),
+                (w - 1, h - 1, right),
+            ] {
+                let at = ((y * w + x) * 4) as usize;
+                for (got, want) in frame.rgba[at..at + 4].iter().zip(want) {
+                    assert!(
+                        got.abs_diff(want) <= 6,
+                        "{codec:?} {w}x{h} at {x},{y}: {:?}",
+                        &frame.rgba[at..at + 4]
+                    );
+                }
+            }
+            let sound = crate::audio::decode_all(&path, 48_000).unwrap();
+            assert_eq!(sound.frames(), 2400);
+            assert!((sound.samples[1200] - 0.5).abs() < 1e-3);
+        }
+    }
+}
