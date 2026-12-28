@@ -205,7 +205,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     final showTransform = showProperties || filter.isNotEmpty;
     final id = layer.internallayerId;
     final playhead = artwork == null ? ui.playheadFrame.value : 0;
-    final ValueChanged<int> seek = artwork?.seek ?? (frame) => ui.playheadFrame.value = frame;
+    final ValueChanged<int> seek = artwork?.seek ?? ui.scrubTo;
     final fold = _foldCards(context, ui, comp, entry, playhead, seek);
     if (widget.toolsFor != null) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: fold.values.toList());
