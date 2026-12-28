@@ -19392,20 +19392,38 @@
       }
     }
   },
-  "exportSummarySize": "≈ {size} GB",
-  "@exportSummarySize": {
-    "description": "Export dialog: the footer line’s estimate of the file size, appended to the summary.",
+  "exportAbout": "About {size}",
+  "@exportAbout": {
+    "description": "Export panel, above the footer line: about how big the exported file will be. {size} is a size with its unit.",
     "placeholders": {
       "size": {
         "type": "String"
       }
     }
   },
-  "exportSummarySizeMb": "≈ {size} MB",
-  "@exportSummarySizeMb": {
-    "description": "Export dialog: the footer line’s estimate of the file size when it is under a gigabyte.",
+  "exportTakesSeconds": "Takes {n} s",
+  "@exportTakesSeconds": {
+    "description": "Export panel, above the footer line, after the file size: about how long the export will take, in seconds.",
     "placeholders": {
-      "size": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesMinutes": "Takes {n} min",
+  "@exportTakesMinutes": {
+    "description": "Export panel, above the footer line, after the file size: about how long the export will take, in minutes.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTakesHours": "Takes {n} h",
+  "@exportTakesHours": {
+    "description": "Export panel, above the footer line, after the file size: about how long the export will take, in hours with one decimal place.",
+    "placeholders": {
+      "n": {
         "type": "String"
       }
     }
