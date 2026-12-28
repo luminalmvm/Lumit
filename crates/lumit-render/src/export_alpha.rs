@@ -1,11 +1,10 @@
 use crate::export::{format::ExportFormat, AlphaMode, Channels, ExportSpec};
 use lumit_core::model::FootageItem;
 use lumit_media::encode::{sequence_frame_path, Metadata};
-use std::io::{Read, Write};
+use lumit_project::alpha_record::{mode, read_record, record, PRE, STRAIGHT};
+use std::io::Write;
 use std::path::Path;
 
-const PRE: &str = "lumit-v1-linear-premultiplied";
-const STRAIGHT: &str = "lumit-v1-straight";
 const ORIGIN: &str = "lumit_linear_alpha";
 
 fn tag(spec: &ExportSpec) -> Option<&'static str> {
@@ -24,17 +23,6 @@ pub(crate) fn metadata(spec: &ExportSpec) -> Metadata {
         metadata.set(lumit_media::encode::ALPHA_TAG, mode);
     }
     metadata
-}
-
-fn record(path: &Path) -> Option<std::path::PathBuf> {
-    let (stem, number) = path.file_stem()?.to_str()?.rsplit_once('.')?;
-    if number != "00001" {
-        return None;
-    }
-    Some(path.with_file_name(format!(
-        ".{stem}.{}.lumit-alpha",
-        path.extension()?.to_str()?
-    )))
 }
 
 pub(crate) fn save_sequence(path: &Path, spec: &ExportSpec) -> Option<()> {
@@ -67,20 +55,6 @@ pub(crate) fn save_sequence(path: &Path, spec: &ExportSpec) -> Option<()> {
     Some(())
 }
 
-fn read_record(file: &Path) -> Option<String> {
-    let stat = file.symlink_metadata().ok()?;
-    if !stat.is_file() || stat.len() > 128 {
-        return None;
-    }
-    let mut text = String::new();
-    std::fs::File::open(file)
-        .ok()?
-        .take(129)
-        .read_to_string(&mut text)
-        .ok()?;
-    Some(text)
-}
-
 pub(crate) fn detected(
     path: &Path,
     fp: Option<&lumit_core::model::Fingerprint>,
@@ -90,8 +64,7 @@ pub(crate) fn detected(
         "mov" | "webm" => lumit_media::probe::export_alpha_tag(path)?,
         "png" | "tif" | "tiff" | "exr" => {
             let text = read_record(&record(path)?)?;
-            let prefix = format!("LumitAlpha1 {} ", fp?.head_tail_hash);
-            text.strip_prefix(&prefix)?.to_owned()
+            mode(&text, fp?)?.to_owned()
         }
         _ => return None,
     };
