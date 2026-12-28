@@ -368,20 +368,19 @@ impl Schedule {
 
 type Ring = (u64, u32, [u32; 3]);
 
-type Wave = (RingWave, [f32; 2], f64, Arc<Rings>);
+type Wave = (RingWave, [f32; 2], f64, Rings);
 
 #[derive(Debug, Default)]
 pub struct Cloud {
     cell: f32,
     bins: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
     places: std::sync::RwLock<std::collections::HashMap<Ring, [f32; 2]>>,
-    waves: std::sync::RwLock<Vec<Wave>>,
+    waves: [std::sync::OnceLock<Wave>; 8],
 }
 
 impl Cloud {
     /// The bin size, px@comp.
     const CELL: f32 = 32.0;
-    const WAVES: usize = 8;
 
     /// The points at `positions` (px@comp).
     #[must_use]
@@ -423,8 +422,8 @@ impl Cloud {
         wave: &RingWave,
         frame: [f32; 2],
         t: f64,
-        make: impl FnOnce() -> Rings,
-    ) -> Arc<Rings> {
+        make: impl Fn() -> Rings,
+    ) -> Option<&Rings> {
         let wave = RingWave {
             minimum: 0.0,
             maximum: 0.0,
@@ -432,18 +431,10 @@ impl Cloud {
             spin: 0.0,
             ..*wave
         };
-        let same = |w: &&Wave| (w.0, w.1, w.2) == (wave, frame, t);
-        let known = self.waves.read().ok();
-        if let Some(found) = known.and_then(|ws| ws.iter().find(same).map(|w| Arc::clone(&w.3))) {
-            return found;
-        }
-        let made = Arc::new(make());
-        if let Ok(mut waves) = self.waves.write() {
-            if waves.len() < Self::WAVES {
-                waves.push((wave, frame, t, Arc::clone(&made)));
-            }
-        }
-        made
+        self.waves.iter().find_map(|slot| {
+            let held = slot.get_or_init(|| (wave, frame, t, make()));
+            ((held.0, held.1, held.2) == (wave, frame, t)).then_some(&held.3)
+        })
     }
 
     #[must_use]

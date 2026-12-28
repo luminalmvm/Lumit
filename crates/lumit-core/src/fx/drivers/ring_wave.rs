@@ -5,7 +5,6 @@ use crate::fx::{
     schema::Port, schema::PortType,
 };
 use lumit_fx_macros::Effect;
-use std::sync::Arc;
 
 pub const RING_WAVE_ORIGINS: &[&str] = &["Anywhere", "Edges", "Centre", "Away from points"];
 
@@ -330,9 +329,13 @@ pub fn ring_wave(
     cloud: Option<&points::schedule::Cloud>,
 ) -> RingWaveAt {
     let made = || rings(p, frame, lt, cloud);
-    let rings = match cloud {
-        Some(c) => c.rings(p, frame, lt, made),
-        None => Arc::new(made()),
+    let own;
+    let rings = match cloud.and_then(|c| c.rings(p, frame, lt, made)) {
+        Some(kept) => kept,
+        None => {
+            own = made();
+            &own
+        }
     };
     let mut passes = rings.passed;
     let (mut strength, mut turn, mut grow) = (0.0f32, 0.0f32, 0.0f32);
