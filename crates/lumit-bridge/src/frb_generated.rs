@@ -54117,6 +54117,8 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_captionRow = <bool>::sse_decode(deserializer);
+        let mut var_linkedColours =
+            <Vec<crate::api::palettes::BridgeColourSpot>>::sse_decode(deserializer);
         let mut var_hasTimelineSpan = <bool>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_kind = <crate::api::layer::BridgeLayerKind>::sse_decode(deserializer);
@@ -54191,6 +54193,7 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
         let mut var_waveformStreams = <Option<Vec<u32>>>::sse_decode(deserializer);
         return crate::api::layer::BridgeLayerInfo {
             caption_row: var_captionRow,
+            linked_colours: var_linkedColours,
             has_timeline_span: var_hasTimelineSpan,
             name: var_name,
             kind: var_kind,
@@ -76377,6 +76380,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.caption_row.into_into_dart().into_dart(),
+            self.linked_colours.into_into_dart().into_dart(),
             self.has_timeline_span.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
@@ -90269,6 +90273,7 @@ impl SseEncode for crate::api::layer::BridgeLayerInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.caption_row, serializer);
+        <Vec<crate::api::palettes::BridgeColourSpot>>::sse_encode(self.linked_colours, serializer);
         <bool>::sse_encode(self.has_timeline_span, serializer);
         <String>::sse_encode(self.name, serializer);
         <crate::api::layer::BridgeLayerKind>::sse_encode(self.kind, serializer);

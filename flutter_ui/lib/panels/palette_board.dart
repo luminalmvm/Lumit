@@ -8,7 +8,7 @@ import '../icons/lumit_icons.dart';
 import '../src/rust/api/palettes.dart' show BridgeBoardRow;
 import '../state/palettes.dart';
 import '../theme/theme.dart';
-import '../widgets/colour_picker.dart' show PickedColour, formatHex;
+import '../widgets/colour_picker.dart' show PickedColour, formatHex, inkOn;
 import '../widgets/controls.dart';
 
 class BoardDrag {
@@ -20,6 +20,8 @@ class BoardDrag {
 enum BoardSide { left, top, right, bottom }
 
 typedef _Row = ({double height, List<(int, double)> blocks});
+
+typedef _Seam = ({int? row, int? column, int? seam});
 
 const double _least = 24, _grip = 8;
 
@@ -100,13 +102,6 @@ List<BridgeBoardRow> _boardOf(List<_Row> rows) => [
   );
 }
 
-Color inkOn(LumitTheme t, Color fill) {
-  final lit = t.textPrimary.computeLuminance() > t.surface0.computeLuminance();
-  final (light, dark) =
-      lit ? (t.textPrimary, t.surface0) : (t.surface0, t.textPrimary);
-  return fill.computeLuminance() > 0.45 ? dark : light;
-}
-
 class PaletteBoard extends StatefulWidget {
   final KeptPalette palette;
   final int? linked;
@@ -136,6 +131,8 @@ class _PaletteBoardState extends State<PaletteBoard> {
   List<BridgeBoardRow>? _live;
   (int, DateTime)? _tapped;
   (int, BoardSide)? _over;
+  _Seam? _hot;
+  bool _held = false;
 
   @override
   void didUpdateWidget(PaletteBoard old) {
@@ -178,6 +175,22 @@ class _PaletteBoardState extends State<PaletteBoard> {
         ]);
   }
 
+  void _light(_Seam? on) {
+    if (!_held && _hot != on) setState(() => _hot = on);
+  }
+
+  Widget _bar(LumitTheme t, Rect line) => Positioned.fromRect(
+        rect: line.inflate(2.5),
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: t.accent,
+              border: Border.all(color: t.surface0),
+            ),
+          ),
+        ),
+      );
+
   void _settle() {
     if (_live case final board?) widget.onLayout(board);
   }
@@ -194,6 +207,7 @@ class _PaletteBoardState extends State<PaletteBoard> {
     final rows =
         _rowsOf(colours.length, _live ?? widget.palette.palette.board, size);
     final blocks = <Widget>[], edges = <Widget>[], corners = <Widget>[];
+    final lit = <Widget>[];
     Widget grip(String id, Rect rect, MouseCursor cursor,
             {int? row, int? column, int? seam}) =>
         Positioned.fromRect(
@@ -201,8 +215,14 @@ class _PaletteBoardState extends State<PaletteBoard> {
           rect: rect,
           child: MouseRegion(
             cursor: cursor,
+            onEnter: (_) => _light((row: row, column: column, seam: seam)),
+            onExit: (_) => _light(null),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              onPanDown: (_) {
+                _light((row: row, column: column, seam: seam));
+                _held = true;
+              },
               onPanUpdate: (d) => _resize(
                   _rowsOf(colours.length,
                       _live ?? widget.palette.palette.board, size),
@@ -211,8 +231,15 @@ class _PaletteBoardState extends State<PaletteBoard> {
                   row: row,
                   column: column,
                   seam: seam),
-              onPanEnd: (_) => _settle(),
-              onPanCancel: () => setState(() => _live = null),
+              onPanEnd: (_) {
+                _held = false;
+                _light(null);
+                _settle();
+              },
+              onPanCancel: () {
+                _held = false;
+                setState(() => _live = null);
+              },
             ),
           ),
         );
@@ -223,6 +250,9 @@ class _PaletteBoardState extends State<PaletteBoard> {
       final bottom =
           r == rows.length - 1 ? size.height : top + row.height * size.height;
       if (r > 0) {
+        if (_hot?.seam == r - 1) {
+          lit.add(_bar(t, Rect.fromLTWH(0, top, size.width, 0)));
+        }
         edges.add(grip('row-${r - 1}',
             Rect.fromLTWH(0, top - _grip / 2, size.width, _grip),
             SystemMouseCursors.resizeUpDown,
@@ -239,6 +269,10 @@ class _PaletteBoardState extends State<PaletteBoard> {
           child: _block(t, index, Size(right - left, bottom - top), size),
         ));
         if (c > 0) {
+          if (_hot case (row: final row?, column: final column?, seam: _)
+              when row == r && column == c - 1) {
+            lit.add(_bar(t, Rect.fromLTRB(left, top, left, bottom)));
+          }
           edges.add(grip('column-$r-${c - 1}',
               Rect.fromLTWH(left - _grip / 2, top, _grip, bottom - top),
               SystemMouseCursors.resizeLeftRight,
@@ -262,7 +296,7 @@ class _PaletteBoardState extends State<PaletteBoard> {
       top = bottom;
     }
     return Stack(
-        clipBehavior: Clip.hardEdge, children: [...blocks, ...edges, ...corners]);
+        clipBehavior: Clip.hardEdge, children: [...blocks, ...lit, ...edges, ...corners]);
   }
 
   BoardSide _sideAt(BuildContext context, Offset at) {

@@ -50624,65 +50624,66 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerInfo dco_decode_bridge_layer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 55)
-      throw Exception('unexpected arr length: expect 55 but see ${arr.length}');
+    if (arr.length != 56)
+      throw Exception('unexpected arr length: expect 56 but see ${arr.length}');
     return BridgeLayerInfo(
       captionRow: dco_decode_bool(arr[0]),
-      hasTimelineSpan: dco_decode_bool(arr[1]),
-      name: dco_decode_String(arr[2]),
-      kind: dco_decode_bridge_layer_kind(arr[3]),
-      sourceSound: dco_decode_opt_box_autoadd_bool(arr[4]),
-      switches: dco_decode_bridge_layer_switches(arr[5]),
-      blend: dco_decode_u_32(arr[6]),
-      span: dco_decode_bridge_span(arr[7]),
-      inFrame: dco_decode_CastedPrimitive_i_64(arr[8]),
-      outFrame: dco_decode_CastedPrimitive_i_64(arr[9]),
-      clips: dco_decode_list_bridge_clip(arr[10]),
-      parent: dco_decode_opt_Uuid(arr[11]),
-      parentName: dco_decode_opt_String(arr[12]),
-      precompCamera: dco_decode_opt_box_autoadd_bridge_precomp_camera(arr[13]),
-      transform: dco_decode_bridge_transform(arr[14]),
-      axisModes: dco_decode_bridge_axis_modes(arr[15]),
-      effects: dco_decode_list_bridge_effect_instance_info(arr[16]),
-      styles: dco_decode_list_bridge_effect_instance_info(arr[17]),
-      drivers: dco_decode_list_bridge_effect_instance_info(arr[18]),
+      linkedColours: dco_decode_list_bridge_colour_spot(arr[1]),
+      hasTimelineSpan: dco_decode_bool(arr[2]),
+      name: dco_decode_String(arr[3]),
+      kind: dco_decode_bridge_layer_kind(arr[4]),
+      sourceSound: dco_decode_opt_box_autoadd_bool(arr[5]),
+      switches: dco_decode_bridge_layer_switches(arr[6]),
+      blend: dco_decode_u_32(arr[7]),
+      span: dco_decode_bridge_span(arr[8]),
+      inFrame: dco_decode_CastedPrimitive_i_64(arr[9]),
+      outFrame: dco_decode_CastedPrimitive_i_64(arr[10]),
+      clips: dco_decode_list_bridge_clip(arr[11]),
+      parent: dco_decode_opt_Uuid(arr[12]),
+      parentName: dco_decode_opt_String(arr[13]),
+      precompCamera: dco_decode_opt_box_autoadd_bridge_precomp_camera(arr[14]),
+      transform: dco_decode_bridge_transform(arr[15]),
+      axisModes: dco_decode_bridge_axis_modes(arr[16]),
+      effects: dco_decode_list_bridge_effect_instance_info(arr[17]),
+      styles: dco_decode_list_bridge_effect_instance_info(arr[18]),
+      drivers: dco_decode_list_bridge_effect_instance_info(arr[19]),
       graphInputs:
-          dco_decode_opt_box_autoadd_bridge_effect_instance_info(arr[19]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[20]),
-      materials: dco_decode_opt_list_bridge_effect_instance_info(arr[21]),
-      modelRows: dco_decode_opt_box_autoadd_bridge_model_rows(arr[22]),
-      collapseForced: dco_decode_bool(arr[23]),
-      label: dco_decode_u_8(arr[24]),
-      matte: dco_decode_opt_box_autoadd_bridge_matte(arr[25]),
-      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[26]),
-      pitchFollowsSpeed: dco_decode_bool(arr[27]),
-      output: dco_decode_opt_Uuid(arr[28]),
-      sends: dco_decode_list_bridge_send(arr[29]),
-      audioGainDb: dco_decode_f_64(arr[30]),
-      automationMode: dco_decode_bridge_automation_mode(arr[31]),
-      soloSafe: dco_decode_bool(arr[32]),
-      duck: dco_decode_opt_box_autoadd_bridge_duck(arr[33]),
-      masks: dco_decode_list_bridge_mask(arr[34]),
-      paint: dco_decode_list_bridge_stroke(arr[35]),
-      puppet: dco_decode_opt_box_autoadd_bridge_puppet(arr[36]),
-      shapeContents: dco_decode_list_bridge_shape_entry(arr[37]),
-      markers: dco_decode_list_bridge_layer_marker(arr[38]),
-      interpolation: dco_decode_opt_box_autoadd_bridge_retime_interp(arr[39]),
-      flow: dco_decode_opt_box_autoadd_bridge_flow_params(arr[40]),
-      flowInputRate: dco_decode_bridge_scalar(arr[41]),
-      trackCorrected: dco_decode_bool(arr[42]),
-      textSource: dco_decode_opt_box_autoadd_bridge_text_document(arr[43]),
-      solidSource: dco_decode_opt_box_autoadd_bridge_solid_def(arr[44]),
-      source: dco_decode_opt_box_autoadd_item_reference(arr[45]),
-      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[46]),
-      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[47]),
-      volumeDb: dco_decode_bridge_scalar(arr[48]),
-      pan: dco_decode_bridge_scalar(arr[49]),
-      wired: dco_decode_bool(arr[50]),
-      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[51]),
-      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[52]),
-      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[53]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[54]),
+          dco_decode_opt_box_autoadd_bridge_effect_instance_info(arr[20]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[21]),
+      materials: dco_decode_opt_list_bridge_effect_instance_info(arr[22]),
+      modelRows: dco_decode_opt_box_autoadd_bridge_model_rows(arr[23]),
+      collapseForced: dco_decode_bool(arr[24]),
+      label: dco_decode_u_8(arr[25]),
+      matte: dco_decode_opt_box_autoadd_bridge_matte(arr[26]),
+      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[27]),
+      pitchFollowsSpeed: dco_decode_bool(arr[28]),
+      output: dco_decode_opt_Uuid(arr[29]),
+      sends: dco_decode_list_bridge_send(arr[30]),
+      audioGainDb: dco_decode_f_64(arr[31]),
+      automationMode: dco_decode_bridge_automation_mode(arr[32]),
+      soloSafe: dco_decode_bool(arr[33]),
+      duck: dco_decode_opt_box_autoadd_bridge_duck(arr[34]),
+      masks: dco_decode_list_bridge_mask(arr[35]),
+      paint: dco_decode_list_bridge_stroke(arr[36]),
+      puppet: dco_decode_opt_box_autoadd_bridge_puppet(arr[37]),
+      shapeContents: dco_decode_list_bridge_shape_entry(arr[38]),
+      markers: dco_decode_list_bridge_layer_marker(arr[39]),
+      interpolation: dco_decode_opt_box_autoadd_bridge_retime_interp(arr[40]),
+      flow: dco_decode_opt_box_autoadd_bridge_flow_params(arr[41]),
+      flowInputRate: dco_decode_bridge_scalar(arr[42]),
+      trackCorrected: dco_decode_bool(arr[43]),
+      textSource: dco_decode_opt_box_autoadd_bridge_text_document(arr[44]),
+      solidSource: dco_decode_opt_box_autoadd_bridge_solid_def(arr[45]),
+      source: dco_decode_opt_box_autoadd_item_reference(arr[46]),
+      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[47]),
+      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[48]),
+      volumeDb: dco_decode_bridge_scalar(arr[49]),
+      pan: dco_decode_bridge_scalar(arr[50]),
+      wired: dco_decode_bool(arr[51]),
+      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[52]),
+      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[53]),
+      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[54]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[55]),
     );
   }
 
@@ -65361,6 +65362,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerInfo sse_decode_bridge_layer_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_captionRow = sse_decode_bool(deserializer);
+    var var_linkedColours = sse_decode_list_bridge_colour_spot(deserializer);
     var var_hasTimelineSpan = sse_decode_bool(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_kind = sse_decode_bridge_layer_kind(deserializer);
@@ -65429,6 +65431,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_decode_opt_list_prim_u_32_strict(deserializer);
     return BridgeLayerInfo(
         captionRow: var_captionRow,
+        linkedColours: var_linkedColours,
         hasTimelineSpan: var_hasTimelineSpan,
         name: var_name,
         kind: var_kind,
@@ -81828,6 +81831,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeLayerInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.captionRow, serializer);
+    sse_encode_list_bridge_colour_spot(self.linkedColours, serializer);
     sse_encode_bool(self.hasTimelineSpan, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_bridge_layer_kind(self.kind, serializer);

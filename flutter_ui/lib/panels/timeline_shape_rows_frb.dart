@@ -32,6 +32,7 @@ import 'layer_fold_frb.dart';
 import 'shape_entries.dart';
 import 'shape_ramp.dart';
 import 'timeline_mask_rows_frb.dart';
+import '../state/colour_links.dart';
 
 /// One piece of a shape layer's art in the Timeline, on the shared
 /// [ItemOpacityRow] with no opacity of its own: a shape's opacity keys, so it
@@ -1224,6 +1225,20 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           widget.layer)
       .sublist(0, 3);
 
+  bool _linked(BuildContext context) {
+    final slot = switch (widget.value) {
+      ShapeValue.fillColour => 'fill',
+      ShapeValue.strokeColour => 'stroke',
+      ShapeValue.gradientColour => 'gradient',
+      _ => null,
+    };
+    final item = widget.item;
+    return slot != null &&
+        item != null &&
+        widget.artwork == null &&
+        colourLinked(context, widget.layer, item.id, slot);
+  }
+
   /// The colour as it reads under the playhead. Picking one writes each keyed
   /// channel a key there and sets a still one, as an effect's colour does.
   Widget _swatch(BuildContext context) {
@@ -1236,6 +1251,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
       final exact = PickedColour(now[0], now[1], now[2]);
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
+        linked: _linked(context),
         colour: exact.clipped,
         initial: exact,
         max: now.fold(1.0, math.max),

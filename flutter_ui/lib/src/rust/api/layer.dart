@@ -832,6 +832,7 @@ enum BridgeFadeShape {
 /// out of the snapshot — plus two time↔frame trips per bar.
 class BridgeLayerInfo {
   final bool captionRow;
+  final List<BridgeColourSpot> linkedColours;
   final bool hasTimelineSpan;
   final String name;
   final BridgeLayerKind kind;
@@ -1052,6 +1053,7 @@ class BridgeLayerInfo {
 
   const BridgeLayerInfo({
     this.captionRow = false,
+    this.linkedColours = const [],
     required this.hasTimelineSpan,
     required this.name,
     required this.kind,
@@ -1111,6 +1113,7 @@ class BridgeLayerInfo {
   @override
   int get hashCode =>
       captionRow.hashCode ^
+      linkedColours.hashCode ^
       hasTimelineSpan.hashCode ^
       name.hashCode ^
       kind.hashCode ^
@@ -1172,6 +1175,7 @@ class BridgeLayerInfo {
       other is BridgeLayerInfo &&
           runtimeType == other.runtimeType &&
           captionRow == other.captionRow &&
+          linkedColours == other.linkedColours &&
           hasTimelineSpan == other.hasTimelineSpan &&
           name == other.name &&
           kind == other.kind &&

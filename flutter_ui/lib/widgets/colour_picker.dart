@@ -679,6 +679,8 @@ class ColourSwatchButton extends StatelessWidget {
 
   final Size size;
 
+  final bool linked;
+
   final GlobalKey<ColourPickerTapState>? picker;
   final RenderObject? Function()? beside;
   final Object? subject;
@@ -698,11 +700,15 @@ class ColourSwatchButton extends StatelessWidget {
     this.rowMenu = false,
     this.linear = false,
     this.size = const Size(28, 18),
+    this.linked = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final shown = linear
+        ? (initial ?? PickedColour.of(colour)).onScreen.clipped
+        : colour;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onSecondaryTapDown: rowMenu
@@ -728,17 +734,35 @@ class ColourSwatchButton extends StatelessWidget {
             width: size.width,
             height: size.height,
             decoration: BoxDecoration(
-              color: linear
-                  ? (initial ?? PickedColour.of(colour)).onScreen.clipped
-                  : colour,
+              color: shown,
               borderRadius: BorderRadius.circular(t.tokens.rSm),
               border: Border.all(color: swatchEdge(t, lit)),
             ),
+            child: linked ? PaletteMark(on: shown) : null,
           ),
         ),
       ),
     );
   }
+}
+
+Color inkOn(LumitTheme t, Color fill) {
+  final lit = t.textPrimary.computeLuminance() > t.surface0.computeLuminance();
+  final (light, dark) =
+      lit ? (t.textPrimary, t.surface0) : (t.surface0, t.textPrimary);
+  return fill.computeLuminance() > 0.3 ? dark : light;
+}
+
+class PaletteMark extends StatelessWidget {
+  final Color on;
+
+  const PaletteMark({super.key, required this.on});
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: LumitIcon(LumitIcons.link,
+            size: 12, colour: inkOn(ThemeScope.of(context).theme, on)),
+      );
 }
 
 /// A swatch's edge, lit by [lit] as the pointer comes over it. A swatch is a

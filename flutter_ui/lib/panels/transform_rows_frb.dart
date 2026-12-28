@@ -71,6 +71,7 @@ import '../state/expression_language.dart' show PropertyRef;
 import 'expression_editor.dart'
     show axisAsKeys, expressionAsKeys, expressionTakenOff, showExpressionEditor;
 import 'property_link.dart';
+import '../state/colour_links.dart';
 
 class TransformAxis {
   final BridgeTransformProp prop;
@@ -1346,6 +1347,16 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       child: ColourSwatchButton(
         key: ValueKey<String>(
             '${widget.keyPrefix}-${group.axes.first.prop.name}'),
+        linked: widget.artwork == null &&
+            colourLinked(
+                context,
+                widget.layer,
+                widget.layer.internallayerId,
+                switch (group.axes.first.prop) {
+                  BridgeTransformProp.lightColourR => 'light',
+                  BridgeTransformProp.hazeColourR => 'haze',
+                  _ => 'fill',
+                }),
         colour: exact.clipped,
         // The exact numbers, so an over-white light or an imported value is
         // not rounded to what a screen shows.

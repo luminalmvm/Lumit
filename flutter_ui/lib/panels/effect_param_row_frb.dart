@@ -82,6 +82,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
+import '../state/colour_links.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -2347,6 +2348,8 @@ class EffectParamRowFrb extends StatelessWidget {
     final held = [colour.r, colour.g, colour.b, colour.a].any(_bareExpression);
 
     final shown = now.onScreen.clipped;
+    final linked =
+        owner != null && colourLinked(context, owner, id, param.id);
 
     // The value written for a picked colour: the three channels clamped to the
     // parameter's declared range, with alpha left alone.
@@ -2396,6 +2399,7 @@ class EffectParamRowFrb extends StatelessWidget {
                         color: Color.lerp(
                             t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
                   ),
+                  child: linked ? PaletteMark(on: shown) : null,
                 ),
               ),
             ),

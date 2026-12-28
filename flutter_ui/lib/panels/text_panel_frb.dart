@@ -18,6 +18,7 @@ import '../state/library.dart' show LibraryState;
 import '../state/template_controls.dart' show ControlRow;
 import '../state/text_documents.dart';
 import '../theme/theme.dart';
+import '../state/colour_links.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, layerControlRow;
@@ -259,6 +260,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                           return _swatch(
                             named: named(BridgeRowKind.textFill, l10n.toolFill),
                             keyName: 'text-fill',
+                            linked: _linked(context, target, 'fill'),
                             colour:
                                 moving?.over(document.fill) ?? document.fill,
                             // White, as a new Text layer is set.
@@ -293,6 +295,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                       _swatch(
                         named: named(BridgeRowKind.textStroke, l10n.toolStroke),
                         keyName: 'text-stroke',
+                        linked: _linked(context, target, 'stroke'),
                         colour: style.stroke,
                         resetTo: PickedColour(plainTextStyle.stroke.r,
                             plainTextStyle.stroke.g, plainTextStyle.stroke.b),
@@ -896,6 +899,12 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     );
   }
 
+  bool _linked(BuildContext context, TextTarget target, String slot) =>
+      target.artwork == null &&
+      target.layers.isNotEmpty &&
+      colourLinked(context, target.layers.first,
+          target.layers.first.internallayerId, slot);
+
   /// A scene-linear colour as a chip that opens the picker. A text colour is
   /// chosen as a display colour, the same as a solid's.
   Widget _swatch({
@@ -904,6 +913,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     required ValueChanged<PickedColour> onPicked,
     PickedColour? resetTo,
     ControlRow? named,
+    bool linked = false,
   }) {
     final now = PickedColour(colour.r, colour.g, colour.b);
     final shown = now.clipped;
@@ -912,6 +922,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         key: ValueKey<String>(keyName),
         resetTo: resetTo,
         rowMenu: named != null,
+        linked: linked,
         linear: true,
         colour: shown,
         initial: now,

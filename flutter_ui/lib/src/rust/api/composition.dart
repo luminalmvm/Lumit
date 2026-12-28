@@ -52,6 +52,7 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_design.dart';
 import 'place.dart';
 import 'planes.dart';

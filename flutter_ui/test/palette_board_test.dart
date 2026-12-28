@@ -1,4 +1,4 @@
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/palette_board.dart';
@@ -78,6 +78,11 @@ void main() {
         w.key is ValueKey<String> &&
         (w.key! as ValueKey<String>).value.startsWith('board-corner-')).first);
     final before = block(0);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: corner);
+    await tester.pump();
+    await mouse.removePointer();
+    await tester.pump();
     await tester.dragFrom(corner, const Offset(50, 60));
     await tester.pump();
     expect(block(0).width, greaterThan(before.width + 20));

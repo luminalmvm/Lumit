@@ -1159,6 +1159,8 @@ pub struct BridgeSourceMap {
 pub struct BridgeLayerInfo {
     #[frb(default = false)]
     pub caption_row: bool,
+    #[frb(default = "const []")]
+    pub linked_colours: Vec<crate::api::palettes::BridgeColourSpot>,
     pub has_timeline_span: bool,
     pub name: String,
     pub kind: BridgeLayerKind,
