@@ -71,7 +71,7 @@ fn below_times(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f
     let (fx, on) = (&layer.effects, layer.switches.fx);
     let held = temporal::stack_posterize(fx, on, lt)
         .map(|p| temporal::posterize_held_time(t, p.rate, p.phase));
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let shutter = temporal::stack_accumulation_mb(fx, on, lt)
         .map(|p| p.sample_offsets())
         .unwrap_or_default();
@@ -348,7 +348,7 @@ fn feed_clip_moments(
     let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind else {
         return Some(());
     };
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let at = comp.layers.iter().position(|l| l.id == layer.id);
     let clocks = GroupClocks::new(comp);
     let shutter = lumit_core::fx::temporal::shutter::opened(doc, comp, &clocks, t);

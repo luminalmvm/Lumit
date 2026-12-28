@@ -626,8 +626,8 @@ class BridgeExportSpec {
   /// `peak_mbps` (VBR).
   final bool constantBitrate;
 
-  /// Output frame rate; zero means the composition's own. A different rate
-  /// resamples by nearest comp frame over the same wall-clock span.
+  /// Output frame rate; zero means the composition's own. At a different rate
+  /// each frame is drawn at its own time over the same wall-clock span.
   final double fps;
 
   /// Export range start, in comp frames. Negative means the default — the

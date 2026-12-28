@@ -228,7 +228,7 @@ pub fn times(
     let Some((at, follow)) = split(doc, layer) else {
         return Vec::new();
     };
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let lt = clocks.local_time(layer, t);
     let _on = crate::expression::OnLayer::of(layer, lt);
     let start = layer.start_offset.0.to_f64();

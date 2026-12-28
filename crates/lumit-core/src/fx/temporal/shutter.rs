@@ -18,7 +18,7 @@ impl Open {
         from: f64,
         offset: f64,
     ) -> Self {
-        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let dt = comp.frame_seconds();
         let time = super::held_in(comp, from + offset * dt);
         Self {
             offset,
