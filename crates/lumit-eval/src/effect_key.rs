@@ -627,7 +627,7 @@ pub(super) fn feed_effect_stack(
             match &p.value {
                 EffectValue::Float(v) => {
                     feed_f64(h, at(v));
-                    for travelled in film_strip::reel::travelled(e, &p.id, lt) {
+                    for travelled in film_strip::reel::run_by(e, &p.id, lt) {
                         h.update(b"travelled/");
                         feed_f64(h, travelled);
                     }

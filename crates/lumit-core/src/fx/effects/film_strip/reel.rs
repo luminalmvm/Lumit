@@ -90,7 +90,7 @@ fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
 }
 
 #[must_use]
-pub fn travelled(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
+pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
     if row != "speed" || !super::live(inst) {
         return Vec::new();
     }
