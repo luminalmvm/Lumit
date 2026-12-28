@@ -172,7 +172,7 @@ fn a_time_wired_to_the_sound_shows_the_frame_it_says() {
     }
     let wired = std::sync::Arc::new(wired);
     let shown = wired.comp(comp).expect("comp");
-    let frame = 20;
+    let frame = 20_u32;
     let t = f64::from(frame) / shown.frame_rate.fps();
     let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
         layer: Some(shown.layers[0].id),
@@ -199,7 +199,7 @@ fn a_time_wired_to_the_sound_shows_the_frame_it_says() {
     };
     assert_ne!(speed, 0.0, "the sound was heard");
     assert!(
-        picture(wired) == picture(std::sync::Arc::new(typed)),
+        picture(std::sync::Arc::clone(&wired)) == picture(std::sync::Arc::new(typed)),
         "speed {speed}"
     );
 }
