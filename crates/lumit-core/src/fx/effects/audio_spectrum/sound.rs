@@ -4,11 +4,14 @@
 //! read the sound differently, and so it can be tested against a made-up tone.
 //! Deterministic per (sound, time, rows): the same samples through the same sums.
 
+use std::cell::RefCell;
 use std::sync::Arc;
+
+use realfft::num_complex::Complex;
+use realfft::{RealFftPlanner, RealToComplex};
 
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_LAYER};
-use crate::fx::fft::{fft_inplace, Cx};
 use crate::fx::registry::AudioTap;
 use crate::model::{EffectInstance, EffectValue};
 
@@ -207,27 +210,54 @@ fn band_edges(bands: usize, low: f64, high: f64) -> Vec<f64> {
 /// One Hann-windowed measurement centred on `centre`: each bin's magnitude, with
 /// a full-scale sine reading 1. Samples off either end read as silence.
 fn magnitudes(samples: &[f32], centre: usize) -> Vec<f32> {
-    let start = centre as i64 - (WINDOW / 2) as i64;
-    let mut data = Vec::with_capacity(WINDOW);
-    let mut gain = 0.0f64;
-    for i in 0..WINDOW {
-        let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / (WINDOW - 1) as f64).cos();
-        gain += hann;
-        let at = start + i as i64;
-        let sample = usize::try_from(at)
-            .ok()
-            .and_then(|at| samples.get(at))
-            .copied()
-            .unwrap_or(0.0);
-        data.push(Cx::new(f64::from(sample) * hann, 0.0));
+    thread_local! {
+        static MEASURE: RefCell<Measure> = RefCell::new(Measure::new());
     }
-    fft_inplace(&mut data, false);
-    // The transform is unitary, so a bin comes back √N down on the plain sum.
-    let scale = 2.0 * (WINDOW as f64).sqrt() / gain.max(1e-9);
-    data[..WINDOW / 2]
-        .iter()
-        .map(|c| (c.norm_sq().sqrt() * scale) as f32)
-        .collect()
+    MEASURE.with_borrow_mut(|measure| measure.take(samples, centre))
+}
+
+struct Measure {
+    fft: Arc<dyn RealToComplex<f64>>,
+    window: Vec<f64>,
+    scale: f64,
+    input: Vec<f64>,
+    output: Vec<Complex<f64>>,
+    scratch: Vec<Complex<f64>>,
+}
+
+impl Measure {
+    fn new() -> Self {
+        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(WINDOW);
+        let turn = std::f64::consts::TAU / (WINDOW - 1) as f64;
+        let window: Vec<f64> = (0..WINDOW)
+            .map(|i| 0.5 - 0.5 * (turn * i as f64).cos())
+            .collect();
+        Self {
+            scale: 2.0 / window.iter().sum::<f64>().max(1e-9),
+            input: fft.make_input_vec(),
+            output: fft.make_output_vec(),
+            scratch: fft.make_scratch_vec(),
+            fft,
+            window,
+        }
+    }
+
+    fn take(&mut self, samples: &[f32], centre: usize) -> Vec<f32> {
+        let start = centre as i64 - (WINDOW / 2) as i64;
+        for ((to, hann), at) in self.input.iter_mut().zip(&self.window).zip(start..) {
+            let sample = usize::try_from(at).ok().and_then(|at| samples.get(at));
+            *to = f64::from(sample.copied().unwrap_or(0.0)) * hann;
+        }
+        let (input, output) = (&mut self.input, &mut self.output);
+        let done = self
+            .fft
+            .process_with_scratch(input, output, &mut self.scratch);
+        if done.is_err() {
+            return vec![0.0; WINDOW / 2];
+        }
+        let bins = self.output.iter().take(WINDOW / 2);
+        bins.map(|c| (c.norm() * self.scale) as f32).collect()
+    }
 }
 
 /// The loudest bin between two pitches, as nought to one in dB. A band too narrow

@@ -496,7 +496,7 @@
   "crates/lumit-core/src/fx/effects/audio/voice.rs": 61,
   "crates/lumit-core/src/fx/effects/audio_spectrum.rs": 43,
   "crates/lumit-core/src/fx/effects/audio_spectrum/draw.rs": 28,
-  "crates/lumit-core/src/fx/effects/audio_spectrum/sound.rs": 26,
+  "crates/lumit-core/src/fx/effects/audio_spectrum/sound.rs": 25,
   "crates/lumit-core/src/fx/effects/bake_points.rs": 117,
   "crates/lumit-core/src/fx/effects/bake_points/tests.rs": 5,
   "crates/lumit-core/src/fx/effects/beam.rs": 35,
