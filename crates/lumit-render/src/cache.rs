@@ -352,6 +352,7 @@ pub fn frame_key_at(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Option<u128> {
+    crate::audio_tap::lend();
     let stamper = Stamper::new(doc, probes, quality);
     lumit_eval::comp_frame_key(
         doc,

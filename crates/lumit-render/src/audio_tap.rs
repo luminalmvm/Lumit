@@ -73,6 +73,12 @@ pub fn with_cached_audio<T>(read: impl FnOnce() -> T) -> T {
     read()
 }
 
+pub(crate) fn lend() {
+    lumit_core::fx::drivers::sound::lend(|doc, comp, t, read| {
+        read(&DocumentAudio::new(doc, comp, t));
+    });
+}
+
 type AnalysisKey = (u64, bool, Option<Uuid>, Option<Uuid>);
 
 /// When an analysed mix was last read, and the analysis.

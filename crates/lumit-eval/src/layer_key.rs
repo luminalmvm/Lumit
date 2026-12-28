@@ -201,6 +201,7 @@ pub(super) fn feed_layer_clocked(
         }
     }
     if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, layer.switches.fx) {
+        let _on = lumit_core::expression::OnLayer::of(layer, lt);
         if let LayerKind::Footage { item, .. } = &layer.kind {
             let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
             h.update(b"temporal/");

@@ -144,6 +144,67 @@ fn a_driven_parameter_reads_the_sound_from_every_source() {
 }
 
 #[test]
+fn a_time_wired_to_the_sound_shows_the_frame_it_says() {
+    use lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP;
+    use lumit_core::graph::InputRef;
+
+    let Some((_media, mut wired, comp)) = audio_driven_doc(SOURCE_THIS_COMP) else {
+        return;
+    };
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let layer = &mut wired.comp_mut(comp).expect("comp").layers[0];
+    let mut warp = lumit_core::fx::builtins::instantiate("timewarp").expect("the catalogue");
+    warp.id = layer.effects[0].id;
+    layer.effects = vec![warp];
+    layer.transform.position_x = fixtures::ramp(-20.0, 40.0, 1);
+    for edge in &mut layer.graph.edges {
+        if let InputRef::Param { port, .. } = &mut edge.to {
+            if port == "brightness" {
+                *port = "speed".into();
+            }
+        }
+    }
+    let wired = std::sync::Arc::new(wired);
+    let shown = wired.comp(comp).expect("comp");
+    let frame = 20;
+    let t = f64::from(frame) / shown.frame_rate.fps();
+    let context = std::sync::Arc::new(lumit_core::expression::ExpressionContext {
+        layer: Some(shown.layers[0].id),
+        ..(*lumit_core::model::comp_context(&wired, shown, t)).clone()
+    });
+    let tap = crate::audio_tap::DocumentAudio::new(&wired, shown, t);
+    let (graph, warp) = (&shown.layers[0].graph, &shown.layers[0].effects[0]);
+    let speed =
+        lumit_core::fx::drivers::driven_param(graph, warp.id, "speed", (t, t), context, Some(&tap));
+    let speed = speed.expect("the wire carries a number");
+    let mut typed = (*wired).clone();
+    let layer = &mut typed.comp_mut(comp).expect("comp").layers[0];
+    layer.graph = Default::default();
+    for p in layer.effects[0]
+        .params
+        .iter_mut()
+        .filter(|p| p.id == "speed")
+    {
+        p.value = lumit_core::model::EffectValue::Float(Property::fixed(speed));
+    }
+    let mut picture = |doc: std::sync::Arc<Document>| {
+        let shown = r.render_rgba(&doc, comp, u64::from(frame), 1.0);
+        shown.expect("render").0
+    };
+    assert_ne!(speed, 0.0, "the sound was heard");
+    assert!(
+        picture(wired) == picture(std::sync::Arc::new(typed)),
+        "speed {speed}"
+    );
+}
+
+#[test]
 fn clip_graph_reads_the_selected_sound_in_the_programme() {
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
     use lumit_core::fx::drivers::audio_level::SOURCE_CLIP;

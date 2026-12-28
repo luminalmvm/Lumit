@@ -1,4 +1,5 @@
 use super::*;
+use crate::comp_graph::time::settled_on_layer;
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, Layer};
 
@@ -93,6 +94,7 @@ pub fn stack_posterize(
         return None;
     }
     effects.iter().find(|e| is_posterize(e)).map(|e| {
+        let e = &*settled_on_layer(e, lt);
         let rate = crate::time::FrameRate::typed(e.float_at("rate", lt).unwrap_or(12.0));
         let phase = e.float_at("phase", lt).unwrap_or(0.0);
         PosterizeParams { rate, phase }
@@ -301,6 +303,7 @@ pub fn stack_accumulation_mb(
         .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
         .find(|e| e.effect.match_name == "accumulation_mb")
         .map(|e| {
+            let e = &*settled_on_layer(e, lt);
             // Clamped to the same 2..64 the schema declares, so a hand-edited
             // project cannot demand an unbounded number of full comp re-renders.
             let samples = e
@@ -455,6 +458,7 @@ pub fn stack_temporal_window(
             let Some(def) = super::catalogue::BUILTIN_DEFS.get(&e.effect.match_name) else {
                 continue;
             };
+            let e = &*settled_on_layer(e, frame / fps);
             match def.frames_needed_at(e, frame, fps) {
                 Some(own) => offsets.extend_from_slice(&own),
                 None => offsets.extend_from_slice(def.schema().traits.temporal),

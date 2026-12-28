@@ -45,6 +45,7 @@ pub fn planned(
     (t, frame): (f64, f64),
     lt: f64,
 ) -> Option<Plan> {
+    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     let choice = |id: &str| match e.param(id) {
         Some(EffectValue::Choice(v)) => *v,
         _ => 0,
