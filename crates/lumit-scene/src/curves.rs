@@ -41,6 +41,7 @@ pub(crate) fn moments(
     let mut times = Vec::new();
     for (_, curve) in moving {
         r.take(curve.times.len().saturating_mul(8))?;
+        r.step(0, curve.kinds.len())?;
         times.extend_from_slice(&curve.times);
     }
     let all = |kind: &str| {

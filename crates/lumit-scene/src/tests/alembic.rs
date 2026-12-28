@@ -217,6 +217,65 @@ fn an_alembic_mesh_whose_faces_change_stays_at_its_first_sample() {
 }
 
 #[test]
+fn alembic_colours_land_on_the_corners_they_name() {
+    let tenths = |n: usize| {
+        let reds = (0..n).flat_map(|k| [k as f32 / 10.0, 0.0, 0.0]);
+        Holds::Samples(array(FLOAT), vec![floats(&reds.collect::<Vec<_>>())])
+    };
+    let index = |list: &[i32]| Holds::Samples(array(WHOLE), vec![whole(list)]);
+    let by_point = |_: usize, point: usize| point;
+    let by_corner = |face: usize, point: usize| {
+        let mine = ORDER[face * 4..].iter().position(|&p| p == point as i32);
+        face * 4 + mine.unwrap()
+    };
+    let flipped = |face, point| 6 - by_corner(face, point);
+    type Lands<'a> = &'a dyn Fn(usize, usize) -> usize;
+    let cases: [(&str, usize, Option<&[i32]>, Lands); 7] = [
+        ("con", 1, None, &|_, _| 0),
+        ("uni", 2, None, &|face, _| face),
+        ("var", 5, None, &by_point),
+        ("vtx", 5, None, &by_point),
+        ("fvr", 7, None, &by_corner),
+        ("fvr", 5, Some(&[]), &by_point),
+        ("fvr", 7, Some(&[6, 5, 4, 3, 2, 1, 0]), &flipped),
+    ];
+    for (scope, count, order, lands) in cases {
+        let meta = format!("geoScope={scope};interpretation=rgb");
+        let mut file = new();
+        let colour = match order {
+            None => tenths(count),
+            Some(order) => Holds::Group(file.properties(vec![
+                (".vals", "", tenths(count)),
+                (".indices", "", index(order)),
+            ])),
+        };
+        let more = file.properties(vec![("Cd", meta.as_str(), colour)]);
+        let place = Holds::Samples(array(FLOAT), vec![lifted(0.0)]);
+        let geometry = file.properties(vec![
+            ("P", "geoScope=vtx", place),
+            (".faceIndices", "", index(&ORDER)),
+            (".faceCounts", "", index(&[4, 3])),
+            (".arbGeomParams", "", Holds::Group(more)),
+        ]);
+        let own = file.properties(vec![(".geom", "", Holds::Group(geometry))]);
+        let cloth = file.object(own, &[]);
+        let none = file.properties(vec![]);
+        let top = file.object(none, &[("Cloth", MESH, cloth)]);
+        let scene = read("colours.abc", &file.finish(top));
+        let p = &scene.meshes[0].primitives[0];
+        for (k, &v) in p.indices.iter().enumerate() {
+            let at = p.positions[v as usize];
+            let point = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [2.0, 0.0]]
+                .iter()
+                .position(|c| c[..] == at[..2]);
+            let value = lands(usize::from(k >= 6), point.unwrap());
+            let red = crate::faces::linear(value as f32 / 10.0);
+            assert_eq!(p.colours[v as usize][0], red, "{scope} {k}");
+        }
+    }
+}
+
+#[test]
 fn an_alembic_file_that_holds_itself_or_lies_is_refused() {
     let mut file = new();
     let none = file.properties(vec![]);

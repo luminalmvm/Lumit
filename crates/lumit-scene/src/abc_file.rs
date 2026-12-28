@@ -3,8 +3,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glam::{DMat4, DQuat, DVec3, Mat4, Vec3};
 
-use crate::faces::{node, turns, Faces, Tree};
-use crate::files::{Reader, VERTEX_BYTES};
+use crate::faces::{linear, node, turns, Faces, Tree, CORNER_BYTES};
+use crate::files::Reader;
 use crate::{
     Camera, Channel, Clip, Interpolation, Material, Mesh, ModelScene, MorphTarget, Path,
     Projection, SceneError,
@@ -14,6 +14,7 @@ const DATA: u64 = 1 << 63;
 const KEY: usize = 16;
 const COMPOUND: u32 = 0;
 const SCALAR: u32 = 1;
+const FLOAT: u32 = 10;
 const DOUBLE: u32 = 11;
 const NO_CYCLE: f64 = 1e300;
 const MOST_MOVING: usize = if usize::BITS > 32 { 2 << 30 } else { 1 << 29 };
@@ -339,9 +340,11 @@ impl<'a> Archive<'a> {
     }
 
     fn rows(&self, p: &Property, k: u32) -> Rows<'a> {
+        let wide = p.pod == DOUBLE;
+        let known = wide || p.pod == FLOAT;
         Rows {
-            data: self.sample(p, k),
-            wide: p.pod == DOUBLE,
+            data: if known { self.sample(p, k) } else { &[] },
+            wide,
         }
     }
 
@@ -402,17 +405,21 @@ impl<'a> Archive<'a> {
     ) -> Option<Vec<[f32; N]>> {
         let values = self.rows(&given.values, k);
         let order = given.index.map(|p| self.sample(&p, k));
+        let order = order.filter(|o| !o.is_empty());
         let count = order.map_or(values.count(N), |o| o.len() / 4);
-        let scope = |name: &str| given.meta.contains(name);
-        let by_point = !scope("geoScope=fvr")
-            && (scope("geoScope=vtx") || scope("geoScope=var") || count != rows.len());
-        if count < if by_point { points } else { rows.len() } {
-            return None;
-        }
-        let from = if by_point { &faces.corners } else { rows };
-        let each = from.iter().map(|&c| {
-            let at = order.map_or(Some(c), |o| index(o, c as usize));
-            at.and_then(|at| values.at(at as usize)).unwrap_or([0.0; N])
+        let scope = given.meta.split("geoScope=").nth(1);
+        let from: &dyn Fn(usize) -> usize = match scope.and_then(|s| s.get(..3)) {
+            Some("con") if count > 0 => &|_| 0,
+            Some("uni") if count >= faces.count() => &|k| faces.owner(k),
+            Some("vtx" | "var") if count >= points => &|k| faces.corners[k] as usize,
+            Some("fvr") if count >= rows.len() => &|k| rows[k] as usize,
+            _ if count == rows.len() => &|k| rows[k] as usize,
+            _ if count == points => &|k| faces.corners[k] as usize,
+            _ => return None,
+        };
+        let each = (0..rows.len()).map(|k| {
+            let at = order.map_or(Some(from(k)), |o| Some(index(o, from(k))? as usize));
+            at.and_then(|at| values.at(at)).unwrap_or([0.0; N])
         });
         Some(each.collect())
     }
@@ -657,7 +664,7 @@ impl Made {
         let rest = points(r, 0)?;
         let (order_now, sizes_now) = (file.sample(order, 0), file.sample(sizes, 0));
         let total = order_now.len() / 4;
-        r.take(total.saturating_mul(VERTEX_BYTES))?;
+        r.take(total.saturating_mul(CORNER_BYTES))?;
         r.take(sizes_now.len().saturating_mul(4))?;
         let sizes_now: Vec<u32> = (0..).map_while(|k| index(sizes_now, k)).collect();
         let mut rows = Vec::with_capacity(total);
@@ -703,6 +710,9 @@ impl Made {
                 three.map(|c| c.iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect())
             }
             .unwrap_or_default();
+            for [r, g, b, _] in &mut faces.colours {
+                [*r, *g, *b] = [linear(*r), linear(*g), linear(*b)];
+            }
         }
 
         let steady = order.last == 0 && sizes.last == 0;

@@ -1,7 +1,7 @@
 use glam::Vec3;
 
-use crate::faces::{linear, one_mesh, stand, Faces};
-use crate::files::{Reader, VERTEX_BYTES};
+use crate::faces::{linear, one_mesh, stand, Faces, CORNER_BYTES};
+use crate::files::Reader;
 use crate::{ModelScene, SceneError};
 
 const LONGEST_HEADER: usize = 1 << 20;
@@ -189,7 +189,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         corners,
     } = mesh;
     let mut faces = Faces::new(r, &points, sizes, corners)?;
-    r.take(faces.corners.len().saturating_mul(VERTEX_BYTES))?;
+    r.take(faces.corners.len().saturating_mul(CORNER_BYTES))?;
     let each = |k: &u32| *k as usize;
     faces.uv0 = faces
         .corners

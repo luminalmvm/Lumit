@@ -258,4 +258,18 @@ fn a_model_in_an_old_project_keeps_its_converted_copy() {
     assert!(crate::blender::converted(&path, &cache));
     assert_eq!(read(false).nodes[0].name, "copy");
     assert_eq!(read(true).nodes[0].name, "wall");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let newer = dir.path().join("newer");
+        let script = "#!/bin/sh\n[ \"$1\" = --version ] || exit 3\necho Blender 9.0.0\n";
+        std::fs::write(&newer, script).unwrap();
+        std::fs::set_permissions(&newer, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::blender::choose(Some(newer.clone()));
+        assert_eq!(crate::blender::find().unwrap().exe, newer);
+        let scene = read(false);
+        crate::blender::choose(None);
+        assert_eq!(scene.nodes[0].name, "copy", "a converter that can't");
+    }
 }

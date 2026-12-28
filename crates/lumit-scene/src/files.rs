@@ -53,6 +53,12 @@ impl<'a> Reader<'a> {
         }
     }
 
+    pub fn miss(&mut self, name: &str) -> Result<(), SceneError> {
+        self.take(name.len().saturating_add(24))?;
+        self.missing.push(name.to_string());
+        Ok(())
+    }
+
     /// Charge `bytes` to the budget, and stop if the user has given up.
     pub fn take(&mut self, bytes: usize) -> Result<(), SceneError> {
         self.check()?;
@@ -106,7 +112,7 @@ impl<'a> Reader<'a> {
         match find(&self.dir, named) {
             Some(file) => self.read_file(&file).map(Some),
             None => {
-                self.missing.push(uri.to_string());
+                self.miss(uri)?;
                 Ok(None)
             }
         }
@@ -122,7 +128,7 @@ impl<'a> Reader<'a> {
             reader.set_format(named);
         }
         let Ok(mut reader) = reader.with_guessed_format() else {
-            self.missing.push(name.to_string());
+            self.miss(name)?;
             return Ok(None);
         };
         let mut limits = image::Limits::default();
@@ -132,7 +138,7 @@ impl<'a> Reader<'a> {
             Ok(picture) => picture.into_rgba8(),
             Err(image::ImageError::Limits(_)) => return Err(self.too_large()),
             Err(_) => {
-                self.missing.push(name.to_string());
+                self.miss(name)?;
                 return Ok(None);
             }
         };

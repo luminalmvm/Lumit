@@ -300,7 +300,7 @@ pub struct UvTransform {
     pub scale: [f32; 2],
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Wrap {
     #[default]
     Repeat,
@@ -544,7 +544,7 @@ fn read_native(
         }?;
         link(&mut scene).map_err(|reason| r.fail(reason))?;
         tangents(&mut scene);
-        scene.bounds = bounds(&scene);
+        scene.bounds = bounds(&mut r, &scene)?;
         let broken = settle::settle(&mut scene);
         r.missing.extend(broken);
         Ok(scene)
@@ -753,7 +753,7 @@ fn repeat<T: Copy>(values: &mut Vec<T>, from: &[usize]) {
     values.extend(more);
 }
 
-fn bounds(scene: &ModelScene) -> Bounds {
+fn bounds(r: &mut files::Reader, scene: &ModelScene) -> Result<Bounds, SceneError> {
     use glam::{Mat4, Quat, Vec3};
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);
@@ -773,13 +773,10 @@ fn bounds(scene: &ModelScene) -> Bounds {
                 Quat::from_array(node.rotation),
                 Vec3::from(node.translation),
             );
-        let points = node
-            .mesh
-            .and_then(|m| scene.meshes.get(m))
-            .into_iter()
-            .flat_map(|m| &m.primitives)
-            .flat_map(|p| &p.positions);
-        for &p in points {
+        let mesh = node.mesh.and_then(|m| scene.meshes.get(m));
+        let parts = mesh.map_or(&[][..], |m| &m.primitives);
+        r.step(0, parts.iter().map(|p| p.positions.len()).sum())?;
+        for &p in parts.iter().flat_map(|p| &p.positions) {
             let p = world.transform_point3(Vec3::from(p));
             lo = lo.min(p);
             hi = hi.max(p);
@@ -787,12 +784,12 @@ fn bounds(scene: &ModelScene) -> Bounds {
         stack.extend(node.children.iter().map(|&c| (c, world, depth + 1)));
     }
     if lo.x > hi.x {
-        return Bounds::default();
+        return Ok(Bounds::default());
     }
-    Bounds {
+    Ok(Bounds {
         min: lo.to_array(),
         max: hi.to_array(),
-    }
+    })
 }
 
 #[cfg(test)]

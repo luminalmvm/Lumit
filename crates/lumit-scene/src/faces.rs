@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glam::{Mat4, Vec2, Vec3};
 
 use crate::files::{Reader, VERTEX_BYTES};
 use crate::{Channel, Clip, Interpolation, Mesh, ModelScene, Node, Path, Primitive, SceneError};
+
+pub(crate) const CORNER_BYTES: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct Faces<'a> {
@@ -55,6 +57,12 @@ impl<'a> Faces<'a> {
         at(face)..at(face + 1)
     }
 
+    pub fn owner(&self, corner: usize) -> usize {
+        self.starts
+            .partition_point(|&s| s as usize <= corner)
+            .saturating_sub(1)
+    }
+
     pub fn shade(&self, points: &[[f32; 3]], smooth: bool) -> Vec<[f32; 3]> {
         let at = |corner: u32| Vec3::from(points.get(corner as usize).copied().unwrap_or_default());
         let mut out = Vec::with_capacity(self.corners.len());
@@ -101,7 +109,7 @@ impl<'a> Faces<'a> {
         let mut cuts = Vec::new();
         for face in faces {
             let range = self.range(face);
-            r.take(range.len().saturating_mul(VERTEX_BYTES))?;
+            r.take(range.len().saturating_mul(16))?;
             let shape: Vec<Vec3> = self.corners[range.clone()]
                 .iter()
                 .map(|&c| self.points[c as usize].into())
@@ -110,15 +118,19 @@ impl<'a> Faces<'a> {
             cut(r, &shape, &mut cuts);
             for &k in &cuts {
                 let c = range.start + k;
-                let v = *made.entry(self.key(c)).or_insert_with(|| {
-                    p.positions.push(self.points[self.corners[c] as usize]);
-                    p.normals.extend(self.normals.get(c));
-                    p.uv0.extend(self.uv0.get(c));
-                    p.uv1.extend(self.uv1.get(c));
-                    p.colours.extend(self.colours.get(c));
-                    from.push(c as u32);
-                    from.len() as u32 - 1
-                });
+                let v = match made.entry(self.key(c)) {
+                    Entry::Occupied(kept) => *kept.get(),
+                    Entry::Vacant(new) => {
+                        r.take(VERTEX_BYTES)?;
+                        p.positions.push(self.points[self.corners[c] as usize]);
+                        p.normals.extend(self.normals.get(c));
+                        p.uv0.extend(self.uv0.get(c));
+                        p.uv1.extend(self.uv1.get(c));
+                        p.colours.extend(self.colours.get(c));
+                        from.push(c as u32);
+                        *new.insert(from.len() as u32 - 1)
+                    }
+                };
                 p.indices.push(v);
             }
         }
@@ -298,6 +310,28 @@ pub(crate) fn placed(m: Mat4) -> ([f32; 3], [f32; 4], [f32; 3]) {
         glam::Quat::IDENTITY
     };
     (or(at, Vec3::ZERO), turn.to_array(), or(scale, Vec3::ONE))
+}
+
+pub(crate) fn placed_by(kind: &str, v: &[f32]) -> Mat4 {
+    let three = |k: usize| {
+        Vec3::from(std::array::from_fn(|i| {
+            v.get(k + i).copied().unwrap_or(0.0)
+        }))
+    };
+    match kind {
+        "matrix" if v.len() >= 16 => Mat4::from_cols_slice(&v[..16]).transpose(),
+        "translate" => Mat4::from_translation(three(0)),
+        "rotate" => match (three(0).try_normalize(), v.get(3)) {
+            (Some(axis), Some(angle)) => Mat4::from_axis_angle(axis, angle.to_radians()),
+            _ => Mat4::IDENTITY,
+        },
+        "scale" if v.len() >= 3 => Mat4::from_scale(three(0)),
+        "lookat" if v.len() >= 9 => {
+            let m = Mat4::look_at_rh(three(0), three(3), three(6)).inverse();
+            Some(m).filter(Mat4::is_finite).unwrap_or_default()
+        }
+        _ => Mat4::IDENTITY,
+    }
 }
 
 pub(crate) fn node(name: String, at: Mat4) -> Node {

@@ -288,6 +288,10 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
             reason: "stopped".into(),
         });
     }
+    let done = match (done, converted_before(cache_dir, place, &meta)) {
+        (Err(e), Some(glb)) if !matches!(e, SceneError::Cancelled) => Ok(glb),
+        (done, _) => done,
+    };
     set_state(
         source,
         match &done {

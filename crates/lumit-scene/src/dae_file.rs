@@ -5,8 +5,8 @@ use glam::{Mat4, Vec3};
 use roxmltree::{Document, Node as Xml, NodeId, ParsingOptions};
 
 use crate::curves::{moments, Curve, Source};
-use crate::faces::{linear, node, turns, Faces, Tree};
-use crate::files::{Reader, VERTEX_BYTES};
+use crate::faces::{linear, node, placed_by, turns, Faces, Tree, CORNER_BYTES};
+use crate::files::Reader;
 use crate::{
     AlphaMode, Camera, Clip, Material, Mesh, ModelScene, Primitive, Projection, SceneError, Skin,
     Texture, TextureRef, Wrap,
@@ -14,6 +14,7 @@ use crate::{
 
 const MOST_XML: u32 = 4_000_000;
 const DEEPEST_XML: usize = 256;
+const STEPS: [&str; 5] = ["matrix", "translate", "rotate", "scale", "lookat"];
 const SHAPES: [&str; 5] = ["triangles", "polylist", "polygons", "tristrips", "trifans"];
 
 fn child<'a>(of: Xml<'a, 'a>, name: &'static str) -> Option<Xml<'a, 'a>> {
@@ -68,13 +69,14 @@ struct Dae<'a> {
     ids: HashMap<&'a str, Xml<'a, 'a>>,
     numbers: HashMap<NodeId, Rc<Vec<f32>>>,
     materials: HashMap<NodeId, usize>,
-    textures: HashMap<(NodeId, Option<NodeId>), usize>,
+    textures: HashMap<(NodeId, Wrap, Wrap), usize>,
     cameras: HashMap<NodeId, usize>,
     meshes: HashMap<(NodeId, Bound<'a>), usize>,
     weights: HashMap<NodeId, Rc<Weights>>,
     curves: HashMap<&'a str, Vec<Rc<Curve<'a>>>>,
     bones: Vec<Bones<'a>>,
     made: Vec<Xml<'a, 'a>>,
+    binds_beside: bool,
     tree: Tree,
     clip: Clip,
     scene: ModelScene,
@@ -141,8 +143,9 @@ fn deepest(text: &str) -> usize {
     while let Some(at) = left.find('<') {
         left = &left[at..];
         let hidden = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")];
-        if let Some((_, end)) = hidden.iter().find(|(start, _)| left.starts_with(start)) {
-            left = left.find(end).map_or("", |at| &left[at + end.len()..]);
+        let within = |(start, end)| Some((left.strip_prefix(start)?, end));
+        if let Some((inside, end)) = hidden.into_iter().find_map(within) {
+            left = inside.split_once(end).map_or("", |(_, rest)| rest);
             continue;
         }
         let mut quote = None;
@@ -176,7 +179,10 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     if kind(root) != "COLLADA" {
         return Err(r.fail("it isn't a COLLADA file"));
     }
-    let mut dae = Dae::default();
+    let mut dae = Dae {
+        binds_beside: binds_beside(root).unwrap_or(false),
+        ..Dae::default()
+    };
     for n in document.descendants() {
         if let Some(id) = n.attribute("id") {
             dae.ids.entry(id).or_insert(n);
@@ -201,10 +207,21 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     Ok(scene)
 }
 
+fn binds_beside(root: Xml) -> Option<bool> {
+    let by = child(
+        child(child(root, "asset")?, "contributor")?,
+        "authoring_tool",
+    )?;
+    let mut version = text(by).strip_prefix("Blender ")?.split(['.', ' ']);
+    let mut part = || version.next()?.parse::<u32>().ok();
+    Some((part()?, part()?) >= (2, 80))
+}
+
 fn upright(root: Xml) -> Mat4 {
     let asset = child(root, "asset");
     let unit = asset.and_then(|a| child(a, "unit"));
-    let metre = unit.and_then(|u| u.attribute("meter")).map_or(1.0, number);
+    let metre = unit.and_then(|u| u.attribute("meter"));
+    let metre = metre.map_or(1.0, |m| number(&m.replace(',', ".")));
     let metre = if metre > 0.0 { metre } else { 1.0 };
     let turn = match asset.and_then(|a| child(a, "up_axis")).map(text) {
         Some("Z_UP") => [Vec3::X, Vec3::NEG_Z, Vec3::Y],
@@ -213,28 +230,6 @@ fn upright(root: Xml) -> Mat4 {
     };
     let [x, y, z] = turn.map(|axis| (axis * metre).extend(0.0));
     Mat4::from_cols(x, y, z, glam::Vec4::W)
-}
-
-fn placed_by(kind: &str, v: &[f32]) -> Mat4 {
-    let three = |k: usize| {
-        Vec3::from(std::array::from_fn(|i| {
-            v.get(k + i).copied().unwrap_or(0.0)
-        }))
-    };
-    match kind {
-        "matrix" if v.len() >= 16 => Mat4::from_cols_slice(&v[..16]).transpose(),
-        "translate" => Mat4::from_translation(three(0)),
-        "rotate" => match (three(0).try_normalize(), v.get(3)) {
-            (Some(axis), Some(angle)) => Mat4::from_axis_angle(axis, angle.to_radians()),
-            _ => Mat4::IDENTITY,
-        },
-        "scale" if v.len() >= 3 => Mat4::from_scale(three(0)),
-        "lookat" if v.len() >= 9 => {
-            let m = Mat4::look_at_rh(three(0), three(3), three(6)).inverse();
-            Some(m).filter(Mat4::is_finite).unwrap_or_default()
-        }
-        _ => Mat4::IDENTITY,
-    }
 }
 
 impl<'a> Dae<'a> {
@@ -369,9 +364,7 @@ impl<'a> Dae<'a> {
                         r.step(1, 0)?;
                         found.push(next);
                     }
-                    None => r
-                        .missing
-                        .push(c.attribute("url").unwrap_or_default().into()),
+                    None => r.miss(c.attribute("url").unwrap_or_default())?,
                 }
             }
             found.reverse();
@@ -394,11 +387,10 @@ impl<'a> Dae<'a> {
         parent: Option<usize>,
         base: Mat4,
     ) -> Result<usize, SceneError> {
-        let kinds = ["matrix", "translate", "rotate", "scale", "lookat"];
         let mut steps = Vec::new();
         let mut rest = Vec::new();
         for c in xml.children() {
-            if kinds.contains(&kind(c)) {
+            if STEPS.contains(&kind(c)) {
                 r.step(0, 1)?;
                 steps.push(c);
                 rest.push(self.numbers(r, c)?.iter().take(16).copied().collect());
@@ -451,7 +443,7 @@ impl<'a> Dae<'a> {
             scan(r, c)?;
             r.step(1, 0)?;
             let Some(shape) = self.find(url) else {
-                r.missing.push(url.into());
+                r.miss(url)?;
                 continue;
             };
             let bound = self.bound(r, c)?;
@@ -622,7 +614,13 @@ impl<'a> Dae<'a> {
         let Some(image) = image.and_then(|i| self.find(i)) else {
             return Ok(None);
         };
-        let key = (image.id(), sampler.map(|s| s.id()));
+        let wrap = |name: &'static str| match sampler.and_then(|s| child(s, name)).map(text) {
+            Some("CLAMP" | "BORDER") => Wrap::Clamp,
+            Some("MIRROR") => Wrap::Mirror,
+            _ => Wrap::Repeat,
+        };
+        let (wrap_u, wrap_v) = (wrap("wrap_s"), wrap("wrap_t"));
+        let key = (image.id(), wrap_u, wrap_v);
         let texture = match self.textures.get(&key) {
             Some(&kept) => kept,
             None => {
@@ -631,17 +629,11 @@ impl<'a> Dae<'a> {
                     Some(bytes) => r.decode(&bytes, uri)?,
                     None => None,
                 };
-                let wrap = |name: &'static str| match sampler.and_then(|s| child(s, name)).map(text)
-                {
-                    Some("CLAMP" | "BORDER") => Wrap::Clamp,
-                    Some("MIRROR") => Wrap::Mirror,
-                    _ => Wrap::Repeat,
-                };
                 self.scene.textures.push(Texture {
                     name: image.attribute("name").unwrap_or_default().into(),
                     image: picture,
-                    wrap_u: wrap("wrap_s"),
-                    wrap_v: wrap("wrap_t"),
+                    wrap_u,
+                    wrap_v,
                     nearest: false,
                 });
                 self.textures.insert(key, self.scene.textures.len() - 1);
@@ -764,6 +756,11 @@ impl<'a> Dae<'a> {
             Some(n) => placed_by("matrix", &self.numbers(r, n)?),
             None => Mat4::IDENTITY,
         };
+        let shape = if self.binds_beside {
+            self.above(r, instance)? * shape
+        } else {
+            shape
+        };
         let names = self.words(r, joints, "JOINT")?;
         let binds = self.input(r, joints, "INV_BIND_MATRIX")?;
         r.take(names.len().saturating_mul(128))?;
@@ -784,6 +781,20 @@ impl<'a> Dae<'a> {
             under: under.collect(),
         });
         Ok(Some(self.scene.skins.len() - 1))
+    }
+
+    fn above(&mut self, r: &mut Reader, instance: Xml<'a, 'a>) -> Result<Mat4, SceneError> {
+        let mut world = Mat4::IDENTITY;
+        let nodes = instance.ancestors().filter(|&n| kind(n) == "node");
+        for node in nodes.skip(1) {
+            let mut own = Mat4::IDENTITY;
+            for c in node.children().filter(|&c| STEPS.contains(&kind(c))) {
+                r.step(0, 1)?;
+                own *= placed_by(kind(c), &self.numbers(r, c)?);
+            }
+            world = own * world;
+        }
+        Ok(world)
     }
 
     fn join_bones(&mut self, r: &mut Reader) -> Result<(), SceneError> {
@@ -844,7 +855,7 @@ impl<'a> Dae<'a> {
             if rows.is_empty() {
                 continue;
             }
-            r.take(rows.len().saturating_mul(VERTEX_BYTES))?;
+            r.take(rows.len().saturating_mul(CORNER_BYTES))?;
             let start = input(shape, "VERTEX").map_or(0, |i| whole(i, "offset", 0));
             let pick = |offset: usize| {
                 let at = rows.iter().map(move |&row| row as usize * stride + offset);

@@ -287,7 +287,8 @@ the file's values back. A preset starts from the file's values and turns Texture
 Lumit reads STL, PLY, Collada (`.dae`) and Alembic (`.abc`) files itself. An Alembic file
 keeps its moving points, transforms, cameras and face sets. A mesh whose faces change
 through the file stays at its first sample, and so does one whose movement would take more
-than 2 GB of memory. Curves, points and the older HDF5 kind of Alembic aren't read. A
+than 2 GB of memory. Curves, points and the older HDF5 kind of Alembic aren't read, and
+neither are the lights in an Alembic or Collada file. A
 Collada file keeps its materials, pictures, bones and animation, without morphs. A PLY needs
 faces, so a point cloud doesn't open. One of these files added to a project by an earlier version of Lumit
 keeps its converted copy, and opens through your Blender when there is one. Import the file
