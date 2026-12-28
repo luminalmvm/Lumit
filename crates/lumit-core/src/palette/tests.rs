@@ -21,12 +21,25 @@ fn a_frame_gives_its_common_colours_and_a_small_accent_and_skips_what_is_transpa
     let three = most_present(&rgba, 3);
     assert_eq!(three.len(), 3);
     assert!(three[0][2] > 110 && three[0][0] < 40, "{three:?}");
-    assert!(near(three[1], [202, 202, 202]), "{three:?}");
-    assert_eq!(three[2], [230, 30, 40]);
+    assert_eq!(three[1], [230, 30, 40]);
+    assert!(near(three[2], [202, 202, 202]), "{three:?}");
     assert_eq!(most_present(&rgba, 3), three);
     assert!(most_present(&rgba, 8)
         .iter()
         .all(|c| !near(*c, [0, 255, 0])));
+
+    let mut browns = Vec::new();
+    for i in 0..100_000_u32 {
+        let shade = (i % 61) as u8;
+        browns.extend(match i % 1000 {
+            0 | 1 => [60, 190, 70, 255],
+            2..=8 => [240, 240, 240, 255],
+            _ => [70 + shade, 45 + shade / 3 * 2, 27 + shade / 3, 255],
+        });
+    }
+    let few = most_present(&browns, 3);
+    assert_eq!(few[1..], [[60, 190, 70], [240, 240, 240]], "{few:?}");
+    assert!(most_present(&browns, 16).len() < 8);
 
     let flat = [[255, 136, 0, 255]; 64].concat();
     assert_eq!(most_present(&flat, 5), vec![[255, 136, 0]]);
