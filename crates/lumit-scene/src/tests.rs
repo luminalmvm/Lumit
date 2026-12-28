@@ -5,7 +5,7 @@ use glam::Vec3;
 use lumit_ingress::Limits;
 
 use crate::pose::pose;
-use crate::{ModelScene, Path, SceneError};
+use crate::{ModelScene, SceneError};
 
 mod alembic;
 mod collada;
