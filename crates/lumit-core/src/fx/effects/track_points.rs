@@ -313,7 +313,10 @@ pub fn publish(effect: Uuid, baked: Baked) {
 
 #[must_use]
 pub fn baked(effect: Uuid) -> Option<Arc<Baked>> {
-    table().read().ok()?.get(&effect).cloned()
+    crate::analysis::POINTS.read(
+        |points| points.tracked.get(&effect).cloned(),
+        || table().read().ok()?.get(&effect).cloned(),
+    )
 }
 
 /// Drop every analysis `keep` does not ask for, which is what closing a

@@ -525,6 +525,89 @@ fn an_analysis_filed_under_the_other_provider_is_found() {
 }
 
 #[test]
+fn closing_a_project_lets_go_of_what_its_clips_were_read_for() {
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::time::Rational;
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let (doc, mut comp, item) = project(0, true);
+    let layer = &mut comp.layers[0];
+    let (from, to) = (Rational::ZERO, Rational::new(4, 1).expect("a duration"));
+    let plays = ClipSource::Footage(item);
+    let mut clip = lumit_core::sequence::Clip::new(plays, from, to, from, to);
+    clip.effects = std::mem::take(&mut layer.effects);
+    let instance = clip.effects[0].id;
+    let mut other = clip.effects[0].clone();
+    other.id = Uuid::now_v7();
+    let on_layer = other.id;
+    layer.effects.push(other);
+    layer.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
+    let mut doc = Document::clone(&doc);
+    doc.items.pop();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+
+    let (run, _) =
+        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
+    let run = Arc::new(run);
+    let weak = Arc::downgrade(&run);
+    publish(on_layer, run.clone());
+    publish(instance, run);
+    let first = crate::retained::ExportAnalyses::new(&doc);
+    let second = crate::retained::ExportAnalyses::new(&doc);
+    forget(&owned_ids(&doc));
+    assert!(analysed(on_layer).is_none());
+    assert!(analysed(instance).is_none());
+    first.with(|| assert!(analysed(instance).is_some()));
+    drop(first);
+    clear();
+    second.with(|| assert!(analysed(on_layer).is_some()));
+    drop(second);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn closing_stops_an_unfinished_depth_analysis() {
+    let _guard = serially();
+    let instance = Uuid::now_v7();
+    let flag = Arc::new(AtomicBool::new(false));
+    jobs().lock().unwrap().running = Some((instance, flag.clone()));
+    report(instance, Progress::Queued);
+    forget(&[instance]);
+    assert!(flag.load(Ordering::Relaxed));
+    let (run, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
+    worker::store(instance, Arc::new(run), true, &flag);
+    finish(instance, Some(Progress::Done), true);
+    assert!(analysed(instance).is_none());
+    assert!(progress(instance).is_none());
+}
+
+#[test]
+fn a_project_reopened_while_its_analysis_stops_reads_the_one_on_disk() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let (made, _) = analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).unwrap();
+    write_sidecar(dir.path(), PlaneKey::new(&fingerprint(), settings()), &made);
+    let instance = Uuid::now_v7();
+    let running = Some((instance, Arc::new(AtomicBool::new(true))));
+    jobs().lock().unwrap().running = running;
+    warm(vec![PlaneJob { instance, ..job(4) }]);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    finish(instance, None, true);
+    for _ in 0..500 {
+        if analysed(instance).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(analysed(instance).is_some());
+    forget(&[instance]);
+    set_test_cache_dir(None);
+}
+
+#[test]
 fn copies_of_an_effect_hold_one_analysis_between_them() {
     let _guard = serially();
     let dir = tempfile::tempdir().expect("a temp dir");

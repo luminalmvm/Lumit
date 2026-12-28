@@ -1,4 +1,5 @@
 use super::*;
+use crate::retained::ExportAnalyses;
 use lumit_core::model::Composition;
 use lumit_media::encode::{
     prefix::{Prefix, Settings},
@@ -47,7 +48,7 @@ struct Request {
     done: bool,
     restart: bool,
     activity: Activity,
-    doc: Option<Arc<Document>>,
+    doc: Option<(Arc<Document>, Arc<ExportAnalyses>)>,
     room: Option<FreeSpace>,
 }
 
@@ -79,6 +80,7 @@ impl ExportHandle {
     }
 
     fn revise(&self, doc: Arc<Document>, restart: bool, room: Option<FreeSpace>) -> bool {
+        let analyses = ExportAnalyses::current(&doc);
         let Ok(mut state) = self.control.state.lock() else {
             return false;
         };
@@ -92,7 +94,7 @@ impl ExportHandle {
         } else {
             Phase::Checking
         };
-        state.doc = Some(doc);
+        state.doc = Some((doc, analyses));
         self.control.pending.store(true, Ordering::Release);
         drop(state);
         self.hold(false);
@@ -103,6 +105,7 @@ impl ExportHandle {
 pub(super) struct Completed {
     folder: Folder,
     document: Arc<Document>,
+    analyses: Arc<ExportAnalyses>,
     span: frame::Span,
     written: usize,
     settings: Vec<Option<Settings>>,
@@ -193,7 +196,9 @@ impl Completed {
             if stop() {
                 return 0;
             }
-            let key = crate::cache::frame_key(&self.document, old, self.span.source(i), q, &a);
+            let at = self.span.source(i);
+            let key = || crate::cache::frame_key(&self.document, old, at, q, &a);
+            let key = self.analyses.with(key);
             if key.is_none() || key != crate::cache::frame_key(doc, comp, span.source(i), q, &b) {
                 return i;
             }
@@ -267,6 +272,7 @@ impl Pass<'_> {
         self.current = Some(Completed {
             folder,
             document: doc.clone(),
+            analyses: ExportAnalyses::current(doc),
             span: frame::Span::of(comp, spec),
             written: 0,
             settings: Vec::new(),
@@ -384,8 +390,10 @@ pub(super) fn run(
     folder::clear_left(dir);
     let mut old = None;
     let mut room = None;
+    let mut analyses = ExportAnalyses::current(&doc);
     let stop = || cancel.load(Ordering::Relaxed);
     loop {
+        let _held = analyses.hold();
         if stop() {
             return Err("cancelled".into());
         }
@@ -443,7 +451,8 @@ pub(super) fn run(
             let room = request.room;
             request.doc.take().map(|doc| (doc, restart, room))
         };
-        if let Some((latest, restart, free)) = next {
+        if let Some(((latest, kept), restart, free)) = next {
+            analyses = kept;
             let _ = tx.send(ExportEvent::Progress { frame: 0, total: 0 });
             old = (!restart).then_some(result);
             room = free;
