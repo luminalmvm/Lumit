@@ -481,6 +481,8 @@ pub struct MotionBlur {
     /// layers smear smoothly too.
     #[serde(default = "MotionBlur::default_limit")]
     pub limit: u32,
+    #[serde(skip)]
+    pub drawn: Option<FrameRate>,
 }
 
 impl Default for MotionBlur {
@@ -491,7 +493,20 @@ impl Default for MotionBlur {
             shutter_phase: -90.0,
             samples: 16,
             limit: Self::default_limit(),
+            drawn: None,
         }
+    }
+}
+
+impl Composition {
+    #[must_use]
+    pub fn drawn_rate(&self) -> FrameRate {
+        self.motion_blur.drawn.unwrap_or(self.frame_rate)
+    }
+
+    #[must_use]
+    pub fn frame_seconds(&self) -> f64 {
+        1.0 / self.drawn_rate().fps().max(1.0)
     }
 }
 

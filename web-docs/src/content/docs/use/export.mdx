@@ -255,9 +255,11 @@ hide, is left out. A caption layer inside a precomp stays in the picture.
 
 - **Span**: the work area, the whole composition, or *Custom*, which shows **Frames** for
   the first and last frame.
-- **Frame rate**: the composition's, or *Custom*, from 1 to 240. At another rate each frame
-  written is the nearest frame of the composition, over the same length of time. No frames
-  are blended.
+- **Frame rate**: the composition's, or *Custom*, from 1 to 240. At another rate the
+  composition is drawn at each written frame's own time, over the same length of time, and
+  its motion blur follows that rate. Footage keeps its own frames, and anything counted in
+  frames counts the composition's. Smoke and particle simulations still step once a composition
+  frame. Particles keep moving between steps, and smoke holds.
 - **Motion blur**: *Current settings*, *On for checked layers* or *Off for all layers*.
 - **Retime blend**: *Current settings* or *Off for all layers*.
 

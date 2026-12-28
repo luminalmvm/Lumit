@@ -25,7 +25,7 @@ pub(super) fn feed(
         return;
     }
     h.update(b"mblur-layer/");
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let lt = clocks.local_time(layer, t);
     let collapsed = collapse_state(doc, comp, layer, lt) == CollapseState::Active;
     let mut local = Vec::new();

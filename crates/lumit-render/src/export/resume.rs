@@ -196,10 +196,12 @@ impl Completed {
             if stop() {
                 return 0;
             }
-            let at = self.span.source(i);
-            let key = || crate::cache::frame_key(&self.document, old, at, q, &a);
+            let at = self.span.time(i, old);
+            let key = || crate::cache::frame_key_at(&self.document, old, at, q, &a);
             let key = self.analyses.with(key);
-            if key.is_none() || key != crate::cache::frame_key(doc, comp, span.source(i), q, &b) {
+            if key.is_none()
+                || key != crate::cache::frame_key_at(doc, comp, span.time(i, comp), q, &b)
+            {
                 return i;
             }
         }

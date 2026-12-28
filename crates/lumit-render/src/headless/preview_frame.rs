@@ -1,4 +1,5 @@
 use super::*;
+use crate::export::rate::Clock;
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 impl HeadlessRenderer {
@@ -109,7 +110,8 @@ impl HeadlessRenderer {
             .comp(comp_id)
             .ok_or_else(|| "headless preview: unknown composition".to_string())?;
         let (cw, ch) = (comp.width, comp.height);
-        let t = comp.frame_rate.seconds_at(frame);
+        let clock = self.clock;
+        let t = Clock::moment(clock, comp, frame);
 
         let samples = if crate::plan::draft_scale().is_some() {
             1
@@ -232,9 +234,9 @@ impl HeadlessRenderer {
                 &self.gpu,
                 frame,
                 video_jobs.clone(),
-                |id, at, cap| super::prepare_sources::reverse_span(comp, id, at, cap),
+                |id, at, cap| super::prepare_sources::reverse_span((comp, clock), id, at, cap),
                 |at| {
-                    let t = comp.frame_rate.seconds_at(at);
+                    let t = Clock::moment(clock, comp, at);
                     crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, None)
                 },
             );
