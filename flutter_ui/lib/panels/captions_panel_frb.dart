@@ -244,7 +244,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         _anchor = null;
       }
       final held = _track;
-      final anchor = other ? null : _rows.elementAtOrNull(_anchor ?? -1)?.index;
+      final anchor = other || _anchor == null
+          ? null
+          : _rows.elementAtOrNull(_anchor!)?.index;
       _entry = entry;
       _readLayer = id;
       _findScope = null;

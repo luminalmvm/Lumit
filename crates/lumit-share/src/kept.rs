@@ -262,8 +262,8 @@ pub(crate) fn keep_before(document: &Document, refused: usize, dropped: &[Droppe
     fs::write(lost(path), said).ok()
 }
 
-pub(crate) fn adrift(store: &DocumentStore) {
-    for document in store.cast_adrift() {
+pub(crate) fn keep_lost(lost: Vec<Arc<Document>>) {
+    for document in lost {
         keep_before(&document, 0, &[]);
     }
 }

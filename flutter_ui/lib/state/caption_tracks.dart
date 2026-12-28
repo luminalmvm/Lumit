@@ -151,9 +151,9 @@ class CaptionTrack {
 
   int? follow(CaptionTrack before, int index) {
     if (identical(this, before)) return index;
-    final was = before.captions.cues.elementAtOrNull(index);
+    final old = before.captions.cues, now = captions.cues;
+    final was = old.elementAtOrNull(index);
     if (was == null) return null;
-    final now = captions.cues;
     int? only(bool Function(BridgeCue) same) {
       final at = now.indexWhere(same);
       return at < 0 || now.indexWhere(same, at + 1) >= 0 ? null : at;
@@ -161,15 +161,18 @@ class CaptionTrack {
 
     if (was.clip != null) return only((c) => c.clip == was.clip);
     final words = wordsOf(was);
-    final here = now.elementAtOrNull(index);
-    if (now.length == before.captions.cues.length &&
-        here != null &&
-        wordsOf(here) == words) {
+    bool said(BridgeCue c) => wordsOf(c) == words;
+    bool starts(BridgeCue c) => c.start == was.start;
+    bool stays(int at) =>
+        at < 0 || at >= now.length || wordsOf(old[at]) == wordsOf(now[at]);
+    if (now.length == old.length &&
+        stays(index) &&
+        (starts(now[index]) || stays(index - 1) && stays(index + 1))) {
       return index;
     }
-    return only((c) => c.start == was.start && wordsOf(c) == words) ??
-        only((c) => wordsOf(c) == words) ??
-        only((c) => c.start == was.start);
+    return only((c) => starts(c) && said(c)) ??
+        (old.where(said).length == 1 ? only(said) : null) ??
+        only(starts);
   }
 
   int? unchanged(CaptionTrack before, int index) {
@@ -249,10 +252,11 @@ class CaptionTracks extends ChangeNotifier {
     final now = CaptionTrack.of(captions, _ui.model.heldFps, revision);
     _tracks[id] = now;
     final picked = _ui.captionSelection;
-    if (before != null && picked.layer == layer.internallayerId) {
+    if (picked.layer == layer.internallayerId) {
       picked.choose(picked.layer, {
-        for (final cue in picked.cues)
-          if (now.follow(before, cue) case final at?) at,
+        if (before != null)
+          for (final cue in picked.cues)
+            if (now.follow(before, cue) case final at?) at,
       });
     }
     return true;

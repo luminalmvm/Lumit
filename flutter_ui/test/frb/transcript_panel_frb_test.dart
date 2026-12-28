@@ -216,8 +216,8 @@ void main() {
       List<BridgeWord> words() => footage.transcript()!.words;
       await settleFrb(tester,
           until: () => words().any((w) => w.text == 'yes'));
-      expect([for (final w in words()) (w.start, w.text)],
-          [(ms(100), 'no'), (ms(200), 'yes'), (ms(300), 'no')]);
+      expect([for (final w in words()) (w.start.num / w.start.den, w.text)],
+          [(0.1, 'no'), (0.2, 'yes'), (0.3, 'no')]);
     });
 
     testWidgets('only the file being heard is locked', (tester) async {

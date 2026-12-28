@@ -25,15 +25,12 @@ class _Account extends AccountState {
   final holds = <Object?>[];
   int n = 2;
   bool gone = false;
-  String hash = '0' * 64;
-  int size = 4;
+  Object file = {'name': '', 'hash': '0' * 64, 'size': 4};
 
   Map<String, Object> get theirs => {
         'n': n,
-        'files': [
-          {'name': '', 'hash': hash, 'size': size},
-        ],
-        'size': size,
+        'files': [file],
+        'size': 4,
       };
 
   @override
@@ -146,9 +143,7 @@ void main() {
     final theme = File('${Workspace.themesFolder()}/night.lumtheme')
       ..createSync(recursive: true)
       ..writeAsStringSync('{}');
-    account
-      ..hash = sha256.convert(theme.readAsBytesSync()).toString()
-      ..size = theme.lengthSync();
+    account.file = ['', '${sha256.convert(theme.readAsBytesSync())}', 2];
     await library.syncNow();
     expect(account.holds.last, {_id: 2});
 

@@ -317,7 +317,9 @@ fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
     until("the host hears of a smaller copy of the clip", || {
         print(&hosted) == print(&joined)
     });
-    assert_eq!(clip_of(&hosted.snapshot(), CLIP), Some(one.at("clip.mov")));
+    assert!(missing(&hosted.snapshot(), CLIP), "it is another clip");
+    joined.undo().unwrap();
+    kept("each has its own clip back");
     drop(host);
     std::fs::remove_dir_all(&root).unwrap();
 }

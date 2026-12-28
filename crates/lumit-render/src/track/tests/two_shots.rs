@@ -118,10 +118,12 @@ fn every_shot_of_a_file_reaches_another_machine() {
     let last = &warm_jobs(&doc)[2];
     std::fs::remove_file(there.path().join(last.key.expect("a key").file_name())).unwrap();
     clear();
-    let again = crate::retained::ExportAnalyses::on_disk().read_back(&doc);
-    assert_eq!(progress(media), Some(Progress::Done));
-    clear();
-    again.with(|| assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(0)));
+    for open in [(|_| true) as fn(Uuid) -> bool, |_| false] {
+        let again = crate::retained::ExportAnalyses::on_disk(open).read_back(&doc);
+        assert_eq!(progress(media), open(doc.id).then_some(Progress::Done));
+        clear();
+        again.with(|| assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(0)));
+    }
 }
 
 #[test]

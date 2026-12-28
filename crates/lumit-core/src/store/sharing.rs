@@ -391,7 +391,7 @@ impl DocumentStore {
         let mut mine = Vec::new();
         for (at, (op, was)) in since.iter().enumerate() {
             if taken(at) {
-                let _ = apply(&mut own, op);
+                let _ = land(&mut own, op, Some(was));
             } else {
                 mine.push((op.clone(), was.clone()));
             }

@@ -660,7 +660,7 @@ impl Drop for Guest {
         // Said first, so a merge finishing this moment leaves what is kept.
         self.inner.stop.store(true, Ordering::Relaxed);
         let away = self.away();
-        crate::kept::adrift(&self.inner.store);
+        crate::kept::keep_lost(self.inner.store.cast_adrift());
         let held = !self.inner.conflicts.lock().is_empty();
         if away || held || self.inner.store.unanswered() > 0 {
             let discard = self.inner.discard.load(Ordering::Relaxed);
@@ -850,7 +850,7 @@ impl Inner {
                     return;
                 }
             }
-            crate::kept::adrift(&self.store);
+            crate::kept::keep_lost(self.store.cast_adrift());
             self.alone();
             (self.events)(Event::Away);
             self.keep(false);

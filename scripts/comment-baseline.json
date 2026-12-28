@@ -1789,7 +1789,7 @@
   "crates/lumit-share/src/invite.rs": 77,
   "crates/lumit-share/src/kept.rs": 101,
   "crates/lumit-share/src/lib.rs": 162,
-  "crates/lumit-share/src/local.rs": 33,
+  "crates/lumit-share/src/local.rs": 32,
   "crates/lumit-share/src/online.rs": 227,
   "crates/lumit-share/src/online/connection.rs": 116,
   "crates/lumit-share/src/online/looking.rs": 2,

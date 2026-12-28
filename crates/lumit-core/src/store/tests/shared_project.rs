@@ -1,4 +1,5 @@
 use super::*;
+use crate::captions::{Captions, CaptionsEdit};
 
 enum Heard {
     Local(u64, Op, Box<Op>),
@@ -562,17 +563,20 @@ fn words_of(store: &DocumentStore, comp: Uuid) -> (TextDocument, Vec<String>) {
     (document.clone(), lines)
 }
 
+fn change_captions(store: &DocumentStore, comp: Uuid, layer: Uuid, change: &dyn Fn(&mut Captions)) {
+    let mut next = Captions::clone(words_of(store, comp).0.captions.as_ref().unwrap());
+    change(&mut next);
+    let edit = Box::new(CaptionsEdit::Set(Some(Arc::new(next))));
+    store
+        .commit(Op::EditCaptions { comp, layer, edit })
+        .unwrap();
+}
+
 #[test]
 fn changing_every_caption_keeps_a_correction_made_at_the_same_time() {
-    use crate::captions::{Captions, CaptionsEdit};
     let (doc, comp, layer) = captioned(&["one", "too", "three", "four"], false);
     let change = |store: &DocumentStore, change: &dyn Fn(&mut Captions)| {
-        let mut next = Captions::clone(words_of(store, comp).0.captions.as_ref().unwrap());
-        change(&mut next);
-        let edit = Box::new(CaptionsEdit::Set(Some(Arc::new(next))));
-        store
-            .commit(Op::EditCaptions { comp, layer, edit })
-            .unwrap();
+        change_captions(store, comp, layer, change);
     };
     let correct = |c: &mut Captions| c.cues[1].words[0].text = "two".into();
     let every = |c: &mut Captions| {
@@ -604,6 +608,40 @@ fn changing_every_caption_keeps_a_correction_made_at_the_same_time() {
     assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
     let said = words_of(&host.store, comp).1;
     assert_eq!(said, ["one", "two", "three", "four"], "the join is refused");
+}
+
+#[test]
+fn carrying_a_word_to_the_next_caption_never_doubles_it() {
+    let (doc, comp, layer) = captioned(&["one two", "three"], false);
+    let half = Rational::new(1, 2).unwrap();
+    let carry = |c: &mut Captions| {
+        let word = c.cues[0].words.pop().unwrap();
+        c.cues[1].words.insert(0, word);
+        c.cues[1].words[0].start = half;
+        (c.cues[0].end, c.cues[1].start) = (half, half);
+    };
+    let stress = |c: &mut Captions| c.cues[0].words[1].emphasis = true;
+    let changes: [&dyn Fn(&mut Captions); 2] = [&carry, &stress];
+    for (hosts, guests) in [(0, 1), (1, 0)] {
+        let (host, guest) = (end(&doc, false), end(&doc, true));
+        change_captions(&host.store, comp, layer, changes[hosts]);
+        change_captions(&guest.store, comp, layer, changes[guests]);
+        deliver(&host, &[&guest], &[0]);
+        assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
+        let said = words_of(&host.store, comp).1;
+        assert_eq!(said.join(" "), "one two three");
+    }
+
+    let host = end(&doc, false);
+    change_captions(&host.store, comp, layer, &|c| c.cues[0].end = half);
+    let guest = end(&host.store.snapshot(), true);
+    guest.store.cast_adrift();
+    let longer = |c: &mut Captions| c.cues[0].end = c.cues[1].start;
+    change_captions(&guest.store, comp, layer, &longer);
+    change_captions(&host.store, comp, layer, &|c| c.cues[1].start = half);
+    let theirs = Document::clone(&host.store.snapshot());
+    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0, &[]);
+    assert_eq!((conflicts.len(), refused.len()), (1, 0));
 }
 
 #[test]

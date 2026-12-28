@@ -1,7 +1,7 @@
 use super::{
     merge, merge_lists, CaptionsEdit, Cue, Document, LayerKind, Op, OpError, TranscriptEdit, Word,
 };
-use crate::captions::{titles, Captions};
+use crate::captions::{check, titles, Captions};
 use crate::model::TextDocument;
 use crate::time::Rational;
 use serde::{de::DeserializeOwned, Serialize};
@@ -185,7 +185,8 @@ fn both<T: Timed>(old: &T, mine: &T, now: &T, over: bool) -> Option<T> {
     }
     let mut next = merged(old, mine, now)?;
     next.fit_words(old, mine, now);
-    Some(next)
+    let said = if mine.same_text(old) { now } else { mine };
+    (over || next.same_text(said)).then_some(next)
 }
 
 fn merged<T: Serialize + DeserializeOwned>(old: &T, mine: &T, now: &T) -> Option<T> {
@@ -283,6 +284,7 @@ fn merged_captions(old: &Captions, mine: &Captions, here: &Captions) -> Option<C
     };
     let mut next = merged(&rest(old), &rest(mine), &rest(here))?;
     next.cues = merged_cues(&old.cues, &mine.cues, &here.cues)?;
+    check(&next).ok()?;
     Some(next)
 }
 
