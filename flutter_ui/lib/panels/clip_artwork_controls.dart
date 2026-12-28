@@ -10,6 +10,7 @@ import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart';
 import '../state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage;
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'layer_fold_frb.dart' show ClipSourceField, PlacementTransform;
 import 'clip_artwork_binding.dart';
 import 'effect_controls_panel_frb.dart' show TransformCard;
@@ -163,8 +164,10 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     if (artwork == null) return const SizedBox.shrink();
     return IgnorePointer(
       ignoring: widget.row.info.switches.locked || artwork.info.switches.locked,
-      child: LayerPropertySections(entry: artwork.placement.entry, comp: artwork.source,
-          artwork: artwork, onChanged: changed, effectFilter: widget.effectFilter),
+      child: RowPlayhead(
+          frame: artwork.playhead,
+          child: LayerPropertySections(entry: artwork.placement.entry, comp: artwork.source,
+              artwork: artwork, onChanged: changed, effectFilter: widget.effectFilter)),
     );
   }
 }

@@ -24,6 +24,7 @@ import '../widgets/row_marquee.dart' show NoRowMarquee;
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
 import 'clip_property_edit.dart';
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'layer_fold_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -922,7 +923,7 @@ Widget timelinePropertyRow({
               ? onToggle('$path/lane')
               : onFoldPaths(['$path/lane'], open));
     }
-    return Listener(
+    final line = Listener(
       onPointerDown: (event) {
         onPointerDown(event);
         if (event.buttons == kPrimaryMouseButton && artwork != null &&
@@ -970,6 +971,9 @@ Widget timelinePropertyRow({
             artwork?.info.switches.locked == true,
       )),
     );
+    return artwork == null || row is FoldAnimationRow
+        ? line
+        : RowPlayhead(frame: artwork.playhead, child: line);
   }
 
   if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);

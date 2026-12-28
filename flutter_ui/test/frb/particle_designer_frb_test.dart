@@ -29,6 +29,7 @@ void main() {
         [for (final e in layer.getEffects()) e.getInfo().values];
 
     Future<bool>? shown;
+    var frame = 0;
     await tester.pumpWidget(hostPanel(
       state: p.state,
       uiState: p.uiState,
@@ -44,7 +45,7 @@ void main() {
             comp: comp,
             head: head,
             system: head,
-            frame: 0,
+            frame: frame,
           ),
         ),
       ),
@@ -124,6 +125,17 @@ void main() {
     expect(project.appliedSteps(), steps + 1, reason: 'Use is one step');
     project.undo();
     expect(values(), before);
+
+    frame = 12;
+    await open();
+    final watch = find.byKey(ValueKey('kf-stopwatch-$head-overall_amount'));
+    await tester.ensureVisible(watch);
+    await press('kf-stopwatch-$head-overall_amount');
+    await press('particle-designer-use');
+    final keys = (amount() as BridgeEffectValue_Float).field0;
+    expect((keys as BridgeScalar_Keyframed).field0.single.time,
+        comp.timeOfFrame(frame: 12),
+        reason: "the key goes to the designer's own frame");
   });
 
   testWidgets('Cancel keeps a relink and puts back only the effect',
