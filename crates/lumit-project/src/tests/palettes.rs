@@ -14,6 +14,7 @@ fn palettes_come_back_with_the_project_and_an_older_file_opens_with_none() {
         colours: vec![Swatch {
             colour: LinearColour([1.0, 0.5, 0.0, 1.0]),
             name: Some("Orange".into()),
+            size: 3,
         }],
         extra: serde_json::Map::from_iter([("later".into(), true.into())]),
     }];

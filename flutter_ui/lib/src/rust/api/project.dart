@@ -261,6 +261,7 @@ class BridgeSwatch {
   final double b;
   final double a;
   final String name;
+  final int size;
 
   const BridgeSwatch({
     required this.r,
@@ -268,11 +269,17 @@ class BridgeSwatch {
     required this.b,
     required this.a,
     required this.name,
+    this.size = 1,
   });
 
   @override
   int get hashCode =>
-      r.hashCode ^ g.hashCode ^ b.hashCode ^ a.hashCode ^ name.hashCode;
+      r.hashCode ^
+      g.hashCode ^
+      b.hashCode ^
+      a.hashCode ^
+      name.hashCode ^
+      size.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -283,7 +290,8 @@ class BridgeSwatch {
           g == other.g &&
           b == other.b &&
           a == other.a &&
-          name == other.name;
+          name == other.name &&
+          size == other.size;
 }
 
 /// How an unpack ended.

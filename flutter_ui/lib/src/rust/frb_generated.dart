@@ -54795,14 +54795,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeSwatch dco_decode_bridge_swatch(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 5)
-      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeSwatch(
       r: dco_decode_f_32(arr[0]),
       g: dco_decode_f_32(arr[1]),
       b: dco_decode_f_32(arr[2]),
       a: dco_decode_f_32(arr[3]),
       name: dco_decode_String(arr[4]),
+      size: dco_decode_u_32(arr[5]),
     );
   }
 
@@ -69848,7 +69849,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_b = sse_decode_f_32(deserializer);
     var var_a = sse_decode_f_32(deserializer);
     var var_name = sse_decode_String(deserializer);
-    return BridgeSwatch(r: var_r, g: var_g, b: var_b, a: var_a, name: var_name);
+    var var_size = sse_decode_u_32(deserializer);
+    return BridgeSwatch(
+        r: var_r, g: var_g, b: var_b, a: var_a, name: var_name, size: var_size);
   }
 
   @protected
@@ -85107,6 +85110,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_32(self.b, serializer);
     sse_encode_f_32(self.a, serializer);
     sse_encode_String(self.name, serializer);
+    sse_encode_u_32(self.size, serializer);
   }
 
   @protected

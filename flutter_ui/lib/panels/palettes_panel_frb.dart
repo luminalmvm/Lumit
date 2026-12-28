@@ -22,6 +22,7 @@ import '../widgets/edge_fade.dart';
 import 'fx_section.dart' show FxRenameField;
 import 'grade_actions.dart' show shortClock;
 import 'grade_controls.dart';
+import 'palette_use.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
 
 class _SwatchDrag {
@@ -31,6 +32,7 @@ class _SwatchDrag {
 }
 
 const Size _chip = Size(28, 22);
+const double _board = 40;
 
 class PalettesPanelFrb extends StatefulWidget {
   const PalettesPanelFrb({super.key});
@@ -46,6 +48,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
 
   List<KeptPalette> _project = const [], _library = const [];
   late bool _inLibrary = _ui.workspace.paletteLibrary;
+  late bool _using = _ui.workspace.paletteUse;
+  late final Set<String> _hidden = _ui.workspace.hiddenPalettes;
   bool _taking = false, _dropping = false;
   int _reading = 0, _waiting = 0;
   Future<void> _saving = Future.value();
@@ -127,6 +131,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     if (now == was) return;
     _renamed.updateAll((_, to) => to == was ? now : to);
     _renamed[was] = now;
+    if (_hidden.remove(was)) _ui.workspace.hiddenPalettes = _hidden..add(now);
     if (_ui.workspace.pickerPalette == was) _ui.workspace.pickerPalette = now;
     if (!mounted) return;
     setState(() => _library = [
@@ -308,10 +313,30 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   BridgeSwatch _swatch(PickedColour colour, [String name = '']) => BridgeSwatch(
       r: colour.r, g: colour.g, b: colour.b, a: 1, name: name);
 
+  void _use(PickedColour colour) {
+    if (!giveColour(_ui, colour)) _app.postNotice(l10n.paletteNoProperty);
+  }
+
+  void _hide(KeptPalette palette) {
+    setState(() {
+      if (!_hidden.remove(palette.key)) _hidden.add(palette.key);
+    });
+    _ui.workspace.hiddenPalettes = _hidden;
+  }
+
+  void _resize(KeptPalette palette, int index, int by) {
+    final colours = [...palette.colours];
+    final size = (colours[index].size + by).clamp(1, largestSwatch);
+    if (size == colours[index].size) return;
+    colours[index] = colours[index].sized(size);
+    _change(palette, palette.palette.holding(colours));
+  }
+
   void _setColour(KeptPalette palette, int index, PickedColour colour) {
     _live = null;
     final colours = [...palette.colours];
-    colours[index] = _swatch(colour, colours[index].name);
+    final was = colours[index];
+    colours[index] = _swatch(colour, was.name).sized(was.size);
     _change(palette, palette.palette.holding(colours));
   }
 
@@ -338,9 +363,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
         label: l10n.name);
     if (!mounted || name == null) return;
     final colours = [...palette.colours];
-    final was = colours[index];
-    colours[index] =
-        BridgeSwatch(r: was.r, g: was.g, b: was.b, a: was.a, name: name.trim());
+    colours[index] = colours[index].named(name.trim());
     _change(palette, palette.palette.holding(colours));
   }
 
@@ -453,6 +476,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
           ]),
           const SizedBox(width: 8),
           Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!_using) ...[
           LumitTooltip(
             message: l10n.paletteCount,
             child: SizedBox(
@@ -491,6 +515,20 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                     library: _inLibrary)
                 : null,
           ),
+          ],
+          GradeIconButton(
+            key: const ValueKey('palettes-use'),
+            glyph: _using ? LumitIcons.eyedropperOn : LumitIcons.eyedropper,
+            tip: l10n.paletteUse,
+            active: _using,
+            onPressed: () {
+              _ui.workspace.paletteUse = !_using;
+              setState(() {
+                _using = !_using;
+                _naming = null;
+              });
+            },
+          ),
           ]),
         ]);
       },
@@ -498,7 +536,10 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   }
 
   Widget _list(LumitTheme t) {
-    final shown = _shown;
+    final shown = [
+      for (final p in _shown)
+        if (!_using || !_hidden.contains(p.key)) p
+    ];
     return EdgeFade(
       axis: Axis.vertical,
       child: ListView.builder(
@@ -537,6 +578,14 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                               style: t.body.copyWith(color: t.textPrimary)),
                         ),
                 ),
+                if (!_using) GradeIconButton(
+                  key: ValueKey('palette-shown-${palette.key}'),
+                  glyph: _hidden.contains(palette.key)
+                      ? LumitIcons.hidden
+                      : LumitIcons.visible,
+                  tip: l10n.paletteShown,
+                  onPressed: () => _hide(palette),
+                ),
                 Builder(
                   builder: (anchor) => GradeIconButton(
                     key: ValueKey('palette-more-${palette.key}'),
@@ -556,7 +605,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
               Wrap(spacing: 4, runSpacing: 4, children: [
                 for (var i = 0; i < palette.colours.length; i++)
                   _colour(t, palette, i),
-                if (palette.colours.length < 64) _plus(t, palette),
+                if (!_using && palette.colours.length < 64) _plus(t, palette),
               ]),
             ],
           ),
@@ -581,14 +630,19 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       _ => PickedColour(kept.r, kept.g, kept.b),
     };
     final hex = '#${formatHex(now.clipped)}';
-    return _target(
+    final motion = ThemeScope.of(context).motion.makeRoom;
+    return TweenAnimationBuilder<Size?>(
+      tween: SizeTween(end: _using ? Size.square(_board * kept.size) : _chip),
+      duration: motion.duration,
+      curve: motion.curve,
+      builder: (context, size, _) => _target(
       palette,
       index,
       LiftDraggable<_SwatchDrag>(
         data: _SwatchDrag(palette, index),
         feedback: Container(
-          width: _chip.width,
-          height: _chip.height,
+          width: size!.width,
+          height: size.height,
           decoration: BoxDecoration(
             color: now.clipped,
             borderRadius: BorderRadius.circular(t.tokens.rSm),
@@ -603,6 +657,18 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
               current: now,
               onPicked: (colour) => _setColour(palette, index, colour),
               more: [
+                if (_using && kept.size < largestSwatch)
+                  (
+                    'bigger',
+                    l10n.paletteBigger,
+                    () => _resize(palette, index, 1)
+                  ),
+                if (_using && kept.size > 1)
+                  (
+                    'smaller',
+                    l10n.paletteSmaller,
+                    () => _resize(palette, index, -1)
+                  ),
                 ('name', l10n.renameEllipsis, () => _nameColour(palette, index)),
                 (
                   'remove',
@@ -612,13 +678,13 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                 ),
               ],
             ),
-            child: ColourSwatchButton(
+            child: _using ? _tile(t, palette, index, now, size) : ColourSwatchButton(
               key: ValueKey('palette-colour-${palette.key}-$index'),
               picker: _opening == (palette.key, index) ? _opened : null,
               colour: now.clipped,
               initial: now,
               rowMenu: true,
-              size: _chip,
+              size: size,
               onPreview: (colour) =>
                   setState(() => _live = (palette.key, index, colour)),
               onPicked: (colour) => _setColour(palette, index, colour),
@@ -626,8 +692,29 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
           ),
         ),
       ),
+      ),
     );
   }
+
+  Widget _tile(LumitTheme t, KeptPalette palette, int index, PickedColour colour,
+          Size size) =>
+      GestureDetector(
+        key: ValueKey('palette-use-${palette.key}-$index'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _use(colour),
+        child: HoverMark(
+          swells: true,
+          builder: (context, lit) => Container(
+            width: size.width,
+            height: size.height,
+            decoration: BoxDecoration(
+              color: colour.clipped,
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
+              border: Border.all(color: swatchEdge(t, lit)),
+            ),
+          ),
+        ),
+      );
 
   Widget _plus(LumitTheme t, KeptPalette palette) => _target(
         palette,

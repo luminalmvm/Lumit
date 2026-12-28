@@ -309,6 +309,7 @@ fn swatch([r, g, b]: [f32; 3]) -> BridgeSwatch {
     BridgeSwatch::of(&Swatch {
         colour: LinearColour([r, g, b, 1.0]),
         name: None,
+        size: 1,
     })
 }
 

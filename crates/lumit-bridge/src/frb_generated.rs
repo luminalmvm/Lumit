@@ -60058,12 +60058,14 @@ impl SseDecode for crate::api::project::BridgeSwatch {
         let mut var_b = <f32>::sse_decode(deserializer);
         let mut var_a = <f32>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_size = <u32>::sse_decode(deserializer);
         return crate::api::project::BridgeSwatch {
             r: var_r,
             g: var_g,
             b: var_b,
             a: var_a,
             name: var_name,
+            size: var_size,
         };
     }
 }
@@ -83621,6 +83623,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::project::BridgeSwatch {
             self.b.into_into_dart().into_dart(),
             self.a.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
+            self.size.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -94560,6 +94563,7 @@ impl SseEncode for crate::api::project::BridgeSwatch {
         <f32>::sse_encode(self.b, serializer);
         <f32>::sse_encode(self.a, serializer);
         <String>::sse_encode(self.name, serializer);
+        <u32>::sse_encode(self.size, serializer);
     }
 }
 

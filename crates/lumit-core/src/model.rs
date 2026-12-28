@@ -3816,6 +3816,17 @@ pub struct Swatch {
     pub colour: LinearColour,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default = "one_step", skip_serializing_if = "is_one_step")]
+    pub size: u32,
+}
+
+fn one_step() -> u32 {
+    1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_one_step(size: &u32) -> bool {
+    *size == 1
 }
 
 /// How many coverage samples per pixel the composite is drawn with

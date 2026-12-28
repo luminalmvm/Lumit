@@ -52,6 +52,16 @@ extension PaletteEdits on BridgePalette {
       BridgePalette(id: id, name: name, colours: colours);
 }
 
+extension SwatchEdits on BridgeSwatch {
+  BridgeSwatch named(String name) =>
+      BridgeSwatch(r: r, g: g, b: b, a: a, name: name, size: size);
+
+  BridgeSwatch sized(int size) =>
+      BridgeSwatch(r: r, g: g, b: b, a: a, name: name, size: size);
+}
+
+const int largestSwatch = 4;
+
 List<KeptPalette> palettesIn(ProjectReference? project) {
   if (project == null) return const [];
   try {
@@ -109,6 +119,19 @@ extension PaletteSettings on Workspace {
   bool get paletteLibrary => presetBrowser['paletteLibrary'] == true;
   set paletteLibrary(bool on) {
     presetBrowser['paletteLibrary'] = on;
+    save();
+  }
+
+  bool get paletteUse => presetBrowser['paletteUse'] == true;
+  set paletteUse(bool on) {
+    presetBrowser['paletteUse'] = on;
+    save();
+  }
+
+  Set<String> get hiddenPalettes =>
+      {...?(presetBrowser['hiddenPalettes'] as List?)?.whereType<String>()};
+  set hiddenPalettes(Set<String> keys) {
+    presetBrowser['hiddenPalettes'] = keys.toList();
     save();
   }
 

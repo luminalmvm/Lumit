@@ -2,10 +2,15 @@ import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapMinTime, kSecondaryButton;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show effectPath;
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/palettes.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/state/palettes.dart';
 
 import 'frb_test_support.dart';
 
@@ -128,5 +133,89 @@ void main() {
     expect(find.byKey(const Key('colour-picker-palette-0')), findsOneWidget);
     await tester.tap(find.byKey(const Key('colour-picker-cancel')));
     await tester.pumpAndSettle();
+  }, skip: !engineAvailable);
+
+  testWidgets('using a palette gives a colour to the selected property',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    final layer = comp.getLayers().single;
+    layer.addEffect(name: 'fill');
+    project.setProjectPalettes(palettes: [
+      freshPalette('Brand', const [
+        BridgeSwatch(r: 1, g: 0, b: 0, a: 1, name: ''),
+        BridgeSwatch(r: 0, g: 0, b: 1, a: 1, name: ''),
+      ])
+    ]);
+    final id = project.projectPalettes().single.id;
+    p.uiState.setSelectedComp(comp);
+    p.uiState.workspace.paletteUse = true;
+    addTearDown(() => p.uiState.workspace.paletteUse = false);
+    await tester.pumpWidget(hostPanel(
+      child: const PalettesPanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+    ));
+    await settleFrb(tester);
+
+    BridgeColour fill() => (layer.getEffects().single.getValue(id: 'colour')
+            as BridgeEffectValue_Colour)
+        .field0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (_) async => null);
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final tile = find.byKey(ValueKey('palette-use-$id-0'));
+    await tester.tap(tile);
+    await settleFrb(tester);
+    expect(fill().g, const BridgeScalar.static_(1));
+
+    final effect = p.uiState.model.layers.first.info.effects
+        .firstWhere((e) => e.name == 'fill');
+    p.uiState.selectedProperties.value = [
+      '${effectPath(layer.internallayerId.toString(), effect.id.toString())}/colour'
+    ];
+    await tester.tap(tile);
+    await settleFrb(tester);
+    expect(fill().r, const BridgeScalar.static_(1));
+    expect(fill().g, const BridgeScalar.static_(0));
+
+    BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear(),
+        );
+    final stack = layer.getEffects();
+    stack.single.setValue(
+        id: 'colour',
+        value: BridgeEffectValue.colour(BridgeColour(
+          r: BridgeScalar.keyframed([key(0, 0.5), key(2, 0.5)]),
+          g: const BridgeScalar.static_(0.5),
+          b: const BridgeScalar.static_(0.5),
+          a: const BridgeScalar.static_(1),
+        )));
+    layer.setEffects(effects: stack);
+    p.state.notifyDocumentChanged();
+    await settleFrb(tester);
+    await tester.tap(tile);
+    await settleFrb(tester);
+    List<double> values(BridgeScalar scalar) =>
+        [for (final k in (scalar as BridgeScalar_Keyframed).field0) k.value];
+    expect(values(fill().r), [1, 0.5]);
+    expect(values(fill().g), [0, 0.5]);
+    expect(values(fill().b), [0, 0.5]);
+
+    await tester.tap(tile, buttons: kSecondaryButton);
+    final bigger = find.text('Bigger');
+    await settleFrb(tester, until: () => bigger.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await tester.tap(bigger);
+    await settleFrb(tester);
+    expect(project.projectPalettes().single.colours.map((c) => c.size), [2, 1]);
+    expect(tester.getSize(tile).width,
+        2 * tester.getSize(find.byKey(ValueKey('palette-use-$id-1'))).width);
   }, skip: !engineAvailable);
 }

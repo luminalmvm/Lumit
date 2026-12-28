@@ -50,6 +50,8 @@ pub struct BridgeSwatch {
     pub b: f32,
     pub a: f32,
     pub name: String,
+    #[frb(default = 1)]
+    pub size: u32,
 }
 
 /// How much of the project's footage its `.lum` carries, for the File menu's

@@ -42410,6 +42410,26 @@
   "@histEditPalettes": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "paletteUse": "Use colours",
+  "@paletteUse": {
+    "description": "Tooltip on a button in the Palettes panel that is on or off. On: the colours are bigger, and a click gives one to the selected property. Off: a click edits the colour."
+  },
+  "paletteShown": "Show when using colours",
+  "@paletteShown": {
+    "description": "Tooltip on the eye beside a palette's name: whether the palette is listed while Use colours is on."
+  },
+  "paletteBigger": "Bigger",
+  "@paletteBigger": {
+    "description": "Row of the right-click menu on one colour of a palette while Use colours is on: draws that colour larger than the others."
+  },
+  "paletteSmaller": "Smaller",
+  "@paletteSmaller": {
+    "description": "Row of the right-click menu on one colour of a palette while Use colours is on: undoes one step of Bigger."
+  },
+  "paletteNoProperty": "Select a colour property first",
+  "@paletteNoProperty": {
+    "description": "Notice when a palette's colour is clicked with no colour property selected in the Timeline to give it to."
+  },
   "paletteNumber": "Palette {number}",
   "@paletteNumber": {
     "description": "Name given to a new palette, the first number not taken.",
