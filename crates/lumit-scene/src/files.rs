@@ -61,6 +61,14 @@ impl<'a> Reader<'a> {
             .map_err(|_| self.too_large())
     }
 
+    pub fn step(&mut self, items: usize, work: usize) -> Result<(), SceneError> {
+        self.check()?;
+        let items = self.budget.take_items(items as u64);
+        items
+            .and_then(|()| self.budget.take_work(work as u64))
+            .map_err(|_| self.too_large())
+    }
+
     /// Read a whole file, never more than the budget has left.
     pub fn read_file(&mut self, file: &Path) -> Result<Vec<u8>, SceneError> {
         let bytes = lumit_ingress::read_capped(file, self.budget.bytes_remaining()).map_err(
@@ -87,7 +95,15 @@ impl<'a> Reader<'a> {
             self.take(bytes.len())?;
             return Ok(Some(bytes));
         }
-        match find(&self.dir, &lumit_ingress::unescape(uri)) {
+        self.open(&lumit_ingress::unescape(uri), uri)
+    }
+
+    pub fn fetch_beside(&mut self, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        self.open(relative(&lumit_ingress::unescape(uri)), uri)
+    }
+
+    fn open(&mut self, named: &str, uri: &str) -> Result<Option<Vec<u8>>, SceneError> {
+        match find(&self.dir, named) {
             Some(file) => self.read_file(&file).map(Some),
             None => {
                 self.missing.push(uri.to_string());
@@ -126,6 +142,14 @@ impl<'a> Reader<'a> {
             height: picture.height(),
             rgba8: picture.into_raw(),
         }))
+    }
+}
+
+pub(crate) fn relative(named: &str) -> &str {
+    if named.contains(':') || named.starts_with(['/', '\\']) {
+        named.rsplit(['/', '\\']).next().unwrap_or(named)
+    } else {
+        named
     }
 }
 

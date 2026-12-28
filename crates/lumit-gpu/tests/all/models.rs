@@ -493,13 +493,13 @@ fn a_posed_model_draws_and_casts_as_its_pose_has_it() {
     let take = rig.clips.first().expect("the take");
     let at = |t: f64| pose(&rig, Some((take, t)), &[]);
     let (start, bent) = (at(0.0), at(1.0));
-    let draw = |poses: &[lumit_scene::pose::Pose]| {
+    let draw_of = |rig: &Arc<lumit_scene::ModelScene>, poses: &[lumit_scene::pose::Pose]| {
         let shutter = vec![model_to_comp; if poses.len() > 1 { poses.len() } else { 0 }];
         let picture = lease
             .fx()
             .model(
                 &lease,
-                &rig,
+                rig,
                 &ModelView {
                     comp: (W, H),
                     render_scale: 1.0,
@@ -529,6 +529,7 @@ fn a_posed_model_draws_and_casts_as_its_pose_has_it() {
             .readback_linear_f32(&lease, &picture.colour)
             .unwrap()
     };
+    let draw = |poses: &[lumit_scene::pose::Pose]| draw_of(&rig, poses);
     let middle = |px: &[f32]| {
         let (mut sum, mut total) = (0.0, 0.0);
         for (i, p) in px.chunks_exact(4).enumerate() {
@@ -554,6 +555,14 @@ fn a_posed_model_draws_and_casts_as_its_pose_has_it() {
         draw(std::slice::from_ref(&bent)),
         "the same moment again"
     );
+    let mut long = (*rig).clone();
+    let targets = &mut long.meshes[0].primitives[0].morph_targets;
+    *targets = vec![targets[0].clone(); 2400];
+    let mut far = bent.clone();
+    far.weights = vec![0.0; 2400];
+    far.weights[1500] = bent.weights[0];
+    let far = draw_of(&Arc::new(long), &[far]);
+    assert_eq!(posed, far, "one shape among more than the card keeps");
     let smear = draw(&[start.clone(), bent.clone()]);
     let half = |px: &[f32]| {
         px.chunks_exact(4)

@@ -60,7 +60,7 @@ const KEPT_BYTES: usize = 2 << 30;
 /// A file by its path, the stamp it had when it was read and the Blender
 /// choices made by then, so a model saved over is read again, and so is one
 /// that wanted a Blender once one is picked.
-type Key = (PathBuf, u64, Option<SystemTime>, u64);
+type Key = (PathBuf, u64, Option<SystemTime>, u64, bool);
 
 /// A read that failed is kept too, so a broken file isn't read every frame.
 struct Kept(Option<Arc<ModelScene>>);
@@ -356,7 +356,8 @@ fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
     };
     let path = PathBuf::from(f.media.on_disk());
     let (len, at) = MediaSource::file(&path).stamp_now()?;
-    Some((path, len, Some(at), lumit_scene::blender::choices()))
+    let ours = f.interpretation.read_by_lumit;
+    Some((path, len, Some(at), lumit_scene::blender::choices(), ours))
 }
 
 /// What reading `key` came to, `None` when it hasn't been read. A file saved
@@ -437,6 +438,11 @@ pub fn known_still(doc: &Document, item: Uuid) -> bool {
         .and_then(|key| kept(&key))
         .flatten()
         .is_some_and(|scene| scene.clips.is_empty())
+}
+
+pub fn read_by_lumit(doc: &Document, item: Uuid) -> bool {
+    let key = key_of(doc, item);
+    key.is_some_and(|key| key.4 || kept(&key).flatten().is_some_and(|scene| scene.ours))
 }
 
 /// How far along the ray from `origin` by `direction`, in its layer's pixels,
@@ -557,7 +563,7 @@ fn read_and_keep(key: Key) -> Option<Arc<ModelScene>> {
     let cache = lumit_project::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("models");
-    let read = lumit_scene::read(&key.0, lumit_ingress::Limits::MODEL, &cache, &stop);
+    let read = lumit_scene::read(&key.0, key.4, lumit_ingress::Limits::MODEL, &cache, &stop);
     // A read stopped part way says nothing about the file, so it isn't kept.
     if matches!(read, Err(lumit_scene::SceneError::Cancelled)) {
         return None;
@@ -678,6 +684,7 @@ mod tests {
             1,
             None,
             lumit_scene::blender::choices(),
+            false,
         );
         KEPT.lock()
             .unwrap()

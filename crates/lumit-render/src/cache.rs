@@ -250,7 +250,11 @@ impl Stamper<'_> {
                     true => 0,
                     false => lt.to_bits(),
                 };
-                return Some((format!("model#{path}#{stamp:?}#{chosen}"), frame));
+                let ours = match crate::model::read_by_lumit(self.doc, item) {
+                    true => "#ours",
+                    false => "",
+                };
+                return Some((format!("model#{path}#{stamp:?}#{chosen}{ours}"), frame));
             }
         }
         // The same proxy resolution point the decode planner goes through

@@ -109,7 +109,7 @@ pub fn state(source: &Path) -> Option<State> {
     STATES.lock().ok()?.as_ref()?.get(source).cloned()
 }
 
-fn set_state(source: &Path, state: Option<State>) {
+pub(crate) fn set_state(source: &Path, state: Option<State>) {
     if let Ok(mut states) = STATES.lock() {
         let states = states.get_or_insert_with(HashMap::new);
         match state {

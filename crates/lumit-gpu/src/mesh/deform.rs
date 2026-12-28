@@ -52,20 +52,44 @@ pub(super) struct Plan {
     influences: Vec<Influence>,
     targets: Vec<[f32; 4]>,
     total: u32,
+    flowing: Option<Flowing>,
+}
+
+struct Flowing {
+    scene: Weak<ModelScene>,
+    parts: Vec<(usize, usize)>,
+}
+
+pub(super) const MOST_KEPT: u64 = 256 << 20;
+
+fn target_bytes(scene: &ModelScene) -> u64 {
+    let parts = scene.meshes.iter().flat_map(|m| &m.primitives);
+    let targets = parts.map(|p| p.positions.len() as u64 * p.morph_targets.len() as u64);
+    targets.sum::<u64>() * 48
 }
 
 impl Plan {
     /// `base` finds where each mesh's primitive starts in the vertices at
     /// rest, `None` for one that isn't drawn. A part too large to number is
     /// left at rest.
-    pub(super) fn new(scene: &ModelScene, base: impl Fn(usize, usize) -> Option<i32>) -> Self {
+    pub(super) fn new(
+        scene: &Arc<ModelScene>,
+        most_kept: u64,
+        base: impl Fn(usize, usize) -> Option<i32>,
+    ) -> Self {
         let mut first_joint = Vec::with_capacity(scene.skins.len());
         let mut joints = 0u32;
         for skin in &scene.skins {
             first_joint.push(joints);
             joints += skin.joints.len().min(skin.inverse_bind.len()) as u32;
         }
-        let mut plan = Self::default();
+        let mut plan = Self {
+            flowing: (target_bytes(scene) > most_kept).then(|| Flowing {
+                scene: Arc::downgrade(scene),
+                parts: Vec::new(),
+            }),
+            ..Self::default()
+        };
         // A primitive two nodes draw shares its numbers.
         let mut influences_at = HashMap::new();
         let mut targets_at = HashMap::new();
@@ -93,9 +117,19 @@ impl Plan {
                         .or_insert_with(|| plan.add_influences(p)),
                     None => 0,
                 };
-                let target_first = *targets_at
-                    .entry((m, i))
-                    .or_insert_with(|| plan.add_targets(p));
+                let target_first = match &mut plan.flowing {
+                    Some(flowing) => {
+                        flowing.parts.push((m, i));
+                        0
+                    }
+                    None => *targets_at.entry((m, i)).or_insert_with(|| {
+                        let first = plan.targets.len() as u32;
+                        for t in &p.morph_targets {
+                            add_target(&mut plan.targets, p, t);
+                        }
+                        first
+                    }),
+                };
                 let out_first = plan.total;
                 plan.slots.insert(
                     (k, i),
@@ -138,24 +172,6 @@ impl Plan {
                     weights,
                 }
             }));
-        first
-    }
-
-    fn add_targets(&mut self, p: &lumit_scene::Primitive) -> u32 {
-        let first = self.targets.len() as u32;
-        let four = |v: Option<&[f32; 3]>| {
-            let v = v.copied().unwrap_or_default();
-            [v[0], v[1], v[2], 0.0]
-        };
-        for t in &p.morph_targets {
-            for i in 0..p.positions.len() {
-                self.targets.extend([
-                    four(t.positions.get(i)),
-                    four(t.normals.get(i)),
-                    four(t.tangents.get(i)),
-                ]);
-            }
-        }
         first
     }
 
@@ -217,9 +233,50 @@ impl Plan {
             influences: storage("mesh-influences", bytemuck::cast_slice(&self.influences)),
             targets: storage("mesh-targets", bytemuck::cast_slice(&self.targets)),
             jobs: self.jobs,
+            flowing: self.flowing,
             one,
             posed: Mutex::new(None),
         })
+    }
+}
+
+fn add_target(
+    targets: &mut Vec<[f32; 4]>,
+    p: &lumit_scene::Primitive,
+    t: &lumit_scene::MorphTarget,
+) {
+    let four = |v: Option<&[f32; 3]>| {
+        let v = v.copied().unwrap_or_default();
+        [v[0], v[1], v[2], 0.0]
+    };
+    for i in 0..p.positions.len() {
+        targets.extend([
+            four(t.positions.get(i)),
+            four(t.normals.get(i)),
+            four(t.tangents.get(i)),
+        ]);
+    }
+}
+
+impl Flowing {
+    fn gather(&self, poses: &[Pose], jobs: &mut [Job]) -> Option<(Vec<[f32; 4]>, Vec<usize>)> {
+        let scene = self.scene.upgrade()?;
+        let (mut targets, mut wanted) = (Vec::new(), Vec::new());
+        for (job, &(m, i)) in jobs.iter_mut().zip(&self.parts) {
+            let p = scene.meshes.get(m)?.primitives.get(i)?;
+            let first = job.weight_first as usize;
+            job.target_first = targets.len() as u32;
+            job.weight_first = wanted.len() as u32;
+            for (k, t) in p.morph_targets.iter().enumerate() {
+                let weight = |pose: &Pose| pose.weights.get(first + k).copied();
+                if poses.iter().any(|pose| weight(pose).unwrap_or(0.0) != 0.0) {
+                    add_target(&mut targets, p, t);
+                    wanted.push(first + k);
+                }
+            }
+            job.target_count = wanted.len() as u32 - job.weight_first;
+        }
+        Some((targets, wanted))
     }
 }
 
@@ -237,6 +294,7 @@ pub(crate) struct Deforms {
     influences: wgpu::Buffer,
     targets: wgpu::Buffer,
     jobs: Vec<Job>,
+    flowing: Option<Flowing>,
     one: u64,
     /// The buffer poses are written to, kept from one draw to the next, and
     /// how many it holds.
@@ -348,6 +406,16 @@ impl MeshFx {
         let limits = ctx.device.limits();
         let stride =
             wgpu::util::align_to(d.one, u64::from(limits.min_storage_buffer_offset_alignment));
+        let mut jobs = d.jobs.clone();
+        let flowed = match &d.flowing {
+            Some(flowing) => {
+                let (targets, wanted) = flowing.gather(poses, &mut jobs)?;
+                let bytes = std::mem::size_of_val(targets.as_slice()) as u64;
+                (bytes <= u64::from(limits.max_storage_buffer_binding_size)).then_some(())?;
+                Some((targets, wanted))
+            }
+            None => None,
+        };
         let wanted = poses.len() as u64;
         let kept = d.posed.lock().ok().and_then(|mut k| k.take());
         let written = match kept.filter(|k| k.stride == stride && k.poses >= wanted) {
@@ -375,7 +443,11 @@ impl MeshFx {
         };
         let (layout, pipeline) = self.deform_pipeline(&ctx.device);
         let palette_len = poses.first().map_or(0, |p| p.palette.len()).max(1);
-        let weights_len = poses.first().map_or(0, |p| p.weights.len()).max(1);
+        let weights_len = match &flowed {
+            Some((_, wanted)) => wanted.len(),
+            None => poses.first().map_or(0, |p| p.weights.len()),
+        }
+        .max(1);
         let mut palette = Vec::with_capacity(palette_len * poses.len());
         let mut weights = Vec::with_capacity(weights_len * poses.len());
         // Each pose's run a fixed length, and never empty, which the card
@@ -383,7 +455,13 @@ impl MeshFx {
         for (k, pose) in poses.iter().enumerate() {
             palette.extend(pose.palette.iter().map(Mat4::to_cols_array_2d));
             palette.resize(palette_len * (k + 1), [[0.0; 4]; 4]);
-            weights.extend_from_slice(&pose.weights);
+            match &flowed {
+                Some((_, wanted)) => {
+                    let weight = |&k: &usize| pose.weights.get(k).copied().unwrap_or(0.0);
+                    weights.extend(wanted.iter().map(weight));
+                }
+                None => weights.extend_from_slice(&pose.weights),
+            }
             weights.resize(weights_len * (k + 1), 0.0f32);
         }
         let storage = |label, bytes: &[u8]| {
@@ -396,19 +474,24 @@ impl MeshFx {
         };
         let palette = storage("mesh-palette", bytemuck::cast_slice(&palette));
         let weights = storage("mesh-weights", bytemuck::cast_slice(&weights));
+        let flowed = flowed.map(|(targets, _)| match targets.is_empty() {
+            true => storage("mesh-targets", &[0; 64]),
+            false => storage("mesh-targets", bytemuck::cast_slice(&targets)),
+        });
+        let targets = flowed.as_ref().unwrap_or(&d.targets);
         // A job's numbers for each pose, its palette and weights further along
         // each time.
         let align = u64::from(limits.min_uniform_buffer_offset_alignment);
         let job_stride = wgpu::util::align_to(std::mem::size_of::<Job>() as u64, align);
-        let mut uniforms = vec![0u8; (job_stride as usize) * d.jobs.len() * poses.len()];
+        let mut uniforms = vec![0u8; (job_stride as usize) * jobs.len() * poses.len()];
         for k in 0..poses.len() {
-            for (j, job) in d.jobs.iter().enumerate() {
+            for (j, job) in jobs.iter().enumerate() {
                 let job = Job {
                     palette_first: job.palette_first + (k * palette_len) as u32,
                     weight_first: job.weight_first + (k * weights_len) as u32,
                     ..*job
                 };
-                let at = (k * d.jobs.len() + j) * job_stride as usize;
+                let at = (k * jobs.len() + j) * job_stride as usize;
                 uniforms[at..][..std::mem::size_of::<Job>()]
                     .copy_from_slice(bytemuck::bytes_of(&job));
             }
@@ -437,7 +520,7 @@ impl MeshFx {
                         ),
                         entry(1, model.vertices.as_entire_binding()),
                         entry(2, d.influences.as_entire_binding()),
-                        entry(3, d.targets.as_entire_binding()),
+                        entry(3, targets.as_entire_binding()),
                         entry(4, palette.as_entire_binding()),
                         entry(5, weights.as_entire_binding()),
                         entry(
@@ -460,8 +543,8 @@ impl MeshFx {
             });
             pass.set_pipeline(pipeline);
             for (k, group) in groups.iter().enumerate() {
-                for (j, job) in d.jobs.iter().enumerate() {
-                    let at = (k * d.jobs.len() + j) as u64 * job_stride;
+                for (j, job) in jobs.iter().enumerate() {
+                    let at = (k * jobs.len() + j) as u64 * job_stride;
                     pass.set_bind_group(0, group, &[at as u32]);
                     pass.dispatch_workgroups(job.count.div_ceil(64), 1, 1);
                 }
