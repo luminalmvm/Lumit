@@ -119,6 +119,7 @@ import '../panels/retime_commands.dart'
         retimeClips,
         retimeTargets,
         reverseRow,
+        speedGraphRow,
         toggleClipRetime;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
@@ -1981,6 +1982,9 @@ List<MenuSection> lumitMenus(
             // click. One submenu, as on a layer's right-click, so the menu fits
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [
+              MenuEntry(l10n.tipSpeedGraph, speedGraphRow(context, ui),
+                  action: 'layer.retime.speed'),
+              MenuEntry.divider(),
               MenuEntry(
                   timingClips.isEmpty ? (timingLayer?.info.retime == null
                       ? l10n.menuEnableRetime : l10n.menuDisableRetime) : timingOff

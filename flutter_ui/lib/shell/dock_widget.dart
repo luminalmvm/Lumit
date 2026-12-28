@@ -1393,12 +1393,7 @@ class _DragController extends ChangeNotifier {
     for (final id in panes) {
       final context = tabKeys[id]?.currentContext;
       final hit = _hit(context);
-      if (context == null ||
-          hit == null ||
-          _hit(context.findAncestorStateOfType<ScrollableState>()?.context) ==
-              null) {
-        continue;
-      }
+      if (context == null || hit == null || _scrolledAway(context)) continue;
       hoveredPanel = id;
       dropPosition = DropPosition.stack;
       final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -1406,14 +1401,18 @@ class _DragController extends ChangeNotifier {
       return true;
     }
     for (final id in panes) {
-      if (_hit(headerKey(id).currentContext) == null) continue;
+      final header = headerKey(id).currentContext;
+      if (header == null || _hit(header) == null || _scrolledAway(header)) {
+        continue;
+      }
       hoveredPanel = id;
       dropPosition = DropPosition.stack;
       return true;
     }
     for (final id in panes) {
-      final hit = _hit(paneKey(id).currentContext);
-      if (hit == null) continue;
+      final body = paneKey(id).currentContext;
+      final hit = _hit(body);
+      if (body == null || hit == null || _scrolledAway(body)) continue;
       hoveredPanel = id;
       dropPosition = _positionIn(hit.rect, hit.point);
       if (id == dragged &&
@@ -1423,6 +1422,11 @@ class _DragController extends ChangeNotifier {
       return true;
     }
     return false;
+  }
+
+  bool _scrolledAway(BuildContext context) {
+    final list = context.findAncestorStateOfType<ScrollableState>()?.context;
+    return list != null && _hit(list) == null;
   }
 
   /// [context]'s box and the pointer, both in logical pixels of the view the
@@ -2814,7 +2818,7 @@ void _showPaneMenu(
   );
 }
 
-/// Every panel in the groups the workspaces fall into: the Edit five, colour,
+/// Every panel in the groups the workspaces fall into: Compositing's, colour,
 /// nodes, sound, the Cut timeline, type, and the rest. Window ▸ Panels and
 /// Add panel both list them so. An extension's panel is listed by the
 /// extension; the debug panel once Help has switched it on in [root].
@@ -2883,12 +2887,14 @@ Widget _addPanelMenu(_DockWidgetState dock, PaneId beside, VoidCallback dismiss)
 /// it a divider stops, the same as a seam stops at a panel's own minimum.
 const double _stackMinBody = 48;
 
+const double _stackShortBody = 160;
+
 /// A group drawn as a stack: every panel under its own header, twirled open or
 /// shut, the open ones sharing the height between them.
 ///
 /// Every body stays mounted whether it is open or not, for the reason a hidden
 /// tab does: a panel's scroll, twirls and half-typed text survive being shut.
-class _StackGroup extends StatelessWidget {
+class _StackGroup extends StatefulWidget {
   final DockTabs tabs;
   final PanelBuilder buildPanel;
   final VoidCallback onChanged;
@@ -2909,10 +2915,55 @@ class _StackGroup extends StatelessWidget {
   });
 
   @override
+  State<_StackGroup> createState() => _StackGroupState();
+}
+
+class _StackGroupState extends State<_StackGroup> {
+  final ScrollController _scroll = ScrollController();
+  final Map<PaneId, (double, double)> _spans = {};
+  Set<PaneId>? _wasOpen;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _bringIntoSight(PaneId pane) {
+    final span = _spans[pane];
+    if (!mounted || span == null || !_scroll.hasClients) return;
+    final at = _scroll.position;
+    final (top, bottom) = span;
+    final room = at.viewportDimension;
+    final to = top < at.pixels || bottom - top > room
+        ? top
+        : max(at.pixels, bottom - room);
+    if (to != at.pixels) {
+      at.jumpTo(to.clamp(at.minScrollExtent, at.maxScrollExtent));
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _StackGroup(
+      :tabs,
+      :buildPanel,
+      :onChanged,
+      :onResized,
+      :activePanel,
+      :drag,
+      :onClose,
+    ) = widget;
     final t = ThemeScope.of(context).theme;
     final panes = [for (final c in tabs.children) c.id];
     final open = [for (final p in panes) if (tabs.isOpen(p)) p];
+    if (_wasOpen case final was?) {
+      if (open.where((p) => !was.contains(p)).lastOrNull case final opened?) {
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _bringIntoSight(opened));
+      }
+    }
+    _wasOpen = open.toSet();
     final hit = t.tokens.tileGap < 7.0 ? 7.0 : t.tokens.tileGap;
     final total = open.fold<double>(0, (sum, p) => sum + tabs.shareOf(p));
 
@@ -2924,11 +2975,13 @@ class _StackGroup extends StatelessWidget {
         color: t.m.panel,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final shared = (constraints.maxHeight -
+            final shared = max(
+                constraints.maxHeight -
                     panes.length * t.density.headerStrip -
-                    (open.isEmpty ? 0 : open.length - 1) * hit)
-                .clamp(0.0, double.infinity);
+                    (open.isEmpty ? 0 : open.length - 1) * hit,
+                open.length * _stackShortBody);
             final children = <Widget>[];
+            var y = 0.0;
             for (final (i, pane) in panes.indexed) {
               final isOpen = tabs.isOpen(pane);
               final above = i == 0 ? null : panes[i - 1];
@@ -2942,7 +2995,9 @@ class _StackGroup extends StatelessWidget {
                 lineAbove: lineAbove,
                 drag: drag,
                 onToggle: () {
-                  tabs.setOpen(pane, !isOpen);
+                  final keys = HardwareKeyboard.instance;
+                  tabs.setOpen(pane, !isOpen,
+                      keepOthers: keys.isMetaPressed || keys.isControlPressed);
                   if (!isOpen) {
                     tabs.active = tabs.children.indexWhere((c) => c.id == pane);
                     activePanel.value = pane;
@@ -2965,6 +3020,9 @@ class _StackGroup extends StatelessWidget {
               // running under it.
               final height =
                   isOpen ? shared * tabs.shareOf(pane) / total : 0.0;
+              final end = y + t.density.headerStrip + height;
+              _spans[pane] = (y, end);
+              y = end;
               children.add(SizedBox(
                 key: ValueKey<PaneId>(pane),
                 height: height,
@@ -2987,6 +3045,7 @@ class _StackGroup extends StatelessWidget {
               ));
               final next = open.indexOf(pane) + 1;
               if (isOpen && next < open.length) {
+                y += hit;
                 final below = open[next];
                 children.add(_Divider(
                   key: ValueKey<(String, PaneId)>(('stack-seam', pane)),
@@ -3014,13 +3073,9 @@ class _StackGroup extends StatelessWidget {
                 ));
               }
             }
-            // A stack shorter than its own headers clips the last of them
-            // rather than overflowing.
-            return ClipRect(
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(children: children),
-              ),
+            return SingleChildScrollView(
+              controller: _scroll,
+              child: Column(children: children),
             );
           },
         ),
