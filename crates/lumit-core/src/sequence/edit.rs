@@ -426,3 +426,7 @@ pub fn select(rows: &[Row], requested: &[Uuid], linked: bool) -> Result<Resolved
     }
     Ok(Resolved { targets, locations })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

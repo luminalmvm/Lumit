@@ -48,7 +48,7 @@ PBR Neutral curve and AgX as published for three.js.
 | **Tilt y** | Slider | -60 to 60; down to -89 and up to 89 | -25 | Degrees |
 | **Spin** | Slider | -180 to 180; any value by typing | 0 | Degrees |
 | **Auto tilt** | Slider | 0 to 25; up to 90 | 0 | Degrees |
-| **Auto tilt speed (Hz)** | Slider | 0 to 2; up to 30 | 0.25 | - |
+| **Auto tilt frequency (Hz)** | Slider | 0 to 2; up to 30 | 0.25 | - |
 | **Follow layer rotation** | Dropdown | Off · On | Off | - |
 | **Motion blur** | Slider | 0 to 100 | 50 | Per cent |
 | **Sheet width (mm)** | Slider | 20 to 1000; down to 1 and higher | 90 | - |
@@ -187,7 +187,7 @@ PBR Neutral curve and AgX as published for three.js.
 
 In the Effect Controls panel:
 
-- **Tilt** groups **Tilt x**, **Tilt y**, **Spin**, **Auto tilt**, **Auto tilt speed (Hz)**, **Follow layer rotation**, **Motion blur**.
+- **Tilt** groups **Tilt x**, **Tilt y**, **Spin**, **Auto tilt**, **Auto tilt frequency (Hz)**, **Follow layer rotation**, **Motion blur**.
 - **Sheet** groups **Sheet width (mm)**, **View distance (m)**, and starts closed.
 - **Grating** groups **Pitch (nm)**, **Groove angle**, **Pattern**, **Centre X**, **Centre Y**, **Depth (nm)**, **Coverage**, **Fan**, **Softness**, **Orientation jitter**, **Pitch jitter**, **Lacquer index**.
 - **Vortex** groups **Swirl (mm)**, **Turn**, **Bands**, **Band contrast**, and appears while **Material** is Vortex.
@@ -334,7 +334,7 @@ whichever is chosen.
 - **Spin** turns the grooves within the sheet.
 - **Auto tilt** is how far the sheet wobbles by itself. Straight grooves swing mostly about
   their own axis. Every other pattern traces a slow ellipse.
-- **Auto tilt speed (Hz)** is how many times a second the wobble swings. It runs on the
+- **Auto tilt frequency (Hz)** is how many times a second the wobble swings. It runs on the
   layer's own time.
 - **Follow layer rotation** adds a 3D layer's own rotation, its parents' and the active
   camera's view to the tilt. A 2D layer's rotation leaves the tilt alone.

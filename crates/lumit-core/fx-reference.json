@@ -1339,7 +1339,7 @@
         },
         {
           "id": "flicker_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 8.0,
@@ -8287,7 +8287,7 @@
         },
         {
           "id": "speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 12.0,
@@ -9939,7 +9939,7 @@
         },
         {
           "id": "scanline_roll",
-          "label": "Roll speed",
+          "label": "Roll frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -12161,7 +12161,7 @@
         },
         {
           "id": "wave_speed",
-          "label": "Wave speed",
+          "label": "Wave frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -12329,7 +12329,7 @@
         },
         {
           "id": "wave_speed",
-          "label": "Wave speed",
+          "label": "Wave frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -16872,7 +16872,7 @@
         },
         {
           "id": "flicker_speed",
-          "label": "Flicker speed",
+          "label": "Flicker frequency",
           "kind": "float",
           "unit": "raw",
           "default": 12.0,
@@ -16936,7 +16936,7 @@
         },
         {
           "id": "distortion_speed",
-          "label": "Evolution speed",
+          "label": "Evolution frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.0,
@@ -20530,7 +20530,7 @@
         },
         {
           "id": "emitter_orbit_speed",
-          "label": "Emitter orbit speed",
+          "label": "Emitter orbit frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -21856,7 +21856,7 @@
         },
         {
           "id": "flake_spin",
-          "label": "Flake turn speed",
+          "label": "Flake turn frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.7,
@@ -22277,7 +22277,7 @@
         },
         {
           "id": "turbulence_evolve",
-          "label": "Turbulence change speed",
+          "label": "Turbulence change frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.4,
@@ -34548,7 +34548,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -35484,7 +35484,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -36905,7 +36905,7 @@
         },
         {
           "id": "noise_speed",
-          "label": "Noise speed",
+          "label": "Noise frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,
@@ -48272,7 +48272,7 @@
         },
         {
           "id": "weave_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 1.5,
@@ -50239,7 +50239,7 @@
         },
         {
           "id": "auto_tilt_speed",
-          "label": "Auto tilt speed (Hz)",
+          "label": "Auto tilt frequency (Hz)",
           "kind": "float",
           "unit": "raw",
           "default": 0.25,
@@ -52835,7 +52835,7 @@
         },
         {
           "id": "auto_tilt_speed",
-          "label": "Auto tilt speed (Hz)",
+          "label": "Auto tilt frequency (Hz)",
           "kind": "float",
           "unit": "raw",
           "default": 0.25,
@@ -55914,7 +55914,7 @@
         },
         {
           "id": "warp_speed",
-          "label": "Speed",
+          "label": "Frequency",
           "kind": "float",
           "unit": "raw",
           "default": 0.0,

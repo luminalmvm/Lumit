@@ -535,9 +535,17 @@ fn an_imported_point_reads_as_a_pair() {
     };
     set_controls(&mut place, &[half("x", 3.0), half("y", 4.0)]);
     layer.effects.push(place);
+    layer
+        .effects
+        .push(crate::fx::builtins::instantiate("wave_warp").unwrap());
     let read = |source: &str| evaluate_in(Language::JavaScript, source, Some(on_rig(&rig, 0.0)));
     assert_eq!(read("effect(\"Place\")(\"Where\")[1]"), 4.0);
     assert_eq!(read("effect(\"Place\")(\"Where x\")"), 3.0);
+    for name in ["Wave frequency", "Wave Speed"] {
+        assert_eq!(read(&format!("effect(\"Wave warp\")(\"{name}\")")), 1.0);
+    }
+    let both = ["Frequency", "Speed"];
+    assert_eq!(crate::fx::names::label_now(both, "speed"), "speed");
 }
 
 #[test]

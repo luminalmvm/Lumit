@@ -313,7 +313,7 @@ pub struct EnergyLine {
 
     /// Dips a second.
     #[slider(
-        label = "Flicker speed",
+        label = "Flicker frequency",
         min = 0.0,
         max = 30.0,
         default = 12.0,
@@ -378,7 +378,7 @@ pub struct EnergyLine {
 
     /// How fast the noise changes, a second.
     #[slider(
-        label = "Evolution speed",
+        label = "Evolution frequency",
         min = 0.0,
         max = 10.0,
         default = 1.0,

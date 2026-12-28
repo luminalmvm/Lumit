@@ -21,6 +21,20 @@ pub fn name_of(inst: &EffectInstance) -> std::borrow::Cow<'_, str> {
     }
 }
 
+pub fn label_now<'a>(labels: impl IntoIterator<Item = &'a str>, name: &'a str) -> &'a str {
+    let now = name.to_ascii_lowercase().replace("speed", "frequency");
+    let mut found = name;
+    for label in labels {
+        if label.eq_ignore_ascii_case(name) {
+            return name;
+        }
+        if label.eq_ignore_ascii_case(&now) {
+            found = label;
+        }
+    }
+    found
+}
+
 /// Give each of `copies` a name no effect in `stack` or an earlier copy has,
 /// "Glow 2" for a second Glow. A copy whose name is still free keeps it.
 pub fn name_copies(stack: &[EffectInstance], copies: &mut [EffectInstance]) {
