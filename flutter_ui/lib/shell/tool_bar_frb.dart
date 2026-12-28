@@ -1659,18 +1659,6 @@ class _ToolButtonState extends State<_ToolButton> {
   /// be told from a hover.
   bool? _wasActive;
 
-  DateTime? _pressed;
-
-  void _press(ToolMode member) {
-    final now = DateTime.now();
-    final last = _pressed;
-    final again = widget.group == ToolGroup.shape &&
-        last != null &&
-        now.difference(last) < const Duration(milliseconds: 300);
-    _pressed = again ? null : now;
-    again ? widget.tools.makeFullShape() : widget.tools.select(member);
-  }
-
   @override
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
@@ -1713,7 +1701,7 @@ class _ToolButtonState extends State<_ToolButton> {
         onExit: (_) => setState(() => _hover = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => _press(member) : null,
+          onTap: enabled ? () => widget.tools.select(member) : null,
           onLongPress:
               enabled && members.length > 1 ? () => _openFlyout(context) : null,
           onSecondaryTapUp: (d) => _openMenu(context, d.globalPosition),
