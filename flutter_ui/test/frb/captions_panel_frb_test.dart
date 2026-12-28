@@ -286,6 +286,15 @@ void main() {
       await theirs(() => layer.removeCues(cues: [1]));
       expect(box, findsNothing);
       expect(texts(), ['Two', 'Four']);
+
+      p.uiState.captionSelection.choose(layer.internallayerId, {1});
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'Away'));
+      await tester.pump();
+      await theirs(() => layer.removeCues(cues: [0]));
+      p.uiState.setSelectedComp(comp);
+      p.uiState.model.refresh();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(p.uiState.captionSelection.cues, {0});
     });
   }, skip: !engineAvailable);
 }

@@ -1,5 +1,5 @@
 use crate::{wire::file_name, Dropped, MAX_DROPPED};
-use lumit_core::model::{MediaRef, ProjectItem};
+use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
 use lumit_core::{model::Document, ops::Op};
 use lumit_project::moved::{resolve_among, MovedFiles};
 use lumit_project::{comp_size_is_sane, fingerprint_path, resolve_all_media, Resolved};
@@ -225,11 +225,12 @@ fn let_go(by: (Uuid, Use), had: Option<&MediaRef>) {
 }
 
 fn same_content(own: &MediaRef, media: &MediaRef) -> bool {
-    let print = own.fingerprint.clone();
-    let print = print.or_else(|| fingerprint_path(Path::new(&own.absolute_path)).ok());
-    print
-        .zip(media.fingerprint.as_ref())
-        .is_some_and(|(own, media)| own.likely_same_content(media))
+    let Some(theirs) = &media.fingerprint else {
+        return false;
+    };
+    let same = |own: &Fingerprint| own.likely_same_content(theirs);
+    let now = || fingerprint_path(Path::new(&own.absolute_path));
+    own.fingerprint.as_ref().is_some_and(same) || now().is_ok_and(|own| same(&own))
 }
 
 /// Keep the path this machine already has when the peer means the same file.

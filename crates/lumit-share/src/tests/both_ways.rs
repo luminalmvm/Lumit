@@ -320,6 +320,16 @@ fn a_change_of_file_on_one_machine_never_loses_the_others_own() {
     assert!(missing(&hosted.snapshot(), CLIP), "it is another clip");
     joined.undo().unwrap();
     kept("each has its own clip back");
+
+    for machine in [&one, &other] {
+        std::fs::write(machine.0.join("clip.mov"), "rendered again").unwrap();
+    }
+    let media = Box::new(other.media("clip.mov"));
+    joined.commit(Op::SetMediaRef { id: CLIP, media }).unwrap();
+    until("the host hears the clip was rendered again", || {
+        print(&hosted) == print(&joined)
+    });
+    kept("each has its own copy of the new render");
     drop(host);
     std::fs::remove_dir_all(&root).unwrap();
 }

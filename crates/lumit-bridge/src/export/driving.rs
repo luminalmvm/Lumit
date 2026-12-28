@@ -774,8 +774,8 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
     };
     let doc = doc.clone();
     drop(guard);
-    let open = crate::closing::is_open;
-    let kept = (!open(doc.id)).then(|| ExportAnalyses::on_disk(open));
+    let kept = (!crate::closing::is_open(doc.id))
+        .then(|| ExportAnalyses::on_disk(crate::closing::shares_items));
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let at = place(&guard)?;
     let new = guard.next_id;

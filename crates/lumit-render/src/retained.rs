@@ -13,7 +13,7 @@ pub struct ExportAnalyses {
     pub(crate) cameras: HashMap<Uuid, Vec<Arc<track::Solved>>>,
     pub(crate) planar: HashMap<Uuid, Arc<track::PlanarSolved>>,
     points: Arc<Points>,
-    on_disk: Option<fn(Uuid) -> bool>,
+    on_disk: Option<fn(&Document) -> bool>,
 }
 
 thread_local! {
@@ -54,7 +54,7 @@ impl ExportAnalyses {
     }
 
     #[must_use]
-    pub fn on_disk(open: fn(Uuid) -> bool) -> Arc<Self> {
+    pub fn on_disk(open: fn(&Document) -> bool) -> Arc<Self> {
         Arc::new(Self {
             on_disk: Some(open),
             ..Self::default()
@@ -67,7 +67,7 @@ impl ExportAnalyses {
         };
         crate::sent::warm(doc);
         let read = Self::new(doc);
-        if !open(doc.id) {
+        if !open(doc) {
             track::forget(&track::owned_ids(doc));
             planes::forget(&planes::owned_ids(doc));
             roto::forget_document(doc);

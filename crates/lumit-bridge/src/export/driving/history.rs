@@ -94,7 +94,7 @@ impl Queue {
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
-                kept: Some(ExportAnalyses::on_disk(crate::closing::is_open)),
+                kept: Some(ExportAnalyses::on_disk(crate::closing::shares_items)),
                 comp_name: job.comp_name,
                 source: Source::Document(doc),
                 comp: job.comp,
