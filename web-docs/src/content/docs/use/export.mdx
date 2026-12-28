@@ -8,7 +8,7 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 
 **Export** writes a composition out as a file. The Export workspace keeps the settings,
-Viewer, queue and timeline together. A composition written as shapes and keys rather than pixels is
+Viewer, queue and [Export timeline](#export-timeline) together. A composition written as shapes and keys rather than pixels is
 [Lottie and SVG](/use/lottie-and-svg/).
 
 ## Export workspace
@@ -32,9 +32,11 @@ If the encoder falls behind, the original stays visible. Pause to inspect the
 current frame in more detail. Changing a setting refreshes the comparison.
 A short sample can compress differently from a long file.
 
-When a queued composition starts, the Export page opens its timeline and Viewer.
+When a queued composition starts, the Viewer and the Export timeline show it.
 For local picture exports the playhead follows the frame being written. If the
-export runs faster than the display, the Viewer shows the latest frame.
+export runs faster than the display, the Viewer shows the latest frame. Moving the
+playhead or choosing another file stops following. Click the row being exported to
+follow it again.
 You can switch to another workspace to keep editing while the queue runs.
 Return to **Export** to follow the current composition again.
 
@@ -49,6 +51,26 @@ output. **Dismiss** clears the strip and keeps the finished rows.
 Choose **Schedule queue** for a delayed start. Set the local hour and minute
 and check the date before applying. Keep Lumit open. **Cancel schedule** leaves
 the jobs waiting. Changing which jobs are waiting cancels the schedule.
+
+## Export timeline
+
+The Export timeline shows the finished frames and the mixed sound of the file chosen
+last, in **Export settings** or in the queue. **No sound** stands in for the sound when
+the composition has none. Layers can't be edited here.
+
+- Drag **Start** or **End** to export part of the composition. With either selected, the
+  arrow keys move it one frame, and ten with `Shift`. `Home` and `End` move it to the first
+  or last frame of the composition.
+- Click a named region above the frames to export only that. Click it again for the whole
+  composition.
+- Click a waiting row in the queue to see it here. **Start** and **End** then trim that row
+  and nothing else. A row that is being exported or has finished can't be trimmed.
+- While a file is exported, what is done is lit and the rest is dimmed.
+
+**Edit in** names the workspace the composition was last edited in, and opens it at the
+same frame. Return to **Export** for the same file.
+
+To use another timeline here, open it from the **Window** menu and dock it.
 
 ## Export a composition
 

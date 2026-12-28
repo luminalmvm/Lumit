@@ -18,53 +18,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 
+import 'export_harness.dart';
 import 'frb_test_support.dart';
 import 'test_signal.dart';
-
-/// A spec stating only the fields that existed before this work — so every
-/// added field is left to its generated default. The call itself is half the
-/// assertion: it does not compile if one of them became required.
-BridgeExportSpec plainSpec({
-  String codec = 'h264',
-  int end = -1,
-  int audioRate = 0,
-  int audioDepth = 0,
-  int audioChannels = 0,
-}) =>
-    BridgeExportSpec(
-      preset: '',
-      codec: codec,
-      width: 0,
-      height: 0,
-      bitrateMbps: 0,
-      peakMbps: 0,
-      bitrateAuto: true,
-      constantBitrate: false,
-      fps: 0,
-      rangeStartFrame: end > 0 ? 0 : -1,
-      rangeEndFrame: end,
-      includeAudio: true,
-      audioBitRate: 320000,
-      audioRate: audioRate,
-      audioDepth: audioDepth,
-      audioChannels: audioChannels,
-      depth: 8,
-      alphaChannel: false,
-      straightAlpha: false,
-      colourSpace: '',
-      cropTop: 0,
-      cropLeft: 0,
-      cropBottom: 0,
-      cropRight: 0,
-      useRegionOfInterest: false,
-      region: Float64List.fromList(const []),
-      metadata: const [],
-      qualityDivisor: 1,
-      effects: true,
-      honourSolo: true,
-      makeANoise: false,
-      openFolder: false,
-    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

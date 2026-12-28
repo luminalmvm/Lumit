@@ -2431,6 +2431,13 @@ class Workspace extends ChangeNotifier {
     if (isFormerLayout(was)) {
       return (defaultLayout(), WorkspacePreset.edit.name, null);
     }
+    if (isFormerExport(was)) {
+      return (
+        presetLayout(WorkspacePreset.export),
+        WorkspacePreset.export.name,
+        null
+      );
+    }
     if (!_mergedPresets.contains(preset)) return (was, preset, user);
     return keep == null
         ? (was, WorkspacePreset.edit.name, null)
@@ -3080,6 +3087,11 @@ class Workspace extends ChangeNotifier {
         _sinceMerged(was, preset: ticked, user: theirs, keep: keep);
     dock = now;
     _merged = preset != ticked || user != theirs || !identical(now, was);
+    if (_storedDock(WorkspacePreset.export.name) case final kept?
+        when isFormerExport(kept)) {
+      presetDocks.remove(WorkspacePreset.export.name);
+      _merged = true;
+    }
     for (final name in ['edit', ..._mergedPresets]) {
       final kept = _storedDock(name);
       if (kept == null) continue;

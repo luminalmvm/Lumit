@@ -80,6 +80,7 @@ const Set<Panel> _leftToRight = {
   Panel.audio,
   Panel.audioTimeline,
   Panel.cutTimeline,
+  Panel.exportTimeline,
   Panel.retime,
   Panel.expressions,
   Panel.align,

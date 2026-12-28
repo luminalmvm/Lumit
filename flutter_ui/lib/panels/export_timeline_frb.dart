@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderStack;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -13,6 +14,7 @@ import '../state/export_session.dart';
 import '../state/playhead_drag.dart';
 import '../state/timecode.dart';
 import '../state/ui_state.dart';
+import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'export_strip.dart';
 import 'mix_waveform.dart';

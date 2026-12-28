@@ -101,6 +101,7 @@ enum Panel {
   extension,
   exportSettings,
   exportQueue,
+  exportTimeline,
 
   /// How fast the selected layer plays and the commands that change it.
   retime,
@@ -145,6 +146,7 @@ enum Panel {
         Panel.debug => l10n.panelDebug,
         Panel.exportSettings => l10n.panelExportSettings,
         Panel.exportQueue => l10n.exportQueueTitle,
+        Panel.exportTimeline => l10n.panelExportTimeline,
         Panel.extension => l10n.panelExtension,
       };
 }
@@ -706,6 +708,12 @@ const _formerLayouts = {
 bool isFormerLayout(DockSplit root) =>
     root.windows.isEmpty && _formerLayouts.contains(_placesIn(root));
 
+bool isFormerExport(DockSplit root) =>
+    root.windows.isEmpty &&
+    _placesIn(root) ==
+        'down(across(exportSettings 0.3, viewer 0.48, exportQueue 0.22) 0.68, '
+            'cutTimeline 0.32)';
+
 String _placesIn(DockNode node) {
   String all(Iterable<String> of) => '(${of.join(', ')})';
   switch (node) {
@@ -893,9 +901,9 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
               ],
               [0.30, 0.48, 0.22],
             ),
-            DockPane(Panel.cutTimeline),
+            DockPane(Panel.exportTimeline),
           ],
-          [0.68, 0.32],
+          [0.74, 0.26],
         ),
       WorkspacePreset.cut => DockSplit(
           DockAxis.vertical,

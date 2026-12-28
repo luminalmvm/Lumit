@@ -2188,11 +2188,11 @@ class _MenuKeyRowState extends State<_MenuKeyRow> {
         if (press != null &&
             node.hasPrimaryFocus &&
             event is KeyDownEvent &&
-            const {
+            [
               LogicalKeyboardKey.enter,
               LogicalKeyboardKey.numpadEnter,
               LogicalKeyboardKey.space,
-            }.contains(event.logicalKey)) {
+            ].contains(event.logicalKey)) {
           press();
           return KeyEventResult.handled;
         }
