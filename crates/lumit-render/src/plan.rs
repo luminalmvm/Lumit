@@ -28,7 +28,6 @@ use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
 use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
-mod cells;
 mod collect;
 pub(crate) mod comp_clips;
 mod graph;
@@ -437,7 +436,6 @@ pub fn same_decode(a: &[CompJob], b: &[CompJob]) -> bool {
                 && x.blend == y.blend
                 && x.flow == y.flow
                 && x.temporal == y.temporal
-                && x.cells == y.cells
                 && x.flow_neighbours == y.flow_neighbours
                 && x.channels == y.channels
                 && x.shutter == y.shutter
@@ -496,7 +494,6 @@ impl CompJob {
             channels: self.channels.clone(),
             shutter: Vec::new(),
             shutter_flow: None,
-            cells: None,
             cuts: Vec::new(),
         }
     }
@@ -544,11 +541,6 @@ impl CompJob {
         for (offset, frame) in &self.temporal {
             h.update(&offset.to_le_bytes());
             h.update(&frame.to_le_bytes());
-        }
-        if let Some(cells) = self.cells {
-            h.update(b"cells/");
-            h.update(&cells.width.to_le_bytes());
-            h.update(&cells.past.to_bits().to_le_bytes());
         }
         // `i32::MIN` is not a reachable offset, so "no flow consumer" cannot
         // collide with a real one — and a stack with a single consumer keeps

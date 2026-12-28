@@ -1,5 +1,6 @@
 use super::*;
 use lumit_core::expression::OnLayer;
+use lumit_core::fx::effects::film_strip;
 use lumit_core::group::retime::{GroupClocks, Moment};
 
 /// Fold an effect stack into the frame key (docs/08): each live effect's
@@ -619,11 +620,18 @@ pub(super) fn feed_effect_stack(
         // a layer gave the same number on every frame, and the stale frame was
         // served until some other row moved.
         let at = |v: &lumit_core::anim::Property| v.value_at_with_context(lt, context.clone());
+        let _on = film_strip::live(e).then(|| OnLayer::at(context.clone(), lt));
         for p in &e.params {
             h.update(p.id.as_bytes());
             use lumit_core::model::EffectValue;
             match &p.value {
-                EffectValue::Float(v) => feed_f64(h, at(v)),
+                EffectValue::Float(v) => {
+                    feed_f64(h, at(v));
+                    for travelled in film_strip::reel::travelled(e, &p.id, lt) {
+                        h.update(b"travelled/");
+                        feed_f64(h, travelled);
+                    }
+                }
                 EffectValue::Point(x, y) => {
                     feed_f64(h, at(x));
                     feed_f64(h, at(y));

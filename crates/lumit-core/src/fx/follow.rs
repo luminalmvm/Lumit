@@ -26,7 +26,6 @@ const ECHO: &str = "echo";
 const MOTION_BLUR: &str = "motion_blur";
 const TIMEWARP: &str = "timewarp";
 const POSTERIZE: &str = "posterize_time";
-const FILM_STRIP: &str = crate::fx::effects::film_strip::MATCH_NAME;
 
 fn live(e: &EffectInstance, name: &str) -> bool {
     e.enabled && e.effect.namespace == EffectNamespace::Builtin && e.effect.match_name == name
@@ -118,16 +117,10 @@ fn neighbour_offsets(
             .first()
             .filter(|e| live(e, ECHO))
             .map_or(16, |e| crate::fx::effects::echo::shown(e, lt));
-        let window =
-            |fx: &[_]| crate::fx::temporal::stack_temporal_window(fx, true, lt / dt, 1.0 / dt);
-        let strips = fx.iter().filter(|e| live(e, FILM_STRIP));
-        let cells: Vec<i32> = strips
-            .flat_map(|e| window(std::slice::from_ref(e)))
-            .collect();
         offsets.extend(
-            window(fx)
+            crate::fx::temporal::stack_temporal_window(fx, true, lt / dt, 1.0 / dt)
                 .into_iter()
-                .filter(|o| *o >= -shown || cells.contains(o)),
+                .filter(|&o| o >= -shown),
         );
     }
     offsets.retain(|&o| o != 0);
@@ -254,7 +247,7 @@ pub fn times(
         Follow::Moments => {
             let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
             crate::fx::moments::stack_own_moments(
-                layer,
+                layer.id,
                 &tail(layer, at, follow).effects,
                 true,
                 lt,

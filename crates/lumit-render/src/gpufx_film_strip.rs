@@ -10,7 +10,7 @@ use lumit_gpu::fx::film_strip::{Lettering, StripParams};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
-use crate::gpufx::{AuxKind, AuxSlot, GpuEffect};
+use crate::gpufx::{AuxSlot, GpuEffect};
 
 const DETAIL: f32 = 1.5;
 
@@ -82,10 +82,6 @@ impl GpuEffect for FilmStripFx {
         MATCH_NAME
     }
 
-    fn aux(&self) -> AuxKind {
-        AuxKind::Neighbours
-    }
-
     fn run(
         &self,
         fx: &FxEngine,
@@ -100,24 +96,12 @@ impl GpuEffect for FilmStripFx {
         let reel = Reel::read(p);
         let (offsets, others) = (reel.offsets(), reel.other_offsets());
         let built = aux.layer_inputs();
-        let handed = |offset: i32| {
-            let at = others.binary_search(&offset).ok();
-            let own = at.and_then(|at| built.get(at)?.as_ref());
-            match own {
-                Some(own) => Some(own.tex.clone()),
-                None => aux.neighbour(offset),
-            }
-        };
         let picture = |offset: i32| {
-            handed(offset)
-                .or_else(|| {
-                    let mut near = others.clone();
-                    near.sort_by_key(|o| o.abs_diff(offset));
-                    near.into_iter()
-                        .take_while(|o| o.abs_diff(offset) < offset.unsigned_abs())
-                        .find_map(handed)
-                })
-                .unwrap_or_else(|| tex.clone())
+            let at = others.binary_search(&offset).ok();
+            match at.and_then(|at| built.get(at)) {
+                Some(frame) => frame.as_ref().map(|frame| frame.tex.clone()),
+                None => Some(tex.clone()),
+            }
         };
         let slots: Vec<i32> = (0..reel.count)
             .map(|n| offsets.binary_search(&reel.offset(n)).unwrap_or(0) as i32)

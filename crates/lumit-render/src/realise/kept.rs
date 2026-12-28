@@ -275,6 +275,7 @@ impl Realiser<'_> {
             let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
             self.kept_name(&picture)?
         };
+        let (inputs, mattes) = (named_inputs(&d.dof_inputs)?, named_inputs(&d.mattes)?);
         let made = if d.fx.is_empty() {
             source
         } else {
@@ -286,9 +287,9 @@ impl Realiser<'_> {
                 &d.fx,
                 false,
                 &self.load_tables(&d.colour_tables),
+                &inputs,
                 &[],
-                &[],
-                &[],
+                &mattes,
                 &d.mask_paths,
                 &d.points_schedules,
                 &crate::fxops::Side::NONE,

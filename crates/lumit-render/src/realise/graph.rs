@@ -245,9 +245,7 @@ fn one_by_one(step: &GraphStep) -> bool {
     };
     let plain = |a: &crate::graph_draw::Around| a.neighbours.iter().all(|(_, _, m)| m.is_none());
     around.as_deref().is_some_and(plain)
-        && ops
-            .iter()
-            .all(|op| matches!(op.def.schema().match_name, "echo" | "film_strip"))
+        && ops.iter().all(|op| op.def.schema().match_name == "echo")
 }
 
 fn read_by(step: &GraphStep) -> (Vec<usize>, Vec<usize>) {

@@ -293,6 +293,8 @@ impl Realiser<'_> {
                     && d.planes.is_empty()
                     && d.graph_fx.is_empty()
                     && d.mask_paths.is_empty()
+                    && d.dof_inputs.is_empty()
+                    && d.mattes.is_empty()
                     && d.points_schedules.is_empty(),
             );
             self.fold_auxiliary(key, linear, |linear, auxiliary| {
@@ -332,6 +334,7 @@ impl Realiser<'_> {
                     1.0
                 };
                 let plans = self.graphs_at(&d.graph_fx, px);
+                let inner = (d.natural[0], d.natural[1]);
                 let graphs: Vec<&dyn Fn(wgpu::Texture, [u32; 4]) -> wgpu::Texture> =
                     plans.iter().map(|f| &**f).collect();
                 crate::fxops::run_ops(
@@ -344,9 +347,9 @@ impl Realiser<'_> {
                     &[],
                     &[],
                     &tables,
-                    &[],
+                    &self.render_op_inputs(&d.fx, &d.dof_inputs, (lw, lh), inner, None),
                     &self.load_flare_lens(&d.flare_lens_files),
-                    &[],
+                    &self.render_layer_inputs(&d.mattes, lw, lh, inner, None),
                     &d.mask_paths,
                     // Its own birth schedules, so a Particulate in the
                     // referenced layer's stack draws its particles.

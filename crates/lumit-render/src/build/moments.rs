@@ -75,6 +75,8 @@ pub(super) fn picture_of(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -87,6 +89,7 @@ pub(super) struct For {
     pub(super) on: Option<On>,
     pub(super) magnified: f32,
     pub(super) host: Option<super::room::Host>,
+    pub(super) strips: u8,
 }
 
 impl For {
@@ -98,6 +101,7 @@ impl For {
             on: walk.on,
             magnified: walk.magnified,
             host: None,
+            strips: walk.strips,
         }
     }
 
@@ -111,6 +115,7 @@ impl For {
             magnified: self.magnified,
             apart: true,
             host: self.host,
+            strips: self.strips,
             ..Walk::PLAIN
         }
     }
@@ -220,6 +225,8 @@ pub(super) fn plain_input(
         place: None,
         points_schedules: Vec::new(),
         mask_paths: Vec::new(),
+        dof_inputs: Vec::new(),
+        mattes: Vec::new(),
         moment: false,
     }
 }
@@ -338,7 +345,7 @@ pub(super) fn own_moments_pictures(
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
-    (owner, e, seat): (Uuid, &EffectInstance, Seating<'_>),
+    (owner, e, wrapped, seat): (Uuid, &EffectInstance, bool, Seating<'_>),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
         return LayerInputDraw::Absent;
@@ -347,16 +354,16 @@ pub(super) fn own_moments_pictures(
     let lt = clocks.local_time(layer, t);
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
     let _on = lumit_core::expression::OnLayer::of(layer, lt);
-    let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
-        layer,
-        &layer.effects,
-        layer.switches.fx,
-        lt,
-        &lumit_core::fx::markers::MarkerContext::for_layer(comp, layer),
-    )
-    .filter(|(i, _)| layer.effects.get(*i).is_some_and(|x| x.id == e.id)) else {
+    let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
+    let at_index = layer.effects.iter().position(|x| x.id == e.id);
+    let at_index = at_index.unwrap_or(layer.effects.len());
+    let Some(moments) = lumit_core::fx::moments::effect_own_moments(layer, at_index, lt, &markers)
+    else {
         return LayerInputDraw::Absent;
     };
+    let trails = wrapped
+        && lumit_core::fx::effects::film_strip::live(e)
+        && super::follow::trails(doc, layer, at_index);
     let start = layer.start_offset.0.to_f64();
     let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
     let picture = |at: f64| -> LayerInputDraw {
@@ -368,6 +375,12 @@ pub(super) fn own_moments_pictures(
             rebuild: true,
             ..by
         };
+        if trails {
+            let who = (layer, at_index);
+            let times = (at, frame_t);
+            let trail = super::follow::trail_at(doc, comp, who, times, frame_pixels, visited, by);
+            return trail.map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
+        }
         let from = (visited, keys);
         own_picture_at(
             doc,

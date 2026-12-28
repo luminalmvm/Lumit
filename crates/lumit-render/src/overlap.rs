@@ -144,7 +144,6 @@ pub(crate) fn own_neighbours(
     }
     let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
-    let _on = lumit_core::expression::OnLayer::of(layer, lt(0));
     let mut offsets = crate::plan::moments::stack_offsets(&effects, true, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets

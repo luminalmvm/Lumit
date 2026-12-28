@@ -659,8 +659,8 @@ fn decode_comp(
                         natural_w: job.natural_w,
                         natural_h: job.natural_h,
                         // A sample render strips temporal inputs anyway, so
-                        // none but a film strip's are decoded for a moment.
-                        temporal: neighbour_frames::cells_at(job, &temporal, s.offset),
+                        // none are decoded for a moment.
+                        temporal: Vec::new(),
                         flow_fields: Vec::new(),
                         shutter: Vec::new(),
                         source_key: key,
@@ -703,15 +703,14 @@ fn decode_comp(
             };
             match cut {
                 Cut::Neighbour(offset, clip) => {
-                    let sized = |p: &CompLayerPixels| {
-                        job.cells.is_some() || (p.width, p.height) == (px.width, px.height)
-                    };
-                    let picture = other(clip).filter(sized).and_then(|p| {
-                        let rgba = p.source.host()?.clone();
-                        let rgba = deep_pair::matching(rgba, p.format, format)?;
-                        Some((*offset, rgba, p.width, p.height))
-                    });
-                    temporal.extend(picture);
+                    if let Some(rgba) = other(clip)
+                        .filter(|p| (p.width, p.height) == (px.width, px.height))
+                        .and_then(|p| {
+                            deep_pair::matching(p.source.host()?.clone(), p.format, format)
+                        })
+                    {
+                        temporal.push((*offset, rgba));
+                    }
                 }
                 Cut::Moment(offset, None) => shutter.push((*offset, None)),
                 Cut::Moment(offset, Some(clip)) => {

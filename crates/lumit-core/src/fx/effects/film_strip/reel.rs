@@ -2,6 +2,7 @@ use super::{bend::Bend, FilmStrip};
 use crate::fx::params::{ParamId, Params, Value};
 use crate::fx::registry::EffectMetadata;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
+use crate::time::{layer_time, Rational};
 
 pub const MOST_FRAMES: u32 = 32;
 
@@ -52,6 +53,8 @@ fn travelled(inst: &EffectInstance, from: f64, t: f64, steps: bool) -> f64 {
 }
 
 struct Host {
+    fps: f64,
+    start: Rational,
     span: [f64; 2],
     shutter: Option<[f64; 2]>,
 }
@@ -61,6 +64,8 @@ fn host(inst: &EffectInstance) -> Option<Host> {
     let comp = cx.document.comp(cx.comp?)?;
     let layer = comp.layers.iter().find(|l| Some(l.id) == cx.layer)?;
     Some(Host {
+        fps: comp.frame_rate.fps(),
+        start: layer.start_offset.0,
         span: span(inst, layer),
         shutter: shutter(comp, layer),
     })
@@ -82,6 +87,28 @@ fn shutter(comp: &Composition, layer: &Layer) -> Option<[f64; 2]> {
     let opens = blur.shutter_phase / 360.0;
     (blur.enabled && layer.switches.motion_blur)
         .then_some([opens, opens + blur.shutter_angle / 360.0])
+}
+
+#[must_use]
+pub fn travelled(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
+    if row != "speed" || !super::live(inst) {
+        return Vec::new();
+    }
+    let reel = Reel::of(inst, lt, host(inst).map_or(0.0, |h| h.fps));
+    let base = f64::from(reel.base);
+    [reel.at, reel.open, reel.close]
+        .map(|v| base + f64::from(v))
+        .to_vec()
+}
+
+#[must_use]
+pub fn times(inst: &EffectInstance, lt: f64, fps: f64) -> Vec<f64> {
+    let fps = if fps.is_finite() { fps.max(1.0) } else { 1.0 };
+    let start = host(inst).map_or(Rational::ZERO, |h| h.start);
+    let now = whole((lt + start.to_f64()) * fps);
+    let then = |offset: i32| layer_time((now + f64::from(offset)) / fps, start);
+    let others = Reel::of(inst, lt, fps).other_offsets();
+    others.into_iter().map(then).collect()
 }
 
 impl Reel {

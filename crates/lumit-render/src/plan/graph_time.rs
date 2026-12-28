@@ -233,7 +233,6 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
         blend: None,
         flow: None,
         temporal: Vec::new(),
-        cells: None,
         flow_neighbours: Vec::new(),
         slate: true,
         shutter: Vec::new(),

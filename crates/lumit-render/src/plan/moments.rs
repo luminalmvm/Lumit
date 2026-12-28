@@ -247,6 +247,34 @@ pub(super) fn shown_by(
     effects
         .flat_map(|e| clone_moments_of(e, doc, comp, clocks, t, lt))
         .chain(held.into_iter().map(|(id, at)| (id, Moment::plain(at))))
+        .chain(read_by_strips(layer, doc, comp, clocks, t))
+        .collect()
+}
+
+fn read_by_strips(
+    layer: &Layer,
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+) -> Vec<(Uuid, Moment)> {
+    use lumit_core::fx::effects::film_strip::live;
+    use lumit_core::model::EffectValue;
+    let last = layer.effects.iter().rposition(live).unwrap_or(0);
+    let above = layer.effects.iter().take(last).filter(|e| e.enabled);
+    let rows = above.flat_map(|e| &e.params).filter_map(|p| match p.value {
+        EffectValue::Layer(id) => id.filter(|id| *id != layer.id),
+        _ => None,
+    });
+    let read: Vec<Uuid> = rows.collect();
+    if read.is_empty() || !layer.switches.fx {
+        return Vec::new();
+    }
+    let now = Moment::plain(t);
+    lumit_core::fx::moments::own_moments_at(doc, comp, clocks, layer, &now, t)
+        .into_iter()
+        .filter(|at| *at != now)
+        .flat_map(|at| read.iter().map(move |id| (*id, at)))
         .collect()
 }
 
@@ -326,7 +354,6 @@ pub(crate) fn rebuild_offsets(
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
-    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     stack_offsets(&layer.effects, layer.switches.fx, lt, comp_dt, crosses)
 }
 

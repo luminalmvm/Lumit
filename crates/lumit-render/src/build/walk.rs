@@ -37,6 +37,7 @@ pub(super) struct Walk<'a> {
     pub(super) on: Option<On>,
     pub(super) shadow_sides: Option<[u32; 2]>,
     pub(super) host: Option<super::room::Host>,
+    pub(super) strips: u8,
 }
 
 impl Walk<'static> {
@@ -57,6 +58,7 @@ impl Walk<'static> {
         on: None,
         shadow_sides: None,
         host: None,
+        strips: 0,
     };
 }
 

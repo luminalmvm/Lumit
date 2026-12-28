@@ -78,8 +78,6 @@ fn each_film_frame_asks_for_its_own_frame_of_the_clip() {
         let e = strip(&[("view", still(view)), ("curl", still(100.0))]);
         let r = Reel::of(&e, 3.3, 24.0);
         assert!(r.count < reel::MOST_FRAMES);
-        let read = |e: &EffectInstance| FilmStripDef.frames_needed_at(e, 3.3 * 24.0, 24.0);
-        assert_eq!(read(&e).unwrap(), r.offsets());
     }
 }
 
@@ -107,4 +105,47 @@ fn a_keyed_speed_is_added_up() {
     assert_eq!(at(&pulled, 0.6), 1.0);
     let r = Reel::of(&pulled, 0.25, 24.0);
     assert_eq!((r.open, r.close), (0.0, 0.0));
+}
+
+#[test]
+fn a_strip_keeps_its_holes_in_frame() {
+    use crate::fx::{builtins, presets, settle};
+    let view = |e: &EffectInstance| e.float_at("view", 0.0).unwrap();
+    let (wide, tall) = ((1920.0, 1080.0), (1080.0, 1920.0));
+    let fresh = |(w, h)| builtins::instantiate_for_raster(MATCH_NAME, w, h).unwrap();
+    assert!((view(&fresh(wide)) - 1.9).abs() < 1e-6);
+    assert!((view(&fresh(tall)) - 3.6).abs() < 1e-6);
+
+    let picked = |e: &EffectInstance, row: &str, value: EffectValue, frame| {
+        let mut after = vec![e.clone()];
+        let held = after[0].params.iter_mut().find(|p| p.id == row).unwrap();
+        held.value = value;
+        settle::fit(std::slice::from_ref(e), &mut after, &|| frame);
+        after.remove(0)
+    };
+    let close = strip(&[("view", still(1.0))]);
+    let format = picked(&close, "format", EffectValue::Choice(3), wide);
+    assert!((view(&format) - 1.85).abs() < 1e-6);
+    let across = picked(&close, "direction", EffectValue::Choice(1), wide);
+    assert!((view(&across) - 1.95).abs() < 1e-6);
+    let back = picked(&across, "direction", EffectValue::Choice(0), wide);
+    assert!((view(&back) - 1.7).abs() < 1e-6);
+    let near = picked(&fresh(tall), "view", still(1.0), tall);
+    assert_eq!(view(&near), 1.0);
+
+    for preset in presets::presets(&close) {
+        let set = |frame| {
+            let mut e = close.clone();
+            presets::apply(&mut e, preset, crate::time::Rational::ZERO, frame);
+            view(&e)
+        };
+        let held = preset.values.iter().find(|(id, _)| *id == "view").unwrap();
+        assert_eq!(
+            presets::PresetValue::Float(set(wide)),
+            held.1,
+            "{}",
+            preset.name
+        );
+        assert!(preset.values.iter().any(|v| v.0 == "direction") || set(tall) > 2.0);
+    }
 }

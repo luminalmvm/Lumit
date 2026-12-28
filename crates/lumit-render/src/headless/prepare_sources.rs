@@ -179,31 +179,31 @@ impl HeadlessRenderer {
             if job.slate {
                 continue;
             }
-            let mut want = |frame: usize, target_width: Option<u32>| {
-                if !asked.insert((job.item, frame, target_width)) {
+            let mut want = |frame: usize| {
+                if !asked.insert((job.item, frame, job.target_width)) {
                     return;
                 }
                 wants.push(PrefetchWant {
                     item: job.item,
                     source: job.source.clone(),
                     frame,
-                    target_width,
+                    target_width: job.target_width,
                     planes: raw
                         .contains(&job.layer)
                         .then_some((job.natural_w, job.natural_h)),
                 });
             };
-            want(job.source_frame, job.target_width);
+            want(job.source_frame);
             if let Some((ceil, _)) = job.blend {
-                want(ceil, job.target_width);
+                want(ceil);
             }
             for &(_, neighbour) in &job.temporal {
-                want(neighbour, job.neighbour_width());
+                want(neighbour);
             }
             for sample in &job.shutter {
-                want(sample.source_frame, job.target_width);
+                want(sample.source_frame);
                 if let Some((ceil, _)) = sample.blend {
-                    want(ceil, job.target_width);
+                    want(ceil);
                 }
             }
         }

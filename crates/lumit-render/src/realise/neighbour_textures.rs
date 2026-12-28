@@ -21,7 +21,6 @@
 
 use std::sync::{Arc, Weak};
 
-use lumit_core::fx::effects::film_strip;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_gpu::fx::temporal::{Fetching, ECHOES_A_PASS};
 
@@ -62,17 +61,12 @@ pub(super) fn fetching<'a>(
     Fetching { frame, at_once }
 }
 
-pub(crate) fn shows_cells(l: &CompLayerDraw) -> bool {
-    let mut ops = l.fx.iter();
-    ops.any(|op| op.def.schema().match_name == film_strip::MATCH_NAME)
-}
-
 pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
     (!l.flow_below.is_empty() || !l.neighbours.is_empty())
         && l.flow_below.iter().all(|n| n.3.is_empty())
         && l.fx.iter().all(|op| {
             let name = op.def.schema().match_name;
-            matches!(name, "echo" | film_strip::MATCH_NAME)
+            name == "echo"
                 || crate::gpufx::gpu_effect(name).is_some_and(|g| {
                     !matches!(
                         g.aux(),

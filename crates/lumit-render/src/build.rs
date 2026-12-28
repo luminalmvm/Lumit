@@ -27,6 +27,7 @@ use crate::placement::{drawn, own_placement, parent_world_placement, world_place
 use crate::realise::Realiser;
 use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
+use lumit_core::fx::effects::film_strip;
 use lumit_core::fx::laid::Laid;
 use lumit_core::grade::groups;
 use lumit_core::group::retime::{GroupClocks, Moment, On};
@@ -720,6 +721,7 @@ fn comp_walk(
         through: None,
         on: None,
         host: None,
+        strips: 0,
         ..with
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
@@ -1212,6 +1214,8 @@ fn comp_walk(
             place: None,
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            dof_inputs: Vec::new(),
+            mattes: Vec::new(),
             moment: false,
         })
     };
@@ -1773,6 +1777,8 @@ fn comp_walk(
                 place: None,
                 points_schedules,
                 mask_paths,
+                dof_inputs: Vec::new(),
+                mattes: Vec::new(),
                 moment: false,
             })
         };
@@ -2194,53 +2200,6 @@ fn comp_walk(
             )
         };
 
-    match probe {
-        Some(Probe::Picture { effect, row, found }) => {
-            *found = layer_slot(effect, row);
-            return Vec::new();
-        }
-        Some(Probe::Own { owner, upto, found }) => {
-            *found = own_picture(*owner, Some(*upto)).map(|mut d| {
-                let seat = comp.layers.iter().find(|l| l.id == *owner).and_then(|l| {
-                    if l.is_adjustment() || matches!(l.kind, LayerKind::Sequence { .. }) {
-                        return None;
-                    }
-                    let (at, size) = (picture_place(l), (d.tex_w, d.tex_h));
-                    let art = matches!(l.kind, LayerKind::Shape { .. } | LayerKind::Text { .. });
-                    let natural = (d.natural[0], d.natural[1]);
-                    let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
-                    if let Some(room) = room.filter(|_| art) {
-                        d.fx.set_room(room.texels);
-                    }
-                    let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
-                    let to_comp = at;
-                    Some(room::Seat { origin, to_comp })
-                });
-                (d, seat)
-            });
-            return Vec::new();
-        }
-        Some(Probe::Clones {
-            owner,
-            effect,
-            points,
-            found,
-        }) => {
-            let instance = comp
-                .layers
-                .iter()
-                .find(|l| l.id == *owner)
-                .and_then(|l| l.effects.iter().find(|e| e.id == *effect));
-            if let Some(LayerInputDraw::Several(list)) =
-                instance.map(|e| clone_pictures(*owner, e, Some(*points)))
-            {
-                *found = list;
-            }
-            return Vec::new();
-        }
-        None => {}
-    }
-
     // **The auxiliary-layer inputs** (docs/impl/layer-input.md §2): one
     // slot per enabled built-in whose declaration names a Layer row that is not
     // its matte — Light wrap's Background, Texturize's Texture, Fast motion
@@ -2272,6 +2231,11 @@ fn comp_walk(
                     if def.shows_own_moments()
                         && (def.schema().layer_input().is_none() || def.wants_own_moments(e, owner))
                     {
+                        let strip = film_strip::live(e);
+                        let within = with.strips + u8::from(strip);
+                        if strip && (gating.get() || within > film_strip::DEEPEST) {
+                            return LayerInputDraw::ThisLayer;
+                        }
                         if gating.get() {
                             return LayerInputDraw::Absent;
                         }
@@ -2281,8 +2245,11 @@ fn comp_walk(
                             (t_comp, filed_t),
                             frame_pixels,
                             (&visited_path, rebuild_keys),
-                            by,
-                            (owner, e, &|d, at| {
+                            moments::For {
+                                strips: within,
+                                ..by
+                            },
+                            (owner, e, on_comp.get().is_some(), &|d, at| {
                                 at.put(d, on_comp.get().is_some(), current_raster.get());
                             }),
                         );
@@ -2404,6 +2371,60 @@ fn comp_walk(
     let mattes_for = |owner, effects: &[lumit_core::model::EffectInstance], graph: &_| {
         matte_inputs::build(owner, effects, graph, map_place, layer_slot)
     };
+
+    match probe {
+        Some(Probe::Picture { effect, row, found }) => {
+            *found = layer_slot(effect, row);
+            return Vec::new();
+        }
+        Some(Probe::Own { owner, upto, found }) => {
+            *found = own_picture(*owner, Some(*upto)).map(|mut d| {
+                let stored = comp.layers.iter().find(|l| l.id == *owner);
+                let seen = stored.map(|l| groups::seen_at(doc, l, clocks.local_time(l, t_comp)));
+                if let Some((stored, seen)) = stored.zip(seen).filter(|(_, l)| film_strip::on(l)) {
+                    let above = &seen.effects[..moments::index_of(*upto, &seen, stored)];
+                    d.dof_inputs = dof_inputs_for(*owner, above, None);
+                    d.mattes = mattes_for(*owner, above, &seen.graph);
+                }
+                let seat = comp.layers.iter().find(|l| l.id == *owner).and_then(|l| {
+                    if l.is_adjustment() || matches!(l.kind, LayerKind::Sequence { .. }) {
+                        return None;
+                    }
+                    let (at, size) = (picture_place(l), (d.tex_w, d.tex_h));
+                    let art = matches!(l.kind, LayerKind::Shape { .. } | LayerKind::Text { .. });
+                    let natural = (d.natural[0], d.natural[1]);
+                    let room = room::of(comp, l, (size, d.rgba.margin()), natural, at);
+                    if let Some(room) = room.filter(|_| art) {
+                        d.fx.set_room(room.texels);
+                    }
+                    let origin = origin_of(l.id, clocks.local_time(l, t_comp)).unwrap_or_default();
+                    let to_comp = at;
+                    Some(room::Seat { origin, to_comp })
+                });
+                (d, seat)
+            });
+            return Vec::new();
+        }
+        Some(Probe::Clones {
+            owner,
+            effect,
+            points,
+            found,
+        }) => {
+            let instance = comp
+                .layers
+                .iter()
+                .find(|l| l.id == *owner)
+                .and_then(|l| l.effects.iter().find(|e| e.id == *effect));
+            if let Some(LayerInputDraw::Several(list)) =
+                instance.map(|e| clone_pictures(*owner, e, Some(*points)))
+            {
+                *found = list;
+            }
+            return Vec::new();
+        }
+        None => {}
+    }
 
     // **A node graph composition** (§2.3). Its whole draw list is one draw at
     // identity placement, so the Precomp layer arm, the matte arm and the
@@ -2994,7 +3015,10 @@ fn comp_walk(
                             extras(own, (lt, frame_lt), Some(own), frame)
                                 .onto(d, resolve(own, lt, &[]));
                             if let Some(lp) = lp {
-                                d.neighbours = lp.temporal.clone();
+                                let (w, h) = (lp.width, lp.height);
+                                let temporal = lp.temporal.iter();
+                                d.neighbours =
+                                    temporal.map(|(o, px)| (*o, Arc::clone(px), w, h)).collect();
                                 d.flow_fields = lp.flow_fields.clone();
                                 return;
                             }
@@ -3717,7 +3741,11 @@ fn comp_walk(
             )
             .onto(d, resolve(inner, lt, &[]));
             if let Some(lp) = pixels_by_layer.get(&layer.id) {
-                d.neighbours = lp.temporal.clone();
+                d.neighbours = lp
+                    .temporal
+                    .iter()
+                    .map(|(o, px)| (*o, Arc::clone(px), lp.width, lp.height))
+                    .collect();
                 d.flow_fields = lp.flow_fields.clone();
             }
         });

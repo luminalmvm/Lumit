@@ -359,7 +359,6 @@ fn feed_clip_moments(
     let worn = lumit_core::grade::groups::seen_at(doc, layer, lt);
     let (fx, on) = (&worn.effects, layer.switches.fx);
     let window = if plays_comp && stack_is_temporal(fx, on) {
-        let _on = lumit_core::expression::OnLayer::of(layer, lt);
         stack_temporal_window(fx, on, lt / dt, 1.0 / dt)
     } else {
         Vec::new()

@@ -300,9 +300,7 @@ pub(super) fn without_gaps<'a>(
 /// posterised or motion-blurred scene still holds its full spatial animation.
 pub(super) fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
     for d in draws.iter_mut() {
-        if !crate::realise::neighbour_textures::shows_cells(d) {
-            d.neighbours = Vec::new();
-        }
+        d.neighbours = Vec::new();
         d.flow_fields = Vec::new();
         // The composite measurement (§3.2) is temporal too. A walk that is a
         // rebuild never builds one (`Walk::rebuild`), which is what bounds the

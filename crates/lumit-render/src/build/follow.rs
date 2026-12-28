@@ -174,7 +174,10 @@ impl Spliced {
             Some((*o, Arc::clone(p.source.host()?), p.width, p.height))
         };
         if self.echoes.is_empty() {
-            return now.temporal.clone();
+            let frames = now.temporal.iter();
+            return frames
+                .map(|(o, rgba)| (*o, Arc::clone(rgba), now.width, now.height))
+                .collect();
         }
         let seen = self.echoes.iter().filter(|(o, _)| self.sees(*o));
         seen.filter_map(then).collect()
@@ -216,6 +219,46 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
         }
     }
     inner
+}
+
+pub(super) fn trails(doc: &Document, layer: &Layer, upto: usize) -> bool {
+    let above = follow::inner(layer, upto, Follow::Neighbours);
+    split(doc, &above).is_some()
+}
+
+pub(super) fn trail_at(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    (layer, upto): (&Layer, usize),
+    (tau, frame_t): (Moment, f64),
+    pixels: &Pixels<'_>,
+    visited: &[Uuid],
+    by: moments::For,
+) -> Option<crate::draw::DofInputDraw> {
+    let alone = inner(comp, layer, (upto, Follow::Neighbours));
+    let clocks = GroupClocks::new(comp);
+    let within = moments::reaching(clocks.on_clock(&alone, tau.on), layer.id, tau.time);
+    let draws = comp_walk(
+        doc,
+        &within,
+        tau.time,
+        frame_t,
+        pixels,
+        &mut visited.to_vec(),
+        None,
+        false,
+        Walk {
+            rebuild: false,
+            ..by.walk(&tau, frame_t)
+        },
+        None,
+    );
+    let (seen, at) = clocks.seen_then(comp, &tau, frame_t);
+    let camera = Some(crate::track::camera_pose(doc, &seen, at));
+    (!draws.is_empty()).then(|| crate::draw::DofInputDraw {
+        moment: true,
+        ..picture_of(&seen, draws, camera, at)
+    })
 }
 
 fn placed_in(
@@ -358,7 +401,7 @@ pub(super) fn wrap(
     let nearer = (moments.len() > 1)
         .then(|| {
             let _on = lumit_core::expression::OnLayer::of(layer, lt);
-            lumit_core::fx::moments::stack_own_moments(layer, &tail.effects, true, lt, &markers)
+            lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
         })
         .flatten()
         .and_then(|(_, own)| own.b)

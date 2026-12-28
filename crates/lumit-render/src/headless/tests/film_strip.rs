@@ -1,48 +1,16 @@
 use super::graph_host::effect;
 use super::*;
 
-fn middle(rgba: &[u8], (w, h): (usize, usize), n: f64, view: f64) -> [f64; 3] {
-    let y = ((0.5 + (n - 1.0) / view) * h as f64) as usize;
-    let mut sum = [0.0; 3];
-    for (dx, dy) in (0..64).map(|k| (k % 8, k / 8)) {
-        let at = ((y + dy - 4) * w + w / 2 + dx - 4) * 4;
-        for (c, s) in sum.iter_mut().enumerate() {
-            *s += f64::from(rgba[at + c]) / 64.0;
-        }
-    }
-    sum
-}
+const WIDE: usize = 480;
+const HIGH: usize = 360;
+const ACROSS: usize = 30;
+const PLAYS: &[(&str, u32)] = &[("shows", 1)];
 
-#[test]
-fn a_film_strip_prints_each_frame_of_any_layer() {
-    let Ok(mut r) = HeadlessRenderer::shared() else {
-        lumit_gpu::no_adapter();
-        return;
-    };
-    let (w, h) = (480usize, 360usize);
-    let mut doc = Document::new();
-    let inner = push_comp(&mut doc, "Inner", w as u32, h as u32);
-    let comp = push_comp(&mut doc, "Strip", w as u32, h as u32);
-    let mut grey = matrix_layer("Grey", LayerKind::Precomp { comp: inner }, 480, 360);
-    let mut shades = Vec::new();
-    for n in 0..6 {
-        let level = f32::from(n as u8) * 0.16 + 0.04;
-        let def = Uuid::now_v7();
-        doc.items.push(ProjectItem::Solid(SolidDef {
-            id: def,
-            name: "Shade".into(),
-            colour: LinearColour([level, level, level, 1.0]),
-            width: w as u32,
-            height: h as u32,
-            extra: serde_json::Map::new(),
-        }));
-        let mut layer = matrix_layer("Shade", LayerKind::Solid { def }, 480, 360);
-        layer.in_point = CompTime(Rational::new(n * 4, 30).unwrap());
-        layer.out_point = CompTime(Rational::new((n + 1) * 4, 30).unwrap());
-        shades.push(layer);
-    }
-    doc.comp_mut(inner).unwrap().layers = shades;
-    let rows = [
+type Cells = [f64; 3];
+
+fn strip(own: &[(&str, f64)], choices: &[(&str, u32)]) -> EffectInstance {
+    let mut rows = own.to_vec();
+    rows.extend([
         ("view", 3.0),
         ("speed", 0.0),
         ("position", 1.0),
@@ -51,34 +19,282 @@ fn a_film_strip_prints_each_frame_of_any_layer() {
         ("curl", 0.0),
         ("wear", 0.0),
         ("weave", 0.0),
-    ];
-    let strip = effect("film_strip", &rows, &[]);
-    let turned = effect("invert", &[], &[]);
-    let mut seen = Vec::new();
-    for above in [false, true] {
-        grey.effects = match above {
-            false => vec![strip.clone()],
-            true => vec![turned.clone(), strip.clone()],
+    ]);
+    effect("film_strip", &rows, choices)
+}
+
+struct Scene {
+    r: HeadlessRenderer,
+    doc: Document,
+    comp: Uuid,
+    item: Option<Uuid>,
+    grey: lumit_core::model::Layer,
+    _dir: tempfile::TempDir,
+}
+
+impl Scene {
+    fn new() -> Option<Self> {
+        let Ok(r) = HeadlessRenderer::shared() else {
+            lumit_gpu::no_adapter();
+            return None;
         };
-        doc.comp_mut(comp).unwrap().layers = vec![grey.clone()];
-        for frame in [2, 17] {
-            let (rgba, _, _) = r
-                .render_rgba(&Arc::new(doc.clone()), comp, frame, 1.0)
-                .unwrap();
-            let frames = [0.0, 1.0, 2.0].map(|n| middle(&rgba, (w, h), n, 3.0)[1]);
-            let rises = frames[0] + 12.0 < frames[1] && frames[1] + 12.0 < frames[2];
-            let falls = frames[0] > frames[1] + 12.0 && frames[1] > frames[2] + 12.0;
-            assert!(
-                if above { falls } else { rises },
-                "{above} {frame} {frames:?}"
-            );
-            assert_eq!(rgba[(h / 2) * w * 4..][..3], [0; 3], "off the strip");
-            seen.push(frames);
+        let (w, h) = (WIDE as u32, HIGH as u32);
+        let mut doc = Document::new();
+        let inner = push_comp(&mut doc, "Inner", w, h);
+        let comp = push_comp(&mut doc, "Strip", w, h);
+        let mut shades = Vec::new();
+        for n in 0..6 {
+            let level = f32::from(n as u8) * 0.16 + 0.04;
+            let def = Uuid::now_v7();
+            doc.items.push(ProjectItem::Solid(SolidDef {
+                id: def,
+                name: "Shade".into(),
+                colour: LinearColour([level, level, level, 1.0]),
+                width: w,
+                height: h,
+                extra: serde_json::Map::new(),
+            }));
+            let mut layer = matrix_layer("Shade", LayerKind::Solid { def }, w, h);
+            layer.in_point = CompTime(Rational::new(n * 4, 30).unwrap());
+            layer.out_point = CompTime(Rational::new((n + 1) * 4, 30).unwrap());
+            shades.push(layer);
+        }
+        doc.comp_mut(inner).unwrap().layers = shades;
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("shades.mkv");
+        let made = lumit_media::index::tests_support::ffmpeg_bin().map(|bin| {
+            std::process::Command::new(bin)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("color=black:s=480x360:r=30:d=1,geq=lum='30+30*floor(N/4)':cb=128:cr=128")
+                .args(["-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p"])
+                .arg(&clip)
+                .status()
+                .is_ok_and(|s| s.success())
+        });
+        let item = match made {
+            Some(true) => Some(push_footage_item(&mut doc, clip.to_str().unwrap())),
+            _ => {
+                eprintln!("without footage: no ffmpeg CLI");
+                None
+            }
+        };
+        let grey = matrix_layer("Grey", LayerKind::Precomp { comp: inner }, w, h);
+        Some(Self {
+            r,
+            doc,
+            comp,
+            item,
+            grey,
+            _dir: dir,
+        })
+    }
+
+    fn sources(&self) -> Vec<(&'static str, lumit_core::model::Layer)> {
+        let clip = self.item.map(|item| {
+            let kind = LayerKind::Footage { item };
+            ("footage", matrix_layer("Clip", kind, 480, 360))
+        });
+        std::iter::once(("precomp", self.grey.clone()))
+            .chain(clip)
+            .collect()
+    }
+
+    fn draw(&mut self, layers: &[&lumit_core::model::Layer], frame: u64) -> Vec<u8> {
+        self.doc.comp_mut(self.comp).unwrap().layers = layers.iter().map(|&l| l.clone()).collect();
+        let doc = Arc::new(self.doc.clone());
+        self.r.render_rgba(&doc, self.comp, frame, 1.0).unwrap().0
+    }
+}
+
+fn cells(rgba: &[u8], side: isize) -> Cells {
+    [0.0, 1.0, 2.0].map(|n| {
+        let y = ((0.5 + (n - 1.0) / 3.0) * HIGH as f64) as usize;
+        let x = (WIDE / 2).saturating_add_signed(side * ACROSS as isize);
+        let texel = |k: usize| rgba[((y + k / 8 - 4) * WIDE + x + k % 8 - 4) * 4 + 1];
+        (0..64).map(|k| f64::from(texel(k)) / 64.0).sum()
+    })
+}
+
+fn rises([a, b, c]: Cells) -> bool {
+    a + 12.0 < b && b + 12.0 < c
+}
+
+fn same(a: Cells, b: Cells) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 3.0)
+}
+
+fn adjustment(e: EffectInstance) -> lumit_core::model::Layer {
+    let mut layer = matrix_layer("Above", LayerKind::Adjustment, 480, 360);
+    layer.effects = vec![e];
+    layer
+}
+
+#[test]
+fn every_cell_of_a_film_strip_shows_its_own_frame_wherever_the_playhead_is() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let turned = effect("invert", &[], &[]);
+    let over = adjustment(strip(&[], &[]));
+    for (kind, layer) in s.sources() {
+        for above in [false, true] {
+            let mut shown = layer.clone();
+            shown.effects = vec![strip(&[], &[])];
+            if above {
+                shown.effects.insert(0, turned.clone());
+            }
+            let seen = [2, 4, 17].map(|frame| {
+                let rgba = s.draw(&[&shown], frame);
+                assert_eq!(rgba[(HIGH / 2) * WIDE * 4..][..3], [0; 3], "off the strip");
+                cells(&rgba, 1)
+            });
+            let [a, b, c] = seen[0];
+            let right = rises(if above { [c, b, a] } else { [a, b, c] });
+            assert!(right, "{kind} {above} {seen:?}");
+            let still = seen.iter().all(|other| same(seen[0], *other));
+            assert!(still, "{kind} {above} {seen:?}");
+            if !above {
+                let under = [2, 4, 17].map(|frame| cells(&s.draw(&[&over, &layer], frame), 1));
+                let still = under.iter().all(|other| same(seen[0], *other));
+                assert!(still, "over {kind} {under:?} {seen:?}");
+            }
         }
     }
-    for pair in seen.chunks(2) {
-        for (a, b) in pair[0].iter().zip(pair[1]) {
-            assert!((a - b).abs() < 3.0, "{seen:?}");
+}
+
+#[test]
+fn a_film_strip_of_footage_is_still_under_motion_blur() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let shutter = [
+        ("samples", 3.0),
+        ("shutter_angle", 360.0),
+        ("shutter_phase", -360.0),
+    ];
+    let blur = adjustment(effect("accumulation_mb", &shutter, &[]));
+    for (kind, mut layer) in s.sources() {
+        layer.effects = vec![strip(&[], &[])];
+        for late in [0, 1] {
+            layer.start_offset = CompTime(Rational::new(late, 90).unwrap());
+            let plain = s.draw(&[&layer], 10);
+            let blurred = s.draw(&[&blur, &layer], 10);
+            assert!(rises(cells(&plain, 1)), "{kind} {:?}", cells(&plain, 1));
+            let far = plain.iter().zip(&blurred);
+            let far = far.filter(|(a, b)| a.abs_diff(**b) > 2).count();
+            assert_eq!(far, 0, "{kind}, {late} thirds of a frame late");
+        }
+    }
+}
+
+#[test]
+fn a_film_strip_has_its_frames_at_every_moment_a_time_effect_shows() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let playing = strip(&[], PLAYS);
+    let warp = effect("timewarp", &[("speed", 50.0)], &[("method", 0)]);
+    let hold = effect("posterize_time", &[("rate", 3.75)], &[]);
+    let back = [("echoes", 1.0), ("decay", 1.0), ("echo_time", -4.0 / 30.0)];
+    let echo = effect("echo", &back, &[("mode", 1)]);
+    let mut wrong = Vec::new();
+    for (kind, layer) in s.sources() {
+        let with = |effects: &[&EffectInstance]| {
+            let mut layer = layer.clone();
+            layer.effects = effects.iter().map(|&e| e.clone()).collect();
+            layer
+        };
+        let alone = with(&[&playing]);
+        let at = [4, 8].map(|frame| cells(&s.draw(&[&alone], frame), 1));
+        assert!(at.iter().all(|c| rises(*c)), "{kind} {at:?}");
+        assert!(!same(at[0], at[1]), "{kind} {at:?}");
+        let slow = with(&[&strip(&[("step", 2.0)], PLAYS)]);
+        let slow = cells(&s.draw(&[&slow], 4), 1);
+        let above = adjustment(hold.clone());
+        let over = adjustment(playing.clone());
+        let bare = with(&[]);
+        let cases = [
+            ("held above", vec![&above, &alone], 11, at[1]),
+            (
+                "held, on an adjustment",
+                vec![&above, &over, &bare],
+                11,
+                at[1],
+            ),
+            (
+                "held in the stack",
+                vec![&with(&[&playing, &hold])],
+                11,
+                at[1],
+            ),
+            ("retimed after", vec![&with(&[&playing, &warp])], 8, at[0]),
+            ("retimed before", vec![&with(&[&warp, &playing])], 8, slow),
+            ("echoed after", vec![&with(&[&playing, &echo])], 8, at[0]),
+            ("echoed before", vec![&with(&[&echo, &playing])], 8, at[0]),
+        ];
+        for (name, layers, frame, want) in cases {
+            let got = cells(&s.draw(&layers, frame), 1);
+            if !same(got, want) {
+                wrong.push((kind, name, got, want));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_film_strip_shows_a_masked_and_painted_layer_as_it_is() {
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let half = WIDE as f64 / 2.0;
+    for (kind, layer) in s.sources() {
+        let mut plain = layer.clone();
+        plain.effects = vec![strip(&[], &[])];
+        let want = cells(&s.draw(&[&plain], 2), 1);
+        let mut masked = plain.clone();
+        let right = lumit_core::mask::Mask::rectangle(half, 0.0, half, HIGH as f64);
+        masked.masks.push(right);
+        let mut painted = plain.clone();
+        let line = vec![(half / 2.0, 0.0), (half / 2.0, HIGH as f64)];
+        let mut stroke = lumit_core::paint::PaintStroke::new("Black", line);
+        (stroke.width, stroke.hardness) = (half, 1.0);
+        stroke.colour = LinearColour([0.0, 0.0, 0.0, 1.0]);
+        painted.paint.push(stroke);
+        for (name, dressed) in [("masked", masked), ("painted", painted)] {
+            for frame in [2, 4] {
+                let rgba = s.draw(&[&dressed], frame);
+                let (left, right) = (cells(&rgba, -1), cells(&rgba, 1));
+                assert!(same(right, want), "{kind} {name} {right:?} {want:?}");
+                let empty = left.iter().all(|v| *v + 3.0 < want[0]);
+                assert!(empty, "{kind} {name} {left:?} {want:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gap_in_a_sequence_is_blank_film() {
+    use lumit_core::sequence::{Clip, ClipSource};
+    let Some(mut s) = Scene::new() else {
+        return;
+    };
+    let at = |n: i64| Rational::new(n, 30).unwrap();
+    let LayerKind::Precomp { comp } = s.grey.kind else {
+        return;
+    };
+    let mut sources = vec![("precomp", ClipSource::Comp(comp))];
+    sources.extend(s.item.map(|item| ("footage", ClipSource::Footage(item))));
+    for (kind, source) in sources {
+        let first = Clip::new(source.clone(), at(8), at(12), at(0), at(4));
+        let last = Clip::new(source, at(8), at(12), at(8), at(4));
+        let clips = vec![first, last];
+        let mut layer = matrix_layer("Cut", LayerKind::Sequence { clips }, 480, 360);
+        layer.effects = vec![strip(&[], &[])];
+        for frame in [1, 9] {
+            let [a, gap, b] = cells(&s.draw(&[&layer], frame), 1);
+            assert!((a - b).abs() < 3.0 && a > 30.0, "{kind} {frame} {a} {b}");
+            assert!(gap + 20.0 < a, "{kind} {frame} {a} {gap}");
         }
     }
 }

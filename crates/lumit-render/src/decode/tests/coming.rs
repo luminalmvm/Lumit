@@ -21,7 +21,6 @@ fn job(item: Uuid, frame: usize) -> CompJob {
         blend: None,
         flow: None,
         temporal: Vec::new(),
-        cells: None,
         flow_neighbours: Vec::new(),
         slate: false,
         channels: None,

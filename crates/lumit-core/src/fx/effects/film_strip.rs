@@ -7,15 +7,18 @@ mod tests;
 
 use self::film::{Shape, FORMATS};
 use self::reel::Reel;
+use crate::anim::Animation;
 use crate::fx::{
     params::ParamId, params::Params, params::ShortText, params::Value, presets::EffectPreset,
     registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema,
     schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
-use crate::model::{EffectInstance, EffectNamespace, Layer, LayerKind};
+use crate::model::{EffectInstance, EffectNamespace, EffectValue, Layer};
 use lumit_fx_macros::Effect;
 
 pub const MATCH_NAME: &str = "film_strip";
+
+pub const DEEPEST: u8 = 2;
 
 pub const STOCKS: &[&str] = &["Print", "Slide", "Negative"];
 pub const DIRECTIONS: &[&str] = &["Vertical", "Horizontal"];
@@ -68,7 +71,6 @@ const FILM_STRIP_ENABLED_WHEN: &[EnabledWhen] = &[
     category = Temporal,
     cost = Moderate,
     roi = FullFrame,
-    temporal = &[0, -1, 1],
     premultiplied = true,
     groups = FILM_STRIP_GROUPS,
     enabled_when = FILM_STRIP_ENABLED_WHEN,
@@ -191,7 +193,7 @@ impl FilmStrip {
         let held = Self::read(Params::new(&[]));
         let row = |id: &str, or: f32| inst.float_at(id, lt).map_or(or, |v| v as f32);
         let pick = |id: &str, or: u32| match inst.param(id) {
-            Some(crate::model::EffectValue::Choice(v)) => *v,
+            Some(EffectValue::Choice(v)) => *v,
             _ => or,
         };
         Self {
@@ -201,7 +203,7 @@ impl FilmStrip {
             shows: pick("shows", held.shows),
             fit: pick("fit", held.fit),
             soundtrack: match inst.param("soundtrack") {
-                Some(crate::model::EffectValue::Bool(on)) => *on,
+                Some(EffectValue::Bool(on)) => *on,
                 _ => held.soundtrack,
             },
             view: row("view", held.view).clamp(0.25, 12.0),
@@ -221,19 +223,20 @@ impl FilmStrip {
         Shape::of(self.format, self.across(), self.soundtrack)
     }
 
-    #[must_use]
-    pub fn whole_picture(&self) -> bool {
-        self.fit == 1
+    fn view_in_frame(&self, turned: bool, (width, height): (f64, f64)) -> f64 {
+        let view = f64::from(self.view);
+        let (view, along) = match self.across() {
+            true => (if turned { view.max(1.95) } else { view }, width / height),
+            false => (if turned { view.min(1.7) } else { view }, height / width),
+        };
+        let shape = self.shape();
+        let least = f64::from(shape.film.width * 1.1 / shape.pitch) * along;
+        view.max((least * 20.0).ceil() / 20.0).min(12.0)
     }
 
     #[must_use]
-    pub fn picture_size(&self, w: f32, h: f32) -> [f32; 2] {
-        let shape = self.shape();
-        let along = if self.across() { w } else { h };
-        let mm = along / (self.view.max(0.01) * shape.pitch);
-        let [gw, gh] = shape.gate_upright(self.across()).map(|side| side * mm);
-        let [sx, sy] = self.crop(gw / gh.max(1e-6), w / h.max(1e-6));
-        [gw / sx, gh / sy]
+    pub fn whole_picture(&self) -> bool {
+        self.fit == 1
     }
 
     #[must_use]
@@ -246,41 +249,14 @@ impl FilmStrip {
     }
 }
 
-pub(crate) fn live(e: &EffectInstance) -> bool {
+#[must_use]
+pub fn live(e: &EffectInstance) -> bool {
     e.enabled && e.effect.namespace == EffectNamespace::Builtin && e.effect.match_name == MATCH_NAME
 }
 
 #[must_use]
-pub fn picture_width_of(
-    effects: &[EffectInstance],
-    fx_on: bool,
-    lt: f64,
-    (w, h): (f32, f32),
-) -> Option<f32> {
-    use crate::fx::temporal::{reads_neighbours, stack_is_temporal};
-    let reads = |i: usize, e: &EffectInstance| {
-        stack_is_temporal(std::slice::from_ref(e), fx_on) && reads_neighbours(effects, i)
-    };
-    let mut widest: Option<f32> = None;
-    for (_, e) in effects.iter().enumerate().filter(|(i, e)| reads(*i, e)) {
-        if !live(e) {
-            return None;
-        }
-        let [across, _] = FilmStrip::at(e, lt).picture_size(w, h);
-        widest = Some(across.max(widest.unwrap_or(0.0)));
-    }
-    widest
-}
-
-pub(crate) fn rebuilds(layer: &Layer, effects: &[EffectInstance], i: usize) -> bool {
-    let handed = matches!(
-        layer.kind,
-        LayerKind::Footage { .. }
-            | LayerKind::Sequence { .. }
-            | LayerKind::Precomp { .. }
-            | LayerKind::Adjustment
-    );
-    !handed || !crate::fx::temporal::reads_neighbours(effects, i)
+pub fn on(layer: &Layer) -> bool {
+    layer.switches.fx && layer.effects.iter().any(live)
 }
 
 pub struct FilmStripDef;
@@ -294,12 +270,36 @@ impl EffectDef for FilmStripDef {
         presets::PRESETS
     }
 
-    fn moves_with_time(&self, _inst: &EffectInstance) -> bool {
-        true
+    fn fit_to_frame(&self, fresh: &mut EffectInstance, width: f64, height: f64) {
+        self.fit_after(None, fresh, &|| (width, height));
     }
 
-    fn frames_needed_at(&self, inst: &EffectInstance, frame: f64, fps: f64) -> Option<Vec<i32>> {
-        Some(Reel::of(inst, frame / fps, fps).offsets())
+    fn fit_after(
+        &self,
+        before: Option<&EffectInstance>,
+        after: &mut EffectInstance,
+        frame: &dyn Fn() -> (f64, f64),
+    ) {
+        let now = FilmStrip::at(after, 0.0);
+        let was = before.map_or(now, |e| FilmStrip::at(e, 0.0));
+        let turned = was.direction != now.direction;
+        if before.is_some() && !turned && was.format == now.format {
+            return;
+        }
+        let view = after.params.iter_mut().find(|p| p.id == "view");
+        if let Some(EffectValue::Float(view)) = view.map(|p| &mut p.value) {
+            if let Animation::Static(held) = view.animation.base_mut() {
+                let frame = frame();
+                let fitted = now.view_in_frame(turned, frame);
+                if fitted != f64::from(now.view) {
+                    *held = fitted;
+                }
+            }
+        }
+    }
+
+    fn moves_with_time(&self, _inst: &EffectInstance) -> bool {
+        true
     }
 
     fn own_moments(
@@ -308,9 +308,7 @@ impl EffectDef for FilmStripDef {
         lt: f64,
         markers: &crate::fx::markers::MarkerContext,
     ) -> Option<crate::fx::moments::OwnMoments> {
-        let fps = markers.fps.max(1.0);
-        let others = Reel::of(e, lt, fps).other_offsets();
-        let mut times = others.into_iter().map(|o| lt + f64::from(o) / fps);
+        let mut times = reel::times(e, lt, markers.fps).into_iter();
         Some(crate::fx::moments::OwnMoments {
             a: times.next()?,
             b: None,
@@ -320,10 +318,6 @@ impl EffectDef for FilmStripDef {
 
     fn shows_own_moments(&self) -> bool {
         true
-    }
-
-    fn wants_own_moments(&self, _e: &EffectInstance, _owner: uuid::Uuid) -> bool {
-        false
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {

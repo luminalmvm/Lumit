@@ -33,7 +33,8 @@ struct PackParams {
     origin: [i32; 2],
     size: [i32; 2],
     crop: [f32; 2],
-    _pad: [f32; 2],
+    blank: i32,
+    _pad: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -65,7 +66,7 @@ impl FxEngine {
         ctx: &GpuContext,
         mut params: StripParams,
         (cell, crop): ([f32; 2], [f32; 2]),
-        pictures: impl ExactSizeIterator<Item = wgpu::Texture>,
+        pictures: impl ExactSizeIterator<Item = Option<wgpu::Texture>>,
         lettering: &Lettering,
     ) -> wgpu::Texture {
         let [w, h] = params.size.map(|side| side as u32);
@@ -74,22 +75,24 @@ impl FxEngine {
         let (columns, cell) = sheet(many, cell, most);
         let size = [columns * cell[0], many.div_ceil(columns) * cell[1]];
         let atlas = work_texture(ctx, size[0], size[1], "fx-film-strip-pictures");
+        let letters = upload(ctx, lettering);
         for (i, picture) in pictures.enumerate() {
             let i = i as u32;
             let pack = PackParams {
                 origin: [i % columns * cell[0], i / columns * cell[1]].map(|v| v as i32),
                 size: cell.map(|v| v as i32),
                 crop,
-                _pad: [0.0; 2],
+                blank: i32::from(picture.is_none()),
+                _pad: 0,
             };
+            let picture = picture.as_ref().unwrap_or(&letters);
             let groups = cell.map(|side| side.div_ceil(8));
             let bytes = bytemuck::bytes_of(&pack);
             let pass = &self.film_strip_pack;
-            self.dispatch_groups(ctx, pass, &picture, &picture, None, &atlas, groups, bytes);
+            self.dispatch_groups(ctx, pass, picture, picture, None, &atlas, groups, bytes);
         }
         params.count[2] = columns as i32;
         params.cell = [cell[0], cell[1], size[0], size[1]].map(|v| v as f32);
-        let letters = upload(ctx, lettering);
         let out = work_texture(ctx, w, h, "fx-film-strip-out");
         let groups = [w, h].map(|side| side.div_ceil(8));
         let bytes = bytemuck::bytes_of(&params);

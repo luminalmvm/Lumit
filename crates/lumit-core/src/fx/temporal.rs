@@ -594,12 +594,10 @@ pub fn effect_flow_neighbours(e: &EffectInstance) -> Vec<(i32, FlowWant)> {
 /// effect: its neighbours are the raw frames, so an effect ahead of it runs on
 /// this frame and not on them, and averaging them in would undo it. Such a
 /// Denoise reads no neighbours, gets no field, and works as at Frames 0.
-pub(crate) fn reads_neighbours(effects: &[EffectInstance], i: usize) -> bool {
-    let only_first = |e: &EffectInstance| {
-        let name = e.effect.match_name.as_str();
-        matches!(name, "denoise" | super::effects::film_strip::MATCH_NAME)
-    };
-    effects.get(i).is_none_or(|e| !only_first(e))
+fn reads_neighbours(effects: &[EffectInstance], i: usize) -> bool {
+    effects
+        .get(i)
+        .is_none_or(|e| e.effect.match_name != "denoise")
         || effects.iter().position(|e| e.enabled) == Some(i)
 }
 

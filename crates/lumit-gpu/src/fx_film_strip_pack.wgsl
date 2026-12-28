@@ -2,7 +2,8 @@ struct Pack {
     origin: vec2<i32>,
     size: vec2<i32>,
     crop: vec2<f32>,
-    _pad: vec2<f32>,
+    blank: i32,
+    _pad: i32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -16,6 +17,10 @@ const MOST: f32 = 12.0;
 fn film_strip_pack(@builtin(global_invocation_id) id: vec3<u32>) {
     let at = vec2<i32>(id.xy);
     if (any(at >= pack.size)) {
+        return;
+    }
+    if (pack.blank != 0) {
+        textureStore(dst, pack.origin + at, vec4<f32>(0.0, 0.0, 0.0, 1.0));
         return;
     }
     let size = vec2<f32>(pack.size);
