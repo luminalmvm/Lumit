@@ -487,7 +487,12 @@ void main() {
     expect(keys(), greaterThan(2));
 
     await tester.tap(find.byKey(const ValueKey('reaction-range-treble')));
-    await settle(() => now()!.band.from == 4000);
+    bool free() =>
+        tester
+            .widget<HouseButton>(find.byKey(const ValueKey('reaction-remove')))
+            .onPressed !=
+        null;
+    await settle(() => now()!.band.from == 4000 && free());
     expect(now()!.band.to, 16000);
     expect(keys(), 2);
     p.state.project!.undo();
