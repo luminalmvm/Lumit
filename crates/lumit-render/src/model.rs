@@ -440,16 +440,21 @@ pub fn known_still(doc: &Document, item: Uuid) -> bool {
         .is_some_and(|scene| scene.clips.is_empty())
 }
 
-pub fn read_by_lumit(doc: &Document, item: Uuid) -> bool {
-    let ours = |key: Key| match kept(&key).flatten() {
-        _ if key.4 => true,
-        Some(scene) => scene.ours,
-        None => {
-            lumit_scene::opens_either_way(&key.0)
-                && !lumit_scene::blender::converted(&key.0, &converted_dir())
-        }
+pub fn read_by_lumit(doc: &Document, item: Uuid) -> Option<bool> {
+    let Some(key) = key_of(doc, item) else {
+        return Some(false);
     };
-    key_of(doc, item).is_some_and(ours)
+    if key.4 || !lumit_scene::opens_either_way(&key.0) {
+        return Some(key.4);
+    }
+    if let Some(scene) = kept(&key) {
+        return Some(scene.is_some_and(|s| s.ours));
+    }
+    if lumit_scene::blender::converted(&key.0, &converted_dir()) {
+        return Some(false);
+    }
+    read_beside(key);
+    None
 }
 
 pub fn needs_addon(doc: &Document, item: Uuid) -> bool {
@@ -708,5 +713,58 @@ mod tests {
             .insert(key.clone(), Kept(Some(card())));
         account_against(&lumit_budget::Ledger::with_budgets(1 << 30, 1 << 30));
         assert!(kept(&key).flatten().is_some());
+    }
+
+    #[test]
+    fn a_frame_is_named_by_what_read_its_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("wall.stl");
+        std::fs::write(&path, b"solid wall").unwrap();
+        let item = Uuid::now_v7();
+        let mut footage = lumit_core::model::FootageItem {
+            sequence: None,
+            id: item,
+            name: "wall.stl".into(),
+            media: lumit_core::model::MediaRef {
+                relative_path: "wall.stl".into(),
+                absolute_path: path.to_string_lossy().into_owned(),
+                fingerprint: None,
+                extra: serde_json::Map::new(),
+            },
+            extra: serde_json::Map::new(),
+            colour_space: None,
+            source_layer: None,
+            interpretation: Default::default(),
+        };
+        let name = |footage: &lumit_core::model::FootageItem| {
+            let mut doc = Document::new();
+            doc.items.push(ProjectItem::Footage(footage.clone()));
+            let probes = crate::source::NoProbes;
+            let stamper = crate::cache::Stamper::new(&doc, &probes, Default::default());
+            lumit_eval::SourceStamper::stamp(&stamper, item, 0.0, true).map(|s| s.0)
+        };
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Footage(footage.clone()));
+        let key = key_of(&doc, item).unwrap();
+        let mut reading = READING.lock().unwrap();
+        reading.get_or_insert_with(HashSet::new).insert(key.clone());
+        drop(reading);
+        assert_eq!(name(&footage), None, "not read yet");
+        for ours in [true, false] {
+            let scene = ModelScene {
+                ours,
+                ..ModelScene::default()
+            };
+            KEPT.lock()
+                .unwrap()
+                .get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
+                .insert(key.clone(), Kept(Some(Arc::new(scene))));
+            assert_eq!(name(&footage).unwrap().contains("#ours"), ours);
+        }
+        footage.interpretation.read_by_lumit = true;
+        assert!(
+            name(&footage).unwrap().contains("#ours"),
+            "new to a project"
+        );
     }
 }

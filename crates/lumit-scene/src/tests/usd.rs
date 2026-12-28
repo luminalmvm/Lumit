@@ -51,7 +51,6 @@ def Xform "Chair" ( variantSets = "size" )
         int[] faceVertexCounts = [4]
         int[] faceVertexIndices = [0, 1, 2, 3]
         texCoord2f[] primvars:map = [(0.25, 0)] ( interpolation = "constant" )
-        float3 xformOp:scale = (1, 1, 1)
         double xformOp:rotateZ.timeSamples = { 0: 0, 24: 360, }
         uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:scale"]
         rel material:binding = </Chair/Wood>
@@ -420,7 +419,7 @@ fn zipped(files: &[(&str, &[u8])], method: u8) -> Vec<u8> {
 #[test]
 fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
     let written = read("flag.usda", FLAG.as_bytes());
-    close(at(&written, 1.0, 0, 0), [0.0, 0.0, 1.0]);
+    close(at(&written, 1.0, 0, 2), [0.0, 0.0, 1.0]);
     assert_eq!(written.meshes[0].primitives[0].normals[0], [0.0, 0.0, -1.0]);
     let packed = packed(JUMPS);
     let outer = b"#usda 1.0\ndef \"Flag\" (references = @parts/flag.usdc@</Flag>) {}\n";
@@ -440,6 +439,32 @@ fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
         assert_eq!(scene.clips, written.clips, "{name}");
     }
     refused("flag.usdz", &zipped(&[("flag.usdc", &packed)], 8));
+}
+
+#[test]
+fn a_referenced_usd_part_follows_what_it_inherits() {
+    let shelf = r##"#usda 1.0
+def "Shelf"
+{
+    def Cube "Source" { color3f[] primvars:displayColor = [(1, 0, 0)] }
+    def Cube "Copy" ( inherits = </Shelf/Source> ) { }
+}
+def "Again" ( references = </Shelf> )
+{
+    over "Source" { color3f[] primvars:displayColor = [(0, 1, 0)] }
+}
+"##;
+    let scene = read("shelf.usda", shelf.as_bytes());
+    for (path, colour) in [
+        ("Shelf/Copy", [1.0, 0.0, 0.0, 1.0]),
+        ("Again/Copy", [0.0, 1.0, 0.0, 1.0]),
+    ] {
+        let mesh = scene.nodes[named(&scene, path)].mesh.unwrap();
+        assert_eq!(
+            scene.meshes[mesh].primitives[0].colours[0], colour,
+            "{path}"
+        );
+    }
 }
 
 #[test]

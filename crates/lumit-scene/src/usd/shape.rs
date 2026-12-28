@@ -46,7 +46,7 @@ impl Build<'_, '_> {
                 };
                 let made = match made {
                     Err(SceneError::Read { .. }) => {
-                        self.r.missing.push(prim.name().into());
+                        self.r.miss(prim.name())?;
                         None
                     }
                     made => made?.map(Rc::new),

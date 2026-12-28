@@ -213,10 +213,7 @@ impl Plan {
                 .iter()
                 .all(|j| u64::from(j.count) <= most_vertices);
         if !fits {
-            if let Ok(mut at_rest) = AT_REST.lock() {
-                at_rest.retain(|s| s.strong_count() > 0);
-                at_rest.push(Arc::downgrade(scene));
-            }
+            leave_at_rest(&Arc::downgrade(scene));
             return None;
         }
         let storage = |label, bytes: &[u8]| {
@@ -259,7 +256,12 @@ fn add_target(
 }
 
 impl Flowing {
-    fn gather(&self, poses: &[Pose], jobs: &mut [Job]) -> Option<(Vec<[f32; 4]>, Vec<usize>)> {
+    fn gather(
+        &self,
+        poses: &[Pose],
+        jobs: &mut [Job],
+        largest: u64,
+    ) -> Option<(Vec<[f32; 4]>, Vec<usize>)> {
         let scene = self.scene.upgrade()?;
         let (mut targets, mut wanted) = (Vec::new(), Vec::new());
         for (job, &(m, i)) in jobs.iter_mut().zip(&self.parts) {
@@ -270,6 +272,11 @@ impl Flowing {
             for (k, t) in p.morph_targets.iter().enumerate() {
                 let weight = |pose: &Pose| pose.weights.get(first + k).copied();
                 if poses.iter().any(|pose| weight(pose).unwrap_or(0.0) != 0.0) {
+                    let bytes = (targets.len() + p.positions.len() * 3) as u64 * 16;
+                    if bytes > largest {
+                        leave_at_rest(&self.scene);
+                        return None;
+                    }
                     add_target(&mut targets, p, t);
                     wanted.push(first + k);
                 }
@@ -281,6 +288,13 @@ impl Flowing {
 }
 
 static AT_REST: Mutex<Vec<Weak<ModelScene>>> = Mutex::new(Vec::new());
+
+fn leave_at_rest(scene: &Weak<ModelScene>) {
+    if let Ok(mut at_rest) = AT_REST.lock() {
+        at_rest.retain(|s| s.strong_count() > 0 && !s.ptr_eq(scene));
+        at_rest.push(scene.clone());
+    }
+}
 
 #[must_use]
 pub fn left_at_rest(scene: &Arc<ModelScene>) -> bool {
@@ -409,10 +423,8 @@ impl MeshFx {
         let mut jobs = d.jobs.clone();
         let flowed = match &d.flowing {
             Some(flowing) => {
-                let (targets, wanted) = flowing.gather(poses, &mut jobs)?;
-                let bytes = std::mem::size_of_val(targets.as_slice()) as u64;
-                (bytes <= u64::from(limits.max_storage_buffer_binding_size)).then_some(())?;
-                Some((targets, wanted))
+                let largest = u64::from(limits.max_storage_buffer_binding_size);
+                Some(flowing.gather(poses, &mut jobs, largest)?)
             }
             None => None,
         };
