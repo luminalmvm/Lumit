@@ -240,6 +240,19 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 
 <Shot file="export-picture-section.webp" caption="Picture open, on an HEVC export with the bit rate on Auto."/>
 
+### Bringing transparent renders back into Lumit
+
+With **RGB + alpha**, Lumit records **Straight** or **Premultiplied** inside
+ProRes 4444, ProRes 4444 XQ and Animation MOV files and VP9 WebM files.
+New imports read that setting automatically. GIF and WebP use Straight.
+
+PNG, TIFF and OpenEXR sequences keep one small companion file beside the frames.
+For example, keep `.shot.png.lumit-alpha` with `shot.00001.png` and the rest of the
+sequence when moving it. Lumit checks the first frame's fingerprint before using
+the setting. If the record is missing or the file predates this feature, check
+**Interpret footage**. You can override the setting there at any time. Opening
+an existing project keeps its saved interpretation.
+
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row

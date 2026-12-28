@@ -173,7 +173,6 @@ pub fn interpretation(
         alpha: match it.alpha {
             AlphaMode::Straight => lumit_media::interpret::Alpha::Straight,
             AlphaMode::Ignore => lumit_media::interpret::Alpha::Ignore,
-            // Leave the associated samples intact for the GPU sampler.
             AlphaMode::Premultiplied { .. } if associated_movie(f) => {
                 lumit_media::interpret::Alpha::Straight
             }
@@ -368,9 +367,6 @@ impl SourceProbes
     }
 }
 
-// Lumit encodes associated linear RGB through the display transfer curve.
-// Dividing those bytes by alpha before decoding the curve clips highlights.
-// Explicit curve overrides retain the conventional file-space matte removal.
 pub(crate) fn associated_movie(f: &lumit_core::model::FootageItem) -> bool {
     use lumit_core::interpretation::{AlphaMode, LinearLight};
     let it = &f.interpretation;
@@ -379,11 +375,12 @@ pub(crate) fn associated_movie(f: &lumit_core::model::FootageItem) -> bool {
         && !it.preserve_rgb
         && it.linear_light == LinearLight::Auto
         && f.colour_space.is_none()
-        && f.sequence.is_none()
-        && f.media
-            .relative_path
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mov"))
+        && (crate::export_alpha::associated(f)
+            || (f.sequence.is_none()
+                && f.media
+                    .relative_path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("mov"))))
 }
 
 pub(crate) fn associated_layer(

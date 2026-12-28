@@ -708,7 +708,7 @@ impl ProjectReference {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| name.clone());
 
-        Ok(FootageItem {
+        let mut footage = FootageItem {
             id: Uuid::now_v7(),
             name,
             media: MediaRef {
@@ -726,7 +726,9 @@ impl ProjectReference {
             colour_space: None,
             source_layer: None,
             interpretation: Default::default(),
-        })
+        };
+        lumit_render::export_alpha::on_import(&mut footage);
+        Ok(footage)
     }
 
     /// File an item from [`Self::footage_from_disk`] in the project, as one

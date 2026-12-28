@@ -1745,6 +1745,9 @@ fn run(
             }
         }
     } else {
+        for out in &outs {
+            let _ = crate::export_alpha::save_sequence(&out.path, &out.spec);
+        }
         for out in outs.iter().skip(1) {
             beside.extend(out.sink.files(&out.path));
         }
@@ -1806,7 +1809,7 @@ fn open_sink(
                 }),
                 audio_settings.as_ref(),
                 &subtitles.languages(),
-                &spec.metadata,
+                &crate::export_alpha::metadata(spec),
             )
             .map_err(|e| e.to_string())?;
             let _ = tx.send(ExportEvent::Encoder(encoder.encoder_label()));
@@ -3119,6 +3122,7 @@ mod tests {
     }
 
     mod alpha;
+    mod alpha_import;
     mod crop;
     mod default_tags;
     mod spec_check;

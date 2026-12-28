@@ -142,8 +142,15 @@ pub(super) fn open(
     // that wants a global header — and a stray option would sit unread in
     // the dictionary rather than being an error, so the guard is honesty
     // rather than necessity.
+    let flags = if metadata.get(super::ALPHA_TAG).is_some()
+        && video.is_some_and(|v| v.codec != super::VideoCodec::Vp9)
+    {
+        "+faststart+use_metadata_tags"
+    } else {
+        "+faststart"
+    };
     let mut header_opts = global_header
-        .then(|| dict_set(None, "movflags", "+faststart"))
+        .then(|| dict_set(None, "movflags", flags))
         .flatten();
     output
         .write_header(&mut header_opts)

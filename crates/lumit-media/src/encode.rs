@@ -28,6 +28,8 @@ use std::ffi::CString;
 use std::path::Path;
 
 pub mod gif;
+
+pub const ALPHA_TAG: &str = "lumit_alpha";
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]

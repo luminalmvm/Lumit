@@ -363,6 +363,26 @@ pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, Medi
     Ok(input)
 }
 
+pub fn export_alpha_tag(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if !path.is_file() {
+            return None;
+        }
+        let input = open_input(&MediaSource::file(path)).ok()?;
+        let key = CString::new(crate::encode::ALPHA_TAG).ok()?;
+        let dict = input.metadata()?;
+        let entry = dict.get(&key, None, 0)?;
+        let value = entry.value().to_str().ok()?;
+        (value.len() <= 48).then(|| value.to_owned())
+    }
+}
+
 pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
     let src = src.into();
     let mut probe = probe_file(&src)?;
