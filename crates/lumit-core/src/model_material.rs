@@ -421,11 +421,10 @@ pub fn projection_source(
         let find = |id: &Uuid| comp.layers.iter().find(|l| l.id == *id);
         selected.iter().filter_map(find)
     };
-    let is_picture = |l: &&Layer| {
-        matches!(
-            l.kind,
-            LayerKind::Footage { .. } | LayerKind::Precomp { .. }
-        )
+    let is_picture = |l: &&Layer| match l.kind {
+        LayerKind::Footage { .. } | LayerKind::Precomp { .. } => true,
+        LayerKind::Sequence { .. } => !l.audio_only,
+        _ => false,
     };
     let camera = picked()
         .find(|l| matches!(l.kind, LayerKind::Camera { .. }))

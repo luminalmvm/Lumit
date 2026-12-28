@@ -7,9 +7,7 @@
 //! once per analysed frame: Smoothness with keys hands its keys over, and an
 //! expression on it is run once.
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use uuid::Uuid;
@@ -21,10 +19,11 @@ use super::path::{sigma_frames, Model};
 use super::plan::{zoom, FrameMap, PlanRows, Smoothness};
 use super::shown::shown;
 use super::span::{held_on, in_pieces};
-use crate::anim::Animation;
+use crate::anim::{Animation, Property};
 use crate::expression::ExpressionContext;
 use crate::fx::effects::stabilise::{blend, dropped_in, EDGES_DEFAULT, EDGES_FILL, METHOD_DEFAULT};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer};
+use crate::time::CompTime;
 
 #[must_use]
 pub fn choice(inst: &EffectInstance, id: &str, fallback: u32) -> u32 {
@@ -105,8 +104,7 @@ impl Reader<'_> {
             _ => Model::Perspective,
         };
         let shown = shown_span(self.layer, self.comp_fps(), rate, a, inst.id);
-        let lock = held_on(self).map(|at| {
-            let src = self.layer.source_time_at(at);
+        let lock = held_on(self).map(|(at, src)| {
             let frame = crate::pixels::nearest_frame(src, rate) as i64;
             if at == 0.0 && in_pieces(inst) {
                 frame.clamp(a.first + shown.0 as i64, a.first + shown.1 as i64)
@@ -166,19 +164,28 @@ impl Reader<'_> {
         let fps = self.comp_fps();
         let first_frame = (layer.in_point.0.to_f64() * fps - 1e-9).ceil() as i64;
         let last_frame = (layer.out_point.0.to_f64() * fps - 1e-9).ceil() as i64;
-        let mut seen = vec![false; times.len()];
-        for n in first_frame..last_frame {
-            let lt = crate::time::layer_time(n as f64 / fps, layer.start_offset.0);
-            let at = crate::pixels::nearest_frame(layer.source_time_at(lt), rate) as i64 - a.first;
-            if let Some(i) = usize::try_from(at)
-                .ok()
-                .filter(|&i| i < times.len() && !seen[i])
-            {
-                seen[i] = true;
-                times[i] = lt;
+        let under = [
+            first_frame as u64,
+            last_frame as u64,
+            a.first as u64,
+            u64::from(a.frames),
+            fps.to_bits(),
+            rate.to_bits(),
+        ];
+        let walked = TIMES.read(self.inst.id, layer, under, || {
+            let mut seen = vec![false; times.len()];
+            for n in first_frame..last_frame {
+                let lt = crate::time::layer_time(n as f64 / fps, layer.start_offset.0);
+                let shown = crate::pixels::nearest_frame(layer.source_time_at(lt), rate);
+                let i = usize::try_from(shown as i64 - a.first).ok();
+                if let Some(i) = i.filter(|&i| i < times.len() && !seen[i]) {
+                    seen[i] = true;
+                    times[i] = lt;
+                }
             }
-        }
-        times
+            Arc::new(std::mem::take(&mut times))
+        });
+        walked.to_vec()
     }
 }
 
@@ -212,42 +219,79 @@ fn shown_span(
     let span = if layer.retime.is_none() {
         join(at(first_frame), at(last_frame))
     } else {
-        let mut h = DefaultHasher::new();
-        (first_frame, last_frame, a.first, a.frames).hash(&mut h);
-        (comp_fps.to_bits(), rate.to_bits()).hash(&mut h);
-        layer.start_offset.0.to_f64().to_bits().hash(&mut h);
-        serde_json::to_vec(&layer.retime)
-            .unwrap_or_default()
-            .hash(&mut h);
-        let sig = h.finish();
-        if let Some(held) = spans().lock().ok().and_then(|m| m.get(&effect).copied()) {
-            if held.0 == sig {
-                return held.1;
-            }
-        }
-        let walked = (first_frame..=last_frame).fold(None, |acc, n| join(acc, at(n)));
-        let found = walked.unwrap_or((0, last));
-        if let Ok(mut m) = spans().lock() {
-            m.insert(effect, (sig, found));
-        }
-        Some(found)
+        let under = [
+            first_frame as u64,
+            last_frame as u64,
+            a.first as u64,
+            u64::from(a.frames),
+            comp_fps.to_bits(),
+            rate.to_bits(),
+        ];
+        Some(SPANS.read(effect, layer, under, || {
+            let walked = (first_frame..=last_frame).fold(None, |acc, n| join(acc, at(n)));
+            walked.unwrap_or((0, last))
+        }))
     };
     span.map_or((0, last), |(x, y)| (x.min(last), y.min(last)))
 }
 
-/// A walked span, first and last analysed frame, with a hash of the timing it
-/// was walked under, by instance.
-type Spans = HashMap<Uuid, (u64, (usize, usize))>;
+/// Answers read off every frame a layer shows, by instance, each kept until
+/// the timing it was read under changes. Dropped with the project.
+pub(crate) struct Walks<T>(OnceLock<Mutex<HashMap<Uuid, (Under, T)>>>);
 
-/// The walked spans in hand, by instance, with what they were walked under.
-/// One entry per retimed Stabilise drawn, dropped with the project.
-fn spans() -> &'static Mutex<Spans> {
-    static SPANS: OnceLock<Mutex<Spans>> = OnceLock::new();
-    SPANS.get_or_init(|| Mutex::new(HashMap::new()))
+struct Under {
+    retime: Option<Property>,
+    start: CompTime,
+    numbers: [u64; 6],
+}
+
+static SPANS: Walks<(usize, usize)> = Walks::new();
+static TIMES: Walks<Arc<Vec<f64>>> = Walks::new();
+pub(crate) static SHOWN: Walks<(f64, f64)> = Walks::new();
+
+impl<T: Clone> Walks<T> {
+    pub(crate) const fn new() -> Self {
+        Self(OnceLock::new())
+    }
+
+    pub(crate) fn read(
+        &self,
+        effect: Uuid,
+        layer: &Layer,
+        numbers: [u64; 6],
+        walk: impl FnOnce() -> T,
+    ) -> T {
+        let kept = self.0.get_or_init(Default::default);
+        let found = kept.lock().ok().and_then(|m| {
+            let (under, found) = m.get(&effect)?;
+            let same = under.numbers == numbers
+                && under.start == layer.start_offset
+                && under.retime == layer.retime;
+            same.then(|| found.clone())
+        });
+        found.unwrap_or_else(|| {
+            let found = walk();
+            let under = Under {
+                retime: layer.retime.clone(),
+                start: layer.start_offset,
+                numbers,
+            };
+            if let Ok(mut m) = kept.lock() {
+                m.insert(effect, (under, found.clone()));
+            }
+            found
+        })
+    }
+
+    fn retain(&self, keep: &impl Fn(&Uuid) -> bool) {
+        if let Some(Ok(mut m)) = self.0.get().map(Mutex::lock) {
+            m.retain(|id, _| keep(id));
+        }
+    }
 }
 
 pub fn retain(keep: impl Fn(&Uuid) -> bool) {
-    if let Ok(mut m) = spans().lock() {
-        m.retain(|id, _| keep(id));
-    }
+    SPANS.retain(&keep);
+    TIMES.retain(&keep);
+    SHOWN.retain(&keep);
 }

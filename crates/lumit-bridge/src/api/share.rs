@@ -1822,11 +1822,10 @@ impl ProjectReference {
     /// against them, to be opened as copies. Each is a project of its own,
     /// and opening it joins nothing. Empty when there are none.
     ///
-    /// There are two at most. The first return that holds or drops
-    /// anything writes one, and it is left alone from then: it alone has
-    /// what that return dropped. Each such return after it writes the
-    /// other, over the one before. So the list is the latest return and
-    /// the earliest the person has not dealt with. A file is written
+    /// There are ten at most. Each return that holds or drops anything
+    /// writes one, and it is left alone from then: it alone has what that
+    /// return dropped. Once there are ten, each such return after writes
+    /// over the one before. A file is written
     /// before its `Back` is said, and they stay, across Lumit closing,
     /// until [`Self::share_return_copy_forget`]. They are in Lumit's own
     /// folder, so each wants saving somewhere else. Footage packed into

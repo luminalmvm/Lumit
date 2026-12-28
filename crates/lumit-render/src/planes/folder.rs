@@ -36,7 +36,7 @@ impl<'a> Folder<'a> {
         Folder {
             dir,
             name: key.map(|k| k.file_name()),
-            rendered: key.is_some_and(|k| k.rendered),
+            rendered: key.is_some_and(|k| k.rendered.is_some()),
         }
     }
 

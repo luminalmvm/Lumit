@@ -212,8 +212,13 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       final apply = await captionWordTiming(context, widget.entry.layer, cue, index,
           before: at > 0 ? track.cues[at - 1].words.lastOrNull?.end : null,
           after: at + 1 < track.length ? track.cues[at + 1].words.firstOrNull?.start : null);
-      if (!mounted || apply == null || track != widget.track || _locked) return;
-      _edit(apply);
+      if (!mounted || apply == null || _locked) return;
+      final now = widget.track.unchanged(track, cue.index);
+      if (now == null) {
+        context.read<LumitState>().postNotice(l10n.speechWordsChanged, error: true);
+        return;
+      }
+      _edit(() => apply(now));
     } catch (_) {
       if (mounted) context.read<LumitState>().postNotice(l10n.speechWordsChanged, error: true);
     }
