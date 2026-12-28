@@ -310,6 +310,12 @@ fn eval_rhai(
     // engine (`to_comp` and the like) is counted as well.
     let _running = budget::Running::begin();
     budget::external();
+    if !budget::charge(context.as_ref().map_or(0, |c| c.current_depth)) {
+        return Err(Box::new(rhai::EvalAltResult::ErrorSystem(
+            "expression".into(),
+            "the expression ran for too long".into(),
+        )));
+    }
     with_engine(|engine| {
         if let Some(context) = context {
             engine.set_default_tag(Dynamic::from(context));

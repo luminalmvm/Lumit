@@ -455,29 +455,84 @@ fn taking_and_losing_a_parent_leaves_the_layer_where_it_was() {
     }
 }
 
+fn laned(base: Property, value: Property) -> Property {
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    let lane = Lane {
+        id: uuid::Uuid::now_v7(),
+        name: String::new(),
+        enabled: true,
+        linked: false,
+        blend: Blend::Additive,
+        value,
+        weight: Property::fixed(100.0),
+    };
+    let stack = Stack {
+        base: base.animation,
+        lanes: vec![lane],
+    };
+    Property {
+        animation: lumit_core::anim::Animation::Layered(Box::new(stack)),
+        extra: base.extra,
+    }
+}
+
+fn keyed(values: &[f64], side: lumit_core::anim::SideInterp) -> Property {
+    let key = |(value, second): (&f64, i64)| lumit_core::anim::Keyframe {
+        time: Rational::new(second, 1).unwrap(),
+        value: *value,
+        interp_in: side,
+        interp_out: side,
+    };
+    Property {
+        animation: lumit_core::anim::Animation::Keyframed(
+            values.iter().zip(0..).map(key).collect(),
+        ),
+        ..Property::zero()
+    }
+}
+
+const MOMENTS: [f64; 8] = [0.0, 0.3, 0.8, 1.0, 1.4, 1.9, 2.0, 3.0];
+
+type Seen = [(f64, f64, f64); 8];
+
+fn carried(parent: &Layer, child: &Layer) -> (Layer, [Seen; 2]) {
+    let place = |layer: &Layer| {
+        let c = comp(vec![parent.clone(), layer.clone()]);
+        MOMENTS.map(|t| {
+            let read = |_: &Layer, p: &Property| p.value_at(t);
+            layer_space(&c, layer, t, &read, None).point((30.0, 20.0, 10.0))
+        })
+    };
+    let before = place(child);
+    let mut child = child.clone();
+    let c = comp(vec![parent.clone(), child.clone()]);
+    let context = Arc::new(ExpressionContext::detached());
+    for (prop, animation) in reparented(&c, &child, Some(parent.id), 1.0, context) {
+        child.prop_mut(prop).unwrap().animation = animation;
+    }
+    child.parent = Some(parent.id);
+    let after = place(&child);
+    (child, [before, after])
+}
+
+fn gap(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+    (a.0 - b.0).abs() + (a.1 - b.1).abs() + (a.2 - b.2).abs()
+}
+
 #[test]
 fn a_lane_leaves_a_layer_that_takes_a_parent_where_it_was() {
-    use lumit_core::anim::{lanes::Stack, Animation, Keyframe, SideInterp};
-    let key = |(time, value)| Keyframe {
-        time: Rational::new(time, 1).unwrap(),
-        value,
-        interp_in: SideInterp::Linear,
-        interp_out: SideInterp::Linear,
-    };
+    use lumit_core::anim::{Animation, SideInterp};
     for turn in [0.0, 30.0] {
-        let placed = |laned: bool| {
+        let placed = |with_lane: bool| {
             let mut parent = layer(100.0, 40.0, None);
             parent.transform.rotation = Property::fixed(turn);
             let mut child = layer(0.0, 0.0, None);
             let tr = &mut child.transform;
             tr.position_x.animation = Animation::Expression("time * 100.0".into());
-            tr.position_y.animation = Animation::Keyframed([(0, 5.0), (2, 65.0)].map(key).into());
+            tr.position_y = keyed(&[5.0, 35.0, 65.0], SideInterp::Linear);
             for p in [&mut tr.position_x, &mut tr.position_y] {
-                if laned {
-                    p.animation = Animation::Layered(Box::new(Stack {
-                        base: p.animation.clone(),
-                        lanes: Vec::new(),
-                    }));
+                if with_lane {
+                    *p = laned(p.clone(), Property::zero());
                 }
             }
             let c = comp(vec![parent.clone(), child.clone()]);
@@ -493,6 +548,97 @@ fn a_lane_leaves_a_layer_that_takes_a_parent_where_it_was() {
         assert!(without[0] != without[3]);
         for (a, b) in with.iter().flatten().zip(without.iter().flatten()) {
             assert!((a - b).abs() < 1e-6, "{turn}: {without:?} became {with:?}");
+        }
+    }
+}
+
+#[test]
+fn holds_and_eases_under_lanes_come_through_a_new_parent() {
+    use lumit_core::anim::SideInterp;
+    let slow = SideInterp::Bezier {
+        speed: 0.0,
+        influence: 0.8,
+    };
+    let mut parent = layer(100.0, 40.0, None);
+    parent.transform.rotation = Property::fixed(30.0);
+    for side in [SideInterp::Hold, slow] {
+        let moving = |lane: Option<Property>| {
+            let on = |p: Property| match &lane {
+                Some(value) => laned(p, value.clone()),
+                None => p,
+            };
+            let mut child = layer(0.0, 0.0, None);
+            child.transform.position_x = on(keyed(&[0.0, 100.0, 40.0], side));
+            child.transform.position_y = on(keyed(&[0.0, 60.0, -90.0], side));
+            carried(&parent, &child).1
+        };
+        let [before, after] = moving(None);
+        for (b, a) in before.iter().zip(&after) {
+            assert!(gap(*b, *a) < 0.01, "{side:?}: {before:?} became {after:?}");
+        }
+        for value in [Property::zero(), Property::fixed(12.0)] {
+            let [before, after] = moving(Some(value));
+            for (b, a) in before.iter().zip(&after) {
+                assert!(gap(*b, *a) < 0.01, "{side:?}: {before:?} became {after:?}");
+            }
+        }
+        let [before, after] = moving(Some(keyed(&[0.0, 30.0, 10.0], side)));
+        for (b, a) in before.iter().zip(&after) {
+            assert!(gap(*b, *a) < 0.01, "{side:?}: {before:?} became {after:?}");
+        }
+    }
+}
+
+#[test]
+fn lanes_come_through_a_new_parent_in_3d() {
+    use lumit_core::anim::{Animation, SideInterp::Linear};
+    let mut parent = layer(100.0, 40.0, None);
+    parent.switches.three_d = true;
+    parent.transform.position_z = Property::fixed(60.0);
+    parent.transform.rotation = Property::fixed(35.0);
+    let is_laned = |p: &Property| matches!(p.animation, Animation::Layered(_));
+    let camera = || LayerKind::Camera {
+        zoom: Property::fixed(800.0),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(CameraOptions::fresh(800.0, (0.0, 0.0, 0.0))),
+    };
+    let light = || LayerKind::Light {
+        light: Default::default(),
+    };
+    let kinds = [None, Some(camera()), Some(light())];
+    for (i, kind) in kinds.into_iter().enumerate() {
+        let child = |x: Property, turn: Property| {
+            let mut child = layer(0.0, 25.0, None);
+            child.switches.three_d = true;
+            if let Some(kind) = kind.clone() {
+                child.kind = kind;
+            }
+            child.transform.position_x = x;
+            child.transform.orientation[2] = turn;
+            carried(&parent, &child)
+        };
+        let still = || Property::fixed(5.0);
+        let turning = || keyed(&[0.0, 80.0, 20.0], Linear);
+        let moving = || keyed(&[0.0, 50.0, 10.0], Linear);
+        let cases = [
+            (still(), turning()),
+            (still(), laned(turning(), Property::zero())),
+            (still(), laned(still(), moving())),
+            (laned(still(), Property::fixed(25.0)), still()),
+            (laned(still(), moving()), still()),
+            (laned(still(), moving()), turning()),
+            (laned(moving(), moving()), laned(turning(), moving())),
+        ];
+        for (case, (x, turn)) in cases.into_iter().enumerate() {
+            let kept = (is_laned(&x), is_laned(&turn));
+            let (after, [was, now]) = child(x, turn);
+            for (b, a) in was.iter().zip(&now) {
+                assert!(gap(*b, *a) < 0.02, "{i}, {case}: {was:?} became {now:?}");
+            }
+            let tr = &after.transform;
+            let is = (is_laned(&tr.position_x), is_laned(&tr.orientation[2]));
+            assert_eq!(is, kept, "{i}, {case}");
         }
     }
 }

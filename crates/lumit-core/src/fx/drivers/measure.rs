@@ -288,7 +288,7 @@ fn to_comp(
     let clocks = GroupClocks::new(comp);
     let at = |l: &Layer| clocks.comp_time_from(context.layer, l.id, t);
     let read = space::reader(context, comp.id, at);
-    let space = space::space(&context.document, comp, layer, &at, &read);
+    let space = space::space(context, comp, layer, &at, &read);
     let corners = [
         (rect[0], rect[1]),
         (rect[2], rect[1]),

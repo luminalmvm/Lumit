@@ -689,7 +689,7 @@ pub fn layer_path(
     }
     let read = crate::expression::space::reader(context, comp.id, &at);
     let world = |l: &crate::model::Layer| {
-        crate::expression::space::space(&context.document, comp, l, &at, &read).world
+        crate::expression::space::space(context, comp, l, &at, &read).world
     };
     let Some(back) = world(owner).invert() else {
         return MaskPolyline::default();

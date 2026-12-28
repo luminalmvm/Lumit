@@ -1,0 +1,698 @@
+use std::fmt::Debug;
+use std::sync::Arc;
+
+use lumit_core::anim::lanes::{Blend, Lane, Stack};
+use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+use lumit_core::camera_options::CameraOptions;
+use lumit_core::expression::{
+    script::{Language, Slot},
+    ExpressionContext, OnLayer,
+};
+use lumit_core::fx::{builtins::instantiate, effects::timewarp};
+use lumit_core::fx::{markers::MarkerContext, resolved::resolve_stack};
+use lumit_core::mask::{Mask, PathKeyframe};
+use lumit_core::model::{
+    context_reader, parent_space, placement, Composition, Document, EffectInstance, EffectValue,
+    Layer, LayerKind, LinearColour, TextDocument,
+};
+use lumit_core::shape::{contents_with_origin, modifier::ShapeEntry, ShapeItem};
+use lumit_core::text::{glyph_xforms, selector::SelectorKind, TextAnimator};
+use lumit_core::time::{CompTime, Rational};
+use uuid::Uuid;
+
+use crate::headless::tests::{push_comp, push_footage_item, push_layer, seed_has_audio};
+
+const TIMES: [f64; 4] = [0.0, 0.4, 1.3, 2.7];
+const SLOW: SideInterp = SideInterp::Bezier {
+    speed: 0.0,
+    influence: 0.7,
+};
+
+fn tenths(at: i64) -> Rational {
+    Rational::new(at, 10).unwrap()
+}
+
+fn keyed(values: &[f64]) -> Property {
+    let key = |(value, at): (&f64, i64)| Keyframe {
+        time: tenths(at * 9),
+        value: *value,
+        interp_in: SLOW,
+        interp_out: if at == 1 { SideInterp::Linear } else { SLOW },
+    };
+    Property {
+        animation: Animation::Keyframed(values.iter().zip(0..).map(key).collect()),
+        ..Property::zero()
+    }
+}
+
+fn said(text: &str) -> Property {
+    let mut p = Property::fixed(20.0);
+    p.set_animation(Animation::Expression(text.into()));
+    let slot = Slot::new(&[20.0], 0, 7).in_language(Language::JavaScript);
+    slot.write(&mut p.extra);
+    p
+}
+
+fn moving_path(width: f64) -> (lumit_core::mask::BezierPath, Vec<PathKeyframe>) {
+    let path = |w: f64| Mask::rectangle(4.0, 3.0, w, 20.0).path;
+    let key = |(at, w): (i64, f64)| PathKeyframe {
+        time: tenths(at),
+        path: path(w),
+        interp_in: SLOW,
+        interp_out: SLOW,
+    };
+    let keys = [(0, width), (12, width * 2.0), (24, width * 0.5)];
+    (path(width), keys.map(key).to_vec())
+}
+
+fn effect(name: &str, rows: &[(&str, EffectValue)]) -> EffectInstance {
+    let mut e = instantiate(name).unwrap();
+    for row in &mut e.params {
+        if let EffectValue::Seed(seed) = &mut row.value {
+            *seed = 7;
+        }
+    }
+    for (id, value) in rows {
+        let row = e.params.iter_mut().find(|p| p.id == *id);
+        row.unwrap_or_else(|| panic!("{name} has {id}")).value = value.clone();
+    }
+    e
+}
+
+fn colour() -> [Property; 4] {
+    [
+        keyed(&[1.0, 0.0, 0.3]),
+        keyed(&[0.1, 0.9, 0.2]),
+        Property::fixed(0.4),
+        said("0.5 + time * 0.1"),
+    ]
+}
+
+fn shape() -> LayerKind {
+    let (path, keys) = moving_path(30.0);
+    let mut card = ShapeItem::filled("Card", path.clone(), LinearColour([1.0; 4]));
+    card.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": said("time * 100"), "position_y": keyed(&[0.0, 12.0]),
+        "width": 60.0, "height": 40.0, "rotation": said("time * 9"),
+    }))
+    .unwrap();
+    card.fill = Some(colour());
+    card.stroke = Some([0.2, 0.3, 0.4, 1.0].map(Property::fixed));
+    card.stroke_width = keyed(&[1.0, 6.0]);
+    card.opacity = said("90 - time * 5");
+    let mut sheet = ShapeItem::filled("Sheet", path, LinearColour([0.5; 4]));
+    sheet.path_keys = keys;
+    let contents = vec![ShapeEntry::Item(card), ShapeEntry::Item(sheet)];
+    LayerKind::Shape { contents }
+}
+
+fn words() -> LayerKind {
+    let mut wiggly = TextAnimator::new("Wiggly");
+    wiggly.selector.kind = SelectorKind::Wiggly;
+    wiggly.selector.wiggles = keyed(&[2.0, 6.0]);
+    wiggly.position_y = keyed(&[30.0, -10.0]);
+    let mut range = TextAnimator::new("Range");
+    range.selector.offset = keyed(&[-20.0, 60.0]);
+    range.position_x = said("time * 40");
+    let document = TextDocument {
+        text: "Values".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 30.0,
+        fill: LinearColour([1.0; 4]),
+        path: None,
+        path_offset: Property::zero(),
+        animators: vec![wiggly, range],
+        style: Default::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: Default::default(),
+    };
+    LayerKind::Text { document }
+}
+
+fn looks() -> Vec<EffectInstance> {
+    let float = EffectValue::Float;
+    let mut old_shake = effect("shake", &[("amplitude", float(keyed(&[0.0, 24.0, 8.0])))]);
+    old_shake.effect.version = 2;
+    vec![
+        effect("fill", &[("colour", EffectValue::Colour(colour()))]),
+        effect(
+            "radial_blur",
+            &[
+                ("centre_x", float(said("time * 50"))),
+                ("centre_y", float(keyed(&[10.0, 70.0]))),
+            ],
+        ),
+        effect(
+            "shake",
+            &[
+                ("amplitude", float(keyed(&[10.0, 40.0]))),
+                ("frequency", float(keyed(&[2.0, 9.0]))),
+            ],
+        ),
+        old_shake,
+        effect("flash", &[("trigger", float(keyed(&[0.4, 1.0, 0.0])))]),
+        effect("flash", &[("trigger", float(said("time * 0.3")))]),
+        effect(
+            "scanlines",
+            &[("scanline_roll", float(keyed(&[0.0, 60.0, 20.0])))],
+        ),
+        effect("light_leak", &[("drift", float(said("10 + time * 5")))]),
+        effect("timewarp", &[("speed", float(keyed(&[100.0, 20.0, 60.0])))]),
+        effect("timewarp", &[("speed", float(said("50 + time * 50")))]),
+    ]
+}
+
+fn project() -> (Document, Uuid) {
+    let mut doc = Document::new();
+    doc.colour_mixing = lumit_core::oklab::OKLAB;
+    let id = push_comp(&mut doc, "Values", 320, 180);
+    let song = push_footage_item(&mut doc, "song.wav");
+    let solid = || LayerKind::Shape {
+        contents: Vec::new(),
+    };
+    let light = lumit_core::model::LightDef {
+        colour: [keyed(&[1.0, 0.0]), keyed(&[0.0, 1.0]), Property::fixed(0.2)],
+        intensity: said("80 + time * 10"),
+        two_node: true,
+        point_of_interest: [keyed(&[0.0, 90.0]), Property::zero(), said("time * -20")],
+        ..Default::default()
+    };
+    let mut options = CameraOptions::fresh(800.0, (160.0, 90.0, 0.0));
+    options.two_node = true;
+    options.point_of_interest[0] = keyed(&[100.0, 220.0]);
+    let camera = LayerKind::Camera {
+        zoom: keyed(&[800.0, 500.0]),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(options),
+    };
+    let kinds = [
+        ("Eye", camera),
+        (
+            "Lamp",
+            LayerKind::Light {
+                light: Box::new(light),
+            },
+        ),
+        ("Follower", solid()),
+        ("Box", shape()),
+        ("Child", solid()),
+        ("Mover", solid()),
+        ("Looks", solid()),
+        ("Words", words()),
+        ("Song", LayerKind::Footage { item: song }),
+    ];
+    for (_, kind) in &kinds {
+        push_layer(&mut doc, id, kind.clone());
+    }
+    seed_has_audio(&doc, song);
+    let comp = doc.comp_mut(id).unwrap();
+    comp.id = Uuid::from_u128(100);
+    for ((layer, (name, _)), n) in comp.layers.iter_mut().zip(&kinds).zip(1..) {
+        layer.id = Uuid::from_u128(n);
+        layer.name = (*name).into();
+    }
+    let parent = comp.layers[3].id;
+    let [eye, lamp, follower, card, child, mover, looks, words, song] = &mut comp.layers[..] else {
+        unreachable!()
+    };
+    eye.transform.position_z = said("-800 + time * 30");
+    lamp.transform.position_x = keyed(&[0.0, 300.0, 100.0]);
+
+    let tr = &mut follower.transform;
+    tr.position_x = said("thisComp.layer('Box').toComp([10, 5])[0]");
+    tr.position_y = said("thisComp.layer('Box').toWorld([10, 5])[1]");
+    tr.rotation = said("thisComp.layer('Box').fromComp([10, 5])[0]");
+
+    card.start_offset = CompTime(tenths(5));
+    card.transform.position_x = keyed(&[20.0, 120.0]);
+    card.transform.rotation = said("wiggle(2, 30)");
+    card.retime = Some(said("time * 0.5"));
+
+    child.parent = Some(parent);
+    child.transform.position_x = said("wiggle(1, 40) + index");
+    child.transform.scale_x = keyed(&[100.0, 40.0]);
+
+    mover.switches.three_d = true;
+    let tr = &mut mover.transform;
+    tr.orientation = [&[0.0, 170.0][..], &[10.0, -60.0], &[5.0, 5.0]].map(keyed);
+    tr.rotation_x = keyed(&[0.0, 45.0]);
+    tr.rotation_y = keyed(&[10.0, 80.0]);
+    tr.position_x = keyed(&[0.0, 200.0, 50.0]);
+    tr.position_y = keyed(&[0.0, 90.0, 20.0]);
+    tr.position_z = said("time * 25");
+    tr.opacity = keyed(&[0.0, 100.0]);
+    mover.retime = Some(keyed(&[0.0, 2.0]));
+    let (path, path_keys) = moving_path(16.0);
+    mover.masks = vec![Mask {
+        path,
+        path_keys,
+        feather: keyed(&[0.0, 6.0]),
+        opacity: said("100 - time * 10"),
+        ..Mask::rectangle(0.0, 0.0, 1.0, 1.0)
+    }];
+
+    looks.start_offset = CompTime(tenths(-3));
+    looks.effects = looks_with_ids();
+    words.start_offset = CompTime(tenths(2));
+
+    song.volume_db = keyed(&[-20.0, 0.0, -6.0]);
+    song.pan = said("time * 20");
+    let gain = [("gain", EffectValue::Float(said("time * -8")))];
+    song.effects = vec![effect("audio_gain", &gain)];
+    song.effects[0].id = Uuid::from_u128(50);
+    (doc, Uuid::from_u128(100))
+}
+
+fn looks_with_ids() -> Vec<EffectInstance> {
+    let mut looks = looks();
+    for (e, n) in looks.iter_mut().zip(20..) {
+        e.id = Uuid::from_u128(n);
+    }
+    looks
+}
+
+fn lay(value: &mut serde_json::Value, lanes: &[Lane]) {
+    use serde_json::Value::{Array, Object};
+    if let Some(animation) = value.get_mut("animation") {
+        let base = serde_json::from_value(animation.take()).unwrap();
+        let lanes = lanes.to_vec();
+        let stack = Animation::Layered(Box::new(Stack { base, lanes }));
+        *animation = serde_json::to_value(stack).unwrap();
+        return;
+    }
+    match value {
+        Array(all) => all.iter_mut().for_each(|v| lay(v, lanes)),
+        Object(all) => all.values_mut().for_each(|v| lay(v, lanes)),
+        _ => {}
+    }
+}
+
+fn laned<T: serde::Serialize + serde::de::DeserializeOwned>(what: &T) -> T {
+    let lane = |(blend, value, weight)| Lane {
+        id: Uuid::nil(),
+        name: String::new(),
+        enabled: true,
+        linked: false,
+        blend,
+        value: Property::fixed(value),
+        weight: Property::fixed(weight),
+    };
+    let lanes = [
+        (Blend::Additive, 0.0, 100.0),
+        (Blend::Multiply, 100.0, 100.0),
+        (Blend::Override, 77.0, 0.0),
+    ];
+    let mut value = serde_json::to_value(what).unwrap();
+    lay(&mut value, &lanes.map(lane));
+    serde_json::from_value(value).unwrap()
+}
+
+fn numbers(value: &serde_json::Value, into: &mut Vec<f64>) {
+    use serde_json::Value::{Array, Number, Object};
+    if value.get("animation").is_some() {
+        let p: Property = serde_json::from_value(value.clone()).unwrap();
+        return into.push(p.value_at(0.0));
+    }
+    match value {
+        Number(n) => into.extend(n.as_f64()),
+        Array(all) => all.iter().for_each(|v| numbers(v, into)),
+        Object(all) => all.values().for_each(|v| numbers(v, into)),
+        _ => {}
+    }
+}
+
+fn weighed(numbers: impl IntoIterator<Item = f64>) -> f64 {
+    let kept = numbers.into_iter().filter(|v| v.abs() < 1e7);
+    (kept.zip(1..)).map(|(v, i)| v * f64::from(i % 97)).sum()
+}
+
+fn told(seen: &impl Debug) -> f64 {
+    let text = format!("{seen:?}");
+    let words = text.split(|c: char| !(c.is_ascii_alphanumeric() || "+-.".contains(c)));
+    weighed(words.filter_map(|word| word.parse().ok()))
+}
+
+fn on(doc: &Arc<Document>, comp: &Composition, layer: &Layer, t: f64) -> Arc<ExpressionContext> {
+    Arc::new(ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp.id),
+        layer: Some(layer.id),
+        comp_time: t,
+        ..ExpressionContext::detached()
+    })
+}
+
+fn seen(doc: Document, comp: Composition) -> Vec<(String, f64)> {
+    let mut doc = doc;
+    doc.items
+        .retain(|i| !matches!(i, lumit_core::model::ProjectItem::Composition(_)));
+    doc.items
+        .push(lumit_core::model::ProjectItem::Composition(comp.into()));
+    let doc = Arc::new(doc);
+    let comp = doc.comp(Uuid::from_u128(100)).unwrap();
+    let mut out = Vec::new();
+    for t in TIMES {
+        let mut add = |name: String, v: f64| out.push((format!("{name} at {t}"), v));
+        let context = lumit_core::model::comp_context(&doc, comp, t);
+        let _on = OnLayer::at(context.clone(), t);
+        let read = context_reader(&context, t);
+        let lights = comp.lights_at(t, &read, None, doc.colour_mixing);
+        add("lights".into(), told(&lights));
+        let camera = lumit_core::track::active_camera_pose(&doc, comp, t);
+        add("camera".into(), told(&camera));
+        for layer in comp.layers.iter() {
+            let name = &layer.name;
+            let context = on(&doc, comp, layer, t);
+            let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+            add(format!("{name} place"), told(&placement(layer, t, &read)));
+            let space = parent_space(comp, layer, t, &read, None);
+            if let Some(space) = space {
+                add(
+                    format!("{name} parents"),
+                    told(&space.point((3.0, 5.0, 7.0))),
+                );
+            }
+            let opacity = read(layer, &layer.transform.opacity);
+            add(format!("{name} opacity"), opacity);
+            if layer.retime.is_some() {
+                add(format!("{name} retime"), layer.source_time_at(lt));
+            }
+            if !layer.masks.is_empty() {
+                let _on = OnLayer::of(layer, lt);
+                let (cover, ..) = super::kept_raster::coverage(&layer.masks, (48, 32), lt);
+                let bytes = cover.iter().map(|b| f64::from(*b));
+                add(format!("{name} masks"), weighed(bytes));
+            }
+            for (e, n) in layer.effects.iter().zip(0..) {
+                let markers = MarkerContext {
+                    beats: vec![0.5, 1.0],
+                    fps: 30.0,
+                    cues: vec![0.8],
+                };
+                let one = std::slice::from_ref(e);
+                let stack = resolve_stack(one, lt, 367.0, 1.0, &markers, context.clone());
+                let row = format!("{name} {} {n}", e.effect.match_name);
+                add(row.clone(), told(&stack));
+                if e.effect.match_name == "timewarp" {
+                    let _on = OnLayer::of(layer, lt);
+                    let time = timewarp::source_time(e, lt, 30.0).unwrap();
+                    add(format!("{row} time"), time);
+                }
+            }
+            match &layer.kind {
+                LayerKind::Shape { contents } if !contents.is_empty() => {
+                    let (drawn, origin) = contents_with_origin(contents, lt, &context);
+                    let mut all = Vec::new();
+                    numbers(&serde_json::to_value(&drawn).unwrap(), &mut all);
+                    add(format!("{name} art"), weighed(all));
+                    add(format!("{name} origin"), told(&origin));
+                }
+                LayerKind::Text { document } => {
+                    let _on = OnLayer::of(layer, lt);
+                    let glyphs = glyph_xforms(&document.animators, &document.text, lt, &[]);
+                    add(format!("{name} letters"), told(&glyphs));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mover = &comp.layers[5];
+    let rows = mover.transform.rotations_in_order(true).unwrap();
+    for (prop, animation) in rows {
+        let p = Property {
+            animation,
+            ..Property::zero()
+        };
+        let values = TIMES.map(|t| p.value_at(t));
+        out.push((format!("{prop:?} reordered"), weighed(values)));
+    }
+    let lamp = &comp.layers[1];
+    let context = on(&doc, comp, mover, 0.4);
+    let traced = lumit_core::motion_path::trace(comp, mover, lamp, &context);
+    assert!(traced.len() > 1);
+    let path = weighed(traced.into_iter().flatten());
+    out.push(("traced".into(), path));
+
+    let rate = 48_000;
+    let jobs = crate::headless::AudioJobsBuilder::new().audio_jobs(&doc, comp);
+    assert_eq!(jobs.len(), 1);
+    let (level, envelope) = crate::mix::bake::volume_bake(&jobs[0], 0, 3 * rate as usize, rate);
+    out.push(("loudness".into(), told(&level)));
+    out.push(("envelope".into(), told(&envelope)));
+    let dry = vec![0.5f32; rate as usize];
+    let chain = jobs[0].chain.as_ref().unwrap();
+    let (wet, _) = crate::mix::bake::chain_bake(chain, &dry, 0, rate, true).unwrap();
+    let some = wet.iter().step_by(997).map(|v| f64::from(*v));
+    out.push(("sound".into(), weighed(some)));
+    out
+}
+
+#[test]
+fn every_kind_of_value_reads_as_it_did_before_lanes() {
+    let (doc, id) = project();
+    let comp = Composition::clone(doc.comp(id).unwrap());
+    let plain = seen(doc.clone(), comp.clone());
+    let rows = || {
+        let row = |(name, v): &(String, f64)| format!("    ({name:?}, {v:?}),\n");
+        plain.iter().map(row).collect::<String>()
+    };
+    assert_eq!(plain.len(), BEFORE_LANES.len(), "\n{}", rows());
+    for ((name, now), (then, was)) in plain.iter().zip(BEFORE_LANES) {
+        assert_eq!(name, then, "\n{}", rows());
+        let near = 1e-6 * was.abs() + 1e-4;
+        assert!(
+            (now - was).abs() < near,
+            "{name}: {now}, not {was}\n{}",
+            rows()
+        );
+    }
+}
+
+#[test]
+fn every_kind_of_value_reads_the_same_with_and_without_lanes() {
+    let (doc, id) = project();
+    let comp = Composition::clone(doc.comp(id).unwrap());
+    let plain = seen(doc.clone(), comp.clone());
+    let with = seen(doc, laned(&comp));
+    let told: Vec<_> = (plain.iter().zip(&with))
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| format!("{}: {} became {}", a.0, a.1, b.1))
+        .collect();
+    assert!(told.is_empty(), "{told:#?}");
+}
+
+#[test]
+fn every_effect_reads_the_same_with_and_without_lanes() {
+    let (doc, id) = project();
+    let doc = Arc::new(doc);
+    let comp = doc.comp(id).unwrap();
+    let layer = &comp.layers[2];
+    let moving = |p: &mut Property, n: usize| {
+        let v = p.value_at(0.0);
+        *p = match n % 2 {
+            0 => keyed(&[v, v * 1.2 + 0.1, v * 0.7]),
+            _ => said(&format!("{v} + time * 0.1")),
+        };
+    };
+    let mut told = Vec::new();
+    for schema in lumit_core::fx::catalogue::BUILTINS {
+        let name = schema.match_name;
+        let Some(mut e) = instantiate(name) else {
+            continue;
+        };
+        for (n, row) in e.params.iter_mut().enumerate() {
+            match &mut row.value {
+                EffectValue::Float(p) => moving(p, n),
+                EffectValue::Point(x, y) => [x, y].into_iter().for_each(|p| moving(p, n)),
+                EffectValue::Colour(all) => all.iter_mut().for_each(|p| moving(p, n)),
+                _ => {}
+            }
+        }
+        let read = |e: &EffectInstance| {
+            TIMES.map(|t| {
+                let context = on(&doc, comp, layer, t);
+                let one = std::slice::from_ref(e);
+                let stack = resolve_stack(one, t, 367.0, 1.0, &MarkerContext::NONE, context);
+                format!("{stack:?}")
+            })
+        };
+        if read(&e) != read(&laned(&e)) {
+            told.push(name);
+        }
+    }
+    assert!(told.is_empty(), "{told:?}");
+}
+
+const BEFORE_LANES: &[(&str, f64)] = &[
+    ("lights at 0", 28523.0),
+    ("camera at 0", -2389.09805),
+    ("Eye place at 0", 14.6788896),
+    ("Eye opacity at 0", 100.0),
+    ("Lamp place at 0", 2400.0),
+    ("Lamp opacity at 0", 100.0),
+    ("Follower place at 0", 2700.373),
+    ("Follower opacity at 0", 100.0),
+    ("Box place at 0", 2443.21391),
+    ("Box opacity at 0", 100.0),
+    ("Box retime at 0", 0.0),
+    ("Box art at 0", 15201.3),
+    ("Box origin at 0", -0.0),
+    ("Child place at 0", 2431.48574),
+    ("Child parents at 0", 53.6530762),
+    ("Child opacity at 0", 100.0),
+    ("Mover place at 0", 2670.01108),
+    ("Mover opacity at 0", 0.0),
+    ("Mover retime at 0", 0.0),
+    ("Mover masks at 0", 59272710.0),
+    ("Looks place at 0", 2400.0),
+    ("Looks opacity at 0", 100.0),
+    ("Looks fill 0 at 0", 504.473406),
+    ("Looks radial_blur 1 at 0", 808.8056),
+    ("Looks shake 2 at 0", 13917.9026),
+    ("Looks shake 3 at 0", 13915.3609),
+    ("Looks flash 4 at 0", 3490.48405),
+    ("Looks flash 5 at 0", 3489.0),
+    ("Looks scanlines 6 at 0", 458.734547),
+    ("Looks light_leak 7 at 0", 2750.73),
+    ("Looks timewarp 8 at 0", 2901.86138),
+    ("Looks timewarp 8 time at 0", 0.291047433),
+    ("Looks timewarp 9 at 0", 2816.6),
+    ("Looks timewarp 9 time at 0", 0.15),
+    ("Words place at 0", 2400.0),
+    ("Words opacity at 0", 100.0),
+    ("Words letters at 0", 4343.88665),
+    ("Song place at 0", 2400.0),
+    ("Song opacity at 0", 100.0),
+    ("Song audio_gain 0 at 0", -0.0),
+    ("lights at 0.4", 26787.6859),
+    ("camera at 0.4", -2422.63955),
+    ("Eye place at 0.4", 82.2774935),
+    ("Eye opacity at 0.4", 100.0),
+    ("Lamp place at 0.4", 1436.21619),
+    ("Lamp opacity at 0.4", 100.0),
+    ("Follower place at 0.4", 2350.81626),
+    ("Follower opacity at 0.4", 100.0),
+    ("Box place at 0.4", 2654.29651),
+    ("Box opacity at 0.4", 100.0),
+    ("Box retime at 0.4", 0.2),
+    ("Box art at 0.4", 19211.86),
+    ("Box origin at 0.4", -0.0),
+    ("Child place at 0.4", 2281.29531),
+    ("Child parents at 0.4", 53.5866801),
+    ("Child opacity at 0.4", 100.0),
+    ("Mover place at 0.4", 4062.1557),
+    ("Mover opacity at 0.4", 32.9328402),
+    ("Mover retime at 0.4", 0.658656804),
+    ("Mover masks at 0.4", 59778524.0),
+    ("Looks place at 0.4", 2400.0),
+    ("Looks opacity at 0.4", 100.0),
+    ("Looks fill 0 at 0.4", 505.129835),
+    ("Looks radial_blur 1 at 0.4", 996.65058),
+    ("Looks shake 2 at 0.4", 13865.7925),
+    ("Looks shake 3 at 0.4", 13913.0651),
+    ("Looks flash 4 at 0.4", 3490.96308),
+    ("Looks flash 5 at 0.4", 3491.16),
+    ("Looks scanlines 6 at 0.4", 998.055514),
+    ("Looks light_leak 7 at 0.4", 2817.53),
+    ("Looks timewarp 8 at 0.4", 2763.86106),
+    ("Looks timewarp 8 time at 0.4", 0.497725955),
+    ("Looks timewarp 9 at 0.4", 2864.8),
+    ("Looks timewarp 9 time at 0.4", 0.49),
+    ("Words place at 0.4", 2400.0),
+    ("Words opacity at 0.4", 100.0),
+    ("Words letters at 0.4", 7336.35601),
+    ("Song place at 0.4", 2400.0),
+    ("Song opacity at 0.4", 100.0),
+    ("Song audio_gain 0 at 0.4", -0.0),
+    ("lights at 1.3", 26525.0362),
+    ("camera at 1.3", -2479.66342),
+    ("Eye place at 1.3", 229.548927),
+    ("Eye opacity at 1.3", 100.0),
+    ("Lamp place at 1.3", 1304.54418),
+    ("Lamp opacity at 1.3", 100.0),
+    ("Follower place at 1.3", 1258.37105),
+    ("Follower opacity at 1.3", 100.0),
+    ("Box place at 1.3", 2525.26701),
+    ("Box opacity at 1.3", 100.0),
+    ("Box retime at 1.3", 0.65),
+    ("Box art at 1.3", 32852.0648),
+    ("Box origin at 1.3", -0.0),
+    ("Child place at 1.3", 1983.4492),
+    ("Child parents at 1.3", 153.068543),
+    ("Child opacity at 1.3", 100.0),
+    ("Mover place at 1.3", 4529.251),
+    ("Mover opacity at 1.3", 100.0),
+    ("Mover retime at 1.3", 2.0),
+    ("Mover masks at 1.3", 62611704.0),
+    ("Looks place at 1.3", 2400.0),
+    ("Looks opacity at 1.3", 100.0),
+    ("Looks fill 0 at 1.3", 504.445396),
+    ("Looks radial_blur 1 at 1.3", 1095.0),
+    ("Looks shake 2 at 1.3", 13930.8599),
+    ("Looks shake 3 at 1.3", 13904.6157),
+    ("Looks flash 4 at 1.3", 3489.101),
+    ("Looks flash 5 at 1.3", 3496.02),
+    ("Looks scanlines 6 at 1.3", 1901.09504),
+    ("Looks light_leak 7 at 1.3", 2967.83),
+    ("Looks timewarp 8 at 1.3", 2831.1198),
+    ("Looks timewarp 8 time at 1.3", 0.8436865),
+    ("Looks timewarp 9 at 1.3", 2960.9),
+    ("Looks timewarp 9 time at 1.3", 1.84),
+    ("Words place at 1.3", 2400.0),
+    ("Words opacity at 1.3", 100.0),
+    ("Words letters at 1.3", 6890.51543),
+    ("Song place at 1.3", 2400.0),
+    ("Song opacity at 1.3", 100.0),
+    ("Song audio_gain 0 at 1.3", -0.0),
+    ("lights at 2.7", 25407.9181),
+    ("camera at 2.7", -2308.04946),
+    ("Eye place at 2.7", 361.887983),
+    ("Eye opacity at 2.7", 100.0),
+    ("Lamp place at 2.7", 635.406247),
+    ("Lamp opacity at 2.7", 100.0),
+    ("Follower place at 2.7", 1324.86998),
+    ("Follower opacity at 2.7", 100.0),
+    ("Box place at 2.7", 2692.86507),
+    ("Box opacity at 2.7", 100.0),
+    ("Box retime at 2.7", 1.35),
+    ("Box art at 2.7", 42026.3727),
+    ("Box origin at 2.7", -0.0),
+    ("Child place at 2.7", 2006.20242),
+    ("Child parents at 2.7", 153.65303),
+    ("Child opacity at 2.7", 100.0),
+    ("Mover place at 2.7", 4561.06936),
+    ("Mover opacity at 2.7", 100.0),
+    ("Mover retime at 2.7", 2.0),
+    ("Mover masks at 2.7", 57264866.0),
+    ("Looks place at 2.7", 2400.0),
+    ("Looks opacity at 2.7", 100.0),
+    ("Looks fill 0 at 2.7", 504.98),
+    ("Looks radial_blur 1 at 2.7", 1235.0),
+    ("Looks shake 2 at 2.7", 13871.2705),
+    ("Looks shake 3 at 2.7", 13829.1139),
+    ("Looks flash 4 at 2.7", 3489.0),
+    ("Looks flash 5 at 2.7", 3503.58),
+    ("Looks scanlines 6 at 2.7", 2655.70099),
+    ("Looks light_leak 7 at 2.7", 3201.63),
+    ("Looks timewarp 8 at 2.7", 2835.76985),
+    ("Looks timewarp 8 time at 2.7", 1.68299961),
+    ("Looks timewarp 9 at 2.7", 3124.4),
+    ("Looks timewarp 9 time at 2.7", 5.55),
+    ("Words place at 2.7", 2400.0),
+    ("Words opacity at 2.7", 100.0),
+    ("Words letters at 2.7", 14787.0223),
+    ("Song place at 2.7", 2400.0),
+    ("Song opacity at 2.7", 100.0),
+    ("Song audio_gain 0 at 2.7", -0.0),
+    ("RotationX reordered", 613.833101),
+    ("RotationY reordered", 361.436134),
+    ("Rotation reordered", -582.043043),
+    ("traced", 2190.66002),
+    ("loudness", 3.0),
+    ("envelope", 15628.2471),
+    ("sound", 458.276502),
+];

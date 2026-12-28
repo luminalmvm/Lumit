@@ -907,12 +907,21 @@ fn a_cut_in_a_retimed_clip_is_not_heard() {
 
 #[test]
 fn an_expression_on_a_sound_effect_follows_the_time() {
-    use lumit_core::anim::{lanes::Stack, Animation, Property};
+    use lumit_core::anim::lanes::{Blend, Lane, Stack};
+    use lumit_core::anim::{Animation, Property};
     let rate = 48_000u32;
     let curve = Animation::Expression("time * -20.0".into());
     let laned = Animation::Layered(Box::new(Stack {
         base: curve.clone(),
-        lanes: Vec::new(),
+        lanes: vec![Lane {
+            id: Uuid::nil(),
+            name: String::new(),
+            enabled: true,
+            linked: false,
+            blend: Blend::Additive,
+            value: Property::zero(),
+            weight: Property::fixed(100.0),
+        }],
     }));
     for animation in [curve, laned] {
         let mut gain = audio_effect("audio_gain", &[]);

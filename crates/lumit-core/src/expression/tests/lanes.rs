@@ -151,6 +151,17 @@ fn a_still_lane_leaves_a_turn_along_the_path_alone() {
 fn a_still_lane_leaves_a_keyed_orientation_alone() {
     let read = |still| TIMES.map(|t| moving(still).orientation_at(t, &|p| p.value_at(t)));
     assert_eq!(read(true), read(false));
+
+    let read = |still: bool| {
+        let mut tr = moving(false);
+        tr.orientation[2] = script("time * 40.0", Language::Rhai);
+        if still {
+            tr.orientation = tr.orientation.map(|p| p.with_still_lane());
+        }
+        TIMES.map(|t| tr.orientation_at(t, &|p| p.value_at(t)))
+    };
+    assert!(read(false)[0].2 != read(false)[1].2);
+    assert_eq!(read(true), read(false));
 }
 
 #[test]
@@ -206,8 +217,9 @@ fn a_still_lane_leaves_keyed_colours_and_flashes_alone() {
     let hits = keyed(&[1.0, 0.0, 0.8]);
     let mixed = |channels: [Property; 3]| {
         TIMES.map(|t| {
-            let mut v = channels.each_ref().map(|p| p.value_at(t));
-            crate::oklab::mix_keys(&channels, &mut v, t, crate::oklab::OKLAB);
+            let read = |p: &Property| p.value_at(t);
+            let mut v = channels.each_ref().map(read);
+            crate::oklab::mix_keys(&channels, &mut v, t, crate::oklab::OKLAB, &read);
             v
         })
     };
@@ -218,4 +230,313 @@ fn a_still_lane_leaves_keyed_colours_and_flashes_alone() {
         flash(&still(&hits)) == flash(&hits),
     ];
     assert_eq!(same, [true, true]);
+}
+
+fn eased(values: &[f64], ease: SideInterp) -> Property {
+    let mut p = keyed(values);
+    let Animation::Keyframed(keys) = &mut p.animation else {
+        unreachable!()
+    };
+    for key in keys {
+        (key.interp_in, key.interp_out) = (ease, ease);
+    }
+    p
+}
+
+const SLOW: SideInterp = SideInterp::Bezier {
+    speed: 0.0,
+    influence: 0.8,
+};
+
+fn under(base: &Property, value: Property, enabled: bool) -> Property {
+    let mut p = base.with_still_lane();
+    let Animation::Layered(stack) = &mut p.animation else {
+        unreachable!()
+    };
+    (stack.lanes[0].value, stack.lanes[0].enabled) = (value, enabled);
+    p
+}
+
+#[test]
+fn a_lane_that_gives_nothing_changes_nothing_at_any_weight() {
+    use crate::anim::lanes::Blend;
+    for (blend, value) in [(Blend::Additive, 0.0), (Blend::Multiply, 100.0)] {
+        for weight in [1.0, 7.0, 33.0, 64.5, 99.0] {
+            for number in [0.1, 1.0 / 3.0, -47.31, 1920.7] {
+                let mut p = Property::fixed(number).with_still_lane();
+                let Animation::Layered(stack) = &mut p.animation else {
+                    unreachable!()
+                };
+                let lane = &mut stack.lanes[0];
+                lane.blend = blend;
+                lane.value = Property::fixed(value);
+                lane.weight = Property::fixed(weight);
+                assert_eq!(p.value_at(0.0), number, "{blend:?} at {weight}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_expression_beside_a_keyed_colour_leaves_its_blend_alone() {
+    let red = [keyed(&[1.0, 0.0]), keyed(&[0.0, 1.0]), keyed(&[0.0, 0.0])];
+    let mix = |channels: &[Property]| {
+        let read = |p: &Property| p.value_at(0.5);
+        let mut v: Vec<f64> = channels.iter().map(read).collect();
+        let mixed = crate::oklab::mix_keys(channels, &mut v, 0.5, crate::oklab::OKLAB, &read);
+        (mixed, v[..3].to_vec())
+    };
+    let plain = mix(&red);
+    assert!(plain.0);
+    let [r, g, b] = red.clone();
+    let fading = [r, g, b, script("time", Language::JavaScript)];
+    assert_eq!(mix(&fading), plain);
+    let [r, g, b] = red;
+    let nothing = script("0", Language::JavaScript);
+    assert_eq!(mix(&[under(&r, nothing, true), g, b]), plain);
+}
+
+fn boxed(art: Property, start: i64) -> Layer {
+    use crate::shape::{modifier::ShapeEntry, ShapeItem};
+    let path = crate::mask::Mask::rectangle(0.0, 0.0, 1.0, 1.0).path;
+    let mut item = ShapeItem::filled("Rectangle", path, crate::model::LinearColour([1.0; 4]));
+    item.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": art, "position_y": 0.0, "width": 100.0, "height": 100.0,
+    }))
+    .unwrap();
+    let mut layer = layer("Box", Property::fixed(300.0));
+    layer.start_offset.0 = Rational::new(start, 1).unwrap();
+    layer.kind = crate::model::LayerKind::Shape {
+        contents: vec![ShapeEntry::Item(item)],
+    };
+    layer
+}
+
+#[test]
+fn a_script_follows_a_shape_whose_art_moves_by_expression() {
+    for (art, language) in [
+        ("time * 100", Language::JavaScript),
+        ("time * 100.0", Language::Rhai),
+        (
+            "thisComp.layer('Rail').transform.position[0]",
+            Language::JavaScript,
+        ),
+    ] {
+        let rail = layer("Rail", script("time * 100", Language::JavaScript));
+        let shape = boxed(script(art, language), 1);
+        let js = |text| layer("Reader", script(text, Language::JavaScript));
+        let layers = vec![
+            js("thisComp.layer('Box').toComp([0, 0])[0]"),
+            js("thisComp.layer('Box').toWorld([0, 0])[0]"),
+            js("-thisComp.layer('Box').fromComp([0, 0])[0]"),
+            layer(
+                "Rhai",
+                script("layer(\"Box\").to_comp([0.0, 0.0])[0]", Language::Rhai),
+            ),
+            rail,
+            shape,
+        ];
+        let (doc, comp) = doc_with(layers);
+        for i in 0..4 {
+            let reader = &doc.comp(comp).unwrap().layers[i];
+            let read = |t: f64| {
+                let own = on(&doc, comp, reader.id, t);
+                let _on = OnLayer::at(own.clone(), t);
+                reader.transform.position_x.value_at_with_context(t, own)
+            };
+            assert!((read(3.0) - read(1.0) - 200.0).abs() < 1e-3, "{art}: {i}");
+        }
+    }
+}
+
+#[test]
+fn art_placed_by_where_its_own_layer_is_comes_back() {
+    let look = script("thisLayer.toComp([0, 0])[0] + 1", Language::JavaScript);
+    let (doc, comp) = doc_with(vec![boxed(look, 0)]);
+    let layer = &doc.comp(comp).unwrap().layers[0];
+    let _on = OnLayer::at(on(&doc, comp, layer.id, 1.0), 1.0);
+    assert!(crate::model::art_shift(layer, 1.0).0.is_finite());
+}
+
+#[test]
+fn rhai_expressions_that_read_each_other_through_lanes_stop() {
+    let look = |name: &str| {
+        let text = format!("layer(\"{name}\").x + 1.0");
+        let value = script(&text, Language::Rhai);
+        under(&value, value.clone(), true)
+    };
+    let layers = vec![layer("A", look("B")), layer("B", look("A"))];
+    let (doc, comp) = doc_with(layers);
+    let layer = &doc.comp(comp).unwrap().layers[0];
+    let own = on(&doc, comp, layer.id, 1.0);
+    let x = &layer.transform.position_x;
+    assert!(x.value_at_with_context(1.0, own).is_finite());
+}
+
+#[test]
+fn a_still_lane_leaves_a_speed_by_expression_and_what_it_runs_to() {
+    let script = |text| script(text, Language::JavaScript);
+    let (plain, keys) = (script("50 + time * 50"), keyed(&[50.0, 150.0, 20.0]));
+    let mut at = ExpressionContext::detached();
+    at.comp_time = 2.0;
+    let _on = OnLayer::at(Arc::new(at), 2.0);
+    assert_eq!(plain.run(2.0), 300.0);
+    assert_eq!(plain.with_still_lane().run(2.0), 300.0);
+    assert!(keys.adds_up());
+    let laned = under(&keys, script("0"), true);
+    assert_eq!(
+        laned.mean_rate(0.0, 2.0, 0.0),
+        keys.mean_rate(0.0, 2.0, 0.0)
+    );
+}
+
+#[test]
+fn keys_that_add_nothing_make_no_hits() {
+    let hits = keyed(&[1.0, 0.0, 0.8]);
+    let flash = |p: &Property| {
+        let mut e = crate::fx::builtins::instantiate("flash").unwrap();
+        for row in e.params.iter_mut().filter(|row| row.id == "trigger") {
+            row.value = crate::model::EffectValue::Float(p.clone());
+        }
+        TIMES.map(|t| crate::fx::markers::manual_flash(&e, t, &|_| None))
+    };
+    let mut ones = keyed(&[1.0, 1.0, 1.0]);
+    let zeros = keyed(&[0.0, 0.0, 0.0]);
+    let plain = flash(&hits);
+    assert_eq!(flash(&under(&hits, zeros.clone(), true)), plain);
+    assert_eq!(flash(&under(&hits, ones.clone(), false)), plain);
+    let nothing = script("0", Language::JavaScript);
+    assert_eq!(flash(&under(&hits, nothing, true)), plain);
+    assert_eq!(
+        flash(&under(&Property::fixed(0.3), zeros, true)),
+        [0.3; TIMES.len()]
+    );
+    let Animation::Keyframed(keys) = &mut ones.animation else {
+        unreachable!()
+    };
+    keys.remove(0);
+    let added = flash(&under(&hits, ones, true));
+    assert_eq!((added[0], added[3]), (1.0, 1.0));
+    assert!(plain[3] < 0.01);
+}
+
+#[test]
+fn a_lane_leaves_an_old_shake_its_lowest_key() {
+    let mut old = crate::fx::builtins::instantiate("shake").unwrap();
+    old.effect.version = 2;
+    let shake = |p: Property| {
+        let mut e = old.clone();
+        for row in e.params.iter_mut().filter(|row| row.id == "amplitude") {
+            row.value = crate::model::EffectValue::Float(p.clone());
+        }
+        let none = crate::fx::markers::MarkerContext::NONE;
+        [0.02, 0.5, 1.0].map(|t| {
+            let context = Arc::new(ExpressionContext::detached());
+            let ops = crate::fx::resolved::resolve_stack(
+                std::slice::from_ref(&e),
+                t,
+                1000.0,
+                1.0,
+                &none,
+                context,
+            );
+            let params = ops.get(0).unwrap().params;
+            params
+                .iter()
+                .map(|(_, v)| format!("{v:?}"))
+                .collect::<Vec<_>>()
+        })
+    };
+    let fade = keyed(&[0.0, 30.0]);
+    let mut early = keyed(&[0.0]);
+    let Animation::Keyframed(keys) = &mut early.animation else {
+        unreachable!()
+    };
+    keys[0].time = Rational::new(1, 100).unwrap();
+    assert_eq!(shake(under(&fade, early, true)), shake(fade.clone()));
+    assert_eq!(shake(under(&fade, keyed(&[5.0, 9.0]), false)), shake(fade));
+}
+
+#[test]
+fn a_changed_rotation_order_keeps_holds_and_eases_under_lanes() {
+    let turned = |x: Property, z: Property| {
+        let mut tr = moving(false);
+        (tr.rotation_x, tr.rotation) = (x, z);
+        let rows = tr.rotations_in_order(!tr.after_effects_order).unwrap();
+        let rows = rows.into_iter().map(|(_, animation)| Property {
+            animation,
+            ..Property::fixed(0.0)
+        });
+        rows.map(|p| TIMES.map(|t| p.value_at(t)))
+            .collect::<Vec<_>>()
+    };
+    let still = Property::fixed(30.0);
+    let snap = eased(&[0.0, 90.0], SideInterp::Hold);
+    let held = turned(
+        under(&Property::fixed(0.0), snap.clone(), true),
+        still.clone(),
+    );
+    assert_eq!(held, turned(snap.clone(), still.clone()));
+    assert_eq!(held[0][2], held[0][0]);
+    let slow = eased(&[10.0, 80.0, 20.0], SLOW);
+    let plain = turned(slow.clone(), still.clone());
+    let mut between = keyed(&[0.0, 0.0]);
+    let Animation::Keyframed(keys) = &mut between.animation else {
+        unreachable!()
+    };
+    keys[0].time = Rational::new(1, 2).unwrap();
+    assert_eq!(turned(under(&slow, between, true), still.clone()), plain);
+    assert_eq!(turned(under(&slow, snap, false), still.clone()), plain);
+    let flat = eased(&[10.0, 80.0, 20.0], SLOW);
+    let mut added = keyed(&[0.0, 0.0, 6.0]);
+    let Animation::Keyframed(keys) = &mut added.animation else {
+        unreachable!()
+    };
+    keys[1].time = Rational::new(3, 2).unwrap();
+    let laned = turned(under(&flat, added, true), Property::fixed(0.0));
+    let alone = turned(flat, Property::fixed(0.0));
+    for i in [1, 2] {
+        assert!((laned[0][i] - alone[0][i]).abs() < 1e-6, "{laned:?}");
+    }
+}
+
+#[test]
+fn a_still_lane_leaves_a_held_path_straight() {
+    use crate::motion_path::{trace, MotionPath};
+    let line = |laned: bool| {
+        let lane = |p: Property| if laned { p.with_still_lane() } else { p };
+        let mut moving = layer("Moving", lane(eased(&[0.0, 90.0, 10.0], SideInterp::Hold)));
+        moving.transform.position_y = lane(keyed(&[0.0, 40.0, 300.0]));
+        moving.transform.motion_path = MotionPath::Curved;
+        moving.id = Uuid::from_u128(1);
+        let owner = layer("Owner", Property::fixed(0.0));
+        let (doc, comp) = doc_with(vec![moving, owner]);
+        let comp = doc.comp(comp).unwrap();
+        let context = on(&doc, comp.id, comp.layers[1].id, 0.0);
+        trace(comp, &comp.layers[1], &comp.layers[0], &context)
+    };
+    assert_eq!(line(false).len(), 3);
+    assert_eq!(line(true), line(false));
+}
+
+#[test]
+fn a_still_lane_leaves_a_retime_by_expression_on_its_clock() {
+    use crate::sequence::placement;
+    let shown = |map: Property| {
+        let mut clip = crate::sequence::Clip::new(
+            crate::sequence::ClipSource::Comp(Uuid::from_u128(2)),
+            Rational::ZERO,
+            Rational::new(4, 1).unwrap(),
+            Rational::new(5, 1).unwrap(),
+            Rational::new(4, 1).unwrap(),
+        );
+        placement::set_retime_map(&mut clip, map).unwrap();
+        [5.0, 6.5].map(|t| clip.source_time(t))
+    };
+    let twice = script("time * 2", Language::JavaScript);
+    assert_eq!(shown(twice.clone()), [10.0, 13.0]);
+    assert_eq!(shown(twice.with_still_lane()), [10.0, 13.0]);
+    let keys = keyed(&[0.0, 2.0, 1.0]);
+    let nothing = script("0", Language::JavaScript);
+    assert_eq!(shown(under(&keys, nothing, true)), shown(keys));
 }

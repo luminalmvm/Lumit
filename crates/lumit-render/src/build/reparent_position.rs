@@ -1,3 +1,4 @@
+use lumit_core::anim::lanes::key_times;
 use lumit_core::anim::{remapped, resolved_side, Animation, Keyframe, Property, SideInterp};
 use lumit_core::expression::ExpressionContext;
 use lumit_core::model::{Layer, TransformProp as P};
@@ -32,16 +33,12 @@ pub(super) fn carried_position(
             let was = at(i, t);
             was + ((to - was) * 1e3).round() / 1e3
         };
-        let mut times: Vec<Rational> = Vec::new();
-        for &j in &from {
-            lanes[j].animation.visit_times(&mut |time| times.push(time));
-        }
-        times.sort();
-        times.dedup();
+        let read: Vec<&Property> = from.iter().map(|&j| lanes[j]).collect();
+        let (times, _) = key_times(&read);
         let layered = matches!(lanes[i].animation, Animation::Layered(_));
         let animation = if times.is_empty() && !(alone && layered) {
             let v = at(i, lt);
-            (moved(lt) != v).then(|| Animation::Static(moved(lt)))
+            (moved(lt) != v).then(|| lanes[i].seen_as(Animation::Static(moved(lt)), lt))
         } else if alone {
             let was = at(i, lt);
             remapped(&lanes[i].animation, gain(i), moved(lt) - gain(i) * was)
@@ -70,7 +67,7 @@ pub(super) fn carried_position(
                 Animation::Static(v) if keys.iter().all(|k| k.value == keys[0].value) => {
                     (keys[0].value != v).then(|| Animation::Static(keys[0].value))
                 }
-                _ => Some(Animation::Keyframed(keys)),
+                _ => Some(lanes[i].seen_as(Animation::Keyframed(keys), lt)),
             }
         };
         edits.extend(animation.map(|a| (props[i], a)));
@@ -85,21 +82,25 @@ fn spread(property: &Property, times: &[Rational], at: impl Fn(f64) -> f64) -> V
         interp_in: SideInterp::Linear,
         interp_out: SideInterp::Linear,
     };
-    let keys = match &property.animation {
+    if property.moved_by_lanes(times) {
+        let mut settled = property.clone();
+        settle(&mut settled.animation);
+        let keys = settled.keys_at(times).into_iter();
+        return keys
+            .map(|k| Keyframe {
+                value: at(k.time.to_f64()),
+                ..k
+            })
+            .collect();
+    }
+    let keys = match property.animation.base() {
         Animation::Keyframed(keys) if !keys.is_empty() => keys,
         _ => return times.iter().map(|&time| flat(time)).collect(),
     };
     let (first, last) = (keys[0].time, keys[keys.len() - 1].time);
     let mut split = property.clone();
-    split.animation = Animation::Keyframed(
-        (0..keys.len())
-            .map(|i| Keyframe {
-                interp_in: resolved_side(keys, i, false),
-                interp_out: resolved_side(keys, i, true),
-                ..keys[i]
-            })
-            .collect(),
-    );
+    split.animation = property.animation.base().clone();
+    settle(&mut split.animation);
     for &time in times {
         split.insert_key_preserving_shape(time);
     }
@@ -114,6 +115,27 @@ fn spread(property: &Property, times: &[Rational], at: impl Fn(f64) -> f64) -> V
         }
     }
     out
+}
+
+fn settle(animation: &mut Animation) {
+    match animation {
+        Animation::Keyframed(keys) => {
+            let sides = (0..keys.len())
+                .map(|i| (resolved_side(keys, i, false), resolved_side(keys, i, true)));
+            let sides: Vec<_> = sides.collect();
+            for (key, (interp_in, interp_out)) in keys.iter_mut().zip(sides) {
+                (key.interp_in, key.interp_out) = (interp_in, interp_out);
+            }
+        }
+        Animation::Layered(stack) => {
+            settle(&mut stack.base);
+            for lane in &mut stack.lanes {
+                settle(&mut lane.value.animation);
+                settle(&mut lane.weight.animation);
+            }
+        }
+        Animation::Static(_) | Animation::Expression(_) => {}
+    }
 }
 
 fn mixed(parts: &[(f64, Vec<Keyframe>)], span: usize, out: bool) -> Option<SideInterp> {

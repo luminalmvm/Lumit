@@ -65,7 +65,7 @@ pub fn trace(
     let t = context.comp_time;
     let at = space::clock(comp, context.layer, t);
     let read = space::reader(context, comp.id, &at);
-    let Some(back) = space::space(&context.document, comp, owner, &at, &read)
+    let Some(back) = space::space(context, comp, owner, &at, &read)
         .world
         .invert()
     else {
@@ -83,14 +83,10 @@ pub fn trace(
         return Vec::new();
     }
     for axis in axes {
-        match &axis.animation {
-            Animation::Keyframed(keys) => {
-                smooth &= !keys.iter().any(|k| k.is_hold());
-                times.extend(keys.iter().map(|k| k.time.to_f64()));
-            }
-            Animation::Layered(_) => axis.animation.visit_times(&mut |t| times.push(t.to_f64())),
-            Animation::Static(_) | Animation::Expression(_) => {}
+        if let Animation::Keyframed(keys) = axis.animation.base() {
+            smooth &= !keys.iter().any(|k| k.is_hold());
         }
+        (axis.animation).visit_live_times(&mut |t| times.push(t.to_f64()));
     }
     times.sort_by(f64::total_cmp);
     times.dedup();

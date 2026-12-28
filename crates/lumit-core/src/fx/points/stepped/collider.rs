@@ -56,7 +56,7 @@ impl Collider {
         }
         let in_3d = owner.switches.three_d && target.switches.three_d;
         let read = space::reader(context, comp.id, &at);
-        let world = |l: &Layer| space::space(&context.document, comp, l, &at, &read).world;
+        let world = |l: &Layer| space::space(context, comp, l, &at, &read).world;
         let owner = world(owner);
         let Some(back) = owner.invert() else {
             return Collider::new(Vec::new(), owner, false);
@@ -147,7 +147,7 @@ impl Collider {
     ) -> Self {
         let at = space::clock(comp, context.layer, t);
         let read = space::reader(context, comp.id, &at);
-        let world = space::space(&context.document, comp, owner, &at, &read).world;
+        let world = space::space(context, comp, owner, &at, &read).world;
         let floor = Place {
             m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
             t: (0.0, y, 0.0),

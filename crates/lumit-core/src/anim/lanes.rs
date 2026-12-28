@@ -1,4 +1,4 @@
-use super::{evaluate, Animation, Property, Rational, SideInterp};
+use super::{evaluate, Animation, Keyframe, Property, Rational, SideInterp};
 use crate::expression::ExpressionContext;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -58,15 +58,12 @@ impl Stack {
                 continue;
             }
             let v = sample(&lane.value);
-            let target = match lane.blend {
-                Blend::Additive => current + v,
-                Blend::Multiply => current * (v / 100.0),
-                Blend::Override => v,
-            };
-            let result = if weight == 1.0 {
-                target
-            } else {
-                current * (1.0 - weight) + target * weight
+            let result = match lane.blend {
+                Blend::Additive => current + v * weight,
+                Blend::Multiply if weight == 1.0 => current * (v / 100.0),
+                Blend::Multiply => current * (1.0 + (v / 100.0 - 1.0) * weight),
+                Blend::Override if weight == 1.0 => v,
+                Blend::Override => current * (1.0 - weight) + v * weight,
             };
             if result.is_finite() {
                 current = result;
@@ -107,6 +104,20 @@ impl Animation {
     }
 }
 
+#[must_use]
+pub fn key_times(rows: &[&Property]) -> (Vec<Rational>, bool) {
+    let (mut base, mut live) = (Vec::new(), Vec::new());
+    for p in rows {
+        (p.animation.base()).visit_times(&mut |time| base.push(time));
+        p.animation.visit_live_times(&mut |time| live.push(time));
+    }
+    let laned = rows.iter().any(|p| p.moved_by_lanes(&live));
+    let mut times = if laned { live } else { base };
+    times.sort();
+    times.dedup();
+    (times, laned)
+}
+
 #[cfg(test)]
 impl Property {
     pub(crate) fn with_still_lane(&self) -> Self {
@@ -130,10 +141,7 @@ impl Property {
 }
 
 impl Property {
-    fn map_clock(
-        &mut self,
-        keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>,
-    ) -> Option<()> {
+    fn map_clock(&mut self, keys: &mut impl FnMut(&mut Vec<Keyframe>) -> Option<()>) -> Option<()> {
         self.animation.map_clock(keys)?;
         if let Some(mut kept) = self.keys_under_expression() {
             keys(&mut kept)?;
@@ -178,6 +186,118 @@ impl Property {
             Animation::Layered(stack) => stack.apply(base, read),
             _ => base,
         }
+    }
+
+    #[must_use]
+    pub fn moved_by_lanes(&self, times: &[Rational]) -> bool {
+        matches!(self.animation, Animation::Layered(_))
+            && !self.animation.base().has_expression()
+            && times.iter().any(|time| {
+                let t = time.to_f64();
+                self.value_at(t) != self.animation.base().sample(t, &|_| 0.0)
+            })
+    }
+
+    #[must_use]
+    pub fn seen_as(&self, seen: Animation, lt: f64) -> Animation {
+        if !matches!(self.animation, Animation::Layered(_)) {
+            return seen;
+        }
+        let over = |base: f64, t: f64| {
+            let animation = self.animation.with_base(Animation::Static(base));
+            let extra = Default::default();
+            Property { animation, extra }.value_at(t)
+        };
+        let under = |v: f64, t: f64| {
+            let offset = over(0.0, t);
+            let gain = over(1.0, t) - offset;
+            (gain.abs() > 1e-6).then(|| (v - offset) / gain)
+        };
+        let base = match &seen {
+            Animation::Static(v) => under(*v, lt).map(Animation::Static),
+            Animation::Keyframed(keys) => {
+                let values: Option<Vec<f64>> = (keys.iter())
+                    .map(|k| under(k.value, k.time.to_f64()))
+                    .collect();
+                values.map(|values| {
+                    let side = |side: SideInterp, i: usize, to: Option<usize>| {
+                        let change = |to: usize| {
+                            let all = keys.get(to)?.value - keys[i].value;
+                            (all != 0.0).then(|| (values[to] - values[i]) / all)
+                        };
+                        match (side, to.and_then(change)) {
+                            (SideInterp::Bezier { speed, influence }, Some(part)) => {
+                                let speed = speed * part;
+                                SideInterp::Bezier { speed, influence }
+                            }
+                            _ => side,
+                        }
+                    };
+                    let keys = keys.iter().enumerate().map(|(i, k)| Keyframe {
+                        value: values[i],
+                        interp_in: side(k.interp_in, i, i.checked_sub(1)),
+                        interp_out: side(k.interp_out, i, Some(i + 1)),
+                        ..*k
+                    });
+                    Animation::Keyframed(keys.collect())
+                })
+            }
+            _ => None,
+        };
+        base.map_or(seen, |base| self.animation.with_base(base))
+    }
+
+    #[must_use]
+    pub fn keys_at(&self, times: &[Rational]) -> Vec<Keyframe> {
+        let curve = |animation: &Animation| Property {
+            animation: animation.clone(),
+            extra: Default::default(),
+        };
+        let mut curves = vec![curve(self.animation.base())];
+        if let Animation::Layered(stack) = &self.animation {
+            for lane in stack.lanes.iter().filter(|l| l.enabled) {
+                curves.push(curve(&lane.value.animation));
+                curves.push(curve(&lane.weight.animation));
+            }
+        }
+        curves.retain(|c| c.animation.is_keyed());
+        for curve in &mut curves {
+            for time in times {
+                curve.insert_key_preserving_shape(*time);
+            }
+        }
+        let side = |time: Rational, to: Option<&Rational>, pick: fn(&Keyframe) -> SideInterp| {
+            let change = |p: &Property| {
+                to.map_or(0.0, |to| {
+                    p.value_at(to.to_f64()) - p.value_at(time.to_f64())
+                })
+            };
+            let moving = curves.iter().find(|c| change(c) != 0.0);
+            let Some(curve) = moving.or(curves.first()) else {
+                return SideInterp::Linear;
+            };
+            let own = match &curve.animation {
+                Animation::Keyframed(keys) => keys.iter().find(|k| k.time == time).map(pick),
+                _ => None,
+            };
+            match own.unwrap_or(SideInterp::Linear) {
+                SideInterp::Bezier { speed, influence } if moving.is_some() => SideInterp::Bezier {
+                    speed: speed * (change(self) / change(curve)),
+                    influence,
+                },
+                other => other,
+            }
+        };
+        (times.iter().enumerate())
+            .map(|(i, &time)| Keyframe {
+                time,
+                value: self.value_at(time.to_f64()),
+                interp_in: side(time, i.checked_sub(1).and_then(|i| times.get(i)), |k| {
+                    k.interp_in
+                }),
+                interp_out: side(time, times.get(i + 1), |k| k.interp_out),
+            })
+            .collect()
     }
 
     pub(crate) fn value_apart(&self, t: f64, expression: &dyn Fn(&Property) -> f64) -> f64 {
@@ -228,7 +348,7 @@ impl Animation {
 
     pub fn map_clock(
         &mut self,
-        keys: &mut impl FnMut(&mut Vec<super::Keyframe>) -> Option<()>,
+        keys: &mut impl FnMut(&mut Vec<Keyframe>) -> Option<()>,
     ) -> Option<()> {
         match self {
             Self::Layered(stack) => {
@@ -273,6 +393,17 @@ impl Animation {
             }
             Self::Keyframed(keys) => keys.iter().for_each(|k| visit(k.time)),
             _ => {}
+        }
+    }
+
+    pub fn visit_live_times(&self, visit: &mut impl FnMut(Rational)) {
+        let Self::Layered(s) = self else {
+            return self.visit_times(visit);
+        };
+        s.base.visit_times(visit);
+        for l in s.lanes.iter().filter(|l| l.enabled) {
+            l.value.animation.visit_times(visit);
+            l.weight.animation.visit_times(visit);
         }
     }
 

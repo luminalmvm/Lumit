@@ -868,17 +868,6 @@ fn is_laned(p: &Property) -> bool {
 }
 
 impl TransformGroup {
-    fn orientation_alone(&self) -> Self {
-        let mut alone = Self {
-            orientation: self.orientation.clone(),
-            ..Self::default()
-        };
-        for p in alone.orientation.iter_mut().filter(|p| is_laned(p)) {
-            p.animation = p.animation.base().clone();
-        }
-        alone
-    }
-
     /// The Orientation at layer time `lt`, each angle read by `read`.
     ///
     /// After Effects moves from one Orientation key to the next along the
@@ -889,18 +878,27 @@ impl TransformGroup {
     /// keys at all, reads each angle as it is.
     #[must_use]
     pub fn orientation_at(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
+        let (x, y, z) = self.orientation_under_lanes(lt, read);
+        let over = |i: usize, v: f64| match &self.orientation[i] {
+            p if is_laned(p) => p.under_lanes(v, read),
+            _ => v,
+        };
+        (over(0, x), over(1, y), over(2, z))
+    }
+
+    fn orientation_under_lanes(&self, lt: f64, read: &dyn Fn(&Property) -> f64) -> (f64, f64, f64) {
         use crate::anim::{evaluate, Animation};
         let o = &self.orientation;
-        if o.iter().any(is_laned) {
-            let (x, y, z) = self.orientation_alone().orientation_at(lt, read);
-            let over = |i: usize, v: f64| match is_laned(&o[i]) {
-                true => o[i].under_lanes(v, read),
-                false => v,
-            };
-            return (over(0, x), over(1, y), over(2, z));
-        }
+        let read = |p: &Property| match (is_laned(p), p.animation.base()) {
+            (true, Animation::Expression(text)) => read(&Property {
+                animation: Animation::Expression(text.clone()),
+                extra: p.extra.clone(),
+            }),
+            (true, base) => base.sample(lt, &|_| 0.0),
+            _ => read(p),
+        };
         let each = || (read(&o[0]), read(&o[1]), read(&o[2]));
-        let keys = o.each_ref().map(|p| match &p.animation {
+        let keys = o.each_ref().map(|p| match p.animation.base() {
             Animation::Keyframed(keys) if !keys.is_empty() => Some(keys.as_slice()),
             _ => None,
         });
@@ -968,7 +966,6 @@ impl TransformGroup {
             return Vec::new();
         };
         let mut planted = Vec::new();
-        let alone = self.orientation_alone();
         if let Animation::Keyframed(keys) = animation.base() {
             for (j, other) in self.orientation.iter().enumerate() {
                 if j == i || matches!(other.animation.base(), Animation::Expression(_)) {
@@ -984,7 +981,7 @@ impl TransformGroup {
                         continue;
                     }
                     let lt = key.time.to_f64();
-                    let now = alone.orientation_at(lt, &|p: &Property| p.value_at(lt));
+                    let now = self.orientation_under_lanes(lt, &|p: &Property| p.value_at(lt));
                     // The written key's ease, unless it carries a speed, which
                     // belonged to that one angle.
                     let side = |side: SideInterp| match side {
@@ -1040,12 +1037,7 @@ impl TransformGroup {
             Animation::Keyframed(keys) => keys.clone(),
             _ => Vec::new(),
         });
-        let mut times: Vec<crate::time::Rational> = Vec::new();
-        for p in rows {
-            p.animation.visit_times(&mut |time| times.push(time));
-        }
-        times.sort();
-        times.dedup();
+        let (times, laned) = crate::anim::lanes::key_times(&rows);
         let props = [
             TransformProp::RotationX,
             TransformProp::RotationY,
@@ -1065,14 +1057,29 @@ impl TransformGroup {
             SideInterp::Bezier { speed, .. } if speed != 0.0 => SideInterp::Linear,
             other => other,
         };
+        let keys = match laned {
+            true => rows.map(|p| p.keys_at(&times)),
+            false => keys,
+        };
+        let here = |i: usize, to: Option<usize>| {
+            let turns = |row: &&Vec<Keyframe>| match (row.get(i), to.and_then(|to| row.get(to))) {
+                (Some(a), Some(b)) => a.value != b.value,
+                _ => false,
+            };
+            let turning = keys.iter().filter(|_| laned).find(turns);
+            turning
+                .and_then(|row| row.get(i))
+                .or_else(|| keys.iter().flatten().find(|k| k.time == times[i]))
+        };
         let mut lanes = [Vec::new(), Vec::new(), Vec::new()];
         let mut near = at(times[0].to_f64());
-        for time in times {
+        for (i, &time) in times.iter().enumerate() {
             let angles = at(time.to_f64());
             near = crate::camera::reordered(angles, from, after_effects, near);
-            let here = keys.iter().flatten().find(|k| k.time == time);
-            let interp_in = here.map_or(SideInterp::Linear, |k| side(k.interp_in));
-            let interp_out = here.map_or(SideInterp::Linear, |k| side(k.interp_out));
+            let interp_in =
+                here(i, i.checked_sub(1)).map_or(SideInterp::Linear, |k| side(k.interp_in));
+            let interp_out =
+                here(i, Some(i + 1)).map_or(SideInterp::Linear, |k| side(k.interp_out));
             for (lane, value) in lanes.iter_mut().zip([near.0, near.1, near.2]) {
                 lane.push(Keyframe {
                     time,
@@ -1699,8 +1706,9 @@ impl EffectInstance {
     ) -> Option<[f64; 4]> {
         match self.param(id)? {
             EffectValue::Colour(ch) => {
-                let mut v = ch.each_ref().map(|c| c.value_in(lt, context));
-                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing);
+                let read = |c: &Property| c.value_in(lt, context);
+                let mut v = ch.each_ref().map(read);
+                crate::oklab::mix_keys(ch, &mut v, lt, context.document.colour_mixing, &read);
                 Some(v)
             }
             _ => None,

@@ -4465,6 +4465,10 @@ mod build_tests;
 mod placed_tests;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod lane_values;
+
+#[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod parent_placement_tests;
 

@@ -1,5 +1,14 @@
 use super::*;
 
+fn seen_keys(property: &lumit_core::anim::Property) -> Vec<lumit_core::anim::Keyframe> {
+    let (times, laned) = lumit_core::anim::lanes::key_times(&[property]);
+    match property.animation.base() {
+        _ if laned => property.keys_at(&times),
+        lumit_core::anim::Animation::Keyframed(keys) => keys.clone(),
+        _ => Vec::new(),
+    }
+}
+
 /// The edits that take `tr`'s Orientation from `from` to `to` at the moment
 /// of a reparent. A still one is written as it is; a keyed one has every key
 /// turned by the same turn, so its whole move comes along, with all three
@@ -21,18 +30,18 @@ pub(super) fn orientation_edits(
     if !(differs(from.0, to.0) || differs(from.1, to.1) || differs(from.2, to.2)) {
         return Vec::new();
     }
-    let lanes = tr.orientation.each_ref().map(|p| match &p.animation {
-        Animation::Keyframed(keys) => keys.as_slice(),
-        _ => &[],
-    });
-    let mut times: Vec<_> = lanes.iter().copied().flatten().map(|k| k.time).collect();
+    let lanes = tr.orientation.each_ref().map(seen_keys);
+    let mut times: Vec<_> = lanes.iter().flatten().map(|k| k.time).collect();
     times.sort();
     times.dedup();
     if times.is_empty() {
         let to = [to.0, to.1, to.2];
         return (0..3)
             .filter(|&i| differs(tr.orientation[i].value_at(0.0), to[i]))
-            .map(|i| (AXES[i], Animation::Static(to[i])))
+            .map(|i| {
+                let to = Animation::Static(to[i]);
+                (AXES[i], tr.orientation[i].seen_as(to, 0.0))
+            })
             .collect();
     }
     let turned: Vec<_> = times
@@ -74,7 +83,10 @@ pub(super) fn orientation_edits(
                     }
                 })
                 .collect();
-            (AXES[i], Animation::Keyframed(keys))
+            (
+                AXES[i],
+                tr.orientation[i].seen_as(Animation::Keyframed(keys), 0.0),
+            )
         })
         .collect()
 }
@@ -171,15 +183,16 @@ pub(super) fn reparented_eye(
     // The f64 maths is exact well past a thousandth; past that it is noise.
     let differs = |a: f64, b: f64| ((a - b) * 1e3).round() != 0.0;
 
-    let keys = |property: &lumit_core::anim::Property| match &property.animation {
-        Animation::Keyframed(keys) => keys.clone(),
-        _ => Vec::new(),
+    let still = |property: &lumit_core::anim::Property| {
+        let keyed = property.animation.has_expression() || !seen_keys(property).is_empty();
+        let fixed = matches!(property.animation.base(), Animation::Static(_)) && !keyed;
+        fixed.then(|| property.value_at(0.0))
     };
     let times_of = |props: &[P]| {
         let mut times: Vec<_> = props
             .iter()
             .filter_map(|&p| layer.prop(p))
-            .flat_map(keys)
+            .flat_map(seen_keys)
             .map(|k| k.time)
             .collect();
         times.sort();
@@ -217,7 +230,7 @@ pub(super) fn reparented_eye(
         .filter(|p| !(alike && matches!(p, P::OrientationX | P::OrientationY | P::OrientationZ)))
         .filter_map(|&p| Some((p, layer.prop(p)?)))
         .collect();
-    let lanes: Vec<Vec<Keyframe>> = channels.iter().map(|(_, p)| keys(p)).collect();
+    let lanes: Vec<Vec<Keyframe>> = channels.iter().map(|(_, p)| seen_keys(p)).collect();
     let mut times: Vec<_> = lanes.iter().flatten().map(|k| k.time).collect();
     times.sort();
     times.dedup();
@@ -225,9 +238,10 @@ pub(super) fn reparented_eye(
     if times.is_empty() {
         let now = carried(lt);
         for (prop, property) in &channels {
-            if let Animation::Static(v) = property.animation {
-                if differs(v, now[slot(*prop)]) {
-                    edits.push((*prop, Animation::Static(now[slot(*prop)])));
+            if let Some(v) = still(property) {
+                let to = now[slot(*prop)];
+                if differs(v, to) {
+                    edits.push((*prop, property.seen_as(Animation::Static(to), lt)));
                 }
             }
         }
@@ -299,11 +313,11 @@ pub(super) fn reparented_eye(
                 }
             })
             .collect();
-        if let Animation::Static(v) = property.animation {
+        if let Some(v) = still(property) {
             let first = new.first().map_or(v, |k| k.value);
             if new.iter().all(|k| !differs(k.value, first)) {
                 if differs(first, v) {
-                    edits.push((*prop, Animation::Static(first)));
+                    edits.push((*prop, property.seen_as(Animation::Static(first), lt)));
                 }
                 continue;
             }
@@ -312,7 +326,7 @@ pub(super) fn reparented_eye(
             .iter()
             .all(|k| !differs(k.value, property.value_at(k.time.to_f64())));
         if !same {
-            edits.push((*prop, Animation::Keyframed(new)));
+            edits.push((*prop, property.seen_as(Animation::Keyframed(new), lt)));
         }
     }
     edits

@@ -385,7 +385,8 @@ impl<'a> Ae<'a> {
                 crate::oklab::RGB
             };
             let local = layer_time(t, layer.start_offset.0);
-            crate::oklab::mix_keys(channels, &mut values, local, mode);
+            let read = |p: &Property| self.sample(&self.last, comp, layer, p, t);
+            crate::oklab::mix_keys(channels, &mut values, local, mode, &read);
         }
         Ok(values)
     }

@@ -262,7 +262,7 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
     };
     let at = crate::expression::space::clock(comp, Some(owner.id), t);
     let read = crate::expression::space::reader(&context, comp.id, &at);
-    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, &at, &read).world;
+    let world = |l: &Layer| crate::expression::space::space(&context, comp, l, &at, &read).world;
     let Some(back) = world(owner).invert() else {
         return Vec::new();
     };

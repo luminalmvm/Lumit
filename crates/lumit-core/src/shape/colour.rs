@@ -15,8 +15,9 @@ pub fn at(channels: &[Property; 4], t: f64) -> LinearColour {
 }
 
 pub fn mixed_at(channels: &[Property; 4], t: f64, mixing: u32) -> LinearColour {
-    let mut v = channels.each_ref().map(|p| p.value_at(t));
-    crate::oklab::mix_keys(channels, &mut v, t, mixing);
+    let read = |p: &Property| p.value_at(t);
+    let mut v = channels.each_ref().map(read);
+    crate::oklab::mix_keys(channels, &mut v, t, mixing, &read);
     LinearColour(v.map(|v| v as f32))
 }
 

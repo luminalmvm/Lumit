@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::anim::Property;
 use crate::camera::{self, Place};
-use crate::expression::ExpressionContext;
+use crate::expression::{ExpressionContext, OnLayer};
 use crate::group::retime::GroupClocks;
 use crate::model::parent_placement::parent_placement;
 use crate::model::{CameraPose, Composition, Document, Layer};
@@ -54,25 +54,38 @@ pub(crate) struct Space {
 /// the numbers under its expressions, as After Effects reads a property that
 /// refers to itself.
 pub(crate) fn space(
-    doc: &Arc<Document>,
+    context: &ExpressionContext,
     comp: &Composition,
     layer: &Layer,
     at: &dyn Fn(&Layer) -> f64,
     read: &dyn Fn(&Layer, &Property) -> f64,
 ) -> Space {
+    let doc = &context.document;
     let t = at(layer);
-    let again = WALKING.with(|walking| {
+    let above = WALKING.with(|walking| {
         let mut walking = walking.borrow_mut();
-        let again = walking.contains(&layer.id);
-        if !again {
-            walking.push(layer.id);
-        }
-        again
+        let above = walking.iter().filter(|id| **id == layer.id).count();
+        walking.push(layer.id);
+        above
     });
-    let _walking = (!again).then_some(Walking);
+    let _walking = Walking;
+    let _art = if above > 1 {
+        OnLayer::none()
+    } else {
+        let own = ExpressionContext {
+            comp: Some(comp.id),
+            layer: Some(layer.id),
+            comp_time: t,
+            ..context.increase_depth()
+        };
+        OnLayer::at(
+            Arc::new(own),
+            crate::time::layer_time(t, layer.start_offset.0),
+        )
+    };
     let plain =
         |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(at(l), l.start_offset.0));
-    let read: &dyn Fn(&Layer, &Property) -> f64 = if again { &plain } else { read };
+    let read: &dyn Fn(&Layer, &Property) -> f64 = if above > 0 { &plain } else { read };
     // The compositor's own walk, so a point lands where the picture has it:
     // 2D parents flat, a camera or light parent aimed and with no anchor or
     // scale, a solved camera on its solve.
@@ -275,8 +288,8 @@ pub(crate) fn anchor_in(
         read(from, &tr.anchor_y),
         read(from, &tr.anchor_z),
     );
-    let world = space(doc, comp, from, &at, &read).to_world(anchor);
-    let p = space(doc, comp, into, &at, &read).world_to_layer(world)?;
+    let world = space(&context, comp, from, &at, &read).to_world(anchor);
+    let p = space(&context, comp, into, &at, &read).world_to_layer(world)?;
     (p.0.is_finite() && p.1.is_finite()).then_some((p.0, p.1))
 }
 

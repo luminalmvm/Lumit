@@ -35,7 +35,10 @@ fn world(doc: &Arc<Document>, comp: &Composition, layer: &Layer, t: f64) -> (Pla
     let read = space::reader(&context, comp.id, &at);
     let tr = &layer.transform;
     let anchor = [&tr.anchor_x, &tr.anchor_y, &tr.anchor_z].map(|p| read(layer, p));
-    (space::space(doc, comp, layer, &at, &read).world, anchor)
+    (
+        space::space(&context, comp, layer, &at, &read).world,
+        anchor,
+    )
 }
 
 #[must_use]
