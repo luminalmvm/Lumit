@@ -155,7 +155,7 @@ impl GpuContext {
     /// work finished whether or not it succeeded, and nothing after it runs.
     #[cfg(target_os = "macos")]
     #[allow(unsafe_code)]
-    fn notice_refused_work(&self) {
+    pub(super) fn notice_refused_work(&self) {
         if self.device_lost() {
             return;
         }
@@ -446,6 +446,11 @@ impl GpuContext {
         }
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
+            #[cfg(any(test, feature = "test-fixtures"))]
+            {
+                let frame = self.new_encoder("frame");
+                *slot = Some(crate::test_support::starve(&self.device, frame));
+            }
             self.passes_held.set(0);
         }
         let enc = slot.get_or_insert_with(|| self.new_encoder("frame"));

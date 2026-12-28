@@ -6,6 +6,7 @@ impl Compositor {
     /// Release the compositing attachments when the Viewer goes idle.
     pub fn drop_attachment(&self, ctx: &GpuContext) {
         ctx.scratch.clear();
+        ctx.let_go_of_uniforms();
         if let Ok(mut k) = self.mb_kept.lock() {
             k.clear();
         }
