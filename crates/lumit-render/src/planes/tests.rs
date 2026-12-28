@@ -310,12 +310,40 @@ fn a_folder_answers_only_for_the_footage_and_model_that_filled_it() {
     assert_eq!(reads(PlaneKey::new(&another_clip, settings())), 3);
     assert_eq!(reads(PlaneKey::new(&fingerprint(), another_model)), 3);
 
-    let comp = PlaneKey::rendered(Uuid::from_u128(1), Uuid::from_u128(2), settings());
+    let comp = PlaneKey::rendered(
+        Uuid::nil(),
+        Uuid::from_u128(1),
+        Uuid::from_u128(2),
+        settings(),
+    );
     assert_eq!(
         (reads(comp), reads(comp)),
         (3, 3),
         "a comp may have changed"
     );
+}
+
+#[test]
+fn projects_from_one_template_keep_their_own_analysis_of_a_comp() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let of = |project: u128| {
+        let ids = [project, 1, 2].map(Uuid::from_u128);
+        PlaneKey::rendered(ids[0], ids[1], ids[2], settings())
+    };
+    let (one, other) = (of(3), of(4));
+    let found = || {
+        let key = Some(one);
+        filed::filed(dir.path(), &PlaneJob { key, ..job(4) })
+    };
+    let file = |key: PlaneKey| std::fs::write(dir.path().join(key.file_name()), b"").unwrap();
+    file(other);
+    assert_eq!(found(), None);
+    let older = one.older().expect("a comp's");
+    file(older);
+    assert_eq!(found(), Some(older));
+    file(one);
+    file(older);
+    assert_eq!(found(), Some(one));
 }
 
 #[test]
