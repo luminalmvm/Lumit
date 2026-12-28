@@ -42,6 +42,7 @@ impl Acquired {
             if owner == thread || cfg!(target_arch = "wasm32") {
                 return None;
             }
+            crate::api::export::forecast::step_aside();
             slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
         }
         Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))

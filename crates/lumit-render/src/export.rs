@@ -14,6 +14,8 @@ pub mod captions;
 mod colour;
 mod deliver;
 mod earlier;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod forecast;
 pub mod format;
 mod frame;
 mod held;
