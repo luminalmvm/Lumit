@@ -321,7 +321,7 @@ fn a_timecode_counts_the_compositions_frames() {
 
 #[test]
 fn physical_particles_move_on_every_written_frame() {
-    let Ok(mut r) = HeadlessRenderer::shared() else {
+    let Ok(mut r) = HeadlessRenderer::new() else {
         lumit_gpu::no_adapter();
         return;
     };
