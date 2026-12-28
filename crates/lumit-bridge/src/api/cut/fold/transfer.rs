@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::group::{order::GroupOrder, retime::active, LayerGroup};
 use lumit_core::model::Document;
 use lumit_core::sequence::ownership::count_uses;
 use lumit_core::sequence::transfer::{placement::Placement, Clock};
@@ -42,6 +43,12 @@ fn visible_during(
             .any(|c| !clips.contains(&c.id) && covers(c, from, to)),
         None => true,
     }
+}
+
+fn grouped_apart(comp: &Composition, layer: Uuid) -> bool {
+    GroupOrder::holding(comp, &HashSet::from([layer]))
+        .into_iter()
+        .any(|g| !g.effects.is_empty() || active(g))
 }
 
 struct Crossing<'a> {
@@ -160,6 +167,9 @@ impl Crossing<'_> {
             }
         }
         let (from, to) = span.ok_or(OccurrenceTiming)?;
+        if GroupOrder::holding(comp, &rows).into_iter().any(active) {
+            return Err(BridgeFoldIssue::Group);
+        }
         let carrier = self.carrier(&rows, from, to)?;
         if let Some(issue) = boundary::issue(
             edit,
@@ -282,20 +292,17 @@ impl Crossing<'_> {
         }
         let at = if self.into { 0 } else { self.wrap_row };
         let carried: HashSet<_> = moved.iter().map(|l| l.id).collect();
-        let mut groups = Vec::new();
-        for group in comp
-            .groups
-            .iter()
-            .filter(|g| g.members.iter().any(|id| carried.contains(id)))
-        {
-            if !group.members.iter().all(|id| carried.contains(id)) {
-                return Err(BridgeFoldIssue::Group);
-            }
-            groups.push(Op::UngroupLayers {
-                comp: comp.id,
-                group: group.id,
-            });
+        let taken =
+            GroupOrder::innermost_first(comp, &carried).map_err(|_| BridgeFoldIssue::Group)?;
+        let whole = GroupOrder::whole(comp, &carried).map_err(|_| BridgeFoldIssue::Group)?;
+        if taken.len() != whole.len() {
+            return Err(BridgeFoldIssue::Group);
         }
+        let ungroup = |group: &LayerGroup| Op::UngroupLayers {
+            comp: comp.id,
+            group: group.id,
+        };
+        let mut groups: Vec<_> = taken.iter().map(ungroup).collect();
         if at > 0
             && self.target.groups.iter().any(|g| {
                 g.members.contains(&self.target.layers[at - 1].id)
@@ -313,16 +320,11 @@ impl Crossing<'_> {
                 layer: Box::new(layer),
             });
         }
-        for (i, group) in comp
-            .groups
-            .iter()
-            .filter(|g| g.members.iter().any(|id| carried.contains(id)))
-            .enumerate()
-        {
+        for (i, group) in taken.into_iter().enumerate() {
             ops.push(Op::GroupLayers {
                 comp: self.target.id,
                 index: self.target.groups.len() + i,
-                group: Box::new(group.clone()),
+                group: Box::new(group),
             });
         }
         Ok(ops)
@@ -408,11 +410,7 @@ impl CompositionReference {
                     .iter()
                     .chain(&inner.layers)
                     .any(|l| l.switches.solo)
-                || parent
-                    .comp
-                    .groups
-                    .iter()
-                    .any(|g| g.members.contains(&layer.id) && !g.effects.is_empty())
+                || grouped_apart(&parent.comp, layer.id)
                 || parent.rows[r].clips.iter().any(|c| {
                     c.id != wrapper.id && covers(c, wrapper.place_start, wrapper.place_end())
                 }) {

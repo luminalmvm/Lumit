@@ -301,7 +301,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'paste',
                     MenuLabel(l10n.menuPaste,
-                        action: 'edit.paste', ticked: false, enabled: pastable),
+                        action: 'edit.paste', enabled: pastable),
                     () {
                       final text = ui.clipboard.text;
                       if (text == null) return;
@@ -358,13 +358,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ],
               [
                 if (text?.getText()!=null)
-                  row('save-text',MenuLabel(l10n.presetBrowserText,ticked:false),
+                  row('save-text',MenuLabel(l10n.presetBrowserText),
                       ()=>saveTextStylePreset(context,ui,text!)),
                 if (target != null && effects.isNotEmpty)
-                  row('save', MenuLabel(l10n.savePresetEllipsis, ticked: false),
+                  row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => saveLayerPreset(context,ui,target.layer.forGraph(target.clip))),
                 if (target != null)
-                  row('load', MenuLabel(l10n.loadPresetEllipsis, ticked: false),
+                  row('load', MenuLabel(l10n.loadPresetEllipsis),
                       () async {
                     final path = await pickPresetToOpen();
                     if (path == null) return;
@@ -382,7 +382,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                       'remove-all',
                       MenuLabel(l10n.fxMenuRemoveAll,
-                          action: 'effect.remove.all', ticked: false), () {
+                          action: 'effect.remove.all'), () {
                     removeAllEffects(app, ui, [target]);
                   }),
               ],

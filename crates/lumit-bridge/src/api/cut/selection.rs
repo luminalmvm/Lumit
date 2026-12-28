@@ -272,11 +272,12 @@ impl CompositionReference {
         let result = match plan {
             Err(why) => outcome(Err(why))?,
             Ok((pending, divisions)) => {
-                let revision = pending.resulting_revision();
                 let ranges = pending.affected();
-                let mut reply = outcome(commit::publish(self, pending))?;
+                let made = commit::publish(self, pending);
+                let revision = made.as_ref().ok().copied();
+                let mut reply = outcome(made.map(|_| ()))?;
                 if reply.result == BridgeCutResult::Done {
-                    reply.revision = Some(revision);
+                    reply.revision = revision;
                     reply.ranges = ranges.into_iter().map(Into::into).collect();
                     reply.copies = divisions.copies.into_iter().map(Into::into).collect();
                     reply.artwork = divisions.artwork.map(Into::into);

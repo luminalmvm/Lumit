@@ -814,31 +814,44 @@ void applyKeyEaseToSelection({
 bool keyHandlesSplit(List<BridgeKeyframe> keys, int i) {
   bool eased(BridgeSideInterp s) =>
       s is BridgeSideInterp_Bezier || s is BridgeSideInterp_Auto;
-  return i > 0 &&
-      i + 1 < keys.length &&
+  return keyHasTwoSides(keys, i) &&
       eased(keys[i].interpIn) &&
       eased(keys[i].interpOut) &&
-      (sideSpeedAtKey(keys, i, isOut: false) -
-                  sideSpeedAtKey(keys, i, isOut: true))
-              .abs() >=
-          1e-9;
+      !sameSpeed(sideSpeedAtKey(keys, i, isOut: false),
+          sideSpeedAtKey(keys, i, isOut: true));
 }
 
-/// The key at [i] with its split handles joined: one speed on both sides, the
-/// mean of the two, each side keeping its influence.
-BridgeKeyframe keyWithHandlesJoined(List<BridgeKeyframe> keys, int i) {
-  final key = keys[i];
-  final speed = (sideSpeedAtKey(keys, i, isOut: false) +
-          sideSpeedAtKey(keys, i, isOut: true)) /
-      2;
-  return BridgeKeyframe(
-    time: key.time,
-    value: key.value,
-    interpIn: BridgeSideInterp.bezier(BridgeBezierSide(
-        speed: speed, influence: sideInfluence(key.interpIn))),
-    interpOut: BridgeSideInterp.bezier(BridgeBezierSide(
-        speed: speed, influence: sideInfluence(key.interpOut))),
-  );
+bool keyHasTwoSides(List<BridgeKeyframe> keys, int i) =>
+    spanShapes(keys, i - 1) && spanShapes(keys, i);
+
+void setSidesApartOnSelection({
+  required List<GraphChannel> channels,
+  required Set<String> selectedKeys,
+  required bool apart,
+  bool acceleration = false,
+}) {
+  selectedKeys = withoutFilledKeys(channels, selectedKeys);
+  final edits = <GraphChannel, BridgeScalar>{};
+  for (final channel in channels) {
+    var keys = channel.keys;
+    for (var i = 0; i < keys.length; i++) {
+      if (!selectedKeys.contains('${channel.id}#$i') ||
+          !keyHasTwoSides(keys, i) ||
+          apart != sidesTogether(keys, i, acceleration: acceleration)) {
+        continue;
+      }
+      final key = apart
+          ? keyWithSidesApart(keys, i, acceleration: acceleration)
+          : acceleration
+              ? keyWithOneAcceleration(keys, i)
+              : keyWithOneSpeed(keys, i);
+      if (key != null) keys = [...keys]..[i] = key;
+    }
+    if (!identical(keys, channel.keys)) {
+      edits[channel] = BridgeScalar.keyframed(keys);
+    }
+  }
+  if (edits.isNotEmpty) commitChannelEdits(edits);
 }
 
 void joinHandlesOnSelection({
@@ -857,7 +870,7 @@ void joinHandlesOnSelection({
         continue;
       }
       touched = true;
-      next[i] = keyWithHandlesJoined(keys, i);
+      next[i] = keyWithOneSpeed(keys, i);
     }
     if (touched) edits[channel] = BridgeScalar.keyframed(next);
   }

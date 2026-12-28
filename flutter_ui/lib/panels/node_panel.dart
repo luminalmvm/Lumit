@@ -689,7 +689,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (ui == null) return;
     final comp = ui.nodeSubject;
     final layer = _layer;
-    final frame = ui.playheadFrame.value;
+    final frame = picked.graph
+        ? ui.nodeFrame(ui.playheadFrame.value)
+        : ui.playheadFrame.value;
     final home = picked.graph
         ? comp == null
             ? null
@@ -1309,7 +1311,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     // so an effect box and a node graph box both wear it and a Transform's
     // Scale holds its shape here as it does in Effect controls. A driver box
     // has none: its pairs are places, not sizes, and nothing there scales.
-    final comp = onClock(ui.selectedComp!, layer);
+    final comp = picked.graph ? ui.nodeSubject! : onClock(ui.selectedComp!, layer);
     final rows = <Widget>[
       if (picked.info.name == 'custom_shader')
         Padding(
@@ -1339,7 +1341,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             for (final MapEntry(:key, :value) in values.entries)
               key: _staged(id, key) ?? value,
           },
-          comp: ui.nodeSubject!,
+          comp: comp,
           playheadFrame: playhead,
           onWrite: _write,
           onLive: _live,
@@ -1354,7 +1356,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             key: ValueKey<String>('node-denoise-display-$id'),
             layer: layer,
             effectId: id,
-            comp: ui.nodeSubject!,
+            comp: comp,
             playheadFrame: playhead,
             values: {
               for (final MapEntry(:key, :value) in values.entries)
@@ -1409,9 +1411,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yParam: next,
             xValue: _staged(id, param.id) ?? values[param.id],
             yValue: _staged(id, next.id) ?? values[next.id],
-            comp: ui.nodeSubject!,
+            comp: comp,
             playheadFrame: playhead,
-            onSeek: picked.graph ? ui.seekNodeFrame : (frame) => ui.playheadFrame.value = frame,
+            onSeek: picked.graph ? ui.seekNodeFrame : ui.scrubTo,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1432,11 +1434,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           effectId: id,
           param: param,
           value: _staged(id, param.id) ?? values[param.id],
-          comp: ui.nodeSubject!,
+          comp: comp,
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: picked.graph ? ui.seekNodeFrame : (frame) => ui.playheadFrame.value = frame,
+          onSeek: picked.graph ? ui.seekNodeFrame : ui.scrubTo,
           onWrite: _write,
           onLive: _live,
           onWritePair: _writeAll,

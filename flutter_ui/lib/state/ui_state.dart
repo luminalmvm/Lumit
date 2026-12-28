@@ -5212,6 +5212,7 @@ class LumitUiState extends ChangeNotifier {
   bool get nodeSubjectIsGraph => clipGraph.value != null || model.isNodeGraph;
 
   BridgeRational? _nodeOffset;
+  LayerReference? _nodeLayer;
   (int, int) _hostRate = (1, 1);
   (int, int) _nodeRate = (1, 1);
 
@@ -5229,11 +5230,17 @@ class LumitUiState extends ChangeNotifier {
     return whole + (toParent && remainder > BigInt.zero ? 1 : !toParent && remainder.isNegative ? -1 : 0);
   }
 
-  int nodeFrame(int frame) => _nodeTime(frame, toParent: false);
+  int nodeFrame(int frame) {
+    final layer = clipGraph.value == null ? null : _nodeLayer;
+    return _nodeTime(layer == null ? frame : frameOn(layer, frame), toParent: false);
+  }
 
   void seekNodeFrame(int frame) {
     final end = model.durationFrames;
-    playheadFrame.value = _nodeTime(frame, toParent: true).clamp(0, end > 0 ? end - 1 : 0);
+    final layer = clipGraph.value == null ? null : _nodeLayer;
+    final own = _nodeTime(frame, toParent: true);
+    final at = layer == null ? own : compFrameOf(layer, own, near: playheadFrame.value);
+    scrubTo(at.clamp(0, end > 0 ? end - 1 : 0));
   }
 
   DockSplit? _addedGraphTo;
@@ -5325,6 +5332,7 @@ class LumitUiState extends ChangeNotifier {
 
   void _focusClipGraph(LayerReference layer, CompositionReference graph) {
     compGraphNode.value = null;
+    _nodeLayer = layer;
     _nodeOffset = model.byId(layer.internallayerId)?.info.span.startOffset;
     _hostRate = model.fpsExact;
     final settings = graph.getSettings();

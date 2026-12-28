@@ -7,10 +7,10 @@
 // axis). Keyframes draw with interpolation-coded glyphs; selected keys show
 // their bezier tangent handles, draggable per side, with `Alt` breaking and
 // re-joining the two sides. The **value** lens plots value against time; the
-// **speed** lens plots dv/dt, where each key is an in point and an out point
-// that move independently, each with a single influence handle — the AE speed
-// graph. The **acceleration** lens plots how fast that speed changes, with the
-// same two dots per key; a dot's height is set through its side's influence.
+// **speed** lens plots dv/dt, where a key is one point with an influence handle
+// each side, or an in half and an out half where its two sides are apart. The
+// **acceleration** lens plots how fast that speed changes, with the same points;
+// their height is set through the influence.
 //
 // **Zero bridge calls to draw**: the curves are evaluated by the Dart
 // port of the engine's own cubic (graph_maths.dart, pinned together by
@@ -94,6 +94,7 @@ const double _handleGrab = 18;
 /// move the pointer's meaning under a still hand.
 const double _keyGlyph = 10;
 const double _selectedKeyGlyph = 12;
+const double _halfGrows = 1.3;
 
 const double _listClearance = 32;
 
@@ -338,6 +339,8 @@ class _HandleDrag {
   double partnerSpeed;
   double partnerInfluence;
 
+  BridgeKeyframe? turned;
+
   /// The influence the side had when the gesture began. The acceleration lens
   /// moves nothing else, so a side still at it has nothing to write.
   final double startInfluence;
@@ -352,6 +355,8 @@ class _HandleDrag {
   /// Speed lens only: this is a keyframe dot rather than an influence handle
   /// — it drags the key's time sideways and that side's speed vertically.
   final bool dotOnly;
+  final bool holdsFrame;
+  bool wasApart = false;
 
   /// The vertical range and pane height the gesture is running under — frozen
   /// with it, so the commit can record the handles' lengths against the same
@@ -390,7 +395,10 @@ class _HandleDrag {
 
   bool get _constrained => HardwareKeyboard.instance.isShiftPressed;
 
-  double get dxPx => !_constrained || _horizontal ? rawDx : 0;
+  double get dxPx =>
+      _constrained && !_horizontal || holdsFrame && rawDx.abs() < 1.5 * _keyGrab
+          ? 0
+          : rawDx;
 
   double get shownSpeed => _constrained && _horizontal ? startSpeed : speed;
 
@@ -408,6 +416,7 @@ class _HandleDrag {
     required this.height,
     required this.startPx,
     this.dotOnly = false,
+    this.holdsFrame = false,
   })  : startInfluence = influence,
         startSpeed = speed;
 }
@@ -1094,6 +1103,35 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     return lo + (height - y) / (height <= 0 ? 1 : height) * span;
   }
 
+  final _envelopes = Expando<(List<double>, List<double>)>();
+
+  double _envelopeSpeed(List<BridgeKeyframe> keys, int index, bool isOut) {
+    final (speeds, arrivals) =
+        _envelopes[keys] ??= (envelopeSpeeds(keys), envelopeArrivals(keys));
+    return (isOut ? speeds : arrivals)[index];
+  }
+
+  bool _apart(GraphChannel channel, int index) {
+    final keys = channel.keys;
+    if (index <= 0 || index + 1 >= keys.length) return false;
+    final drag = _handleDrag;
+    if (drag != null &&
+        !drag.mirrored &&
+        drag.dotOnly &&
+        drag.index == index &&
+        drag.channel.id == channel.id &&
+        _hasOther(channel, index, drag.isOut)) {
+      return true;
+    }
+    return !_together(channel, index);
+  }
+
+  bool _together(GraphChannel channel, int index) => isEnvelope(channel)
+      ? _envelopeSpeed(channel.keys, index, true) ==
+          _envelopeSpeed(channel.keys, index, false)
+      : sidesLevel(channel.keys, index,
+          acceleration: widget.lens == GraphLens.acceleration);
+
   /// A key's y in the current lens: its value, one side's speed, or — as an
   /// envelope point — its playback speed in per cent.
   double _keyY(
@@ -1109,7 +1147,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       return _yOf(shown[index].value, range, height);
     }
     if (isEnvelope(channel)) {
-      return _yOf(envelopeSpeedAtKey(shown, index), range, height);
+      return _yOf(_envelopeSpeed(shown, index, isOut), range, height);
     }
     if (widget.lens == GraphLens.acceleration) {
       return _yOf(
@@ -1383,7 +1421,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void _plantAtFrame(GraphChannel channel, double frame) {
-    final seconds = channel.secondsAt(frame, widget.fps);
     final keys = channel.keys;
     if (channel.keyedAt(frame, widget.fps)) return;
     final time =
@@ -1392,27 +1429,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // An envelope keeps its shape by construction: give the new point the
     // speed the line already has there and re-integrate through it.
     if (isEnvelope(channel) && keys.length >= 2) {
-      final speeds = envelopeSpeeds(keys);
-      var at = keys.length;
-      for (var i = 0; i < keys.length; i++) {
-        if (seconds < rationalSeconds(keys[i].time)) {
-          at = i;
-          break;
-        }
-      }
-      final double planted;
-      if (at == 0) {
-        planted = speeds.first;
-      } else if (at == keys.length) {
-        planted = speeds.last;
-      } else {
-        // On the span's own curve, which is a straight line only for Linear.
-        planted = evaluateKeysSpeed(keys, seconds) * 100;
-      }
-      final grown = [...keys]..insert(at, keyframeAmong(keys, time, 0));
-      final withSpeed = [...speeds]..insert(at, planted);
       commitChannelEdits({
-        channel: BridgeScalar.keyframed(envelopeToKeys(grown, withSpeed)),
+        channel: BridgeScalar.keyframed(envelopeWithPoint(keys, time)),
       });
       return;
     }
@@ -1428,6 +1446,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         fpsDen: widget.fpsDen,
         animateStatic: true);
     if (!planted) return;
+    final seconds = channel.secondsAt(frame, widget.fps);
     final at = keys.where((k) => rationalSeconds(k.time) < seconds).length;
     widget.selectedKeys
       ..clear()
@@ -1468,14 +1487,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         final moving = <double>[];
         final fixed = <int>{};
         for (final (i, key) in channel.keys.indexed) {
-          final at = keyFrame(key, widget.fps);
+          final shown = laneKeyFrames([key], widget.fps, channel.on);
           if (widget.selectedKeys.contains('${channel.id}#$i') || _moveMates.contains('${channel.id}#$i')) {
-            moving.add(at);
+            moving.add(_at(channel, key));
+            drag.movingFrames.addAll(shown);
           } else {
-            fixed.add((at * 1e6).round());
+            fixed.addAll(shown.map((at) => (at * 1e6).round()));
           }
         }
-        drag.movingFrames.addAll(moving);
         if (moving.isNotEmpty && fixed.isNotEmpty) {
           drag.occupied.add((moving, fixed));
         }
@@ -1832,7 +1851,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         widget.lens != GraphLens.acceleration &&
         dot.channel.id == channel.id &&
         dot.index == index &&
-        dot.isOut == isOut) {
+        (dot.isOut == isOut ||
+            dot.mirrored ||
+            isEnvelope(channel) && !_hasOther(channel, index, dot.isOut))) {
       y = _yOf(dot.shownSpeed, range, height);
     }
     return Offset(x, y);
@@ -1862,6 +1883,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   double? _near;
   (String, int)? _grabbed;
+
+  double _lift = 0;
 
   double _at(GraphChannel channel, BridgeKeyframe key, [double? near]) =>
       laneKeyFrame(key, widget.fps, channel.on, near ?? _near);
@@ -1927,8 +1950,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     // An envelope point is dragged in per cent, which is what its axis reads.
     if (isEnvelope(channel)) {
-      drag.speed =
-          drag.asked = drag.startSpeed = envelopeSpeeds(channel.keys)[index];
+      drag.speed = drag.asked =
+          drag.startSpeed = _envelopeSpeed(channel.keys, index, isOut);
+      drag.partnerSpeed = _envelopeSpeed(channel.keys, index, !isOut);
     }
     setState(() {
       _handleDrag = drag;
@@ -1950,27 +1974,28 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // both of them the same aim.
     bool eased(BridgeSideInterp s) =>
         s is BridgeSideInterp_Bezier || s is BridgeSideInterp_Auto;
-    final joined = eased(side) &&
-        eased(other) &&
-        (sideSpeedAtKey(keys, index, isOut: isOut) -
-                    sideSpeedAtKey(keys, index, isOut: !isOut))
-                .abs() <
-            1e-9;
+    final hasOther = _hasOther(channel, index, isOut);
+    final joined = widget.lens == GraphLens.value
+        ? eased(side) &&
+            eased(other) &&
+            sameSpeed(sideSpeedAtKey(keys, index, isOut: isOut),
+                sideSpeedAtKey(keys, index, isOut: !isOut))
+        : hasOther && _together(channel, index);
     final alt = Provider.of<LumitUiState>(context, listen: false)
         .keymap
         .breakHandlesHeld;
-    final hasOther = _neighbour(keys, index, !isOut) != null;
     final speed = sideSpeedAtKey(keys, index, isOut: isOut);
     final end = _handleEndpointFor(channel, keys, index, isOut);
+    final mirrored = hasOther &&
+        !spanIsDynamic(keys, index, isOut: !isOut) &&
+        !widget.breakHandles &&
+        (alt ? !joined : joined);
 
     return _HandleDrag(
       channel: channel,
       index: index,
       isOut: isOut,
-      mirrored: hasOther &&
-          !spanIsDynamic(keys, index, isOut: !isOut) &&
-          !widget.breakHandles &&
-          (alt ? !joined : joined),
+      mirrored: mirrored,
       speed: speed,
       influence: sideInfluence(side),
       partnerSpeed: sideSpeedAtKey(keys, index, isOut: !isOut),
@@ -1983,6 +2008,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           : Offset(_xOfSeconds(channel, end.$1, _at(channel, key)),
               _yOf(end.$2, range, height)),
       dotOnly: dotOnly,
+      holdsFrame: dotOnly && hasOther && !mirrored,
     );
   }
 
@@ -1996,12 +2022,42 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final pointerTime = _secondsOfX(drag.channel, local.dx);
     final pointerValue = _valueAt(local.dy, range, height);
 
+    void reachFor(double least, double most) {
+      if (nb == null) return;
+      final dt = (rationalSeconds(nb.time) - keyTime).abs();
+      if (dt <= 1e-9) return;
+      drag.influence =
+          ((drag.isOut ? pointerTime - keyTime : keyTime - pointerTime) / dt)
+              .clamp(least, most)
+              .toDouble();
+    }
+
+    // Within a few pixels of the half it was parted from, a half lands level
+    // with it, and the two are one point again.
+    double levelled(double asked, double other, double perPixel) {
+      if (drag.mirrored || !_hasOther(drag.channel, drag.index, drag.isOut)) {
+        return asked;
+      }
+      final level = (asked - other).abs() <= envelopeSnapReach * perPixel;
+      drag.wasApart |= !level;
+      return level && drag.wasApart && widget.magnet && !ctrlHeld()
+          ? other
+          : asked;
+    }
+
     setState(() {
+      final span =
+          (range.$2 - range.$1).abs() < 1e-12 ? 1.0 : range.$2 - range.$1;
+      final perPixel = span / (height <= 0 ? 1 : height);
       if (isEnvelope(drag.channel)) {
+        // A handle says how far the point's speed reaches into the span, and
+        // leaves the speed alone, since that moves every frame after it.
+        if (!drag.dotOnly) {
+          reachFor(0, 1);
+          return;
+        }
         // An envelope point: its height is the playback speed in per cent,
-        // and it carries the key sideways like any speed dot. There is no
-        // influence to set. An envelope's sides are always the chord, which
-        // is what keeps its lines straight.
+        // and it carries the key sideways like any speed dot.
         //
         // By the pointer's travel and not its place, so `Ctrl` can make the
         // travel worth a tenth, the value well's own fine rung, and be pressed
@@ -2009,68 +2065,53 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         // exact to want the every-frame guide's pull, and `Ctrl` is what lets
         // go of a snap everywhere else here.
         final fine = ctrlHeld();
-        final span =
-            (range.$2 - range.$1).abs() < 1e-12 ? 1.0 : range.$2 - range.$1;
-        final perPixel = span / (height <= 0 ? 1 : height);
         drag.asked -=
             (local.dy - (drag.lastY ?? local.dy)) * perPixel * (fine ? 0.1 : 1);
         drag.lastY = local.dy;
         drag.fine = fine;
-        drag.speed = fine
-            ? drag.asked
-            : snapEnvelopeSpeed(drag.asked, _guideOf(drag.channel),
-                envelopeSnapReach * perPixel);
-        if (drag.dotOnly) {
-          drag.rawDx += dx;
-          drag.rawDy += dy;
-        }
+        final at = levelled(drag.asked, drag.partnerSpeed, perPixel);
+        drag.speed = fine || at == drag.partnerSpeed
+            ? at
+            : snapEnvelopeSpeed(
+                at, _guideOf(drag.channel), envelopeSnapReach * perPixel);
+        drag.rawDx += dx;
+        drag.rawDy += dy;
         return;
       }
       if (widget.lens == GraphLens.acceleration) {
         // The acceleration lens: a dot's height is how fast the speed changes
-        // as the curve leaves, or reaches, its key. The side's speed stays
-        // put and its influence moves, as far as an influence can go. `Shift`
-        // keeps the influence while the key moves in time.
+        // as the curve leaves, or reaches, its key. `Shift` keeps it while the
+        // key moves in time.
         if (!drag.dotOnly) {
-          if (nb != null) {
-            final dt = (rationalSeconds(nb.time) - keyTime).abs();
-            if (dt > 1e-9) {
-              drag.influence = ((drag.isOut
-                          ? pointerTime - keyTime
-                          : keyTime - pointerTime) /
-                      dt)
-                  .clamp(1e-3, 1.0)
-                  .toDouble();
-            }
-          }
+          reachFor(1e-3, 1);
           return;
         }
         drag.rawDx += dx;
         drag.rawDy += dy;
-        drag.influence = drag._constrained && drag._horizontal
-            ? drag.startInfluence
-            : influenceForAcceleration(keys, drag.index,
-                    isOut: drag.isOut, target: pointerValue) ??
-                drag.startInfluence;
+        drag.turned = drag.rawDy == 0 || drag._constrained && drag._horizontal
+            ? null
+            : keyWithAcceleration(
+                keys,
+                drag.index,
+                levelled(
+                    pointerValue,
+                    sideAccelerationAtKey(keys, drag.index,
+                        isOut: !drag.isOut),
+                    perPixel),
+                isOut: drag.mirrored ? null : drag.isOut);
         return;
       }
       if (widget.lens == GraphLens.speed) {
-        // The speed lens: a dot's height IS that side's speed and its sideways
-        // travel moves the keyframe in time; an influence handle's reach sets
-        // the influence.
-        drag.speed = pointerValue;
+        // The speed lens: a dot's height IS its speed and its sideways travel
+        // moves the keyframe in time; an influence handle's reach sets the
+        // influence. The other side follows for as long as the two are one.
+        drag.speed = levelled(pointerValue, drag.partnerSpeed, perPixel);
+        if (drag.mirrored) drag.partnerSpeed = drag.speed;
         if (drag.dotOnly) {
           drag.rawDx += dx;
           drag.rawDy += dy;
-        } else if (nb != null) {
-          final dt = (rationalSeconds(nb.time) - keyTime).abs();
-          if (dt > 1e-9) {
-            drag.influence =
-                ((drag.isOut ? pointerTime - keyTime : keyTime - pointerTime) /
-                        dt)
-                    .clamp(minTangentReach, maxInfluence)
-                    .toDouble();
-          }
+        } else {
+          reachFor(minTangentReach, maxInfluence);
         }
         return;
       }
@@ -2219,9 +2260,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     _endPreview();
     if (widget.lens == GraphLens.acceleration &&
         drag.influence == drag.startInfluence &&
+        drag.turned == null &&
         drag.dxPx == 0) {
       return;
     }
+    final id = '${drag.channel.id}#${drag.index}';
+    if (drag.dotOnly && !widget.selectedKeys.contains(id)) _selectKey(id);
     final shown = _keysWithHandleDrags(drag, drag.channel);
 
     // Both sides keep the length they were left at: the dragged one wherever
@@ -2349,7 +2393,31 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           keys[i],
     ]..sort(
         (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
+    if (widget.lens == GraphLens.acceleration && drag.mirrored) {
+      final to = moved.indexWhere((k) => k.time == at);
+      final joined = !keyHasTwoSides(moved, to)
+          ? null
+          : keyWithAcceleration(moved, to,
+              sideAccelerationAtKey(keys, drag.index, isOut: true));
+      if (joined != null) {
+        moved[to] = joined;
+        if (!sidesTogether(moved, to, acceleration: true)) {
+          moved[to] = keyWithOneAcceleration(moved, to) ?? joined;
+        }
+      }
+    }
     return moved;
+  }
+
+  bool _hasOther(GraphChannel channel, int index, bool isOut) {
+    final keys = channel.keys;
+    if (_neighbour(keys, index, !isOut) == null) return false;
+    if (widget.lens == GraphLens.value) return true;
+    return isEnvelope(channel)
+        ? index > 0 &&
+            index + 1 < keys.length &&
+            envelopeCurves(keys)[index - 1] != SpeedCurve.hold
+        : keyHasTwoSides(keys, index);
   }
 
   /// [keys] with the drag's provisional easing written into its key — both
@@ -2361,11 +2429,19 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // Every keyframe *time* stays exactly put, so a beat already
     // synced stays synced — the covenant this whole feature is built around.
     if (isEnvelope(drag.channel)) {
-      return setEnvelopeSpeed(keys, drag.index, drag.shownSpeed);
+      return drag.dotOnly
+          ? setEnvelopeSpeed(keys, drag.index, drag.shownSpeed,
+              isOut: drag.mirrored ||
+                      !_hasOther(drag.channel, drag.index, drag.isOut)
+                  ? null
+                  : drag.isOut)
+          : setEnvelopeReach(keys, drag.index, drag.influence,
+              isOut: drag.isOut);
     }
-    // An acceleration dot writes its one side, and only once its influence
-    // has moved: sliding the key in time leaves both sides as they were.
+    // An acceleration dot writes only what it turned: sliding the key in time
+    // leaves both sides as they were.
     if (widget.lens == GraphLens.acceleration) {
+      if (drag.turned case final turned?) return [...keys]..[drag.index] = turned;
       if (drag.influence == drag.startInfluence) return keys;
       final side = sideWithInfluence(
           keys, drag.index, drag.isOut, drag.influence * 100);
@@ -2384,12 +2460,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     // A dot under `Shift` going sideways keeps the speed it started at: the
     // curve and the commit read what the dot is drawn at.
-    final dragged = BridgeSideInterp.bezier(BridgeBezierSide(
-        speed: drag.dotOnly ? drag.shownSpeed : drag.speed,
-        influence: drag.influence));
-    final partner = drag.mirrored
+    final speed = drag.dotOnly ? drag.shownSpeed : drag.speed;
+    final dragged = BridgeSideInterp.bezier(
+        BridgeBezierSide(speed: speed, influence: drag.influence));
+    final level = widget.lens == GraphLens.speed &&
+        drag.wasApart &&
+        speed == drag.partnerSpeed;
+    final partner = drag.mirrored || level
         ? BridgeSideInterp.bezier(BridgeBezierSide(
-            speed: drag.partnerSpeed, influence: drag.partnerInfluence))
+            speed: drag.dotOnly ? drag.shownSpeed : drag.partnerSpeed,
+            influence: drag.partnerInfluence))
         : null;
     return [
       for (var i = 0; i < keys.length; i++)
@@ -2568,8 +2648,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     return _keysWithDotTimeMove(drag, shaped) ?? shaped;
   }
 
-  Future<void> _openKeyFields(
-      GraphChannel channel, int index, Offset position) async {
+  Future<void> _openKeyFields(GraphChannel channel, int index, Offset position,
+      {bool? side}) async {
     final keys = channel.keys;
     if (index < 0 || index >= keys.length) return;
     final key = keys[index];
@@ -2584,6 +2664,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       // axis reads in, and never the source second the key holds underneath.
       // It has no influences to type: its sides are always the chord.
       final id = '${channel.id}#$index';
+      final half = envelopeApart(keys, index) ? side ?? true : null;
       // Selected, so the point stays lit for as long as its box is open.
       if (!widget.selectedKeys.contains(id)) {
         widget.selectedKeys
@@ -2597,15 +2678,15 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         position: box is RenderBox
             ? box.localToGlobal(_keyPoint(
                     channel, index, _range(), _paneSize.height,
-                    isOut: true)) +
+                    isOut: half ?? true)) +
                 const Offset(10, 8)
             : position,
-        percent: envelopeSpeeds(keys)[index],
+        percent: _envelopeSpeed(keys, index, half ?? true),
         frame: frame,
         minFrame: lower,
         maxFrame: upper,
         onApply: (percent, frame) => _applySpeedPoint(channel.id, index,
-            percent: percent, frame: frame ?? _at(channel, key)),
+            percent: percent, frame: frame ?? _at(channel, key), side: half),
       );
       return;
     }
@@ -2916,7 +2997,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// 37.5 hold the same keys. Looked up by id at the moment of the write, as
   /// [_applyKeyFields] does.
   void _applySpeedPoint(String channelId, int index,
-      {required double percent, required double frame}) {
+      {required double percent, required double frame, bool? side}) {
     for (final channel in _channels) {
       if (channel.id != channelId) continue;
       var keys = channel.keys;
@@ -2927,7 +3008,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 frame, widget.fpsNum, widget.fpsDen, channel.on));
       }
       commitChannelEdits({
-        channel: BridgeScalar.keyframed(setEnvelopeSpeed(keys, index, percent)),
+        channel: BridgeScalar.keyframed(
+            setEnvelopeSpeed(keys, index, percent, isOut: side)),
       });
       return;
     }
@@ -3386,18 +3468,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// drag here carries: whole per cent, or to a decimal place while `Ctrl`
   /// has the drag fine.
   ///
-  /// An acceleration dot's drag carries one too, reading the acceleration
-  /// the side has reached in the property's unit per second squared.
+  /// The other dots' drags carry one too, in the property's unit per second, or
+  /// per second squared for an acceleration.
   List<Widget> _speedHint((double, double) range, double height) {
     final drag = _handleDrag;
     final accelerating = widget.lens == GraphLens.acceleration;
-    if (drag == null ||
-        !drag.dotOnly ||
-        !(accelerating || isEnvelope(drag.channel))) {
-      return const [];
-    }
-    final point =
-        _keyPoint(drag.channel, drag.index, range, height, isOut: drag.isOut);
+    if (drag == null || !drag.dotOnly) return const [];
+    final point = _keyPoint(drag.channel, drag.index, range, height,
+        isOut: drag.isOut);
     final acceleration = sideAccelerationAtKey(
         _shownKeys(drag.channel), drag.index,
         isOut: drag.isOut);
@@ -3411,8 +3489,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
             text: accelerating
                 ? '${graphNumberText(acceleration)} '
                     '${l10n.unitPerSecondSquared(unit)}'
-                : '${speedText(drag.speed, fine: drag.fine)}'
-                    '${l10n.unitSymbolPercent}'),
+                : isEnvelope(drag.channel)
+                    ? '${speedText(drag.shownSpeed, fine: drag.fine)}'
+                        '${l10n.unitSymbolPercent}'
+                    : '${graphNumberText(drag.shownSpeed)} '
+                        '${l10n.unitPerSecond(unit)}'),
       ),
     ];
   }
@@ -3537,15 +3618,17 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       for (final i in _keyIndices(channel)) {
         final id = '${channel.id}#$i';
         final chosen = widget.selectedKeys.contains(id);
-        final sides = widget.lens == GraphLens.value || isEnvelope(channel)
-            // The value view, and the Vegas envelope: one point per key. The
-            // envelope's whole idea is that a key has *a* speed rather than
-            // two one-sided ones, so a second dot would be a second
-            // answer to a question with one.
-            ? const [true]
+        // One point per key, unless its two sides are apart: then a half for
+        // each, left for the side arriving and right for the side leaving, so
+        // either can be caught when they stand at the same height.
+        final apart = widget.lens != GraphLens.value && _apart(channel, i);
+        final sides = apart
+            ? const [false, true]
             : [
-                if (i > 0) false,
-                if (i + 1 < keys.length || keys.length == 1) true,
+                widget.lens == GraphLens.value ||
+                    isEnvelope(channel) ||
+                    spanShapes(keys, i) ||
+                    !spanShapes(keys, i - 1)
               ];
         final key = i < preview.length ? preview[i] : keys[i];
         final places = channel.placesOf(key, widget.fps);
@@ -3563,9 +3646,38 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           final point = _keyPoint(channel, i, range, height,
               isOut: isOut, near: place.frame,preview:preview);
           if (!chosen && (point.dx < left || point.dx > right)) continue;
+          final glyph = chosen ? _selectedKeyGlyph : _keyGlyph;
+          final backwards = widget.lens != GraphLens.value &&
+              slopeOn(channel.on, place.frame) < 0;
+          final onRight = isOut != backwards;
+          // Up to halfway to whatever else can be caught at this height.
+          double reach(bool out) {
+            final most = apart ? _keyGrab : _keyGrab / 2;
+            if (widget.lens == GraphLens.value) return most;
+            final beside = out ? i + 1 : i - 1;
+            final end = _showsHandle(channel, i, out)
+                ? _handleEndpointFor(channel, preview, i, out)
+                : null;
+            var free = 2 * most;
+            for (final other in [
+              if (beside >= 0 && beside < preview.length)
+                _keyPoint(channel, beside, range, height,
+                    isOut: !out, near: place.frame),
+              if (end != null)
+                Offset(_xOfSeconds(channel, end.$1, place.frame), point.dy),
+            ]) {
+              if ((other.dy - point.dy).abs() < _keyGrab) {
+                free = math.min(free, (other.dx - point.dx).abs());
+              }
+            }
+            return (free / 2).clamp(glyph / 2, most);
+          }
+
+          final before = apart && onRight ? 0.0 : reach(backwards);
+          final after = apart && !onRight ? 0.0 : reach(!backwards);
           out.add(Positioned(
             key: ValueKey<String>('graph-key-at-$id-$isOut$nth'),
-            left: point.dx - _keyGrab / 2,
+            left: point.dx - before,
             top: point.dy - _keyGrab / 2,
             child: GestureDetector(
               key: ValueKey<String>(widget.lens == GraphLens.value
@@ -3580,7 +3692,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 if (altActuallyHeld()) {
                   _keyTapId = null;
                   final off =
-                      d.localPosition - const Offset(_keyGrab / 2, _keyGrab / 2);
+                      d.localPosition - Offset(before, _keyGrab / 2);
                   if (off.distance > 5 && _overCurveList(d.globalPosition)) {
                     return;
                   }
@@ -3599,7 +3711,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   if (isEnvelope(channel)) {
                     _applySpeedPoint(channel.id, i,
                         percent: 100,
-                        frame: _at(channel, channel.keys[i]));
+                        frame: _at(channel, channel.keys[i]),
+                        side: apart ? isOut : null);
                     return;
                   }
                   _openKeyFields(channel, i, d.globalPosition);
@@ -3615,17 +3728,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               },
               supportedDevices: dragDevices,
               dragStartBehavior: DragStartBehavior.down,
-              onPanStart: (_) {
+              onPanStart: (d) {
                 _near = place.frame;
                 _grabbed = (id, place.nth);
                 if (widget.lens == GraphLens.value) {
                   _startKeyDrag(id);
                 } else {
-                  // A speed dot: this side's speed vertically, the keyframe's
-                  // time sideways. It does not select on the way — changing
-                  // the selection mid-gesture rebuilds the handles out from
-                  // under the recogniser and the drag dies on its first move.
-                  _startHandleDrag(channel, i, isOut, true, range, height);
+                  // It selects on release: changing the selection mid-gesture
+                  // rebuilds the handles out from under the recogniser and the
+                  // drag dies on its first move. The half pressed is the one
+                  // that goes if the drag parts them.
+                  final half = !apart && _hasOther(channel, i, isOut)
+                      ? (d.localPosition.dx >= before) != backwards
+                      : isOut;
+                  _lift = _keyGrab / 2 - d.localPosition.dy;
+                  _startHandleDrag(channel, i, half, true, range, height);
                 }
               },
               onPanUpdate: (d) {
@@ -3643,8 +3760,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   final box = context.findRenderObject();
                   if (box is RenderBox) {
                     _updateHandleDrag(
-                        box.globalToLocal(d.globalPosition), range, height,
-                        dx: d.delta.dx, dy: d.delta.dy);
+                        box.globalToLocal(d.globalPosition) + Offset(0, _lift),
+                        range,
+                        height,
+                        dx: d.delta.dx,
+                        dy: d.delta.dy);
                   }
                 }
               },
@@ -3665,37 +3785,49 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   _frozen = null;
                 });
               },
-              // The glyph is small; the target around it is not (see
-              // [_keyGrab]).
+              // The glyph is small; its target is not (see [_keyGrab]).
               //
               // **No cursor of its own**: crossing a curve full of keys would
               // make it flicker. The *drag* cursors stay, because those are
               // gestures with one direction to promise.
               child: SizedBox(
-                width: _keyGrab,
+                width: before + after,
                 height: _keyGrab,
-                child: Center(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(end: chosen ? 1.0 : 0.0),
-                    duration: ThemeScope.of(context).motion.mark.duration,
-                    curve: ThemeScope.of(context).motion.mark.curve,
-                    builder: (_, amount, __) => SizedBox(
-                      width: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
-                      height: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
-                      child: CustomPaint(
-                        painter: KeyGlyphPainter(
-                          key_: keys[i],
-                          // Selected is `text_primary` — the one colour
-                          // selection speaks in. Not the accent: its jobs are
-                          // the playhead, the one filled button and the active
-                          // tab tick, and nothing else.
-                          colour: Color.lerp(t.animated, t.textPrimary, amount)!
-                              .withValues(alpha: place.shown ? null : 0.35),
-                          speedDot: widget.lens != GraphLens.value,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: chosen ? 1.0 : 0.0),
+                  duration: ThemeScope.of(context).motion.mark.duration,
+                  curve: ThemeScope.of(context).motion.mark.curve,
+                  builder: (_, amount, __) {
+                    final mark =
+                        _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount;
+                    final wide = mark * (apart ? _halfGrows / 2 : 1);
+                    final tall = mark * (apart ? _halfGrows : 1);
+                    return Stack(clipBehavior: Clip.none, children: [
+                      Positioned(
+                        left: !apart
+                            ? before - wide / 2
+                            : onRight
+                                ? 0
+                                : before - wide,
+                        top: (_keyGrab - tall) / 2,
+                        width: wide,
+                        height: tall,
+                        child: CustomPaint(
+                          painter: KeyGlyphPainter(
+                            key_: keys[i],
+                            // Selected is `text_primary` — the one colour
+                            // selection speaks in. Not the accent: its jobs are
+                            // the playhead, the one filled button and the active
+                            // tab tick, and nothing else.
+                            colour: Color.lerp(t.animated, t.textPrimary, amount)!
+                                .withValues(alpha: place.shown ? null : 0.35),
+                            speedDot: widget.lens != GraphLens.value,
+                            isOut: apart ? onRight : null,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
+                    ]);
+                  },
                 ),
               ),
             ),
@@ -3729,7 +3861,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           // tellable apart however tight the curve, and the key underneath
           // keeps whatever is left.
           final reach =
-              (point - _keyPoint(channel, i, range, height, isOut: true))
+              (point -
+                      _keyPoint(channel, i, range, height,
+                          isOut: widget.lens == GraphLens.value || isOut))
                   .distance;
           final grab = reach.clamp(9.0, _handleGrab);
           out.add(Positioned(
@@ -3796,14 +3930,18 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       );
       return (e.time, e.value);
     }
-    // An envelope point has no influence handle: its sides are always the
-    // chord, which is what keeps the lines between points straight.
-    if (isEnvelope(channel)) return null;
-    if (keys[isOut ? index : index - 1].interpOut is BridgeSideInterp_Hold) {
-      return null;
-    }
+    final span = isOut ? index : index - 1;
+    if (keys[span].interpOut is BridgeSideInterp_Hold) return null;
     final keyTime = rationalSeconds(key.time);
     final dt = (rationalSeconds(nb.time) - keyTime).abs();
+    if (isEnvelope(channel)) {
+      final curve = envelopeCurves(keys)[span];
+      if (curve == SpeedCurve.hold) return null;
+      return (
+        isOut ? keyTime + curve.out * dt : keyTime - curve.into * dt,
+        _envelopeSpeed(keys, index, isOut),
+      );
+    }
     final y = widget.lens == GraphLens.acceleration
         ? sideAccelerationAtKey(keys, index, isOut: isOut)
         : sideSpeedAtKey(keys, index, isOut: isOut);
@@ -3952,7 +4090,42 @@ class _GraphPainter extends CustomPainter {
           limited ? math.max(left, axis.xOf(keyFrame(keys.first, f))) : left;
       final to =
           limited ? math.min(right, axis.xOf(keyFrame(keys.last, f))) : right;
+      final turns = [
+        if (chLens != GraphLens.value && !channel.needsSamples)
+          for (var i = 0; i < keys.length; i++)
+            for (final place in channel.placesOf(keys[i], f))
+              if (axis.xOf(place.frame) case final at
+                  when place.shown && at >= left && at <= right)
+                (at, i),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      var next = 0;
+      void turn() {
+        final (at, i) = turns[next++];
+        final backwards = secondsAt(at + 0.5) < secondsAt(at - 0.5);
+        double y(bool isOut) {
+          final end = envelope && (i == 0 || i == keys.length - 1);
+          final side = end ? i == 0 : isOut;
+          return _yOf(
+              chLens == GraphLens.acceleration
+                  ? sideAccelerationAtKey(keys, i, isOut: side)
+                  : sideSpeedAtKey(keys, i, isOut: side) *
+                      (envelope ? 100 : 1),
+              range,
+              size);
+        }
+
+        first || dashed[c]
+            ? path.moveTo(at, y(backwards))
+            : path.lineTo(at, y(backwards));
+        path.lineTo(at, y(!backwards));
+        first = false;
+      }
+
       for (var x = from; x <= to; x += step) {
+        while (next < turns.length && turns[next].$1 <= x + 1e-3) {
+          turn();
+        }
+        if (next > 0 && x - turns[next - 1].$1 < 1e-3) continue;
         final seconds = secondsAt(x);
         if (envelope &&
             clock != null &&
@@ -3969,6 +4142,9 @@ class _GraphPainter extends CustomPainter {
         } else {
           path.lineTo(x, point.dy);
         }
+      }
+      while (!first && next < turns.length) {
+        turn();
       }
       canvas.drawPath(path, paint);
 
@@ -3989,29 +4165,6 @@ class _GraphPainter extends CustomPainter {
             start = false;
           }
           canvas.drawPath(copy, faint);
-        }
-      }
-
-      // Speed and acceleration lenses: the vertical join at each key, where
-      // the in and out sides step — drawn faint so a discontinuity reads as
-      // one key, not two. Acceleration almost always steps at a key.
-      if (lens != GraphLens.value && !envelope) {
-        final atKey = lens == GraphLens.acceleration
-            ? sideAccelerationAtKey
-            : sideSpeedAtKey;
-        final joinPaint = Paint()
-          ..color = paint.color.withValues(alpha: 0.35)
-          ..strokeWidth = 1;
-        for (var i = 0; i < keys.length; i++) {
-          for (final place in channel.placesOf(keys[i], f)) {
-            final x = axis.xOf(place.frame);
-            if (x < left || x > right || !place.shown) continue;
-            final yIn = _yOf(atKey(keys, i, isOut: false), range, size);
-            final yOut = _yOf(atKey(keys, i, isOut: true), range, size);
-            if ((yIn - yOut).abs() > 1) {
-              canvas.drawLine(Offset(x, yIn), Offset(x, yOut), joinPaint);
-            }
-          }
         }
       }
     }

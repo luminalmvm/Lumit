@@ -15,6 +15,7 @@ type Renamed = fn(Uuid) -> Uuid;
 enum Pass<'a> {
     Assign(&'a mut Remap, Renamed),
     Connect(&'a Remap),
+    List(&'a mut Vec<Uuid>),
 }
 
 fn other_id(_: Uuid) -> Uuid {
@@ -36,8 +37,12 @@ fn renew(renamed: Renamed, mut visit: impl FnMut(&mut Pass<'_>)) -> Remap {
 
 impl Pass<'_> {
     fn own(&mut self, id: &mut Uuid) {
-        if let Self::Assign(ids, renamed) = self {
-            *id = *ids.entry(*id).or_insert_with(|| renamed(*id));
+        match self {
+            Self::Assign(ids, renamed) => {
+                *id = *ids.entry(*id).or_insert_with(|| renamed(*id));
+            }
+            Self::List(ids) => ids.push(*id),
+            Self::Connect(_) => {}
         }
     }
 
@@ -63,7 +68,7 @@ impl Pass<'_> {
 
     fn effect(&mut self, fx: &mut EffectInstance) {
         match self {
-            Self::Assign(..) => {
+            Self::Assign(..) | Self::List(_) => {
                 self.own(&mut fx.id);
                 if let Some(roto) = &mut fx.roto {
                     for stroke in &mut roto.strokes {
@@ -306,6 +311,18 @@ pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {
 
 pub(crate) fn connect_clip(clip: &mut ClipData, ids: &Remap) {
     Pass::Connect(ids).clip(clip);
+}
+
+pub fn adopt_clip(clip: &mut ClipData, from: &ClipData) {
+    let (mut own, mut kept) = (Vec::new(), Vec::new());
+    Pass::List(&mut own).clip_contents(clip);
+    Pass::List(&mut kept).clip_contents(&mut from.clone());
+    let mut ids: Remap = own.into_iter().zip(kept).collect();
+    use crate::fx::effects::template::offered_id;
+    ids.insert(offered_id(clip.id), offered_id(from.id));
+    clip.id = from.id;
+    Pass::Assign(&mut ids, twin_id).clip_contents(clip);
+    Pass::Connect(&ids).clip_contents(clip);
 }
 
 pub(super) fn compositions(comps: &mut [Composition]) -> Remap {

@@ -125,14 +125,14 @@ List<MenuEntry> _compositionMoves(
   }
   final ids = [for (final entry in entries) entry.layer.internallayerId];
   final locked = entries.any((e) => e.info.switches.locked);
-  final at = ui.playheadFrame.value;
   final destinations = [
     for (final entry in ui.model.heldCutLayers)
       if (entry.info.kind != BridgeLayerKind.audio &&
           !ids.contains(entry.layer.internallayerId))
         for (final clip in entry.info.clips)
           if (clip.sourceIsComp && clip.artworkLabel == null && clip.angle == null &&
-              at >= clip.startFrame && at < clip.endFrame)
+              ui.frameOn(entry.layer) >= clip.startFrame &&
+              ui.frameOn(entry.layer) < clip.endFrame)
             MenuEntry(
               clip.sourceName == entry.info.name
                   ? clip.sourceName

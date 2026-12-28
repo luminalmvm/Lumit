@@ -183,7 +183,7 @@ pub(crate) fn worn_mixed(
             scale_mix(stack, share);
         }
         if matches!(picture, Shown::One { .. }) {
-            super::transition::edge::append(&mut effects, clip, lt);
+            super::transition::edge::append(&mut effects, layer, clip, lt);
         }
     }
     if !effects.is_empty() {
