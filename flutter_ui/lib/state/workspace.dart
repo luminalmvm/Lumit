@@ -170,6 +170,8 @@ class SavedSession {
   /// to it. A composition with every row at the usual height is absent.
   final Map<String, Map<String, double>> cutTrackHeights;
 
+  final Map<String, String> compWorkspaces;
+
   final List<String> stars;
   final Map<String, int> posters;
   final List<String> recentItems;
@@ -198,6 +200,7 @@ class SavedSession {
     this.folds,
     this.cutTrackHeights = const {},
     this.setupDocks = const {},
+    this.compWorkspaces = const {},
     this.stars = const [],
     this.posters = const {},
     this.recentItems = const [],
@@ -219,6 +222,7 @@ class SavedSession {
         'folds': folds,
         'cut_track_heights': cutTrackHeights,
         if (setupDocks.isNotEmpty) 'setup_docks': setupDocks,
+        if (compWorkspaces.isNotEmpty) 'comp_workspaces': compWorkspaces,
         if (stars.isNotEmpty) 'stars': stars,
         if (posters.isNotEmpty) 'posters': posters,
         if (recentItems.isNotEmpty) 'recent_items': recentItems,
@@ -325,6 +329,12 @@ class SavedSession {
             : null,
         cutTrackHeights: _heightsFromJson(j['cut_track_heights']),
         setupDocks: setupDocksFromJson(j['setup_docks']),
+        compWorkspaces: {
+          if (j['comp_workspaces'] case final Map kept)
+            for (final e in kept.entries)
+              if ((e.key, e.value) case (final String id, final String tab))
+                id: tab,
+        },
         stars: _idsFromJson(j['stars']),
         posters: {
           if (j['posters'] case final Map<dynamic, dynamic> posters)
@@ -384,6 +394,7 @@ class SavedSession {
       other._guideKey == _guideKey &&
       other._regionKey == _regionKey &&
       mapEquals(other.compViews, compViews) &&
+      mapEquals(other.compWorkspaces, compWorkspaces) &&
       mapEquals(other.posters, posters) &&
       listEquals(other.stars, stars) &&
       listEquals(other.recentItems, recentItems) &&
@@ -2445,6 +2456,27 @@ class Workspace extends ChangeNotifier {
                 : _nearestPreset());
   }
 
+  static const compWorkspacesKept = 200;
+  final Map<String, String> compWorkspaces = {};
+
+  void noteCompWorkspace(String comp) {
+    final tab = workspaceTabs.where(isActiveTab).firstOrNull;
+    if (tab == null || tab.preset == WorkspacePreset.export) return;
+    if (compWorkspaces.keys.firstOrNull == comp &&
+        compWorkspaces[comp] == tab.id) {
+      return;
+    }
+    final before = Map.of(compWorkspaces)..remove(comp);
+    compWorkspaces
+      ..clear()
+      ..[comp] = tab.id
+      ..addEntries(before.entries.take(compWorkspacesKept - 1));
+  }
+
+  WorkspaceTab compWorkspace(String comp, {required bool nle}) =>
+      workspaceTabs.where((tab) => tab.id == compWorkspaces[comp]).firstOrNull ??
+      WorkspaceTab.preset(nle ? WorkspacePreset.cut : WorkspacePreset.edit);
+
   final List<UserWorkspace> userWorkspaces = [];
   final _workspaceOrder = <String>[];
   String? activeUserWorkspace;
@@ -2586,6 +2618,9 @@ class Workspace extends ChangeNotifier {
     for (final dock in setupDocks.values) {
       if (dock[setupWorkspace] == from) dock[setupWorkspace] = to ?? '';
     }
+    compWorkspaces.updateAll((_, tab) => tab == WorkspaceTab.user(from).id
+        ? WorkspaceTab.user(to ?? '').id
+        : tab);
     settingsChanged();
   }
 

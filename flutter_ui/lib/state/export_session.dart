@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/export.dart';
 import '../src/rust/api/export/preview.dart';
+import '../src/rust/api/export/strip.dart';
 import '../src/rust/api/state.dart';
 import '../l10n/strings.dart';
 import 'app_state.dart';
@@ -42,7 +43,15 @@ Future<void> openExportPage({
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
   }
   if (comp != null) {
-    ui.exportSession._front(comp);
+    final session = ui.exportSession;
+    final over = session.looked?.state;
+    if (queued != null ||
+        timeRange != null ||
+        over is BridgeExportQueueState_Done ||
+        over is BridgeExportQueueState_Failed) {
+      session.pickSettings();
+    }
+    session._front(comp);
     ui.exportSession.target.value = (
       comp: comp,
       queued: queued,
@@ -86,7 +95,9 @@ Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {
 }
 
 class ExportSession extends ChangeNotifier {
-  ExportSession(this._ui, this._app);
+  ExportSession(this._ui, this._app) {
+    _ui.playheadFrame.addListener(_moved);
+  }
 
   final LumitUiState _ui;
   final LumitState _app;
@@ -125,19 +136,119 @@ class ExportSession extends ChangeNotifier {
     _scheduleQueue();
   }
 
-  CompositionReference? get source {
-    final item = delivery.active;
-    if (item == null) return null;
-    return _app
-        .comps()
-        .where((p) => p.$1.internalid == item.comp)
-        .firstOrNull
-        ?.$1;
+  CompositionReference? get source => _compOf(delivery.active);
+
+  CompositionReference? _compOf(BridgeExportQueueItem? item) => item == null
+      ? null
+      : _app
+          .comps()
+          .where((p) => p.$1.internalid == item.comp)
+          .firstOrNull
+          ?.$1;
+
+  final look = ValueNotifier<int?>(null);
+  int? _ran;
+  bool _following = false;
+  bool _driving = false;
+
+  bool get following => _following;
+
+  BridgeExportQueueItem? get looked => rows.value
+      .where((r) =>
+          r.id == look.value &&
+          r.job.isEmpty &&
+          r.comp == _ui.selectedComp?.internalid)
+      .firstOrNull;
+
+  (int, int) rangeOf(BridgeExportQueueItem item) {
+    final start = item.activity?.first ?? item.rangeStartFrame;
+    final end = item.activity?.end ?? item.rangeEndFrame;
+    if (start >= 0 && end > start) return (start, end);
+    final area = _ui.model.heldWorkArea;
+    return (area.start, area.end);
+  }
+
+  void pick(BridgeExportQueueItem item) {
+    final comp = _compOf(item);
+    if (comp == null || item.job.isNotEmpty) return;
+    look.value = item.id;
+    _following = item.state is BridgeExportQueueState_Running;
+    _drive(() {
+      _front(comp);
+      final (start, end) = rangeOf(item);
+      final at = _ui.playheadFrame.value;
+      if (!_following && (at < start || at >= end)) _ui.scrubTo(start);
+    });
+    notifyListeners();
+    _ui.requestFrame();
+  }
+
+  void pickSettings() {
+    if (look.value == null) return;
+    look.value = null;
+    _stopFollowing();
+  }
+
+  void _stopFollowing() {
+    if (!_following) return;
+    _following = false;
+    notifyListeners();
+    _ui.requestFrame();
+  }
+
+  void _moved() {
+    if (!_driving) _stopFollowing();
+  }
+
+  void _drive(VoidCallback move) {
+    _driving = true;
+    try {
+      move();
+    } finally {
+      _driving = false;
+    }
+  }
+
+  void trim(BridgeExportQueueItem item, int start, int end) {
+    final spec = exportQueueSpec(id: item.id);
+    if (spec == null) return;
+    try {
+      exportQueueUpdate(
+          id: item.id,
+          spec: exportSpecOver(spec: spec, first: start, end: end),
+          path: item.path);
+    } catch (_) {
+      _app.postNotice(l10n.exportQueueNotWaiting, error: true);
+    }
+    refresh();
+  }
+
+  ExportSource? get shown {
+    final item = looked;
+    if (item == null) return _ui.exportSource.value;
+    final comp = _compOf(item);
+    if (comp == null) return null;
+    return ExportSource(comp, (at, playback) {
+      final (first, last) = rangeOf(item);
+      if (at < first ||
+          at >= last ||
+          !exportFormatCaps(codec: item.codec).video) {
+        return null;
+      }
+      final spec = exportQueueSpec(id: item.id);
+      if (spec == null) return null;
+      final pixels = item.facts.width * item.height * 4;
+      final ahead = (96 * 1024 * 1024 ~/ pixels.clamp(1, 1 << 32)).clamp(1, 16);
+      return exportSpecOver(
+          spec: spec,
+          first: playback || spec.fps > 0 ? at : (at - 2).clamp(first, at),
+          end: playback ? (at + ahead).clamp(at + 1, last) : at + 1);
+    }, range: rangeOf(item));
   }
 
   void showSource() {
     final comp = source;
-    if (comp != null) _front(comp);
+    if (comp != null) _drive(() => _front(comp));
   }
 
   void toggle(int id, {bool original = false, bool restart = false}) {
@@ -174,6 +285,7 @@ class ExportSession extends ChangeNotifier {
   final target = ValueNotifier<ExportTarget?>(null);
   CompositionReference? running;
   pixels.Image? image;
+  int imageFrame = 0;
   Timer? _timer;
   bool _active = false;
   bool _polling = false;
@@ -186,6 +298,7 @@ class ExportSession extends ChangeNotifier {
     _scheduleQueue();
     _revision++;
     if (active) {
+      if (_ran != null && look.value == _ran) _following = true;
       scheduleMicrotask(refresh);
       if (!kIsWeb && !_polling) _timer = Timer(Duration.zero, _poll);
     } else {
@@ -229,11 +342,17 @@ class ExportSession extends ChangeNotifier {
                 item.state is BridgeExportQueueState_Failed))) {
       target.value = null;
     }
+    if (job?.id != _ran) {
+      if (_ran == null) _following = true;
+      if (job == null) _following = false;
+      if (job != null && _following) look.value = job.id;
+      _ran = job?.id;
+    }
     if (!_active) return;
-    if (delivery.rewindFrame case final frame?) {
+    if (delivery.rewindFrame case final frame? when _following) {
       final current = _ui.selectedComp;
       if (current != null && current.internalid == job?.comp) {
-        _ui.followExportFrame(current, frame);
+        _drive(() => _ui.followExportFrame(current, frame));
       }
     }
     if (_job == job?.id && _paused == held) return;
@@ -247,7 +366,7 @@ class ExportSession extends ChangeNotifier {
       return;
     }
     _job = job?.id;
-    if (job == null) return;
+    if (job == null || !_following) return;
     showSource();
   }
 
@@ -295,7 +414,9 @@ class ExportSession extends ChangeNotifier {
         }
         _clear();
         running = comp;
-        _front(comp, frame: state.image?.frame.toInt());
+        if (_following) {
+          _drive(() => _front(comp, frame: state.image?.frame.toInt()));
+        }
         notifyListeners();
       }
       if (state.image case final frame?) {
@@ -309,7 +430,10 @@ class ExportSession extends ChangeNotifier {
         }
         image?.dispose();
         image = decoded;
-        _ui.followExportFrame(source, frame.frame.toInt());
+        imageFrame = frame.frame.toInt();
+        if (_following) {
+          _drive(() => _ui.followExportFrame(source, imageFrame));
+        }
         notifyListeners();
       }
       delay = Duration.zero;
@@ -329,6 +453,8 @@ class ExportSession extends ChangeNotifier {
     _queueTimer?.cancel();
     delivery.dispose();
     rows.dispose();
+    look.dispose();
+    _ui.playheadFrame.removeListener(_moved);
     _timer?.cancel();
     _clear();
     target.dispose();

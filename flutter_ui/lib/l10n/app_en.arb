@@ -19517,6 +19517,27 @@
   "@exportQueueSettings": {
     "description": "Export queue window: tooltip on the mark that opens a waiting item's export settings."
   },
+  "panelExportTimeline": "Export timeline",
+  "@panelExportTimeline": {
+    "description": "Panel name: the composition's finished frames and sound over time, with the ends of what is exported."
+  },
+  "exportEditIn": "Edit in {workspace}",
+  "@exportEditIn": {
+    "description": "Export timeline: button that goes back to the workspace the composition was last edited in.",
+    "placeholders": {
+      "workspace": {
+        "type": "String"
+      }
+    }
+  },
+  "exportTimelineStart": "Start",
+  "@exportTimelineStart": {
+    "description": "Export timeline: the handle on the first frame that is exported."
+  },
+  "exportTimelineEnd": "End",
+  "@exportTimelineEnd": {
+    "description": "Export timeline: the handle on the last frame that is exported."
+  },
   "panelExportSettings": "Export settings",
   "@panelExportSettings": {
     "description": "Panel name: the settings a composition is exported with."

@@ -17,6 +17,7 @@ pub mod check;
 pub mod finished;
 pub mod preview;
 pub mod session;
+pub mod strip;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 

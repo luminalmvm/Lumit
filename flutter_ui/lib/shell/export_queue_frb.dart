@@ -130,6 +130,10 @@ class _ExportQueueState extends State<ExportQueueBody> {
   Timer? _poll;
   ExportSession? _session;
   void _received() => _refresh(poll: true);
+
+  void _looked() {
+    if (mounted) setState(() {});
+  }
   final _scroll = ScrollController();
 
   /// The open project's compositions by id, so a waiting row can open its
@@ -181,6 +185,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     if (widget.docked && widget.list == null && !kIsWeb) {
       final session = _session = context.read<LumitUiState>().exportSession;
       session.rows.addListener(_received);
+      session.look.addListener(_looked);
       session.watchQueue();
       scheduleMicrotask(session.refresh);
     } else {
@@ -192,6 +197,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
   @override
   void dispose() {
     _session?.rows.removeListener(_received);
+    _session?.look.removeListener(_looked);
     _session?.releaseQueue();
     _poll?.cancel();
     _copiedFor?.cancel();
@@ -833,7 +839,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
   Widget _lineFace(LumitTheme t, _Line line) {
     final item = line.item;
     if (item == null) return _runFace(t, line);
-    final row = _opensFolder(item, _rowFace(t, item));
+    final face = _rowFace(t, item);
+    final row = _session == null ? _opensFolder(item, face) : face;
     return line.inRun
         ? Padding(
             padding: const EdgeInsetsDirectional.only(start: _runIndent),
@@ -1062,6 +1069,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final newest = ready && !item.facts.earlier && id == _newest;
     final comp = _comps[item.comp.toString()];
     final stale = item.facts.edited && comp != null;
+    final picked = _session?.looked?.id == id;
     final spec = ThemeScope.of(context).motion.swap;
     final format = switch (item.codec) {
       'h264' => 'H.264',
@@ -1099,7 +1107,8 @@ class _ExportQueueState extends State<ExportQueueBody> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(t.m.rSm),
-        color: t.textPrimary.withValues(alpha: active ? 0.075 : 0.035 * lit),
+        color: t.textPrimary.withValues(
+            alpha: picked ? 0.11 : active ? 0.075 : 0.035 * lit),
       ),
       child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1237,7 +1246,10 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   Widget _rowFace(LumitTheme t, BridgeExportQueueItem item) => _MenuKeyRow(
       open: (at) => _showMenu(t, item, at),
+      press: _session == null ? null : () => _session!.pick(item),
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _session == null ? null : () => _session!.pick(item),
         onSecondaryTapDown: (press) => _showMenu(t, item, press.globalPosition),
         child: HoverMark(
           cursor: MouseCursor.defer,
@@ -2153,9 +2165,10 @@ bool _asksMenu(KeyEvent event) =>
             HardwareKeyboard.instance.isShiftPressed));
 
 class _MenuKeyRow extends StatefulWidget {
-  const _MenuKeyRow({required this.open, required this.child});
+  const _MenuKeyRow({required this.open, this.press, required this.child});
 
   final void Function(Offset at) open;
+  final VoidCallback? press;
   final Widget child;
 
   @override
@@ -2171,6 +2184,18 @@ class _MenuKeyRowState extends State<_MenuKeyRow> {
     return Focus(
       onFocusChange: (has) => setState(() => _focused = has),
       onKeyEvent: (node, event) {
+        final press = widget.press;
+        if (press != null &&
+            node.hasPrimaryFocus &&
+            event is KeyDownEvent &&
+            const {
+              LogicalKeyboardKey.enter,
+              LogicalKeyboardKey.numpadEnter,
+              LogicalKeyboardKey.space,
+            }.contains(event.logicalKey)) {
+          press();
+          return KeyEventResult.handled;
+        }
         final box = context.findRenderObject();
         if (!_asksMenu(event) || box is! RenderBox) {
           return KeyEventResult.ignored;

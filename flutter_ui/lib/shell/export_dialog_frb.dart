@@ -260,7 +260,9 @@ class ExportSettingsPanel extends StatelessWidget {
       valueListenable: ui.exportSession.target,
       builder: (context, target, _) {
         final request = target?.comp == comp ? target : null;
-        return ExportSettingsBody(
+        return Listener(
+          onPointerDown: (_) => ui.exportSession.pickSettings(),
+          child: ExportSettingsBody(
           key: ValueKey((comp, request?.queued, request?.on, request?.timeRange)),
           host: ui,
           comp: comp,
@@ -278,7 +280,7 @@ class ExportSettingsPanel extends StatelessWidget {
               ui.exportSession.target.value = null;
             }
           },
-        );
+        ));
       },
     );
   }
@@ -659,15 +661,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   List<(String, int, int)> _regions = [];
 
   void _readTiming() {
-      if (widget.host != null) {
-        _regions = [];
-        for (final m in clock.markersOf(widget.comp)) {
-          final length = m.durationFrames ?? 0;
-          if (length <= 0) continue;
-          final start = clock.frameAtTime(widget.comp, m.time);
-          _regions.add((m.label, start, start + length));
-        }
-      }
+      if (widget.host != null) _regions = clock.regionsOf(widget.comp);
       _compFrames = widget.comp.durationFrames();
       _compStart =
           widget.comp.frameAtTime(time: widget.comp.getStartTimecode());
@@ -707,7 +701,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _span = _Span.wholeComp;
     }
     _readRegion(ui, select: false);
-    _edit(() {});
+    _change(() {});
     unawaited(_lookThrough());
   }
 
@@ -745,6 +739,15 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _writingRange = false;
     }
   }
+
+  void _setRange(int start, int end) => _edit(() {
+        _span = start == 0 && end == _compFrames
+            ? _Span.wholeComp
+            : _Span.custom;
+        _rangeStart = start;
+        _rangeEnd = end;
+        _showRange();
+      });
 
   void _mark(int start, int end) {
     final ui = widget.host;
@@ -823,7 +826,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     _queuedRegion = spec.useRegionOfInterest ? spec.region : null;
     _lacking = const [];
     _takeSpec(spec, exact: true);
-    _edit(() {
+    _change(() {
       _ownRate = spec.fps > 0;
       _fps = spec.fps > 0 ? spec.fps : _compFps;
       _resize = spec.width > 0 && spec.height > 0;
@@ -1050,11 +1053,14 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   ExportSource? _preview;
 
   void _edit(VoidCallback change) {
-    setState(() {
-      change();
-      _recompute();
-    });
+    widget.host?.exportSession.pickSettings();
+    _change(change);
   }
+
+  void _change(VoidCallback change) => setState(() {
+        change();
+        _recompute();
+      });
 
   void _recompute() {
     _caps = exportFormatCaps(codec: _format.key);
@@ -1091,7 +1097,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           sample: playback
               ? (at, (at + frames).clamp(at + 1, last))
               : (_rate == _compFps ? (at - 2).clamp(first, at) : at, at + 1));
-    });
+    }, range: _range, mark: _setRange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && identical(_preview, source)) {
         ui.exportSource.value = source;
@@ -3028,7 +3034,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// Fill every field a preset carries from [stored], its name included.
   /// [exact] for a queued export's own settings, which name their loudness.
   void _takeSpec(BridgeExportSpec stored, {bool exact = false}) {
-    _edit(() {
+    (exact ? _change : _edit)(() {
       _preset = stored.preset;
       _format = _formats.firstWhere(
         (f) => f.key == stored.codec,
