@@ -398,9 +398,11 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   void _linkTo(KeptPalette palette, int index) {
     final targets = colourTargets(_ui);
     if (targets.spots.isEmpty) {
-      _app.postNotice(targets.solids.isEmpty
-          ? l10n.paletteNoProperty
-          : l10n.paletteSolidNotLinked);
+      _app.postNotice(targets.solids.isNotEmpty
+          ? l10n.paletteSolidNotLinked
+          : targets.channels.isNotEmpty
+              ? l10n.paletteNotLinked
+              : l10n.paletteNoProperty);
       return;
     }
     if (_tied(palette, index) case (final held, final at)?) {
@@ -548,7 +550,6 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
           ),
           SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
           Expanded(child: _using ? _boards(t) : _list(t)),
-          if (_using && _link != null) _mix(t, _link!),
         ],
       ),
       ),
@@ -690,51 +691,6 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     );
   }
 
-  Widget _mix(LumitTheme t, BridgeColourLink link) {
-    final mix = PickedColour(link.mixR, link.mixG, link.mixB);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: t.hairline))),
-      child: Row(children: [
-        Expanded(
-          child: Text(l10n.paletteMix,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.small.copyWith(color: t.textSecondary)),
-        ),
-        ColourSwatchButton(
-          key: const ValueKey('palettes-mix-colour'),
-          colour: mix.clipped,
-          initial: mix,
-          rowMenu: true,
-          size: _chip,
-          onPicked: (colour) =>
-              _changed(mixLinkedColours(_ui, colour, link.amount)),
-        ),
-        const SizedBox(width: 6),
-        SizedBox(
-          width: 48,
-          child: DragValueField(
-            key: const ValueKey('palettes-mix-amount'),
-            value: (link.amount * 100).round(),
-            min: 0,
-            max: 100,
-            suffix: '%',
-            onChanged: (v) =>
-                _changed(mixLinkedColours(_ui, mix, v / 100)),
-            stageLive: false,
-          ),
-        ),
-        GradeIconButton(
-          key: const ValueKey('palettes-unlink'),
-          glyph: LumitIcons.unlink,
-          tip: l10n.tipUnlinkPair,
-          onPressed: () => _changed(unlinkColours(_ui)),
-        ),
-      ]),
-    );
-  }
-
   void _colourMenu(KeptPalette palette, int index, Offset at) {
     final kept = palette.colours[index];
     showColourWellMenu(
@@ -744,7 +700,11 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       onPicked: (colour) => _setColour(palette, index, colour),
       more: [
         if (_using) ...[
-          ('link', l10n.tipLinkPair, () => _linkTo(palette, index)),
+          if (_link?.palette == palette.palette.id &&
+              _link?.colour == kept.id)
+            ('unlink', l10n.tipUnlinkPair, () => _changed(unlinkColours(_ui)))
+          else
+            ('link', l10n.tipLinkPair, () => _linkTo(palette, index)),
           if (_app.project != null)
             ('point', l10n.palettePointLinks, () => _point(palette)),
         ],

@@ -18,10 +18,6 @@ pub struct ColourLink {
     pub palette: Uuid,
     pub colour: Uuid,
     #[serde(default)]
-    pub mix: [f32; 3],
-    #[serde(default)]
-    pub amount: f32,
-    #[serde(default)]
     pub shown: [f32; 3],
 }
 
@@ -37,10 +33,10 @@ impl Held<'_> {
             Self::Keyed([r, g, b, _]) => {
                 let mut out = [0.0; 3];
                 for (to, from) in out.iter_mut().zip([r, g, b]) {
-                    let Animation::Static(v) = from.animation else {
+                    let Animation::Static(v) = from.animation.base() else {
                         return None;
                     };
-                    *to = v as f32;
+                    *to = *v as f32;
                 }
                 Some(out)
             }
@@ -52,7 +48,7 @@ impl Held<'_> {
             Self::Plain(LinearColour(held)) => held[..3].copy_from_slice(&rgb),
             Self::Keyed(held) => {
                 for (channel, v) in held.iter_mut().zip(rgb) {
-                    channel.animation = Animation::Static(f64::from(v));
+                    *channel.animation.base_mut() = Animation::Static(f64::from(v));
                 }
             }
         }
@@ -119,12 +115,7 @@ fn resolved(link: &ColourLink, palettes: &[Palette]) -> Option<[f32; 3]> {
     let palette = palettes.iter().find(|p| p.id == link.palette)?;
     let swatch = palette.colours.iter().find(|c| c.id == Some(link.colour))?;
     let LinearColour([r, g, b, _]) = swatch.colour;
-    let amount = link.amount.clamp(0.0, 1.0);
-    let mut out = [r, g, b];
-    for (channel, mix) in out.iter_mut().zip(link.mix) {
-        *channel = light(*channel * (1.0 - amount) + mix * amount);
-    }
-    Some(out)
+    Some([r, g, b].map(light))
 }
 
 #[must_use]

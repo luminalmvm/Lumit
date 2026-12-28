@@ -8,6 +8,7 @@ import '../src/rust/api/project.dart';
 import '../state/property_changes.dart';
 import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/colour_picker.dart' show PickedColour;
+import 'animation_lanes.dart';
 import 'artwork_edit_target.dart';
 import 'artwork_target.dart' show selectedViewerClip;
 import 'graph_channels.dart';
@@ -18,20 +19,6 @@ import 'layer_fold_frb.dart';
 import 'preset_actions.dart' show presetChannels;
 import 'shape_entries.dart';
 import 'shape_target.dart';
-
-int? _colourPart(GraphChannel channel) {
-  final native = channel.artwork?.source ?? channel;
-  final shape = native.shapeValue;
-  final colour = shape != null
-      ? isColourValue(shape)
-      : native.effect?.values.any((v) =>
-              v.id == native.param?.id &&
-              v.value is BridgeEffectValue_Colour) ??
-          false;
-  if (!colour) return null;
-  final part = int.tryParse(channel.id.substring(channel.id.lastIndexOf('#') + 1));
-  return part != null && part < 3 ? part : null;
-}
 
 class ColourSpot {
   final LayerReference layer;
@@ -59,7 +46,7 @@ class ColourTargets {
 
   List<ColourSpot> get spots => [
         for (final channel in channels)
-          if (_colourPart(channel) == 0)
+          if (colourPartOf(channel) == 0)
             if (_spotOf(channel) case final spot?) spot,
         ...texts,
       ];
@@ -67,7 +54,7 @@ class ColourTargets {
 
 ColourSpot? _spotOf(GraphChannel channel) {
   final native = channel.artwork?.source ?? channel;
-  if (native.clip != null) return null;
+  if (native.clip != null || native.laneOwner != null) return null;
   final target = channel.artwork?.target;
   final layer = target?.layer ?? channel.entry.layer;
   if (native.shape case final item?) {
@@ -89,7 +76,7 @@ ColourSpot? _spotOf(GraphChannel channel) {
 ColourTargets colourTargets(LumitUiState ui) {
   final picked = [
     for (final channel in presetChannels(ui))
-      if (_colourPart(channel) != null) channel
+      if (colourPartOf(channel) != null) channel
   ];
   if (picked.isNotEmpty) return ColourTargets(picked, const [], const []);
 
@@ -139,7 +126,7 @@ ColourTargets colourTargets(LumitUiState ui) {
   }
   return ColourTargets([
     for (final channel in currentGraphChannels(ui, paths))
-      if (_colourPart(channel) != null) channel
+      if (colourPartOf(channel) != null) channel
   ], texts, solids);
 }
 
@@ -174,11 +161,14 @@ bool giveColour(LumitUiState ui, PickedColour shown) {
   final targets = colourTargets(ui);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in targets.channels) {
-    final part = _colourPart(channel)!;
+    final part = colourPartOf(channel)!;
     final native = channel.artwork?.source ?? channel;
+    final multiplies = native.laneOwner?.stored.lane(native.laneId ?? '')?.blend ==
+        BridgeLaneBlend.multiply;
+    final value = parts[part] * (multiplies ? 100 : 1);
     final keys = keysOfScalar(native.scalar) ?? const <BridgeKeyframe>[];
     if (keys.isEmpty) {
-      if (native.isStatic) edits[channel] = BridgeScalar.static_(parts[part]);
+      if (native.isStatic) edits[channel] = BridgeScalar.static_(value);
       continue;
     }
     final time = timeOfSubframe(frame, num, den, channel.on);
@@ -190,7 +180,7 @@ bool giveColour(LumitUiState ui, PickedColour shown) {
         here(key)
             ? BridgeKeyframe(
                 time: key.time,
-                value: parts[part],
+                value: value,
                 interpIn: key.interpIn,
                 interpOut: key.interpOut)
             : key
@@ -245,34 +235,7 @@ bool linkColour(LumitUiState ui, UuidValue palette, UuidValue colour) =>
         colourTargets(ui).spots,
         (layer, spots) => layer.linkColours(
             spots: [for (final spot in spots) spot.on(layer)],
-            link: BridgeColourLink(
-                palette: palette,
-                colour: colour,
-                mixR: 0,
-                mixG: 0,
-                mixB: 0,
-                amount: 0)));
-
-bool mixLinkedColours(LumitUiState ui, PickedColour mix, double amount) =>
-    _onSpots(ui, colourTargets(ui).spots, (layer, spots) {
-      var wrote = false;
-      for (final spot in spots) {
-        final at = spot.on(layer);
-        final link = layer.colourLink(spot: at);
-        if (link == null) continue;
-        wrote = layer.linkColours(
-                spots: [at],
-                link: BridgeColourLink(
-                    palette: link.palette,
-                    colour: link.colour,
-                    mixR: mix.r,
-                    mixG: mix.g,
-                    mixB: mix.b,
-                    amount: amount)) ||
-            wrote;
-      }
-      return wrote;
-    });
+            link: BridgeColourLink(palette: palette, colour: colour)));
 
 bool unlinkColours(LumitUiState ui) => _onSpots(
     ui,

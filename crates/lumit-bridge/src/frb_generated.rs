@@ -50769,17 +50769,9 @@ impl SseDecode for crate::api::palettes::BridgeColourLink {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_palette = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_colour = <uuid::Uuid>::sse_decode(deserializer);
-        let mut var_mixR = <f32>::sse_decode(deserializer);
-        let mut var_mixG = <f32>::sse_decode(deserializer);
-        let mut var_mixB = <f32>::sse_decode(deserializer);
-        let mut var_amount = <f32>::sse_decode(deserializer);
         return crate::api::palettes::BridgeColourLink {
             palette: var_palette,
             colour: var_colour,
-            mix_r: var_mixR,
-            mix_g: var_mixG,
-            mix_b: var_mixB,
-            amount: var_amount,
         };
     }
 }
@@ -72160,10 +72152,6 @@ impl flutter_rust_bridge::IntoDart for crate::api::palettes::BridgeColourLink {
         [
             self.palette.into_into_dart().into_dart(),
             self.colour.into_into_dart().into_dart(),
-            self.mix_r.into_into_dart().into_dart(),
-            self.mix_g.into_into_dart().into_dart(),
-            self.mix_b.into_into_dart().into_dart(),
-            self.amount.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -87749,10 +87737,6 @@ impl SseEncode for crate::api::palettes::BridgeColourLink {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <uuid::Uuid>::sse_encode(self.palette, serializer);
         <uuid::Uuid>::sse_encode(self.colour, serializer);
-        <f32>::sse_encode(self.mix_r, serializer);
-        <f32>::sse_encode(self.mix_g, serializer);
-        <f32>::sse_encode(self.mix_b, serializer);
-        <f32>::sse_encode(self.amount, serializer);
     }
 }
 

@@ -42418,17 +42418,13 @@
   "@paletteShown": {
     "description": "Tooltip on the eye beside a palette's name: whether the palette is listed while Use colours is on."
   },
-  "paletteMix": "Mix with",
-  "@paletteMix": {
-    "description": "Label at the foot of the Palettes panel while the selected colour is linked to a palette. Before a colour and a percentage: how much of that colour is mixed into the linked one."
-  },
   "palettePointLinks": "Use for linked colours",
   "@palettePointLinks": {
     "description": "Menu row on a palette: every colour in the project that is linked to a palette takes the colour in the same place of this one."
   },
-  "paletteNotLinked": "A colour with keyframes can't be linked",
+  "paletteNotLinked": "This colour can't be linked",
   "@paletteNotLinked": {
-    "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property is animated."
+    "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property has keyframes or is one that can't follow a palette."
   },
   "paletteSolidNotLinked": "Add a Fill effect to link a solid's colour",
   "@paletteSolidNotLinked": {

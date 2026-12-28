@@ -48166,15 +48166,11 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeColourLink dco_decode_bridge_colour_link(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return BridgeColourLink(
       palette: dco_decode_Uuid(arr[0]),
       colour: dco_decode_Uuid(arr[1]),
-      mixR: dco_decode_f_32(arr[2]),
-      mixG: dco_decode_f_32(arr[3]),
-      mixB: dco_decode_f_32(arr[4]),
-      amount: dco_decode_f_32(arr[5]),
     );
   }
 
@@ -62736,17 +62732,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_palette = sse_decode_Uuid(deserializer);
     var var_colour = sse_decode_Uuid(deserializer);
-    var var_mixR = sse_decode_f_32(deserializer);
-    var var_mixG = sse_decode_f_32(deserializer);
-    var var_mixB = sse_decode_f_32(deserializer);
-    var var_amount = sse_decode_f_32(deserializer);
-    return BridgeColourLink(
-        palette: var_palette,
-        colour: var_colour,
-        mixR: var_mixR,
-        mixG: var_mixG,
-        mixB: var_mixB,
-        amount: var_amount);
+    return BridgeColourLink(palette: var_palette, colour: var_colour);
   }
 
   @protected
@@ -79824,10 +79810,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_Uuid(self.palette, serializer);
     sse_encode_Uuid(self.colour, serializer);
-    sse_encode_f_32(self.mixR, serializer);
-    sse_encode_f_32(self.mixG, serializer);
-    sse_encode_f_32(self.mixB, serializer);
-    sse_encode_f_32(self.amount, serializer);
   }
 
   @protected

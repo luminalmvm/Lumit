@@ -5,6 +5,10 @@ import 'package:flutter/gestures.dart' show kDoubleTapMinTime, kSecondaryButton;
 import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uuid/uuid.dart';
+import 'package:lumit_flutter/panels/animation_lane_controls.dart';
+import 'package:lumit_flutter/panels/animation_lanes.dart';
+import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show effectPath;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -242,6 +246,33 @@ void main() {
     await settleFrb(tester);
     expect(fill().r, const BridgeScalar.static_(0));
     expect(fill().g, const BridgeScalar.static_(1));
+
+    final path =
+        '${effectPath(layer.internallayerId.toString(), effect.id.toString())}/colour';
+    final lane = UuidValue.fromString(const Uuid().v4());
+    expect(
+        changeLanes(p.uiState, path, (lanes, c) {
+          if (colourPartOf(c) == null) return;
+          lanes.add(BridgeAnimationLane(
+              id: lane,
+              name: '',
+              enabled: true,
+              linked: false,
+              blend: BridgeLaneBlend.multiply,
+              value: const BridgeScalar.static_(0),
+              weight: const BridgeScalar.static_(50)));
+        }),
+        isTrue);
+    p.uiState.selectedProperties.value = ['$path/lane/$lane/value'];
+    await settleFrb(tester);
+    await clickOnce();
+    await settleFrb(tester);
+    double laneAt(BridgeScalar s) =>
+        (s.lanes.single.value as BridgeScalar_Static).field0;
+    expect([laneAt(fill().r), laneAt(fill().g)], [0, 100]);
+    expect(fill().g.baseCurve, const BridgeScalar.static_(1));
+    expect(layer.colourLink(spot: linked)?.palette, id);
+    p.uiState.selectedProperties.value = [path];
 
     final before = tester.getSize(tile);
     final seam = find.byWidgetPredicate((w) =>

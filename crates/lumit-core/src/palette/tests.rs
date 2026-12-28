@@ -106,6 +106,8 @@ fn a_composition_gives_each_colour_its_shown_elements_use_once() {
 fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
     use super::links::{self, ColourLink};
     use super::Palette;
+    use crate::anim::lanes::{Blend, Lane, Stack};
+    use crate::anim::{Animation, Property};
     use crate::edits::{base_layer, identity::renew_layer, new_comp_ops, CompSettings};
     use crate::mask::BezierPath;
     use crate::model::{Document, LayerKind, LinearColour, Swatch};
@@ -149,17 +151,34 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
         doc.comp(comp).unwrap().duration.0,
         Default::default(),
     );
-    let link = |amount| ColourLink {
+    let link = ColourLink {
         owner,
         slot: "fill".into(),
         palette: brand,
         colour: ids[0],
-        mix: [0.0; 3],
-        amount,
         shown: [0.0; 3],
     };
-    let red = links::tie(&layer, vec![link(0.0)], &doc.palettes).unwrap();
-    let shadow = links::tie(&layer, vec![link(0.5)], &doc.palettes).unwrap();
+    let red = links::tie(&layer, vec![link.clone()], &doc.palettes).unwrap();
+    let mut shaded = layer.clone();
+    if let LayerKind::Shape { contents } = &mut shaded.kind {
+        modifier::items_mut(contents, &mut |item| {
+            for channel in item.fill.iter_mut().flatten().take(3) {
+                channel.animation = Animation::Layered(Box::new(Stack {
+                    base: channel.animation.clone(),
+                    lanes: vec![Lane {
+                        id: brand,
+                        name: String::new(),
+                        enabled: true,
+                        linked: false,
+                        blend: Blend::Multiply,
+                        value: Property::fixed(0.0),
+                        weight: Property::fixed(50.0),
+                    }],
+                }));
+            }
+        });
+    }
+    let shadow = links::tie(&shaded, vec![link], &doc.palettes).unwrap();
     let mut copy = shadow.clone();
     renew_layer(&mut copy);
     let mut edited = red.clone();
@@ -186,7 +205,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
     };
     let before = fills(&doc);
     assert_eq!(before[0], [1.0, 0.0, 0.0, 0.5]);
-    assert!((before[1][0] - 0.214).abs() < 0.001, "{before:?}");
+    assert!((before[1][0] - 0.5).abs() < 0.001, "{before:?}");
     assert_eq!(before[1], before[2]);
 
     let green = vec![palette(brand, [[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], ids)];
@@ -196,7 +215,7 @@ fn linked_colours_follow_their_palette_and_let_go_when_edited_by_hand() {
     let after = fills(&doc);
     assert_eq!(after[0], [0.0, 1.0, 0.0, 0.5]);
     assert_eq!(after[1], after[2]);
-    assert!(after[1][1] > 0.2 && after[1][1] < 0.22 && after[1][0] == 0.0);
+    assert!(after[1][1] == 0.5 && after[1][0] == 0.0);
     assert_eq!(after[3], before[3]);
 
     let sea = Uuid::now_v7();

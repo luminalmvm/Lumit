@@ -53,28 +53,14 @@ class BridgeBoardRow {
 class BridgeColourLink {
   final UuidValue palette;
   final UuidValue colour;
-  final double mixR;
-  final double mixG;
-  final double mixB;
-  final double amount;
 
   const BridgeColourLink({
     required this.palette,
     required this.colour,
-    required this.mixR,
-    required this.mixG,
-    required this.mixB,
-    required this.amount,
   });
 
   @override
-  int get hashCode =>
-      palette.hashCode ^
-      colour.hashCode ^
-      mixR.hashCode ^
-      mixG.hashCode ^
-      mixB.hashCode ^
-      amount.hashCode;
+  int get hashCode => palette.hashCode ^ colour.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -82,11 +68,7 @@ class BridgeColourLink {
       other is BridgeColourLink &&
           runtimeType == other.runtimeType &&
           palette == other.palette &&
-          colour == other.colour &&
-          mixR == other.mixR &&
-          mixG == other.mixG &&
-          mixB == other.mixB &&
-          amount == other.amount;
+          colour == other.colour;
 }
 
 class BridgeColourSpot {

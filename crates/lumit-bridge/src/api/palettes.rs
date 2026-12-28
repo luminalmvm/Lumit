@@ -49,10 +49,6 @@ pub struct BridgeColourSpot {
 pub struct BridgeColourLink {
     pub palette: Uuid,
     pub colour: Uuid,
-    pub mix_r: f32,
-    pub mix_g: f32,
-    pub mix_b: f32,
-    pub amount: f32,
 }
 
 #[frb(non_opaque)]
@@ -174,16 +170,9 @@ impl LayerReference {
         let found = links::live(&self.item()?)
             .into_iter()
             .find(|link| link.owner == spot.owner && link.slot == spot.slot);
-        Ok(found.map(|link| {
-            let [mix_r, mix_g, mix_b] = link.mix;
-            BridgeColourLink {
-                palette: link.palette,
-                colour: link.colour,
-                mix_r,
-                mix_g,
-                mix_b,
-                amount: link.amount,
-            }
+        Ok(found.map(|link| BridgeColourLink {
+            palette: link.palette,
+            colour: link.colour,
         }))
     }
 
@@ -223,8 +212,6 @@ impl LayerReference {
                         slot: spot.slot,
                         palette: link.palette,
                         colour: link.colour,
-                        mix: [link.mix_r, link.mix_g, link.mix_b],
-                        amount: link.amount,
                         shown: [0.0; 3],
                     })
                     .collect();
@@ -480,13 +467,9 @@ mod tests {
         project
             .set_project_palettes(vec![brand([1.0, 0.0, 0.0])])
             .unwrap();
-        let link = |amount| BridgeColourLink {
+        let link = BridgeColourLink {
             palette: Uuid::from_u128(1),
             colour: Uuid::from_u128(2),
-            mix_r: 0.0,
-            mix_g: 0.0,
-            mix_b: 0.0,
-            amount,
         };
         let fill = BridgeColourSpot {
             owner: text.item().unwrap().id,
@@ -496,10 +479,8 @@ mod tests {
             owner: text.item().unwrap().effects[0].id,
             slot: "colour".into(),
         };
-        assert!(text.link_colours(vec![fill], Some(link(0.0))).unwrap());
-        assert!(text
-            .link_colours(vec![effect.clone()], Some(link(0.5)))
-            .unwrap());
+        assert!(text.link_colours(vec![fill], Some(link.clone())).unwrap());
+        assert!(text.link_colours(vec![effect.clone()], Some(link)).unwrap());
         let held = || {
             let layer = text.item().unwrap();
             let lumit_core::model::LayerKind::Text { document } = &layer.kind else {
