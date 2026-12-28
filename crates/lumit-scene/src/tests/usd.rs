@@ -442,6 +442,32 @@ fn the_packed_and_zipped_kinds_of_usd_read_the_same_as_the_written_one() {
 }
 
 #[test]
+fn a_referenced_usd_part_follows_what_it_inherits() {
+    let shelf = r##"#usda 1.0
+def "Shelf"
+{
+    def Cube "Source" { color3f[] primvars:displayColor = [(1, 0, 0)] }
+    def Cube "Copy" ( inherits = </Shelf/Source> ) { }
+}
+def "Again" ( references = </Shelf> )
+{
+    over "Source" { color3f[] primvars:displayColor = [(0, 1, 0)] }
+}
+"##;
+    let scene = read("shelf.usda", shelf.as_bytes());
+    for (path, colour) in [
+        ("Shelf/Copy", [1.0, 0.0, 0.0, 1.0]),
+        ("Again/Copy", [0.0, 1.0, 0.0, 1.0]),
+    ] {
+        let mesh = scene.nodes[named(&scene, path)].mesh.unwrap();
+        assert_eq!(
+            scene.meshes[mesh].primitives[0].colours[0], colour,
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn a_usd_file_that_lies_never_panics_or_hangs() {
     let whole = packed(JUMPS);
     never_panics("flag.usdc", &whole);

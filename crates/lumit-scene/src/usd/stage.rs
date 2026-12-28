@@ -392,29 +392,39 @@ impl Stage {
                     }
                     target = format!("/{}", main.trim_start_matches('/'));
                 }
-                let known = |n: &Node| {
-                    let rest = n.at.strip_prefix(&target);
-                    n.stack == top && rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
-                };
-                r.step(0, nodes.len())?;
-                if nodes.iter().any(known) {
-                    continue;
-                }
-                let stack = self.stack(r, top)?;
-                let mut rank = node.rank.clone();
-                let kind = match join {
-                    Join::Inherit => 1,
-                    Join::Reference => 3,
-                    Join::Payload => 4,
-                    Join::Specialise => {
-                        rank.insert(0, (LAST, 0, 0));
-                        5
+                let class = matches!(join, Join::Inherit | Join::Specialise);
+                let implied = node.mapped(&target);
+                let implied = (class && (node.stack != 0 || implied != target)).then_some((
+                    0,
+                    implied,
+                    Vec::new(),
+                    Clock::default(),
+                ));
+                let direct = (top, target, node.rank.clone(), clock);
+                for (top, target, mut rank, clock) in std::iter::once(direct).chain(implied) {
+                    let known = |n: &Node| {
+                        let rest = n.at.strip_prefix(&target);
+                        n.stack == top && rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+                    };
+                    r.step(0, nodes.len())?;
+                    if nodes.iter().any(known) {
+                        continue;
                     }
-                };
-                rank.push((kind, usize::MAX - deep, index));
-                let made = self.node(rank, &stack, &target, path, clock);
-                if !made.opinions.is_empty() {
-                    nodes.push(made);
+                    let stack = self.stack(r, top)?;
+                    let kind = match join {
+                        Join::Inherit => 1,
+                        Join::Reference => 3,
+                        Join::Payload => 4,
+                        Join::Specialise => {
+                            rank.insert(0, (LAST, 0, 0));
+                            5
+                        }
+                    };
+                    rank.push((kind, usize::MAX - deep, index));
+                    let made = self.node(rank, &stack, &target, path, clock);
+                    if !made.opinions.is_empty() {
+                        nodes.push(made);
+                    }
                 }
             }
         }
