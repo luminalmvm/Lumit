@@ -1391,6 +1391,42 @@ void main() {
           reason: 'and only that one');
     });
 
+    testWidgets('a shut heading draws its keys, each in its own shape',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (at, side) in const [
+            (0, BridgeSideInterp.hold()),
+            (1, BridgeSideInterp.linear()),
+          ])
+            BridgeKeyframe(
+              time: BridgeRational(num: at, den: 1),
+              value: 50,
+              interpIn: side,
+              interpOut: side,
+            ),
+        ]),
+      );
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId);
+
+      final summary = find.byKey(ValueKey<String>(
+          'tl-key-summary-${layer.internallayerId}/transform'));
+      expect(tester.getSize(summary).width,
+          tester.widget<KeySummary>(summary).axis.width);
+      final painter = tester
+          .widget<CustomPaint>(
+              find.descendant(of: summary, matching: find.byType(CustomPaint)))
+          .painter as KeySummaryPainter;
+      expect(painter.shapes, [
+        (KeyShape.square, KeyShape.square),
+        (KeyShape.diamond, KeyShape.diamond),
+      ]);
+    });
+
     testWidgets('the outline marks light at once under the pointer',
         (tester) async {
       final p = withComp();

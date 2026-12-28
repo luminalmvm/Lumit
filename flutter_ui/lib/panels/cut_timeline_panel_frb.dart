@@ -142,7 +142,7 @@ import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
 import 'timeline_bar_frb.dart'
-    show Bar, BarBounds, BarDragPreview, BarGrab, TimelineTrimSnapMark, summaryInk;
+    show Bar, BarBounds, BarDragPreview, BarGrab, TimelineTrimSnapMark, noSummaryMarks, summaryInk;
 import 'timeline_clip.dart';
 import '../state/playhead_drag.dart';
 import 'transition_lane.dart';
@@ -5689,9 +5689,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     track: track,
                                     spectral: spectral,
                                     openClips: _propertyRows!.openClipPaths,
-                                    layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
+                                    layerMarks: _propertyRows!.isOpen(_tracks[i].id) ||
                                         _tracks[i].kind == CutTrackKind.layerSound
-                                        ? const [] : _propertyRows!.summary(_tracks[i].entry).frames,
+                                        ? noSummaryMarks : _propertyRows!.summary(_tracks[i].entry).marks,
                                     stripRevision: ui.model.stripRevision,
                                     keyInk: summaryInk(t),
                                     index: i,

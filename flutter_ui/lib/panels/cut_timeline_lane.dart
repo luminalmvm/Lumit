@@ -28,7 +28,7 @@ import 'cut_timeline_tracks.dart';
 import 'cut_track_panes.dart';
 import 'cut_edit_motion.dart';
 import 'cut_row_motion.dart';
-import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
+import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, SummaryMarks, paintSummaryFrames;
 import 'timeline_disclosure.dart' show paintTimelineChevron;
 import 'graph_painters.dart' show HandleDotPainter;
 import 'timeline_clip.dart';
@@ -69,7 +69,7 @@ class CutTrackPainter extends CustomPainter {
   final bool spectral;
   final Set<String> openClips;
   final int stripRevision;
-  final List<double> layerKeyFrames;
+  final SummaryMarks layerMarks;
   final SummaryInk keyInk;
 
   /// This track's place in [tracks], which a move across tracks reads to
@@ -153,7 +153,7 @@ class CutTrackPainter extends CustomPainter {
     this.spectral = false,
     this.openClips = const {},
     this.stripRevision = 0,
-    required this.layerKeyFrames,
+    required this.layerMarks,
     required this.keyInk,
     required this.index,
     required this.tracks,
@@ -641,7 +641,7 @@ class CutTrackPainter extends CustomPainter {
       _drawWave(canvas, track.id, start, box, label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final strip = own || bus ? _soundHeader(box) : 0.0;
-    final header = layerKeyFrames.isEmpty ? strip : clipKeyHeader(box.height, strip);
+    final header = layerMarks.frames.isEmpty ? strip : clipKeyHeader(box.height, strip);
     if (header > 0 || !(own || bus)) {
       _name(canvas, info.name, box,
           ink: face.ink(label, quiet),
@@ -650,7 +650,8 @@ class CutTrackPainter extends CustomPainter {
           band: header > 0 ? header : null);
     }
     paintSummaryFrames(canvas, Rect.fromLTRB(box.left, box.top + header, box.right, box.bottom),
-        axis, layerKeyFrames, keyInk, shift: bus ? 0 : (start - info.inFrame).toDouble());
+        axis, layerMarks.frames, keyInk, shift: bus ? 0 : (start - info.inFrame).toDouble(),
+        shapes: layerMarks.shapes);
     canvas.restore();
     face.marks(canvas, box, label, muted: quiet);
   }
@@ -752,7 +753,7 @@ class CutTrackPainter extends CustomPainter {
       cutFadeWidth(clip, axis, box.width, fps, into: false),
     );
     final local = clip.stripFrames(fps);
-    final keyed = local.isNotEmpty || layerKeyFrames.isNotEmpty;
+    final keyed = local.isNotEmpty || layerMarks.frames.isNotEmpty;
     _clipBody(canvas, clip, span, box, held, mark, sound: sound, crop: crop, fades: fades, keyed: keyed);
     if (keyed) {
       _clipKeys(canvas, local, clip, span, box, sound: sound,
@@ -770,7 +771,7 @@ class CutTrackPainter extends CustomPainter {
         (sound ? 0 : clip.startExact - clip.startFrame);
     canvas.save();
     canvas.clipRect(band);
-    paintSummaryFrames(canvas, band, axis, layerKeyFrames, keyInk);
+    paintSummaryFrames(canvas, band, axis, layerMarks.frames, keyInk, shapes: layerMarks.shapes);
     paintSummaryFrames(canvas, band, axis, local, keyInk, shift: origin);
     canvas.restore();
   }
@@ -1110,7 +1111,8 @@ class CutTrackPainter extends CustomPainter {
       old.spectral != spectral ||
       !setEquals(old.openClips, openClips) ||
       old.stripRevision != stripRevision ||
-      !listEquals(old.layerKeyFrames, layerKeyFrames) ||
+      !listEquals(old.layerMarks.frames, layerMarks.frames) ||
+      !listEquals(old.layerMarks.shapes, layerMarks.shapes) ||
       old.keyInk != keyInk ||
       old.index != index ||
       drag.value != null && old.tracks != tracks ||
