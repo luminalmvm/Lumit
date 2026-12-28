@@ -820,10 +820,10 @@ fn a_frozen_frame_is_held_on_the_picture_its_clip_is() {
     let mut clips = p.clips();
     for row in &mut clips[0].effects[0].params {
         if row.id == "reference" {
-            row.value = EffectValue::Float(Property::fixed(0.25));
+            row.value = EffectValue::Float(Property::fixed(0.1));
         }
     }
-    let was = clips[0].source_in.to_f64() + 0.25;
+    let was = clips[0].source_in.to_f64() + 0.1;
     let id = clips[0].id;
     p.set_clips(clips);
     p.comp.cut_freeze(id, 12, 6, false).expect("frozen");
@@ -832,6 +832,7 @@ fn a_frozen_frame_is_held_on_the_picture_its_clip_is() {
     let Some(EffectValue::Float(at)) = frozen.effects[0].param("reference") else {
         panic!("a reference");
     };
+    assert!(frozen.source_in.to_f64() > was, "frozen after it");
     let held = frozen.source_in.to_f64() + at.value_at(0.0);
     assert!((held - was).abs() < 1e-5, "{held} for {was}");
 }
