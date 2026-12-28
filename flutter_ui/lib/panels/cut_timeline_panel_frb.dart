@@ -5037,6 +5037,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _cancelReorder() {
+    _escape.end();
     setState(() {
       _reorderFrom = null;
       _reorderTo.value = null;
