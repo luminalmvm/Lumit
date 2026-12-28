@@ -1537,7 +1537,11 @@
             }
         }
         key = String(key);
-        return this._props[key] || (this._props[key] = new EffectProperty(this, key));
+        if (!this._props[key]) {
+            var made = new EffectProperty(this, key), own = made._own(), id = own ? own.id : key;
+            this._props[key] = this._props[id] || (this._props[id] = made);
+        }
+        return this._props[key];
     };
 
     // One of an effect's controls. Named the way After Effects names it, it
