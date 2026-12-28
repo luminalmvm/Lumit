@@ -42412,21 +42412,33 @@
   },
   "paletteUse": "Use colours",
   "@paletteUse": {
-    "description": "Tooltip on a button in the Palettes panel that is on or off. On: the colours are bigger, and a click gives one to the selected property. Off: a click edits the colour."
+    "description": "Tooltip on a button in the Palettes panel that is on or off. On: the colours fill the panel, a click gives one to the selected property and a double-click links it. Off: a click edits the colour."
   },
   "paletteShown": "Show when using colours",
   "@paletteShown": {
     "description": "Tooltip on the eye beside a palette's name: whether the palette is listed while Use colours is on."
   },
-  "paletteBigger": "Bigger",
-  "@paletteBigger": {
-    "description": "Row of the right-click menu on one colour of a palette while Use colours is on: draws that colour larger than the others."
+  "paletteMix": "Mix with",
+  "@paletteMix": {
+    "description": "Label at the foot of the Palettes panel while the selected colour is linked to a palette. Before a colour and a percentage: how much of that colour is mixed into the linked one."
   },
-  "paletteSmaller": "Smaller",
-  "@paletteSmaller": {
-    "description": "Row of the right-click menu on one colour of a palette while Use colours is on: undoes one step of Bigger."
+  "palettePointLinks": "Use for linked colours",
+  "@palettePointLinks": {
+    "description": "Menu row on a palette: every colour in the project that is linked to a palette takes the colour in the same place of this one."
   },
-  "paletteNoProperty": "Select a colour property first",
+  "paletteNotLinked": "A colour with keyframes can't be linked",
+  "@paletteNotLinked": {
+    "description": "Notice after double-clicking a palette colour to link the selected property to it, when the property is animated."
+  },
+  "paletteSolidNotLinked": "Add a Fill effect to link a solid's colour",
+  "@paletteSolidNotLinked": {
+    "description": "Notice after double-clicking a palette colour with only a solid layer selected: a solid's own colour can't be linked, a Fill effect's can."
+  },
+  "paletteNoLinks": "No colours are linked to another palette",
+  "@paletteNoLinks": {
+    "description": "Notice after choosing Use for linked colours when the project has no linked colours that would change."
+  },
+  "paletteNoProperty": "Select a colour or a layer with a fill first",
   "@paletteNoProperty": {
     "description": "Notice when a palette's colour is clicked with no colour property selected in the Timeline to give it to."
   },

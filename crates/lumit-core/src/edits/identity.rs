@@ -167,6 +167,7 @@ impl Pass<'_> {
             }
         } else {
             self.connections(layer);
+            crate::palette::links::renamed(layer, |owner| self.link(owner));
         }
         match &mut layer.kind {
             LayerKind::Sequence { clips } => {

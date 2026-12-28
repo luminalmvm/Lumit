@@ -35,6 +35,7 @@ import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
+import 'palettes.dart';
 import 'particle_wires.dart';
 import 'precomp_camera.dart';
 import 'project_item.dart';
@@ -3604,6 +3605,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipThumbnail(
           that: this, clip: clip, maxEdge: maxEdge, along: along);
 
+  BridgeColourLink? colourLink({required BridgeColourSpot spot}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceColourLink(that: this, spot: spot);
+
   int colourMixingOf({required UuidValue effect, required String param}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceColourMixingOf(
           that: this, effect: effect, param: param);
@@ -4443,6 +4448,11 @@ class LayerReference {
         that: this,
       );
 
+  bool linkColours(
+          {required List<BridgeColourSpot> spots, BridgeColourLink? link}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceLinkColours(
+          that: this, spots: spots, link: link);
+
   void listenAudioSidechain(
           {required UuidValue effect, required bool listen}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceListenAudioSidechain(
@@ -4630,6 +4640,14 @@ class LayerReference {
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
+
+  bool paintColours(
+          {required List<BridgeColourSpot> spots,
+          required double r,
+          required double g,
+          required double b}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePaintColours(
+          that: this, spots: spots, r: r, g: g, b: b);
 
   List<BridgeEffectInstance> particlePresetSystems(
           {required String text, required int atFrame}) =>

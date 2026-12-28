@@ -261,7 +261,7 @@ class BridgeSwatch {
   final double b;
   final double a;
   final String name;
-  final int size;
+  final UuidValue? id;
 
   const BridgeSwatch({
     required this.r,
@@ -269,7 +269,7 @@ class BridgeSwatch {
     required this.b,
     required this.a,
     required this.name,
-    this.size = 1,
+    this.id,
   });
 
   @override
@@ -279,7 +279,7 @@ class BridgeSwatch {
       b.hashCode ^
       a.hashCode ^
       name.hashCode ^
-      size.hashCode;
+      id.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -291,7 +291,7 @@ class BridgeSwatch {
           b == other.b &&
           a == other.a &&
           name == other.name &&
-          size == other.size;
+          id == other.id;
 }
 
 /// How an unpack ended.
@@ -994,6 +994,10 @@ class ProjectReference {
           {required String path, required String folder}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferencePlaceTemplate(
           that: this, path: path, folder: folder);
+
+  bool pointLinksAt({required UuidValue palette}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePointLinksAt(
+          that: this, palette: palette);
 
   Future<BridgeLibraryPreview> previewLibraryAsset(
           {required String path, required bool package}) =>

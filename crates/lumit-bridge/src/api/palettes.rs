@@ -6,9 +6,10 @@ use uuid::Uuid;
 
 use lumit_core::model::{LinearColour, Swatch};
 use lumit_core::ops::Op;
-use lumit_core::palette::{self, Palette, MAX_COLOURS};
+use lumit_core::palette::{self, links, BoardRow, Palette, MAX_COLOURS};
 
 use crate::api::composition::{colour_view_pair, CompositionReference};
+use crate::api::layer::LayerReference;
 use crate::api::presets::{folders_under, group_of, is_stills, same_file};
 use crate::api::project::{BridgeSwatch, ProjectReference};
 use crate::api::stills::{numbered, safe_name};
@@ -26,6 +27,32 @@ pub struct BridgePalette {
     pub id: Uuid,
     pub name: String,
     pub colours: Vec<BridgeSwatch>,
+    pub board: Vec<BridgeBoardRow>,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeBoardRow {
+    pub height: f64,
+    pub widths: Vec<f64>,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeColourSpot {
+    pub owner: Uuid,
+    pub slot: String,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeColourLink {
+    pub palette: Uuid,
+    pub colour: Uuid,
+    pub mix_r: f32,
+    pub mix_g: f32,
+    pub mix_b: f32,
+    pub amount: f32,
 }
 
 #[frb(non_opaque)]
@@ -51,6 +78,12 @@ impl BridgePalette {
             id: palette.id,
             name: palette.name.clone(),
             colours: palette.colours.iter().map(BridgeSwatch::of).collect(),
+            board: (palette.board.iter())
+                .map(|row| BridgeBoardRow {
+                    height: f64::from(row.height),
+                    widths: row.widths.iter().copied().map(f64::from).collect(),
+                })
+                .collect(),
         }
     }
 
@@ -58,11 +91,21 @@ impl BridgePalette {
     fn put_on(self, mut palette: Palette) -> Palette {
         palette.id = self.id;
         palette.name = self.name.trim().to_owned();
+        let mut used = std::collections::HashSet::new();
         palette.colours = self
             .colours
             .iter()
             .take(MAX_COLOURS)
-            .map(BridgeSwatch::to_model)
+            .map(|colour| Swatch {
+                id: (colour.id.filter(|id| used.insert(*id))).or_else(|| Some(Uuid::now_v7())),
+                ..colour.to_model()
+            })
+            .collect();
+        palette.board = (self.board.into_iter())
+            .map(|row| BoardRow {
+                height: row.height as f32,
+                widths: row.widths.into_iter().map(|w| w as f32).collect(),
+            })
             .collect();
         palette
     }
@@ -96,12 +139,112 @@ impl ProjectReference {
             })
             .collect::<Vec<_>>();
         if palettes != held.palettes {
-            state
-                .store
-                .commit(Op::SetProjectPalettes { palettes })
-                .map_err(BridgeError::OpError)?;
+            let mut ops = links::followed(&held, &palettes);
+            ops.insert(0, Op::SetProjectPalettes { palettes });
+            let op = if ops.len() == 1 {
+                ops.remove(0)
+            } else {
+                Op::Batch { ops }
+            };
+            state.store.commit(op).map_err(BridgeError::OpError)?;
         }
         Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn point_links_at(&self, palette: Uuid) -> Result<bool, BridgeError> {
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        let ops = links::pointed_at(&state.store.snapshot(), palette);
+        let turned = !ops.is_empty();
+        if turned {
+            let op = Op::Batch { ops };
+            state.store.commit(op).map_err(BridgeError::OpError)?;
+        }
+        Ok(turned)
+    }
+}
+
+impl LayerReference {
+    #[frb(sync)]
+    pub fn colour_link(
+        &self,
+        spot: BridgeColourSpot,
+    ) -> Result<Option<BridgeColourLink>, BridgeError> {
+        let found = links::live(&self.item()?)
+            .into_iter()
+            .find(|link| link.owner == spot.owner && link.slot == spot.slot);
+        Ok(found.map(|link| {
+            let [mix_r, mix_g, mix_b] = link.mix;
+            BridgeColourLink {
+                palette: link.palette,
+                colour: link.colour,
+                mix_r,
+                mix_g,
+                mix_b,
+                amount: link.amount,
+            }
+        }))
+    }
+
+    #[frb(sync)]
+    pub fn paint_colours(
+        &self,
+        spots: Vec<BridgeColourSpot>,
+        r: f32,
+        g: f32,
+        b: f32,
+    ) -> Result<bool, BridgeError> {
+        let before = self.item()?;
+        let spots = (spots.into_iter())
+            .map(|spot| (spot.owner, spot.slot))
+            .collect::<Vec<_>>();
+        let after = links::paint(&before, &spots, [r, g, b]);
+        let ops = links::ops_between(self.comp_id, &before, &after);
+        let painted = !ops.is_empty();
+        if painted {
+            self.commit(Op::Batch { ops })?;
+        }
+        Ok(painted)
+    }
+
+    #[frb(sync)]
+    pub fn link_colours(
+        &self,
+        spots: Vec<BridgeColourSpot>,
+        link: Option<BridgeColourLink>,
+    ) -> Result<bool, BridgeError> {
+        let before = self.item()?;
+        let after = match link {
+            Some(link) => {
+                let wanted = (spots.into_iter())
+                    .map(|spot| links::ColourLink {
+                        owner: spot.owner,
+                        slot: spot.slot,
+                        palette: link.palette,
+                        colour: link.colour,
+                        mix: [link.mix_r, link.mix_g, link.mix_b],
+                        amount: link.amount,
+                        shown: [0.0; 3],
+                    })
+                    .collect();
+                match links::tie(&before, wanted, &self.document()?.palettes) {
+                    Some(after) => after,
+                    None => return Ok(false),
+                }
+            }
+            None => {
+                let spots = (spots.into_iter())
+                    .map(|spot| (spot.owner, spot.slot))
+                    .collect::<Vec<_>>();
+                links::untie(&before, &spots)
+            }
+        };
+        let ops = links::ops_between(self.comp_id, &before, &after);
+        if !ops.is_empty() {
+            self.commit(Op::Batch { ops })?;
+        }
+        Ok(true)
     }
 }
 
@@ -294,6 +437,7 @@ fn empty(id: Uuid) -> Palette {
         id,
         name: String::new(),
         colours: Vec::new(),
+        board: Vec::new(),
         extra: serde_json::Map::new(),
     }
 }
@@ -309,7 +453,7 @@ fn swatch([r, g, b]: [f32; 3]) -> BridgeSwatch {
     BridgeSwatch::of(&Swatch {
         colour: LinearColour([r, g, b, 1.0]),
         name: None,
-        size: 1,
+        id: None,
     })
 }
 
@@ -319,6 +463,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_palette_change_reaches_linked_text_and_effects_in_one_undo_step() {
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let text = comp.add_text_layer(None).unwrap();
+        text.add_effect("fill".into()).unwrap();
+        let brand = |rgb| BridgePalette {
+            id: Uuid::from_u128(1),
+            name: "Brand".into(),
+            colours: vec![BridgeSwatch {
+                id: Some(Uuid::from_u128(2)),
+                ..swatch(rgb)
+            }],
+            board: Vec::new(),
+        };
+        project
+            .set_project_palettes(vec![brand([1.0, 0.0, 0.0])])
+            .unwrap();
+        let link = |amount| BridgeColourLink {
+            palette: Uuid::from_u128(1),
+            colour: Uuid::from_u128(2),
+            mix_r: 0.0,
+            mix_g: 0.0,
+            mix_b: 0.0,
+            amount,
+        };
+        let fill = BridgeColourSpot {
+            owner: text.item().unwrap().id,
+            slot: "fill".into(),
+        };
+        let effect = BridgeColourSpot {
+            owner: text.item().unwrap().effects[0].id,
+            slot: "colour".into(),
+        };
+        assert!(text.link_colours(vec![fill], Some(link(0.0))).unwrap());
+        assert!(text
+            .link_colours(vec![effect.clone()], Some(link(0.5)))
+            .unwrap());
+        let held = || {
+            let layer = text.item().unwrap();
+            let lumit_core::model::LayerKind::Text { document } = &layer.kind else {
+                panic!("a text layer")
+            };
+            (document.fill.0, layer.effects[0].params.clone())
+        };
+        let red = held();
+        assert_eq!(red.0[..3], [1.0, 0.0, 0.0]);
+        project
+            .set_project_palettes(vec![brand([0.0, 1.0, 0.0])])
+            .unwrap();
+        let green = held();
+        assert_eq!(green.0[..3], [0.0, 1.0, 0.0]);
+        assert_ne!(green.1, red.1);
+        project.undo().unwrap();
+        assert_eq!(held(), red);
+        assert!(text.colour_link(effect).unwrap().is_some());
+    }
+
+    #[test]
     fn a_palette_file_follows_its_name_and_never_takes_another_ones() {
         let dir = tempfile::tempdir().unwrap();
         let save = |path: Option<&str>, name: &str| {
@@ -326,6 +528,7 @@ mod tests {
                 id: Uuid::now_v7(),
                 name: name.to_owned(),
                 colours: Vec::new(),
+                board: Vec::new(),
             };
             let kept = save_in(dir.path(), path.map(str::to_owned), palette).unwrap();
             let file = Path::new(&kept.path).file_name().unwrap();

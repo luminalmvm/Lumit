@@ -1,4 +1,5 @@
 pub mod frame;
+pub mod links;
 
 use std::collections::HashSet;
 
@@ -26,8 +27,16 @@ pub struct Palette {
     pub name: String,
     #[serde(default)]
     pub colours: Vec<Swatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub board: Vec<BoardRow>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoardRow {
+    pub height: f32,
+    pub widths: Vec<f32>,
 }
 
 #[must_use]

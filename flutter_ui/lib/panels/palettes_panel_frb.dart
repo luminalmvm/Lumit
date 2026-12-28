@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/widgets.dart';
@@ -23,17 +24,12 @@ import '../widgets/twirl_sweep.dart';
 import 'fx_section.dart' show FxRenameField;
 import 'grade_actions.dart' show shortClock;
 import 'grade_controls.dart';
+import 'palette_board.dart';
 import 'palette_use.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
 
-class _SwatchDrag {
-  final KeptPalette from;
-  final int index;
-  const _SwatchDrag(this.from, this.index);
-}
-
 const Size _chip = Size(28, 22);
-const double _board = 40;
+const double _leastBoard = 120;
 
 class PalettesPanelFrb extends StatefulWidget {
   const PalettesPanelFrb({super.key});
@@ -58,6 +54,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   (String, int, PickedColour)? _live;
   (String, int)? _opening;
   String? _naming;
+  BridgeColourLink? _link;
+  bool _asking = false;
   final GlobalKey<ColourPickerTapState> _opened = GlobalKey();
 
   @override
@@ -66,13 +64,41 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     _project = palettesIn(_app.project);
     _app.addListener(_readProject);
     _ui.presetsChanged.addListener(_readLibrary);
+    for (final source in _chosen) {
+      source.addListener(_askLink);
+    }
     _readLibrary();
+    _askLink();
+  }
+
+  late final List<Listenable> _chosen = [
+    _ui.model,
+    _ui.selectedLayers,
+    _ui.selectedProperties,
+    _ui.timelineClipIds,
+  ];
+
+  void _askLink() {
+    if (_asking || !_using) return;
+    _asking = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _asking = false;
+        if (!mounted) return;
+        final now =
+            _using && _project.isNotEmpty ? selectedColourLink(_ui) : null;
+        if (now != _link) setState(() => _link = now);
+      })
+      ..ensureVisualUpdate();
   }
 
   @override
   void dispose() {
     _app.removeListener(_readProject);
     _ui.presetsChanged.removeListener(_readLibrary);
+    for (final source in _chosen) {
+      source.removeListener(_askLink);
+    }
     super.dispose();
   }
 
@@ -102,6 +128,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       return false;
     }
     _app.notifyDocumentChanged();
+    _ui.model.refresh();
     return true;
   }
 
@@ -146,22 +173,24 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   }
 
   Future<bool> _addNamed(String name, List<BridgeSwatch> colours,
-      {required bool library}) async {
+      {required bool library, List<BridgeBoardRow> board = const []}) async {
     final among = library ? await palettesInLibrary() : _project;
     if (!mounted) return false;
     final same = paletteNamed(name, among);
     if (same == null) {
-      return await _add(freshPalette(name, colours), library: library) != null;
+      return await _add(freshPalette(name, colours, board),
+              library: library) !=
+          null;
     }
     final project = _app.project;
     final answer = await askSamePalette(context, name);
     if (!mounted || answer == null) return false;
     if (!library && _app.project != project) return false;
     if (answer == SamePalette.keepBoth) {
-      final beside = freshPalette(nameBeside(name, among), colours);
+      final beside = freshPalette(nameBeside(name, among), colours, board);
       return await _add(beside, library: library) != null;
     }
-    final now = same.palette.holding(colours);
+    final now = same.palette.replacedBy(colours, board);
     if (same.path case final path?) {
       return await _writeLibrary(now, path: path) != null;
     }
@@ -307,7 +336,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
 
   Future<void> _send(KeptPalette palette, {required bool move}) async {
     final kept = await _addNamed(palette.name, palette.colours,
-        library: !palette.inLibrary);
+        library: !palette.inLibrary, board: palette.palette.board);
     if (kept && move && mounted) await _remove(palette);
   }
 
@@ -315,7 +344,9 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       r: colour.r, g: colour.g, b: colour.b, a: 1, name: name);
 
   void _use(PickedColour colour) {
-    if (!giveColour(_ui, colour)) _app.postNotice(l10n.paletteNoProperty);
+    final gave = giveColour(_ui, colour);
+    if (!gave) _app.postNotice(l10n.paletteNoProperty);
+    _changed(gave);
   }
 
   void _hide(KeptPalette palette) {
@@ -325,19 +356,73 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     _ui.workspace.hiddenPalettes = _hidden;
   }
 
-  void _resize(KeptPalette palette, int index, int by) {
-    final colours = [...palette.colours];
-    final size = (colours[index].size + by).clamp(1, largestSwatch);
-    if (size == colours[index].size) return;
-    colours[index] = colours[index].sized(size);
-    _change(palette, palette.palette.holding(colours));
+  (BridgePalette, int)? _tied(KeptPalette palette, int index) {
+    if (_app.project == null) return null;
+    bool same(BridgePalette p) =>
+        p.name == palette.name &&
+        p.colours.length == palette.colours.length &&
+        [
+          for (var i = 0; i < p.colours.length; i++)
+            p.colours[i].r == palette.colours[i].r &&
+                p.colours[i].g == palette.colours[i].g &&
+                p.colours[i].b == palette.colours[i].b
+        ].every((same) => same);
+    var held = palette.inLibrary
+        ? _project.map((p) => p.palette).where(same).firstOrNull
+        : palette.palette;
+    if (held == null || held.colours.any((c) => c.id == null)) {
+      final made = held ??
+          freshPalette(palette.name, palette.colours, palette.palette.board);
+      final written = _writeProject([
+        for (final p in _project) p.palette,
+        if (held == null) made,
+      ]);
+      if (!written) return null;
+      _project = palettesIn(_app.project);
+      _ui.model.refresh();
+      held = _project
+          .map((p) => p.palette)
+          .where((p) => p.id == made.id)
+          .firstOrNull;
+    }
+    return held == null || index >= held.colours.length ? null : (held, index);
+  }
+
+  void _changed(bool wrote) {
+    if (!wrote) return;
+    _app.notifyDocumentChanged();
+    _ui.model.refresh();
+    _askLink();
+  }
+
+  void _linkTo(KeptPalette palette, int index) {
+    final targets = colourTargets(_ui);
+    if (targets.spots.isEmpty) {
+      _app.postNotice(targets.solids.isEmpty
+          ? l10n.paletteNoProperty
+          : l10n.paletteSolidNotLinked);
+      return;
+    }
+    if (_tied(palette, index) case (final held, final at)?) {
+      final wrote = linkColour(_ui, held.id, held.colours[at].id!);
+      if (!wrote) _app.postNotice(l10n.paletteNotLinked);
+      _changed(wrote);
+    }
+  }
+
+  void _point(KeptPalette palette) {
+    if (_tied(palette, 0) case (final held, _)?) {
+      final turned = _app.project?.pointLinksAt(palette: held.id) ?? false;
+      if (!turned) _app.postNotice(l10n.paletteNoLinks);
+      _changed(turned);
+    }
   }
 
   void _setColour(KeptPalette palette, int index, PickedColour colour) {
     _live = null;
     final colours = [...palette.colours];
     final was = colours[index];
-    colours[index] = _swatch(colour, was.name).sized(was.size);
+    colours[index] = _swatch(colour, was.name).tagged(was.id);
     _change(palette, palette.palette.holding(colours));
   }
 
@@ -368,16 +453,33 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     _change(palette, palette.palette.holding(colours));
   }
 
-  void _drop(_SwatchDrag drag, KeptPalette onto, int at) {
+  void _drop(BoardDrag drag, KeptPalette onto, int at) {
     final colour = drag.from.colours[drag.index];
     final colours = [...onto.colours];
     if (drag.from.key == onto.key) {
       colours.removeAt(drag.index);
       colours.insert(at.clamp(0, colours.length), colour);
     } else {
-      colours.insert(at, colour);
+      colours.insert(at, colour.tagged(null));
     }
     _change(onto, onto.palette.holding(colours));
+  }
+
+  void _place(BoardDrag drag, KeptPalette onto, int at, BoardSide side,
+      Size size) {
+    final within = drag.from.key == onto.key;
+    final now = within
+        ? onto.palette
+        : onto.palette.holding(
+            [...onto.colours, drag.from.colours[drag.index].tagged(null)]);
+    if (now.colours.length > 64) return;
+    final (order, board) = boardMoved(now.colours.length, now.board, size,
+        within ? drag.index : now.colours.length - 1, at, side);
+    _change(
+        onto,
+        now
+            .holding([for (final i in order) now.colours[i]])
+            .laidOut(board));
   }
 
   List<Widget> _menu(KeptPalette palette, VoidCallback close) {
@@ -389,7 +491,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       row(
           'duplicate',
           l10n.menuDuplicate,
-          () => _add(freshPalette(_freshName, palette.colours),
+          () => _add(freshPalette(
+                  _freshName, palette.colours, palette.palette.board),
               library: palette.inLibrary)),
       const MenuDivider(),
       row(
@@ -404,6 +507,10 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
               ? l10n.paletteMoveToProject
               : l10n.paletteMoveToLibrary,
           there ? null : () => _send(palette, move: true)),
+      if (_app.project != null && palette.colours.isNotEmpty) ...[
+        const MenuDivider(),
+        row('point', l10n.palettePointLinks, () => _point(palette)),
+      ],
       const MenuDivider(),
       row('delete', l10n.delete, () => _delete(palette)),
     ];
@@ -440,7 +547,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
             ),
           ),
           SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
-          Expanded(child: _list(t)),
+          Expanded(child: _using ? _boards(t) : _list(t)),
+          if (_using && _link != null) _mix(t, _link!),
         ],
       ),
       ),
@@ -528,6 +636,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                 _using = !_using;
                 _naming = null;
               });
+              _askLink();
             },
           ),
           ]),
@@ -536,11 +645,121 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
     );
   }
 
-  Widget _list(LumitTheme t) {
+  Widget _boards(LumitTheme t) {
     final shown = [
       for (final p in _shown)
-        if (!_using || !_hidden.contains(p.key)) p
+        if (!_hidden.contains(p.key) && p.colours.isNotEmpty) p
     ];
+    if (shown.isEmpty) return const SizedBox.expand();
+    return LayoutBuilder(
+      builder: (context, box) {
+        final gaps = 4.0 * (shown.length - 1);
+        final each =
+            math.max(_leastBoard, (box.maxHeight - gaps) / shown.length);
+        return ListView.builder(
+          key: ValueKey(_inLibrary),
+          primary: false,
+          padding: EdgeInsets.zero,
+          itemCount: shown.length,
+          itemBuilder: (context, i) {
+            final palette = shown[i];
+            return Container(
+              height: each + (i < shown.length - 1 ? 4 : 0),
+              padding: EdgeInsets.only(bottom: i < shown.length - 1 ? 4 : 0),
+              child: PaletteBoard(
+                key: ValueKey('palette-board-${palette.key}'),
+                palette: palette,
+                linked: _link?.palette == palette.palette.id
+                    ? palette.colours.indexWhere((c) => c.id == _link!.colour)
+                    : null,
+                onUse: (at) {
+                  final c = palette.colours[at];
+                  _use(PickedColour(c.r, c.g, c.b));
+                },
+                onLink: (at) => _linkTo(palette, at),
+                onMenu: (at, where) => _colourMenu(palette, at, where),
+                onDrop: (drag, onto, side, size) =>
+                    _place(drag, palette, onto, side, size),
+                onLayout: (board) =>
+                    _change(palette, palette.palette.laidOut(board)),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _mix(LumitTheme t, BridgeColourLink link) {
+    final mix = PickedColour(link.mixR, link.mixG, link.mixB);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 5, 6, 5),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: t.hairline))),
+      child: Row(children: [
+        Expanded(
+          child: Text(l10n.paletteMix,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.small.copyWith(color: t.textSecondary)),
+        ),
+        ColourSwatchButton(
+          key: const ValueKey('palettes-mix-colour'),
+          colour: mix.clipped,
+          initial: mix,
+          rowMenu: true,
+          size: _chip,
+          onPicked: (colour) =>
+              _changed(mixLinkedColours(_ui, colour, link.amount)),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: 48,
+          child: DragValueField(
+            key: const ValueKey('palettes-mix-amount'),
+            value: (link.amount * 100).round(),
+            min: 0,
+            max: 100,
+            suffix: '%',
+            onChanged: (v) =>
+                _changed(mixLinkedColours(_ui, mix, v / 100)),
+            stageLive: false,
+          ),
+        ),
+        GradeIconButton(
+          key: const ValueKey('palettes-unlink'),
+          glyph: LumitIcons.unlink,
+          tip: l10n.tipUnlinkPair,
+          onPressed: () => _changed(unlinkColours(_ui)),
+        ),
+      ]),
+    );
+  }
+
+  void _colourMenu(KeptPalette palette, int index, Offset at) {
+    final kept = palette.colours[index];
+    showColourWellMenu(
+      context,
+      at,
+      current: PickedColour(kept.r, kept.g, kept.b),
+      onPicked: (colour) => _setColour(palette, index, colour),
+      more: [
+        if (_using) ...[
+          ('link', l10n.tipLinkPair, () => _linkTo(palette, index)),
+          if (_app.project != null)
+            ('point', l10n.palettePointLinks, () => _point(palette)),
+        ],
+        ('name', l10n.renameEllipsis, () => _nameColour(palette, index)),
+        (
+          'remove',
+          l10n.paletteRemoveColour,
+          () => _change(palette, palette.palette.without(index))
+        ),
+      ],
+    );
+  }
+
+  Widget _list(LumitTheme t) {
+    final shown = _shown;
     return EdgeFade(
       axis: Axis.vertical,
       child: ListView.builder(
@@ -579,7 +798,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                               style: t.body.copyWith(color: t.textPrimary)),
                         ),
                 ),
-                if (!_using) TwirlSweep(
+                TwirlSweep(
                   open: !_hidden.contains(palette.key),
                   onToggle: () => _hide(palette),
                   child: GradeIconButton(
@@ -610,7 +829,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
               Wrap(spacing: 4, runSpacing: 4, children: [
                 for (var i = 0; i < palette.colours.length; i++)
                   _colour(t, palette, i),
-                if (!_using && palette.colours.length < 64) _plus(t, palette),
+                if (palette.colours.length < 64) _plus(t, palette),
               ]),
             ],
           ),
@@ -618,7 +837,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       );
 
   Widget _target(KeptPalette palette, int at, Widget child) =>
-      DragTarget<_SwatchDrag>(
+      DragTarget<BoardDrag>(
         onWillAcceptWithDetails: (d) =>
             d.data.from.key != palette.key || d.data.index != at,
         onAcceptWithDetails: (d) => _drop(d.data, palette, at),
@@ -635,19 +854,14 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       _ => PickedColour(kept.r, kept.g, kept.b),
     };
     final hex = '#${formatHex(now.clipped)}';
-    final motion = ThemeScope.of(context).motion.makeRoom;
-    return TweenAnimationBuilder<Size?>(
-      tween: SizeTween(end: _using ? Size.square(_board * kept.size) : _chip),
-      duration: motion.duration,
-      curve: motion.curve,
-      builder: (context, size, _) => _target(
+    return _target(
       palette,
       index,
-      LiftDraggable<_SwatchDrag>(
-        data: _SwatchDrag(palette, index),
+      LiftDraggable<BoardDrag>(
+        data: BoardDrag(palette, index),
         feedback: Container(
-          width: size!.width,
-          height: size.height,
+          width: _chip.width,
+          height: _chip.height,
           decoration: BoxDecoration(
             color: now.clipped,
             borderRadius: BorderRadius.circular(t.tokens.rSm),
@@ -656,40 +870,15 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
         child: LumitTooltip(
           message: kept.name.isEmpty ? hex : '${kept.name} $hex',
           child: GestureDetector(
-            onSecondaryTapDown: (d) => showColourWellMenu(
-              context,
-              d.globalPosition,
-              current: now,
-              onPicked: (colour) => _setColour(palette, index, colour),
-              more: [
-                if (_using && kept.size < largestSwatch)
-                  (
-                    'bigger',
-                    l10n.paletteBigger,
-                    () => _resize(palette, index, 1)
-                  ),
-                if (_using && kept.size > 1)
-                  (
-                    'smaller',
-                    l10n.paletteSmaller,
-                    () => _resize(palette, index, -1)
-                  ),
-                ('name', l10n.renameEllipsis, () => _nameColour(palette, index)),
-                (
-                  'remove',
-                  l10n.paletteRemoveColour,
-                  () => _change(palette,
-                      palette.palette.holding([...palette.colours]..removeAt(index)))
-                ),
-              ],
-            ),
-            child: _using ? _tile(t, palette, index, now, size) : ColourSwatchButton(
+            onSecondaryTapDown: (d) =>
+                _colourMenu(palette, index, d.globalPosition),
+            child: ColourSwatchButton(
               key: ValueKey('palette-colour-${palette.key}-$index'),
               picker: _opening == (palette.key, index) ? _opened : null,
               colour: now.clipped,
               initial: now,
               rowMenu: true,
-              size: size,
+              size: _chip,
               onPreview: (colour) =>
                   setState(() => _live = (palette.key, index, colour)),
               onPicked: (colour) => _setColour(palette, index, colour),
@@ -697,29 +886,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
           ),
         ),
       ),
-      ),
     );
   }
-
-  Widget _tile(LumitTheme t, KeptPalette palette, int index, PickedColour colour,
-          Size size) =>
-      GestureDetector(
-        key: ValueKey('palette-use-${palette.key}-$index'),
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _use(colour),
-        child: HoverMark(
-          swells: true,
-          builder: (context, lit) => Container(
-            width: size.width,
-            height: size.height,
-            decoration: BoxDecoration(
-              color: colour.clipped,
-              borderRadius: BorderRadius.circular(t.tokens.rSm),
-              border: Border.all(color: swatchEdge(t, lit)),
-            ),
-          ),
-        ),
-      );
 
   Widget _plus(LumitTheme t, KeptPalette palette) => _target(
         palette,

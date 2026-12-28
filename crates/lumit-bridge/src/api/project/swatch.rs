@@ -4,8 +4,6 @@ use flutter_rust_bridge::frb;
 
 use super::BridgeSwatch;
 
-const LARGEST: u32 = 4;
-
 impl BridgeSwatch {
     #[frb(ignore)]
     pub(crate) fn of(swatch: &lumit_core::model::Swatch) -> Self {
@@ -16,7 +14,7 @@ impl BridgeSwatch {
             b,
             a,
             name: swatch.name.clone().unwrap_or_default(),
-            size: swatch.size.clamp(1, LARGEST),
+            id: swatch.id,
         }
     }
 
@@ -25,7 +23,7 @@ impl BridgeSwatch {
         lumit_core::model::Swatch {
             colour: lumit_core::model::LinearColour([self.r, self.g, self.b, self.a]),
             name: (!self.name.is_empty()).then(|| self.name.clone()),
-            size: self.size.clamp(1, LARGEST),
+            id: self.id,
         }
     }
 }

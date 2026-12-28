@@ -89,7 +89,8 @@ void main() {
       BridgePalette(
           id: own.id,
           name: 'Scene',
-          colours: [...own.colours, ...own.colours])
+          colours: [...own.colours, ...own.colours],
+          board: const [])
     ]);
     p.state.notifyDocumentChanged();
     await settleFrb(tester);
@@ -168,7 +169,13 @@ void main() {
     addTearDown(() => tester.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null));
     final tile = find.byKey(ValueKey('palette-use-$id-0'));
-    await tester.tap(tile);
+    Future<void> clickOnce() async {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 350)));
+      await tester.tap(tile);
+    }
+
+    await clickOnce();
     await settleFrb(tester);
     expect(fill().g, const BridgeScalar.static_(1));
 
@@ -177,7 +184,7 @@ void main() {
     p.uiState.selectedProperties.value = [
       '${effectPath(layer.internallayerId.toString(), effect.id.toString())}/colour'
     ];
-    await tester.tap(tile);
+    await clickOnce();
     await settleFrb(tester);
     expect(fill().r, const BridgeScalar.static_(1));
     expect(fill().g, const BridgeScalar.static_(0));
@@ -200,7 +207,7 @@ void main() {
     layer.setEffects(effects: stack);
     p.state.notifyDocumentChanged();
     await settleFrb(tester);
-    await tester.tap(tile);
+    await clickOnce();
     await settleFrb(tester);
     List<double> values(BridgeScalar scalar) =>
         [for (final k in (scalar as BridgeScalar_Keyframed).field0) k.value];
@@ -208,14 +215,41 @@ void main() {
     expect(values(fill().g), [0, 0.5]);
     expect(values(fill().b), [0, 0.5]);
 
-    await tester.tap(tile, buttons: kSecondaryButton);
-    final bigger = find.text('Bigger');
-    await settleFrb(tester, until: () => bigger.evaluate().isNotEmpty);
-    await tester.pumpAndSettle();
-    await tester.tap(bigger);
+    stack.single.setValue(
+        id: 'colour',
+        value: const BridgeEffectValue.colour(BridgeColour(
+          r: BridgeScalar.static_(0.5),
+          g: BridgeScalar.static_(0.5),
+          b: BridgeScalar.static_(0.5),
+          a: BridgeScalar.static_(1),
+        )));
+    layer.setEffects(effects: stack);
+    p.state.notifyDocumentChanged();
     await settleFrb(tester);
-    expect(project.projectPalettes().single.colours.map((c) => c.size), [2, 1]);
-    expect(tester.getSize(tile).width,
-        2 * tester.getSize(find.byKey(ValueKey('palette-use-$id-1'))).width);
+    await clickOnce();
+    await tester.tap(tile);
+    await settleFrb(tester);
+    final linked = BridgeColourSpot(owner: effect.id, slot: 'colour');
+    expect(layer.colourLink(spot: linked)?.palette, id);
+    final held = project.projectPalettes().single;
+    project.setProjectPalettes(palettes: [
+      held.replacedBy(const [
+        BridgeSwatch(r: 0, g: 1, b: 0, a: 1, name: ''),
+        BridgeSwatch(r: 0, g: 0, b: 1, a: 1, name: ''),
+      ])
+    ]);
+    p.state.notifyDocumentChanged();
+    await settleFrb(tester);
+    expect(fill().r, const BridgeScalar.static_(0));
+    expect(fill().g, const BridgeScalar.static_(1));
+
+    final before = tester.getSize(tile);
+    final seam = find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        RegExp(r'^board-(row|column)-').hasMatch((w.key! as ValueKey<String>).value));
+    await tester.drag(seam.first, const Offset(40, 40));
+    await settleFrb(tester);
+    expect(tester.getSize(tile), isNot(before));
+    expect(project.projectPalettes().single.board, isNotEmpty);
   }, skip: !engineAvailable);
 }

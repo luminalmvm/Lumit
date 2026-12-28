@@ -11,7 +11,7 @@ import 'project.dart';
 
 // These functions are ignored because they are not marked as `pub`: `empty`, `free_path`, `library`, `of`, `own`, `present`, `put_on`, `read`, `save_in`, `swatch`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PaletteFile`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 Future<List<BridgeSwatch>> coloursOfPicture(
         {required String path, required int count}) =>
@@ -28,6 +28,87 @@ Future<BridgeLibraryPalette> saveLibraryPalette(
 
 Future<void> deleteLibraryPalette({required String path}) =>
     BridgeLib.instance.api.crateApiPalettesDeleteLibraryPalette(path: path);
+
+class BridgeBoardRow {
+  final double height;
+  final Float64List widths;
+
+  const BridgeBoardRow({
+    required this.height,
+    required this.widths,
+  });
+
+  @override
+  int get hashCode => height.hashCode ^ widths.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBoardRow &&
+          runtimeType == other.runtimeType &&
+          height == other.height &&
+          widths == other.widths;
+}
+
+class BridgeColourLink {
+  final UuidValue palette;
+  final UuidValue colour;
+  final double mixR;
+  final double mixG;
+  final double mixB;
+  final double amount;
+
+  const BridgeColourLink({
+    required this.palette,
+    required this.colour,
+    required this.mixR,
+    required this.mixG,
+    required this.mixB,
+    required this.amount,
+  });
+
+  @override
+  int get hashCode =>
+      palette.hashCode ^
+      colour.hashCode ^
+      mixR.hashCode ^
+      mixG.hashCode ^
+      mixB.hashCode ^
+      amount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeColourLink &&
+          runtimeType == other.runtimeType &&
+          palette == other.palette &&
+          colour == other.colour &&
+          mixR == other.mixR &&
+          mixG == other.mixG &&
+          mixB == other.mixB &&
+          amount == other.amount;
+}
+
+class BridgeColourSpot {
+  final UuidValue owner;
+  final String slot;
+
+  const BridgeColourSpot({
+    required this.owner,
+    required this.slot,
+  });
+
+  @override
+  int get hashCode => owner.hashCode ^ slot.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeColourSpot &&
+          runtimeType == other.runtimeType &&
+          owner == other.owner &&
+          slot == other.slot;
+}
 
 class BridgeLibraryPalette {
   final String path;
@@ -54,15 +135,18 @@ class BridgePalette {
   final UuidValue id;
   final String name;
   final List<BridgeSwatch> colours;
+  final List<BridgeBoardRow> board;
 
   const BridgePalette({
     required this.id,
     required this.name,
     required this.colours,
+    required this.board,
   });
 
   @override
-  int get hashCode => id.hashCode ^ name.hashCode ^ colours.hashCode;
+  int get hashCode =>
+      id.hashCode ^ name.hashCode ^ colours.hashCode ^ board.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -71,5 +155,6 @@ class BridgePalette {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
-          colours == other.colours;
+          colours == other.colours &&
+          board == other.board;
 }

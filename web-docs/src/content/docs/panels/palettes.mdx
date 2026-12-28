@@ -55,13 +55,43 @@ library are not undone with the project.
 ## Use a palette
 
 Press **Use colours**, the dropper at the end of the panel's bar, to work from the palettes
-instead of editing them. The colours grow, and a click gives one to the colour property
-selected in the Timeline. A property with keyframes takes a key at the playhead.
+instead of editing them. The colours fill the panel, each with its hex code.
 
-- Drag a colour to move it, within its palette or to another.
-- Right-click a colour for **Bigger** and **Smaller**. The size is kept with the palette.
-- The eye beside a palette's name, shown while **Use colours** is off, sets whether the
-  palette is listed while it is on. Drag over the eyes to change several.
+- Click a colour to give it to the colour property selected in the Timeline. A property with
+  keyframes takes a key at the playhead.
+- With no colour property selected, the click changes the fill of the selected layers: a
+  **Fill** effect, or else the fill of a shape, a text or a solid.
+- Drag the line between two colours, or the corner where they meet, to resize them.
+- Drag a colour onto a side of another to place it there.
+- Double-click a colour to [link](#link-colours) the selection to it.
+
+The sizes and places are kept with the palette. Several palettes share the height of the
+panel. The eye beside a palette's name, shown while **Use colours** is off, sets whether the
+palette is listed while it is on. Drag over the eyes to change several.
+
+## Link colours
+
+A linked colour follows its palette. Change the colour in the palette and everything linked
+to it changes with it, in every composition, in one undo step.
+
+1. Turn on **Use colours**.
+2. Select a colour property, or a layer with a fill.
+3. Double-click a colour of the palette. A chain marks the colour the selection is linked to.
+
+**Mix with**, at the foot of the panel, mixes another colour into the linked one, by a
+percentage. For a shadow, link it to the same colour as the object and mix in some black:
+when the palette goes from red to green, the shadow becomes a darker green.
+
+To change to another palette, right-click it and choose **Use for linked colours**. Each
+linked colour takes the one in the same place of that palette.
+
+The chain button beside **Mix with** unlinks the selection and keeps its colour. Giving a
+linked property another colour, or a keyframe, also unlinks it. Linking to a library palette
+adds a copy of it to the project first.
+
+A colour with keyframes can't be linked, nor can an effect on a clip, a gradient's middle
+stops or a solid's own colour. For a solid, add a **Fill** effect and link that. Linked
+colours on a locked layer stay as they are.
 
 Every [colour picker](/panels/effect-controls/#the-colour-picker) also lists the palettes of the
 project and the library. Choose one, then click a colour to apply it. The picker opens on

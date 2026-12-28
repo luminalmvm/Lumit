@@ -542,6 +542,11 @@ pub enum Op {
         layer: Uuid,
         camera: Option<Uuid>,
     },
+    SetLayerColourLinks {
+        comp: Uuid,
+        layer: Uuid,
+        links: Vec<crate::palette::links::ColourLink>,
+    },
     SetTextDocument {
         comp: Uuid,
         layer: Uuid,
@@ -1114,6 +1119,7 @@ impl Op {
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
             Op::SetCompBackground { .. } => "Composition background",
             Op::SetTextDocument { .. } => "Edit text",
+            Op::SetLayerColourLinks { .. } => "Edit palettes",
             Op::EditCaptions { edit, .. } => edit.name(),
             Op::SetWorkArea { .. } => "Set work area",
             Op::SetCompMarkers { .. } => "Edit composition markers",
@@ -1911,6 +1917,19 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             Ok(Op::SetCompBackground {
                 comp: *comp,
                 background: previous,
+            })
+        }
+        Op::SetLayerColourLinks { comp, layer, links } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let l = (c.layers.iter_mut())
+                .find(|l| l.id == *layer)
+                .ok_or(OpError::UnknownLayer)?;
+            let previous = crate::palette::links::of(l);
+            crate::palette::links::put(l, links);
+            Ok(Op::SetLayerColourLinks {
+                comp: *comp,
+                layer: *layer,
+                links: previous,
             })
         }
         Op::SetTextDocument {

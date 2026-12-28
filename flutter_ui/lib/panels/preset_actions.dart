@@ -446,7 +446,7 @@ Future<bool> addPresetPalette(LumitState app, LibraryPreset item) async {
     project.setProjectPalettes(palettes: [
       for (final p in held)
         answer == SamePalette.replace && p.key == same!.key
-            ? p.palette.holding(colours)
+            ? p.palette.replacedBy(colours)
             : p.palette,
       if (answer != SamePalette.replace)
         freshPalette(
