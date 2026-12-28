@@ -149,7 +149,7 @@ fn made_once(ctx: &lumit_gpu::GpuContext, f: &impl Fn() -> wgpu::Texture) -> (Ve
     (px, after.saturating_sub(before))
 }
 
-fn realiser<'a>(
+pub(super) fn realiser<'a>(
     shared: &'a lumit_gpu::test_support::Lease,
     lut_cache: &'a std::cell::RefCell<crate::fxops::LutCache>,
     fx_cache: &'a std::cell::RefCell<crate::fxops::FxCache>,

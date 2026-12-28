@@ -208,6 +208,7 @@ pub fn shading_material(
         encoded,
         accepts_shadows: shadows(m.accepts_shadows),
         casts_shadows: shadows(m.casts_shadows),
+        shadow_sides: None,
         transmission: pct(&m.light_transmission).min(1.0),
         unlit: !layer.switches.accepts_lights,
         reflection: pct(&m.reflection).min(1.0),
@@ -240,9 +241,9 @@ pub(crate) fn caster_plane(
     tex: &wgpu::Texture,
     l: &crate::draw::CompLayerDraw,
     g: (f32, f32),
-) -> lumit_gpu::fx::lighting::CasterPlane {
+) -> lumit_gpu::fx::lighting::casters::CasterPlane {
     let world = crate::realise::placed_in_3d(tex, l, g).world();
-    lumit_gpu::fx::lighting::CasterPlane {
+    lumit_gpu::fx::lighting::casters::CasterPlane {
         origin: world.col(3).truncate().to_array(),
         u: world.col(0).truncate().to_array(),
         v: world.col(1).truncate().to_array(),
