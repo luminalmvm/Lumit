@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/asset_preview_frame.dart';
+import 'package:lumit_flutter/panels/preset_library.dart';
+import 'package:lumit_flutter/panels/preset_preview_engine.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/folder.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -300,6 +302,14 @@ void main() {
     final clip = project.importFootage(
         path: File('../web/src/assets/projects/stack.mp4').absolute.path);
     final sound = project.importFootage(path: _sound('take.wav'));
+    final comp = project.newComposition(name: 'Scene');
+    comp.addFootageLayer(footage: sound);
+    p.uiState
+      ..setSelectedComp(comp)
+      ..model.refresh()
+      ..setSelection(comp.getLayers());
+    final previews = PresetPreviews(p.uiState);
+    addTearDown(previews.dispose);
     await show(tester, (state: p.state, uiState: p.uiState));
     final play = _key('project-preview-play');
     await press(tester, 'project-row-${clip.internalid}');
@@ -309,25 +319,35 @@ void main() {
     await tester.pump();
     await tester.tap(play);
     await tester.pump(const Duration(milliseconds: 100));
-    expect(p.uiState.stopProjectPreview, isNotNull);
+    expect(p.uiState.stopAudioPreview, isNotNull);
     await mouse.removePointer();
     await tester.pump();
-    expect(p.uiState.stopProjectPreview, isNotNull);
+    expect(p.uiState.stopAudioPreview, isNotNull);
     p.uiState.openFootageView(clip);
     await tester.pump();
-    expect(p.uiState.stopProjectPreview, isNull);
+    expect(p.uiState.stopAudioPreview, isNull);
     await tester.tap(play);
     await tester.pump();
-    expect(p.uiState.stopProjectPreview, isNotNull);
+    expect(p.uiState.stopAudioPreview, isNotNull);
     await press(tester, 'project-row-${sound.internalid}');
-    expect(p.uiState.stopProjectPreview, isNull);
+    expect(p.uiState.stopAudioPreview, isNull);
     await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
     await tester.tap(play);
     await tester.pump();
-    expect(p.uiState.stopProjectPreview, isNotNull);
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    final audition = Object();
+    previews.audition(
+        audition, const LibraryPreset('Dry', 'dry', PresetKind.audio),
+        processed: false);
+    await tester.pump();
+    expect(previews.owns(audition), isTrue);
     await tester.tap(play);
     await tester.pump();
-    expect(p.uiState.stopProjectPreview, isNull);
+    expect(previews.owns(audition), isFalse);
+    expect(p.uiState.stopAudioPreview, isNotNull);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopAudioPreview, isNull);
   });
 
   testWidgets('a narrow panel puts the folders in a menu', (tester) async {

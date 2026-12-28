@@ -1293,7 +1293,7 @@ class LumitUiState extends ChangeNotifier {
     // that ever appeared during playback.
     previewProgress.stop();
     audioNotices.restart();
-    stopProjectPreview?.call();
+    stopAudioPreview?.call();
     _playFrom(comp, playheadFrame.value);
     playing.value = true;
   }
@@ -4487,7 +4487,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   ViewerSurface? _beginSource(String? item) {
-    stopProjectPreview?.call();
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4532,7 +4532,7 @@ class LumitUiState extends ChangeNotifier {
   /// before. Nothing without a source view on screen.
   void openFootageViewAt(FootageReference footage, BridgeRational at,
       {BridgeRational? markIn, BridgeRational? markOut}) {
-    stopProjectPreview?.call();
+    stopAudioPreview?.call();
     _sourceRequest++;
     if (sourcePlaying.value) sourcePlayToggle?.call();
     showSourceView();
@@ -4753,7 +4753,7 @@ class LumitUiState extends ChangeNotifier {
   VoidCallback? sourcePlayToggle;
 
   VoidCallback? sourceStop;
-  VoidCallback? stopProjectPreview;
+  VoidCallback? stopAudioPreview;
 
   final ValueNotifier<bool> sourcePlaying = ValueNotifier(false);
 

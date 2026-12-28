@@ -344,7 +344,7 @@ class _AssetTileState extends State<_AssetTile>
     final footage = source.footage;
     if (info == null || footage == null) return;
     final ui = context.read<LumitUiState>();
-    ui.stopProjectPreview?.call();
+    ui.stopAudioPreview?.call();
     if (ui.playing.value) ui.stopPlayback();
     if (ui.sourcePlaying.value) ui.sourcePlayToggle?.call();
     _sound = _heard = false;
@@ -355,7 +355,7 @@ class _AssetTileState extends State<_AssetTile>
     }
     if (audio && !_sound) return;
     _owner = ui;
-    ui.stopProjectPreview = _stop;
+    ui.stopAudioPreview = _stop;
     _generation++;
     seek(null);
     (_ticker ??= createTicker(_tick)).start();
@@ -366,7 +366,7 @@ class _AssetTileState extends State<_AssetTile>
     final ui = _owner;
     if (ui == null) return;
     _owner = null;
-    ui.stopProjectPreview = null;
+    ui.stopAudioPreview = null;
     _ticker?.stop();
     if (_sound) audioStop();
     _generation++;
@@ -1205,7 +1205,7 @@ class _AudioSkimState extends State<_AudioSkim> {
         if (width <= 0 ||
             owner.playing.value ||
             owner.sourcePlaying.value ||
-            owner.stopProjectPreview != null) {
+            owner.stopAudioPreview != null) {
           _stop();
           return;
         }
