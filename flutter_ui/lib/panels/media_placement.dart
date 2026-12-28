@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import '../main.dart';
+import '../shell/lottie_import_frb.dart';
 import 'timeline_drop.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/footage.dart';
@@ -86,6 +87,22 @@ Future<List<FootageReference>> importLibraryFiles(
   return [
     for (final path in files)
       if (byPath[key(path)] case final item?) item
+  ];
+}
+
+Future<List<ItemReference>> addLibraryFiles(
+    BuildContext context, LumitState app, List<String> files,
+    {FolderReference? parent}) async {
+  final comps = <CompositionReference>[];
+  var footage = const <FootageReference>[];
+  await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, files, front: false, comps: comps);
+    if (rest.isNotEmpty) footage = await importLibraryFiles(app, rest, parent: parent);
+    return comps.isNotEmpty || footage.isNotEmpty;
+  });
+  return [
+    ...comps.map(ItemReference.composition),
+    ...footage.map(ItemReference.footage),
   ];
 }
 

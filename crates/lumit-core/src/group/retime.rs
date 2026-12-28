@@ -176,20 +176,20 @@ impl<'a> GroupClocks<'a> {
         at: &Moment,
         t: f64,
     ) -> (Cow<'c, Composition>, f64) {
-        let off = self.taken_off(at.on);
-        if !off.is_empty() {
-            let own = self.on_clock(comp, at.on);
-            let camera = own.active_camera(at.time).map(|camera| camera.id);
-            let along = camera.is_some_and(|id| {
-                let held = self.groups(id);
-                off.iter()
-                    .all(|o| held.iter().any(|group| group.id == o.id))
-            });
-            if along {
-                return (own, at.time);
-            }
+        let (off, beside) = (self.taken_off(at.on), at.beside(t));
+        if off.is_empty() {
+            return (Cow::Borrowed(comp), beside);
         }
-        (Cow::Borrowed(comp), at.beside(t))
+        let seen = still_with(comp, beside, |layer| {
+            let held = self.groups(layer);
+            let along = |o: &&LayerGroup| held.iter().any(|group| group.id == o.id);
+            if off.iter().all(along) {
+                self.comp_time_at(layer, at)
+            } else {
+                self.comp_time(layer, beside)
+            }
+        });
+        (Cow::Owned(seen), beside)
     }
 }
 
@@ -217,11 +217,16 @@ pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
     if clocks.is_empty() {
         return Cow::Borrowed(comp);
     }
+    Cow::Owned(still_with(comp, t, |layer| clocks.comp_time(layer, t)))
+}
+
+fn still_with(comp: &Composition, t: f64, own_time: impl Fn(Uuid) -> f64) -> Composition {
     let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
     let mut still = comp.clone();
     for (layer, own) in still.layers.iter_mut().zip(&comp.layers) {
-        let shown = clocks.in_span(own, t);
-        let by = t - clocks.comp_time(own.id, t);
+        let time = own_time(own.id);
+        let shown = own.occupies_time(time);
+        let by = t - time;
         let moved = |at: Rational| grid(by).and_then(|by| at.checked_add(by).ok());
         let (Some(start), Some(from), Some(to)) = (
             moved(own.start_offset.0),
@@ -239,7 +244,7 @@ pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
         }
     }
     still.groups.iter_mut().for_each(|g| g.retime = None);
-    Cow::Owned(still)
+    still
 }
 
 #[must_use]

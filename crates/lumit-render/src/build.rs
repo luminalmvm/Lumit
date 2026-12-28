@@ -682,11 +682,15 @@ fn comp_walk(
     // and every render comes through here before a driver is asked.
     lumit_core::text::install_words_box(lumit_text::words_box);
     lumit_core::text::install_glyph_middles(lumit_text::glyph_middles);
+    let moment = lumit_core::group::retime::Moment {
+        time: t_comp,
+        on: with.on,
+    };
     let _on = lumit_core::expression::OnLayer::at(
         lumit_core::model::comp_context(doc, comp, t_comp),
         t_comp,
     )
-    .on_frame(with.on.map(|_| (comp.id, frame_t)));
+    .rebuilt(comp.id, frame_t, moment);
     let comp = &*lumit_core::expression::content::settled(doc, comp, t_comp);
     // The frame's own pixels, for a probe at another moment to find its clip in.
     let frame_pixels = pixels_by_layer;
@@ -695,7 +699,9 @@ fn comp_walk(
     let filed_t = frame_t;
     let frame_t = with.on.map_or(frame_t, |on| on.frame);
     let seen = with.seen_through.filter(|_| spliced).unwrap_or_else(|| {
-        raster_scale::Seen::own(crate::track::camera_pose(doc, comp, t_comp), comp)
+        let stored = doc.comp(comp.id).unwrap_or(comp);
+        let (seen, at) = GroupClocks::new(stored).seen_then(stored, &moment, filed_t);
+        raster_scale::Seen::own(crate::track::camera_pose(doc, &seen, at), comp)
             .magnified(with.magnified)
     });
     let seen_through = seen.camera;

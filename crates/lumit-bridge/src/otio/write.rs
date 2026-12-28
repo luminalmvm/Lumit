@@ -33,6 +33,14 @@ pub(crate) fn prepare(
     {
         issues.insert((Issue::Mix, comp.name.clone()));
     }
+    for group in &comp.groups {
+        if group.retime.is_some() {
+            issues.insert((Issue::Retime, group.name.clone()));
+        }
+        if !group.effects.is_empty() {
+            issues.insert((Issue::Picture, group.name.clone()));
+        }
+    }
     let mut video = Vec::new();
     let mut audio = Vec::new();
     for layer in &comp.layers {
@@ -41,11 +49,12 @@ pub(crate) fn prepare(
             issues.insert((Issue::Omitted, layer.name.clone()));
             continue;
         }
-        let track = track(doc, comp, layer, &mut issues, progress)?;
+        let mut written = tracks(doc, comp, layer, &mut issues, progress)?;
         if layer.audio_only {
-            audio.push(track);
+            audio.append(&mut written);
         } else {
-            video.push(track);
+            written.reverse();
+            video.append(&mut written);
         }
     }
     let mut tracks: Vec<Value> = video.into_iter().rev().chain(audio).collect();
@@ -128,13 +137,13 @@ fn loses_picture(comp: &Composition, layer: &Layer) -> bool {
         || layer.interpolation != Default::default()
 }
 
-fn track(
+fn tracks(
     doc: &Document,
     comp: &Composition,
     layer: &Layer,
     issues: &mut Issues,
     progress: &mut Progress<'_>,
-) -> Result<Value> {
+) -> Result<Vec<Value>> {
     let (clips, native) = match &layer.kind {
         LayerKind::Sequence { clips } => (clips.as_slice(), None),
         _ => (&[][..], lumit_core::sequence::placement::from_layer(layer)?),
@@ -194,6 +203,41 @@ fn track(
         }
     }
     spans.sort_by_key(|span| span.start);
+    let mut lanes: Vec<Vec<Span>> = vec![Vec::new()];
+    for span in spans {
+        let follows = |lane: &Vec<Span>| match lane.as_slice() {
+            [.., before, last] => before.end <= span.start && last.end <= span.end,
+            [last] => last.end <= span.end,
+            [] => true,
+        };
+        match lanes.iter().position(follows) {
+            Some(lane) => lanes[lane].push(span),
+            None => lanes.push(vec![span]),
+        }
+    }
+    let mut markers = marker_list(
+        &layer.markers,
+        layer.start_offset.0,
+        comp.frame_rate,
+        progress,
+    )?;
+    let mut tracks = Vec::with_capacity(lanes.len());
+    for spans in &lanes {
+        let markers = std::mem::take(&mut markers);
+        tracks.push(track(doc, comp, layer, spans, markers, issues, progress)?);
+    }
+    Ok(tracks)
+}
+
+fn track(
+    doc: &Document,
+    comp: &Composition,
+    layer: &Layer,
+    spans: &[Span<'_>],
+    markers: Vec<Value>,
+    issues: &mut Issues,
+    progress: &mut Progress<'_>,
+) -> Result<Value> {
     let mut children = Vec::new();
     let mut cursor = Rational::ZERO;
     let mut preceding = None;
@@ -245,7 +289,7 @@ fn track(
     Ok(json!({
         "OTIO_SCHEMA": "Track.1", "metadata": {}, "name": layer.name,
         "kind": if layer.audio_only { "Audio" } else { "Video" },
-        "source_range": null, "effects": [], "markers": marker_list(&layer.markers, layer.start_offset.0, comp.frame_rate, progress)?,
+        "source_range": null, "effects": [], "markers": markers,
         "enabled": if layer.audio_only { layer.switches.audible } else { layer.switches.visible },
         "color": null, "children": children,
     }))

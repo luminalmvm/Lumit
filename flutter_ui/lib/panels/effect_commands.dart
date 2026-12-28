@@ -666,15 +666,14 @@ class EffectCommands {
                 if (box == null && !inputs && group == null && info.nodeGraphComp != null)
                   row('independent', l10n.graphMakeIndependent,
                       () => detachGraph(context, comp, layer.forGraph(clip), id),
-                      enabled: !locked, ticked: false),
+                      enabled: !locked),
                 if ((onStack || clip != null) && !style && !material && !inputs)
                   box == null
                       ? row(
                           'reveal-graph',
                           l10n.fxMenuRevealGraph,
                           () => ui.revealBox(
-                              layer.forGraph(clip), BridgeNodeRef.effect(info.id)),
-                          ticked: false)
+                              layer.forGraph(clip), BridgeNodeRef.effect(info.id)))
                       : row('reveal-controls', l10n.graphRevealEffect,
                           () => ui.revealEffectCard(layer, info.id)),
               ],

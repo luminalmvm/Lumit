@@ -1,4 +1,5 @@
 use super::{sweep_of, swept, turn, Clip, EffectInstance, EffectValue, Side, Sweep};
+use crate::model::{Layer, LayerKind};
 use crate::sequence::{opacity, FadeShape};
 
 pub struct Pair<'a> {
@@ -36,7 +37,10 @@ pub fn gain(clip: &Clip, end: bool, fraction: f64, shape: FadeShape) -> f64 {
     }
 }
 
-pub fn append(stack: &mut Vec<EffectInstance>, clip: &Clip, lt: f64) {
+pub fn append(stack: &mut Vec<EffectInstance>, layer: &Layer, clip: &Clip, lt: f64) {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return;
+    };
     if empty(&clip.edges) {
         return;
     }
@@ -53,7 +57,16 @@ pub fn append(stack: &mut Vec<EffectInstance>, clip: &Clip, lt: f64) {
             (local, &clip.fade_in)
         };
         let duration = fade.seconds.to_f64().min(span);
-        if elapsed < 0. || elapsed >= duration || duration <= 0. {
+        let at = if end {
+            clip.place_end()
+        } else {
+            clip.place_start
+        };
+        if elapsed < 0.
+            || elapsed >= duration
+            || duration <= 0.
+            || clips.index().joined(clips, clip, at, !end)
+        {
             continue;
         }
         let (w, h) = clip.placement.as_ref().map_or((1920., 1080.), |p| p.source);
@@ -87,5 +100,42 @@ pub fn append(stack: &mut Vec<EffectInstance>, clip: &Clip, lt: f64) {
         };
         crate::preset::shift_keys(std::slice::from_mut(&mut out), clip.place_start);
         stack.push(out);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::sequence::ClipSource;
+    use crate::time::Rational;
+
+    #[test]
+    fn an_edge_under_another_clip_draws_nothing_once_that_clip_ends() {
+        let secs = |n| Rational::new(n, 1).unwrap();
+        let clip = |from, to| {
+            let source = ClipSource::Comp(uuid::Uuid::now_v7());
+            Clip::new(
+                source,
+                secs(0),
+                secs(to - from),
+                secs(from),
+                secs(to - from),
+            )
+        };
+        let mut wiped = clip(3, 8);
+        wiped.fade_in.seconds = secs(2);
+        wiped.edges[0] = crate::fx::builtins::instantiate("glow").map(Box::new);
+        let drawn = |clips: Vec<Clip>| {
+            let kind = LayerKind::Sequence {
+                clips: clips.into(),
+            };
+            let layer = crate::edits::base_layer("Row".into(), kind, secs(8), Default::default());
+            let mut stack = Vec::new();
+            append(&mut stack, &layer, &wiped, 4.5);
+            stack.len()
+        };
+        assert_eq!(drawn(vec![wiped.clone()]), 1);
+        assert_eq!(drawn(vec![clip(0, 4), wiped.clone()]), 0);
     }
 }
