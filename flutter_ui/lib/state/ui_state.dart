@@ -2376,12 +2376,15 @@ class LumitUiState extends ChangeNotifier {
             _floats(workspace.ownDock) ||
             _floats(mine))) {
       _applyDock(mine,
-          (d) => workspace.showOwnDock(d, user: mine?[setupWorkspace]));
+          (d) => workspace.showOwnDock(d,
+              user: mine?[setupWorkspace], saved: mine?[setupPreset]));
     }
     if (remembered != null &&
         (workspace.dock.windows.isNotEmpty || _floats(remembered))) {
       _applyDock(remembered,
-          (d) => workspace.showDock(d, user: remembered[setupWorkspace]));
+          (d) => workspace.showDock(d,
+              user: remembered[setupWorkspace],
+              saved: remembered[setupPreset]));
     } else {
       // The one on screen stays, so it is the one for these displays now.
       // Not with nothing remembered for them: a window's place on a display
@@ -7042,7 +7045,7 @@ class LumitUiState extends ChangeNotifier {
         viewerLayout: views.toWorkspaceJson(),
         selectedLayer: selectedLayer.value?.internallayerId.toString(),
         dock: workspace.dock.toJson(),
-        preset: workspace.activePreset?.name ?? '',
+        preset: _presetOnFile,
         userWorkspace: workspace.activeUserWorkspace,
         borrowed: workspace.borrowed,
         setupDocks: _sessionSetupDocks(),
@@ -7069,6 +7072,10 @@ class LumitUiState extends ChangeNotifier {
         folds: folds.toJson());
   }
 
+  String get _presetOnFile => workspace.borrowed
+      ? workspace.activePreset?.name ?? ''
+      : workspace.presetOnFile;
+
   Map<String, Map<String, dynamic>> _projectSetupDocks() {
     final path = _app.project?.path();
     final session = path == null ? null : workspace.sessionFor(path);
@@ -7085,6 +7092,7 @@ class LumitUiState extends ChangeNotifier {
         : rememberSetupDock(before, setup, {
             ...workspace.dock.toJson(),
             setupWorkspace: workspace.activeUserWorkspace ?? '',
+            setupPreset: _presetOnFile,
           });
   }
 
@@ -7243,7 +7251,7 @@ class LumitUiState extends ChangeNotifier {
               ? forSetup
               : session.dock;
       final same = jsonEncode(bareSetupDock(dock)) == jsonEncode(session.dock);
-      final preset = same ? session.preset : null;
+      final preset = same ? session.preset : dock?[setupPreset];
       _applyDock(
           dock,
           here == null || here.borrowed
