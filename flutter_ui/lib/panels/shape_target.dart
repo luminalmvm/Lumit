@@ -1,3 +1,5 @@
+import 'dart:ui' show Offset;
+
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -8,10 +10,12 @@ import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_time.dart';
+import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../state/staged_edit.dart';
 import '../state/tools.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
-import 'layer_fold_frb.dart' show ShapeValue, shapeItemWith, stillColour;
+import 'layer_fold_frb.dart'
+    show ShapeValue, shapeItemWith, shapeOutlineAsFill, shapeOutlineFrom, stillColour;
 import 'shape_entries.dart';
 
 typedef ShapeTarget = ({
@@ -234,3 +238,38 @@ void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) 
     }
   });
 }
+
+BridgeShapeItem shapeAimed(BridgeShapeItem i, int kind) {
+  final aimed = i.gradientStartX != const BridgeScalar.static_(0) ||
+      i.gradientEndX != const BridgeScalar.static_(0) ||
+      i.gradientStartY != const BridgeScalar.static_(0) ||
+      i.gradientEndY != const BridgeScalar.static_(0);
+  if (kind == 0 || aimed) return shapeItemWith(i, gradient: kind);
+  final box = shapeContentsRect(
+      [BridgeShapeEntry(depth: 0, kind: BridgeShapeEntryKind.item(i))]);
+  if (box == null) return shapeItemWith(i, gradient: kind);
+  final (start, end) = kind == 2 || kind == 4
+      ? (box.center, Offset(box.right, box.center.dy))
+      : (Offset(box.center.dx, box.top), Offset(box.center.dx, box.bottom));
+  return shapeItemWith(
+    i,
+    gradient: kind,
+    gradientStartX: BridgeScalar.static_(start.dx),
+    gradientStartY: BridgeScalar.static_(start.dy),
+    gradientEndX: BridgeScalar.static_(end.dx),
+    gradientEndY: BridgeScalar.static_(end.dy),
+  );
+}
+
+BridgeShapeItem shapeNextGradient(BridgeShapeItem item,
+    {required bool outline}) {
+  final order = outline ? const [0, 1, 2, 4, 3] : const [0, 1, 2, 4];
+  final now = outline ? item.strokeGradient?.kind ?? 0 : item.gradient;
+  final next = order[(order.indexOf(now) + 1) % order.length];
+  return outline
+      ? shapeOutlineFrom(item, shapeAimed(shapeOutlineAsFill(item), next))
+      : shapeAimed(item, next);
+}
+
+ShapeEdit nextGradientEdit({required bool outline}) =>
+    (item, comp, frame) => shapeNextGradient(item, outline: outline);

@@ -722,6 +722,17 @@ void main() {
       expect(layer.getShapeContents().modifiers.first.kind,
           const BridgeShapeModifierKind.offset(BridgeScalar.static_(-4)));
 
+      final fill =
+          find.byKey(ValueKey<String>('tl-shape-fillColour-$itemId'));
+      await tester.ensureVisible(fill);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      await tester.tap(fill);
+      await tester.pumpAndSettle();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      expect(item().gradient, 2);
+
       await tester
           .tap(find.byKey(ValueKey<String>('tl-shape-gradient-$itemId')));
       await tester.pumpAndSettle();

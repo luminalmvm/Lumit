@@ -35,6 +35,7 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../main.dart';
 import '../panels/shape_target.dart';
+import '../widgets/alt_click.dart';
 import '../panels/viewer_paint.dart' show brushShapeLabel;
 import '../state/dock.dart';
 import '../state/settings.dart' show ToolBarPosition;
@@ -941,6 +942,9 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           label: l10n.toolFill,
           colour: paint.fill,
           resetTo: ToolColour.white,
+          onAltClick: target == null || !paint.fillOn
+              ? null
+              : () => _commit(ui, targets, nextGradientEdit(outline: false)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, fill: colour)
               : _commit(ui, targets, fillColourEdit(colour)),
@@ -958,6 +962,9 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
           label: l10n.toolStroke,
           colour: paint.stroke,
           resetTo: ToolColour.black,
+          onAltClick: target == null || !paint.strokeOn
+              ? null
+              : () => _commit(ui, targets, nextGradientEdit(outline: true)),
           onPicked: (colour) => target == null
               ? tools.setPaint(group, stroke: colour)
               : _commit(ui, targets, strokeColourEdit(colour)),
@@ -1066,8 +1073,10 @@ class _Swatch extends StatelessWidget {
   final VoidCallback? onClosed;
 
   final ToolColour resetTo;
+  final VoidCallback? onAltClick;
 
   const _Swatch({
+    this.onAltClick,
     required this.label,
     required this.colour,
     required this.onPicked,
@@ -1189,11 +1198,12 @@ class _Swatch extends StatelessWidget {
       ),
     );
     if (!split) return picker;
+    final kinds = AltClick(onAltClick: onAltClick, child: picker);
     return Row(
       children: [
         _label(t),
         const SizedBox(width: 5),
-        picker,
+        kinds,
       ],
     );
   }
