@@ -1,13 +1,15 @@
 use super::{err_json, to_export_spec, with_format_extension, BridgeExportSpec};
 use lumit_render::export::{ExportEvent, ExportHandle};
+use lumit_render::retained::ExportAnalyses;
 use serde_json::json;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 mod activity;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod history;
+pub(crate) mod snapshots;
 
 fn changed() {
     #[cfg(not(target_arch = "wasm32"))]
@@ -47,6 +49,7 @@ struct Item {
     id: u32,
     comp_name: String,
     source: Source,
+    kept: Option<Arc<ExportAnalyses>>,
     comp: Uuid,
     /// The dialogue's fields as they stood when this was queued — the
     /// *when done* ticks included, which is why the queue can honour them
@@ -340,6 +343,7 @@ fn add(
     };
     guard.queue.push(Item {
         id,
+        kept: None,
         comp_name,
         source,
         comp,
@@ -573,68 +577,6 @@ pub(super) fn queue_spec(id: u32) -> Option<BridgeExportSpec> {
         .map(|item| item.spec.clone())
 }
 
-pub(crate) fn has_edits(
-    id: u32,
-    comp: Uuid,
-    doc: &std::sync::Arc<lumit_core::model::Document>,
-) -> bool {
-    let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-    guard.queue.iter().any(|item| item.id == id && item.comp == comp &&
-        matches!(&item.source,Source::Document(before) if !std::sync::Arc::ptr_eq(before,doc)))
-}
-
-pub(crate) fn update_snapshot(
-    id: u32,
-    comp: Uuid,
-    doc: std::sync::Arc<lumit_core::model::Document>,
-    restart: bool,
-) -> bool {
-    let Some(source) = doc.comp(comp) else {
-        return false;
-    };
-    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-    let Some(index) = guard.queue.iter().position(|item| item.id == id) else {
-        return false;
-    };
-    let item = &guard.queue[index];
-    let Source::Document(previous) = &item.source else {
-        return false;
-    };
-    if item.comp != comp || item.group.is_some() || !item.version.is_empty() {
-        return false;
-    }
-    match item.state {
-        ItemState::Waiting if !restart => {}
-        #[cfg(not(target_arch = "wasm32"))]
-        ItemState::Running
-            if guard.current == Some(id)
-                && item.paused
-                && super::export_format(&item.spec.codec)
-                    .is_ok_and(|format| format.resumable()) =>
-        {
-            let Some(handle) = &guard.handle else {
-                return false;
-            };
-            if restart {
-                if !handle.restart_with(doc.clone()) {
-                    return false;
-                }
-            } else if std::sync::Arc::ptr_eq(previous, &doc) {
-                handle.hold(false);
-            } else if !handle.resume_with(doc.clone(), Some(crate::framecache::disk::free_bytes)) {
-                return false;
-            }
-            guard.queue[index].paused = false;
-        }
-        _ => return false,
-    }
-    let item = &mut guard.queue[index];
-    item.comp_name.clone_from(&source.name);
-    item.source = Source::Document(doc);
-    changed();
-    true
-}
-
 pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> Result<(), String> {
     if out_path.trim().is_empty() {
         return Err("export: no output path".to_owned());
@@ -698,6 +640,7 @@ pub(super) fn queue_document_for_test(
 pub(super) fn queue_done_for_test(id: u32) {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     for item in guard.queue.iter_mut().filter(|item| item.id == id) {
+        item.kept = None;
         item.state = ItemState::Done {
             seconds: 0,
             bytes: 0,
@@ -730,12 +673,18 @@ fn pump(run: &mut Run) {
             break;
         };
         let item = &run.queue[index];
+        let kept = item.kept.clone();
         let (comp, spec, out_path, id) =
             (item.comp, item.spec.clone(), item.out_path.clone(), item.id);
         changed();
         let launched = match &item.source {
-            Source::Document(doc) => versioned(doc, &item.version)
-                .and_then(|doc| launch(run, &doc, comp, &spec, &out_path)),
+            Source::Document(doc) => versioned(doc, &item.version).and_then(|doc| {
+                let mut start = || launch(run, &doc, comp, &spec, &out_path);
+                match kept {
+                    Some(analyses) => analyses.with(start),
+                    None => start(),
+                }
+            }),
             Source::Job { folder, .. } => super::child::start(folder).map(|child| {
                 run.child = Some(child);
                 run.state = State::Running {
@@ -745,6 +694,7 @@ fn pump(run: &mut Run) {
                 };
             }),
         };
+        run.queue[index].kept = None;
         match launched {
             Ok(()) => {
                 run.queue[index].state = ItemState::Running;
@@ -829,6 +779,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
     let again = Item {
         id: new,
         comp_name: was.comp_name.clone(),
+        kept: None,
         source: Source::Document(doc),
         comp: was.comp,
         spec: was.spec.clone(),

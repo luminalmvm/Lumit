@@ -758,7 +758,7 @@ impl CompositionReference {
         if !lumit_render::decode::addon_needs(&document).is_empty() {
             return Err(BridgeError::AddonMissing);
         }
-        Ok(crate::export::driving::update_snapshot(
+        Ok(crate::export::driving::snapshots::update_snapshot(
             id, self.id, document, false,
         ))
     }

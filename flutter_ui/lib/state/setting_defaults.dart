@@ -88,6 +88,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-easing-in-popup': i.easingInPopup,
     'settings-quantise-sound': i.quantiseSound,
     'settings-freeze-keeps-sound': i.cutFreezeKeepsSound,
+    'settings-transition-duration': i.transitionSeconds,
     'settings-default-transition': i.cutDefaultTransition,
     'settings-right-click-node-search': i.rightClickOpensNodeSearch,
     'settings-tab-node-search': i.tabOpensNodeSearch,

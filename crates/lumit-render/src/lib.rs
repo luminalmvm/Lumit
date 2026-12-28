@@ -121,6 +121,7 @@ mod projection;
 pub mod proxy;
 pub mod puppet;
 pub mod realise;
+pub mod retained;
 pub mod roto;
 pub mod sent;
 pub mod shader_cache;

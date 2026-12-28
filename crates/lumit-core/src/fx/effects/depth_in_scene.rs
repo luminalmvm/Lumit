@@ -94,14 +94,10 @@ impl EffectDef for DepthInSceneDef {
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        let context = &cx.context;
-        let ppm = context
-            .comp
-            .and_then(|id| context.document.comp(id))
-            .map_or(
-                crate::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
-                |comp| comp.px_per_metre(context.comp_time),
-            );
+        let ppm = cx.context.scene().map_or(
+            crate::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
+            |(comp, t)| comp.px_per_metre(t),
+        );
         push(DepthInScene::DERIVED_PX_PER_METRE, Value::Float(ppm as f32));
     }
 }

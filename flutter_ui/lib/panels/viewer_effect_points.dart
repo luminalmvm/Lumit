@@ -99,7 +99,8 @@ LayerBox? viewerTransformEffect(
     }
     final index = effects.indexWhere(chosen);
     if (index < 0 || box.map.projected) continue;
-    final time = timeOfFrame(comp, frame);
+    final on = onClock(comp, row);
+    final time = timeOfFrame(on, frame);
     var parent = box.map;
     var bounds = box.bounds;
     if (box.placement case final artwork?) {
@@ -129,7 +130,7 @@ LayerBox? viewerTransformEffect(
           map: map, transform: tf, bounds: bounds,
           frameBounds: box.placement == null ? box.frameBounds : null,
           draggable: true, scalable: true,
-          rotationDegrees: scalarValueAt(tf.rotation, comp, frame) ?? 0,
+          rotationDegrees: scalarValueAt(tf.rotation, on, frame) ?? 0,
         );
       }
       parent = map;
@@ -725,11 +726,12 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       final box = boxes[entry.layer.internallayerId];
       if (box == null) return;
       final layerId = target.path;
+      final comp = onClock(widget.comp, entry.layer);
       final picture = clip?.placementTransform;
       final size = picture == null ? box.bounds : Size(picture.width, picture.height);
       final map = picture == null || box.map.projected ? box.map :
           clipPlacementMap(picture, _ui.liveTransforms.value[clip!.id] ?? picture.transform,
-              timeOfFrame(widget.comp, frame), row: box.map);
+              timeOfFrame(comp, frame), row: box.map);
       if (size.isEmpty) return;
       final cropSelected = rows.contains(target.cropPath);
       final stack = cropSelected && !effects.any((fx) => fx.transformCrop)
@@ -749,10 +751,10 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         double? at(String id) {
           final s = scalar(staged[(fx.id, id)]) ?? held(id);
           return s is BridgeScalar_Expression
-              ? sampledExpression(s, timeOfFrame(widget.comp, frame),
+              ? sampledExpression(s, timeOfFrame(comp, frame),
                   entry.layer, _ui.model.heldRevision,
                   row: BridgeExpressionRow.effect(effect: fx.id, param: id))
-              : scalarValueAt(s, widget.comp, frame);
+              : scalarValueAt(s, comp, frame);
         }
         if (fx.name == 'crop') {
           if (fx.enabled && widget.tool.group == ToolGroup.select) {
@@ -858,7 +860,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         (target == owner || rows.any((p) => p == target.cropPath || p.startsWith('${target.path}/effects/')))) {
       final entry = _ui.model.byId(target.layer.internallayerId, placement: true);
       final clip = entry?.info.clips.where((c) => c.id == target.clip).firstOrNull;
-      if (entry != null && clip != null && frame >= clip.startFrame && frame < clip.endFrame) {
+      final at = _ui.frameOn(target.layer, frame);
+      if (entry != null && clip != null && at >= clip.startFrame && at < clip.endFrame) {
         append(entry, target, _clipRead.read((entry: entry, clip: clip))
             .where((fx) => clip.isAppliedEffect(fx.id)).toList(), clip: clip);
       }

@@ -1292,7 +1292,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     return _browserPane(_browse,_enterFolder,DragTarget<LibraryDragData>(
       onAcceptWithDetails:(d)async{
         final app=context.read<LumitState>();
-        await importLibraryFiles(app,d.data.paths,parent:_bin);
+        await addLibraryFiles(context,app,d.data.paths,parent:_bin);
         if(mounted)_documentChanged();
       },
       builder:(context,_,__)=>DropTarget(

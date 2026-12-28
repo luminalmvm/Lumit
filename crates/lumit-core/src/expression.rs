@@ -21,9 +21,10 @@
 //!
 //! [Rhai]: https://rhai.rs
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, OnceLock};
 
+use crate::group::retime::Moment;
 use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
@@ -139,18 +140,32 @@ impl ExpressionContext {
 
 thread_local! {
     static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
+    static ON_FRAME: Cell<Frame> = const { Cell::new(None) };
 }
 
+type Frame = Option<(Uuid, f64, Option<Moment>)>;
+
 #[must_use]
-pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>);
+pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>, Frame);
 
 impl OnLayer {
     pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
-        Self(ON_LAYER.replace(Some((context, lt))))
+        let frame = ON_FRAME.get();
+        if let (Some(comp), None) = (context.comp, context.layer) {
+            ON_FRAME.set(Some((comp, context.comp_time, None)));
+        }
+        Self(ON_LAYER.replace(Some((context, lt))), frame)
+    }
+
+    pub fn rebuilt(self, comp: Uuid, t: f64, at: Moment) -> Self {
+        if at.on.is_some() {
+            ON_FRAME.set(Some((comp, t, Some(at))));
+        }
+        self
     }
 
     pub fn none() -> Self {
-        Self(ON_LAYER.take())
+        Self(ON_LAYER.take(), ON_FRAME.get())
     }
 
     pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
@@ -167,6 +182,7 @@ impl OnLayer {
 impl Drop for OnLayer {
     fn drop(&mut self) {
         ON_LAYER.set(self.0.take());
+        ON_FRAME.set(self.1);
     }
 }
 

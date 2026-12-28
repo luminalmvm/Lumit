@@ -9,7 +9,7 @@ import '../state/animated_mask_paths.dart';
 import 'artwork_edit_target.dart';
 import 'artwork_target.dart';
 import '../src/rust/api/layer/clip_transform.dart';
-import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
+import '../state/comp_time.dart' show sampledScalar;
 import 'viewer_gizmo.dart' show LayerBox;
 import 'viewer_layer_map.dart';
 
@@ -151,12 +151,11 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     final id = ui.selectedLayerIds.singleOrNull;
     if (id == null || !isCaptionLayer(ui.model.byId(id))) return null;
     final captions = ui.captionTracks.track(id.toString());
-    final at = captions?.at(ui.playheadFrame.value.toDouble());
-    final active = at == null ? null : captions?.cues[at].clip;
     final row = ui.selectedLayer.value;
-    return active == null || row == null || row.internallayerId != id
-        ? null
-        : (layer: row, clip: active);
+    if (row == null || row.internallayerId != id) return null;
+    final at = captions?.at(ui.frameOn(row).toDouble());
+    final active = at == null ? null : captions?.cues[at].clip;
+    return active == null ? null : (layer: row, clip: active);
   }
 
   List<Listenable> _signals(LumitUiState ui) =>
@@ -226,11 +225,13 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
         try {
           final artwork = next;
           final frame = ui.playheadFrame.value;
-          if (frame >= artwork.clip.startFrame && frame < artwork.clip.endFrame) {
+          final own = ui.frameOn(artwork.target.layer, frame);
+          if (own >= artwork.clip.startFrame && own < artwork.clip.endFrame) {
             shown = artwork.sourceFrame(frame);
             onScreen = true;
             if (artwork.clip.placementTransform case final picture?) {
-              placement = clipPlacementMap(picture, picture.transform, timeOfFrame(artwork.host, frame));
+              placement = clipPlacementMap(picture, picture.transform,
+                  ui.timeOn(artwork.target.layer, artwork.host, frame));
             }
           }
         } catch (_) {}

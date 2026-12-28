@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -586,6 +587,39 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
       await tester.pumpAndSettle();
       expect(points(), 3);
+
+      List<BridgeKeyframe> keys() =>
+          (layer.getClips().single.retime as BridgeScalar_Keyframed).field0;
+      p.uiState.writeClipCurves([BridgeClipCurve(
+          clip: before.id,
+          value: BridgeScalar.keyframed(setEnvelopeSpeed(
+              setEnvelopeApart(keys(), 1, true), 1, 60,
+              isOut: true)))]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      final jump = envelopeArrivals(keys())[1] - envelopeSpeeds(keys())[1];
+      expect(jump, closeTo(40, 1e-3));
+      double? height;
+      for (var y = strip.top + 2; height == null && y < strip.bottom; y += 5) {
+        final press =
+            await tester.startGesture(Offset(clipBox.right - 30, y));
+        await press.moveBy(const Offset(0, 1));
+        await tester.pump();
+        final readout = find.byKey(const ValueKey('seq-envelope-readout'));
+        if (readout.evaluate().isNotEmpty) {
+          height = tester.getRect(readout).top + 9;
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await press.up();
+        await tester.pumpAndSettle();
+      }
+      await tester.dragFrom(
+          Offset(clipBox.center.dx, height!), const Offset(0, 24));
+      await tester.pumpAndSettle();
+      expect(envelopeSpeeds(keys())[1], isNot(closeTo(60, 1)));
+      expect(envelopeArrivals(keys())[1] - envelopeSpeeds(keys())[1],
+          closeTo(jump, 1e-3),
+          reason: 'a separated point keeps its step when it is moved here');
     });
 
     testWidgets('the razor cuts a sequence clip at its latched marker',

@@ -3,7 +3,7 @@
 //! frame gets a scale and offset that put it back on the frames before it, worked
 //! out in order over the whole run, so it reads the same scrubbed or played.
 
-use super::{expand, runs, FrameRecord, PlaneKind};
+use super::{analysed, expand, FrameRecord, PlaneKind};
 use uuid::Uuid;
 
 const GRID: (usize, usize) = (48, 27);
@@ -17,8 +17,7 @@ const NEW_SHOT: f32 = 0.07;
 #[must_use]
 pub fn of(instance: Uuid, frame: i64) -> [f32; 2] {
     let found = || {
-        let held = runs().read().ok()?;
-        let run = held.get(&instance)?;
+        let run = analysed(instance)?;
         run.fit.get()?.get(run.index(frame)?).copied()
     };
     found().unwrap_or([1.0, 0.0])

@@ -143,6 +143,13 @@ void main() {
         SavedSession.fromJson(
             {...session.toJson(), 'viewer_views': [{'locked': true}]}),
         isNot(session));
+    for (final change in [
+      {'project_folder': 'a'},
+      {'project_tabs': ['a']},
+    ]) {
+      expect(SavedSession.fromJson({...session.toJson(), ...change}),
+          isNot(session));
+    }
     expect(back.hashCode, session.hashCode);
 
     final ragged = SavedSession.fromJson({
