@@ -168,6 +168,12 @@ void main() {
     ui.model.refresh();
     expect(at(0) * fps, closeTo(0, 1e-3));
     expect(at(last) * fps, closeTo(last, 1e-3));
+    reverseLayers(context, [entry()]);
+    ui.model.refresh();
+    resetSpeed(context, [entry()]);
+    ui.model.refresh();
+    expect(at(0) * fps, closeTo(0, 1e-3));
+    expect(at(last) * fps, closeTo(last, 1e-3));
   });
 
   testWidgets('the path keyframe row keys every selected mask before it '
