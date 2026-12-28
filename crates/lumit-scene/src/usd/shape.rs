@@ -17,6 +17,7 @@ pub(super) struct Shape {
 }
 
 type Made = (Primitive, Vec<u32>);
+type Painted = (Option<usize>, Vec<usize>);
 
 struct Corners {
     sizes: Vec<u32>,
@@ -357,7 +358,7 @@ impl Build<'_, '_> {
         prim: &Prim,
         count: usize,
         look: Option<usize>,
-    ) -> Result<Vec<(Option<usize>, Vec<usize>)>, SceneError> {
+    ) -> Result<Vec<Painted>, SceneError> {
         self.r.take(count.saturating_mul(16))?;
         let mut owner = vec![Some(0); count];
         let mut lists = vec![(look, Vec::new())];

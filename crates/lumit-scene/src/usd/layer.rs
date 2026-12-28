@@ -96,10 +96,11 @@ impl Default for Clock {
 
 impl Clock {
     pub fn new(offset: f64, scale: f64) -> Self {
-        let sound = offset.is_finite() && scale.is_finite() && scale > 0.0;
-        Some(Self { offset, scale })
-            .filter(|_| sound)
-            .unwrap_or_default()
+        if offset.is_finite() && scale.is_finite() && scale > 0.0 {
+            Self { offset, scale }
+        } else {
+            Self::default()
+        }
     }
 
     pub fn at(self, time: f64) -> f64 {
