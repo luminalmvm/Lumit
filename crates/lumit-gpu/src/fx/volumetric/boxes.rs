@@ -480,17 +480,11 @@ impl Boxes {
             .collect();
         let none = &textures.spare.empty.view;
         let refused = no_shadow.map(|t| t.create_view(&Default::default()));
+        let noise = (!volumes.is_empty()).then(|| textures.noise(ctx));
         let mut entries = vec![
             whole(0, &vbuf),
             view_entry(9, refused.as_ref().unwrap_or(&textures.takes_all)),
-            view_entry(
-                13,
-                if volumes.is_empty() {
-                    none
-                } else {
-                    textures.noise(ctx)
-                },
-            ),
+            view_entry(13, noise.as_ref().unwrap_or(none)),
             wgpu::BindGroupEntry {
                 binding: 14,
                 resource: wgpu::BindingResource::Sampler(&fx.noise_wrap),

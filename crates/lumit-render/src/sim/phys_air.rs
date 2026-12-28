@@ -405,9 +405,11 @@ pub(super) fn evict_cold_half(ctx: &GpuContext) -> bool {
 }
 
 pub(super) fn start_again(ctx: &GpuContext) {
-    if let Ok(mut stores) = STORES.lock() {
-        stores.retain(|s| s.ledger.as_ptr() != Arc::as_ptr(ctx.ledger()));
-    }
+    let _ = with_store(ctx, |s| {
+        s.kept.clear();
+        s.unspilled.clear();
+        s.live.clear();
+    });
 }
 
 pub(super) fn clear_kept() {

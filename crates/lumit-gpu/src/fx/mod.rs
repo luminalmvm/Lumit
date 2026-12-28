@@ -527,7 +527,11 @@ impl FxEngine {
     }
 
     pub fn let_go_of_pictures(&self) {
-        self.cloud.drop_grids();
+        self.cloud.let_go_of_pictures();
+        self.haze.let_go_of_noise();
+        if let Some(mesh) = self.mesh.get() {
+            mesh.let_go_of_models();
+        }
         self.drop_kept_flares();
         self.let_go_of_lens_scatter();
         if let Some(flare) = self.lens_flare.ready() {

@@ -41,13 +41,24 @@ impl HeadlessRenderer {
         Err("the graphics card could not finish the frame".into())
     }
 
-    pub(super) fn let_go_of_lost_work(&self) {
+    pub(super) fn let_go_of_lost_work(&mut self) {
+        self.pool.let_go_of_flow();
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        self.video_sources.clear_textures();
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().clear();
-            parts.flow.borrow_mut().let_go_of_pictures();
+            let mut flow = parts.flow.borrow_mut();
+            flow.let_go_of_pictures();
+            flow.let_go_of_flow();
             parts.lut_cache.take();
             for fx in parts.fx_all() {
                 fx.let_go_of_pictures();
+            }
+        }
+        self.drop_attachments();
+        if let Ok(mut sampled) = crate::gpufx::SAMPLED.lock() {
+            if let Some(shelf) = sampled.as_mut() {
+                shelf.clear();
             }
         }
         crate::sim::start_again(&self.gpu);
@@ -56,8 +67,8 @@ impl HeadlessRenderer {
     pub fn start_again(&mut self) {
         self.let_go_of_lost_work();
         self.clear_frame_textures();
-        self.clear_decoded();
-        self.drop_attachments();
+        self.pool.forget_flow();
+        self.retained = None;
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         {
             self.pipeline_preparation = None;

@@ -373,6 +373,12 @@ impl MeshFx {
         )
     }
 
+    pub(crate) fn let_go_of_models(&self) {
+        if let Ok(mut models) = self.models.lock() {
+            models.clear();
+        }
+    }
+
     /// The model kept for `scene`, uploaded now if it has none. Models whose
     /// scenes have gone are let go here too. The lock is never held while
     /// the card is busy.

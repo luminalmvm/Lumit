@@ -246,7 +246,7 @@ impl FxEngine {
             return texture;
         }
         let fx = self.cloud.fx.get_or_init(|| CloudFx::new(&ctx.device));
-        let noise = self.cloud.noise.get_or_init(|| Noise::new(ctx));
+        let noise = &self.cloud.noise(ctx);
         let bytes = crate::texture_bytes(FORMAT, side, side) * clouds.len() as u64;
         let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
         if held.is_none() {
