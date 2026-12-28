@@ -148,7 +148,41 @@ class CaptionTrack {
 
   /// Where caption [i] is by its place in the layer's own list.
   int? placeOf(int index) => _places[index];
+
+  int? follow(CaptionTrack before, int index) {
+    if (identical(this, before)) return index;
+    final was = before.captions.cues.elementAtOrNull(index);
+    if (was == null) return null;
+    final now = captions.cues;
+    int? only(bool Function(BridgeCue) same) {
+      final at = now.indexWhere(same);
+      return at < 0 || now.indexWhere(same, at + 1) >= 0 ? null : at;
+    }
+
+    if (was.clip != null) return only((c) => c.clip == was.clip);
+    final words = wordsOf(was);
+    final here = now.elementAtOrNull(index);
+    if (now.length == before.captions.cues.length &&
+        here != null &&
+        wordsOf(here) == words) {
+      return index;
+    }
+    return only((c) => c.start == was.start && wordsOf(c) == words) ??
+        only((c) => wordsOf(c) == words) ??
+        only((c) => c.start == was.start);
+  }
+
+  int? unchanged(CaptionTrack before, int index) {
+    final at = follow(before, index);
+    return at != null &&
+            wordsOf(captions.cues[at]) ==
+                wordsOf(before.captions.cues[index])
+        ? at
+        : null;
+  }
 }
+
+String wordsOf(BridgeCue cue) => cue.original ?? cue.text;
 
 /// Every caption layer in the fronted comp, read when its layer changes and
 /// kept for the Timeline and the Viewer to draw from, so neither asks the
@@ -211,7 +245,16 @@ class CaptionTracks extends ChangeNotifier {
     if (captions == null) {
       return _tracks.remove(id) != null;
     }
-    _tracks[id] = CaptionTrack.of(captions, _ui.model.heldFps, revision);
+    final before = _tracks[id];
+    final now = CaptionTrack.of(captions, _ui.model.heldFps, revision);
+    _tracks[id] = now;
+    final picked = _ui.captionSelection;
+    if (before != null && picked.layer == layer.internallayerId) {
+      picked.choose(picked.layer, {
+        for (final cue in picked.cues)
+          if (now.follow(before, cue) case final at?) at,
+      });
+    }
     return true;
   }
 

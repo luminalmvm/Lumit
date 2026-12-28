@@ -147,6 +147,79 @@ void main() {
       }
     });
 
+    testWidgets('an open correction keeps to its word while others correct',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Talk');
+      final footage = project.importFootage(path: _toneWavFile());
+      comp.addFootageLayer(footage: footage);
+      BridgeRational ms(int n) => BridgeRational(num: n, den: 1000);
+      footage.setTranscript(
+        transcript: BridgeTranscript(
+          language: 'en',
+          stream: 0,
+          model: 'test',
+          speakers: const [],
+          words: [
+            for (final i in [0, 1, 2, 3])
+              BridgeWord(
+                text: 'no',
+                start: ms(i * 100),
+                end: ms(i * 100 + 100),
+                confidence: 1,
+                paragraph: i == 0,
+              ),
+          ],
+        ),
+      );
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        child: const TranscriptPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await settleFrb(tester,
+          until: () => find
+              .byKey(const ValueKey('transcript-page'))
+              .evaluate()
+              .isNotEmpty);
+      p.uiState.activePane.value = Panel.transcript.pane();
+      final paragraph = find.byWidgetPredicate(
+          (w) => w is CustomPaint && w.painter is TranscriptParagraphPainter);
+      final word = tester.getTopLeft(paragraph) +
+          (tester.widget<CustomPaint>(paragraph).painter!
+                  as TranscriptParagraphPainter)
+              .paragraph
+              .rectsOf(2)
+              .first
+              .center;
+      await tester.tapAt(word);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(word);
+      await tester.pump();
+      final box = find.byKey(const ValueKey('transcript-correct'));
+      await tester.enterText(box, 'yes');
+
+      await tester.runAsync(() => project.correctWords(edits: [
+            BridgeWordsEdit(
+                item: footage,
+                at: 0,
+                remove: 1,
+                expected: const ['no'],
+                texts: const []),
+          ]));
+      p.state.notifyDocumentChanged();
+      await settleFrb(tester);
+      expect(box, findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      List<BridgeWord> words() => footage.transcript()!.words;
+      await settleFrb(tester,
+          until: () => words().any((w) => w.text == 'yes'));
+      expect([for (final w in words()) (w.start, w.text)],
+          [(ms(100), 'no'), (ms(200), 'yes'), (ms(300), 'no')]);
+    });
+
     testWidgets('only the file being heard is locked', (tester) async {
       final p = freshProject();
       final project = p.state.project!;
