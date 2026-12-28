@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
@@ -11,6 +12,7 @@ import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
 import '../src/rust/api/palettes.dart';
 import '../src/rust/api/project.dart';
+import '../state/file_dialogs.dart' show droppedPaths;
 import '../state/palettes.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
@@ -44,7 +46,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
 
   List<KeptPalette> _project = const [], _library = const [];
   late bool _inLibrary = _ui.workspace.paletteLibrary;
-  bool _taking = false;
+  bool _taking = false, _dropping = false;
   int _reading = 0, _waiting = 0;
   Future<void> _saving = Future.value();
   final Map<String, String> _renamed = {};
@@ -252,6 +254,19 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
         '${comp.getSettings().name} $clock');
   }
 
+  Future<void> _fromPictures(DropDoneDetails drop) async {
+    setState(() => _dropping = false);
+    if (_taking || !_inLibrary && _app.project == null) return;
+    for (final path in await droppedPaths(drop.files)) {
+      if (!mounted) return;
+      final file = path.split(RegExp(r'[/\\]')).last;
+      final dot = file.lastIndexOf('.');
+      await _take(
+          () => coloursOfPicture(path: path, count: _ui.workspace.frameColours),
+          dot > 0 ? file.substring(0, dot) : file);
+    }
+  }
+
   void _fromComposition() {
     final comp = _ui.selectedComp;
     if (comp == null) return;
@@ -373,8 +388,16 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return Container(
+    return DropTarget(
+      onDragEntered: (_) => setState(() => _dropping = true),
+      onDragExited: (_) => setState(() => _dropping = false),
+      onDragDone: _fromPictures,
+      child: Container(
       color: t.m.panel,
+      foregroundDecoration: BoxDecoration(
+        border: _dropping ? Border.all(color: t.m.drop, width: 1.5) : null,
+        color: _dropping ? t.m.drop.withValues(alpha: 0.1) : null,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -395,6 +418,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
           SizedBox(height: 1, child: ColoredBox(color: t.hairline)),
           Expanded(child: _list(t)),
         ],
+      ),
       ),
     );
   }

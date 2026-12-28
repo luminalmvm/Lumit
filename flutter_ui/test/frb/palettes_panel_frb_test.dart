@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart' show kDoubleTapMinTime, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +8,12 @@ import 'package:lumit_flutter/panels/palettes_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/palettes.dart';
 
 import 'frb_test_support.dart';
+
+void _ppm(File file) => file.writeAsBytesSync([
+      ...'P6 64 64 255\n'.codeUnits,
+      for (var i = 0; i < 64 * 64; i++)
+        ...(i < 64 * 4 ? const [40, 200, 60] : const [20, 30, 90]),
+    ]);
 
 void main() {
   setUpAll(initEngineForTests);
@@ -22,6 +31,24 @@ void main() {
       state: p.state,
       uiState: p.uiState,
     ));
+    await settleFrb(tester);
+
+    final dir = Directory.systemTemp.createTempSync('palette-drop');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final picture = File('${dir.path}/Harbour.ppm');
+    _ppm(picture);
+    tester.widget<DropTarget>(find.byType(DropTarget)).onDragDone!(
+        DropDoneDetails(
+            files: [DropItemFile(picture.path)],
+            localPosition: Offset.zero,
+            globalPosition: Offset.zero));
+    await settleFrb(tester, until: () => project.projectPalettes().length == 1);
+    final dropped = project.projectPalettes().single;
+    expect(dropped.name, 'Harbour');
+    expect(dropped.colours, hasLength(2));
+    expect(dropped.colours.last.g, greaterThan(0.7));
+    project.setProjectPalettes(palettes: []);
+    p.state.notifyDocumentChanged();
     await settleFrb(tester);
 
     await tester.tap(find.byKey(const ValueKey('palettes-composition')));

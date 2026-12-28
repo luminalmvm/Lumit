@@ -165,6 +165,11 @@ pub(crate) fn thumb_decode(
 }
 
 #[cfg(feature = "media")]
+pub(crate) fn picture(src: &lumit_media::sequence::MediaSource, max_edge: u32) -> Option<Vec<u8>> {
+    small_frame(src, 0, max_edge).map(srgb8)
+}
+
+#[cfg(feature = "media")]
 pub(crate) fn srgb8(decoded: lumit_media::decode::DecodedFrame) -> Vec<u8> {
     match decoded.format {
         lumit_media::decode::PixelFormat::Srgb8 => decoded.rgba,

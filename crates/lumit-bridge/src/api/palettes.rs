@@ -18,7 +18,7 @@ const EXTENSION: &str = "lumprop";
 const KIND: &str = "palettes";
 const FORMAT: u32 = 1;
 const LARGEST_FILE: u64 = 1 << 20;
-const LONGEST_SIDE: f32 = 1280.0;
+const LONGEST_SIDE: u32 = 1280;
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
@@ -138,14 +138,25 @@ impl CompositionReference {
         };
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let side = comp.width.max(comp.height).max(1) as f32;
-        let scale = (LONGEST_SIDE / side).min(1.0);
+        let scale = (LONGEST_SIDE as f32 / side).min(1.0);
         let view = colour_view_pair(colour_view);
         let (rgba, _, _) = crate::render::viewed_frame(&doc, self.id, frame, view, scale)
             .ok_or(BridgeError::InvalidWorkerState)?;
-        Ok(palette::frame::most_present(&rgba, count as usize)
-            .into_iter()
-            .map(|rgb| swatch(rgb.map(|v| f32::from(v) / 255.0)))
-            .collect())
+        Ok(present(&rgba, count))
+    }
+}
+
+pub fn colours_of_picture(path: String, count: u32) -> Result<Vec<BridgeSwatch>, BridgeError> {
+    #[cfg(feature = "media")]
+    {
+        let source = lumit_media::sequence::MediaSource::file(path);
+        let rgba = crate::media::picture(&source, LONGEST_SIDE).ok_or(BridgeError::ReadFailed)?;
+        Ok(present(&rgba, count))
+    }
+    #[cfg(not(feature = "media"))]
+    {
+        let _ = (path, count);
+        Err(BridgeError::ReadFailed)
     }
 }
 
@@ -285,6 +296,13 @@ fn empty(id: Uuid) -> Palette {
         colours: Vec::new(),
         extra: serde_json::Map::new(),
     }
+}
+
+fn present(rgba: &[u8], count: u32) -> Vec<BridgeSwatch> {
+    palette::frame::most_present(rgba, count as usize)
+        .into_iter()
+        .map(|rgb| swatch(rgb.map(|v| f32::from(v) / 255.0)))
+        .collect()
 }
 
 fn swatch([r, g, b]: [f32; 3]) -> BridgeSwatch {

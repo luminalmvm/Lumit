@@ -9,9 +9,14 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 import 'project.dart';
 
-// These functions are ignored because they are not marked as `pub`: `empty`, `library`, `of`, `own`, `put_on`, `read`, `swatch`
+// These functions are ignored because they are not marked as `pub`: `empty`, `free_path`, `library`, `of`, `own`, `present`, `put_on`, `read`, `save_in`, `swatch`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PaletteFile`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`
+
+Future<List<BridgeSwatch>> coloursOfPicture(
+        {required String path, required int count}) =>
+    BridgeLib.instance.api
+        .crateApiPalettesColoursOfPicture(path: path, count: count);
 
 Future<List<BridgeLibraryPalette>> listLibraryPalettes() =>
     BridgeLib.instance.api.crateApiPalettesListLibraryPalettes();
