@@ -495,6 +495,18 @@ pub fn let_go() {
     }
 }
 
+pub(crate) fn start_again(ctx: &GpuContext) {
+    let _ = with_store(ctx, |s| {
+        s.clear_kept();
+        s.smoke.clear();
+        s.solids.clear();
+        s.phys.start_again();
+        #[cfg(not(target_arch = "wasm32"))]
+        s.files.clear();
+    });
+    phys_air::start_again(ctx);
+}
+
 pub fn clear_kept() {
     if let Ok(mut stores) = STORES.lock() {
         stores.iter_mut().for_each(Store::clear_kept);
