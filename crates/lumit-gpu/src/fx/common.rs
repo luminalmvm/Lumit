@@ -321,12 +321,12 @@ pub fn read_working_frames(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_planes<T: Default + Clone>(
+fn read_planes<T: Default + Clone + Send>(
     ctx: &GpuContext,
     texs: &[&wgpu::Texture],
     w: u32,
     h: u32,
-    convert: impl Fn(&[half::f16], &mut [T]),
+    convert: impl Fn(&[half::f16], &mut [T]) + Sync,
 ) -> Result<Vec<Vec<T>>, GpuError> {
     if w == 0
         || h == 0
@@ -338,6 +338,7 @@ fn read_planes<T: Default + Clone>(
         return Err(GpuError::Readback("invalid working frame".into()));
     }
     use half::slice::HalfBitsSliceExt;
+    use rayon::prelude::*;
     // Inside a frame batch every pass records into one shared encoder that is
     // submitted when the frame ends, and the copy below submits at once. Without
     // this it would run ahead of the drawing that filled the texture and read
@@ -408,16 +409,17 @@ fn read_planes<T: Default + Clone>(
         let halfs: &[half::f16] = bits.reinterpret_cast();
         for frame in halfs.chunks_exact((bytes / 2) as usize) {
             let mut out = vec![T::default(); (w * h * 4) as usize];
-            for (row, dst) in frame
-                .chunks_exact((padded / 2) as usize)
-                .zip(out.chunks_exact_mut((row_bytes / 2) as usize))
-            {
-                convert(
-                    row.get(..dst.len())
-                        .ok_or_else(|| GpuError::Readback("short readback row".into()))?,
-                    dst,
-                );
-            }
+            frame
+                .par_chunks_exact((padded / 2) as usize)
+                .zip(out.par_chunks_exact_mut((row_bytes / 2) as usize))
+                .with_min_len(32)
+                .try_for_each(|(row, dst)| {
+                    let row = row
+                        .get(..dst.len())
+                        .ok_or_else(|| GpuError::Readback("short readback row".into()))?;
+                    convert(row, dst);
+                    Ok(())
+                })?;
             frames.push(out);
         }
     }
