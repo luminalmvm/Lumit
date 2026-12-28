@@ -19,10 +19,12 @@ use lumit_ingress::{Budget, Limits};
 mod fbx_file;
 mod files;
 
-static ACCESS: std::sync::OnceLock<fn(&FilePath) -> bool> = std::sync::OnceLock::new();
+type Rule = fn(&FilePath) -> bool;
 
-pub fn set_file_access(permits: fn(&FilePath) -> bool) {
-    let _ = ACCESS.set(permits);
+static ACCESS: std::sync::OnceLock<(Rule, Rule)> = std::sync::OnceLock::new();
+
+pub fn set_file_access(permits: Rule, converts: Rule) {
+    let _ = ACCESS.set((permits, converts));
 }
 mod gltf_file;
 pub mod parts;

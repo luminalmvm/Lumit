@@ -30,6 +30,7 @@ fn a_blend_file_opens_through_blender() {
         .unwrap();
     assert!(made.status.success(), "{made:?}");
 
+    lumit_scene::set_file_access(|_| true, |_| true);
     let cache = dir.path().join("cache");
     let scene = lumit_scene::read(&blend, Limits::MODEL, &cache, &AtomicBool::new(false)).unwrap();
     let names: Vec<&str> = scene.nodes.iter().map(|n| n.name.as_str()).collect();

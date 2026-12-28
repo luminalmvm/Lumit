@@ -135,7 +135,7 @@ impl<'a> Reader<'a> {
 /// beside the model's own folder.
 pub(crate) fn find(dir: &Path, named: &str) -> Option<PathBuf> {
     let as_named = Path::new(named);
-    let allowed = |path: &Path| crate::ACCESS.get().is_none_or(|allow| allow(path));
+    let allowed = |path: &Path| crate::ACCESS.get().is_none_or(|(permits, _)| permits(path));
     if !allowed(as_named) || !allowed(dir) {
         return None;
     }

@@ -142,6 +142,25 @@ pub fn wait_for_stopped() {
     }
 }
 
+#[must_use]
+pub fn converts(source: &Path) -> bool {
+    let ext = crate::extension(source);
+    ext == "fbx" || EXTENSIONS.contains(&ext.as_str())
+}
+
+fn allowed(source: &Path) -> Result<(), SceneError> {
+    if crate::ACCESS
+        .get()
+        .is_some_and(|(_, converts)| converts(source))
+    {
+        return Ok(());
+    }
+    Err(SceneError::Read {
+        path: source.to_path_buf(),
+        reason: "the 3D app hasn't been allowed to open it".into(),
+    })
+}
+
 /// Try `source` again after it was stopped. Moves [`choices`], as that's what
 /// names a read and its frames, so a frame drawn without it isn't served.
 pub fn convert_again(source: &Path) {
@@ -193,11 +212,8 @@ fn converted_before(cache_dir: &Path, place: u64, source: &std::fs::Metadata) ->
 /// converted is waited for rather than converted twice. Setting `cancel`
 /// stops Blender.
 pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<PathBuf, SceneError> {
-    let ext = source
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if !EXTENSIONS.contains(&ext.as_str()) && ext != "fbx" {
+    let ext = crate::extension(source);
+    if !converts(source) {
         return Err(SceneError::Unsupported {
             path: source.to_path_buf(),
         });
@@ -222,6 +238,12 @@ pub fn to_glb(source: &Path, cache_dir: &Path, cancel: &AtomicBool) -> Result<Pa
 
     (meta.len(), meta.modified().ok(), &blender.version, SCRIPT).hash(&mut hash);
     let glb = cache_dir.join(format!("{place:016x}-{:016x}.glb", hash.finish()));
+    if !is_glb(&glb) {
+        if let Err(waiting) = allowed(source) {
+            set_state(source, Some(State::Stopped));
+            return Err(waiting);
+        }
+    }
     let mut waited = false;
     loop {
         if is_glb(&glb) {
@@ -341,6 +363,7 @@ pub fn to_jsx(source: &Path, cancel: &AtomicBool) -> Result<String, SceneError> 
             path: source.to_path_buf(),
         });
     };
+    allowed(source)?;
     let stopped = || cancel.load(Ordering::Relaxed);
     if !take_room(&stopped) {
         return Err(SceneError::Cancelled);

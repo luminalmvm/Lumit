@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::api::export::{export_poll, BridgeExportSpec, BridgeExportState};
 use crate::api::state::BridgeOpened;
-use lumit_core::connections::{allowed, permits};
+use lumit_core::connections::allowed;
 use lumit_core::model::{Document, EffectValue, FileParam, ProxyRef};
 use lumit_core::template::{author, data::Table, feed, ControlKind, Target, Template};
 use lumit_media::{index::tests_support::fixture, sequence::MediaSource};
@@ -17,14 +17,17 @@ const LOG: &str = "LUMIT_TOUCHED";
 const AWAY: &str = r"\\host.invalid\media";
 const MODEL_FOLDER: &str = r"\\.\C:\folder";
 
-const FOOTAGE: [&str; 6] = [
+const FOOTAGE: [&str; 8] = [
     "guarded-clip.mp4",
     "guarded-run.0001.png",
     "guarded-sound.wav",
     "guarded-art.psd",
     "guarded-art.ai",
     "guarded-model.gltf",
+    MODELS[0],
+    MODELS[1],
 ];
+const MODELS: [&str; 2] = ["guarded-scene.blend", "guarded-worn.fbx"];
 const EFFECTS: [(&str, &str); 5] = [
     ("lut", "guarded-look.cube"),
     ("ocio_file", "guarded-grade.cdl"),
@@ -94,6 +97,9 @@ fn check() {
     let folder = std::env::current_dir().unwrap();
     let near = folder.join("near");
     write_files(&near);
+    let started = folder.join("started.txt");
+    let blender = stand_in(&folder, &started);
+    crate::api::blender::choose_blender(blender);
     let mut seen = Seen(0);
     seen.next();
     let _ = std::fs::metadata(format!(r"{AWAY}\guarded"));
@@ -101,7 +107,10 @@ fn check() {
 
     let near = |name: &str| near.join(name).to_string_lossy().into_owned();
     let model = PathBuf::from(near("guarded-model.gltf"));
-    run(&folder.join("one"), &near, &model, true);
+    let missing = run(&folder.join("one"), &near, &model, true);
+    let none = std::fs::read_to_string(&started).unwrap_or_default();
+    assert_eq!(none, "");
+    left_out(&missing);
     let touched = seen.next();
     for name in FOOTAGE
         .into_iter()
@@ -113,7 +122,7 @@ fn check() {
 
     let away = |name: &str| format!(r"{AWAY}\{name}");
     let model = Path::new(MODEL_FOLDER).join("model.gltf");
-    run(&folder.join("two"), &away, &model, false);
+    left_out(&run(&folder.join("two"), &away, &model, false));
     let elsewhere = away("guarded.lum");
     std::fs::copy(folder.join("two/scene.lum"), &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, folder.join("link.lum")).unwrap();
@@ -143,6 +152,100 @@ fn check() {
     assert!(asked.is_empty(), "{asked:#?}");
     assert!(!followed);
     chosen_folders();
+    assert!(!started.exists());
+    conversions(&folder, &started);
+}
+
+fn left_out(missing: &[String]) {
+    for name in MODELS {
+        assert!(missing.iter().any(|file| file.ends_with(name)), "{name}");
+    }
+}
+
+fn stand_in(folder: &Path, started: &Path) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let program = folder.join("blender");
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'Blender 5.0.0' && exit\n\
+         for out; do case \"$out\" in *.blend|*.fbx) file=\"$out\";; esac; done\n\
+         echo \"${{file##*/}}\" >> '{}'\nprintf glTF > \"$out\"\n",
+        started.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+    program.to_string_lossy().into_owned()
+}
+
+fn conversions(folder: &Path, started: &Path) {
+    let scene = folder.join("one/scene.lum");
+    let near = |name: &str| {
+        folder
+            .join("near")
+            .join(name)
+            .to_string_lossy()
+            .into_owned()
+    };
+    let both = MODELS.map(near);
+    let mut seen = 0;
+    let mut starts = || {
+        let text = std::fs::read_to_string(started).unwrap_or_default();
+        let new: Vec<_> = text.lines().skip(seen).map(str::to_owned).collect();
+        seen += new.len();
+        new
+    };
+    let read = |project: &ProjectReference| {
+        for item in project.get_items().unwrap() {
+            if let ItemReference::Footage(item) = item {
+                let _ = item.get_model_missing();
+            }
+        }
+    };
+    let script = |path: &str| {
+        let host = crate::cli::host::Headless::new_project();
+        let _ = lumit_script::dispatch(&host, "blender.import", json!({ "path": path }));
+    };
+    let save = |text: &str| {
+        std::fs::write(&both[0], text).unwrap();
+        std::thread::sleep(Duration::from_millis(600));
+    };
+
+    let project = opened(&scene);
+    assert_eq!(project.waiting_conversions().unwrap(), both);
+    script(&both[0]);
+    read(&project);
+    assert_eq!(starts(), [""; 0]);
+    project.convert_files(vec![both[0].clone()]);
+    read(&project);
+    assert_eq!(starts(), [MODELS[0]]);
+    script(&both[0]);
+    assert_eq!(starts(), [MODELS[0]]);
+
+    save("saved again");
+    read(&project);
+    assert_eq!(starts(), [MODELS[0]]);
+    project.close().unwrap();
+    let project = opened(&scene);
+    assert_eq!(project.waiting_conversions().unwrap(), [near(MODELS[1])]);
+    project.close().unwrap();
+    save("changed by somebody else");
+    let project = opened(&scene);
+    assert_eq!(project.waiting_conversions().unwrap(), both);
+    std::fs::copy(
+        folder.join("near").join(MODELS[0]),
+        folder.join("named.blend"),
+    )
+    .unwrap();
+    read(&project);
+    assert_eq!(starts(), [""; 0]);
+
+    crate::api::connections::picked_files(both.to_vec()).unwrap();
+    assert_eq!(project.waiting_conversions().unwrap(), [""; 0]);
+    read(&project);
+    let mut converted = starts();
+    converted.sort();
+    assert_eq!(converted, MODELS);
+    script(folder.join("named.blend").to_str().unwrap());
+    assert_eq!(starts(), ["named.blend"]);
 }
 
 fn chosen_folders() {
@@ -213,6 +316,9 @@ fn write_files(near: &Path) {
             std::fs::write(file, "guarded").unwrap();
         }
     }
+    let mut worn = b"Kaydara FBX Binary  \0\x1a\0".to_vec();
+    worn.extend(7400_u32.to_le_bytes());
+    std::fs::write(near.join(MODELS[1]), worn).unwrap();
     std::fs::write(near.join(ROWS), format!("Logo\n{CELL}\n")).unwrap();
     let model = |texture: &str| {
         json!({
@@ -354,7 +460,7 @@ fn opened(file: &Path) -> ProjectReference {
     }
 }
 
-fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) {
+fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) -> Vec<String> {
     let file = write_project(folder, at);
     let text = |name: &str| folder.join(name).to_string_lossy().into_owned();
     let project = opened(&file);
@@ -431,7 +537,7 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) {
         }
     }
 
-    lumit_scene::set_file_access(permits);
+    lumit_render::model::set_file_access();
     let _ = lumit_scene::dependants(model);
     let limits = lumit_ingress::Limits::MODEL;
     let _ = lumit_scene::read(model, limits, folder, &stop);
@@ -462,7 +568,7 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) {
     let _ = LumitBridgeState::new_project_from(&text("again.lum"), None, None);
     opened(&folder.join("packed.lum"));
 
-    let (host, _) = crate::cli::host::Headless::open(&file).unwrap();
+    let (host, missing) = crate::cli::host::Headless::open(&file).unwrap();
     let doc = lumit_script::Host::store(&host).snapshot();
     let out = folder.join("host.png");
     let frame = lumit_script::Host::render_frame(&host, scene.id, 0, 0.1, &out);
@@ -473,4 +579,5 @@ fn run(folder: &Path, at: &dyn Fn(&str) -> String, model: &Path, near: bool) {
     let all = |_: &Path| Ok(());
     let _ = lumit_script::Host::pack(&host, &folder.join("collected"), true, &all);
     std::thread::sleep(Duration::from_millis(500));
+    missing
 }

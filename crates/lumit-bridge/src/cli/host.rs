@@ -521,7 +521,7 @@ impl Host for Headless {
     }
 
     fn blender_scene(&self, path: &Path) -> Result<String, ScriptError> {
-        lumit_scene::blender::to_jsx(path, &super::interrupt::stop_flag())
+        crate::api::blender::to_jsx(path, &super::interrupt::stop_flag())
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 
@@ -941,6 +941,7 @@ fn resolve_files(doc: &mut Document, dir: &Path) -> Vec<String> {
     for request in lumit_core::connections::pending(doc) {
         missing.extend(request.files.into_iter().filter(|file| file != cache));
     }
+    missing.extend(crate::api::blender::waiting(doc));
     missing
 }
 

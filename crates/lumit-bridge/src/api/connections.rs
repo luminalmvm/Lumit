@@ -47,6 +47,8 @@ pub fn picked_files(paths: Vec<String>) -> Result<(), BridgeError> {
             refresh(&project, &names)?;
         }
     }
+    let files = paths.iter().map(Path::new);
+    files.for_each(super::blender::picked);
     Ok(())
 }
 
@@ -165,7 +167,7 @@ fn invalidate(
     Ok(())
 }
 
-fn notify(project: &ProjectReference) {
+pub(super) fn notify(project: &ProjectReference) {
     let stream = STREAMS
         .read()
         .ok()

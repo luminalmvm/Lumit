@@ -566,6 +566,10 @@ class ProjectReference {
       BridgeLib.instance.api
           .crateApiProjectProjectReferenceConnections(that: this, item: item);
 
+  Future<void> convertFiles({required List<String> files}) => BridgeLib
+      .instance.api
+      .crateApiProjectProjectReferenceConvertFiles(that: this, files: files);
+
   /// Correct words, across any number of items, as one undo step. Each
   /// edit puts `texts` where `remove` words from `at` were: the same number
   /// keep their times, speaker and paragraph, any other number is spread
@@ -1744,6 +1748,11 @@ class ProjectReference {
   /// to work cannot quietly ship the small picture.
   bool useProxies() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceUseProxies(
+        that: this,
+      );
+
+  Future<List<String>> waitingConversions() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceWaitingConversions(
         that: this,
       );
 

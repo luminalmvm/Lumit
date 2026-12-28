@@ -32,6 +32,7 @@ void installUnsavedQuestion(BuildContext context) {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   app.askConnection = (request) => askConnection(context, request);
+  app.askConversion = (files) => askConversion(context, files);
   app.askUnsaved = () async =>
       onlyTourDemo(app) || await askUnsavedChangesFrb(context, app, ui);
   // Quitting stops an export, so closing in the middle of one asks first.

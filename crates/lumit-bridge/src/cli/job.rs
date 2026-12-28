@@ -90,6 +90,11 @@ pub(super) fn export_job(folder: &Path) -> Result<(), String> {
     {
         return Err(failed(format!("Missing file: {file}")));
     }
+    if let Some(file) = crate::api::blender::waiting(&doc).first() {
+        return Err(failed(format!(
+            "The 3D app hasn't been allowed to open {file}"
+        )));
+    }
     let cache = PathBuf::from(text("cache"));
     lumit_render::sim::bake::set_root(Some(cache));
     lumit_render::sent::warm(&doc);

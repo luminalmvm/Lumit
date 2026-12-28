@@ -533,6 +533,10 @@ fn remember_typed(command: &Command) {
         let whole = std::path::absolute(path).ok();
         let forms = [Some(path), whole.as_deref()];
         lumit_project::connections::picked(forms.into_iter().flatten().filter_map(Path::to_str));
+        forms
+            .into_iter()
+            .flatten()
+            .for_each(crate::api::blender::picked);
     }
     lumit_project::connections::known();
 }

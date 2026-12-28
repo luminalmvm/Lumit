@@ -205,7 +205,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
         let first = file(f.id, &f.media)?;
         // A 3D model travels with its .bin, pictures and .mtl.
         let files = if lumit_scene::is_model(&first) {
-            lumit_scene::set_file_access(lumit_core::connections::permits);
+            lumit_render::model::set_file_access();
             let rest = lumit_scene::dependants(&first);
             std::iter::once(first).chain(rest).collect()
         } else {

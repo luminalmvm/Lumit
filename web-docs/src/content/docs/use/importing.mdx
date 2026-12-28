@@ -293,6 +293,12 @@ run at once, and the rest wait.
 **Edit in 3D app**, under **Layer ▸ 3D** and on the item's right-click menu, opens a `.blend` in
 Blender.
 
+Files that came with a project wait for you. When it opens, **Convert 3D files** says
+how many there are. **Convert** converts them. **Not now** leaves them out of the picture
+with the `stopped` badge, and Lumit asks again the next time the project opens. A file you
+choose, drop or relink converts at once, and one already converted on this computer is not
+asked about until its contents change.
+
 A new Model layer casts shadows, on itself, on other models and on 3D layers, and takes
 theirs. Its **Casts shadows** and **Accepts shadows** rows work as on any 3D layer, and
 **Holdout** draws what is under it in its place (see [Layers](/use/layers/)).
@@ -463,7 +469,8 @@ The import is one undo step.
 
 A `.blend` is read by your own Blender, the **3D app** in
 [Settings](/use/settings/#general), which runs in the background until the composition
-opens. With no Blender found, nothing is imported.
+opens. With no Blender found, nothing is imported. A script can only import a `.blend` you
+have chosen or already converted on this computer.
 
 | In Blender | In the composition |
 | --- | --- |

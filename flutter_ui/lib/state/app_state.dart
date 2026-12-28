@@ -329,10 +329,39 @@ class LumitState extends ChangeNotifier {
   Future<bool> Function()? askUnsaved;
 
   Future<bool> Function(BridgeConnection)? askConnection;
+  Future<bool> Function(int files)? askConversion;
   ProjectReference? _deferred;
+  ProjectReference? _unconverted;
   ProjectReference? _askingAbout;
 
   Future<bool> offerConnections([FootageReference? footage]) async {
+    final opened = project;
+    final offered = await _offerConnections(footage);
+    if (opened != null && (offered || footage == null)) {
+      await _offerConversion(opened);
+    }
+    return offered;
+  }
+
+  Future<void> _offerConversion(ProjectReference opened) async {
+    if (_askingAbout == opened || _unconverted == opened) return;
+    _askingAbout = opened;
+    try {
+      final files = await opened.waitingConversions();
+      final ask = askConversion;
+      if (files.isEmpty || ask == null || !identical(opened, project)) return;
+      _unconverted = opened;
+      if (await ask(files.length) && identical(opened, project)) {
+        await opened.convertFiles(files: files);
+        _unconverted = null;
+      }
+    } catch (_) {
+    } finally {
+      if (identical(_askingAbout, opened)) _askingAbout = null;
+    }
+  }
+
+  Future<bool> _offerConnections(FootageReference? footage) async {
     final opened = project;
     final ask = askConnection;
     if (opened == null || ask == null) return false;

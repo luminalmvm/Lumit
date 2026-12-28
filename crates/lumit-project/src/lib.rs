@@ -1,6 +1,7 @@
 pub mod bring;
 mod by_name;
 pub mod connections;
+pub mod conversions;
 mod dirs;
 pub mod fixtures;
 mod journal_queue;
