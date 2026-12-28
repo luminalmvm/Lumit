@@ -73,6 +73,27 @@ fn a_locked_layer_is_duplicated_with_the_rest_of_the_selection() {
 }
 
 #[test]
+fn a_locked_layer_in_the_selection_keeps_no_other_from_an_edit() {
+    use crate::api::composition::layer_edit::BridgeLayerEdit;
+    let (_, comp, _, _) = cut_row(1);
+    let open = comp.add_solid_layer(None).expect("a layer");
+    let shut = comp.add_solid_layer(None).expect("a layer");
+    shut.set_switch(BridgeLayerSwitch::Locked, true)
+        .expect("locked");
+    let solo = |ids| {
+        let action = BridgeLayerEdit::Switch {
+            which: BridgeLayerSwitch::Solo,
+            enabled: true,
+        };
+        comp.edit_layers(ids, action, None)
+    };
+    assert!(solo(vec![shut.id()]).is_err());
+    solo(vec![open.id(), shut.id()]).expect("the open one is edited");
+    let on = |l: &crate::api::layer::LayerReference| l.get_info().expect("info").switches.solo;
+    assert!(on(&open) && !on(&shut));
+}
+
+#[test]
 fn a_composition_is_not_pasted_or_swapped_into_itself() {
     use crate::api::project_item::ItemReference;
     let (project, inner, _, _) = cut_row(1);

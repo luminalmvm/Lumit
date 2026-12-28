@@ -342,11 +342,9 @@ impl CompositionReference {
                     ..
                 }
         );
-        // A locked layer stays, and the rest of the selection still goes.
-        let removing = matches!(action, BridgeLayerEdit::Remove);
-        let mut selected = Selection::resolve(comp, &layers, allow_locked || removing)
-            .map_err(BridgeError::OpError)?;
-        if removing && !selected.rows.is_empty() {
+        // A locked layer stays as it is, and the rest of the selection still takes the edit.
+        let mut selected = Selection::resolve(comp, &layers).map_err(BridgeError::OpError)?;
+        if !allow_locked && !selected.rows.is_empty() {
             selected.rows.retain(|(_, l)| !l.switches.locked);
             if selected.rows.is_empty() {
                 return Err(BridgeError::OpError(OpError::LayerLocked));

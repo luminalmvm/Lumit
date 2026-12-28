@@ -450,8 +450,11 @@ fn native_timing_edits_keep_their_layer_owners_and_undo_together(
     let change = |at| edit.edit_layers(selected.clone(), Edit::Retime { enabled: true }, Some(at));
     b.set_switch(BridgeLayerSwitch::Locked, true)?;
     let rev = edit.document_revision()?;
-    assert!(change(rev).is_err());
-    assert_eq!(edit.document_revision()?, rev);
+    change(rev)?;
+    assert_eq!(edit.document_revision()?, rev + 1);
+    assert!(a.get_retime_property()?.is_some());
+    assert!(b.get_retime_property()?.is_none());
+    project.undo()?;
     assert_eq!(a.get_info()?, initial);
     project.undo()?;
     assert!(change(rev).is_err());
