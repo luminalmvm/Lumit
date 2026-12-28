@@ -1,6 +1,9 @@
 use super::lighting::lighting_op;
 use super::{scene, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
+use lumit_core::shadow_size::{fitted, FEW_CASTERS, HAZE_ROOM, LARGEST, LAYERS_ROOM};
+use lumit_gpu::fx::lighting::casters::{many_bytes, CasterPlane};
+use lumit_gpu::fx::lighting::LightingLight;
 
 impl Realiser<'_> {
     /// [`Self::shadow_casters`] from the pictures drawn so far in `order`,
@@ -14,7 +17,7 @@ impl Realiser<'_> {
         (width, height): (u32, u32),
         eye: [f32; 3],
     ) -> (
-        Vec<lumit_gpu::fx::lighting::ShadowCasters>,
+        Vec<lumit_gpu::fx::lighting::casters::ShadowCasters>,
         Vec<(Option<usize>, Option<usize>)>,
     ) {
         let none = self.transparent(1, 1);
@@ -41,7 +44,7 @@ impl Realiser<'_> {
         height: u32,
         eye: [f32; 3],
     ) -> (
-        Vec<lumit_gpu::fx::lighting::ShadowCasters>,
+        Vec<lumit_gpu::fx::lighting::casters::ShadowCasters>,
         Vec<(Option<usize>, Option<usize>)>,
     ) {
         let mut plans = Vec::new();
@@ -62,11 +65,13 @@ impl Realiser<'_> {
             start = end + 1;
         }
         let share = SHADOW_BUDGET / plans.len().max(1) as u64;
+        let casting = plans.iter().flat_map(|(_, p)| &p.kept).map(|(_, p)| p);
+        let many = many_side(layers, casting, false);
         let frame = width.max(height).max(64).next_power_of_two();
         let mut sets = Vec::new();
         let mut each = vec![(None, None); layers.len()];
         for (start, plan) in plans {
-            let casters: Vec<(&wgpu::Texture, lumit_gpu::fx::lighting::CasterPlane)> = plan
+            let casters: Vec<(&wgpu::Texture, CasterPlane)> = plan
                 .kept
                 .iter()
                 .map(|&(i, p)| (&textures[start + i], p))
@@ -81,12 +86,15 @@ impl Realiser<'_> {
                 .max(64)
                 .next_power_of_two()
                 .min(frame);
-            while size > 64 && u64::from(size).pow(2) * 4 * 4 / 3 * casters.len() as u64 > share {
+            let few = casters.len() as u64;
+            while size > 64 && u64::from(size).pow(2) * 4 * 4 / 3 * few > share {
                 size /= 2;
             }
-            let Some(set) =
-                self.fx
-                    .shadow_casters(&self.ctx, &casters, size, plan.encoded, plan.spread)
+            let soft = (plan.spread, many.map(|_| &plan.lights[..]));
+            let size = many.map_or(size, |side| side.min(frame));
+            let Some(set) = self
+                .fx
+                .shadow_casters(&self.ctx, &casters, size, plan.encoded, soft)
             else {
                 continue;
             };
@@ -99,34 +107,75 @@ impl Realiser<'_> {
     }
 }
 
+pub(crate) fn many_side<'a>(
+    layers: &[CompLayerDraw],
+    casters: impl Iterator<Item = &'a CasterPlane>,
+    in_haze: bool,
+) -> Option<u32> {
+    let (clear, opaque): (Vec<&CasterPlane>, Vec<&CasterPlane>) =
+        casters.partition(|p| p.transmission > 0.0);
+    let planned = planned(layers);
+    (planned.is_some() || clear.len() + opaque.len() > FEW_CASTERS).then(|| {
+        let side = planned.map_or(LARGEST, |s| s[usize::from(in_haze)]);
+        let room = if in_haze { HAZE_ROOM } else { LAYERS_ROOM };
+        fitted(side, clear.len() + opaque.len().div_ceil(4), room)
+    })
+}
+
+fn planned(layers: &[CompLayerDraw]) -> Option<[u32; 2]> {
+    layers.iter().find_map(|l| l.material.shadow_sides)
+}
+
+pub(super) fn many_need(layers: &[CompLayerDraw]) -> u64 {
+    let Some([side, in_haze]) = planned(layers) else {
+        return 0;
+    };
+    let bytes = |run: &[CompLayerDraw], side: u32| {
+        let casting = run.iter().filter(|l| {
+            l.three_d
+                && l.opacity > 0.0
+                && l.material.casts_shadows != lumit_gpu::fx::lighting::LightingShadows::Off
+                && !matches!(l.source, DrawSource::Model(_))
+        });
+        let (clear, opaque): (Vec<&CompLayerDraw>, Vec<&CompLayerDraw>) =
+            casting.partition(|l| l.material.transmission > 0.0);
+        many_bytes(opaque.len(), clear.len(), side)
+    };
+    let hazy = layers.iter().any(|l| {
+        matches!(&l.source, DrawSource::Haze(h) if h.lights.iter().any(|(l, _)| l.shadow_darkness > 0.0))
+    });
+    let on_layers: u64 = if casts_shadows(layers) {
+        let runs = layers.split(|l| !l.three_d || l.ends_run);
+        runs.map(|run| bytes(run, side)).sum()
+    } else {
+        0
+    };
+    on_layers + if hazy { bytes(layers, in_haze) } else { 0 }
+}
+
 /// How much video memory one frame's shadow casters may take between them,
 /// shared out between the runs of 3D layers that cast.
 const SHADOW_BUDGET: u64 = 96 << 20;
 
 struct RunPlan {
-    kept: Vec<(usize, lumit_gpu::fx::lighting::CasterPlane)>,
+    kept: Vec<(usize, CasterPlane)>,
     own: Vec<Option<usize>>,
     /// Whether the comp lights the display-encoded picture.
     encoded: bool,
     /// The widest soft edge any light here gives a caster, comp pixels.
     spread: f32,
+    lights: Vec<LightingLight>,
 }
 
-/// One run's casters and each layer's place among them. Only the casters
-/// that can shade a layer in the run are kept, the 16 nearest the layers
-/// they shade when there are more. `None` when nothing in the run casts on
-/// anything.
+/// One run's casters and each layer's place among them: every one that can
+/// shade a layer in the run. `None` when nothing in the run casts on anything.
 fn run_plan(
     layers: &[CompLayerDraw],
     textures: &[wgpu::Texture],
     grown: &[(f32, f32)],
     eye: [f32; 3],
 ) -> Option<RunPlan> {
-    use lumit_gpu::fx::lighting::{
-        CasterPlane, LightingShadows, DIFFUSION_SPREAD, MAX_SHADOW_CASTERS, MAX_STRETCH,
-    };
-    let centre =
-        |c: &[[f32; 3]; 4]| [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k] + c[3][k]) * 0.25);
+    use lumit_gpu::fx::lighting::{LightingShadows, DIFFUSION_SPREAD, MAX_STRETCH};
     let receivers: Vec<(usize, &CompLayerDraw, [[f32; 3]; 4])> = layers
         .iter()
         .zip(textures.iter().zip(grown))
@@ -146,56 +195,50 @@ fn run_plan(
         .filter(|_| crate::model::display().takes_shadows())
         .filter_map(|l| Some((l, crate::model_layer::middle(l)?.to_array())))
         .collect();
-    let mut kept: Vec<(f32, usize, CasterPlane)> = Vec::new();
+    let mut kept: Vec<(usize, CasterPlane)> = Vec::new();
     for (i, ((l, tex), g)) in layers.iter().zip(textures).zip(grown).enumerate() {
         let model = matches!(l.source, DrawSource::Model(_)) || scene::draws_in_scene(l);
         if l.material.casts_shadows == LightingShadows::Off || l.opacity <= 0.0 || model {
             continue;
         }
         let plane = crate::build::shading::caster_plane(tex, l, *g);
-        let (o, u, v) = (plane.origin, plane.u, plane.v);
-        let at = |a: f32, b: f32| [0, 1, 2].map(|k| o[k] + u[k] * a + v[k] * b);
-        let corners = [o, at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0)];
-        let mid = centre(&corners);
-        let near = receivers
-            .iter()
-            .filter(|(r, l, corners)| {
-                *r != i
-                    && (scene::draws_in_scene(l)
-                        || l.lights
-                            .iter()
-                            .any(|g| lumit_gpu::fx::lighting::may_shade(corners, g, &plane)))
-            })
-            .map(|(_, _, corners)| centre(corners))
-            .chain(models.iter().map(|(_, c)| *c))
-            .map(|c| (0..3).map(|k| (c[k] - mid[k]).powi(2)).sum::<f32>())
-            .min_by(f32::total_cmp);
-        if let Some(near) = near {
-            kept.push((near, i, plane));
+        let reaches = |(r, l, corners): &(usize, &CompLayerDraw, [[f32; 3]; 4])| {
+            *r != i
+                && (scene::draws_in_scene(l)
+                    || (l.lights.iter())
+                        .any(|g| lumit_gpu::fx::lighting::may_shade(corners, g, &plane)))
+        };
+        if !models.is_empty() || receivers.iter().any(reaches) {
+            kept.push((i, plane));
         }
     }
     if kept.is_empty() {
         return None;
     }
-    kept.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    kept.truncate(MAX_SHADOW_CASTERS);
-    kept.sort_by_key(|k| k.1);
     let mut own = vec![None; layers.len()];
-    for (k, (_, i, _)) in kept.iter().enumerate() {
+    for (k, (i, _)) in kept.iter().enumerate() {
         own[*i] = Some(k);
     }
-    let lights = (receivers.iter().map(|(_, l, _)| *l))
+    let mut lights: Vec<LightingLight> = Vec::new();
+    for l in (receivers.iter().map(|(_, l, _)| *l))
         .chain(models.iter().map(|(l, _)| *l))
-        .flat_map(|l| &l.lights);
+        .flat_map(|l| &l.lights)
+        .filter(|g| g.shadow_darkness > 0.0)
+    {
+        if !lights.contains(l) {
+            lights.push(*l);
+        }
+    }
     Some(RunPlan {
-        kept: kept.into_iter().map(|(_, i, p)| (i, p)).collect(),
+        kept,
         own,
         // The squares keep their colour the way the comp lights it.
         encoded: receivers.iter().any(|(_, l, _)| l.material.encoded),
         spread: lights
-            .filter(|g| g.shadow_darkness > 0.0)
+            .iter()
             .map(|g| g.shadow_diffusion * DIFFUSION_SPREAD * MAX_STRETCH)
             .fold(0.0, f32::max),
+        lights,
     })
 }
 
@@ -249,3 +292,7 @@ pub(super) fn unpermute<T>(drawn: Vec<T>, order: &[usize]) -> Vec<T> {
     }
     back.into_iter().flatten().collect()
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

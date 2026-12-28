@@ -84,7 +84,6 @@ fn spoken(body: &str, start: Rational) -> (String, Vec<Moment>) {
             out.push_str(words);
             said += letters(&clean(words));
         }
-        out.push_str(&format!("{{{tags}}}"));
         for tag in tags.split('\\').skip(1) {
             let scale = tag.trim().strip_prefix('p').map(str::parse::<u32>);
             if let Some(Ok(scale)) = scale {
