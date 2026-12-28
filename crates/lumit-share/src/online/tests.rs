@@ -933,7 +933,7 @@ fn every_refusal_before_the_person_looks_keeps_its_own_copy() {
         let gone = Op::RemoveItem { id: item };
         let tag = RemoteTag { peer: 2, id: 1 };
         store.commit_remote(&gone, None, tag).unwrap();
-        kept::adrift(&store);
+        kept::keep_lost(store.cast_adrift());
     }
     let mut kept: Vec<_> = kept::before_returns(copy)
         .iter()
