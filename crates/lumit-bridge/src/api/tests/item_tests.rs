@@ -544,6 +544,21 @@ fn a_run_picked_with_its_neighbours_is_one_item() {
 }
 
 #[test]
+fn a_duplicated_composition_keeps_its_comment() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Title".into(), None).expect("comp");
+    let comment = "For the client".to_owned();
+    let op = Op::SetItemComment {
+        id: comp.id,
+        comment: comment.clone(),
+    };
+    comp.commit(op).expect("a comment");
+    let copy = comp.duplicate(false).expect("copied");
+    let doc = comp.document().expect("doc");
+    assert_eq!(doc.item_comments.get(&copy.id), Some(&comment));
+}
+
+#[test]
 fn a_template_copied_with_its_folder_leaves_the_library() {
     let (project, folder, _, _) = project_with_folder();
     let comp = project.new_composition("Title".into(), None).expect("comp");

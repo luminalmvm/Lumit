@@ -103,6 +103,7 @@ impl<'a> Edit<'a> {
             } else {
                 0
             },
+            under: None,
         });
         self.rows.len() - 1
     }

@@ -677,6 +677,7 @@ Widget dialogGutter(
         bottom: ends,
         width: thickness,
         child: GestureDetector(
+          supportedDevices: dragDevices,
           behavior: HitTestBehavior.translucent,
           onVerticalDragUpdate: (drag) {
             if (!controller.hasClients) return;

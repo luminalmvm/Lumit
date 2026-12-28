@@ -63,6 +63,7 @@ pub mod roto;
 pub mod routes;
 pub mod scene_layer;
 pub mod sequence;
+pub mod shadow_size;
 pub mod shape;
 pub mod shared;
 pub mod shown_size;

@@ -85,8 +85,6 @@ impl Layer {
 pub enum RouteError {
     #[error("the output is not a bus of this composition")]
     OutputNotABus,
-    #[error("the audio source is not in this composition")]
-    UnknownKey,
     #[error("a send goes to something that is not a bus of this composition")]
     SendNotABus,
     #[error("a layer cannot be routed to itself")]
@@ -112,18 +110,6 @@ pub fn check_routes(
     routes: &AudioRoutes,
     duck: Option<&Duck>,
 ) -> Result<(), RouteError> {
-    let now = comp.layers.iter().find(|l| l.id == layer);
-    let named = |id: Uuid| {
-        now.is_some_and(|l| {
-            l.audio_routes.output == Some(id)
-                || l.audio_routes.sends.iter().any(|s| s.bus == id)
-                || l.duck.is_some_and(|d| d.behind == id)
-                || l.audio_routes
-                    .sidechains
-                    .iter()
-                    .any(|route| route.source == id)
-        })
-    };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
     let is_bus = |id: Uuid| found(id).is_none_or(Layer::is_bus);
     if let Some(output) = routes.output {
@@ -153,9 +139,6 @@ pub fn check_routes(
     for route in &routes.sidechains {
         if route.source == layer {
             return Err(RouteError::ToItself);
-        }
-        if found(route.source).is_none() && !named(route.source) {
-            return Err(RouteError::UnknownKey);
         }
     }
     let edges = edges(comp, Some((layer, routes, duck)));

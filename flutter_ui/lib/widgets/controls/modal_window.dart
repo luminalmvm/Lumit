@@ -383,6 +383,7 @@ class _MovableWindowState extends State<_MovableWindow> {
             child: Stack(
               children: [
                 GestureDetector(
+                  supportedDevices: dragDevices,
                   // Anything with its own drag — a slider, a scrolling list, a
                   // text selection — wins the gesture over this, so dragging a
                   // control still does what the control does and dragging the
@@ -415,6 +416,7 @@ class _MovableWindowState extends State<_MovableWindow> {
                     child: MouseRegion(
                       cursor: SystemMouseCursors.resizeDownRight,
                       child: GestureDetector(
+                        supportedDevices: dragDevices,
                         key: const ValueKey('window-resize-grip'),
                         behavior: HitTestBehavior.opaque,
                         onPanUpdate: (d) => setState(() {

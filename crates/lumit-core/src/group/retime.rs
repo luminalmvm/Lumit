@@ -287,6 +287,28 @@ pub(crate) fn through(groups: &[&LayerGroup], time: f64) -> f64 {
         .fold(time, |time, curve| on_grid(curve.value_at(time)))
 }
 
+#[must_use]
+pub fn arrival_time(comp: &Composition, index: usize, time: CompTime) -> CompTime {
+    let Some(layer) = comp
+        .layers
+        .first()
+        .filter(|_| comp.groups.iter().any(active))
+    else {
+        return time;
+    };
+    let (mut joined, mut layer) = (comp.clone(), layer.clone());
+    layer.id = Uuid::now_v7();
+    if crate::ops::groups::add_layer(&mut joined, index, &layer).is_err() {
+        return time;
+    }
+    let clocks = GroupClocks::new(&joined);
+    if clocks.groups(layer.id).is_empty() {
+        return time;
+    }
+    let own = clocks.comp_time(layer.id, time.0.to_f64());
+    Rational::from_f64_on_grid(own, Rational::FLICK_DEN).map_or(time, CompTime)
+}
+
 pub fn active(group: &LayerGroup) -> bool {
     group
         .retime

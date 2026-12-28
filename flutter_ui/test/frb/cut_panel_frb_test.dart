@@ -4,6 +4,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
@@ -241,6 +242,30 @@ void main() {
       expect(other.getClips(), hasLength(1));
     });
 
+    testWidgets('moving a track leaves Escape free', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      p.comp.addSequenceLayer();
+      await mount(tester, p);
+      final order = [for (final l in p.comp.getLayers()) l.internallayerId];
+      final header = await tester.startGesture(
+          tester.getCenter(find.text(layer.getName())),
+          kind: PointerDeviceKind.mouse);
+      for (var i = 0; i < 8; i++) {
+        await header.moveBy(const Offset(0, -20));
+        await tester.pump();
+      }
+      await header.up();
+      await tester.pump(const Duration(seconds: 1));
+      expect([for (final l in p.comp.getLayers()) l.internallayerId],
+          order.reversed);
+      var reached = false;
+      addTearDown(EscapeLadder.register(
+          EscapeRung.selection, () => reached = true));
+      EscapeLadder.press();
+      expect(reached, isTrue);
+    });
+
     testWidgets('a clip moved on its own leaves its linked clip behind',
         (tester) async {
       final p = withComp();
@@ -454,29 +479,34 @@ void main() {
       expect(ui.views.active?.id, isNot(view.id));
     });
 
-    testWidgets('Shift on a level line adds to the selection', (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSequenceLayer();
-      for (final at in [0, 240]) {
-        p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: at);
-      }
-      await mount(tester, p);
-      await tester.tapAt(clipAt(tester, layer, 60));
-      await tester.pump(const Duration(seconds: 1));
-      final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
-      final scroll = bar.hScroll.position;
-      final centre = painterOf(tester, layer).axis.xOf(400);
-      bar.hScroll.jumpTo((centre - scroll.viewportDimension / 2)
-          .clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
-      await tester.pumpAndSettle();
-      final lane = tester.getRect(laneOf(layer));
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.tapAt(Offset(clipAt(tester, layer, 400).dx,
-          lane.top + cutOpacityY(1, lane.height)));
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.pump(const Duration(seconds: 1));
-      expect(painterOf(tester, layer).currentSelection(), hasLength(2));
-    });
+    for (final (name, key) in [
+      ('Shift', LogicalKeyboardKey.shiftLeft),
+      ('Ctrl', LogicalKeyboardKey.controlLeft),
+    ]) {
+      testWidgets('$name on a level line adds to the selection', (tester) async {
+        final p = withComp();
+        final layer = p.comp.addSequenceLayer();
+        for (final at in [0, 240]) {
+          p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: at);
+        }
+        await mount(tester, p);
+        await tester.tapAt(clipAt(tester, layer, 60));
+        await tester.pump(const Duration(seconds: 1));
+        final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
+        final scroll = bar.hScroll.position;
+        final centre = painterOf(tester, layer).axis.xOf(400);
+        bar.hScroll.jumpTo((centre - scroll.viewportDimension / 2)
+            .clamp(scroll.minScrollExtent, scroll.maxScrollExtent));
+        await tester.pumpAndSettle();
+        final lane = tester.getRect(laneOf(layer));
+        await tester.sendKeyDownEvent(key);
+        await tester.tapAt(Offset(clipAt(tester, layer, 400).dx,
+            lane.top + cutOpacityY(1, lane.height)));
+        await tester.sendKeyUpEvent(key);
+        await tester.pump(const Duration(seconds: 1));
+        expect(painterOf(tester, layer).currentSelection(), hasLength(2));
+      });
+    }
   }, skip: !engineAvailable);
 }
 

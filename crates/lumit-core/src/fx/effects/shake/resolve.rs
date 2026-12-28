@@ -1,8 +1,9 @@
 use super::Shake;
 use crate::fx::{
-    maths::shake_jump_noise, maths::shake_mb_offsets, maths::shake_noise, maths::shake_twitch_gate,
-    maths::SHAKE_MB_DEFAULT_SAMPLES, maths::SHAKE_MB_SAMPLES, params::ParamId, params::Value,
-    registry::ResolveCx, schema::EdgesMode, schema::BLEND_FADE,
+    maths::shake_jump_noise, maths::shake_mb_offsets, maths::shake_noise,
+    maths::shake_spread_evenly, maths::shake_twitch_gate, maths::SHAKE_MB_DEFAULT_SAMPLES,
+    maths::SHAKE_MB_SAMPLES, params::ParamId, params::Value, registry::ResolveCx,
+    schema::EdgesMode, schema::BLEND_FADE,
 };
 use crate::model::EffectValue;
 
@@ -198,6 +199,22 @@ pub(super) fn derived(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
     let mb_samples =
         fl("mb_samples").map_or(SHAKE_MB_DEFAULT_SAMPLES, |s| s.round().max(0.0) as usize);
     let blur = motion_blur && mb_amount > 0.0;
+    let even = match style {
+        2 => 0.0,
+        _ => (fl("mb_even").unwrap_or(0.0) / 100.0).clamp(0.0, 1.0),
+    };
+    let reach = f64::from(cx.diag_px / cx.px_scale.max(f32::EPSILON)) / 12f64.sqrt();
+    let moves = [amplitude, amplitude, reach.to_radians(), reach];
+    let spread = |at: f64, colour: Option<u32>, count: usize| {
+        let mut offsets: Vec<f64> = shake_mb_offsets(mb_amount, count).collect();
+        if even > 0.0 {
+            shake_spread_evenly(&mut offsets, even, |db| {
+                let n = noise(at + db, colour);
+                std::array::from_fn(|i| n[i] * moves[i] * if waving { 1.0 } else { amounts[i] })
+            });
+        }
+        offsets
+    };
     if split {
         // Each colour's placements in turn, a third of the set each.
         push(Shake::DERIVED_SPLIT, Value::Bool(true));
@@ -206,17 +223,18 @@ pub(super) fn derived(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         for (c, (amount, ph)) in (0u32..).zip(colours) {
             // A channel's phase holds it back, as S_Shake's does.
             let at = base - ph * now;
-            let placements = shake_mb_offsets(mb_amount, mb_samples.min(SHAKE_MB_SAMPLES / 3))
-                .filter(|_| blur)
-                .chain((!blur).then_some(0.0));
-            for (db, id) in placements.zip(ids.by_ref()) {
+            let placements = match blur {
+                true => spread(at, Some(c), mb_samples.min(SHAKE_MB_SAMPLES / 3)),
+                false => vec![0.0],
+            };
+            for (db, id) in placements.into_iter().zip(ids.by_ref()) {
                 push(*id, value(noise(at + db, Some(c)), amount));
             }
         }
     } else if blur {
         for (id, db) in Shake::DERIVED_MB_NOISE
             .iter()
-            .zip(shake_mb_offsets(mb_amount, mb_samples))
+            .zip(spread(base, None, mb_samples))
         {
             push(*id, value(noise(base + db, None), 1.0));
         }
