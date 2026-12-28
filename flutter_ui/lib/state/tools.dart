@@ -596,6 +596,14 @@ class ToolsState extends ChangeNotifier {
     notifyListeners();
   }
 
+  final ValueNotifier<ToolMode?> fullShape = ValueNotifier(null);
+
+  void makeFullShape() {
+    if (_tool.group != ToolGroup.shape) return;
+    fullShape.value = null;
+    fullShape.value = _tool;
+  }
+
   void selectGroup(ToolGroup group) => select(memberOf(group));
 
   /// Arm [group] the way pressing its *chord* does.
