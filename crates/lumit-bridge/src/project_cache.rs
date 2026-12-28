@@ -89,6 +89,7 @@ pub(crate) fn point_bakes_at(project: &LumitBridgeState) {
 /// are read back, in that order, and bakes go to this project's folder from
 /// now on.
 pub(crate) fn project_changed(id: Uuid, solves: Vec<lumit_render::track::Job>) {
+    crate::export::keep_analyses(|_| true);
     lumit_render::sim::let_go();
     let project = crate::api::state::PROJECTS
         .read()

@@ -438,6 +438,7 @@ fn runs() -> &'static RwLock<HashMap<Uuid, Arc<PlaneRun>>> {
 }
 
 struct Jobs {
+    warming: crate::retained::Warming,
     running: Option<(Uuid, Arc<AtomicBool>)>,
     progress: HashMap<Uuid, Progress>,
 }
@@ -453,6 +454,7 @@ fn jobs() -> &'static Mutex<Jobs> {
     static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
     JOBS.get_or_init(|| {
         Mutex::new(Jobs {
+            warming: Default::default(),
             running: None,
             progress: HashMap::new(),
         })
@@ -463,7 +465,10 @@ fn jobs() -> &'static Mutex<Jobs> {
 /// the table so no lock is held while it is used.
 #[must_use]
 pub fn analysed(instance: Uuid) -> Option<Arc<PlaneRun>> {
-    runs().read().ok()?.get(&instance).cloned()
+    crate::retained::EXPORT.read(
+        |export| export.planes.get(&instance).cloned(),
+        || runs().read().ok()?.get(&instance).cloned(),
+    )
 }
 
 #[must_use]
@@ -501,7 +506,10 @@ pub fn plane(instance: Uuid, frame: i64) -> Option<PlaneRead> {
 /// the guard as a number, so nothing is cloned to answer it.
 #[must_use]
 pub fn content(instance: Uuid) -> Option<u64> {
-    Some(runs().read().ok()?.get(&instance)?.content)
+    crate::retained::EXPORT.read(
+        |export| Some(export.planes.get(&instance)?.content),
+        || Some(runs().read().ok()?.get(&instance)?.content),
+    )
 }
 
 #[must_use]
@@ -518,11 +526,21 @@ pub fn publish(instance: Uuid, run: impl Into<Arc<PlaneRun>>) {
 }
 
 pub fn clear() {
-    if let Ok(mut held) = runs().write() {
-        held.clear();
-    }
+    discard(|_| true);
+}
+
+fn discard(closing: impl Fn(&Uuid) -> bool) {
     if let Ok(mut held) = jobs().lock() {
-        held.progress.clear();
+        held.warming.forget(&closing);
+        if let Some((id, flag)) = &held.running {
+            if closing(id) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+        held.progress.retain(|id, _| !closing(id));
+    }
+    if let Ok(mut held) = runs().write() {
+        held.retain(|id, _| !closing(id));
     }
 }
 
@@ -532,16 +550,11 @@ pub fn clear() {
 /// reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
     let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
-    if let Ok(mut held) = runs().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
-    if let Ok(mut held) = jobs().lock() {
-        held.progress.retain(|id, _| !ids.contains(id));
-    }
+    discard(|id| ids.contains(id));
 }
 
 /// Every id a document's planes are stored under: its planes-tier effect
-/// instances, on a layer or in a node graph, enabled or not.
+/// instances, on a layer, on a clip or in a node graph, enabled or not.
 #[must_use]
 pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
     let mut ids = Vec::new();
@@ -549,19 +562,8 @@ pub fn owned_ids(doc: &Document) -> Vec<Uuid> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        let boxes = comp
-            .graph
-            .iter()
-            .flat_map(|g| &g.nodes)
-            .filter_map(|n| match n {
-                lumit_core::comp_graph::GraphNode::Fx(inst) => Some(inst),
-                _ => None,
-            });
         ids.extend(
-            comp.layers
-                .iter()
-                .flat_map(|layer| &layer.effects)
-                .chain(boxes)
+            comp.effects()
                 .filter(|e| lumit_core::planes::task_of(e).is_some())
                 .map(|e| e.id),
         );
@@ -913,14 +915,27 @@ pub fn warm(jobs: Vec<PlaneJob>) {
     if jobs.is_empty() {
         return;
     }
+    let Ok(pending) = self::jobs().lock().map(|mut held| {
+        jobs.into_iter()
+            .map(|job| {
+                let flag = held.warming.register(job.instance);
+                (job, flag)
+            })
+            .collect::<Vec<_>>()
+    }) else {
+        return;
+    };
     let _ = std::thread::Builder::new()
         .name("lumit-planes-warm".into())
         .spawn(move || {
-            let never = AtomicBool::new(false);
-            for mut job in jobs {
+            for (mut job, flag) in pending {
+                let running = || self::jobs().lock().ok()?.running.clone();
+                if !crate::retained::settled(job.instance, &flag, running) {
+                    continue;
+                }
                 job.analyse = false;
                 job.owns_slot = false;
-                run(job, &never);
+                run(job, &flag);
             }
         });
 }
