@@ -435,6 +435,28 @@ void main() {
           reason: 'the heading goes with the last mask under it');
     });
 
+    testWidgets('Delete with the Masks heading picked removes every mask',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      await openMaskRow(tester, p, layer, 'Ellipse');
+      layer.duplicateMasks(masks: [layer.getMasks().single.id]);
+      p.uiState.model.refresh();
+      p.uiState.setSelection([layer]);
+      p.uiState.activePane.value = Panel.timeline.pane();
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), hasLength(2));
+
+      await tester.tap(find.text('Masks'));
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect(layer.getMasks(), isEmpty);
+      expect(p.comp.getLayers(), hasLength(1));
+      p.state.project!.undo();
+      expect(layer.getMasks(), hasLength(2));
+    });
+
     /// **A feather per point is switched on from the mask's own menu, and
     /// gives every point a row.**
     ///

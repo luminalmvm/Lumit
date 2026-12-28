@@ -437,9 +437,15 @@ List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui,
 Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
     LumitUiState ui, Iterable<String> paths, {bool includePath = false, bool includeValues = false}) sync* {
   final wanted = <String, Set<String>>{};
+  final whole = <String>{};
   for (final path in paths) {
     final owner = layerIdOfPath(path);
     if (owner == null) continue;
+    if (path == masksPath(owner)) {
+      whole.add(owner);
+      wanted[owner] ??= {};
+      continue;
+    }
     final prefix = '${masksPath(owner)}/';
     if (!path.startsWith(prefix)) continue;
     final rest = path.substring(prefix.length);
@@ -463,7 +469,9 @@ Iterable<(LayerReference, List<BridgeMask>)> selectedMaskGroups(
   }
   if (wanted.isEmpty) return;
   for (final (owner, layer, masks) in owners()) {
-    final picked = masks.where((m) => wanted[owner]!.contains(m.id.toString())).toList();
+    final picked = whole.contains(owner)
+        ? masks
+        : masks.where((m) => wanted[owner]!.contains(m.id.toString())).toList();
     if (picked.isNotEmpty) yield (layer, picked);
   }
 }
