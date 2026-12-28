@@ -7680,6 +7680,34 @@ fn transform_keys_move_the_target_layer_and_obey_the_transform_row() {
     assert!(matches!(transform.rotation, BridgeScalar::Keyframed(_)));
 }
 
+#[test]
+fn a_clips_own_planar_track_writes_a_pin_and_transform_keys() {
+    use crate::api::effect::BridgeScalar;
+    use crate::api::track::{create_corner_pin, fire_effect_action};
+    use lumit_core::sequence::{Clip, ClipSource};
+
+    let (_project, comp, shot, target, effect, _solves) = a_planar_tracked_layer();
+    let worn = shot.item().expect("the shot");
+    let media = lumit_core::planes::sources::shown_by(&worn)[0].0.id();
+    let at = |n| lumit_core::time::Rational::new(n, 1).expect("a time");
+    let source = ClipSource::Footage(media);
+    let mut clip = Clip::new(source, at(0), at(1), at(0), at(1));
+    clip.effects.clone_from(&worn.effects);
+    let row = comp.add_sequence_layer(None).expect("a row");
+    row.commit(lumit_core::ops::Op::SetSequenceClips {
+        comp: comp.id(),
+        layer: row.id(),
+        clips: vec![clip],
+    })
+    .expect("a clip on it");
+
+    create_corner_pin(row.clone(), effect).expect("a pin from the clip's track");
+    assert_eq!(target.get_effects().expect("the target's stack").len(), 1);
+    fire_effect_action(row, effect, "transform_keys".into(), None).expect("keys from it");
+    let moved = target.get_transform().expect("the target's transform");
+    assert!(matches!(moved.position_x, BridgeScalar::Keyframed(_)));
+}
+
 /// **Saving does not hold the project across the disk** (docs/14 §1, FP3.5).
 ///
 /// `save` used to take the write guard first and keep it over

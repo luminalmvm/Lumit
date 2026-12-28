@@ -905,11 +905,8 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
 #[frb(sync)]
 pub fn create_corner_pin(tracked: LayerReference, effect: Uuid) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }
@@ -950,11 +947,8 @@ pub(crate) fn create_transform_keys(
     effect: Uuid,
 ) -> Result<(), BridgeError> {
     let item = tracked.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     if fx.effect.match_name != lumit_core::track::PLANAR_TRACK {
         return Err(BridgeError::InvalidParam);
     }
