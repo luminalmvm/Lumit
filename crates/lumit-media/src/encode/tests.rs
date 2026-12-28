@@ -561,14 +561,34 @@ fn sixteen_bit_stills_write_wide_files() {
 }
 
 #[test]
+fn padding_repeats_the_last_column_and_row() {
+    let mut frame = AVFrame::new();
+    frame.set_width(4);
+    frame.set_height(4);
+    frame.set_format(ffi::AV_PIX_FMT_RGBA);
+    frame.alloc_buffer().unwrap();
+    let px = |n: u8| [n, n + 1, n + 2, n + 3];
+    let rgba = (0..9).flat_map(|n| px(n * 4)).collect::<Vec<_>>();
+    copy_pixels_into(&mut frame, &rgba, 3, 3, 4, false).unwrap();
+    let mut got = vec![0; 64];
+    frame.image_copy_to_buffer(&mut got, 1).unwrap();
+    let want = [0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 6, 7, 8, 8];
+    assert_eq!(got, want.map(|n| px(n * 4)).concat());
+}
+
+#[test]
 fn hap_keeps_its_exact_size_colour_alpha_and_sound() {
+    if cfg!(target_os = "macos") && AVCodec::find_encoder_by_name(c"hap").is_none() {
+        eprintln!("skipped: this FFmpeg was built without Snappy");
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     for (codec, tag) in [
         (VideoCodec::Hap, b"Hap1"),
         (VideoCodec::HapAlpha, b"Hap5"),
         (VideoCodec::HapQ, b"HapY"),
     ] {
-        for (w, h) in [(320u32, 240u32), (183, 109), (2201, 1083)] {
+        for (w, h) in [(320u32, 240u32), (183, 109), (2201, 1085)] {
             let path = dir.path().join(format!("{}-{w}.mov", codec.label()));
             let mut enc = Encoder::open(
                 &path,
@@ -600,9 +620,14 @@ fn hap_keeps_its_exact_size_colour_alpha_and_sound() {
             let video = probe.video.unwrap();
             assert_eq!(video.codec, "hap");
             assert_eq!((video.width, video.height), (w, h), "{codec:?}");
-            let input = crate::probe::open_input(&(&path).into()).unwrap();
+            let mut input = crate::probe::open_input(&(&path).into()).unwrap();
             let written = input.streams()[0].codecpar().codec_tag;
             assert_eq!(&written.to_le_bytes(), tag);
+            let packet = std::iter::from_fn(|| input.read_packet().unwrap())
+                .find(|p| p.stream_index == 0)
+                .unwrap();
+            let split = std::fs::read(&path).unwrap()[packet.pos as usize + 3] >> 4 == 0xc;
+            assert_eq!(split, w > 1920, "{codec:?} {w}x{h}");
 
             let index = crate::index::build_frame_index(&path).unwrap();
             assert_eq!(index.frame_count(), 3);

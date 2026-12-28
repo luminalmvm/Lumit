@@ -178,8 +178,8 @@ sound is Opus at 48 kHz.
 HAP is made for media servers and video walls. **HAP** has the smallest files, **HAP Q** has
 better colour at about twice the size, and **HAP Alpha** keeps transparency. Choosing **HAP
 Alpha** sets **Channels** to *RGB + alpha*. The sound is uncompressed PCM at 16 or 24 bit, and
-**Audio** turned off leaves it out. A frame larger than 1920×1088 is stored in four parts, which
-a player can read at once.
+**Audio** turned off leaves it out. A frame larger than 1920×1088 is stored in up to four parts,
+which a player can read at once.
 
 A HAP file is written at the exact width and height, odd sizes included. Some players only take
 a HAP file whose width and height both divide by four.
@@ -342,8 +342,8 @@ queued export names its own Loudness, **Off** included.
 **Stems**, shown when the composition has a bus, writes **A file for each bus** beside the
 export, named `<file name> - <bus name>`. A stem is the bus after its own fader, without the
 master's fader, limiter or loudness, over the export's span. Beside an audio-only export it
-takes the same format, beside a ProRes or QuickTime Animation file it is a WAV, and beside
-any other video an M4A.
+takes the same format, beside a ProRes, HAP or QuickTime Animation file it is a WAV, and
+beside any other video an M4A.
 A character a file name cannot hold becomes `_`. Stopping the export removes the stems it
 wrote.
 

@@ -2938,7 +2938,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
-        if (format.key == 'hap_alpha') _alphaChannel = true;
         _fit();
         _retypePath();
       });
@@ -2946,6 +2945,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   void _fit() {
     final caps = exportFormatCaps(codec: _format.key);
     if (!caps.alpha) _alphaChannel = false;
+    if (_format.key == 'hap_alpha') _alphaChannel = true;
     int held(List<int> offered, int now) => offered.isEmpty
         ? now
         : offered.lastWhere((v) => v <= now, orElse: () => offered.first);

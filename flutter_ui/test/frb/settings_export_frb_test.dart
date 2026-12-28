@@ -92,6 +92,24 @@ void main() {
               'nothing has been said');
     });
 
+    testWidgets('HAP Alpha as the default format opens with its alpha on',
+        (tester) async {
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: '',
+          codec: 'hap_alpha',
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
+
+      await open(tester);
+
+      expect(face(tester, 'export-format'), 'HAP Alpha (.mov)');
+      expect(face(tester, 'export-channels'), 'RGB + alpha');
+    });
+
     testWidgets('a queued export asks before new caption files replace others',
         (tester) async {
       final dir = Directory.systemTemp.createTempSync('lumit-export-');
