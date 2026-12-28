@@ -801,7 +801,7 @@ void main() {
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
       final media = project.importFootage(path: '${file.path}.offline.mov');
       comp.addFootageLayer(footage: media);
-      media.relink(path: file.path);
+      await media.relink(path: file.path);
       var layer = comp.getLayers().single;
       final layerId = layer.internallayerId;
       layer.setSpan(
@@ -898,7 +898,7 @@ void main() {
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
       final media = project.importFootage(path: '${file.path}.offline.mov');
       comp.addFootageLayer(footage: media);
-      media.relink(path: file.path);
+      await media.relink(path: file.path);
       final layer = comp.getLayers().single;
       layer.setSpan(
           span: BridgeSpan(
