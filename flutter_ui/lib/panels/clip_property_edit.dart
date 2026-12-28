@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../state/comp_time.dart';
+import '../state/group_clock.dart';
 import 'clip_artwork_binding.dart';
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart';
@@ -43,17 +44,21 @@ class ClipPropertyEdit extends InheritedWidget {
     if (other is BridgeScalar_Expression || written is BridgeScalar_Expression) {
       return null;
     }
-    final target = to.startFrame + frame - active.startFrame;
+    final layer = members.where((m) => m.clip.id == active.id).firstOrNull?.layer;
+    final flat = flatComp(comp);
+    comp = onClock(comp, layer);
+    final own = layer == null ? frame : ownFrameOf(layer, frame).floorNear;
+    final target = to.startFrame + own - active.startFrame;
     if (written is BridgeScalar_Static) {
       if (before is BridgeScalar_Keyframed) {
         return other is BridgeScalar_Keyframed
             ? BridgeScalar.static_(
-                sampledScalar(other, timeOfFrame(comp, target)))
+                sampledScalar(other, timeOfFrame(flat, target)))
             : other;
       }
       if (other is BridgeScalar_Static) return written;
       if (target < to.startFrame || target >= to.endFrame) return null;
-      return scalarWithValueAt(other, written.field0, comp, target);
+      return scalarWithValueAt(other, written.field0, flat, target);
     }
     if (written is! BridgeScalar_Keyframed ||
         target < to.startFrame ||
@@ -71,21 +76,21 @@ class ClipPropertyEdit extends InheritedWidget {
         return null;
       }
       final kept = other.field0
-          .where((k) => comp.frameAtTime(time: k.time) != target)
+          .where((k) => flat.frameAtTime(time: k.time) != target)
           .toList();
       return kept.isEmpty
           ? BridgeScalar.static_(other.field0.first.value)
           : BridgeScalar.keyframed(kept);
     }
     final value = before is BridgeScalar_Static
-        ? sampledScalar(other, timeOfFrame(comp, target))
+        ? sampledScalar(other, timeOfFrame(flat, target))
         : key.value;
     if (other is BridgeScalar_Keyframed) {
-      return scalarWithValueAt(other, value, comp, target);
+      return scalarWithValueAt(other, value, flat, target);
     }
     return BridgeScalar.keyframed([
       BridgeKeyframe(
-          time: timeOfFrame(comp, target),
+          time: timeOfFrame(flat, target),
           value: value,
           interpIn: key.interpIn,
           interpOut: key.interpOut)

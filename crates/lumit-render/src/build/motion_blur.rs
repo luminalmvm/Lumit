@@ -74,8 +74,7 @@ pub(super) fn swept(
             None => along(&path, path.len(), moment),
         };
         let ctx = timed(context, time);
-        let own = super::drawn(layer, clocks.local_time(layer, time), &ctx);
-        let own = placed(&own);
+        let own = placed(&drawn(layer, time, context, clocks));
         let (own, parents) = if stays {
             (Mat4::IDENTITY, None)
         } else {
@@ -148,8 +147,8 @@ impl Through<'_> {
                 .then(|| Camera::new(comp, t, &context.document));
             let mut copies = sample(comp, natural, |offset| {
                 let time = t + offset;
+                let mut copy = drawn(layer, time, context, clocks);
                 let ctx = timed(context, time);
-                let mut copy = super::drawn(layer, clocks.local_time(layer, time), &ctx);
                 copy.pre = super::parent_world_placement(comp, layer, time, ctx);
                 (
                     copy,
@@ -178,9 +177,8 @@ impl Through<'_> {
             if !own {
                 time = t;
             }
-            let ctx = timed(context, time);
-            let mut copy = super::drawn(layer, clocks.local_time(layer, time), &ctx);
-            let parent = super::parent_world_placement(comp, layer, time, ctx);
+            let mut copy = drawn(layer, time, context, clocks);
+            let parent = super::parent_world_placement(comp, layer, time, timed(context, time));
             copy.pre = match (pre, parent) {
                 (Some(a), Some(b)) => Some(concat_place(a, b)),
                 _ => pre.or(parent),
@@ -220,6 +218,16 @@ fn timed(context: &Arc<ExpressionContext>, comp_time: f64) -> Arc<ExpressionCont
         comp_time,
         ..(**context).clone()
     })
+}
+
+fn drawn(
+    layer: &Layer,
+    t: f64,
+    context: &Arc<ExpressionContext>,
+    clocks: &GroupClocks<'_>,
+) -> MbSample {
+    let context = timed(context, clocks.comp_time(layer.id, t));
+    super::drawn(layer, clocks.local_time(layer, t), &context)
 }
 
 fn eligible(layer: &Layer) -> bool {
@@ -345,10 +353,8 @@ pub(super) fn samples<'a>(
         .then(|| lens.get_or_init(|| Camera::new(comp, t_comp, doc)));
     sample(comp, natural, |offset| {
         let t = t_comp + offset;
-        let context = timed(context, t);
-        let lt = clocks.local_time(layer, t);
-        let mut copy = super::drawn(layer, lt, &context);
-        copy.pre = super::parent_world_placement(comp, layer, t, context);
+        let mut copy = drawn(layer, t, context, clocks);
+        copy.pre = super::parent_world_placement(comp, layer, t, timed(context, t));
         let seen = camera.map_or(Mat4::IDENTITY, |cam| {
             cam.apply(&mut copy, t, false);
             cam.projection

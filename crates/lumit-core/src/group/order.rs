@@ -394,6 +394,68 @@ impl GroupOrder {
         order.apply(subset)
     }
 
+    pub fn whole(comp: &Composition, layers: &HashSet<Uuid>) -> Result<HashSet<Uuid>, OpError> {
+        let mut whole = HashSet::new();
+        for span in Self::spans(comp)? {
+            let held = comp.layers.get(span.start..span.end).unwrap_or_default();
+            if !held.is_empty() && held.iter().all(|layer| layers.contains(&layer.id)) {
+                whole.insert(span.id);
+            }
+        }
+        Ok(whole)
+    }
+
+    pub fn holding<'c>(comp: &'c Composition, layers: &HashSet<Uuid>) -> Vec<&'c LayerGroup> {
+        let spans = Self::spans(comp).unwrap_or_default();
+        let holds = |span: &GroupSpan| {
+            let held = comp.layers.get(span.start..span.end).unwrap_or_default();
+            held.iter().any(|layer| layers.contains(&layer.id))
+        };
+        let held: HashSet<_> = spans.iter().filter(|s| holds(s)).map(|s| s.id).collect();
+        let groups = comp.groups.iter();
+        groups.filter(|group| held.contains(&group.id)).collect()
+    }
+
+    pub fn keep(
+        full: &Composition,
+        part: &mut Composition,
+        groups: &HashSet<Uuid>,
+    ) -> Result<(), OpError> {
+        let layers = part.layers.iter().map(|layer| layer.id).collect();
+        let order = Self::read(full)?.keep_only(groups, &layers)?;
+        part.groups.retain(|group| groups.contains(&group.id));
+        order.apply(part)
+    }
+
+    pub fn innermost_first(
+        comp: &Composition,
+        layers: &HashSet<Uuid>,
+    ) -> Result<Vec<LayerGroup>, OpError> {
+        let order = Self::read(comp)?;
+        let (_, mut spans) = order.flatten(comp)?;
+        spans.sort_by_key(|span| std::cmp::Reverse(span.depth));
+        let mut kept = layers.clone();
+        let mut out = Vec::new();
+        for span in spans {
+            let children = order.siblings(Some(span.id)).unwrap_or_default();
+            let members: Vec<_> = children
+                .iter()
+                .copied()
+                .filter(|id| kept.contains(id))
+                .collect();
+            let group = comp.groups.iter().find(|group| group.id == span.id);
+            if let (false, Some(group)) = (members.is_empty(), group) {
+                kept.insert(span.id);
+                out.push(LayerGroup {
+                    members,
+                    position: None,
+                    ..group.clone()
+                });
+            }
+        }
+        Ok(out)
+    }
+
     fn flatten(&self, comp: &Composition) -> Result<(Vec<Uuid>, Vec<GroupSpan>), OpError> {
         let group_ids: HashSet<_> = comp.groups.iter().map(|group| group.id).collect();
         let layer_ids: HashSet<_> = comp.layers.iter().map(|layer| layer.id).collect();
@@ -518,6 +580,10 @@ impl GroupOrder {
     }
 
     pub fn position(&self, id: Uuid) -> Option<GroupPosition> {
+        self.first_of(&[id])
+    }
+
+    fn first_of(&self, ids: &[Uuid]) -> Option<GroupPosition> {
         std::iter::once((None, &self.root))
             .chain(
                 self.children
@@ -527,7 +593,7 @@ impl GroupOrder {
             .find_map(|(parent, siblings)| {
                 siblings
                     .iter()
-                    .position(|&entry| entry == id)
+                    .position(|entry| ids.contains(entry))
                     .map(|index| GroupPosition { parent, index })
             })
     }
@@ -591,17 +657,7 @@ impl GroupOrder {
     pub(crate) fn create(&mut self, group: &LayerGroup) -> Result<(), OpError> {
         let position = match group.position {
             Some(position) => position,
-            None => {
-                let index = self
-                    .root
-                    .iter()
-                    .position(|id| group.members.contains(id))
-                    .ok_or(OpError::InvalidGroup)?;
-                GroupPosition {
-                    parent: None,
-                    index,
-                }
-            }
+            None => self.first_of(&group.members).ok_or(OpError::InvalidGroup)?,
         };
         let siblings = self
             .siblings_mut(position.parent)

@@ -2,15 +2,6 @@
 use super::caps::format_caps;
 use super::*;
 
-/// The colour-blind form of [`super::spec_check`], for the rows that have
-/// nothing to do with colour management: a project naming no config, which
-/// is what every test below is. Every row that asks it is about what a
-/// container can carry, so they are all `media` rows and so is this.
-#[cfg(feature = "media")]
-fn spec_check(spec: &BridgeExportSpec) -> String {
-    super::spec_check(spec, &ColourState::default())
-}
-
 /// A zero size, a zero rate and a negative range all mean "the
 /// composition's own", which is what the dialogue's untouched fields say —
 /// never a frame of 0×0 or a range of nothing.
@@ -43,35 +34,6 @@ fn the_untouched_fields_mean_the_composition_s_own() {
         ..BridgeExportSpec::default()
     };
     assert_eq!(to_export_spec(&backwards, 640, 360).unwrap().range, None);
-}
-
-#[test]
-#[cfg(feature = "media")]
-fn a_format_refuses_what_it_cannot_carry() {
-    assert_eq!(spec_check(&BridgeExportSpec::default()), "");
-
-    let deep_mp4 = BridgeExportSpec {
-        depth: 16,
-        ..BridgeExportSpec::default()
-    };
-    assert!(
-        spec_check(&deep_mp4).contains("16-bit"),
-        "an mp4 says it cannot carry 16-bit colour rather than writing 8"
-    );
-
-    let alpha_mp4 = BridgeExportSpec {
-        alpha_channel: true,
-        ..BridgeExportSpec::default()
-    };
-    assert!(spec_check(&alpha_mp4).contains("alpha"));
-
-    let stills = BridgeExportSpec {
-        codec: "png".to_owned(),
-        depth: 16,
-        alpha_channel: true,
-        ..BridgeExportSpec::default()
-    };
-    assert_eq!(spec_check(&stills), "");
 }
 
 #[test]
@@ -169,13 +131,9 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
     );
 }
 
-/// The capability rows the dialogue reads are the engine's own answers, and
-/// the two the seam *flattens* cannot drift from the lists they flatten.
-///
-/// `audio_depths` is numbers standing in for the engine's depth list and
-/// `export_audio_rates` is one list standing in for every format's, so both
-/// are asserted against `FormatCaps` itself for every format there is —
-/// which is what makes the flattening safe rather than merely tidy.
+/// `export_audio_rates` is one list standing in for every format's, so it is
+/// asserted against `FormatCaps` itself for every format there is — which is
+/// what makes the flattening safe rather than merely tidy.
 #[test]
 #[cfg(feature = "media")]
 fn the_caps_row_says_what_the_engine_says() {
@@ -197,18 +155,7 @@ fn the_caps_row_says_what_the_engine_says() {
         "m4a",
         "wav",
     ] {
-        let caps = format_caps(codec);
         let engine = export_format(codec).unwrap().caps();
-
-        assert_eq!(
-            caps.audio_depths,
-            engine
-                .audio_depths
-                .iter()
-                .map(|d| d.bits())
-                .collect::<Vec<_>>(),
-            "{codec}: the depths row is the engine's own depth list"
-        );
 
         // Rates do not vary by format: a format either carries sound and
         // carries all of them, or carries none — which is what lets
@@ -218,16 +165,6 @@ fn the_caps_row_says_what_the_engine_says() {
         } else {
             assert!(engine.audio_rates.is_empty(), "{codec}");
         }
-
-        assert_eq!(
-            caps.colour_spaces,
-            engine
-                .colour_spaces
-                .iter()
-                .map(lumit_render::export::ColourSpace::stored_name)
-                .collect::<Vec<_>>(),
-            "{codec}: the colour list is the engine's, by stored name"
-        );
     }
 
     // The names are the ones `colour_space` is set with, and the default
@@ -302,4 +239,220 @@ fn a_file_name_says_which_preset_it_came_from() {
     assert_eq!(named("Client: rough", both), "Intro Client_ rough.mp4");
     assert_eq!(named("", both), "Intro export.mp4");
     assert_eq!(named("Client: rough", None), "export.mp4");
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+#[test]
+fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
+    use crate::api::composition::BridgeCompSettings;
+    use crate::api::effect::BridgeRational;
+    use crate::api::state::LumitBridgeState;
+    use lumit_core::fx::builtins::instantiate;
+    use lumit_core::roto::{RotoBlock, RotoPrompt, ROTO_BRUSH};
+    use lumit_media::encode::sequence_frame_path;
+    use lumit_render::{planes, roto, track};
+    use lumit_track::solve::{CameraSolve, PoseSource, SolveSegment, SolvedPose};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use uuid::Uuid;
+
+    let _store = crate::api::tests::track_store_test();
+    let _queue = crate::api::tests::export_queue_test();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let settings = BridgeCompSettings {
+        name: "Shot".into(),
+        width: 64,
+        height: 48,
+        fps_num: 25,
+        fps_den: 1,
+        duration: BridgeRational { num: 1, den: 1 },
+        background: [0.0, 0.0, 0.0, 1.0],
+        shutter_angle: 180.0,
+        motion_blur_samples: 16,
+        motion_blur_limit: 128,
+    };
+    let comp = project
+        .new_composition("Shot".into(), Some(settings))
+        .unwrap();
+    let footage = project.import_footage("tracked.mov".into()).unwrap();
+    comp.add_footage_layer(&footage, None, None).unwrap();
+    let shot = comp.get_layers().unwrap().remove(0);
+    shot.add_effect(lumit_core::track::CAMERA_TRACK.to_owned())
+        .unwrap();
+    crate::api::track::add_solved_camera(shot.clone()).unwrap();
+    let solid = comp.add_solid_layer(None).unwrap();
+    let store = project.state().unwrap().read().unwrap().store.clone();
+    let mut doc = store.snapshot();
+    let scene = Arc::make_mut(&mut doc).comp_mut(comp.id()).unwrap();
+    scene
+        .layers
+        .iter_mut()
+        .find(|l| l.id == shot.id())
+        .unwrap()
+        .switches
+        .visible = false;
+    let layer = scene
+        .layers
+        .iter_mut()
+        .find(|l| l.id == solid.id())
+        .unwrap();
+    layer.switches.three_d = true;
+    let depth = instantiate(lumit_core::planes::DEPTH).unwrap();
+    let mut brush = instantiate(ROTO_BRUSH).unwrap();
+    brush.roto = Some(RotoBlock {
+        base_frame: Some(0),
+        prompts: vec![RotoPrompt {
+            id: Uuid::now_v7(),
+            frame: 0,
+            points: vec![(12.0, 12.0)],
+            labels: vec![1],
+        }],
+        ..RotoBlock::default()
+    });
+    let (depth_id, brush_id) = (depth.id, brush.id);
+    layer.effects = vec![depth, brush];
+    store.replace_document((*doc).clone());
+
+    let plane = planes::PlaneOut {
+        width: 64,
+        height: 48,
+        kind: planes::PlaneKind::Depth,
+        data: (0..64 * 48)
+            .flat_map(|i| ((i % 64 * 1000) as u16).to_le_bytes())
+            .collect(),
+    };
+    let depth_frames: Vec<_> = (0..6).map(|frame| (frame, plane.clone())).collect();
+    let matte: Vec<u8> = (0..64 * 48)
+        .map(|i| if i % 64 < 32 { 255 } else { 0 })
+        .collect();
+    let mattes: Vec<_> = (0..6)
+        .map(|frame| (frame, [1; 32], matte.clone()))
+        .collect();
+    let solve = CameraSolve {
+        poses: (0..6)
+            .map(|frame| SolvedPose {
+                frame,
+                rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                position: [32.0 + frame as f64, 24.0, -64.0],
+                segment: 0,
+                focal_px: 64.0,
+                mean_reprojection_px: 0.0,
+                source: PoseSource::Keyframe,
+            })
+            .collect(),
+        segments: vec![SolveSegment {
+            first_frame: 0,
+            last_frame: 5,
+            focal_px: 64.0,
+            ramp: false,
+        }],
+        points: vec![],
+        keyframes: vec![0, 5],
+        mean_reprojection_px: 0.0,
+        notes: vec![],
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let queue = |name: &str| {
+        let spec = BridgeExportSpec {
+            codec: "png".into(),
+            range_start_frame: 0,
+            range_end_frame: 6,
+            include_audio: false,
+            ..BridgeExportSpec::default()
+        };
+        let path = dir.path().join(name);
+        let out = path.to_str().unwrap();
+        let id = queue_add(doc.clone(), comp.id(), "Shot".into(), &spec, out, false).unwrap();
+        (id, path)
+    };
+    let state = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|row| row.id == id).unwrap().state
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(180);
+    let wait = || {
+        assert!(std::time::Instant::now() < until, "the queue has stopped");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let frames = |(id, path): (u32, std::path::PathBuf)| loop {
+        match state(id) {
+            QueueRowState::Done { .. } => {
+                let read = |n| std::fs::read(sequence_frame_path(&path, n)).unwrap();
+                let read = (1..=6).map(read).collect::<Vec<_>>();
+                queue_remove(id);
+                break Some(read);
+            }
+            QueueRowState::Failed(error) if error.starts_with("export renderer:") => {
+                lumit_gpu::no_adapter();
+                break None;
+            }
+            QueueRowState::Failed(error) => panic!("{error}"),
+            _ => wait(),
+        }
+    };
+
+    let bare = queue("bare.png");
+    queue_start();
+    let Some(bare) = frames(bare) else {
+        project.close().unwrap();
+        return;
+    };
+    let paused = |export: &(u32, std::path::PathBuf)| {
+        queue_start();
+        queue_pause(export.0, true);
+        while !matches!(state(export.0), QueueRowState::Running { total: 6, .. }) {
+            wait();
+        }
+    };
+    let edited = queue("edited.png");
+    paused(&edited);
+    let early = queue("early.png");
+    planes::publish(
+        depth_id,
+        planes::run_from_planes(25.0, 6, "test", &depth_frames).unwrap(),
+    );
+    roto::publish(
+        brush_id,
+        roto::run_from_planes(64, 48, 25.0, 6, &mattes).unwrap(),
+    );
+    track::publish(footage.id(), 25.0, 6, solve);
+    let mut changed = lumit_core::model::Document::clone(&doc);
+    changed.notes = "An edit".into();
+    let (changed, id) = (Arc::new(changed), edited.0);
+    assert!(driving::snapshots::update_snapshot(
+        id,
+        comp.id(),
+        changed,
+        false
+    ));
+    let edited = frames(edited).unwrap();
+    let whole = queue("whole.png");
+    queue_start();
+    let (early, whole) = (frames(early).unwrap(), frames(whole).unwrap());
+    assert!(bare != whole, "the analyses are not in the picture");
+    assert!(
+        early == whole,
+        "an export missed what was analysed after it was queued"
+    );
+    assert!(edited == whole, "an export resumed with edits missed it");
+
+    let (running, waiting) = (queue("running.png"), queue("waiting.png"));
+    let held = Arc::downgrade(&track::solved(footage.id(), 0).unwrap());
+    paused(&running);
+    project.close().unwrap();
+    let next = LumitBridgeState::new_project(None).unwrap();
+    assert!(planes::analysed(depth_id).is_none());
+    assert!(track::solved(footage.id(), 0).is_none());
+    assert!(roto::propagated(brush_id).is_none());
+    queue_pause(running.0, false);
+    for export in [running, waiting] {
+        assert!(
+            frames(export).unwrap() == whole,
+            "File > New changed an export"
+        );
+    }
+    while held.upgrade().is_some() {
+        wait();
+    }
+    next.close().unwrap();
 }

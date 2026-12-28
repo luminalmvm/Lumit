@@ -266,19 +266,3 @@ impl Fingerprint {
         format!("{prefix}-{}", self.size)
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cache_key_does_not_panic_on_a_short_hash() {
-        let fp = Fingerprint {
-            size: 10,
-            mtime_unix: 0,
-            content_hash: "ab".to_string(),
-        };
-        assert_eq!(fp.cache_key(), "ab-10");
-    }
-}

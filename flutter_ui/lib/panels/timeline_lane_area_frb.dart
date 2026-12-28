@@ -1366,7 +1366,7 @@ class LayerArea extends StatelessWidget {
                   ),
                 )
               else if (mode == LaneMode.wave && sourceWaves != null &&
-                  TimelineSourceWaves.directLayer(entry.info) != null)
+                  TimelineSourceWaves.directLayer(entry) != null)
                 CustomPaint(
                   key: ValueKey<String>('tl-wave-$id'),
                   size: Size(axis.width, t.density.laneRow),

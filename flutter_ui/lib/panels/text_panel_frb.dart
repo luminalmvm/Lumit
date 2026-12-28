@@ -151,6 +151,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                     key: ValueKey(wordsClip),
                     controller: _artworkWords,
                     focusNode: _wordsFocus,
+                    keepsLines: true,
                     submitOnLostFocus: true,
                     onSubmitted: (value) {
                       if (value != target.held.text) {

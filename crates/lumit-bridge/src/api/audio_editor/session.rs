@@ -71,7 +71,7 @@ impl Editor {
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
-        let at = effect_time(item, home, time)?;
+        let at = effect_time(comp, item, home, time)?;
         #[cfg(feature = "media")]
         let rate = crate::audio::plug_in_rate();
         #[cfg(not(feature = "media"))]
@@ -284,7 +284,7 @@ impl Editor {
                         effect.set_plugin_state(state);
                     }
                     for &(at, id, value) in &points {
-                        let at = effect_time(item, self.home, at)?;
+                        let at = effect_time(active, item, self.home, at)?;
                         update_parameter(effect, definition, at, id, value, moving);
                     }
                     Ok(())
@@ -371,11 +371,22 @@ fn update_parameter(
 }
 
 fn effect_time(
+    comp: &lumit_core::model::Composition,
     item: &lumit_core::model::Layer,
     home: InstanceHome,
     time: Rational,
 ) -> Result<Rational, BridgeError> {
-    let local = time
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let shown = if clocks.groups(item.id).is_empty() {
+        time
+    } else {
+        Rational::from_f64_on_grid(
+            clocks.comp_time(item.id, time.to_f64()),
+            Rational::FLICK_DEN,
+        )
+        .map_err(|_| BridgeError::InvalidTime)?
+    };
+    let local = shown
         .checked_sub(item.start_offset.0)
         .map_err(|_| BridgeError::InvalidTime)?;
     if let InstanceHome::Clip(id) = home {

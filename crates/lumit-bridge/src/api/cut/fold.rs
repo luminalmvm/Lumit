@@ -2,6 +2,7 @@
 //! plays.
 
 use super::*;
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::Switches;
 use std::collections::HashSet;
 
@@ -312,6 +313,15 @@ impl Edit<'_> {
                 row
             }
         };
+        let keeps_time = |comp: &Composition, row: Uuid| {
+            let clocks = GroupClocks::new(comp);
+            let mut rows = moving.iter();
+            rows.all(|id| super::clocks::share_clock(&clocks, Some(*id), row))
+        };
+        if !keeps_time(&self.comp, self.rows[r].id) {
+            *issue = Some(BridgeFoldIssue::Group);
+            return Err(BridgeCutResult::Nothing.into());
+        }
         let mut clip = playing(id, length, from);
         clip.audible = sound_only;
         if has_audio || sound_only {
@@ -340,6 +350,10 @@ impl Edit<'_> {
                         )
                     })
             };
+            if !keeps_time(&self.comp, self.rows[sound].id) {
+                *issue = Some(BridgeFoldIssue::Group);
+                return Err(BridgeCutResult::Nothing.into());
+            }
             if let Some(layer) = self.rows[sound].fresh.as_mut() {
                 layer.audio_routes = routes;
             } else if !routes.is_master() {

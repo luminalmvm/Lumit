@@ -53,6 +53,36 @@ pub(crate) fn sane_document(doc: &Document) -> bool {
     })
 }
 
+pub(crate) fn reject(
+    store: &lumit_core::store::DocumentStore,
+    ids: &[u64],
+    events: &crate::Events,
+) -> Result<(), lumit_core::ops::OpError> {
+    let mut copies: Vec<(Arc<Document>, Vec<Dropped>, usize)> = Vec::new();
+    for &id in ids {
+        let Some((op, before)) = store.reject_with_copy(id)? else {
+            continue;
+        };
+        let entry = copies
+            .iter_mut()
+            .find(|(copy, _, _)| Arc::ptr_eq(copy, &before));
+        if let Some((_, what, count)) = entry {
+            *count += 1;
+            if what.len() < MAX_DROPPED {
+                what.extend(dropped(&[op], &before));
+            }
+        } else {
+            let what = dropped(&[op], &before);
+            copies.push((before, what, 1));
+        }
+    }
+    for (before, what, count) in copies {
+        crate::kept::keep_before(&before, count, &what);
+        events(crate::Event::Dropped(what));
+    }
+    Ok(())
+}
+
 /// What each of the first [`MAX_DROPPED`] of `refused`, the edits a return
 /// dropped, was to, by the names in `before`, this machine's document from
 /// just before the merge.

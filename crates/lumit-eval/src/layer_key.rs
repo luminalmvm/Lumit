@@ -112,7 +112,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"unlit");
     }
     let context = lumit_core::model::comp_context(doc, comp, t);
-    let read = lumit_core::model::context_reader(&context, t);
+    let read = lumit_core::model::context_reader(&context, comp_time);
     material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
@@ -125,7 +125,7 @@ pub(super) fn feed_layer_clocked(
         h.update(b"effect-room");
     }
 
-    super::motion_blur::feed(h, doc, comp, layer, t, lt, stamper);
+    super::motion_blur::feed(h, doc, comp, layer, t, clocks, stamper);
 
     // The effect stack (docs/08): each live effect's identity, version and
     // evaluated parameters are content — the version bump is what retires
@@ -194,9 +194,9 @@ pub(super) fn feed_layer_clocked(
             h.update(&(i as u32).to_le_bytes());
             h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
             let (whole, seen_at) = clocks.seen_then(comp, &m, t);
-            let comp = &*clocks.on_clock(comp, m.on);
             let seen = (&*whole, seen_at);
-            crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
+            crate::lights::feed_view_then(h, doc, seen, stamper);
+            let comp = &*clocks.on_clock(comp, m.on);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }
@@ -270,7 +270,7 @@ pub(super) fn feed_layer_clocked(
             for o in window().chain(turned(&crosses)) {
                 let tau = lumit_core::time::frames_on(t, o, comp_dt);
                 h.update(&o.to_le_bytes());
-                crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+                crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
                 // The gates `feed_comp` puts in front of a layer, at `tau`.
                 for l in below.clone().filter(|l| {
                     !l.audio_only

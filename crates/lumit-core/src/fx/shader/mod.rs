@@ -463,11 +463,6 @@ pub fn program_for(source: &str) -> Result<&'static ShaderProgram, ShaderRefusal
 }
 
 /// [`program_for`], against a cache and a ceiling the caller names.
-///
-/// Split out for the tests, and specifically so the ceiling can be reached
-/// without reaching the *real* one: the shipped cache is process-wide, and a
-/// test that filled it would leave every test scheduled after it unable to read
-/// a shader. A private cache with a ceiling of three exercises the same lines.
 pub(crate) fn program_in(
     cache: &ProgramCache,
     source: &str,

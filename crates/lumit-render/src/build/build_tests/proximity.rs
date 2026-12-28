@@ -6,42 +6,13 @@ fn a_proximity_selector_follows_its_null() {
     use lumit_core::model::{ProjectItem, TextDocument};
     use lumit_core::text::selector::{RangeSelector, SelectorKind, SelectorShape};
     use lumit_core::text::{AnimatorAxis, TextAnimator};
-    let layer = |kind: LayerKind| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "layer".into(),
-        kind,
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: Property::zero(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        grade_versions: None,
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
+    let layer = |kind: LayerKind| {
+        base_layer(
+            "layer".into(),
+            kind,
+            Rational::new(10, 1).unwrap(),
+            TransformGroup::default(),
+        )
     };
     let null = layer(LayerKind::Null);
     let mut animator = TextAnimator::new("Near");
@@ -75,30 +46,7 @@ fn a_proximity_selector_follows_its_null() {
     let text = layer(LayerKind::Text {
         document: document.clone(),
     });
-    let mut comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![null, text],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut comp = comp_with(30, vec![null, text]);
     lumit_core::text::install_glyph_middles(lumit_text::glyph_middles);
     let middles = lumit_text::glyph_middles(&comp.layers[1], &document, "WWWWWW", 0.0);
     let (first, last) = (middles[0].unwrap(), middles[5].unwrap());

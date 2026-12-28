@@ -457,16 +457,8 @@ fn an_adjustment_layer_blends_by_its_mode_under_its_matte_and_opacity() {
     }
 }
 
-/// The bound document again, with the Matte row's Invert and Channel and the
-/// Mix row's Blend set as asked — `None` for a parameter leaves it at its
-/// default, and `strip` removes the Channel and Blend rows altogether, which is
-/// what every project saved before they existed looks like.
-fn project_with(
-    invert: bool,
-    channel: Option<u32>,
-    blend: Option<u32>,
-    strip: bool,
-) -> (Arc<Document>, Uuid) {
+/// The bound document again, with the Mix row's Blend set as asked.
+fn project_with(blend: u32) -> (Arc<Document>, Uuid) {
     let (doc, comp_id) = project(true);
     let mut doc = Arc::try_unwrap(doc).expect("unshared");
     for item in &mut doc.items {
@@ -477,23 +469,9 @@ fn project_with(
         for layer in &mut c.layers {
             for fx in &mut layer.effects {
                 for p in &mut fx.params {
-                    if p.id == lumit_core::fx::schema::MATTE_INVERT_PARAM {
-                        p.value = EffectValue::Bool(invert);
+                    if p.id == lumit_core::fx::schema::BLEND_PARAM {
+                        p.value = EffectValue::Choice(blend);
                     }
-                    if let (true, Some(ch)) =
-                        (p.id == lumit_core::fx::schema::MATTE_CHANNEL_PARAM, channel)
-                    {
-                        p.value = EffectValue::Choice(ch);
-                    }
-                    if let (true, Some(b)) = (p.id == lumit_core::fx::schema::BLEND_PARAM, blend) {
-                        p.value = EffectValue::Choice(b);
-                    }
-                }
-                if strip {
-                    fx.params.retain(|p| {
-                        p.id != lumit_core::fx::schema::MATTE_CHANNEL_PARAM
-                            && p.id != lumit_core::fx::schema::BLEND_PARAM
-                    });
                 }
             }
         }
@@ -515,7 +493,7 @@ fn a_multiply_blend_darkens_where_normal_lifts() {
         lumit_gpu::no_adapter();
         return;
     };
-    let (doc, comp) = project_with(false, None, Some(2), false);
+    let (doc, comp) = project_with(2);
     let (rgba, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("render");
     let multiplied = lumit_core::pixels::srgb_encode(0.125);
     let squared = lumit_core::pixels::srgb_encode(0.0625);

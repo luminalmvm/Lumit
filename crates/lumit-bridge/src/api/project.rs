@@ -240,6 +240,9 @@ impl ProjectReference {
             // are not this one's to drop. The `planes/` sidecar is untouched,
             // so reopening reads them back.
             lumit_render::planes::forget(&lumit_render::planes::owned_ids(&doc));
+            // The roto mattes go the same way and for the same reason: the
+            // `roto/` sidecar is untouched, so reopening reads them back.
+            lumit_render::roto::forget_document(&doc);
             // A transcription of the project going stops, and its watchers go.
             crate::speech::forget(self.id);
             lumit_render::stabilise::forget_document(&doc);
@@ -249,9 +252,6 @@ impl ProjectReference {
             lumit_render::puppet::forget_document(&doc);
             crate::api::state::discard_unsaved_journal(&state);
         }
-        // The roto mattes go the same way and for the same reason: the
-        // `roto/` sidecar is untouched, so reopening reads them back.
-        lumit_render::roto::clear();
         drop(removed);
         Ok(())
     }

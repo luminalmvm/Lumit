@@ -1,5 +1,69 @@
 use super::*;
-use lumit_core::model::ProjectItem;
+use lumit_core::model::{
+    Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MediaRef, ProjectItem,
+};
+use lumit_core::time::{Duration, FrameRate, Rational};
+use std::collections::HashMap;
+
+const CLIP: crate::source::SourceProbe = crate::source::SourceProbe::Video {
+    fps: 60.0,
+    width: 64,
+    height: 64,
+    frames: 600,
+    audio: false,
+};
+
+fn footage(doc: &mut Document) -> Uuid {
+    let id = Uuid::now_v7();
+    doc.items.push(ProjectItem::Footage(FootageItem {
+        sequence: None,
+        id,
+        name: "f".into(),
+        media: MediaRef {
+            relative_path: "f.mp4".into(),
+            absolute_path: "/f.mp4".into(),
+            fingerprint: None,
+            extra: serde_json::Map::new(),
+        },
+        extra: serde_json::Map::new(),
+        colour_space: None,
+        source_layer: None,
+        interpretation: Default::default(),
+    }));
+    id
+}
+
+fn layer(kind: LayerKind) -> Layer {
+    let ten = Rational::new(10, 1).unwrap();
+    lumit_core::edits::base_layer("l".into(), kind, ten, Default::default())
+}
+
+fn comp(fps: u32, layers: Vec<Layer>) -> Composition {
+    Composition {
+        graph: None,
+        master_volume_db: 0.0,
+        master_keys: None,
+        master_automation: Default::default(),
+        loudness_target: None,
+        lighting: Default::default(),
+        blending: Default::default(),
+        sound_mix: false,
+        groups: Vec::new(),
+        beat_grid: None,
+        id: Uuid::now_v7(),
+        name: "c".into(),
+        width: 64,
+        height: 64,
+        frame_rate: FrameRate::new(fps, 1).unwrap(),
+        duration: Duration(Rational::new(10, 1).unwrap()),
+        background: LinearColour::BLACK,
+        work_area: None,
+        layers,
+        markers: Vec::new(),
+        motion_blur: lumit_core::model::MotionBlur::default(),
+        extra: serde_json::Map::new(),
+    }
+}
 
 #[test]
 fn oversize_footage_decodes_within_the_texture_limit() {
@@ -126,45 +190,7 @@ fn target_width_follows_the_quality_policy() {
 #[test]
 fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
     use lumit_core::anim::Property;
-    use lumit_core::model::{
-        Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MatteChannel, MatteRef,
-        MediaRef,
-    };
-    use lumit_core::time::{Duration, FrameRate, Rational};
-    use std::collections::HashMap;
-
-    let layer = |kind| {
-        lumit_core::edits::base_layer(
-            "l".into(),
-            kind,
-            Rational::new(10, 1).unwrap(),
-            Default::default(),
-        )
-    };
-    let comp = |layers: Vec<Layer>| Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "c".into(),
-        width: 64,
-        height: 64,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers,
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
+    use lumit_core::model::{MatteChannel, MatteRef};
 
     for adjustment in [false, true] {
         let mut doc = Document::new();
@@ -204,21 +230,11 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         middle.switches.visible = false;
         middle.matte = consumer.matte;
         consumer.matte.as_mut().unwrap().layer = middle.id;
-        let outer = comp(vec![matte_layer, middle, consumer]);
+        let outer = comp(60, vec![matte_layer, middle, consumer]);
         let outer_id = outer.id;
         doc.items.push(ProjectItem::Composition(outer.into()));
-        let probes: HashMap<Uuid, crate::source::SourceProbe> = [(
-            item,
-            crate::source::SourceProbe::Video {
-                fps: 60.0,
-                width: 64,
-                height: 64,
-                frames: 600,
-                audio: false,
-            },
-        )]
-        .into_iter()
-        .collect();
+        let probes: HashMap<Uuid, crate::source::SourceProbe> =
+            [(item, CLIP)].into_iter().collect();
         let outer = doc.comp(outer_id).unwrap();
         let plan = |c: &Composition| plan_comp_frame(&doc, c, 0.0, Quality::default(), &probes);
         let mut alone = outer.clone();
@@ -254,7 +270,7 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         alone.layers[0].blend = lumit_core::model::BlendMode::Normal;
         alone.layers[0].transform.opacity = Property::fixed(1.0);
         assert_eq!(plan(&alone).len(), 1);
-        let mut nest = comp(vec![layer(LayerKind::Precomp { comp: outer_id })]);
+        let mut nest = comp(60, vec![layer(LayerKind::Precomp { comp: outer_id })]);
         assert_eq!(plan(&nest).len(), 1);
         nest.layers[0].transform.opacity = Property::fixed(0.0);
         assert!(plan(&nest).is_empty(), "a Precomp faded right out");
@@ -302,92 +318,10 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
 #[test]
 fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-    use lumit_core::model::{
-        Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MediaRef, Switches,
-        TransformGroup,
-    };
-    use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
-    use std::collections::HashMap;
 
-    let layer = |kind: LayerKind| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "l".into(),
-        kind,
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: Property::zero(),
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: lumit_core::retime::Interpolation::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: lumit_core::model::BlendMode::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp = |layers: Vec<Layer>| Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "c".into(),
-        width: 64,
-        height: 64,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers,
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
     let mut doc = Document::new();
-    let item = Uuid::now_v7();
-    doc.items.push(ProjectItem::Footage(FootageItem {
-        sequence: None,
-        id: item,
-        name: "f".into(),
-        media: MediaRef {
-            relative_path: "f.mp4".into(),
-            absolute_path: "/f.mp4".into(),
-            fingerprint: None,
-            extra: serde_json::Map::new(),
-        },
-        extra: serde_json::Map::new(),
-        colour_space: None,
-        source_layer: None,
-        interpretation: Default::default(),
-    }));
-    let inner = comp(vec![layer(LayerKind::Footage { item })]);
+    let item = footage(&mut doc);
+    let inner = comp(60, vec![layer(LayerKind::Footage { item })]);
     let inner_id = inner.id;
     doc.items.push(ProjectItem::Composition(inner.into()));
     let mut placed = layer(LayerKind::Precomp { comp: inner_id });
@@ -408,21 +342,10 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
         ]),
         extra: serde_json::Map::new(),
     });
-    let outer = comp(vec![placed]);
+    let outer = comp(60, vec![placed]);
     let outer_id = outer.id;
     doc.items.push(ProjectItem::Composition(outer.into()));
-    let probes: HashMap<Uuid, crate::source::SourceProbe> = [(
-        item,
-        crate::source::SourceProbe::Video {
-            fps: 60.0,
-            width: 64,
-            height: 64,
-            frames: 600,
-            audio: false,
-        },
-    )]
-    .into_iter()
-    .collect();
+    let probes: HashMap<Uuid, crate::source::SourceProbe> = [(item, CLIP)].into_iter().collect();
 
     let asked = std::cell::Cell::new(f64::NAN);
     let held = |_: &std::sync::Arc<Document>,
@@ -453,70 +376,7 @@ fn a_retimed_precomp_plans_and_holds_by_its_mapped_time() {
 
 #[test]
 fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
-    use lumit_core::model::{
-        Composition, Document, FootageItem, Layer, LayerKind, LinearColour, MediaRef, Switches,
-        TransformGroup,
-    };
-    use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
-    use std::collections::HashMap;
-
-    let layer = |kind: LayerKind| Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "l".into(),
-        kind,
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: lumit_core::retime::Interpolation::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: lumit_core::model::BlendMode::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
     let mut doc = Document::new();
-    let footage = |doc: &mut Document| {
-        let item = Uuid::now_v7();
-        doc.items.push(ProjectItem::Footage(FootageItem {
-            sequence: None,
-            id: item,
-            name: "f".into(),
-            media: MediaRef {
-                relative_path: "f.mp4".into(),
-                absolute_path: "/f.mp4".into(),
-                fingerprint: None,
-                extra: serde_json::Map::new(),
-            },
-            extra: serde_json::Map::new(),
-            colour_space: None,
-            source_layer: None,
-            interpretation: Default::default(),
-        }));
-        item
-    };
     let (above_item, below_item) = (footage(&mut doc), footage(&mut doc));
     let mut adjust = layer(LayerKind::Adjustment);
     let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
@@ -533,37 +393,8 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
     let above = layer(LayerKind::Footage { item: above_item });
     let below = layer(LayerKind::Footage { item: below_item });
     let (above_id, below_id) = (above.id, below.id);
-    let mut comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "c".into(),
-        width: 64,
-        height: 64,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![above, adjust, below],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    let probe = crate::source::SourceProbe::Video {
-        fps: 60.0,
-        width: 64,
-        height: 64,
-        frames: 600,
-        audio: false,
-    };
+    let mut comp = self::comp(30, vec![above, adjust, below]);
+    let probe = CLIP;
     let probes: HashMap<Uuid, crate::source::SourceProbe> =
         [(above_item, probe), (below_item, probe)]
             .into_iter()

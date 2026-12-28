@@ -570,8 +570,17 @@ fn pending(of: &[(Uuid, Key)]) -> bool {
     })
 }
 
-pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
+#[must_use]
+pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) -> analysis::Held {
     let _ = wait_for(doc, Some(comp), &|| cancel.load(Ordering::Relaxed));
+    analysis::hold(&instances(doc))
+}
+
+fn forgotten(of: &[(Uuid, Key)]) -> bool {
+    of.iter().any(|(effect, key)| {
+        !queue().asked.contains_key(effect)
+            && analysis::filed(*effect).is_none_or(|f| f.key != *key)
+    })
 }
 
 /// Hold an export of `comp` (every comp, for `None`) until every Stabilise it
@@ -579,16 +588,23 @@ pub fn hold_export(doc: &Arc<Document>, comp: Uuid, cancel: &AtomicBool) {
 /// any that are missing, then waits. `false` when `stop` said to give up.
 pub fn wait_for(doc: &Arc<Document>, comp: Option<Uuid>, stop: &dyn Fn() -> bool) -> bool {
     let of = drawn(doc, comp);
-    let mut asked = Vec::new();
-    for job in open_jobs(doc, Some(&of)) {
-        asked.push((job.effect, job.key));
-        if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
-            ask(job);
+    let ask_all = || {
+        let mut asked = Vec::new();
+        for job in open_jobs(doc, Some(&of)) {
+            asked.push((job.effect, job.key));
+            if analysis::filed(job.effect).is_none_or(|f| f.key != job.key) {
+                ask(job);
+            }
         }
-    }
+        asked
+    };
+    let mut asked = ask_all();
     loop {
         if !pending(&asked) {
-            return true;
+            if !forgotten(&asked) {
+                return true;
+            }
+            asked = ask_all();
         }
         if stop() {
             return false;
@@ -768,7 +784,7 @@ fn analyse(
         }
         let fp = FramePlane::new(&plane.luma, tw, th).map_err(AnalysisError::Tracking)?;
         tracker
-            .push(plane.n as i64, fp, None)
+            .push(plane.n as i64, fp)
             .map_err(AnalysisError::Tracking)?;
         let sig = frames::signature(&plane.luma, tw, th);
         if let Some(prev) = previous {

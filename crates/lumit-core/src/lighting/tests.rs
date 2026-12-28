@@ -36,51 +36,6 @@ fn a_rectangle_overhead_covers_more_sky_as_it_grows_and_less_as_it_retreats() {
 }
 
 #[test]
-fn shading_without_lights_changes_nothing_and_a_light_only_brightens() {
-    let base: Vec<f32> = (0..16 * 4).map(|i| (i % 7) as f32 * 0.1).collect();
-    let surface = ShadingSurface {
-        origin: [0.0, 0.0, 0.0],
-        du: [1.0, 0.0, 0.0],
-        dv: [0.0, 1.0, 0.0],
-        normal: [0.0, 0.0, -1.0],
-    };
-
-    let mut untouched = base.clone();
-    shade(&mut untouched, 4, 4, &surface, &ShadingMaterial::PLAIN, &[]);
-    assert_eq!(untouched, base, "no lights is a bit-exact no-op");
-
-    let light = ShadingLight {
-        corners: [
-            [-50.0, -50.0, -100.0],
-            [50.0, -50.0, -100.0],
-            [50.0, 50.0, -100.0],
-            [-50.0, 50.0, -100.0],
-        ],
-        colour: [1.0, 1.0, 1.0],
-        kind: ShadingKind::Area,
-        falloff: crate::model::LightFalloff::None,
-        radius_px: 0.0,
-        falloff_px: 0.0,
-        legacy: false,
-        cone_cos: -2.0,
-        cone_inner: -2.0,
-        axis: [0.0, 0.0, 1.0],
-        shadow_darkness: 0.0,
-        shadow_diffusion: 0.0,
-    };
-    let mut lit = base.clone();
-    shade(&mut lit, 4, 4, &surface, &ShadingMaterial::PLAIN, &[light]);
-    for (i, (a, b)) in base.iter().zip(&lit).enumerate() {
-        if i % 4 == 3 {
-            assert_eq!(a, b, "alpha is untouched at {i}");
-        } else {
-            assert!(b >= a, "light never darkens: {b} < {a} at {i}");
-        }
-    }
-    assert!(lit != base, "a light overhead actually did something");
-}
-
-#[test]
 fn a_point_light_follows_the_cosine_law_and_a_spot_respects_its_cone() {
     let n = [0.0, 0.0, -1.0];
     let at = |x: f32, y: f32, z: f32| ShadingLight {

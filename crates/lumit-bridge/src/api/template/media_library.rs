@@ -5,6 +5,7 @@ use crate::api::{
 };
 use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::frb;
+use lumit_core::group::{order::GroupOrder, retime::active};
 use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{self, transfer::Clock};
@@ -23,6 +24,7 @@ fn isolate(
     linked: bool,
 ) -> Result<(), BridgeError> {
     let bad = BridgeError::InvalidLayer;
+    let full = comp.clone();
     if !clips.is_empty() {
         let rows = sequence::edit::project(comp).map_err(|_| BridgeError::InvalidTime)?;
         let ids: HashSet<_> =
@@ -76,20 +78,17 @@ fn isolate(
     }) {
         return Err(bad);
     }
-    comp.groups
-        .retain(|g| g.members.iter().all(|id| ids.contains(id)));
-    let start = comp
-        .layers
-        .iter()
-        .map(|l| l.in_point.0)
-        .min()
-        .ok_or(BridgeError::InvalidLayer)?;
-    let end = comp
-        .layers
-        .iter()
-        .map(|l| l.out_point.0)
-        .max()
-        .ok_or(BridgeError::InvalidLayer)?;
+    GroupOrder::whole(&full, &ids)
+        .and_then(|groups| GroupOrder::keep(&full, comp, &groups))
+        .map_err(|_| BridgeError::InvalidLayer)?;
+    let starts = comp.layers.iter().map(|l| l.in_point.0);
+    let ends = comp.layers.iter().map(|l| l.out_point.0);
+    let (Some(mut start), Some(mut end)) = (starts.min(), ends.max()) else {
+        return Err(BridgeError::InvalidLayer);
+    };
+    if comp.groups.iter().any(active) {
+        (start, end) = (Rational::ZERO, comp.duration.0);
+    }
     let clock = Clock::translation(start, Rational::ZERO);
     comp.duration = Duration(
         clock
@@ -97,10 +96,7 @@ fn isolate(
             .filter(|v| *v > Rational::ZERO)
             .ok_or(BridgeError::InvalidTime)?,
     );
-    comp.layers = std::mem::take(&mut comp.layers)
-        .into_iter()
-        .map(|l| clock.layer(l).ok_or(BridgeError::InvalidTime))
-        .collect::<Result<_, _>>()?;
+    clock.composition(comp).ok_or(BridgeError::InvalidTime)?;
     comp.markers.clear();
     comp.work_area = None;
     comp.set_template(None);

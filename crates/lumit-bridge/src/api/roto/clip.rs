@@ -1,4 +1,5 @@
 use flutter_rust_bridge::frb;
+use lumit_core::group::retime::{moment_shown, GroupClocks};
 use lumit_core::model::{EffectInstance, Layer, LayerKind};
 use lumit_core::roto::{RotoBlock, ROTO_BRUSH};
 use lumit_core::sequence::{Clip, ClipSource};
@@ -67,11 +68,9 @@ impl LayerReference {
     pub fn clip_roto_source_frame(&self, clip: Uuid, frame: i64) -> Result<i64, BridgeError> {
         let item = self.item()?;
         let clip = placement(&item, clip)?;
-        let time = self
-            .composition()?
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let comp = self.composition()?;
+        let time = moment_shown(&comp, &GroupClocks::new(&comp), item.id, frame)
+            .ok_or(BridgeError::InvalidTime)?;
         let at = time
             .0
             .checked_sub(item.start_offset.0)

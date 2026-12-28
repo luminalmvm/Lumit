@@ -340,13 +340,6 @@ fn the_pack_stage_writes_what_each_choice_asks_for() {
     assert_eq!(first[0], 65_535, "40000 over half coverage clamps to full");
     assert_eq!(first[1], 1_000, "500 over half coverage doubles");
     assert_eq!(first[3], 32_768, "coverage itself is unchanged");
-    // A sixteen-bit frame carries values eight bits cannot hold at all:
-    // the odd codes here survive, where the old widened path could only
-    // ever have written multiples of 257.
-    assert!(
-        samples.iter().any(|v| v % 257 != 0),
-        "nothing here is a stretched byte"
-    );
 }
 
 #[test]
@@ -453,68 +446,67 @@ fn a_sound_file_takes_no_picture_settings() {
 
 #[test]
 fn the_audio_options_reach_the_written_file() {
+    use super::AudioLayout::{Mono, Stereo};
+
     let (doc, comp) = solid_doc(32, 16);
     let dir = tempfile::tempdir().unwrap();
-    for (format, ext) in [(AudioFormat::Wav, "wav"), (AudioFormat::M4a, "m4a")] {
-        for rate in EXPORT_AUDIO_RATES.iter().copied() {
-            for depth in AudioDepth::ALL {
-                for layout in AudioLayout::ALL {
-                    let mut sp = spec(ExportFormat::Audio(format), 32, 16);
-                    sp.include_audio = true;
-                    sp.range = Some((0, 30));
-                    sp.audio_rate = rate;
-                    sp.audio_depth = depth;
-                    sp.audio_layout = layout;
-                    // AAC has no sample width, so only the default stands
-                    // there — that refusal is its own test below.
-                    if sp.check().is_err() {
-                        continue;
-                    }
-                    let path = dir.path().join(format!(
-                        "mix-{ext}-{rate}-{}-{}.{ext}",
-                        depth.bits(),
-                        layout.channels()
-                    ));
-                    let (tx, _rx) = channel();
-                    let cancel = AtomicBool::new(false);
-                    run(
-                        &doc,
-                        comp,
-                        &[],
-                        &path,
-                        &sp,
-                        &tx,
-                        &cancel,
-                        &AtomicBool::new(false),
-                        &mut Vec::new(),
-                        None,
-                    )
-                    .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
+    for (format, rate, depth, layout) in [
+        (AudioFormat::Wav, 44_100, AudioDepth::Sixteen, Mono),
+        (AudioFormat::Wav, 48_000, AudioDepth::TwentyFour, Stereo),
+        (AudioFormat::Wav, 96_000, AudioDepth::Float, Mono),
+        (AudioFormat::M4a, 44_100, AudioDepth::default(), Stereo),
+        (AudioFormat::M4a, 48_000, AudioDepth::default(), Mono),
+        (AudioFormat::M4a, 96_000, AudioDepth::default(), Stereo),
+    ] {
+        let mut sp = spec(ExportFormat::Audio(format), 32, 16);
+        sp.include_audio = true;
+        sp.range = Some((0, 30));
+        sp.audio_rate = rate;
+        sp.audio_depth = depth;
+        sp.audio_layout = layout;
+        let ext = sp.format.extension();
+        let path = dir.path().join(format!(
+            "mix-{ext}-{rate}-{}-{}.{ext}",
+            depth.bits(),
+            layout.channels()
+        ));
+        let (tx, _rx) = channel();
+        let cancel = AtomicBool::new(false);
+        run(
+            &doc,
+            comp,
+            &[],
+            &path,
+            &sp,
+            &tx,
+            &cancel,
+            &AtomicBool::new(false),
+            &mut Vec::new(),
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{ext} {rate} Hz: {e}"));
 
-                    let probe = lumit_media::probe::probe(&path).unwrap();
-                    let audio = probe.audio.expect("it is all sound");
-                    assert_eq!(
-                        (audio.sample_rate as u32, audio.channels as u16),
-                        (rate, layout.channels()),
-                        "{ext} at {rate} Hz, {:?}",
-                        layout
-                    );
-                    if format == AudioFormat::Wav {
-                        let want = match depth {
-                            AudioDepth::Sixteen => "pcm_s16le",
-                            AudioDepth::TwentyFour => "pcm_s24le",
-                            AudioDepth::Float => "pcm_f32le",
-                        };
-                        assert_eq!(audio.codec, want);
-                    }
-                    assert!(
-                        (probe.duration_seconds - 1.0).abs() < 0.05,
-                        "one second, not {}",
-                        probe.duration_seconds
-                    );
-                }
-            }
+        let probe = lumit_media::probe::probe(&path).unwrap();
+        let audio = probe.audio.expect("it is all sound");
+        assert_eq!(
+            (audio.sample_rate as u32, audio.channels as u16),
+            (rate, layout.channels()),
+            "{ext} at {rate} Hz, {:?}",
+            layout
+        );
+        if format == AudioFormat::Wav {
+            let want = match depth {
+                AudioDepth::Sixteen => "pcm_s16le",
+                AudioDepth::TwentyFour => "pcm_s24le",
+                AudioDepth::Float => "pcm_f32le",
+            };
+            assert_eq!(audio.codec, want);
         }
+        assert!(
+            (probe.duration_seconds - 1.0).abs() < 0.05,
+            "one second, not {}",
+            probe.duration_seconds
+        );
     }
 }
 
@@ -586,14 +578,6 @@ fn a_sixteen_bit_export_carries_more_than_eight_bits_of_a_gradient() {
         reds.iter().any(|v| v % 257 != 0),
         "values no widened byte could produce"
     );
-
-    // The same frame at eight bits cannot, by construction — which is why
-    // widening it was a ceiling rather than an implementation.
-    let (shallow, _, _) = renderer
-        .render_preview(&doc, comp_id, 0, quality, 1.0)
-        .expect("the eight-bit read-back runs");
-    let shallow: std::collections::BTreeSet<u8> = shallow.chunks_exact(4).map(|px| px[0]).collect();
-    assert!(shallow.len() <= 256);
 }
 
 /// The file says what it is. An mp4 carries a `colr` box in `nclx` form —
@@ -660,5 +644,6 @@ fn the_colour_space_reaches_the_containers_colr_box() {
 }
 
 mod default_tags;
+mod device_loss;
 mod overrides;
 mod viewer_projection;

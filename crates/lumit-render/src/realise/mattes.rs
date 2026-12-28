@@ -69,8 +69,8 @@ impl Realiser<'_> {
         // had to be got right rather than merely made smaller. The equal-weight
         // path still sums in fp32 across the same two ping-ponged targets, in
         // the same order, resolving once at the end;
-        // `streaming_accumulation_matches_the_one_shot` in `lumit-gpu` holds
-        // that byte for byte against the previous implementation.
+        // `streaming_accumulation_is_the_weighted_sum` in `lumit-gpu` holds
+        // that against the sum worked out by hand.
         let n = ab.samples.len();
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
             let sample = ab.samples.get(k)?;

@@ -278,7 +278,7 @@ List<Widget> audioLayerRows({
               child: MenuLabel(label, ticked: format == layout),
             ),
         ])),
-        child: MenuLabel(l10n.audioChannelFormat, ticked: false),
+        child: MenuLabel(l10n.audioChannelFormat),
       ),
     switchRow('mute', l10n.audioMute, !switches.audible,
         () => flip(BridgeLayerSwitch.audible, !switches.audible)),
@@ -401,7 +401,7 @@ List<Widget> audioLayerRows({
           entry: entry,
           dismiss: dismiss,
         onPick: duck),
-      child: MenuLabel(l10n.audioLowerBehind, ticked: false),
+      child: MenuLabel(l10n.audioLowerBehind),
     ),
     if (canDetach) detach,
     SubmenuRow(
@@ -409,7 +409,7 @@ List<Widget> audioLayerRows({
       closeParent: closeParent,
       submenu: (dismiss) => audioEffectFlyout(dismiss,
           (name) => apply(BridgeLayerEdit.effect(name: name))),
-      child: MenuLabel(l10n.audioAddEffect, ticked: false),
+      child: MenuLabel(l10n.audioAddEffect),
     ),
     const MenuDivider(),
     MenuRow(

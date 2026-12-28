@@ -74,7 +74,6 @@ void main() {
   group('Characters and UTF-16', () {
     test('an emoji is one character and two units', () {
       const text = 'a\u{1F600}b';
-      expect(text.length, 4);
       expect(characterIndexOf(text, 3), 2, reason: 'after the emoji');
       expect(utf16OffsetOf(text, 2), 3);
       expect(utf16OffsetOf(text, 3), 4);

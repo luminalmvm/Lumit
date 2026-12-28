@@ -10,8 +10,8 @@ use super::{source_bounded_output, FxEngine};
 /// Declared here rather than imported: `lumit-core` is only a dev-dependency of
 /// this crate (the kernels take plain numbers and know nothing of the document
 /// model), so `lumit_core::fx::maths::MAX_BLADES` is out of reach in production code.
-/// `max_blades_matches_the_core_constant` in `fx::tests` — where lumit-core IS
-/// available — pins the two together so they cannot drift.
+/// Core's normals array is assigned straight into [`DofOp::blade_normals`], so
+/// the two cannot drift and still build.
 pub const MAX_BLADES: usize = 8;
 
 /// One resolved depth-of-field pass (docs/08 §3.22). The depth pass arrives as

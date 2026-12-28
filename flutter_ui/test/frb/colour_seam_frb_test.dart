@@ -21,27 +21,6 @@ import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
-const goodConfig = '''
-ocio_profile_version: 1
-roles:
-  scene_linear: lin
-  reference: ref
-displays:
-  sRGB:
-    - !<View> {name: Standard, colorspace: out_srgb}
-colorspaces:
-  - !<ColorSpace>
-    name: ref
-  - !<ColorSpace>
-    name: lin
-  - !<ColorSpace>
-    name: srgb_texture
-    to_reference: !<ExponentWithLinearTransform> {gamma: [2.4, 2.4, 2.4, 1], offset: [0.055, 0.055, 0.055, 0]}
-  - !<ColorSpace>
-    name: out_srgb
-    from_reference: !<ExponentWithLinearTransform> {gamma: [2.4, 2.4, 2.4, 1], offset: [0.055, 0.055, 0.055, 0], direction: inverse}
-''';
-
 void main() {
   setUpAll(initEngineForTests);
 

@@ -1375,23 +1375,44 @@ class _DragController extends ChangeNotifier {
         : keys.isControlPressed;
     afterTab = null;
     if (detach) return;
-    for (final entry in tabKeys.entries) {
-      final hit = _hit(entry.value);
-      if (hit == null) continue;
-      hoveredPanel = entry.key;
-      dropPosition = DropPosition.stack;
-      final rtl = Directionality.of(entry.value.currentContext!) == TextDirection.rtl;
-      afterTab = (hit.point.dx >= hit.rect.center.dx) != rtl;
-      return;
+    final shown = panes().toList();
+    for (final view in {for (final id in shown) _paneView(id)}) {
+      if (_resolveIn(shown.where((id) => _paneView(id) == view))) return;
     }
-    for (final id in panes()) {
-      if (_hit(headerKey(id)) == null) continue;
+    outside = !_overAWindow();
+  }
+
+  int? _paneView(PaneId id) {
+    final context = tabKeys[id]?.currentContext ??
+        headerKey(id).currentContext ??
+        paneKey(id).currentContext;
+    return context == null ? null : _viewOf(context);
+  }
+
+  bool _resolveIn(Iterable<PaneId> panes) {
+    for (final id in panes) {
+      final context = tabKeys[id]?.currentContext;
+      final hit = _hit(context);
+      if (context == null ||
+          hit == null ||
+          _hit(context.findAncestorStateOfType<ScrollableState>()?.context) ==
+              null) {
+        continue;
+      }
       hoveredPanel = id;
       dropPosition = DropPosition.stack;
-      return;
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      afterTab = (hit.point.dx >= hit.rect.center.dx) != rtl;
+      return true;
     }
-    for (final id in panes()) {
-      final hit = _hit(paneKey(id));
+    for (final id in panes) {
+      if (_hit(headerKey(id).currentContext) == null) continue;
+      hoveredPanel = id;
+      dropPosition = DropPosition.stack;
+      return true;
+    }
+    for (final id in panes) {
+      final hit = _hit(paneKey(id).currentContext);
       if (hit == null) continue;
       hoveredPanel = id;
       dropPosition = _positionIn(hit.rect, hit.point);
@@ -1399,15 +1420,14 @@ class _DragController extends ChangeNotifier {
           (dropPosition == DropPosition.stack || !inGroup(id))) {
         dropPosition = null;
       }
-      return;
+      return true;
     }
-    outside = !_overAWindow();
+    return false;
   }
 
-  /// [key]'s box and the pointer, both in logical pixels of the view the box
-  /// is in, when the pointer is over it.
-  ({Rect rect, Offset point})? _hit(GlobalKey key) {
-    final context = key.currentContext;
+  /// [context]'s box and the pointer, both in logical pixels of the view the
+  /// box is in, when the pointer is over it.
+  ({Rect rect, Offset point})? _hit(BuildContext? context) {
     final box = context?.findRenderObject() as RenderBox?;
     if (context == null ||
         box == null ||

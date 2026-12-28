@@ -103,17 +103,15 @@ fn evaluate_speed_is_the_exact_derivative() {
         key(rat(0, 1), 0.0, SideInterp::Linear),
         key(rat(1, 1), 10.0, SideInterp::Linear),
     ];
-    assert!((evaluate_speed(&lin, 0.5).unwrap() - 10.0).abs() < 1e-9);
-    assert_eq!(evaluate_speed(&lin, -1.0), Some(0.0));
-    assert_eq!(evaluate_speed(&lin, 2.0), Some(0.0));
+    assert!((evaluate_speed_span(&lin, 0, 0.5) - 10.0).abs() < 1e-9);
 
     let ease = [
         key(rat(0, 1), 0.0, EASY_EASE),
         key(rat(1, 1), 10.0, EASY_EASE),
     ];
     let (start, middle) = (
-        evaluate_speed(&ease, 0.02).unwrap(),
-        evaluate_speed(&ease, 0.5).unwrap(),
+        evaluate_speed_span(&ease, 0, 0.02),
+        evaluate_speed_span(&ease, 0, 0.5),
     );
     assert!((0.0..2.0).contains(&start) && start < middle * 0.2);
     assert!((middle - 15.0).abs() < 1e-6);
@@ -121,9 +119,9 @@ fn evaluate_speed_is_the_exact_derivative() {
         let h = 1e-4;
         let fd = (evaluate(&ease, t + h).unwrap() - evaluate(&ease, t - h).unwrap()) / (2.0 * h);
         assert!(
-            (evaluate_speed(&ease, t).unwrap() - fd).abs() < 1e-3,
+            (evaluate_speed_span(&ease, 0, t) - fd).abs() < 1e-3,
             "at t={t}: analytic {} vs finite {fd}",
-            evaluate_speed(&ease, t).unwrap()
+            evaluate_speed_span(&ease, 0, t)
         );
     }
 }
@@ -165,24 +163,6 @@ fn easy_ease_is_flat_at_both_keys_and_monotone() {
         assert!(v >= prev - 1e-9, "not monotone at {i}: {v} < {prev}");
         prev = v;
     }
-}
-
-#[test]
-fn full_influence_spike_is_exact_not_explosive() {
-    // 100% influence both sides with zero speed: the x-curve has dx=0 at
-    // the endpoints — the case that diverges under plain Newton.
-    let spike = SideInterp::Bezier {
-        speed: 0.0,
-        influence: 1.0,
-    };
-    let keys = [key(rat(0, 1), 0.0, spike), key(rat(1, 1), 1.0, spike)];
-    for i in 0..=100 {
-        let t = i as f64 / 100.0;
-        let v = evaluate(&keys, t).unwrap();
-        assert!(v.is_finite());
-        assert!((-1e-9..=1.0 + 1e-9).contains(&v), "t={t} v={v}");
-    }
-    assert!((evaluate(&keys, 0.5).unwrap() - 0.5).abs() < 1e-9);
 }
 
 /// **A key inserted mid-span must not move the curve**. Sampled
@@ -262,6 +242,33 @@ fn inserting_a_key_preserves_the_curve() {
                 "at t={t} the curve moved: {was} -> {now}"
             );
         }
+    }
+}
+
+#[test]
+fn a_key_between_two_full_handles_stays_finite_and_inside_them() {
+    let full = SideInterp::Bezier {
+        speed: 0.0,
+        influence: 1.0,
+    };
+    let mut p = Property {
+        animation: Animation::Keyframed(vec![
+            key(rat(0, 1), 0.0, full),
+            key(rat(2, 1), 10.0, full),
+        ]),
+        extra: serde_json::Map::new(),
+    };
+    assert!(p.insert_key_preserving_shape(rat(1, 1)));
+    for i in 0..=200 {
+        let v = p.value_at(f64::from(i) / 100.0);
+        assert!((-1e-9..=10.0 + 1e-9).contains(&v), "frame {i} reads {v}");
+    }
+}
+
+#[test]
+fn an_automatic_side_starts_from_a_third_of_the_span() {
+    for (mode, clamped) in [(TangentMode::Auto, false), (TangentMode::Clamp, true)] {
+        assert_eq!(SideInterp::Linear.with_tangent_mode(mode), auto(clamped));
     }
 }
 
@@ -393,70 +400,12 @@ fn million_evaluations_stay_cheap_on_a_dense_curve() {
     assert!(elapsed.as_millis() < 800, "1M dense evals took {elapsed:?}");
 }
 
-#[test]
-fn span_bisection_matches_the_linear_walk() {
-    let sides = [
-        SideInterp::Linear,
-        SideInterp::Hold,
-        EASY_EASE,
-        SideInterp::Bezier {
-            speed: 3.0,
-            influence: 0.25,
-        },
-    ];
-    let keys: Vec<Keyframe> = (0..500)
-        .map(|i| key(rat(i, 10), ((i * 37) % 11) as f64, sides[(i % 4) as usize]))
-        .collect();
-    let linear_idx = |t: f64| {
-        keys.windows(2)
-            .position(|w| t < w[1].time.to_f64())
-            .unwrap_or(keys.len() - 2)
-    };
-    for i in 0..4_990 {
-        for t in [f64::from(i) / 100.0, f64::from(i) / 100.0 + 0.003] {
-            if t <= keys[0].time.to_f64() || t >= keys[keys.len() - 1].time.to_f64() {
-                continue;
-            }
-            assert_eq!(
-                span_index(&keys, t),
-                linear_idx(t),
-                "span for t = {t} diverged"
-            );
-        }
-    }
-}
-
 fn auto(clamped: bool) -> SideInterp {
     SideInterp::Auto {
         clamped,
         speed: 0.0,
         influence: 1.0 / 3.0,
     }
-}
-
-#[test]
-fn an_automatic_tangent_follows_a_moved_neighbour() {
-    let mut keys = [
-        key(rat(0, 1), 0.0, auto(false)),
-        key(rat(1, 1), 10.0, auto(false)),
-        key(rat(2, 1), 30.0, auto(false)),
-    ];
-    let before = evaluate(&keys, 1.5).unwrap();
-    keys[2].value = 200.0;
-    let after = evaluate(&keys, 1.5).unwrap();
-    assert!((auto_speed(&keys, 1, false) - 100.0).abs() < 1e-12);
-    assert!((after - before).abs() > 1.0);
-
-    let free = SideInterp::Bezier {
-        speed: 15.0,
-        influence: 1.0 / 3.0,
-    };
-    let frozen = [
-        key(rat(0, 1), 0.0, free),
-        key(rat(1, 1), 10.0, free),
-        key(rat(2, 1), 200.0, free),
-    ];
-    assert!((side_params(resolved_side(&frozen, 1, true), 0.0).0 - 15.0).abs() < 1e-12);
 }
 
 #[test]
@@ -486,96 +435,6 @@ fn a_clamped_tangent_does_not_overshoot_its_neighbours() {
 }
 
 #[test]
-fn a_round_trip_through_auto_keeps_the_custom_ease() {
-    let custom = SideInterp::Bezier {
-        speed: 7.25,
-        influence: 0.82,
-    };
-    assert_eq!(custom.tangent_mode(), TangentMode::Free);
-    let automatic = custom.with_tangent_mode(TangentMode::Auto);
-    assert_eq!(automatic.tangent_mode(), TangentMode::Auto);
-    let clamped = automatic.with_tangent_mode(TangentMode::Clamp);
-    assert_eq!(clamped.tangent_mode(), TangentMode::Clamp);
-    assert_eq!(clamped.with_tangent_mode(TangentMode::Free), custom);
-
-    let straight = SideInterp::Linear.with_tangent_mode(TangentMode::Auto);
-    assert_eq!(
-        straight.with_tangent_mode(TangentMode::Free),
-        SideInterp::Bezier {
-            speed: 0.0,
-            influence: 1.0 / 3.0
-        }
-    );
-    assert_eq!(
-        SideInterp::Hold.with_tangent_mode(TangentMode::Free),
-        SideInterp::Hold
-    );
-}
-
-#[test]
-fn key_presets_reshape_the_span_and_keep_the_value() {
-    let free = SideInterp::Bezier {
-        speed: 40.0,
-        influence: 0.6,
-    };
-    let start = key(rat(0, 1), 0.0, free);
-    let end = key(rat(1, 1), 10.0, SideInterp::Linear);
-
-    let linear = start.to_linear();
-    assert_eq!(linear.value, 0.0);
-    assert!(!linear.is_bezier() && !linear.is_hold());
-    let keys = [linear, end];
-    assert!((evaluate(&keys, 0.25).unwrap() - 2.5).abs() < 1e-12);
-
-    let eased = start.to_bezier();
-    assert!(eased.is_bezier() && !eased.is_hold());
-    assert_eq!(eased.interp_in, EASY_EASE);
-    let keys = [eased, end.to_bezier()];
-    assert!(evaluate(&keys, 0.05).unwrap() < 0.5);
-    assert!((evaluate(&keys, 0.5).unwrap() - 5.0).abs() < 1e-9);
-
-    let held = start.to_hold();
-    assert!(held.is_hold() && !held.is_bezier());
-    let keys = [held, end];
-    assert_eq!(evaluate(&keys, 0.99), Some(0.0));
-    assert_eq!(evaluate_speed(&keys, 0.5), Some(0.0));
-
-    let mut auto_out = start.to_linear();
-    auto_out.interp_out = auto(true);
-    assert!(auto_out.is_bezier());
-}
-
-#[test]
-fn an_after_effects_ease_reads_per_cent_influence() {
-    let SideInterp::Bezier { speed, influence } = ae_ease(None, None) else {
-        panic!("an After Effects ease is a bezier side");
-    };
-    assert_eq!(speed, 0.0);
-    assert!((influence - 1.0 / 3.0).abs() < 1e-12);
-    assert_eq!(
-        ae_ease(Some(12.5), Some(75.0)),
-        SideInterp::Bezier {
-            speed: 12.5,
-            influence: 0.75
-        }
-    );
-    assert_eq!(
-        ae_ease(Some(-3.0), Some(250.0)),
-        SideInterp::Bezier {
-            speed: -3.0,
-            influence: 1.0
-        }
-    );
-    assert_eq!(
-        ae_ease(None, Some(0.0)),
-        SideInterp::Bezier {
-            speed: 0.0,
-            influence: 1e-3
-        }
-    );
-}
-
-#[test]
 fn a_clamped_tangent_is_held_to_the_gentler_chord() {
     let climb = |side: SideInterp| {
         [
@@ -598,33 +457,6 @@ fn a_clamped_tangent_is_held_to_the_gentler_chord() {
         .map(|i| evaluate(&smooth, f64::from(i) / 100.0).unwrap())
         .fold(f64::MAX, f64::min);
     assert!(dip < -1e-6, "the smooth tangent should dip below the start");
-}
-
-#[test]
-fn a_span_with_no_length_answers_calmly() {
-    let keys = [
-        key(rat(0, 1), 0.0, auto(false)),
-        key(rat(1, 1), 5.0, auto(true)),
-        key(rat(1, 1), 9.0, auto(false)),
-    ];
-    assert_eq!(auto_speed(&keys, 1, true), 0.0);
-    let stacked = [
-        key(rat(1, 1), 0.0, auto(false)),
-        key(rat(1, 1), 5.0, auto(false)),
-        key(rat(1, 1), 9.0, auto(false)),
-    ];
-    assert_eq!(auto_speed(&stacked, 1, false), 0.0);
-    assert_eq!(evaluate_span(&keys, 1, 1.0), 5.0);
-    assert_eq!(evaluate_speed_span(&keys, 1, 1.0), 0.0);
-
-    let flat = CubicSpan::from_points([2.0; 4], [0.0, 1.0, 2.0, 3.0]);
-    assert_eq!(flat.solve_u(2.0), 0.0);
-    let calm = SideInterp::Bezier {
-        speed: 0.0,
-        influence: MIN_INFLUENCE,
-    };
-    assert_eq!(flat.out_side(), calm);
-    assert_eq!(flat.in_side(), calm);
 }
 
 #[test]

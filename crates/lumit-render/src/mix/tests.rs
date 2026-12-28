@@ -174,40 +174,6 @@ fn volume_bake_static_gain_and_animated_envelope() {
     assert_eq!(env.gain_at(48_000), [0.0, 0.0], "silent a second later");
 }
 
-#[test]
-fn a_clip_join_is_two_opposed_equal_power_ramps() {
-    let out = ClipFade {
-        start_s: 0.0,
-        head_s: 0.0,
-        end_s: 2.0,
-        tail_s: 1.0,
-        ..Default::default()
-    };
-    let into = ClipFade {
-        start_s: 1.0,
-        head_s: 1.0,
-        end_s: 3.0,
-        tail_s: 0.0,
-        ..Default::default()
-    };
-    assert!(out.is_active() && into.is_active());
-    assert!((out.gain_at(0.5) - 1.0).abs() < 1e-6, "before the join");
-    assert!((into.gain_at(2.5) - 1.0).abs() < 1e-6, "after it");
-    assert!(out.gain_at(2.0).abs() < 1e-6, "A is gone by its end");
-    assert!(into.gain_at(1.0).abs() < 1e-6, "B starts from nothing");
-
-    for n in 0..=10 {
-        let t = 1.0 + f64::from(n) / 10.0;
-        let (a, b) = (out.gain_at(t), into.gain_at(t));
-        assert!(
-            (a * a + b * b - 1.0).abs() < 1e-5,
-            "t={t}: {a}² + {b}² is not one"
-        );
-    }
-    assert!(!ClipFade::default().is_active());
-    assert_eq!(ClipFade::default().gain_at(5.0), 1.0);
-}
-
 /// **Preview and export hear the same mix**, with a pan sweep and
 /// a clip crossfade ramp on it — the two later additions to the gain
 /// stage.

@@ -36,7 +36,7 @@ pub(crate) fn feed_own_moments(
     if layer.is_adjustment() {
         for tau in below_times(comp, &clocks, layer, t) {
             h.update(b"below-then/");
-            crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+            crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
             feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
             h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());
         }
@@ -48,8 +48,8 @@ pub(crate) fn feed_own_moments(
     for m in times {
         let (whole, seen_at) = clocks.seen_then(comp, &m, t);
         let seen = (&*whole, seen_at);
+        crate::lights::feed_view_then(h, doc, seen, stamper);
         let (tau, comp) = (m.time, &*clocks.on_clock(comp, m.on));
-        crate::lights::feed_view_then(h, doc, seen, (comp, tau), stamper);
         feed_f64(h, tau);
         // The layer itself is built at every moment, in its span or not. The
         // layers below an adjustment are drawn as the comp draws them there,
@@ -377,7 +377,7 @@ fn feed_clip_moments(
     {
         h.update(b"clip-moment/");
         feed_f64(h, off);
-        crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+        crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
         if plays_comp {
             h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());

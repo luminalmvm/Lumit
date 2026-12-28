@@ -16,6 +16,7 @@ import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import '../widgets/controls.dart';
 import 'animation_lanes.dart';
+import 'artwork_edit_target.dart' show artworkClipIdOf;
 import 'graph_channels.dart';
 import 'graph_maths.dart' show rowKeysOf;
 import 'graph_edits.dart';
@@ -59,7 +60,6 @@ class LaneButton extends StatelessWidget {
     final existing = lane;
     final channels = currentGraphChannels(ui, [path]);
     if (channels.isEmpty) return;
-    final time = timeOfFrame(ui.selectedComp ?? comp, ui.playheadFrame.value);
     final list = channels.first.stored.lanes;
     final i = list.indexWhere((l) => l.id == existing?.id);
     if (existing != null && i < 0) return;
@@ -112,7 +112,7 @@ class LaneButton extends StatelessWidget {
                       BridgeLaneBlend.multiply => 100.0,
                       BridgeLaneBlend.override => sampleScalarWithContext(
                           scalar: c.stored,
-                          time: time,
+                          time: timeOfFrame(c.on, ui.playheadFrame.value),
                           layer: c.entry.layer,
                           held: null,
                           row: c.expressionRow),
@@ -458,6 +458,11 @@ Widget effectAnimationRows(
         ]
       : [(path, axes)];
   final folds = ui.folds.paramGroupsOpen;
+  final artwork = artworkClipIdOf(path);
+  final host = ui.selectedComp;
+  final on = artwork == null || host == null
+      ? comp
+      : onClock(host, ui.model.placement(artwork)?.entry.layer);
   final hasLanes =
       groups.any((g) => g.$2.isNotEmpty && g.$2.first.lanes.isNotEmpty);
   return StatefulBuilder(builder: (context, update) {
@@ -508,8 +513,8 @@ Widget effectAnimationRows(
                                                 case final lane?)
                                               lane.value
                                         ],
-                                  comp: ui.selectedComp ?? comp,
-                                  onSeek: comp == ui.selectedComp
+                                  comp: on,
+                                  onSeek: artwork == null
                                       ? onSeek
                                       : ui.scrubTo,
                                   onChanged: onChanged,

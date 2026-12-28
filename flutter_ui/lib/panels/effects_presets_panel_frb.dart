@@ -746,7 +746,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
             MenuRow(
               key: const ValueKey('preset-delete'),
               onPressed: () => run(() => _deleteItems(ui,[LibraryPreset.effect(preset)])),
-              child: MenuLabel(l10n.delete, ticked: false),
+              child: MenuLabel(l10n.delete),
             ),
           ],
         ];

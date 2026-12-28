@@ -14,7 +14,7 @@ pub(super) fn feed(
     comp: &Composition,
     layer: &Layer,
     t: f64,
-    lt: f64,
+    clocks: &GroupClocks<'_>,
     stamper: &dyn SourceStamper,
 ) {
     if !layer.switches.motion_blur {
@@ -26,14 +26,14 @@ pub(super) fn feed(
     }
     h.update(b"mblur-layer/");
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let lt = clocks.local_time(layer, t);
     let collapsed = collapse_state(doc, comp, layer, lt) == CollapseState::Active;
-    let clocks = collapsed.then(|| GroupClocks::new(comp));
     let mut local = Vec::new();
     let held = collapsed.then(|| comp.active_camera(t)).flatten();
     for off in offsets {
         let st = t + off * dt;
-        placement(h, doc, comp, layer, st, lt + off * dt, stamper);
-        if let Some(clocks) = &clocks {
+        placement(h, doc, comp, layer, st, clocks, stamper);
+        if collapsed {
             local.push(clocks.local_time(layer, st));
         }
         if layer.switches.three_d || collapsed {
@@ -78,15 +78,16 @@ fn placement(
     comp: &Composition,
     layer: &Layer,
     t: f64,
-    lt: f64,
+    clocks: &GroupClocks<'_>,
     stamper: &dyn SourceStamper,
 ) {
+    let lt = clocks.local_time(layer, t);
     let tr = &layer.transform;
     let context = Arc::new(lumit_core::expression::ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
         layer: Some(layer.id),
-        comp_time: t,
+        comp_time: clocks.comp_time(layer.id, t),
         current_depth: 0,
         inputs: None,
     });
@@ -149,15 +150,7 @@ fn inside(
             child.switches.motion_blur && comp.motion_blur.enabled && comp.motion_blur.samples >= 2;
         if own {
             for &time in &times {
-                placement(
-                    h,
-                    doc,
-                    comp,
-                    child,
-                    time,
-                    clocks.local_time(child, time),
-                    stamper,
-                );
+                placement(h, doc, comp, child, time, &clocks, stamper);
             }
         }
         let lt = clocks.local_time(child, frame);

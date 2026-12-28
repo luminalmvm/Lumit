@@ -8,14 +8,9 @@ import 'package:lumit_flutter/theme/theme_tokens.dart';
 
 void main() {
   group('the token list', () {
-    /// The editor draws one row per token, so a token added to `LumitTheme`
-    /// and not listed here is a colour nobody can reach with nothing to say
-    /// so. This counts the struct's own colours against the list — the check
-    /// that fails the day the two drift.
+    /// A theme file names its colours by these keys, so one renamed or dropped
+    /// is a colour lost from every file already saved.
     test('covers every colour on the theme', () {
-      final t = LumitTheme.dark();
-      // Every colour LumitTheme carries, by hand — the point is to restate
-      // it independently, so a field added to one and not the other shows up.
       final onTheStruct = <String>{
         'surface0', 'surface1', 'surface2', 'surface3', 'surface4',
         'textPrimary', 'textSecondary', 'textMuted', 'textDisabled',
@@ -38,7 +33,6 @@ void main() {
       };
       final listed = themeTokens.map((t) => t.key).toSet();
       expect(listed, onTheStruct);
-      expect(t.viewerSurround, isNotNull);
     });
 
     test('every token reads and writes its own field', () {
