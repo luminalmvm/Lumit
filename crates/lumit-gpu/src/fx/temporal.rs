@@ -261,7 +261,7 @@ impl FxEngine {
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let out = work_texture(ctx, w, h, "fx-echo-out");
-
+        ctx.fills(&out, w, h, &[reads.current]);
         let uniform = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

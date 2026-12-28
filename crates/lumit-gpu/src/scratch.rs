@@ -98,6 +98,48 @@ pub(crate) fn work_texture_desc(
 }
 
 impl GpuContext {
+    fn blank_before_use(&self, tex: &wgpu::Texture) {
+        self.to_blank.borrow_mut().push(tex.clone());
+        if self.frame_depth.get() == 0 {
+            drop(self.encoder("blank"));
+        }
+    }
+
+    pub(crate) fn fills(&self, tex: &wgpu::Texture, w: u32, h: u32, from: &[&wgpu::Texture]) {
+        let covers = |w: u32, h: u32| tex.width() <= w && tex.height() <= h;
+        if covers(w, h) && from.iter().all(|t| covers(t.width(), t.height())) {
+            self.to_blank.borrow_mut().retain(|t| t != tex);
+        }
+    }
+
+    pub(super) fn blank_waiting(&self, enc: &mut wgpu::CommandEncoder) {
+        for tex in self.to_blank.take() {
+            let view = tex.create_view(&Default::default());
+            drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("work-texture-clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            }));
+        }
+    }
+
+    pub(super) fn held(&self) -> Option<wgpu::CommandEncoder> {
+        let mut held = self.frame.borrow_mut().take();
+        if !self.to_blank.borrow().is_empty() {
+            self.blank_waiting(held.get_or_insert_with(|| self.new_encoder("blank")));
+        }
+        held
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn unwritten_texture(
         &self,
@@ -133,26 +175,14 @@ impl GpuContext {
     }
 
     pub(super) fn cleared_work_texture(&self, w: u32, h: u32) -> Option<wgpu::Texture> {
-        if self.frame.try_borrow().is_err() {
+        if self.recording() {
             return None;
         }
-        let tex = self.recycled_texture(w, h)?;
-        let view = tex.create_view(&Default::default());
-        let mut enc = self.encoder("work-texture-clear");
-        let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("work-texture-clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
+        let tex = self.recycled_texture(w, h).or_else(|| {
+            let desc = work_texture_desc(w, h, self.working(), "work");
+            self.in_frame().then(|| self.unwritten_texture(&desc))?
+        })?;
+        self.blank_before_use(&tex);
         Some(tex)
     }
 
@@ -319,13 +349,17 @@ mod tests {
             crate::no_adapter();
             return;
         };
-        let given = [16, 16].map(|side| white_texture(&ctx, side));
+        let small = white_texture(&ctx, 8);
+        let given = [16, 16, 16].map(|side| white_texture(&ctx, side));
         ctx.begin_frame();
         given.into_iter().for_each(|t| ctx.recycle(t));
-        let untouched = ctx.cleared_work_texture(16, 16).unwrap();
-        let filled = ctx.recycled_texture(16, 16).unwrap();
+        let take = || ctx.cleared_work_texture(16, 16).unwrap();
+        let (untouched, part_filled, filled) = (take(), take(), take());
+        ctx.fills(&part_filled, 16, 16, &[&small]);
+        ctx.fills(&filled, 16, 16, &[&untouched]);
         ctx.end_frame();
         assert!(blank(&ctx, &untouched));
+        assert!(blank(&ctx, &part_filled));
         assert!(!blank(&ctx, &filled));
     }
 

@@ -266,10 +266,13 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    fn take_mapped(&self) -> Option<Result<Mapped, GpuError>> {
+    fn take_mapped(&self, gpu: &GpuContext) -> Option<Result<Mapped, GpuError>> {
         match self.done.try_recv() {
             Err(TryRecvError::Empty) => None,
-            Ok(Ok(())) => Some(Ok(Mapped::Packed(self.target.buffer.clone(), self.blocks))),
+            Ok(Ok(())) => Some(
+                gpu.readable()
+                    .map(|()| Mapped::Packed(self.target.buffer.clone(), self.blocks)),
+            ),
             _ => Some(Err(GpuError::Readback("preview mapping failed".into()))),
         }
     }
@@ -387,7 +390,7 @@ impl Readback {
         }
         let mapped = match &mut self.source {
             Source::Raw(p) => p.take_mapped(gpu)?.map(Mapped::Raw),
-            Source::Packed(p) => p.take_mapped()?,
+            Source::Packed(p) => p.take_mapped(gpu)?,
         };
         let pixels = match mapped {
             Ok(pixels) => pixels,
@@ -467,7 +470,10 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
                 .ok_or("source texture")?;
             let download = codec.start(gpu, &src).ok_or("pack failed")?;
             gpu.device.poll(wgpu::Maintain::Wait);
-            let packed = download.take_mapped().ok_or("pending transfer")??.copy()?;
+            let packed = download
+                .take_mapped(gpu)
+                .ok_or("pending transfer")??
+                .copy()?;
             let picture =
                 preview::Picture::from_bytes(&packed, width, height).ok_or("invalid picture")?;
             assert!(picture.valid_stream());
@@ -540,5 +546,27 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
     assert!(renderer.shed_vram(1) > 0);
     assert_eq!(renderer.frame_texture_stats().2, 0);
     assert_eq!(renderer.demotions_in_flight(), 0);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_packed_frame_the_device_is_lost_under_fails() -> Result<(), Box<dyn std::error::Error>> {
+    let Some(gpu) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return Ok(());
+    };
+    let colour = lumit_gpu::ColourEngine::new(&gpu);
+    let source = colour
+        .upload_display8(&gpu, &[90; 64 * 4], 64, 1, false)
+        .ok_or("source texture")?;
+    let mut codec = Codec::new(&gpu).ok_or("missing codec")?;
+    let download = codec.start(&gpu, &source).ok_or("pack failed")?;
+    gpu.device.poll(wgpu::Maintain::Wait);
+    gpu.simulate_device_loss();
+    assert!(download
+        .take_mapped(&gpu)
+        .ok_or("pending transfer")?
+        .is_err());
     Ok(())
 }

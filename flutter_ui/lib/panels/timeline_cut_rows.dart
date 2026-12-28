@@ -425,12 +425,12 @@ class TimelineProperties {
 
   final _driven = <String, Map<String, DrivenParam>>{};
   final _loaded = <String>{};
-  final _summaries = Map<BridgeLayerEntry, ({List<BridgeKeyframe> keys, List<double> frames})>.identity();
+  final _summaries = Map<BridgeLayerEntry, ({List<BridgeKeyframe> keys, SummaryMarks marks})>.identity();
   final _pendingSummaries = <String, BridgeLayerEntry>{};
   final _projectedInputs = <String, BridgeEffectInstanceInfo>{};
   (CompositionReference?, int?, int)? _revision;
 
-  ({List<BridgeKeyframe> keys, List<double> frames}) summary(BridgeLayerEntry entry) {
+  ({List<BridgeKeyframe> keys, SummaryMarks marks}) summary(BridgeLayerEntry entry) {
     final id = entry.layer.internallayerId.toString();
     if (_summaries[entry] case final cached?) return cached;
     if (_pendingSummaries.isEmpty) {
@@ -445,7 +445,7 @@ class TimelineProperties {
             if (_projectedInputs[item.key] case final inputs?)
               for (final param in inputs.values) ...effectValueKeys(param.value),
           ];
-          _summaries[layer] = (keys: keys, frames: summaryFrames(keys, _ui.model.heldFps));
+          _summaries[layer] = (keys: keys, marks: summaryMarks(keys, _ui.model.heldFps));
           changed |= keys.isNotEmpty;
         }
         _pendingSummaries.clear();
@@ -453,7 +453,7 @@ class TimelineProperties {
       });
     }
     _pendingSummaries[id] = entry;
-    return (keys: const [], frames: const []);
+    return (keys: const [], marks: noSummaryMarks);
   }
 
   void update(Iterable<BridgeLayerEntry> entries, double height) {
@@ -582,7 +582,7 @@ class TimelineProperties {
       _closedInputs = inputs;
       _closedKeys = {
         for (final track in tracks) ...[
-          for (final frame in _shown(track, summary(track.entry).frames))
+          for (final frame in _shown(track, summary(track.entry).marks.frames))
             SnapTarget(frame, SnapKind.keyframe, layerId: track.id),
           for (final clip in track.keyedClips)
             for (final frame in _shown(track, clip.programmeKeys(fps, sound: track.sound)))

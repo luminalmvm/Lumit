@@ -84,11 +84,13 @@ pub(crate) enum Message {
     },
     Refused(Refusal),
     /// The host's answer: who the guest is, the document, and who is here.
-    /// `heard` is the last edit the host took from this guest on a connection
-    /// before this one, which the document already holds. 0 for none.
+    /// `heard` is the last edit the host had from this guest before, or 0.
+    /// The document holds every one up to it but those in `refused`.
     Welcome {
         you: u32,
         heard: u64,
+        #[serde(default)]
+        refused: Vec<u64>,
         document: Box<Document>,
         people: Vec<Person>,
     },
@@ -146,11 +148,11 @@ pub(crate) enum Message {
 }
 
 /// File name to this machine's path for it, for every file an effect on this
-/// machine names. An effect's file, such as a LUT, crosses as its name only,
-/// and each machine puts its own path back.
+/// machine names, by the effect's id too. An effect's file, such as a LUT,
+/// crosses as its name only, and each machine puts its own path back.
 ///
-/// Bounded by the distinct files the project's effects name, and dropped when
-/// sharing stops.
+/// Bounded by the files the project's effects name, and dropped when sharing
+/// stops.
 pub(crate) type Names = Mutex<Named>;
 
 #[derive(Default)]
@@ -193,9 +195,12 @@ fn name_only(path: Option<&mut Value>) {
 ///   `root`, where it keeps the project's footage. `local::place` does a template's.
 /// - the cache folder is each machine's own. An edit to it becomes an empty
 ///   batch, which keeps its place in the order and changes nothing.
-fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
+fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>, effect: &str) {
     match value {
         Value::Object(map) => {
+            let id = map.get("id").filter(|_| map.contains_key("params"));
+            let id = id.and_then(Value::as_str).map(str::to_owned);
+            let effect = id.as_deref().unwrap_or(effect);
             map.remove("absolute_path");
             map.remove("cache_location");
             map.remove("ui_state");
@@ -221,10 +226,12 @@ fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
                         let Value::String(path) = path else { continue };
                         let name = file_name(path).to_owned();
                         if let Some(looking) = looking {
-                            *path = looking.path_here(&name, names).unwrap_or(name);
+                            *path = looking.path_here(&name, names, effect).unwrap_or(name);
                         } else {
                             if name != *path && path.len() <= LONGEST_PATH {
-                                names.lock().here.insert(name.clone(), path.clone());
+                                let mut held = names.lock();
+                                held.here.insert(name.clone(), path.clone());
+                                held.here.insert(format!("{effect}/{name}"), path.clone());
                             }
                             *path = name;
                         }
@@ -243,12 +250,12 @@ fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
                 map.insert("ops".into(), Value::Array(Vec::new()));
             }
             for inner in map.values_mut() {
-                scrub(inner, names, looking);
+                scrub(inner, names, looking, effect);
             }
         }
         Value::Array(items) => {
             for inner in items {
-                scrub(inner, names, looking);
+                scrub(inner, names, looking, effect);
             }
         }
         _ => {}
@@ -258,7 +265,7 @@ fn scrub(value: &mut Value, names: &Names, looking: &mut Option<Looking>) {
 fn scrubbed_grade(text: &str, names: &Names, looking: &mut Option<Looking>) -> Option<String> {
     weigh::held_to(weigh::weight(text.as_bytes()), weigh::A_GRADE_MAY_TAKE).ok()?;
     let mut grade = serde_json::to_value(preset::from_json(text).ok()?).ok()?;
-    scrub(&mut grade, names, looking);
+    scrub(&mut grade, names, looking, "");
     let grade: EffectPreset = serde_json::from_value(grade).ok()?;
     serde_json::to_string_pretty(&grade).ok()
 }
@@ -270,20 +277,21 @@ struct Looking<'a> {
 }
 
 impl Looking<'_> {
-    fn path_here(&mut self, name: &str, names: &Names) -> Option<String> {
-        let path = self.found(name, names)?;
+    fn path_here(&mut self, name: &str, names: &Names, effect: &str) -> Option<String> {
+        let path = self.found(name, names, effect)?;
         self.room = self.room.checked_sub(path.len())?;
         Some(path)
     }
 
-    fn found(&mut self, name: &str, names: &Names) -> Option<String> {
+    fn found(&mut self, name: &str, names: &Names, effect: &str) -> Option<String> {
         if name.len() > LONGEST_NAME {
             return None;
         }
         let known = |held: &Named| {
             let missed = held.missed.get(name);
             let lately = missed.is_some_and(|at| at.elapsed() < LOOK_AGAIN);
-            (held.here.get(name).cloned(), lately)
+            let own = held.here.get(&format!("{effect}/{name}"));
+            (own.or_else(|| held.here.get(name)).cloned(), lately)
         };
         let (path, lately) = known(&names.lock());
         if path.is_some() || lately {
@@ -430,7 +438,7 @@ pub(crate) fn scrubbed(value: &impl Serialize, names: &Names) -> Result<Vec<u8>,
 fn weighed(value: &impl Serialize, names: &Names) -> Result<(u64, Vec<u8>), ShareError> {
     let takes = weigh::written(value)?;
     let mut value = serde_json::to_value(value)?;
-    scrub(&mut value, names, &mut None);
+    scrub(&mut value, names, &mut None, "");
     Ok((takes, serde_json::to_vec(&value)?))
 }
 
@@ -457,7 +465,7 @@ pub(crate) fn cleaned<T: Serialize + DeserializeOwned>(
         under: None,
         room: PATHS_MAY_TAKE,
     };
-    scrub(&mut value, names, &mut Some(looking));
+    scrub(&mut value, names, &mut Some(looking), "");
     Ok(serde_json::from_value(value)?)
 }
 

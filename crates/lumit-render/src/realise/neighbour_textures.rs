@@ -445,6 +445,7 @@ impl super::CompositeFlow {
         self.neighbours.kept.clear();
         self.neighbours.resident.clear();
         self.neighbours.fields.clear();
+        self.auxiliary_textures.clear();
     }
 }
 

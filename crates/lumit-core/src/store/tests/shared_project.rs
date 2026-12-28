@@ -1,4 +1,5 @@
 use super::*;
+use crate::captions::{Captions, CaptionsEdit};
 
 enum Heard {
     Local(u64, Op, Box<Op>),
@@ -170,7 +171,7 @@ fn edits_made_apart_are_merged_and_a_collision_is_held_back() {
 
     let mut theirs = doc.clone();
     apply(&mut theirs, &rename(x, "theirs")).unwrap();
-    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0);
+    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0, &[]);
 
     assert!(refused.is_empty());
     assert_eq!(conflicts.len(), 1);
@@ -245,7 +246,7 @@ fn an_edit_the_host_took_is_not_held_against_the_guest_that_made_it() {
         if theirs_too {
             apply(&mut theirs, &rename(x, "theirs")).unwrap();
         }
-        let (conflicts, refused, _) = guest.store.rejoin(theirs, 1);
+        let (conflicts, refused, _) = guest.store.rejoin(theirs, 1, &[]);
 
         assert!(refused.is_empty());
         let name = name_of(&guest.store, x);
@@ -288,7 +289,7 @@ fn a_proxy_attached_while_away_is_still_there_after_the_return() {
     };
     guest.store.commit(attach).unwrap();
 
-    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0);
+    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0, &[]);
 
     assert!(conflicts.is_empty() && refused.is_empty());
     let back = guest.store.snapshot();
@@ -360,7 +361,7 @@ fn an_edit_made_on_top_of_a_held_one_is_held_with_it() {
 
     let mut theirs = doc.clone();
     apply(&mut theirs, &rename(x, "theirs")).unwrap();
-    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0);
+    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0, &[]);
 
     assert_eq!((conflicts.len(), refused.len()), (1, 0));
     assert_eq!(conflicts[0].ops.len(), 2, "the delete and its undo");
@@ -432,7 +433,7 @@ fn two_people_can_change_different_effects_on_one_layer() {
     set(&away.store, second, 7.0);
     set(&away.store, first, 5.0);
     let theirs = Document::clone(&host.store.snapshot());
-    let (conflicts, refused, _) = away.store.rejoin(theirs, 0);
+    let (conflicts, refused, _) = away.store.rejoin(theirs, 0, &[]);
     assert_eq!((conflicts.len(), refused.len()), (1, 0));
     assert_eq!(
         read(&away.store),
@@ -462,7 +463,7 @@ fn a_projects_own_settings_changed_apart_are_merged_too() {
     };
     guest.store.commit(loud).unwrap();
     guest.store.commit(proxies).unwrap();
-    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0);
+    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0, &[]);
     assert_eq!((conflicts.len(), refused.len()), (0, 0));
     let after = guest.store.snapshot();
     assert_ne!(after.use_proxies, doc.use_proxies);
@@ -511,7 +512,7 @@ fn a_step_left_open_while_the_host_was_away_is_not_undone_over_theirs() {
 
         let mut theirs = doc.clone();
         apply(&mut theirs, &rename(x, "theirs")).unwrap();
-        let (conflicts, _, _) = guest.store.rejoin(theirs, 0);
+        let (conflicts, _, _) = guest.store.rejoin(theirs, 0, &[]);
         assert_eq!(conflicts.len(), 1, "the edit is held back");
         if cancelled {
             guest.store.abandon_undo_group().unwrap();
@@ -522,4 +523,198 @@ fn a_step_left_open_while_the_host_was_away_is_not_undone_over_theirs() {
         }
         assert_eq!(name_of(&guest.store, x).as_deref(), Some("theirs"));
     }
+}
+
+fn captioned(lines: &[&str], timed: bool) -> (Document, Uuid, Uuid) {
+    use serde_json::json;
+    let second = |n: usize| Rational::new(n as i64, 1).unwrap();
+    let cue = |(n, line): (usize, &&str)| {
+        let word = |text| json!({ "text": text, "start": second(n), "end": second(n + 1) });
+        let words: Vec<_> = line.split(' ').map(word).collect();
+        json!({ "start": second(n), "end": second(n + 1), "words": words })
+    };
+    let cues: Vec<_> = lines.iter().enumerate().map(cue).collect();
+    let mut captions = json!({ "cues": cues });
+    if timed {
+        captions["timed_title"] = true.into();
+    }
+    let document = json!({
+        "text": lines[0], "size": 72.0, "fill": LinearColour([1.0; 4]), "captions": captions,
+    });
+    let mut layer = test_layer(Uuid::now_v7());
+    layer.kind = LayerKind::Text {
+        document: serde_json::from_value(document).unwrap(),
+    };
+    let mut comp = test_comp();
+    let ids = (comp.id, layer.id);
+    comp.layers = vec![layer];
+    let mut doc = Document::new();
+    doc.items = vec![ProjectItem::Composition(comp.into())];
+    (doc, ids.0, ids.1)
+}
+
+fn words_of(store: &DocumentStore, comp: Uuid) -> (TextDocument, Vec<String>) {
+    let doc = store.snapshot();
+    let LayerKind::Text { document } = &doc.comp(comp).unwrap().layers[0].kind else {
+        panic!("a text layer");
+    };
+    let cues = &document.captions.as_ref().unwrap().cues;
+    let lines = cues.iter().map(|cue| cue.text()).collect();
+    (document.clone(), lines)
+}
+
+fn change_captions(store: &DocumentStore, comp: Uuid, layer: Uuid, change: &dyn Fn(&mut Captions)) {
+    let mut next = Captions::clone(words_of(store, comp).0.captions.as_ref().unwrap());
+    change(&mut next);
+    let edit = Box::new(CaptionsEdit::Set(Some(Arc::new(next))));
+    store
+        .commit(Op::EditCaptions { comp, layer, edit })
+        .unwrap();
+}
+
+#[test]
+fn changing_every_caption_keeps_a_correction_made_at_the_same_time() {
+    let (doc, comp, layer) = captioned(&["one", "too", "three", "four"], false);
+    let change = |store: &DocumentStore, change: &dyn Fn(&mut Captions)| {
+        change_captions(store, comp, layer, change);
+    };
+    let correct = |c: &mut Captions| c.cues[1].words[0].text = "two".into();
+    let every = |c: &mut Captions| {
+        c.cues[0].words[0].text = "One".into();
+        c.cues
+            .iter_mut()
+            .for_each(|c| c.label = Some("Anna:".into()));
+        c.cues.remove(3);
+    };
+    let changes: [&dyn Fn(&mut Captions); 2] = [&correct, &every];
+    for (hosts, guests) in [(0, 1), (1, 0)] {
+        let (host, guest) = (end(&doc, false), end(&doc, true));
+        change(&host.store, changes[hosts]);
+        change(&guest.store, changes[guests]);
+        deliver(&host, &[&guest], &[0]);
+        assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
+        let said = words_of(&host.store, comp).1;
+        assert_eq!(said, ["Anna: One", "Anna: two", "Anna: three"]);
+    }
+
+    let (host, guest) = (end(&doc, false), end(&doc, true));
+    change(&host.store, &correct);
+    change(&guest.store, &|c| {
+        let gone = c.cues.remove(1);
+        c.cues[0].end = gone.end;
+        c.cues[0].words.extend(gone.words);
+    });
+    deliver(&host, &[&guest], &[0]);
+    assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
+    let said = words_of(&host.store, comp).1;
+    assert_eq!(said, ["one", "two", "three", "four"], "the join is refused");
+}
+
+#[test]
+fn carrying_a_word_to_the_next_caption_never_doubles_it() {
+    let (doc, comp, layer) = captioned(&["one two", "three"], false);
+    let half = Rational::new(1, 2).unwrap();
+    let carry = |c: &mut Captions| {
+        let word = c.cues[0].words.pop().unwrap();
+        c.cues[1].words.insert(0, word);
+        c.cues[1].words[0].start = half;
+        (c.cues[0].end, c.cues[1].start) = (half, half);
+    };
+    let stress = |c: &mut Captions| c.cues[0].words[1].emphasis = true;
+    let changes: [&dyn Fn(&mut Captions); 2] = [&carry, &stress];
+    for (hosts, guests) in [(0, 1), (1, 0)] {
+        let (host, guest) = (end(&doc, false), end(&doc, true));
+        change_captions(&host.store, comp, layer, changes[hosts]);
+        change_captions(&guest.store, comp, layer, changes[guests]);
+        deliver(&host, &[&guest], &[0]);
+        assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
+        let said = words_of(&host.store, comp).1;
+        assert_eq!(said.join(" "), "one two three");
+    }
+
+    let host = end(&doc, false);
+    change_captions(&host.store, comp, layer, &|c| c.cues[0].end = half);
+    let guest = end(&host.store.snapshot(), true);
+    guest.store.cast_adrift();
+    let longer = |c: &mut Captions| c.cues[0].end = c.cues[1].start;
+    change_captions(&guest.store, comp, layer, &longer);
+    change_captions(&host.store, comp, layer, &|c| c.cues[1].start = half);
+    let theirs = Document::clone(&host.store.snapshot());
+    let (conflicts, refused, _) = guest.store.rejoin(theirs, 0, &[]);
+    assert_eq!((conflicts.len(), refused.len()), (1, 0));
+}
+
+#[test]
+fn moving_a_caption_title_keeps_a_correction_made_at_the_same_time() {
+    let (doc, comp, layer) = captioned(&["hear we go"], true);
+    let change = |store: &DocumentStore, change: &dyn Fn(&mut TextDocument)| {
+        let mut document = words_of(store, comp).0;
+        change(&mut document);
+        let graph = None;
+        let op = Op::SetTextDocument {
+            comp,
+            layer,
+            document,
+            graph,
+        };
+        store.commit(op).unwrap();
+    };
+    let cue = |text: &mut TextDocument, change: &dyn Fn(&mut crate::captions::cues::Cue)| {
+        change(&mut Arc::make_mut(text.captions.as_mut().unwrap()).cues[0]);
+    };
+    let correct = |text: &mut TextDocument| {
+        cue(text, &|c| c.words[0].text = "here".into());
+        text.text = "here we go".into();
+    };
+    let restyle = |text: &mut TextDocument| {
+        cue(text, &|c| c.offset = Some([0.0, 40.0]));
+        text.size = 90.0;
+    };
+    let changes: [&dyn Fn(&mut TextDocument); 2] = [&correct, &restyle];
+    for (hosts, guests) in [(0, 1), (1, 0)] {
+        let (host, guest) = (end(&doc, false), end(&doc, true));
+        change(&host.store, changes[hosts]);
+        change(&guest.store, changes[guests]);
+        deliver(&host, &[&guest], &[0]);
+        assert_eq!(*host.store.snapshot(), *guest.store.snapshot());
+        let (text, said) = words_of(&host.store, comp);
+        assert_eq!(
+            (said[0].as_str(), text.text.as_str()),
+            ("here we go", "here we go")
+        );
+        assert_eq!(text.size, 90.0);
+        assert_eq!(text.captions.unwrap().cues[0].offset, Some([0.0, 40.0]));
+    }
+}
+
+#[test]
+fn an_edit_that_stopped_landing_is_kept_when_the_host_is_lost() {
+    let (doc, x, _) = two_solids();
+    let guest = end(&doc, true);
+    guest.store.commit(rename(x, "mine")).unwrap();
+    let tag = RemoteTag { peer: 0, id: 1 };
+    let gone = Op::RemoveItem { id: x };
+    guest.store.commit_remote(&gone, None, tag).unwrap();
+    let kept = guest.store.cast_adrift();
+    let named = |doc: &Arc<Document>| doc.item(x).map(|item| item.name().to_owned());
+    assert_eq!(
+        kept.iter().map(named).collect::<Vec<_>>(),
+        [Some("mine".into())]
+    );
+}
+
+#[test]
+fn an_edit_the_host_refused_is_not_taken_for_one_it_took() {
+    let (doc, x, y) = two_solids();
+    let guest = end(&doc, true);
+    guest.store.commit(rename(x, "refused")).unwrap();
+    guest.store.commit(rename(y, "taken")).unwrap();
+    let ids: Vec<u64> = guest.store.pending().iter().map(|(id, _)| *id).collect();
+    guest.store.cast_adrift();
+    let host = end(&doc, false);
+    host.store.commit(rename(y, "taken")).unwrap();
+    host.store.commit(Op::RemoveItem { id: x }).unwrap();
+    let theirs = Document::clone(&host.store.snapshot());
+    let (_, refused, _) = guest.store.rejoin(theirs, ids[1], &ids[..1]);
+    assert_eq!(refused, [rename(x, "refused")]);
 }

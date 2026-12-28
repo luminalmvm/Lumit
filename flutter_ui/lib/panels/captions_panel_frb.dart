@@ -129,6 +129,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   int? _typing;
   String _typed = '';
+  String _typedWords = '';
   final TextEditingController _typeText = TextEditingController();
   final FocusNode _typeFocus = FocusNode();
 
@@ -242,11 +243,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         _timing = null;
         _anchor = null;
       }
+      final held = _track;
+      final anchor = other || _anchor == null
+          ? null
+          : _rows.elementAtOrNull(_anchor!)?.index;
       _entry = entry;
       _readLayer = id;
       _findScope = null;
       _foundAt = -1;
       _read(track);
+      if (!other && held != null && track != null) {
+        _follow(held, track, anchor);
+      }
     }
     if (changed || other) {
       _projectRows();
@@ -275,6 +283,40 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _captions = track?.captions;
     _rows = _sources[_readLayer]?.rows ?? const [];
     _refind();
+  }
+
+  void _follow(CaptionTrack held, CaptionTrack now, int? anchor) {
+    int row(int? cue) {
+      final at = cue == null ? null : now.follow(held, cue);
+      return at == null ? -1 : _rowOf(at);
+    }
+
+    final from = row(anchor);
+    _anchor = from < 0 ? null : from;
+    if (_timing case (final cue, final end)?) {
+      final at = row(cue);
+      _timing = at < 0 ? null : (_rows[at].index, end);
+    }
+    if (_typing == null) return;
+    final untouched = _typeText.text.trim() == _typed.trim();
+    final at = row(_typing);
+    if (at < 0) {
+      _typing = null;
+      if (!untouched) {
+        _app.postNotice(l10n.speechWordsChanged, error: true);
+      }
+      return;
+    }
+    _typing = _rows[at].index;
+    if (untouched && _typedWords != wordsOf(_rows[at].cue)) _fillTyping(at);
+  }
+
+  void _fillTyping(int row) {
+    _typed = _rows[row].text;
+    _typedWords = wordsOf(_rows[row].cue);
+    _typeText.value = TextEditingValue(
+        text: _typed,
+        selection: TextSelection(baseOffset: 0, extentOffset: _typed.length));
   }
 
   int _rowOf(int cue) {
@@ -456,10 +498,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     setState(() {
       _timing = null;
       _typing = cue;
-      _typed = _rows[row].text;
-      _typeText.value = TextEditingValue(
-          text: _typed,
-          selection: TextSelection(baseOffset: 0, extentOffset: _typed.length));
+      _fillTyping(row);
     });
     _choose({cue});
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -472,12 +511,25 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   void _commitTyping({bool closing = false}) {
     final cue = _typing;
     final layer = _entry?.layer;
+    final held = _track;
     if (cue == null) return;
     _typing = null;
-    final text = _typeText.text.trim();
+    final text = _typeText.text.trim(), was = _typedWords;
     if (!closing) setState(() {});
-    if (layer == null || text == _typed.trim()) return;
-    void save() => _try(() => layer.setCueText(cue: cue, text: text));
+    if (layer == null || held == null || text == _typed.trim()) return;
+    void save() {
+      final tracks = _ui.captionTracks..reread(layer);
+      final now = tracks.track(layer.internallayerId.toString());
+      final at = now?.follow(held, cue);
+      if (at == null || wordsOf(now!.captions.cues[at]) != was) {
+        _app.postNotice(l10n.speechWordsChanged, error: true);
+        return;
+      }
+      _try(() => layer.changeCues(changes: [
+            BridgeCueChange(index: at, original: was, replacement: text)
+          ]));
+    }
+
     // The save redraws panels, which nothing may while this one is taken down.
     closing ? scheduleMicrotask(save) : save();
   }
@@ -613,6 +665,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (!mounted || _ui.activePanel != Panel.captions) {
       return _priorDelete?.call() ?? false;
     }
+    if (_entry case final entry?) _ui.captionTracks.reread(entry.layer);
     if (_picks.isEmpty) return false;
     _remove(_picks);
     return true;
@@ -1155,6 +1208,15 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({row.index});
       _anchor = _rowOf(row.index);
     }
+    final held = _track;
+    int? now(int cue) => held == null ? null : _track?.follow(held, cue);
+    void on(void Function(int cue) edit) {
+      final cue = held == null ? null : _track?.unchanged(held, row.index);
+      cue == null
+          ? _app.postNotice(l10n.speechWordsChanged, error: true)
+          : edit(cue);
+    }
+
     final frame = _frame;
     final inside = frame > row.start && frame < row.end;
     final raised = row.cue.offsetX != 0 || row.cue.offsetY != 0;
@@ -1165,7 +1227,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         if (r.index != row.index && _picks.contains(r.index)) r.cue,
     ];
     unawaited(showMenuEntriesAt(context, at, [
-      MenuEntry(l10n.captionsRetype, () => _type(row.index)),
+      MenuEntry(l10n.captionsRetype, () => on(_type)),
       if (word != null && row.cue.words.isNotEmpty)
         MenuEntry(
             row.cue.words[word].needsReview
@@ -1179,8 +1241,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 after: at + 1 < _rows.length
                     ? _rows[at + 1].cue.words.firstOrNull?.start
                     : null);
-            if (!mounted || apply == null || !_rows.contains(row)) return;
-            _try(apply);
+            if (!mounted || apply == null) return;
+            on((cue) => _try(() => apply(cue)));
           } catch (_) {
             if (mounted) _app.postNotice(l10n.speechWordsChanged, error: true);
           }
@@ -1188,20 +1250,25 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       if (word != null)
         MenuEntry(
             emphasised ? l10n.captionsStopEmphasising : l10n.captionsEmphasise,
-            () => _try(() => layer.setWordEmphasis(
-                cue: row.index, word: word, on_: !emphasised))),
+            () => on((cue) => _try(() => layer.setWordEmphasis(
+                cue: cue, word: word, on_: !emphasised)))),
       MenuEntry(l10n.captionsSplit, inside ? _split : null,
           action: 'captions.split'),
       MenuEntry(
           l10n.captionsJoinNext,
           !_allShown(row.index,2) || !row.cue.canGroupNext
               ? null
-              : () => _try(() => layer.mergeCues(first: row.index, count: 2),
-                  refused: l10n.captionsNothingToJoin)),
+              : () => on((cue) => _try(
+                  () => layer.mergeCues(first: cue, count: 2),
+                  refused: l10n.captionsNothingToJoin))),
       MenuEntry(
           raised ? l10n.captionsPutDown : l10n.captionsRaise,
-          () => _try(() => layer.raiseCues(
-              cues: [for (final cue in cues) cue.index], raised: !raised))),
+          () => on((_) => _try(() => layer.raiseCues(
+              cues: [
+                for (final cue in cues)
+                  if (now(cue.index) case final at?) at
+              ],
+              raised: !raised)))),
       MenuEntry(
           l10n.captionsPosition,
           () => unawaited(showCaptionPositionPopover(context,
@@ -1209,6 +1276,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
               app: _app,
               layer: layer,
               cues: cues,
+              now: now,
               onEdited: _edited))),
       MenuEntry.divider(),
       MenuEntry(l10n.delete, () => _remove(_picks)),

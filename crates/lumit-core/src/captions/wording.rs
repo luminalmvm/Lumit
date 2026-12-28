@@ -205,3 +205,37 @@ pub fn retimed(old: &Cue, text: &str) -> Cue {
     next.extra.insert("authored".into(), true.into());
     next
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::super::show::tests::{cue, word};
+    use super::*;
+
+    #[test]
+    fn a_corrected_caption_reads_as_typed_and_keeps_the_times_it_can() {
+        let said = [("We", 0), ("went", 300), ("home", 600), ("late.", 1200)];
+        let said = said.map(|(text, at)| word(text, at, at + 300));
+        let old = cue(None, said.to_vec());
+        let typed = |text: &str| {
+            let new = retimed(&old, text);
+            assert_eq!(new.lines(), text.lines().collect::<Vec<_>>());
+            assert_eq!((new.start, new.end), (old.start, old.end));
+            for pair in new.words.windows(2) {
+                assert!(pair[0].end <= pair[1].start, "{text}: {pair:?}");
+            }
+            assert!(new.words.iter().all(|w| w.start < w.end), "{text}");
+            let same = |w: &&CueWord| old.words.contains(w);
+            (new.words.iter().filter(same).count(), new.words)
+        };
+        assert_eq!(typed("We went home\nlate.").0, 4);
+        assert_eq!(typed("We went home too late.").0, 4);
+        assert_eq!(typed("We went late.").0, 3);
+        let (kept, words) = typed("We all went home late.");
+        assert_eq!(kept, 3);
+        assert_eq!(words[1].speaker, old.words[0].speaker);
+        assert_eq!(typed("So we went home late.").1.len(), 5);
+        assert_eq!(typed("We went home - late.").0, 3);
+        assert_eq!(typed("Nobody stayed").0, 0);
+    }
+}
