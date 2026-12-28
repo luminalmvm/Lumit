@@ -15,6 +15,7 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
     let output = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing Cargo output directory")?);
     let sdk = env::var_os("VULKAN_SDK").map(PathBuf::from);
     let mut compiler = cc::Build::new();
+    compiler.define("VK_NO_PROTOTYPES", None);
     compiler.cpp(true).std("c++17").files([
         "src/decode/vulkan/convert.cc",
         "src/decode/vulkan/device.cc",
@@ -31,10 +32,6 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Some(sdk) = &sdk {
         compiler.include(sdk.join(if windows { "Include" } else { "include" }));
-        println!(
-            "cargo:rustc-link-search=native={}",
-            sdk.join(if windows { "Lib" } else { "lib" }).display()
-        );
     }
     for var in [
         "VULKAN_SDK",
@@ -80,11 +77,8 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::write(binary.with_extension("spv.inc"), words.join(", "))?;
     }
     compiler.include(output).try_compile("lumit_vulkan_media")?;
-    println!(
-        "cargo:rustc-link-lib={}",
-        if windows { "vulkan-1" } else { "vulkan" }
-    );
     println!("cargo:rerun-if-changed={shader}");
+    println!("cargo:rerun-if-changed=src/decode/vulkan/calls.hpp");
     println!("cargo:rerun-if-changed=src/decode/vulkan/convert.cc");
     println!("cargo:rerun-if-changed=src/decode/vulkan/device.cc");
     println!("cargo:rerun-if-changed=src/encode/vulkan.cc");
