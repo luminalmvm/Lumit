@@ -779,7 +779,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
     let again = Item {
         id: new,
         comp_name: was.comp_name.clone(),
-        kept: None,
+        kept: Some(ExportAnalyses::on_disk()),
         source: Source::Document(doc),
         comp: was.comp,
         spec: was.spec.clone(),

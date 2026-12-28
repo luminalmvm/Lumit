@@ -788,7 +788,7 @@ pub fn start(
     held::set(false);
     let analyses = crate::retained::ExportAnalyses::current(&doc);
     std::thread::spawn(move || {
-        let _held = analyses.hold();
+        let _held = analyses.read_back(&doc).hold();
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);
         let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));

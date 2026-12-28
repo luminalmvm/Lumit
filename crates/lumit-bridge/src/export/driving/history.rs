@@ -1,6 +1,7 @@
 use super::{slot, BridgeExportSpec, Item, ItemState, Run, Source, Uuid};
 use lumit_core::{model::Document, ops::Op};
 use lumit_render::export::resume::folder::clear_left;
+use lumit_render::retained::ExportAnalyses;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,7 +94,7 @@ impl Queue {
             run.queue.push(Item {
                 id: run.next_id,
                 relinks: Vec::new(),
-                kept: None,
+                kept: Some(ExportAnalyses::on_disk()),
                 comp_name: job.comp_name,
                 source: Source::Document(doc),
                 comp: job.comp,
