@@ -7,7 +7,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_commands.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show masksPath;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show clipFoldPrefix, masksPath, retimePath;
 import 'package:lumit_flutter/panels/retime_commands.dart';
 import 'package:lumit_flutter/panels/shots_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_layer_menu_frb.dart';
@@ -112,6 +113,40 @@ void main() {
     expect(ramped.getRetimeProperty(), was);
     project.undo();
     expect(plain.getRetimeProperty(), isNull);
+  });
+
+  testWidgets('Speed graph opens the clip under the playhead, or the layer',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final inner = project.newComposition(name: 'Inner');
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    comp.cutPlaceComp(comp: inner, atFrame: 0);
+    final row = comp.getLayers().single;
+    comp.editSelection(
+        action: BridgeSelectionEdit.razor(
+            layers: [row], atFrame: 40, linked: false));
+    final plain = comp.addPrecompLayer(comp: inner);
+    ui.model.refresh();
+    ui.setSelection([]);
+    final context = await _host(tester, p);
+    expect(speedGraphRow(context, ui), isNull);
+    ui
+      ..setSelection([row])
+      ..playheadFrame.value = 60;
+    speedGraphRow(context, ui)!();
+    final [left, right] = row.getClips();
+    expect((left.retimed, right.retimed), (false, true));
+    expect(ui.selectPropertyRequest.value,
+        retimePath(clipFoldPrefix(right.id)));
+    ui.model.refresh();
+    ui.setSelection([plain]);
+    speedGraphRow(context, ui)!();
+    expect(plain.getRetimeProperty(), isNotNull);
+    expect(ui.selectPropertyRequest.value,
+        retimePath('${plain.internallayerId}'));
   });
 
   testWidgets('a layer that takes no new speed keeps no other from it',

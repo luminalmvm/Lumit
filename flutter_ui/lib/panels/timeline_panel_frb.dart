@@ -1577,6 +1577,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (cutRequest || _ui!.selectPropertyShowsGraph) {
       _ui!.selectPropertyShowsGraph = false;
       if (!_graph) _setMode(TimelineMode.graph);
+      if (_ui!.selectPropertyShowsSpeed) {
+        _ui!.selectPropertyShowsSpeed = false;
+        _speedAsked = true;
+        _graphLens = GraphLens.speed;
+        _publishEasingClaim();
+      }
       final parts = path.split('/');
       setState(() {
         final pick = _ui!.cutClip.value;
@@ -1661,8 +1667,14 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _publishEasingClaim();
   }
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*.
+  /// The Speed graph command brought the graph up, and Layers hasn't been
+  /// back to since.
+  bool _speedAsked = false;
+
+  /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
+  /// Speed graph command has on whatever the setting says.
   bool _vegas(BuildContext context) =>
+      _speedAsked ||
       Provider.of<LumitUiState>(context, listen: false)
           .workspace
           .interface
@@ -1757,6 +1769,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     });
     if (mode == _mode) return;
     if (_editorial) _properties.transferWindow(mode);
+    if (mode == TimelineMode.layers) _speedAsked = false;
     setState(() => _mode = mode);
     _publishEasingClaim();
     // The lanes come back from the graph built fresh at the top, so put them

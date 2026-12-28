@@ -1090,6 +1090,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   bool selectPropertyShowsGraph = false;
+  bool selectPropertyShowsSpeed = false;
   final cutCurveRequest = ValueNotifier<String?>(null);
 
   ({BridgeLayerEntry entry, BridgeClip? clip})? _cutCurveTarget(String path) {
@@ -1116,7 +1117,9 @@ class LumitUiState extends ChangeNotifier {
     return null;
   }
 
-  void requestRevealInGraph(String path) {
+  void requestRevealInGraph(String path, {bool speed = false}) {
+    selectPropertyShowsSpeed = speed;
+    if (speed) revealPanel(Panel.retime);
     if (_cutCurveTarget(path) case final target?) {
       final clip = target.clip;
       if (clip != null) {

@@ -9251,6 +9251,10 @@
   "@keyRampTheSpeedFromThePlayhead": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
+  "keyShowTheSpeedGraph": "Show the speed graph",
+  "@keyShowTheSpeedGraph": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
   "keyGoToTheEnd": "Go to the end",
   "@keyGoToTheEnd": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
@@ -14208,7 +14212,7 @@
   },
   "tipSpeedGraph": "Speed graph",
   "@tipSpeedGraph": {
-    "description": "Tooltip: show how fast the value changes. One or two words."
+    "description": "Tooltip and menu row: show how fast the value changes. One or two words."
   },
   "tipStopAnimating": "Stop animating",
   "@tipStopAnimating": {

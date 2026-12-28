@@ -1055,7 +1055,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// Whether the Timeline's scroll view has measured itself yet. The graph can
   /// come up in the same frame as the view it sits in, as it does when the
-  /// Timeline opens on the graph, and then there is nothing to read until layout.
+  /// Speed graph command opens it, and then there is nothing to read until
+  /// layout.
   bool get _scrollLaidOut {
     final c = widget.hScroll;
     return c != null &&

@@ -63,7 +63,7 @@ import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut, graphEffectDrop, applyGraphDrop, unpackDrop, UnpackPreview, decomposeInPlace;
 import 'unpack_preview.dart';
 import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
-    enableClipRetime, freezeAtPlayhead, setRetime,
+    enableClipRetime, freezeAtPlayhead, setRetime, showClipSpeed, showLayerSpeed,
     RetimeClip, retimeClips, setClipsSpeed;
 import 'clip_curve_clock.dart' show ClipCurve;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
@@ -136,8 +136,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
 import 'insert_footage.dart' show CutPlaced, cutPlaceFootage;
-import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix,
-    retimePath, timeOfSubframe, laneKeyFrame;
+import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
