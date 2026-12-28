@@ -47,6 +47,7 @@ fn a_film_strip_prints_each_frame_of_any_layer() {
         ("speed", 0.0),
         ("position", 1.0),
         ("step", 4.0),
+        ("backlight", 60.0),
         ("curl", 0.0),
         ("wear", 0.0),
         ("weave", 0.0),
