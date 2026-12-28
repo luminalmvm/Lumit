@@ -730,12 +730,12 @@ fn a_wired_speed_keys_the_moment_it_shows() {
     use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
     let instantiate = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
     let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
-    let (warp, mut half) = (instantiate("timewarp"), instantiate("expression"));
-    lumit_core::fx::drivers::expression::set_source(&mut half, "50.0");
+    let (warp, mut slow) = (instantiate("timewarp"), instantiate("expression"));
+    lumit_core::fx::drivers::expression::set_source(&mut slow, "25.0");
     let layer = &mut comp.layers[0];
     layer.graph.edges.push(Edge {
         from: OutputRef::Driver {
-            node: half.id,
+            node: slow.id,
             port: "value".into(),
         },
         to: InputRef::Param {
@@ -743,10 +743,10 @@ fn a_wired_speed_keys_the_moment_it_shows() {
             port: "speed".into(),
         },
     });
-    layer.graph.nodes.push(half);
+    layer.graph.nodes.push(slow);
     layer.effects.push(warp);
     let mut seen = |then: f64| {
-        let keys = [(0, 0.0), (2, then), (3, 5.0), (5, 5.0)].map(|(time, value)| Keyframe {
+        let keys = [(0, 0.0), (1, then), (2, 5.0), (5, 5.0)].map(|(time, value)| Keyframe {
             time: Rational::new(time, 1).unwrap(),
             value,
             interp_in: Linear,

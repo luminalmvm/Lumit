@@ -228,7 +228,7 @@ fn a_wired_time_shows_the_frames_a_typed_one_does() {
         ("echo", "echoes", 9.0),
         ("posterize_time", "rate", 1.0),
         ("accumulation_mb", "shutter_angle", 700.0),
-        ("time_loop", "duration", 0.4),
+        ("time_loop", "duration", 0.2),
     ] {
         for moves in [false, true] {
             let (mut plain, comp, _) = stage();
@@ -248,7 +248,7 @@ fn a_wired_time_shows_the_frames_a_typed_one_does() {
                 &format!("{value:?}"),
             );
             let [stored, typed, wired] = [with(&[]), with(&[(row, value)]), wired].map(Arc::new);
-            let at = (53, 1);
+            let at = (11, 1);
             if differ(&mut r, [&stored, &typed], comp, at) < 4 {
                 wrong.push(format!("{name} {row} does nothing, moving {moves}"));
             }
