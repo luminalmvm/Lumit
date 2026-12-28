@@ -54,6 +54,7 @@ fn travelled(inst: &EffectInstance, from: f64, t: f64, steps: bool) -> f64 {
 
 struct Host {
     fps: f64,
+    drawn: f64,
     start: Rational,
     span: [f64; 2],
     shutter: Option<[f64; 2]>,
@@ -65,6 +66,7 @@ fn host(inst: &EffectInstance) -> Option<Host> {
     let layer = comp.layers.iter().find(|l| Some(l.id) == cx.layer)?;
     Some(Host {
         fps: comp.frame_rate.fps(),
+        drawn: comp.frame_seconds(),
         start: layer.start_offset.0,
         span: span(inst, layer),
         shutter: shutter(comp, layer),
@@ -134,9 +136,10 @@ impl Reel {
         let from = first / fps;
         let travel = |t: f64| travelled(inst, from, t, steps);
         let at = travel(lt);
+        let drawn = host.as_ref().map_or(1.0 / fps, |h| h.drawn);
         let ends = shutter.unwrap_or([-0.25, 0.25]);
         let [open, close] = ends.map(|off| {
-            let moved = travel(lt + off / fps) - at;
+            let moved = travel(lt + off * drawn) - at;
             at + moved.clamp(-LONGEST_BLUR, LONGEST_BLUR)
         });
         let base = at.floor();

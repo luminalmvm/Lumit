@@ -41,7 +41,7 @@ pub(super) fn below(
     if offsets.is_empty() {
         return None;
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let force_mb = p.forced_layer_mb();
     let below = &comp.layers[idx + 1..];
     let _open = shared_moments::open();

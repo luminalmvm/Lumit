@@ -203,8 +203,8 @@ pub fn source_time(e: &EffectInstance, lt: f64, comp_fps: f64) -> Option<f64> {
 
 /// How fast the shown time moves at `lt`, input seconds a second.
 #[must_use]
-pub fn rate_of_change(e: &EffectInstance, lt: f64, comp_fps: f64) -> f64 {
-    let h = 0.5 / comp_fps.max(1.0);
+pub fn rate_of_change(e: &EffectInstance, lt: f64, (comp_fps, drawn): (f64, f64)) -> f64 {
+    let h = 0.5 / drawn.max(1.0);
     let at = |t| source_time(e, t, comp_fps).unwrap_or(0.0);
     // One-sided at the very start, where the time is held at the layer's start.
     let (t0, t1) = if lt - h < 0.0 {
@@ -554,11 +554,10 @@ impl EffectDef for TimewarpDef {
         lt: f64,
         markers: &MarkerContext,
     ) -> Option<OwnMoments> {
-        let comp_fps = markers.fps;
-        let t = source_time(e, lt, comp_fps)?;
+        let t = source_time(e, lt, markers.fps)?;
         let rate = match e.float_at("input_rate", lt) {
             Some(r) if r >= 1.0 => crate::time::FrameRate::typed(r),
-            _ => comp_fps.max(1.0),
+            _ => markers.drawn.max(1.0),
         };
         let v = t * rate;
         // A whole frame often lands a hair under itself after the sums above,
@@ -584,7 +583,7 @@ impl EffectDef for TimewarpDef {
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        let fps = cx.markers.fps.max(1.0);
+        let fps = cx.markers.drawn.max(1.0);
         let phase = self
             .own_moments(cx.inst, cx.lt, cx.markers)
             .and_then(|m| m.b)
@@ -593,7 +592,7 @@ impl EffectDef for TimewarpDef {
             Some(r) if r >= 1.0 => crate::time::FrameRate::typed(r),
             _ => fps,
         };
-        let advance = rate_of_change(cx.inst, cx.lt, fps) * rate / fps;
+        let advance = rate_of_change(cx.inst, cx.lt, (cx.markers.fps, fps)) * rate / fps;
         push(Timewarp::DERIVED_PHASE, Value::Float(phase));
         push(Timewarp::DERIVED_ADVANCE, Value::Float(advance as f32));
     }

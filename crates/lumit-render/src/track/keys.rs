@@ -230,12 +230,29 @@ impl AnalysisKey {
         AnalysisKey(*h.finalize().as_bytes())
     }
 
-    /// The key for a Bake points bake: the instance it was baked for and
-    /// nothing else, so one instance has one file and a new bake replaces the
-    /// old. What it was baked from is inside the file, where Auto checks it,
-    /// and Read hands the file on whatever it says.
+    /// The key for a Bake points bake: the project and the instance it was
+    /// baked for and nothing else, so one instance has one file and a new bake
+    /// replaces the old. What it was baked from is inside the file, where Auto
+    /// checks it, and Read hands the file on whatever it says.
     #[must_use]
-    pub fn bake(effect: Uuid) -> Self {
+    pub fn bake(doc: Uuid, effect: Uuid) -> Self {
+        let mut h = blake3::Hasher::new();
+        h.update(&Self::older_bake(effect).0);
+        h.update(doc.as_bytes());
+        AnalysisKey(*h.finalize().as_bytes())
+    }
+
+    pub(super) fn bake_on_disk(doc: Uuid, effect: Uuid) -> Self {
+        let (own, older) = (Self::bake(doc, effect), Self::older_bake(effect));
+        let there = |key: Self| cache_dir().is_some_and(|d| d.join(key.file_name()).is_file());
+        if there(older) && !there(own) {
+            older
+        } else {
+            own
+        }
+    }
+
+    pub(super) fn older_bake(effect: Uuid) -> Self {
         let mut h = blake3::Hasher::new();
         // The 3 is the layout of the file. A file in an older layout has
         // another name, so it is never asked for.

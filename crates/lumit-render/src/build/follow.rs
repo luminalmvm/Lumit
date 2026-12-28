@@ -123,7 +123,7 @@ impl Spliced {
                 }
             }
             Follow::Neighbours if window_is_the_echoes(layer, at) => {
-                let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let dt = comp.frame_seconds();
                 let lt = clocks.local_time(layer, t);
                 let tail = follow::tail(layer, at, how);
                 let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
@@ -313,11 +313,11 @@ pub(super) fn wrap(
         t,
         with.on.map_or(frame_t, |on| on.frame),
     );
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let own = match with.strips > 0 {
         true => planned,
         false => pixels_by_layer,
     };
+    let dt = comp.frame_seconds();
     let held = times.first().filter(|_| how == Follow::Hold).map(|held| {
         let on = held.on.or(with.on);
         let at = (&Moment { on, ..*held }, frame_t, dt);

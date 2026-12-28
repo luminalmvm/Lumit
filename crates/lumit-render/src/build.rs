@@ -874,7 +874,7 @@ fn comp_walk(
             // the layer id (collect_comp_jobs pushes one job per layer/frame).
             LayerKind::Footage { .. } | LayerKind::Sequence { .. } => {
                 let planned = placed.as_ref().unwrap_or(frame_pixels);
-                let fps = comp.frame_rate.fps();
+                let fps = comp.drawn_rate().fps();
                 puppet_warp::footage_at(planned, pixels_by_layer, layer, lt, fps).and_then(|lp| {
                     drawn_as.set(lp.format);
                     // Geometry uses the native source size, never the decoded
@@ -1770,7 +1770,7 @@ fn comp_walk(
                 roto_mattes,
                 planes,
                 nested: None,
-                colour_space: crate::colour::footage_colour_space(doc, &src.kind),
+                colour_space: crate::colour::footage_colour_space(doc, &src.kind, slt),
                 natural: [natural.0, natural.1],
                 // Filled in by `layer_slot`, which is the slot everything reads.
                 graph_fx: Vec::new(),
@@ -1988,7 +1988,7 @@ fn comp_walk(
         ) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
-            (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
+            (None, None) => moments::plain_input(doc, src, slt, input_pixels(src, true)?),
         };
         input.place = upto.is_none().then(|| {
             Box::new(crate::draw::MapPlace {
@@ -2764,7 +2764,7 @@ fn comp_walk(
                 fx,
                 own,
                 nested,
-                colour_space: crate::colour::footage_colour_space(doc, &src.kind),
+                colour_space: crate::colour::footage_colour_space(doc, &src.kind, mlt),
             })
         });
 
@@ -2880,7 +2880,10 @@ fn comp_walk(
                                    then: Option<(bool, Option<MotionBlur>)>|
                  -> Option<crate::overlap::Picture> {
                     let nested_id = match clip.source {
-                        ClipSource::Footage(_) => return lp.map(|lp| decoded::picture(lp, None)),
+                        ClipSource::Footage(item) => {
+                            let space = crate::colour::item_colour_space(doc, item);
+                            return lp.map(|lp| decoded::picture(lp, space));
+                        }
                         ClipSource::Comp(id) => id,
                         ClipSource::Adjustment => return None,
                         // A tile stretched to the solid's size, as a plain
@@ -2968,7 +2971,7 @@ fn comp_walk(
                     ))
                 };
                 let own_px = pixels_by_layer.get(&layer.id).copied();
-                let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let dt = comp.frame_seconds();
                 let mut now = |clip: &Clip| {
                     let lp = own_px.map(|lp| crate::overlap::pixels_of(lp, clip.id, outgoing_id));
                     picture(clip, (lt, t_comp), lp, None).map(|p| {
@@ -3137,13 +3140,13 @@ fn comp_walk(
                 // render, which the planner fetched no second frame for.
                 let pair = (!with.rebuild && lt.to_bits() == frame_lt.to_bits())
                     .then(|| {
-                        lumit_core::precomp_flow::pair(layer, nested, lt, comp.frame_rate.fps())
+                        lumit_core::precomp_flow::pair(layer, nested, lt, comp.drawn_rate().fps())
                     })
                     .flatten();
                 if let Some((a, _, _)) = pair {
                     (st, frame_st) = (a, a);
                 }
-                let fps = comp.frame_rate.fps();
+                let fps = comp.drawn_rate().fps();
                 if let Some((a, _, _)) =
                     lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps)
                 {
@@ -3267,7 +3270,7 @@ fn comp_walk(
                 // picture that name would claim. Footage inside is drawn at
                 // the neighbour's own moment (`pixels_at_moment`).
                 // Empty unless one of those effects is live.
-                let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let dt = comp.frame_seconds();
                 let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 let nested_at = |offset: i32| {
                     lumit_core::model::nested_source_time(layer, nested, lt_at(offset))
@@ -3710,7 +3713,7 @@ fn comp_walk(
             _ if let Some(lp) = decoded::resident(pixels_by_layer, layer.id) => {
                 decoded::masked_picture(
                     lp,
-                    crate::colour::footage_colour_space(doc, &layer.kind),
+                    crate::colour::footage_colour_space(doc, &layer.kind, shown_lt),
                     layer,
                     lt,
                 )
@@ -3725,7 +3728,11 @@ fn comp_walk(
                         tex_w: w,
                         tex_h: h,
                         format,
-                        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
+                        colour_space: crate::colour::footage_colour_space(
+                            doc,
+                            &layer.kind,
+                            shown_lt,
+                        ),
                     },
                     natural,
                 )
@@ -3832,9 +3839,9 @@ fn comp_walk(
         let neighbours: Vec<(i32, Arc<Vec<u8>>, u32, u32)> = pixels_by_layer
             .get(&layer.id)
             .filter(|_| comp_clips.is_none())
-            .map(|lp| spliced_reads.decoded(lp, t_comp, comp.frame_rate.fps()))
+            .map(|lp| spliced_reads.decoded(lp, t_comp, comp.drawn_rate().fps()))
             .unwrap_or_default();
-        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let dt = comp.frame_seconds();
         let at = spliced_reads.local(&clocks, layer, -1, (t_comp, dt));
         let before = art::before(layer, &neighbours, at, &source, natural, &solo_at);
         // The dense motion fields, one per offset a flow-consuming effect

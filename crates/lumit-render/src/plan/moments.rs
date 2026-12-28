@@ -25,7 +25,7 @@ pub(super) fn of_nested(
     (rebuilt, shutter): (&[Moment], &[Open]),
     collapsed: bool,
 ) -> (Vec<f64>, Vec<f64>) {
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let nested_at_moment = |at: &Moment| {
         let lt = clocks.local_time_at(layer, at);
         lumit_core::model::nested_source_time(layer, nested, lt)

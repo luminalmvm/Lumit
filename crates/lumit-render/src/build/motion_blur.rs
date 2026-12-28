@@ -201,7 +201,7 @@ impl Through<'_> {
 }
 
 fn ends_of(comp: &Composition) -> [f64; 2] {
-    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let frame = comp.frame_seconds();
     let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
     [
         opens,
@@ -370,7 +370,7 @@ fn sample(
 ) -> Vec<MbSample> {
     let blur = comp.motion_blur;
     let first = blur.sample_offsets();
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     let mut copies_at = |offsets: &[f64]| -> Vec<(MbSample, Mat4)> {
         offsets
             .iter()

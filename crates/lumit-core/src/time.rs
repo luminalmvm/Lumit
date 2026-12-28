@@ -368,6 +368,16 @@ impl FrameRate {
         )?))
     }
 
+    #[must_use]
+    pub fn seconds_at(self, frame: u64) -> f64 {
+        let slowest = self.num.max(self.den);
+        let exact = Rational::from_i128(
+            i128::from(frame) * i128::from(self.den),
+            i128::from(slowest),
+        );
+        exact.map_or(f64::INFINITY, Rational::to_f64)
+    }
+
     /// The frame containing time t (floor).
     pub fn frame_at(self, t: CompTime) -> i64 {
         let num = i128::from(t.0.num()) * i128::from(self.num);

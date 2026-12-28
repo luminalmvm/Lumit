@@ -248,7 +248,10 @@ class ViewerStage extends StatelessWidget {
     ({LayerReference layer, UuidValue effect, double size, bool selecting})?
         first;
     for (final entry in uiState.model.heldLayers) {
-      for (final fx in entry.info.effects) {
+      for (final fx in [
+        ...entry.info.effects,
+        for (final clip in entry.info.clips) ...clip.effects,
+      ]) {
         if (fx.name != 'stabilise' || !fx.enabled) continue;
         var show = false;
         var reverse = false;

@@ -248,7 +248,7 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
     let shown = ctx.quality.target_width(width).filter(|_| !native);
     job.target_width = fit_texture(shown, width, height);
     (job.source_frame, job.blend) = pick(want.base, false);
-    let dt = 1.0 / within.frame_rate.fps().max(1.0);
+    let dt = within.frame_seconds();
     for (at, shown) in &want.stills {
         let offset = moment_offset(at.t, want.base, dt);
         let filed = |o: f64| o.to_bits() == offset.to_bits();
