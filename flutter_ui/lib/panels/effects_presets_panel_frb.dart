@@ -39,6 +39,7 @@ import '../state/effect_target.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
+import '../widgets/colour_picker.dart' show PickedColour;
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import 'effect_param_row_frb.dart'
