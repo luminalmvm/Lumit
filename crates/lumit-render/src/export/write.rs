@@ -64,6 +64,9 @@ pub(super) fn renderer(
     // show; this is the rest of it (docs/08 §3.1, docs/impl/addons.md §6.3).
     renderer.refuse_substitution();
     renderer.hand_over_prefetched();
+    let card = renderer.governor().vram.budget;
+    renderer.set_effect_cache_budget(usize::try_from(card / 16).unwrap_or(usize::MAX));
+    renderer.file_repeated_effect_outputs(true);
     // The project's colour config, before anything is written: the refusal has
     // to happen with the config in hand, and it has to happen before a file
     // exists rather than halfway through one.
@@ -105,6 +108,7 @@ pub(super) fn frames(
         return Ok(());
     };
     let (out_fps, total) = (span.out_fps, span.total);
+    renderer.keep_time(span.clock);
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
     let size = first.sink.size();
     let rate = first.spec.audio_rate;
@@ -335,7 +339,7 @@ pub(super) fn frames(
                             super::preview::Picture {
                                 size,
                                 rgba,
-                                frame: src as u64,
+                                frame: span.shown(src) as u64,
                             }
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
@@ -424,7 +428,10 @@ pub(super) fn frames(
             };
             match fault {
                 Some(Fault::Starved(why)) => Ok(Err(over.map_or(why, |o| o.to_string()))),
-                Some(Fault::Refused(why)) => Err(format!("frame {src} could not be drawn: {why}")),
+                Some(Fault::Refused(why)) => Err(format!(
+                    "frame {} could not be drawn: {why}",
+                    span.shown(src)
+                )),
                 None => match (frame, over) {
                     (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
                         Ok(Err(over.to_string()))
@@ -443,15 +450,15 @@ pub(super) fn frames(
             for _ in 0..FRAME_TRIES {
                 let _ = writeln!(
                     std::io::stderr(),
-                    "export: drawing frame {src} again ({why})"
+                    "export: drawing frame {} again ({why})",
+                    span.shown(src)
                 );
                 if !renderer.device_lost() {
-                    renderer.clear_frame_textures();
-                    renderer.drop_attachments();
-                    renderer.settle_gpu();
+                    renderer.start_again();
                 }
                 if renderer.device_lost() || broken.take() {
                     *renderer = open()?;
+                    renderer.keep_time(span.clock);
                     reopened.set(true);
                 }
                 why = match guarded(renderer, src)? {
@@ -464,7 +471,10 @@ pub(super) fn frames(
                     },
                 };
             }
-            Err(format!("frame {src} could not be drawn: {why}"))
+            Err(format!(
+                "frame {} could not be drawn: {why}",
+                span.shown(src)
+            ))
         };
         // A frame read back from a device lost meanwhile is drawn again.
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
@@ -477,7 +487,7 @@ pub(super) fn frames(
                 done => done,
             }
         };
-        let src_of = |n: usize| span.source(n);
+        let src_of = |n: usize| span.drawn(n);
         // The footage is decoded a couple of frames ahead, on the threads
         // playback reads with, so one frame decodes while another renders.
         // Only while that is safe: a few files a frame, frames small enough

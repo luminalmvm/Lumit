@@ -429,7 +429,7 @@ pub(super) fn restore(doc: &mut Document) {
             if !project_backed(captions) {
                 continue;
             }
-            let heard = heard.get_or_insert_with(|| spoken::heard(doc, comp));
+            let heard = heard.get_or_insert_with(|| spoken::heard_on_rows(doc, comp));
             let Some(run) = sample(doc, heard, captions) else {
                 continue;
             };
@@ -469,3 +469,7 @@ pub(super) fn restore(doc: &mut Document) {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

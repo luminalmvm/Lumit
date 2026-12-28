@@ -21,7 +21,10 @@ fn cut_row(media: Uuid, other: Option<Uuid>) -> (Document, Vec<Uuid>) {
         Clip::new(ClipSource::Footage(item), at(0), at(1), at(from), at(1))
     };
     let mut clips = vec![clip(media, 0), clip(other.unwrap_or(media), 1)];
-    clips[1].effects = vec![worn(lumit_core::planes::REMOVE_BACKGROUND)];
+    clips[1].effects = vec![
+        worn(lumit_core::planes::REMOVE_BACKGROUND),
+        worn(PLANAR_TRACK),
+    ];
     row.effects = vec![
         worn(lumit_core::planes::DEPTH),
         worn(ROTO_BRUSH),
@@ -58,8 +61,8 @@ fn a_row_of_clips_reads_its_analyses_back() {
         .map(|job| job.instance)
         .collect();
     assert_eq!(brushes, [ids[1]]);
-    let cameras: Vec<_> = warm_jobs(&doc).iter().map(|job| job.media).collect();
-    assert_eq!(cameras, [media]);
+    let tracks: Vec<_> = warm_jobs(&doc).iter().map(|job| job.media).collect();
+    assert_eq!(tracks, [media, ids[4]], "the row's camera, the clip's quad");
 }
 
 #[test]

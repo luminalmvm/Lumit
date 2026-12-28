@@ -8,7 +8,6 @@ use lumit_core::time::FrameRate;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use lumit_script::{
     commands::COMMANDS, dispatch, one_step, script::run, script::RunOptions, ExportStatus,
@@ -295,23 +294,21 @@ fn a_script_that_runs_away_stops_on_the_flag_and_leaves_nothing() {
 
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        flag.store(true, Ordering::Relaxed);
-    });
+    let press = |_: &str| flag.store(true, Ordering::Relaxed);
     let report = run(
         &host,
         "lumit.layer.add({ comp: \"Main\", kind: \"null\" });
 print(\"added\");
+alert(\"go\");
 while (true) {}
 ",
         RunOptions {
             name: "Runaway.js".into(),
             stop,
+            alert: Some(&press),
             ..RunOptions::default()
         },
     );
-    stopper.join().unwrap();
 
     let failed = report.result.unwrap_err();
     assert_eq!(failed.error, ScriptError::Stopped);
@@ -1111,6 +1108,19 @@ fn a_script_setting_emit_rate_sets_the_physical_rate() {
         on(json!({ "effect": 0, "param": param, "times": [0, { "num": 2, "den": 1 }] })),
     );
     assert_eq!(sampled["values"], json!([3, 8]));
+}
+
+#[test]
+fn a_script_finds_a_control_by_the_name_it_had() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let script = r#"var comp = app.project.items.addComp("Shot", 1920, 1080, 1, 4, 30);
+var dot = comp.layers.addSolid([1, 0, 0], "Dot", 100, 100, 1);
+var wave = dot.property("ADBE Effect Parade").addProperty("Wave warp");
+wave.property("Wave speed").setValue(3);
+[wave.property("Wave frequency").value, wave.property("Wave speed").name]
+"#;
+    let read = run(&host, script, RunOptions::default()).result.unwrap();
+    assert_eq!(read, json!([3, "Wave frequency"]));
 }
 
 #[test]

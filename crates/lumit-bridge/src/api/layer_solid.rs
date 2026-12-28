@@ -5,6 +5,7 @@ use lumit_core::anim::Animation;
 use lumit_core::model::own_colour::{own_solid_ops, set_solid_ops, solid_users, OWN_COLOUR};
 use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_core::sequence::{Clip, ClipSource};
 use uuid::Uuid;
 
 use crate::api::{
@@ -75,16 +76,26 @@ pub(crate) fn stage_own_colour(
     }
 }
 
+fn solid_of(doc: &Document, layer: &Layer) -> Option<Uuid> {
+    lumit_core::planes::sources::item(doc, layer).filter(|id| doc.solid(*id).is_some())
+}
+
+fn redrawn(clips: &[Clip], def: Uuid) -> Vec<Clip> {
+    let mut clips = clips.to_vec();
+    for clip in &mut clips {
+        clip.source = ClipSource::Solid(def);
+    }
+    clips
+}
+
 impl LayerReference {
     /// How many layers draw this layer's solid, this one included. Zero for a
     /// layer that is not a solid. A duplicated layer shares its original's
     /// solid, as a solid dragged in from the Project panel does.
     #[frb(sync)]
     pub fn solid_layer_count(&self) -> Result<u32, BridgeError> {
-        let LayerKind::Solid { def } = self.item()?.kind else {
-            return Ok(0);
-        };
-        Ok(solid_users(&*self.document()?, def) as u32)
+        let doc = self.document()?;
+        Ok(solid_of(&doc, &self.item()?).map_or(0, |def| solid_users(&doc, def) as u32))
     }
 
     /// Change this solid layer's colour and size. With `all_layers`, or when
@@ -98,10 +109,8 @@ impl LayerReference {
         definition: BridgeSolidDef,
         all_layers: bool,
     ) -> Result<(), BridgeError> {
-        let LayerKind::Solid { def } = self.item()?.kind else {
-            return Err(BridgeError::NotConvertible);
-        };
-        let doc = self.document()?;
+        let (doc, layer) = (self.document()?, self.item()?);
+        let def = solid_of(&doc, &layer).ok_or(BridgeError::NotConvertible)?;
         let Some(ProjectItem::Solid(old)) = doc.item(def) else {
             return Err(BridgeError::InvalidItem);
         };
@@ -136,9 +145,31 @@ impl LayerReference {
         own.colour = colour;
         own.width = width;
         own.height = height;
-        self.commit(Op::Batch {
-            ops: own_solid_ops(&doc, self.comp_id, self.layer_id, own),
-        })
+        let mut ops = own_solid_ops(&doc, self.comp_id, self.layer_id, own);
+        if let LayerKind::Sequence { clips } = &layer.kind {
+            let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+            let canvas = (f64::from(comp.width), f64::from(comp.height));
+            let size = |w, h| (f64::from(w), f64::from(h));
+            for op in &mut ops {
+                let id = match op {
+                    Op::SetLayerKind { kind, .. } => match **kind {
+                        LayerKind::Solid { def } => def,
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                let mut clips = redrawn(clips, id);
+                for clip in &mut clips {
+                    clip.resize_shown(size(old.width, old.height), size(width, height), canvas);
+                }
+                *op = Op::SetSequenceClips {
+                    comp: self.comp_id,
+                    layer: self.layer_id,
+                    clips,
+                };
+            }
+        }
+        self.commit(Op::Batch { ops })
     }
 
     #[frb(ignore)]
@@ -225,15 +256,12 @@ pub(crate) fn stage_solid(
     colour: BridgeColourRgba,
     all_layers: bool,
 ) {
-    let def = match doc
+    let shown = doc
         .comp(layer.comp_id)
         .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
-    {
-        Some(lumit_core::model::Layer {
-            kind: LayerKind::Solid { def },
-            ..
-        }) => *def,
-        _ => return,
+        .and_then(|l| solid_of(doc, l));
+    let Some(def) = shown else {
+        return;
     };
     let shared = solid_users(doc, def) > 1;
     let Some(ProjectItem::Solid(solid)) = doc.item_mut(def) else {
@@ -252,7 +280,12 @@ pub(crate) fn stage_solid(
         .comp_mut(layer.comp_id)
         .and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id))
     {
-        l.kind = LayerKind::Solid { def: id };
+        l.kind = match &l.kind {
+            LayerKind::Sequence { clips } => LayerKind::Sequence {
+                clips: redrawn(clips, id).into(),
+            },
+            _ => LayerKind::Solid { def: id },
+        };
     }
 }
 

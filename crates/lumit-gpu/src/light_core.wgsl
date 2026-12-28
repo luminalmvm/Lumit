@@ -8,7 +8,7 @@ override AREA: bool = true;
 
 struct Light {
     // Four corners of the emitting rectangle in comp pixels. c0.w = 1 for a
-    // light from before it had rows; the other three w are unused.
+    // light from before it had rows, c3.w the layer's own caster, from one.
     c0: vec4<f32>,
     c1: vec4<f32>,
     c2: vec4<f32>,
@@ -22,7 +22,7 @@ struct Light {
     // z = radius px, w = cos of the feather's inner angle.
     flags: vec4<f32>,
     // x = shadow darkness 0..1, y = the widest soft edge on a caster px, z =
-    // which casters can shade this layer, one bit each, w = how far that
+    // which casters can shade this layer, one bit each, or its bins, w = how far that
     // edge can stretch on a caster turned from the light.
     shadow: vec4<f32>,
 };

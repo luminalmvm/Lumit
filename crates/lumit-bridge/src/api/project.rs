@@ -243,7 +243,7 @@ impl ProjectReference {
             lumit_render::planes::forget(&lumit_render::planes::owned_ids(&doc));
             // The roto mattes go the same way and for the same reason: the
             // `roto/` sidecar is untouched, so reopening reads them back.
-            lumit_render::roto::forget_document(&doc);
+            lumit_render::roto::forget(&lumit_render::roto::owned_ids(&doc));
             // A transcription of the project going stops, and its watchers go.
             crate::speech::forget(self.id);
             lumit_render::stabilise::forget_document(&doc);

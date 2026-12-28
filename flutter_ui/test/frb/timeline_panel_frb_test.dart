@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/icons/lumit_icon.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
@@ -44,7 +45,8 @@ void main() {
       return (state: p.state, uiState: p.uiState, comp: comp);
     }
 
-    Future<void> mount(WidgetTester tester, dynamic p) async {
+    Future<void> mount(WidgetTester tester, dynamic p,
+        {AnimationLevel motion = AnimationLevel.none}) async {
       // The outline alone is 800 px of columns; the default 800×600 test
       // surface would push its right edge (and the lanes) off screen.
       tester.view.physicalSize = const Size(1280, 600);
@@ -55,6 +57,7 @@ void main() {
         state: p.state as LumitState,
         uiState: p.uiState as LumitUiState,
         size: const Size(1280, 600),
+        animationLevel: motion,
       ));
       await tester.pump();
     }
@@ -591,6 +594,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -891,6 +895,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -1386,6 +1391,71 @@ void main() {
           reason: 'F9 eased the key the lane click selected');
       expect(keys().last.interpOut, isA<BridgeSideInterp_Linear>(),
           reason: 'and only that one');
+    });
+
+    testWidgets('a shut heading draws its keys, each in its own shape',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final (at, side) in const [
+            (0, BridgeSideInterp.hold()),
+            (1, BridgeSideInterp.linear()),
+          ])
+            BridgeKeyframe(
+              time: BridgeRational(num: at, den: 1),
+              value: 50,
+              interpIn: side,
+              interpOut: side,
+            ),
+        ]),
+      );
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId);
+
+      final summary = find.byKey(ValueKey<String>(
+          'tl-key-summary-${layer.internallayerId}/transform'));
+      expect(tester.getSize(summary).width,
+          tester.widget<KeySummary>(summary).axis.width);
+      final painter = tester
+          .widget<CustomPaint>(
+              find.descendant(of: summary, matching: find.byType(CustomPaint)))
+          .painter as KeySummaryPainter;
+      expect(painter.shapes, [
+        (KeyShape.square, KeyShape.square),
+        (KeyShape.diamond, KeyShape.diamond),
+      ]);
+    });
+
+    testWidgets('the outline marks light at once under the pointer',
+        (tester) async {
+      final p = withComp();
+      final id = p.comp.addSolidLayer().internallayerId;
+      await mount(tester, p, motion: AnimationLevel.all);
+      await openFold(tester, id);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      for (final (mark, box) in [
+        ('tl-twirl-$id', true),
+        ('tl-add-effect-$id/effects', false),
+      ]) {
+        final at = find.byKey(ValueKey<String>(mark));
+        T under<T extends Widget>() => tester.widget<T>(
+            find.descendant(of: at, matching: find.byType(T)).first);
+        Color? drawn() => box
+            ? (under<DecoratedBox>().decoration as BoxDecoration).color
+            : under<LumitIcon>().colour;
+        final rest = drawn();
+        await mouse.moveTo(tester.getCenter(at));
+        await tester.pump();
+        final first = drawn();
+        await tester.pumpAndSettle();
+        expect(first, drawn(), reason: mark);
+        expect(first, isNot(rest), reason: mark);
+      }
     });
 
     testWidgets('a box under an open group takes the keys it is round',

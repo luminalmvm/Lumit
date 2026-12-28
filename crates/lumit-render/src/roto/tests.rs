@@ -460,7 +460,7 @@ fn a_long_run_that_fills_the_frame_is_read_back() {
     let key = RotoKey {
         media: [0_u8; 16],
         run: [0_u8; 16],
-        rendered: false,
+        rendered: None,
     };
     let bytes = encode(key, &run).expect("encodes");
     let back = decode(&bytes, None).expect("a run Lumit wrote is one it reads");
@@ -872,7 +872,7 @@ fn closing_a_project_leaves_the_mattes_another_is_still_reading() {
         publish(brush, run.expect("a run"));
         jobs().lock().expect("the jobs").warming.register(brush)
     });
-    forget_document(&doc);
+    forget(&owned_ids(&doc));
     assert!(propagated(brushes[0]).is_none() && reading[0].load(Ordering::Relaxed));
     assert!(propagated(brushes[1]).is_some() && !reading[1].load(Ordering::Relaxed));
     clear();

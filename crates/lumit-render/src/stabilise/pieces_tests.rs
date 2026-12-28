@@ -3,7 +3,7 @@ use super::*;
 use lumit_core::stabilise::frame::{Edges, Framing};
 use lumit_core::stabilise::path::Model;
 use lumit_core::stabilise::plan::{build, PlanRows, Smoothness};
-use lumit_track::stabilise::pieces::{count, covering, frames_of, PIECE};
+use lumit_track::stabilise::pieces::PIECE;
 
 const W: usize = 480;
 const H: usize = 320;
@@ -165,18 +165,6 @@ fn furthest(a: &[lumit_core::stabilise::motion::Mat3], b: &[[[f64; 3]; 3]]) -> f
             })
         })
         .fold(0.0, f64::max)
-}
-
-#[test]
-fn a_clip_is_cut_into_pieces_that_share_one_frame() {
-    for clip in [1usize, 2, 90, 129, 150, 161, 400, 1000] {
-        let all: Vec<_> = (0..count(clip)).map(|n| frames_of(n, clip)).collect();
-        assert_eq!(all[0].0, 0);
-        assert_eq!(all[all.len() - 1].1, clip - 1);
-        assert!(all.windows(2).all(|w| w[0].1 == w[1].0), "{clip}: {all:?}");
-    }
-    assert_eq!(covering((PIECE, PIECE + 1), 1000), (1, 1));
-    assert_eq!(covering((3, PIECE + 1), 1000), (0, 1));
 }
 
 #[test]

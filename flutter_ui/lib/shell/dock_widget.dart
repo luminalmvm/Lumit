@@ -1839,6 +1839,7 @@ class _DividerState extends State<_Divider> {
         if (!_held) _setCorner(const []);
       },
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         // Timed by hand, as a tab's double-click is: a double-tap recogniser
         // keeps a timer running after every click.

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::crop_reach::{crop_reach, fills_empty};
 use lumit_core::fx::effects::blur::Blur;
+use lumit_core::fx::effects::glow::Glow;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
     Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer, LayerKind,
@@ -55,8 +56,25 @@ impl Reach {
     }
 }
 
-fn only_blurs(e: &EffectInstance) -> bool {
-    e.effect.match_name == "blur" && matches!(e.param("blend"), None | Some(EffectValue::Choice(0)))
+fn stays_soft(e: &EffectInstance) -> bool {
+    matches!(e.effect.match_name.as_str(), "blur" | "glow")
+        && matches!(e.param("blend"), None | Some(EffectValue::Choice(0)))
+}
+
+fn softness(ops: &lumit_core::fx::params::ResolvedStack, already: f64) -> Option<f64> {
+    ops.iter().try_fold(already, |soft, op| {
+        if op.def.schema().match_name == "glow" {
+            let glow = Glow::read(op.params);
+            let spreads = soft > 0.0 && glow.packed().0.edge.is_none();
+            return spreads.then_some(soft.min(f64::from(glow.radius)));
+        }
+        let (radius, _, mix) = Blur::read(op.params).packed();
+        Some(if mix >= 1.0 {
+            soft.max(f64::from(radius))
+        } else {
+            soft
+        })
+    })
 }
 
 pub(super) fn reach(
@@ -111,8 +129,8 @@ pub(super) fn reach(
     {
         return None;
     }
-    let blurs = live().all(only_blurs);
-    let (mut across, mut softened) = ([0.0; 2], 0.0f64);
+    let mut softened = live().all(stays_soft).then_some(0.0);
+    let mut across = [0.0; 2];
     for stack in [&layer.effects, &layer.styles] {
         let ops = lumit_core::fx::resolved::resolve_stack(
             stack,
@@ -125,16 +143,11 @@ pub(super) fn reach(
         let [x, y] = crop_reach(&ops)?;
         across = [across[0] + f64::from(x), across[1] + f64::from(y)];
         fills |= ops.iter().any(|op| fills_empty(&op));
-        for op in ops.iter().filter(|_| blurs) {
-            let (radius, _, mix) = Blur::read(op.params).packed();
-            if mix >= 1.0 {
-                softened = softened.max(f64::from(radius));
-            }
-        }
+        softened = softened.and_then(|soft| softness(&ops, soft));
     }
     Some(Reach {
         across,
-        softened,
+        softened: softened.unwrap_or(0.0),
         lens,
         fills,
     })
@@ -160,7 +173,7 @@ pub(super) fn seen_part(
     let world = box_of(world_placement(comp, layer, t_comp, context.clone()));
     let still = seen.still(world, three_d, size);
     let (mut shown, mut part) = seen.view(world, three_d, size);
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let dt = comp.frame_seconds();
     for off in shutter(comp, layer) {
         let t = t_comp + off * dt;
         let at = Arc::new(ExpressionContext {
@@ -615,5 +628,32 @@ mod tests {
         let pixels = held.iter().flatten().zip(bare.iter().flatten());
         assert!(pixels.map(off).max() <= Some(1));
         assert!(held[540][960] > 245);
+    }
+
+    #[test]
+    fn a_glow_after_a_blur_is_as_soft_as_the_blur() {
+        let soft = |stack: &[(&str, f64)]| {
+            let effects: Vec<_> = (stack.iter())
+                .map(|(name, radius)| {
+                    let mut e = lumit_core::fx::builtins::instantiate(name).unwrap();
+                    let row = e.params.iter_mut().find(|p| p.id == "radius").unwrap();
+                    row.value = lumit_core::model::EffectValue::Float(Property::fixed(*radius));
+                    e
+                })
+                .collect();
+            let ops = lumit_core::fx::resolved::resolve_stack(
+                &effects,
+                0.0,
+                1000.0,
+                1.0,
+                &lumit_core::fx::markers::MarkerContext::NONE,
+                Arc::new(lumit_core::expression::ExpressionContext::detached()),
+            );
+            super::softness(&ops, 0.0)
+        };
+        assert_eq!(soft(&[("blur", 14.0), ("glow", 90.0)]), Some(14.0));
+        assert_eq!(soft(&[("blur", 14.0), ("glow", 6.0)]), Some(6.0));
+        assert_eq!(soft(&[("glow", 90.0)]), None);
+        assert_eq!(soft(&[("glow", 90.0), ("blur", 14.0)]), None);
     }
 }

@@ -1836,6 +1836,12 @@ class ShapePaintRow extends StatelessWidget {
                         _write((i) => shapeItemWith(i, lineJoin: k)),
                   ),
                 ),
+              ShapePaint.keepWidth => HouseCheckbox(
+                  key: ValueKey<String>(key),
+                  value: item.keepWidth,
+                  onChanged: (on) =>
+                      _write((i) => shapeItemWith(i, keepWidth: on)),
+                ),
             },
           ),
         ),

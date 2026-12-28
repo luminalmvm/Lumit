@@ -20,6 +20,8 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart' show BridgeLayerEntry;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api/stabilise.dart' show canStabilise;
 import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 
 import '../l10n/strings.dart';
@@ -45,9 +47,10 @@ import '../panels/layer_fold_frb.dart'
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import 'keyframe_dialogs_frb.dart';
-import 'menu_bar_frb.dart' show MenuEntry;
+import 'menu_bar_frb.dart' show MenuEntry, addEffectsToTargets;
 import 'menu_layer_frb.dart' show onSelection;
 
 /// The curves behind the property rows the Timeline has picked.
@@ -593,11 +596,10 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
         app,
         ui,
         (entry) {
-          if (!entry.info.effects.any((fx) => fx.name == _cameraTrack)) {
+          if (_worn(entry.info, _cameraTrack).isEmpty) {
             entry.layer.addEffect(name: _cameraTrack);
           }
-          for (final fx in entry.layer.getInfo().effects) {
-            if (fx.name != _cameraTrack) continue;
+          for (final fx in _worn(entry.layer.getInfo(), _cameraTrack)) {
             try {
               fireEffectAction(
                   layer: entry.layer, effect: fx.id, param: 'analyse');
@@ -607,31 +609,54 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
             return;
           }
         },
-        when: (entry) =>
-            entry.info.kind == BridgeLayerKind.footage ||
-            entry.info.kind == BridgeLayerKind.precomp,
+        when: (entry) => _filmed(entry.info),
       ),
     );
+
+bool _filmed(BridgeLayerInfo info) => switch (info.kind) {
+      BridgeLayerKind.footage || BridgeLayerKind.precomp => true,
+      BridgeLayerKind.sequence => info.source is ItemReference_Footage,
+      _ => false,
+    };
 
 const String _cameraTrack = 'camera_track';
 
 /// Animation ▸ Stabilise: adds the effect, whose analysis starts by itself,
-/// to each selected footage or Precomp layer that has none.
-MenuEntry stabiliseRow(LumitState app, LumitUiState ui) => MenuEntry(
-      l10n.menuStabilise,
-      onSelection(
-        app,
-        ui,
-        (entry) => entry.layer.addEffect(name: _stabilise),
-        when: (entry) =>
-            (entry.info.kind == BridgeLayerKind.footage ||
-                entry.info.kind == BridgeLayerKind.precomp) &&
-            !entry.info.effects.any((fx) => fx.name == _stabilise),
-      ),
-      action: 'layer.stabilise',
-    );
+/// to each picked clip or selected layer it can steady that has none.
+MenuEntry stabiliseRow(LumitState app, LumitUiState ui) {
+  final targets = [
+    for (final target in selectedEffectTargets(ui, ui.selectedLayers.value))
+      if (_steadies(ui, target)) target,
+  ];
+  return MenuEntry(
+    l10n.menuStabilise,
+    targets.isEmpty
+        ? null
+        : () => addEffectsToTargets(app, ui, targets, _stabilise),
+    action: 'layer.stabilise',
+  );
+}
+
+bool _steadies(LumitUiState ui, EffectTarget target) {
+  final (:layer, :clip) = target;
+  final info =
+      ui.model.byId(layer.internallayerId, placement: clip != null)?.info;
+  return switch (info?.kind) {
+    BridgeLayerKind.footage ||
+    BridgeLayerKind.precomp =>
+      _worn(info!, _stabilise).isEmpty,
+    BridgeLayerKind.sequence => canStabilise(layer: layer, clip: clip),
+    _ => false,
+  };
+}
 
 const String _stabilise = 'stabilise';
+
+Iterable<BridgeEffectInstanceInfo> _worn(BridgeLayerInfo info, String effect) =>
+    [
+      ...info.effects,
+      for (final clip in info.clips) ...clip.effects,
+    ].where((fx) => fx.name == effect);
 
 /// The file the save row writes, which a test names, and the open row's file
 /// dialogue, which a test replaces: no plugin channel opens a real dialogue in

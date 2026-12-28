@@ -367,6 +367,7 @@ Future<void> showCaptionPositionPopover(
   required LumitState app,
   required LayerReference layer,
   required List<BridgeCue> cues,
+  required int? Function(int cue) now,
   required VoidCallback onEdited,
 }) {
   final moves = {for (final cue in cues) cue.index: (cue.offsetX, cue.offsetY)};
@@ -384,7 +385,9 @@ Future<void> showCaptionPositionPopover(
             for (final cue in moves.keys.toList()) {
               final (x0, y0) = moves[cue]!;
               final at = y ? (x0, to) : (to, y0);
-              layer.setCueOffset(cue: cue, x: at.$1, y: at.$2);
+              final place = now(cue);
+              if (place == null) continue;
+              layer.setCueOffset(cue: place, x: at.$1, y: at.$2);
               moves[cue] = at;
             }
           }, name: 'Edit captions');

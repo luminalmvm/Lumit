@@ -168,7 +168,7 @@ impl FxEngine {
         let starts = list("fx-clone-cover-starts", bytemuck::cast_slice(&starts));
         let runs = list("fx-clone-cover-runs", bytemuck::cast_slice(&runs));
         let out = work_texture(ctx, w, h, "fx-clone-cover");
-
+        ctx.fills(&out, w, h, &[]);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (from, by, to) = (view(src), view(other), view(&out));
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };

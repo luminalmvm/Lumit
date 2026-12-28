@@ -152,7 +152,7 @@ pub struct PhysicalMotion {
     pub turbulence_size: f32,
 
     #[slider(
-        label = "Turbulence change speed",
+        label = "Turbulence change frequency",
         min = 0.0,
         max = 5.0,
         default = 0.4,

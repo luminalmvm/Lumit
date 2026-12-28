@@ -128,7 +128,11 @@ fn streams(
     };
     // The moment each written frame shows, so the captions change where the
     // picture would have.
-    let times: Vec<f64> = (0..span.total).map(|n| time(span.source(n))).collect();
+    let written = |n| match span.clock {
+        Some(clock) => clock.exact(n as u64).to_f64(),
+        None => time(span.source(n)),
+    };
+    let times: Vec<f64> = (0..span.total).map(written).collect();
     let shift = Rational::from_f64_on_grid(time(span.first), 1000).unwrap_or(Rational::ZERO);
     let back = |t: Rational| {
         t.checked_sub(shift)

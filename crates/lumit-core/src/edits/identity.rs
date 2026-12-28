@@ -194,13 +194,16 @@ impl Pass<'_> {
                 self.shapes(contents);
             }
             LayerKind::Camera { solve_link, .. } => self.reference(solve_link),
+            LayerKind::Light { light } => {
+                self.reference(&mut light.environment.source);
+                self.reference(&mut light.environment.background_source);
+            }
             LayerKind::Shape { .. }
             | LayerKind::Footage { .. }
             | LayerKind::Solid { .. }
             | LayerKind::Precomp { .. }
             | LayerKind::Adjustment
             | LayerKind::Null
-            | LayerKind::Light { .. }
             | LayerKind::Mesh { .. }
             | LayerKind::Model { .. } => {}
         }

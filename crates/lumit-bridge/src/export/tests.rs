@@ -191,6 +191,15 @@ fn keep_both_finds_a_name_that_writes_over_nothing() {
         taken::free_path(&at("shot.mp4"), "h264", burn, &[]),
         at("shot_3.mp4")
     );
+    assert_eq!(
+        taken::free_path(&at("shot_2.mp4"), "h264", burn, &[]),
+        at("shot_3.mp4")
+    );
+    std::fs::write(at("take_7.mp4"), b"").unwrap();
+    assert_eq!(
+        taken::free_path(&at("take_7.mp4"), "h264", burn, &[]),
+        at("take_7_2.mp4")
+    );
 
     std::fs::write(at("frames.00001.png"), b"").unwrap();
     assert!(taken::path_taken(&at("frames.png"), "png", burn, &[]));
@@ -455,4 +464,56 @@ fn an_export_keeps_all_that_was_analysed_before_its_project_closed() {
         wait();
     }
     next.close().unwrap();
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_row_says_when_its_composition_or_its_files_have_changed() {
+    use crate::api::composition::CompositionReference;
+    use crate::api::state::LumitBridgeState;
+    use lumit_media::encode::sequence_frame_path;
+
+    let _queue = crate::api::tests::export_queue_test();
+    let project = LumitBridgeState::new_project(None).unwrap();
+    let comp = project.new_composition("Outer".into(), None).unwrap();
+    let other = project.new_composition("Other".into(), None).unwrap();
+    let solid = comp.add_solid_layer(None).unwrap().id();
+    comp.precompose(vec![solid], "Inner".into(), true, false, None)
+        .unwrap();
+    let packed = comp.composition().unwrap().layers[0].kind.clone();
+    let lumit_core::model::LayerKind::Precomp { comp: inner } = packed else {
+        panic!("not nested");
+    };
+    let inner = CompositionReference::new(project.id, inner);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    let spec = BridgeExportSpec {
+        codec: "png".into(),
+        range_start_frame: 0,
+        range_end_frame: 3,
+        ..BridgeExportSpec::default()
+    };
+    let id = comp
+        .queue_export(spec, path.to_str().unwrap().into(), false)
+        .unwrap();
+    let facts = || {
+        driving::facts::pass_for_test();
+        let row = queue_list().into_iter().find(|row| row.id == id).unwrap();
+        (row.facts.edited, row.facts.missing, row.facts.frames)
+    };
+    assert_eq!(facts(), (false, false, 3));
+    other.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (false, false, 3));
+    inner.add_solid_layer(None).unwrap();
+    assert_eq!(facts(), (true, false, 3));
+
+    queue_done_for_test(id);
+    assert_eq!(facts(), (true, true, 3));
+    for n in 1..=4 {
+        std::fs::write(sequence_frame_path(&path, n), b"").unwrap();
+    }
+    assert_eq!(facts(), (true, false, 3));
+    assert_eq!(driving::finished::files(id).len(), 3);
+    queue_remove(id);
+    project.close().unwrap();
 }

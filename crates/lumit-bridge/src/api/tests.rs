@@ -31,6 +31,8 @@ use lumit_core::model::{Folder, FootageItem, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use uuid::Uuid;
 
+#[cfg(feature = "media")]
+mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
 mod caption_tests;
@@ -45,6 +47,8 @@ mod layer_paste_tests;
 mod layered_import_tests;
 mod paint_tests;
 mod path_key_clipboard_tests;
+#[cfg(feature = "media")]
+mod placed_video_tests;
 mod template_tests;
 mod transcript_tests;
 
@@ -2690,6 +2694,7 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         path_expression: None,
         taper: None,
         stroke_ends: None,
+        keep_width: false,
         primitive: None,
     }
 }

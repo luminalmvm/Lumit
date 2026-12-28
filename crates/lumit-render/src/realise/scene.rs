@@ -144,7 +144,7 @@ pub(crate) fn carried(
         return None;
     }
     let blurs = layer.switches.motion_blur && !comp.motion_blur.sample_offsets().is_empty();
-    let frame = 1.0 / comp.frame_rate.fps().max(1.0);
+    let frame = comp.frame_seconds();
     let open = comp.motion_blur.shutter_angle / 360.0 * frame;
     let opens = comp.motion_blur.shutter_phase / 360.0 * frame;
     Some(Carried {
@@ -779,7 +779,7 @@ impl Realiser<'_> {
         (depth, own_light): &Laid,
         camera: Option<CameraPose>,
         (cw, ch): (u32, u32),
-        casters: Option<&lumit_gpu::fx::lighting::ShadowCasters>,
+        casters: Option<&lumit_gpu::fx::lighting::casters::ShadowCasters>,
     ) -> wgpu::Texture {
         // A model drawn as the particles was lit as it was drawn.
         let own = l.in_scene.as_ref();

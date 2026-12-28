@@ -1,6 +1,7 @@
 use super::Clip;
+use crate::group::{order::GroupOrder, GroupPosition};
 use crate::model::{Composition, Layer, LayerKind};
-use crate::ops::Op;
+use crate::ops::{Op, OpError};
 use crate::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
@@ -18,6 +19,7 @@ pub struct Row {
     pub clips: super::list::Clips,
     pub fresh: Option<Layer>,
     pub at: usize,
+    pub under: Option<Uuid>,
 }
 
 impl Row {
@@ -42,6 +44,7 @@ impl Row {
             clips,
             fresh: None,
             at: 0,
+            under: None,
         }))
     }
 
@@ -218,6 +221,7 @@ impl Plan {
         let comp = self.comp.id;
         let mut ops = self.first;
         let mut added: Vec<(usize, Layer)> = Vec::new();
+        let mut under = Vec::new();
         for row in self.rows {
             if self.gone.contains(&row.id) {
                 continue;
@@ -288,6 +292,7 @@ impl Plan {
                     layer.out_point = CompTime(offset.checked_add(end)?);
                 }
                 layer.kind = LayerKind::Sequence { clips };
+                under.extend(row.under.map(|source| (layer.id, source)));
                 added.push((row.at, layer));
                 continue;
             }
@@ -316,6 +321,7 @@ impl Plan {
         }
 
         added.sort_by_key(|(_, layer)| !layer.audio_only);
+        let order = grouped(original, &added, &under)?;
         for (index, layer) in added {
             ops.push(Op::AddLayer {
                 comp,
@@ -323,6 +329,7 @@ impl Plan {
                 layer: Box::new(layer),
             });
         }
+        ops.extend(order);
         for layer in self.gone {
             ops.push(Op::RemoveLayer { comp, layer });
         }
@@ -333,6 +340,36 @@ impl Plan {
 
         Ok(Some(Op::Batch { ops }))
     }
+}
+
+fn grouped(
+    comp: &Composition,
+    added: &[(usize, Layer)],
+    under: &[(Uuid, Uuid)],
+) -> Result<Option<Op>, EditError> {
+    let inside = |id| comp.groups.iter().any(|g| g.members.contains(&id));
+    if !under.iter().any(|&(_, source)| inside(source)) {
+        return Ok(None);
+    }
+    let mut after = comp.clone();
+    for (index, layer) in added {
+        if *index > after.layers.len() {
+            return Err(EditError::Stale);
+        }
+        crate::ops::groups::add_layer(&mut after, *index, layer).map_err(|_| EditError::Stale)?;
+    }
+    let order = GroupOrder::read(&after).and_then(|mut order| {
+        for &(id, source) in under.iter().rev().filter(|(_, source)| inside(*source)) {
+            order.remove(id)?;
+            let at = order.position(source).ok_or(OpError::UnknownLayer)?;
+            let index = at.index + 1;
+            order.insert(GroupPosition { index, ..at }, &[id])?;
+        }
+        Ok(order)
+    });
+    let order = Box::new(order.map_err(|_| EditError::Stale)?);
+    let comp = comp.id;
+    Ok(Some(Op::SetGroupOrder { comp, order }))
 }
 
 pub struct Resolved {
@@ -389,3 +426,7 @@ pub fn select(rows: &[Row], requested: &[Uuid], linked: bool) -> Result<Resolved
     }
     Ok(Resolved { targets, locations })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

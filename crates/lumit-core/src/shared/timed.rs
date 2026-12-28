@@ -1,6 +1,14 @@
-use super::{merge, CaptionsEdit, Cue, Document, LayerKind, Op, OpError, TranscriptEdit, Word};
+use super::{
+    merge, merge_lists, CaptionsEdit, Cue, Document, LayerKind, Op, OpError, TranscriptEdit, Word,
+};
+use crate::captions::{check, titles, Captions};
+use crate::model::TextDocument;
 use crate::time::Rational;
 use serde::{de::DeserializeOwned, Serialize};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use uuid::Uuid;
 
 trait Timed: PartialEq + Serialize + DeserializeOwned {
     fn span(&self) -> (Rational, Rational);
@@ -165,18 +173,149 @@ fn follow<T: Timed>(
             if now == old {
                 continue;
             }
-            if !over && !now.same_text(old) && !mine.same_text(old) && !mine.same_text(now) {
-                return Err(OpError::BadIndex);
-            }
-            let value = |entry: &T| serde_json::to_value(entry).map_err(|_| OpError::BadIndex);
-            let merged = merge(Some(&value(old)?), Some(&value(mine)?), Some(&value(now)?))
-                .ok_or(OpError::BadIndex)?;
-            let mut next: T = serde_json::from_value(merged).map_err(|_| OpError::BadIndex)?;
-            next.fit_words(old, mine, now);
-            *mine = next;
+            *mine = both(old, mine, now, over).ok_or(OpError::BadIndex)?;
         }
     }
     Ok(())
+}
+
+fn both<T: Timed>(old: &T, mine: &T, now: &T, over: bool) -> Option<T> {
+    if !over && !now.same_text(old) && !mine.same_text(old) && !mine.same_text(now) {
+        return None;
+    }
+    let mut next = merged(old, mine, now)?;
+    next.fit_words(old, mine, now);
+    let said = if mine.same_text(old) { now } else { mine };
+    (over || next.same_text(said)).then_some(next)
+}
+
+fn merged<T: Serialize + DeserializeOwned>(old: &T, mine: &T, now: &T) -> Option<T> {
+    let value = |entry: &T| serde_json::to_value(entry).ok();
+    let merged = merge(Some(&value(old)?), Some(&value(mine)?), Some(&value(now)?))?;
+    serde_json::from_value(merged).ok()
+}
+
+fn paired(old: &[Cue], new: &[Cue]) -> Vec<Option<usize>> {
+    fn key(cue: &Cue) -> (Option<Uuid>, (Rational, Rational), Vec<&str>) {
+        let words = cue.words.iter().map(|w| w.text.as_str());
+        (cue.item, cue.span(), words.collect())
+    }
+    let mut same: HashMap<_, usize> = old.iter().map(key).zip(0..).collect();
+    let mut pairs: Vec<Option<usize>> = new.iter().map(|cue| same.remove(&key(cue))).collect();
+    let mut free = vec![true; old.len()];
+    for at in pairs.iter().flatten() {
+        free[*at] = false;
+    }
+    let (mut from, mut start) = (0, 0);
+    for at in 0..=new.len() {
+        let next = match pairs.get(at) {
+            None => old.len(),
+            Some(Some(next)) if *next >= from => *next,
+            Some(_) => continue,
+        };
+        let gone: Vec<usize> = (from..next).filter(|&i| free[i]).collect();
+        let came: Vec<usize> = (start..at).filter(|&i| pairs[i].is_none()).collect();
+        if gone.len() == came.len() {
+            for (was, now) in gone.into_iter().zip(came) {
+                let (a, b) = (&old[was], &new[now]);
+                let meets = a.start < b.end && b.start < a.end;
+                if a.same_source(b) && (a.same_text(b) || meets) {
+                    pairs[now] = Some(was);
+                }
+            }
+        }
+        (from, start) = (next + 1, at + 1);
+    }
+    pairs
+}
+
+fn merged_cues(old: &[Cue], mine: &[Cue], here: &[Cue]) -> Option<Vec<Cue>> {
+    let ids = |list: &[Cue], side: u8| -> Vec<(u8, usize)> {
+        let pairs = paired(old, list).into_iter().enumerate();
+        pairs
+            .map(|(at, was)| was.map_or((side, at), |was| (0, was)))
+            .collect()
+    };
+    let was: Vec<_> = (0..old.len()).map(|at| (0, at)).collect();
+    let (mine_ids, here_ids) = (ids(mine, 1), ids(here, 2));
+    let changed = |list: &[Cue], ids: &[(u8, usize)]| -> Vec<Option<bool>> {
+        let mut state = vec![None; old.len()];
+        for (cue, (side, at)) in list.iter().zip(ids) {
+            if *side == 0 {
+                state[*at] = Some(*cue != old[*at]);
+            }
+        }
+        state
+    };
+    let sides = changed(mine, &mine_ids)
+        .into_iter()
+        .zip(changed(here, &here_ids));
+    for side in sides {
+        if matches!(side, (None, Some(true)) | (Some(true), None)) {
+            return None;
+        }
+    }
+    let clash = Cell::new(false);
+    let entry = |was: Option<&Cue>, mine: Option<&Cue>, now: Option<&Cue>| {
+        let (Some(was), Some(mine), Some(now)) = (was, mine, now) else {
+            return mine.or(now).cloned();
+        };
+        if mine == was || mine == now {
+            return Some(now.clone());
+        }
+        if now == was {
+            return Some(mine.clone());
+        }
+        let next = both(was, mine, now, false);
+        clash.set(clash.get() || next.is_none());
+        next
+    };
+    let mut cues = merge_lists((old, &was), (mine, &mine_ids), (here, &here_ids), entry);
+    if mine.is_sorted_by_key(|c| c.start) && here.is_sorted_by_key(|c| c.start) {
+        cues.sort_by_key(|c| c.start);
+    }
+    (!clash.get()).then_some(cues)
+}
+
+fn merged_captions(old: &Captions, mine: &Captions, here: &Captions) -> Option<Captions> {
+    let rest = |of: &Captions| Captions {
+        cues: Vec::new(),
+        ..of.clone()
+    };
+    let mut next = merged(&rest(old), &rest(mine), &rest(here))?;
+    next.cues = merged_cues(&old.cues, &mine.cues, &here.cues)?;
+    check(&next).ok()?;
+    Some(next)
+}
+
+fn merged_text(
+    old: &TextDocument,
+    mine: &TextDocument,
+    here: &TextDocument,
+) -> Option<TextDocument> {
+    let captions = merged_captions(
+        old.captions.as_ref()?,
+        mine.captions.as_ref()?,
+        here.captions.as_ref()?,
+    )?;
+    let rest = |of: &TextDocument| TextDocument {
+        captions: None,
+        ..of.clone()
+    };
+    let mut next = merged(&rest(old), &rest(mine), &rest(here))?;
+    if let Some(cue) = captions.cues.first().filter(|_| titles::timed(&captions)) {
+        next.text = cue.displayed(&captions.limits).text();
+    }
+    next.captions = Some(Arc::new(captions));
+    Some(next)
+}
+
+fn text_of(doc: &Document, comp: Uuid, layer: Uuid) -> Option<&TextDocument> {
+    let layer = doc.comp(comp)?.layers.iter().find(|l| l.id == layer)?;
+    match &layer.kind {
+        LayerKind::Text { document } => Some(document),
+        _ => None,
+    }
 }
 
 pub(super) fn followed(
@@ -186,19 +325,56 @@ pub(super) fn followed(
     over: bool,
 ) -> Result<Option<Op>, OpError> {
     match (op, was) {
+        (
+            Op::SetTextDocument {
+                comp,
+                layer,
+                document: mine,
+                graph,
+            },
+            Op::SetTextDocument { document: old, .. },
+        ) => {
+            let Some(here) = text_of(doc, *comp, *layer) else {
+                return Ok(None);
+            };
+            let changed = |of: &TextDocument| of.captions.is_some() && of.captions != old.captions;
+            if old.captions.is_none() || !changed(mine) || !changed(here) {
+                return Ok(None);
+            }
+            match merged_text(old, mine, here) {
+                Some(document) => Ok(Some(Op::SetTextDocument {
+                    comp: *comp,
+                    layer: *layer,
+                    document,
+                    graph: graph.clone(),
+                })),
+                None if over => Ok(None),
+                None => Err(OpError::BadIndex),
+            }
+        }
         (Op::EditCaptions { comp, layer, edit }, Op::EditCaptions { edit: was, .. }) => {
+            let here = text_of(doc, *comp, *layer).and_then(|text| text.captions.as_ref());
+            let Some(here) = here else {
+                return Ok(None);
+            };
+            if let (CaptionsEdit::Set(Some(mine)), CaptionsEdit::Set(Some(old))) = (&**edit, &**was)
+            {
+                if here == old {
+                    return Ok(None);
+                }
+                return match merged_captions(old, mine, here) {
+                    Some(next) => Ok(Some(Op::EditCaptions {
+                        comp: *comp,
+                        layer: *layer,
+                        edit: Box::new(CaptionsEdit::Set(Some(Arc::new(next)))),
+                    })),
+                    None if over => Ok(None),
+                    None => Err(OpError::BadIndex),
+                };
+            }
             let (CaptionsEdit::Cues { at, remove, cues }, CaptionsEdit::Cues { cues: gone, .. }) =
                 (&**edit, &**was)
             else {
-                return Ok(None);
-            };
-            let source = doc
-                .comp(*comp)
-                .and_then(|c| c.layers.iter().find(|l| l.id == *layer));
-            let Some(LayerKind::Text { document }) = source.map(|l| &l.kind) else {
-                return Ok(None);
-            };
-            let Some(here) = document.captions.as_ref() else {
                 return Ok(None);
             };
             let (mut at, mut cues) = (*at, cues.clone());

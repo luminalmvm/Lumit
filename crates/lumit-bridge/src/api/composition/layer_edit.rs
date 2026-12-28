@@ -247,7 +247,7 @@ impl Plan<'_> {
             Retime { enabled } => (enabled != l.retime.is_some())
                 .then(|| reference.toggle_op(l, enabled))
                 .transpose()?,
-            Interpolation { value } => (value != BridgeRetimeInterp::read(&l.interpolation))
+            Interpolation { value } => (!crate::api::retime::all_set_to(l, value))
                 .then(|| reference.interpolation_op(l, value)),
             Stretch { speed_percent } => {
                 Some(reference.stretch_op(l, self.comp.frame_rate, speed_percent)?)
@@ -335,17 +335,16 @@ impl CompositionReference {
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let allow_locked = matches!(
             action,
-            BridgeLayerEdit::Label { .. }
+            BridgeLayerEdit::Duplicate
+                | BridgeLayerEdit::Label { .. }
                 | BridgeLayerEdit::Switch {
                     which: BridgeLayerSwitch::Locked | BridgeLayerSwitch::Shy,
                     ..
                 }
         );
-        // A locked layer stays, and the rest of the selection still goes.
-        let removing = matches!(action, BridgeLayerEdit::Remove);
-        let mut selected = Selection::resolve(comp, &layers, allow_locked || removing)
-            .map_err(BridgeError::OpError)?;
-        if removing && !selected.rows.is_empty() {
+        // A locked layer stays as it is, and the rest of the selection still takes the edit.
+        let mut selected = Selection::resolve(comp, &layers).map_err(BridgeError::OpError)?;
+        if !allow_locked && !selected.rows.is_empty() {
             selected.rows.retain(|(_, l)| !l.switches.locked);
             if selected.rows.is_empty() {
                 return Err(BridgeError::OpError(OpError::LayerLocked));

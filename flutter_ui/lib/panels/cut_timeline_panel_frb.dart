@@ -142,7 +142,7 @@ import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
 import 'timeline_bar_frb.dart'
-    show Bar, BarBounds, BarDragPreview, BarGrab, TimelineTrimSnapMark, summaryInk;
+    show Bar, BarBounds, BarDragPreview, BarGrab, TimelineTrimSnapMark, noSummaryMarks, summaryInk;
 import 'timeline_clip.dart';
 import '../state/playhead_drag.dart';
 import 'transition_lane.dart';
@@ -2281,6 +2281,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         track != null &&
         tool == CutTool.select &&
         !keys.isShiftPressed && !keys.isAltPressed && hit.grab == BarGrab.move &&
+        (!ctrlHeld() || _heard(track, hit.clip)) &&
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
@@ -2657,6 +2658,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         !ctrlHeld() && _edgeAt(ui, at.dx) != null;
     _overGain.value = canPick && under != null && under.grab == BarGrab.move &&
         !HardwareKeyboard.instance.isAltPressed &&
+        (!ctrlHeld() || _heard(track!, under.clip)) &&
         _onGainLine(track!, row!, under.clip, at);
     _overChevron.value = canPick && under != null && fade == null &&
         _chevronAt(track!, row!, under.clip, at);
@@ -4761,10 +4763,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       e.pointer == cutMixMenuPointer) {
                     return;
                   }
-                  final row = cutTrackAt(_tracks, e.localPosition.dy - pane.shift, _tops);
+                  final y = e.localPosition.dy - pane.shift;
+                  final row = cutTrackAt(_tracks, y, _tops);
                   if (row == null || row < pane.first || row >= pane.end) {
                     _insertMenu(ui, e.position);
-                  } else {
+                  } else if (y < _tops[row] + _heightOf(_tracks[row])) {
                     _headMenu(t, _tracks[row], e.position);
                   }
                 },
@@ -4948,6 +4951,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             SizedBox(height: handle, child: MouseRegion(
               cursor: SystemMouseCursors.resizeUpDown,
               child: GestureDetector(
+                supportedDevices: dragDevices,
                 key: ValueKey('ctl-divider-$part'),
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
@@ -5035,6 +5039,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _cancelReorder() {
+    _escape.end();
     setState(() {
       _reorderFrom = null;
       _reorderTo.value = null;
@@ -5689,9 +5694,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     track: track,
                                     spectral: spectral,
                                     openClips: _propertyRows!.openClipPaths,
-                                    layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
+                                    layerMarks: _propertyRows!.isOpen(_tracks[i].id) ||
                                         _tracks[i].kind == CutTrackKind.layerSound
-                                        ? const [] : _propertyRows!.summary(_tracks[i].entry).frames,
+                                        ? noSummaryMarks : _propertyRows!.summary(_tracks[i].entry).marks,
                                     stripRevision: ui.model.stripRevision,
                                     keyInk: summaryInk(t),
                                     index: i,

@@ -66,11 +66,10 @@ pub fn solid_users(doc: &Document, def: Uuid) -> usize {
         .flat_map(|comp| &comp.layers)
         .map(|layer| match &layer.kind {
             LayerKind::Solid { def: d } => usize::from(*d == def),
-            LayerKind::Sequence { clips } => clips
-                .iter()
-                .flat_map(|c| c.sources())
-                .filter(|s| matches!(s, ClipSource::Solid(d) if *d == def))
-                .count(),
+            LayerKind::Sequence { clips } => {
+                let mut drawn = clips.iter().flat_map(|c| c.sources());
+                usize::from(drawn.any(|s| s == ClipSource::Solid(def)))
+            }
             _ => 0,
         })
         .sum()

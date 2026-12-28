@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -52,7 +54,7 @@ bool canRetime(BridgeLayerEntry entry) =>
 List<BridgeLayerEntry> retimeTargets(LumitUiState ui) => [
       for (final entry in ui.model.heldLayers)
         if (ui.selectedLayerIds.contains(entry.layer.internallayerId) &&
-            canRetime(entry)) entry,
+            canRetime(entry) && !entry.info.switches.locked) entry,
     ];
 
 /// The keys of [entry]'s Retime, or empty when it has none or an expression.
@@ -91,14 +93,19 @@ void _layerTiming(BuildContext context, List<BridgeLayerEntry> targets,
 
 void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeScalar? Function(BridgeLayerEntry) curve) {
-  final maps = [for (final entry in targets) curve(entry)];
-  if (maps.contains(null)) {
-    Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+  final maps = [
+    for (final entry in targets)
+      if (curve(entry) case final map?) (entry, map),
+  ];
+  if (maps.isEmpty) {
+    if (targets.isNotEmpty) {
+      Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+    }
     return;
   }
-  _layerTiming(context, targets, BridgeLayerEdit.retimeMaps(maps: [
-    for (final (i, entry) in targets.indexed)
-      (entry.layer.internallayerId, maps[i]!),
+  _layerTiming(context, [for (final (entry, _) in maps) entry],
+      BridgeLayerEdit.retimeMaps(maps: [
+    for (final (entry, map) in maps) (entry.layer.internallayerId, map),
   ]));
 }
 
@@ -212,10 +219,28 @@ typedef RetimeClip = ({LayerReference layer, BridgeClip clip});
 bool canRetimeClip(BridgeClip clip) =>
     clip.solid == null && !clip.sourceIsAdjustment;
 
+List<RetimeClip> soleClips(Iterable<BridgeLayerEntry> rows) => [
+      for (final entry in rows)
+        if (entry.info.clips case [final clip] when canRetimeClip(clip))
+          (layer: entry.layer, clip: clip),
+    ];
+
+List<BridgeLayerEntry> soleRows(LumitUiState ui, List<RetimeClip> clips) => [
+      for (final item in clips)
+        if (ui.model.byId(item.layer.internallayerId) case final row?
+            when row.info.clips.length == 1)
+          row,
+    ];
+
 /// The clips picked in the Cut timeline that a Retime command reaches, the
-/// pressed one first.
+/// pressed one first, or else the clips of the picked rows that hold one.
 List<RetimeClip> retimeClips(LumitUiState ui, {Set<String>? selection}) {
   final picked = selection ?? ui.timelineClipIds.value;
+  if (selection == null && picked.isEmpty && retimeTargets(ui).isEmpty) {
+    return soleClips(ui.model.heldLayers.where((e) =>
+        !e.info.switches.locked &&
+        ui.selectedLayerIds.contains(e.layer.internallayerId)));
+  }
   final focus = ui.cutClip.value?.clip.toString();
   final primary = picked.contains(focus) ? focus : null;
   final ids = {if (primary != null) primary, ...picked};
@@ -310,6 +335,17 @@ void stretchClipsToLength(BuildContext context, List<RetimeClip> clips, int fram
     ripple: ui.workspace.interface.cutAutoRipple,
     linked: ui.carryTiming(ids),
   ));
+}
+
+Future<void> askToStretchClips(
+    BuildContext context, List<RetimeClip> clips) async {
+  final clip = clips.first.clip;
+  final length = (clip.endFrame - clip.startFrame).toInt();
+  final percent =
+      await showStretchDialogFrb(context: context, durationFrames: length);
+  if (percent == null || !context.mounted) return;
+  stretchClipsToLength(
+      context, clips, math.max(1, (length * 100 / percent).round()));
 }
 
 void reverseClips(BuildContext context, List<RetimeClip> clips) {
@@ -457,12 +493,37 @@ void reverseLayers(BuildContext context, List<BridgeLayerEntry> targets) {
 /// retimed. The layer menu and the Layer menu both use it.
 VoidCallback? reverseRow(BuildContext context, LumitUiState ui) {
   final targets = retimeTargets(ui);
-  return targets.isEmpty ? null : () => reverseLayers(context, targets);
+  if (targets.isNotEmpty) return () => reverseLayers(context, targets);
+  final clips = retimeClips(ui);
+  return clips.isEmpty ? null : () => reverseClips(context, clips);
 }
 
 /// One straight run at 100% again, keeping the Retime.
-void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) =>
-    _editLayerKeys(context, targets, (_, keys) => resetEnvelope(keys));
+void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) {
+  final fps = _uiOf(context).model.fps;
+  _editLayerKeys(
+      context, targets, (entry, keys) => resetKeys(entry, null, keys, fps));
+}
+
+List<BridgeKeyframe> resetKeys(BridgeLayerEntry entry, BridgeClip? clip,
+    List<BridgeKeyframe> keys, double fps) {
+  final span = entry.info.span;
+  final start = clip == null ? span.inPoint : clipProgrammeStart(entry, clip);
+  if (keys.length < 2 ||
+      keys.first.value <= keys.last.value ||
+      rationalSeconds(keys.first.time) > rationalSeconds(start) - 1e-6) {
+    return resetEnvelope(keys);
+  }
+  final end =
+      clip == null ? span.outPoint : addCurveTime(start, clip.placeDuration);
+  final heard = entry.info.kind == BridgeLayerKind.audio;
+  final from =
+      evaluateKeys(keys, rationalSeconds(end) - (heard ? 0 : 1 / fps));
+  return resetEnvelope([
+    keyframeAmong(keys, start, from),
+    keyframeAmong(keys, end, from + 1),
+  ]);
+}
 
 void setInterpolation(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeRetimeInterp interpolation) =>
@@ -478,6 +539,31 @@ String interpLabel(BridgeRetimeInterp interp) => switch (interp) {
 /// a freeze has something to split.
 bool canFreezeAt(BridgeLayerEntry entry, int frame) =>
     frame > entry.info.inFrame && frame < entry.info.outFrame;
+
+Widget _blendRow(BuildContext context, List<BridgeLayerEntry> targets,
+        VoidCallback close) =>
+    SubmenuRow(
+      closeParent: close,
+      submenu: (dismiss) {
+        final now = targets.first.layer.getInterpolation();
+        return FloatSurface(
+          width: 150,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final interp in BridgeRetimeInterp.values)
+                commandRow(
+                    interpLabel(interp),
+                    () => setInterpolation(context, targets, interp),
+                    dismiss,
+                    ticked: interp == now),
+            ],
+          ),
+        );
+      },
+      child: Text(l10n.sourceInBetweenFrames),
+    );
 
 void showRetimeMenu(BuildContext context, LumitUiState ui,
     List<BridgeLayerEntry> targets, Offset position,
@@ -523,30 +609,9 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(close, l10n.clipResetSpeed,
           retimed ? () => resetSpeed(context, targets) : null,
           keyName: 'retime-menu-reset'),
-      if (targets.first.info.kind == BridgeLayerKind.footage) ...[
+      if (picksFrames(targets.first.info)) ...[
         const MenuDivider(),
-        SubmenuRow(
-          closeParent: () => close(null),
-          submenu: (dismiss) {
-            final now = targets.first.layer.getInterpolation();
-            return FloatSurface(
-              width: 150,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final interp in BridgeRetimeInterp.values)
-                    commandRow(
-                        interpLabel(interp),
-                        () => setInterpolation(context, targets, interp),
-                        dismiss,
-                        ticked: interp == now),
-                ],
-              ),
-            );
-          },
-          child: Text(l10n.sourceInBetweenFrames),
-        ),
+        _blendRow(context, targets, () => close(null)),
       ],
       const MenuDivider(),
       row(close, retimed ? l10n.menuDisableRetime : l10n.menuEnableRetime,
@@ -566,6 +631,7 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
     List<RetimeClip> clips, Offset position,
     {List<Widget> Function(VoidCallback close)? more}) {
   final inside = clips.any((c) => frameUnder(ui, c) != null);
+  final rows = soleRows(ui, clips);
   final retimed = clips.any((c) => c.clip.retimed);
   Widget row(void Function(Object?) close, String key, String label,
           VoidCallback? run, {String? action}) =>
@@ -596,6 +662,10 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
       if (clips.any((c) => !c.clip.retimed))
         row(close, 'retime-clip-menu-enable', l10n.menuEnableRetime,
             () => enableClipRetime(context, clips)),
+      if (rows.isNotEmpty && picksFrames(rows.first.info)) ...[
+        const MenuDivider(),
+        _blendRow(context, rows, () => close(null)),
+      ],
       if (more != null) ...[const MenuDivider(), ...more(() => close(null))],
     ],
   );
@@ -613,7 +683,8 @@ void showRetimeMenuFor(
       ? picked
       : [
           for (final entry in ui.model.layers)
-            if (entry.layer.internallayerId == id && canRetime(entry)) entry,
+            if (entry.layer.internallayerId == id && canRetime(entry) &&
+                !entry.info.switches.locked) entry,
         ];
   showRetimeMenu(context, ui, targets, position, more: more);
 }

@@ -236,6 +236,7 @@ fn each_machine_keeps_its_own_folders() {
         sent(
             "the document",
             Message::Welcome {
+                refused: Vec::new(),
                 you,
                 heard,
                 document,
@@ -277,6 +278,28 @@ fn a_file_both_have_is_read_from_this_machines_folder() {
 }
 
 #[test]
+fn two_effects_keep_their_own_files_of_one_name() {
+    let names = Names::default();
+    let mut effects = [r"C:\warm\look.cube", r"C:\cold\look.cube"].map(effect);
+    effects[1]["id"] = json!(Uuid::from_u128(6));
+    let op = |effects: &[Value]| {
+        let id = Uuid::from_u128(1);
+        json!({ "op_type": "SetLayerEffects", "comp": id, "layer": id, "effects": effects })
+    };
+    let mine: Op = serde_json::from_value(op(&effects)).unwrap();
+    let sent = Message::Applied {
+        peer: 0,
+        id: 1,
+        op: mine.clone(),
+    };
+    let packet = encode(&sent, &names).unwrap();
+    let Message::Applied { op, .. } = decode(&packet.plain, &names, None).unwrap() else {
+        panic!("an edit");
+    };
+    assert_eq!(op, mine);
+}
+
+#[test]
 fn a_saved_grade_goes_with_the_names_of_its_files() {
     let wrong = [
         json!("a grade"),
@@ -309,7 +332,7 @@ fn a_saved_grade_goes_with_the_names_of_its_files() {
             under: None,
             room: PATHS_MAY_TAKE,
         });
-        scrub(&mut crossed, &Names::default(), &mut looking);
+        scrub(&mut crossed, &Names::default(), &mut looking, "");
         assert_eq!(crossed, grade, "one with only names stays as it is");
     }
 }
@@ -321,7 +344,7 @@ fn a_saved_grade_too_large_to_share_goes_empty() {
         "[],".repeat(1 << 16)
     );
     let mut grade = json!({ "slot": 1, "grade": nested });
-    scrub(&mut grade, &Names::default(), &mut None);
+    scrub(&mut grade, &Names::default(), &mut None, "");
     assert_eq!(grade["grade"], "");
 }
 

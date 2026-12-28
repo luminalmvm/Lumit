@@ -182,6 +182,7 @@ Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
     {void Function(BuildContext, Offset)? onMenu}) => LumitTooltip(
       message: l10n.addEffect,
       child: HoverMark(
+        snaps: true,
         builder: (buttonContext, lit) => GestureDetector(
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
@@ -1178,7 +1179,7 @@ class FoldRow extends StatelessWidget {
                           solid: _solid(context),
                           onChanged: onChanged,
                           comp: comp,
-                          frame: artwork?.playhead.value ?? playheadFrame,
+                          frame: rowPlayhead(context).value,
                           onAdd: artwork == null ? null : (animators) =>
                               _editLayer((content) => addTextAnimator(content, adding: animators)),
                         ),

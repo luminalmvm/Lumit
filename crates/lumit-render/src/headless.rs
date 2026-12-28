@@ -179,6 +179,7 @@ pub struct HeadlessRenderer {
     /// plan that produced them — what makes a live value drag cost no decoding
     /// at all. Replaced whenever a render genuinely needs different pixels.
     retained: Option<Retained>,
+    starved_seen: u64,
     /// The VRAM final-frame cache (docs/06 §5.1's top tier, "cache on the
     /// card"): finished display textures keyed by their **content hash**
     /// ([`crate::cache::frame_key`]) and channel order. This is what makes a
@@ -250,6 +251,7 @@ pub struct HeadlessRenderer {
     /// instead of `colour_view`: a delivered file is written in the space the
     /// dialogue asked for, not in whatever the Viewer happens to be showing.
     colour_output: Option<String>,
+    clock: Option<crate::export::rate::Clock>,
     /// Whether the fronted comp's own background colour is left out of the
     /// composite, so pixels nothing covers stay transparent and the Viewer's
     /// transparency grid shows through them. The Viewer sets it to
@@ -859,6 +861,7 @@ pub fn source_frames_used(
     let mut used: HashMap<Uuid, std::collections::BTreeSet<usize>> = HashMap::new();
     let overridden = crate::export::apply_render_overrides(doc, &spec.render_options());
     let doc = overridden.as_ref().unwrap_or(doc);
+    let doc = &crate::export::rate::drawn(doc, comp_id, spec).unwrap_or(doc.clone());
     let Some(comp) = doc.comp(comp_id) else {
         return used;
     };
@@ -899,20 +902,12 @@ pub fn source_frames_used(
             frames.extend(sample.blend.map(|(ceil, _)| ceil));
         }
     }
-    let fps = comp.frame_rate.fps().max(1.0);
-    let (first, end) = crate::export::frame_span(comp, spec);
-    for frame in first..end {
+    for t in crate::export::moments(comp, spec) {
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let jobs = plan_comp_frame_held(
-            doc,
-            comp,
-            frame as f64 / fps,
-            spec.render.quality,
-            &Originals(&probes),
-            None,
-        );
+        let jobs =
+            plan_comp_frame_held(doc, comp, t, spec.render.quality, &Originals(&probes), None);
         for job in &jobs {
             note(job, &mut used);
         }

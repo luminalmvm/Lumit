@@ -666,11 +666,11 @@ impl CompositionReference {
         let Some(layer) = comp.layers.iter().find(|l| l.id == layer) else {
             return Ok((0, 0));
         };
-        match &layer.kind {
-            LayerKind::Footage { item } | LayerKind::Precomp { comp: item } => {
-                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, *item)
+        match lumit_core::template::placed::pictured(&doc, layer) {
+            Some(item) => {
+                crate::editorial_placement::sources::picture_size(self.project, &doc, comp, item)
             }
-            _ => Ok((0, 0)),
+            None => Ok((0, 0)),
         }
     }
 

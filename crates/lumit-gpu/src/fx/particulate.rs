@@ -252,7 +252,7 @@ impl FxEngine {
             // The input, unchanged, is what a frame with no live particle looks
             // like — so the copy happens first and every early return below is
             // the effect's honest passthrough.
-
+            ctx.fills(&out, w, h, &[src]);
             let mut enc = ctx.encoder("fx-particulate-copy");
             enc.copy_texture_to_texture(
                 src.as_image_copy(),

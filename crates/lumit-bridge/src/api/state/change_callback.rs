@@ -164,11 +164,29 @@ fn touched_items(op: &lumit_core::ops::Op) -> Option<Vec<uuid::Uuid>> {
         | Op::SetProjectPalettes { .. } => Some(Vec::new()),
         Op::Batch { ops } => {
             let mut touched = Vec::new();
-            for op in ops.iter().filter(|op| op.scope().2) {
-                touched.extend(touched_items(op)?);
+            for op in ops {
+                match op.scope() {
+                    (_, _, true) => touched.extend(touched_items(op)?),
+                    (comp, ..) => touched.extend(comp),
+                }
             }
+            touched.sort_unstable();
+            touched.dedup();
             Some(touched)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumit_core::ops::Op;
+
+    #[test]
+    fn an_edit_that_also_changes_a_composition_names_it() {
+        let [id, comp, layer] = [1, 2, 3].map(Uuid::from_u128);
+        let ops = vec![Op::RemoveItem { id }, Op::RemoveLayer { comp, layer }];
+        assert_eq!(touched_items(&Op::Batch { ops }), Some(vec![id, comp]));
     }
 }

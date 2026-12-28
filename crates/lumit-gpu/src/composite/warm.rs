@@ -1,6 +1,9 @@
 use super::{Compositor, PipelineSet};
 use crate::GpuContext;
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[cfg(any(
+    target_os = "macos",
+    all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+))]
 use crate::{fx::FxEngine, mesh::MeshFx};
 
 impl Compositor {
@@ -53,7 +56,10 @@ impl Compositor {
         )
     }
 
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[cfg(any(
+        target_os = "macos",
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     pub(crate) fn prepare_builtin_pipelines(
         &self,
         ctx: &GpuContext,

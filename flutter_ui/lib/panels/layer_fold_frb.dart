@@ -901,6 +901,8 @@ enum ShapePaint {
   lineCap,
 
   lineJoin,
+
+  keepWidth,
 }
 
 final class FoldShapePaintRow extends LayerFoldRow {
@@ -925,6 +927,7 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
       ShapePaint.taperScope => l10n.shapeTaperScope,
       ShapePaint.lineCap => l10n.shapeLineCap,
       ShapePaint.lineJoin => l10n.shapeLineJoin,
+      ShapePaint.keepWidth => l10n.shapeKeepWidth,
     };
 
 /// One of a shape item's numbers, or one of a modifier entry's, on a row of
@@ -1161,10 +1164,16 @@ enum FlowRowKind {
       };
 }
 
-/// Whether a layer of [kind] has a Flow switch: footage, and a Precomp, which
-/// is built at the frames either side and flowed between.
-bool hasFlow(BridgeLayerKind kind) =>
-    kind == BridgeLayerKind.footage || kind == BridgeLayerKind.precomp;
+/// Whether a layer has a Flow switch: footage, on its own or in clips, and a
+/// Precomp, which is built at the frames either side and flowed between.
+bool hasFlow(BridgeLayerInfo info) => switch (info.kind) {
+      BridgeLayerKind.footage || BridgeLayerKind.precomp => true,
+      BridgeLayerKind.sequence => info.interpolation != null,
+      _ => false,
+    };
+
+bool picksFrames(BridgeLayerInfo info) =>
+    info.kind != BridgeLayerKind.precomp && hasFlow(info);
 
 final class FoldWaveformRow extends LayerFoldRow {
   const FoldWaveformRow({required int depth}) : super(depth);
@@ -2250,6 +2259,7 @@ BridgeShapeItem shapeItemWith(
   int? taperScope,
   int? lineCap,
   int? lineJoin,
+  bool? keepWidth,
   bool removeTaper = false,
   bool removeFill = false,
   bool removeStroke = false,
@@ -2383,6 +2393,7 @@ BridgeShapeItem shapeItemWith(
                     ease: at(ShapeValue.taperEase, tapered.ease),
                     scope: taperScope ?? tapered.scope,
                   )),
+    keepWidth: keepWidth ?? item.keepWidth,
     strokeEnds: lineCap == null &&
             lineJoin == null &&
             value != ShapeValue.capRoundness &&
@@ -3595,7 +3606,8 @@ String sendsPath(String layerId) => '$layerId/sends';
 
 String waveformPath(String layerId) => '$layerId/audio/waveform';
 
-bool hasLayerWaveform(BridgeLayerInfo info) => info.source is ItemReference_Footage;
+bool hasLayerWaveform(BridgeLayerInfo info) =>
+    info.source is ItemReference_Footage && info.clips.isEmpty;
 
 /// The rows to draw under an open layer, in order.
 ///
@@ -3958,6 +3970,8 @@ List<LayerFoldRow> layerFoldRows({
                 }
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
+                  depth: depth + 1));
+              rows.add(FoldShapePaintRow(item, ShapePaint.keepWidth,
                   depth: depth + 1));
               rows.add(FoldShapePaintRow(item, ShapePaint.lineCap,
                   depth: depth + 1));

@@ -18,7 +18,7 @@ pub(super) fn feed_source(
     // The comp's own rate, which is what a flow conform rate is judged against.
     // Read from the comp the caller passes rather than carried as a parameter
     // of its own: one fewer thing two call paths can disagree about.
-    let comp_fps = owner.frame_rate.fps();
+    let comp_fps = owner.drawn_rate().fps();
     let own = lumit_core::group::retime::GroupClocks::new(owner).comp_time(layer.id, comp_time);
     match &layer.kind {
         // The adjustment switch sets the layer's own source aside, so
@@ -373,7 +373,7 @@ pub(super) fn feed_source(
                             stamper,
                         );
                         let native = wants_flow(layer, seq_interp);
-                        let (identity, frame) = stamper.stamp(item, st, native)?;
+                        let (identity, frame) = stamper.stamp_layer(item, st, native, layer)?;
                         h.update(b"seq-footage/");
                         h.update(identity.as_bytes());
                         h.update(&frame.to_le_bytes());
@@ -489,7 +489,7 @@ pub(super) fn feed_source(
                 h.update(&json);
             } else {
                 let (contents, origin) =
-                    lumit_core::shape::contents_with_origin(contents, lt, &context);
+                    lumit_core::shape::pen::contents_drawn(contents, (lt, comp_time), &context);
                 if let Ok(json) = serde_json::to_vec(&*contents) {
                     h.update(&json);
                 }

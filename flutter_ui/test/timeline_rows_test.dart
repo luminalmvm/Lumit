@@ -90,6 +90,25 @@ void main() {
       expect(marks(hold, const BridgeSideInterp.linear()),
           [(KeyShape.square, KeyShape.diamond)]);
     });
+
+    test('a summary marks each frame once, in order, with the shape its keys share', () {
+      BridgeKeyframe key(int at, BridgeSideInterp into, BridgeSideInterp out) =>
+          BridgeKeyframe(
+              time: BridgeRational(num: at, den: 1),
+              value: 0,
+              interpIn: into,
+              interpOut: out);
+      const hold = BridgeSideInterp.hold();
+      const ease = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 0, influence: 33));
+      final marks = summaryMarks(
+          [key(2, hold, hold), key(1, ease, hold), key(2, hold, ease)], 25);
+      expect(marks.frames, [25, 50]);
+      expect(marks.shapes, [
+        (KeyShape.hourglass, KeyShape.square),
+        (KeyShape.square, KeyShape.diamond),
+      ]);
+    });
   });
 
   /// **Animation ▸ Reveal properties with keyframes / with animation / all

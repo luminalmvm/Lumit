@@ -34,12 +34,11 @@ struct Params {
     // z = accepts shadows: 0 off, 1 on, 2 only the shadows.
     // w = this layer's own caster, or -1.
     base: vec4<f32>,
-    // x = how many casters, y = the side of their squares, z = 1 for a layer
+    // x = how many casters, y = the side of their pages, z = 1 for a layer
     // that takes no light, only shadows, w = 1 for particles in the scene.
     casters_head: vec4<f32>,
     grazing: vec4<f32>,
     lights: array<Light, 8>,
-    casters: array<Caster, 16>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -81,6 +80,8 @@ fn lit_by(pos: vec3<f32>, l: Light) -> f32 {
 @group(0) @binding(14) var<uniform> environment: Environment;
 @group(0) @binding(15) var cloud_maps: texture_2d_array<f32>;
 @group(0) @binding(16) var<uniform> cloud_shades: CloudShades;
+@group(0) @binding(17) var<storage, read> casters: array<Caster>;
+@group(0) @binding(18) var<storage, read> caster_bins: array<u32>;
 
 fn highlight(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
     var to_light = vec3<f32>(0.0);

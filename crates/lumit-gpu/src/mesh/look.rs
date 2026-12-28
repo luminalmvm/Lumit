@@ -65,7 +65,8 @@ pub(super) mod uses {
     pub const ENVIRONMENT: u32 = 32;
     pub const AREA: u32 = 64;
     pub const SHADOWS: u32 = 128;
-    pub const NAMES: [(u32, &str); 8] = [
+    pub const MANY: u32 = 256;
+    pub const NAMES: [(u32, &str); 9] = [
         (PICTURES, "PICTURES"),
         (NORMALS, "NORMALS"),
         (PROJECTOR, "PROJECTOR"),
@@ -74,6 +75,7 @@ pub(super) mod uses {
         (ENVIRONMENT, "ENVIRONMENT"),
         (AREA, "AREA"),
         (SHADOWS, "SHADOWS"),
+        (MANY, "MANY"),
     ];
 }
 

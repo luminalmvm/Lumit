@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 mod comp_presentation;
 pub mod folders;
-mod groups;
+pub(crate) mod groups;
 pub mod keys;
 mod layer_kind;
 mod mixer;

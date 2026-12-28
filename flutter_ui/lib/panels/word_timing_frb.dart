@@ -12,13 +12,13 @@ import '../src/rust/api/layer.dart';
 import '../src/rust/api/captions.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
-import '../widgets/controls.dart' show ThemeScope, showLumitModal;
+import '../widgets/controls.dart' show ThemeScope, dragDevices, showLumitModal;
 import 'timeline_source_wave.dart';
 import 'waveform_frb.dart';
 
 typedef WordEdges = (BridgeRational, BridgeRational);
 
-Future<VoidCallback?> captionWordTiming(
+Future<ValueChanged<int>?> captionWordTiming(
     BuildContext context, LayerReference layer, BridgeCue cue, int index,
     {BridgeRational? before, BridgeRational? after}) async {
   final word = cue.words[index];
@@ -31,7 +31,7 @@ Future<VoidCallback?> captionWordTiming(
     after: index + 1 < cue.words.length ? cue.words[index + 1].start : after,
   );
   if (edges == null) return null;
-  return () => layer.timeCueWord(index: cue.index, word: index,
+  return (at) => layer.timeCueWord(index: at, word: index,
       start: edges.$1, end: edges.$2);
 }
 
@@ -167,6 +167,7 @@ class _WordTimingState extends State<_WordTiming>
     return MouseRegion(
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
+        supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onHorizontalDragDown: (d) =>
             _left = d.localPosition.dx < (left + right) / 2,

@@ -296,7 +296,7 @@ pub struct SpriteFlare {
 
     /// Dips a second.
     #[slider(
-        label = "Speed",
+        label = "Frequency",
         min = 0.0,
         max = 30.0,
         default = 8.0,
@@ -905,7 +905,7 @@ impl EffectDef for SpriteFlareDef {
         if shutter.len() > room as usize {
             shutter = comp.motion_blur.offsets(room);
         }
-        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let dt = comp.frame_seconds();
         let at = |shutter: &[f64]| -> Vec<Vec<Found>> {
             shutter
                 .iter()

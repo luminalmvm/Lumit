@@ -2393,6 +2393,7 @@ class BridgeShapeItem {
   /// **Stroke taper**, or `None` for the full width all the way.
   final BridgeShapeTaper? taper;
   final BridgeStrokeEnds? strokeEnds;
+  final bool keepWidth;
 
   /// **A parametric shape**, or `None` for a drawn path. While it is set
   /// the path is made from it, and `vertices` is that path at the head of
@@ -2434,6 +2435,7 @@ class BridgeShapeItem {
     this.pathExpression,
     this.taper,
     this.strokeEnds,
+    required this.keepWidth,
     this.primitive,
   });
 
@@ -2473,6 +2475,7 @@ class BridgeShapeItem {
       pathExpression.hashCode ^
       taper.hashCode ^
       strokeEnds.hashCode ^
+      keepWidth.hashCode ^
       primitive.hashCode;
 
   @override
@@ -2514,6 +2517,7 @@ class BridgeShapeItem {
           pathExpression == other.pathExpression &&
           taper == other.taper &&
           strokeEnds == other.strokeEnds &&
+          keepWidth == other.keepWidth &&
           primitive == other.primitive;
 }
 

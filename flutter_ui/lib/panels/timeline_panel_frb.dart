@@ -3011,6 +3011,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (entry == null || !ui.selectedLayers.value.contains(entry.layer)) return false;
     if (entry.info.switches.locked) return true;
     final layer = entry.layer;
+    _captions.reread(layer);
     try {
       layer.removeCues(cues: picked.cues.toList());
     } catch (_) {

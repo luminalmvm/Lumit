@@ -35,12 +35,7 @@ impl HeadlessRenderer {
     ) -> Option<u128> {
         let comp = doc.comp(comp_id)?;
         let _memo = lumit_eval::key_memo::KeyMemo::enter();
-        self.probe_shown(
-            doc,
-            comp,
-            frame as f64 / comp.frame_rate.fps().max(1.0),
-            quality,
-        );
+        self.probe_shown(doc, comp, comp.frame_rate.seconds_at(frame), quality);
         crate::cache::frame_key(
             doc,
             comp,
