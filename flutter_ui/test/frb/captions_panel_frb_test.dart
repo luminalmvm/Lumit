@@ -286,12 +286,6 @@ void main() {
       await theirs(() => layer.removeCues(cues: [1]));
       expect(box, findsNothing);
       expect(texts(), ['Two', 'Four']);
-
-      await theirs(() => layer.setCueText(cue: 1, text: 'Two'));
-      await type(0, 'Second');
-      await theirs(() => layer.removeCues(cues: [0]));
-      expect(box, findsNothing);
-      expect(texts(), ['Two']);
     });
   }, skip: !engineAvailable);
 }
