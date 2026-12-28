@@ -8862,6 +8862,17 @@
           "hard_max": 64.0
         },
         {
+          "id": "mb_even",
+          "label": "Even spacing",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "scale",
           "label": "Scale",
           "kind": "float",
@@ -9104,7 +9115,8 @@
           "params": [
             "motion_blur",
             "mb_amount",
-            "mb_samples"
+            "mb_samples",
+            "mb_even"
           ],
           "collapsed": true
         },
@@ -9131,6 +9143,18 @@
           "on": "motion_blur",
           "cond": "bool_is",
           "value": true
+        },
+        {
+          "param": "mb_even",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "mb_even",
+          "on": "style",
+          "cond": "choice_is_not",
+          "value": 2
         }
       ],
       "matte": {

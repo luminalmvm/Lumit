@@ -1301,6 +1301,65 @@ fn cpu_shake_motion_blur_off_is_the_plain_shake_and_on_smears() {
 }
 
 #[test]
+fn shake_even_spacing_leaves_no_bunch_where_the_shake_turns() {
+    let steps = |even: f64| {
+        let mut e = shake_with_mb(0.5);
+        for p in &mut e.params {
+            if p.id == "seed" {
+                p.value = EffectValue::Seed(0);
+            }
+            let v = match p.id.as_str() {
+                "amplitude" => 81.8,
+                "mb_samples" => 64.0,
+                "mb_even" => even,
+                _ => continue,
+            };
+            p.value = EffectValue::Float(crate::anim::Property::fixed(v));
+        }
+        let effects::shake::Shaken::Taps { samples, count, .. } = shake_packed(&e, 0.5, 1000.0)
+        else {
+            panic!("a smear");
+        };
+        let moved = samples[..count].windows(2).map(|s| {
+            let [a, b] = [s[0].offset_px, s[1].offset_px];
+            (a[0] - b[0]).hypot(a[1] - b[1])
+        });
+        let ends = [samples[0], samples[count - 1]];
+        (
+            moved.clone().fold(f32::INFINITY, f32::min),
+            moved.fold(0.0, f32::max),
+            ends,
+        )
+    };
+    let (least, most, ends) = steps(0.0);
+    let (even_least, even_most, even_ends) = steps(100.0);
+    assert!(even_least > least * 10.0, "{even_least} against {least}");
+    assert!(even_most < most * 0.6, "{even_most} against {most}");
+    for (a, b) in ends.iter().zip(even_ends) {
+        assert!((a.offset_px[0] - b.offset_px[0]).abs() < 1e-3);
+        assert!((a.offset_px[1] - b.offset_px[1]).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_shake_saved_before_even_spacing_keeps_its_blur() {
+    let even = |e: &EffectInstance| match e.param("mb_even") {
+        Some(EffectValue::Float(v)) => v.value_at(0.0),
+        other => panic!("{other:?}"),
+    };
+    let fresh = shake_with_mb(0.5);
+    assert_eq!(even(&fresh), 100.0);
+    let mut saved = fresh.clone();
+    saved.params.retain(|p| p.id != "mb_even");
+    let before = shake_packed(&saved, 0.4, 1000.0);
+    assert_ne!(before, shake_packed(&fresh, 0.4, 1000.0));
+    let mut opened = [saved];
+    crate::fx::builtins::backfill_builtin_params(&mut opened);
+    assert_eq!(even(&opened[0]), 0.0);
+    assert_eq!(before, shake_packed(&opened[0], 0.4, 1000.0));
+}
+
+#[test]
 fn cpu_vector_blur_streaks_along_the_map() {
     use super::effects::vector_blur::VectorBlur;
     let (w, h) = (16u32, 16u32);
