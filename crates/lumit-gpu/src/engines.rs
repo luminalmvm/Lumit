@@ -104,6 +104,7 @@ impl SharedGpu {
 
     pub fn reset(&self) {
         self.ctx.frame.replace(None);
+        self.ctx.to_blank.take();
         self.ctx.frame_depth.set(0);
         self.ctx.release_frame_memory();
         self.ctx.scratch.clear();

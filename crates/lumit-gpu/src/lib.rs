@@ -98,6 +98,7 @@ pub struct GpuContext {
     frame_depth: std::cell::Cell<u32>,
     unsent: std::cell::Cell<u64>,
     passes_held: std::cell::Cell<u32>,
+    to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     pool: std::cell::RefCell<Vec<wgpu::Texture>>,
     scratch: std::sync::Arc<scratch::ScratchTextures>,
     work_made: std::cell::Cell<u64>,

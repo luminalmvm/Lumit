@@ -11,6 +11,15 @@ pub(super) type LazySampled = OnceLock<Sampled>;
 pub(super) struct Kernel {
     pipeline: Pipeline,
     aside: bool,
+    fills: Fills,
+}
+
+#[derive(Clone, Copy)]
+enum Fills {
+    Dst,
+    Src,
+    Orig,
+    Part,
 }
 
 pub(super) struct Sampled {
@@ -154,6 +163,12 @@ impl Sampled {
             let format = if to_aside { aside } else { working };
             Kernel {
                 aside: to_aside,
+                fills: match name {
+                    "streak" | "radial_blur" | "vector_blur" | "motion_blur" => Fills::Src,
+                    "lr_combine" | "flow_in_half_floats" | "datamosh" => Fills::Orig,
+                    "mosaic_rows" | "mosaic_cells" => Fills::Part,
+                    _ => Fills::Dst,
+                },
                 pipeline: deferred(move || {
                     let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                         label: Some(name),
@@ -240,6 +255,12 @@ impl Sampled {
         params: &[u8],
     ) {
         let (w, h) = (dst.width(), dst.height());
+        match kernel.fills {
+            Fills::Dst => ctx.fills(dst, w, h, &[]),
+            Fills::Src => ctx.fills(dst, w, h, &from[..1]),
+            Fills::Orig => ctx.fills(dst, w, h, &from[1..2]),
+            Fills::Part => {}
+        }
         let groups = [w.div_ceil(8), h.div_ceil(8)];
         self.run_over(ctx, kernel, from, dst, params, groups);
     }
