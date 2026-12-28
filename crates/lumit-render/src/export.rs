@@ -445,6 +445,11 @@ pub fn frame_span(comp: &lumit_core::model::Composition, spec: &ExportSpec) -> (
     }
 }
 
+#[must_use]
+pub fn frame_total(comp: &lumit_core::model::Composition, spec: &ExportSpec) -> usize {
+    frame::Span::of(comp, spec).total
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum WhenDone {
     #[default]
