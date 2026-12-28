@@ -4763,10 +4763,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       e.pointer == cutMixMenuPointer) {
                     return;
                   }
-                  final row = cutTrackAt(_tracks, e.localPosition.dy - pane.shift, _tops);
+                  final y = e.localPosition.dy - pane.shift;
+                  final row = cutTrackAt(_tracks, y, _tops);
                   if (row == null || row < pane.first || row >= pane.end) {
                     _insertMenu(ui, e.position);
-                  } else {
+                  } else if (y < _tops[row] + _heightOf(_tracks[row])) {
                     _headMenu(t, _tracks[row], e.position);
                   }
                 },
