@@ -59,6 +59,7 @@ pub fn stack_own_moments(
         let shows = def.wants_own_moments(e, owner) && !film_strip::live(e);
         shows.then_some((i, e, def))
     })?;
+    let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
     def.own_moments(e, lt, markers).map(|m| (i, m))
 }
 
@@ -71,6 +72,7 @@ pub fn effect_own_moments(
 ) -> Option<OwnMoments> {
     let (effects, on) = (&layer.effects, layer.switches.fx);
     if let Some(e) = effects.get(i).filter(|e| film_strip::live(e)) {
+        let e = &*crate::comp_graph::time::settled_on_layer(e, lt);
         return film_strip::FilmStripDef
             .own_moments(e, lt, markers)
             .filter(|_| on);

@@ -11,6 +11,7 @@
 //! says which layers do that, and at which moments, so the render, the
 //! planner and the frame cache all ask the same thing.
 
+use crate::comp_graph::time::settled_on_layer;
 use crate::group::retime::{GroupClocks, Moment};
 use crate::model::{Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind};
 
@@ -113,10 +114,9 @@ fn neighbour_offsets(
     let flow = crate::fx::temporal::stack_flow_sides_wanted(fx, true, gone);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
     if crate::fx::temporal::stack_is_temporal(fx, true) {
-        let shown = fx
-            .first()
-            .filter(|e| live(e, ECHO))
-            .map_or(16, |e| crate::fx::effects::echo::shown(e, lt));
+        let shown = fx.first().filter(|e| live(e, ECHO)).map_or(16, |e| {
+            crate::fx::effects::echo::shown(&settled_on_layer(e, lt), lt)
+        });
         offsets.extend(
             crate::fx::temporal::stack_temporal_window(fx, true, lt / dt, 1.0 / dt)
                 .into_iter()
@@ -167,7 +167,7 @@ fn times_around(
     let spacing = fx
         .first()
         .filter(|e| live(e, ECHO))
-        .and_then(|e| crate::fx::effects::echo::echo_time(e, lt));
+        .and_then(|e| crate::fx::effects::echo::echo_time(&settled_on_layer(e, lt), lt));
     let frames = spacing.and_then(|s| whole_frames(s, dt));
     neighbour_offsets(fx, lt, dt, gone)
         .into_iter()

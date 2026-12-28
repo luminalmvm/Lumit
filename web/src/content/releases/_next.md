@@ -215,3 +215,4 @@ section below, and when the release note is written the lines move into it.
 - With an OCIO config loaded, clips use their footage's **Colour space** and **Preserve RGB**, as Footage layers do, so they can look different.
 - Stabilise steadies a footage clip, and a Sequence layer whose clips all play the same footage and weren't placed in NLE, where it did nothing. An expression's `width` and `height` on such a layer give the footage's size, where they gave the composition's.
 - **Bake points** on a Sequence layer needs baking again. Until then, **Auto** hands on the live points.
+- A driver wired to a time setting, such as Timewarp's **Speed**, Echo's **Echo time** or Posterize time's **Rate**, now chooses which frames are shown, where the setting's own value still did, so those layers can look different.

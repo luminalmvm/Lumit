@@ -60,8 +60,8 @@ struct Host {
     shutter: Option<[f64; 2]>,
 }
 
-fn host(inst: &EffectInstance) -> Option<Host> {
-    let cx = crate::expression::here()?;
+fn host(inst: &EffectInstance, lt: f64) -> Option<Host> {
+    let cx = crate::expression::on_layer(lt)?;
     let comp = cx.document.comp(cx.comp?)?;
     let layer = comp.layers.iter().find(|l| Some(l.id) == cx.layer)?;
     Some(Host {
@@ -96,7 +96,8 @@ pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
     if row != "speed" || !super::live(inst) {
         return Vec::new();
     }
-    let reel = Reel::of(inst, lt, host(inst).map_or(0.0, |h| h.fps));
+    let inst = &*crate::comp_graph::time::settled_on_layer(inst, lt);
+    let reel = Reel::of(inst, lt, host(inst, lt).map_or(0.0, |h| h.fps));
     let base = f64::from(reel.base);
     [reel.at, reel.open, reel.close]
         .map(|v| base + f64::from(v))
@@ -106,7 +107,7 @@ pub fn run_by(inst: &EffectInstance, row: &str, lt: f64) -> Vec<f64> {
 #[must_use]
 pub fn times(inst: &EffectInstance, lt: f64, fps: f64) -> Vec<f64> {
     let fps = if fps.is_finite() { fps.max(1.0) } else { 1.0 };
-    let start = host(inst).map_or(Rational::ZERO, |h| h.start);
+    let start = host(inst, lt).map_or(Rational::ZERO, |h| h.start);
     let at = (lt + start.to_f64()) * fps;
     let now = whole(at);
     let then = |offset: i32| layer_time((now + f64::from(offset)) / fps, start);
@@ -124,7 +125,7 @@ impl Reel {
     pub fn of(inst: &EffectInstance, lt: f64, fps: f64) -> Self {
         let fps = if fps.is_finite() { fps.max(1.0) } else { 1.0 };
         let strip = FilmStrip::at(inst, lt);
-        let host = host(inst);
+        let host = host(inst, lt);
         let start = host.as_ref().map_or(0.0, |h| h.start.to_f64() * fps);
         let now = whole(whole(lt * fps + start) - start).clamp(-ENDLESS, ENDLESS);
         let [first, last] = host.as_ref().map_or([0.0, ENDLESS], |h| {

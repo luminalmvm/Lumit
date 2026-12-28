@@ -192,6 +192,77 @@ fn time_effects_in_a_graph_follow_the_layers_own_clock() {
     );
 }
 
+fn wire(layer: &mut lumit_core::model::Layer, row: &str, source: &str) {
+    use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+    let mut says = effect("expression", &[], &[]);
+    lumit_core::fx::drivers::expression::set_source(&mut says, source);
+    layer.graph = LayerGraph {
+        edges: vec![Edge {
+            from: OutputRef::Driver {
+                node: says.id,
+                port: "value".into(),
+            },
+            to: InputRef::Param {
+                node: NodeRef::Effect(layer.effects[0].id),
+                port: row.into(),
+            },
+        }],
+        nodes: vec![says],
+        ..LayerGraph::default()
+    };
+}
+
+#[test]
+fn a_wired_time_shows_the_frames_a_typed_one_does() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let mut wrong = Vec::new();
+    for (name, row, value) in [
+        ("timewarp", "speed", 40.0),
+        ("echo", "echo_time", -0.3),
+        ("echo", "echoes", 9.0),
+        ("posterize_time", "rate", 1.0),
+        ("accumulation_mb", "shutter_angle", 700.0),
+        ("time_loop", "duration", 0.2),
+        ("film_strip", "speed", 3.0),
+        ("film_strip", "position", 2.0),
+    ] {
+        for moves in [false, true] {
+            let (mut plain, comp, _) = stage();
+            if moves {
+                let layer = &mut plain.comp_mut(comp).unwrap().layers[0];
+                layer.transform.position_x = ramp(20.0, 180.0, 4);
+            }
+            let with = |floats: &[(&str, f64)]| {
+                let mut doc = plain.clone();
+                doc.comp_mut(comp).unwrap().layers[0].effects = vec![effect(name, floats, &[])];
+                doc
+            };
+            let mut wired = with(&[]);
+            wire(
+                &mut wired.comp_mut(comp).unwrap().layers[0],
+                row,
+                &format!("{value:?}"),
+            );
+            let [stored, typed, wired] = [with(&[]), with(&[(row, value)]), wired].map(Arc::new);
+            let at = (11, 1);
+            if differ(&mut r, [&stored, &typed], comp, at) < 4 {
+                wrong.push(format!("{name} {row} does nothing, moving {moves}"));
+            }
+            let off = differ(&mut r, [&typed, &wired], comp, at);
+            if off > 1 {
+                wrong.push(format!("{name} {row} is {off} out, moving {moves}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 #[test]
 fn time_effects_in_a_graph_of_its_own_match_a_precomp() {
     let mut r = match HeadlessRenderer::shared() {

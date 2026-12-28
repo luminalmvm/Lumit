@@ -662,6 +662,106 @@ fn seeded_effects_key_the_local_time() {
 }
 
 #[test]
+fn a_keyed_rate_names_a_frame_by_how_far_it_has_run() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp::Linear};
+    use lumit_core::model::EffectValue;
+    let mut doc = Document::new();
+    let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
+    let context = Arc::new(ExpressionContext {
+        document: Arc::new(doc.clone()),
+        comp: Some(comp.id),
+        layer: Some(comp.layers[0].id),
+        comp_time: 3.0,
+        current_depth: 0,
+        inputs: None,
+    });
+    let mut found = 0;
+    for schema in lumit_core::fx::catalogue::BUILTINS {
+        let name = schema.match_name;
+        let def = lumit_core::fx::builtins::def(name).unwrap();
+        let fresh = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for (at, row) in fresh.params.iter().enumerate() {
+            let EffectValue::Float(now) = &row.value else {
+                continue;
+            };
+            let last = now.value_at(0.0) + 1.0;
+            let mut seen = |first: f64| {
+                let keys = [(0, first), (1, last), (2, last)].map(|(time, value)| Keyframe {
+                    time: Rational::new(time, 1).unwrap(),
+                    value,
+                    interp_in: Linear,
+                    interp_out: Linear,
+                });
+                let mut inst = fresh.clone();
+                inst.params[at].value = EffectValue::Float(Property {
+                    animation: Animation::Keyframed(keys.to_vec()),
+                    extra: serde_json::Map::new(),
+                });
+                let mut drawn = Vec::new();
+                let cx = lumit_core::fx::registry::ResolveCx {
+                    inst: &inst,
+                    lt: 3.0,
+                    diag_px: 100.0,
+                    px_scale: 1.0,
+                    markers: &lumit_core::fx::markers::MarkerContext::NONE,
+                    context: context.clone(),
+                };
+                def.resolve_derived(&cx, &mut |id, value| {
+                    drawn.push(format!("{id:?} {value:?}"))
+                });
+                comp.layers[0].effects = vec![inst];
+                (drawn, key(&doc, &comp, 3.0))
+            };
+            let (one, other) = (seen(last + 1.0), seen(last + 2.5));
+            if one.0 != other.0 {
+                found += 1;
+                assert_ne!(one.1, other.1, "{name} {}", row.id);
+            }
+        }
+    }
+    assert!(found > 20, "{found}");
+}
+
+#[test]
+fn a_wired_speed_keys_the_moment_it_shows() {
+    use lumit_core::anim::{Animation, Keyframe, SideInterp::Linear};
+    use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
+    let instantiate = |name| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
+    let (warp, mut slow) = (instantiate("timewarp"), instantiate("expression"));
+    lumit_core::fx::drivers::expression::set_source(&mut slow, "25.0");
+    let layer = &mut comp.layers[0];
+    layer.graph.edges.push(Edge {
+        from: OutputRef::Driver {
+            node: slow.id,
+            port: "value".into(),
+        },
+        to: InputRef::Param {
+            node: NodeRef::Effect(warp.id),
+            port: "speed".into(),
+        },
+    });
+    layer.graph.nodes.push(slow);
+    layer.effects.push(warp);
+    let mut seen = |then: f64| {
+        let keys = [(0, 0.0), (1, then), (2, 5.0), (5, 5.0)].map(|(time, value)| Keyframe {
+            time: Rational::new(time, 1).unwrap(),
+            value,
+            interp_in: Linear,
+            interp_out: Linear,
+        });
+        comp.layers[0].transform.position_x.animation = Animation::Keyframed(keys.to_vec());
+        let mut doc = Document::new();
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        key(&doc, &comp, 4.0)
+    };
+    assert_ne!(seen(1.0), seen(2.0));
+}
+
+#[test]
 fn marker_driven_flash_keys_the_window_it_reads() {
     use lumit_core::markers::Marker;
     use lumit_core::model::{EffectValue, ProjectItem, SolidDef};
