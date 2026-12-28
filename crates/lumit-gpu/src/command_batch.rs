@@ -419,8 +419,7 @@ impl GpuContext {
     /// does nothing, because there is nothing being held back.
     pub fn flush(&self) {
         self.unsent.set(0);
-        let held = self.frame.borrow_mut().take();
-        if let Some(enc) = held {
+        if let Some(enc) = self.held() {
             self.submit([enc.finish()]);
         }
     }
@@ -437,20 +436,25 @@ impl GpuContext {
     /// encoder across a nested pass.
     pub fn encoder(&self, label: &str) -> EncoderGuard<'_> {
         if self.frame_depth.get() == 0 {
+            let mut enc = self.new_encoder(label);
+            self.blank_waiting(&mut enc);
             return EncoderGuard {
                 ctx: self,
-                owned: Some(self.new_encoder(label)),
+                owned: Some(enc),
                 batched: None,
             };
         }
         let mut slot = self.frame.borrow_mut();
         if slot.is_none() {
-            let frame = self.new_encoder("frame");
             #[cfg(any(test, feature = "test-fixtures"))]
-            let frame = crate::test_support::starve(&self.device, frame);
-            *slot = Some(frame);
+            {
+                let frame = self.new_encoder("frame");
+                *slot = Some(crate::test_support::starve(&self.device, frame));
+            }
             self.passes_held.set(0);
         }
+        let enc = slot.get_or_insert_with(|| self.new_encoder("frame"));
+        self.blank_waiting(enc);
         self.passes_held.set(self.passes_held.get() + 1);
         EncoderGuard {
             ctx: self,
@@ -459,7 +463,7 @@ impl GpuContext {
         }
     }
 
-    fn new_encoder(&self, label: &str) -> wgpu::CommandEncoder {
+    pub(super) fn new_encoder(&self, label: &str) -> wgpu::CommandEncoder {
         self.device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) })
     }

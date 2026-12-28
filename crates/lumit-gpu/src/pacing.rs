@@ -204,8 +204,7 @@ impl crate::GpuContext {
     /// Precomps' worth; a card that keeps up never waits.
     pub fn flush_paced(&self) {
         self.unsent.set(0);
-        let held = self.frame.borrow_mut().take();
-        let Some(enc) = held else {
+        let Some(enc) = self.held() else {
             return;
         };
         let index = self.submit([enc.finish()]);

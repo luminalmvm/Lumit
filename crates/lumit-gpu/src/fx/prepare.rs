@@ -39,14 +39,6 @@ impl FxEngine {
                 .get_or_init(|| super::film::FilmFx::new(&ctx.device, ctx.working())),
             self.grade
                 .get_or_init(|| super::grade_fx::GradeFx::new(ctx, &self.layout)),
-        );
-        if !checkpoint()
-            || !self.prepare_hologram(ctx, checkpoint)
-            || !self.prepare_foil(ctx, checkpoint)
-        {
-            return false;
-        }
-        prepare!(
             self.lens_blur.get_or_init(ctx),
             self.lens_dirt
                 .get_or_init(|| super::lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
@@ -82,6 +74,6 @@ impl FxEngine {
                 .get_or_init(|| super::turbiniu::TurbiniuPipelines::new(ctx)),
             super::volumetric::build(ctx, &self.haze),
         );
-        true
+        checkpoint() && self.prepare_hologram(ctx, checkpoint) && self.prepare_foil(ctx, checkpoint)
     }
 }

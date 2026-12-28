@@ -244,7 +244,7 @@ impl FxEngine {
         let mut layer: Option<wgpu::Texture> = None;
         if blend == particulate::BLEND_ADD {
             let clear = work_texture(ctx, w, h, "fx-points-layer");
-
+            ctx.fills(&clear, w, h, &[]);
             let ready: Vec<_> = runs.map(ready).collect();
             self.points_lay(
                 ctx,
@@ -632,7 +632,7 @@ fn pack<const N: usize>(
 
 fn points_copy(ctx: &GpuContext, src: &wgpu::Texture, w: u32, h: u32) -> wgpu::Texture {
     let out = work_texture(ctx, w, h, "fx-points-out");
-
+    ctx.fills(&out, w, h, &[src]);
     let mut enc = ctx.encoder("fx-points-copy");
     enc.copy_texture_to_texture(
         src.as_image_copy(),
