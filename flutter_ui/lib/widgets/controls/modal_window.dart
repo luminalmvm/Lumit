@@ -9,6 +9,7 @@ import '../../l10n/strings.dart';
 import '../../state/background.dart' show showWindow;
 import '../../state/workspace.dart';
 import '../../theme/motion.dart';
+import '../../theme/theme.dart';
 import '../escape_ladder.dart';
 import 'base.dart';
 import 'menus.dart';
@@ -261,7 +262,7 @@ void markModalMounted() => _openModals++;
 void markModalUnmounted() => _openModals--;
 
 /// A window that can be dragged around the app window and, when it has a size,
-/// resized from its bottom-right corner.
+/// resized from any corner.
 ///
 /// It sits at the centre and carries an *offset* from there rather than an
 /// absolute position: that way it needs to know nothing about how big it is to
@@ -360,6 +361,51 @@ class _MovableWindowState extends State<_MovableWindow> {
               box.maxHeight),
         );
 
+  static const _corners = [
+    (Alignment.topLeft, SystemMouseCursors.resizeUpLeft),
+    (Alignment.topRight, SystemMouseCursors.resizeUpRight),
+    (Alignment.bottomLeft, SystemMouseCursors.resizeDownLeft),
+    (Alignment.bottomRight, SystemMouseCursors.resizeDownRight),
+  ];
+
+  Widget _grip(LumitTheme t, BoxConstraints box, Alignment corner,
+      MouseCursor cursor) {
+    final marked = corner == Alignment.bottomRight;
+    return MouseRegion(
+      cursor: cursor,
+      child: GestureDetector(
+        supportedDevices: dragDevices,
+        key: ValueKey(marked
+            ? 'window-resize-grip'
+            : 'window-resize-grip-${corner.x < 0 ? 'left' : 'right'}'
+                '-${corner.y < 0 ? 'top' : 'bottom'}'),
+        behavior: HitTestBehavior.opaque,
+        onPanUpdate: (d) => setState(() => _resize(d.delta, corner, box)),
+        onPanEnd: (_) => _remember(),
+        child: marked
+            ? CustomPaint(
+                size: const Size(14, 14), painter: _GripPainter(t.hairline))
+            : const SizedBox(width: 8, height: 8),
+      ),
+    );
+  }
+
+  void _resize(Offset by, Alignment corner, BoxConstraints box) {
+    final was = _clampSize(_size, box)!;
+    final now = _clampSize(
+        Size(was.width + by.dx * corner.x, was.height + by.dy * corner.y),
+        box)!;
+    // The window is anchored at its centre, so growing it by one pixel means
+    // moving it half a pixel towards the held corner for the opposite one to
+    // stay put.
+    _offset = _clampOffset(
+        _offset +
+            Offset((now.width - was.width) / 2 * corner.x,
+                (now.height - was.height) / 2 * corner.y),
+        box);
+    _size = now;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -410,43 +456,14 @@ class _MovableWindowState extends State<_MovableWindow> {
                   ),
                 ),
                 if (size != null)
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.resizeDownRight,
-                      child: GestureDetector(
-                        supportedDevices: dragDevices,
-                        key: const ValueKey('window-resize-grip'),
-                        behavior: HitTestBehavior.opaque,
-                        onPanUpdate: (d) => setState(() {
-                          final was = _clampSize(_size, box)!;
-                          final now = _clampSize(
-                            Size(
-                              was.width + d.delta.dx,
-                              was.height + d.delta.dy,
-                            ),
-                            box,
-                          )!;
-                          // The window is anchored at its centre, so growing it
-                          // by one pixel to the right means moving it half a
-                          // pixel right for the left edge to stay put.
-                          _offset = _clampOffset(
-                            _offset +
-                                Offset((now.width - was.width) / 2,
-                                    (now.height - was.height) / 2),
-                            box,
-                          );
-                          _size = now;
-                        }),
-                        onPanEnd: (_) => _remember(),
-                        child: CustomPaint(
-                          size: const Size(14, 14),
-                          painter: _GripPainter(t.hairline),
-                        ),
-                      ),
+                  for (final (corner, cursor) in _corners)
+                    Positioned(
+                      left: corner.x < 0 ? 0 : null,
+                      right: corner.x > 0 ? 0 : null,
+                      top: corner.y < 0 ? 0 : null,
+                      bottom: corner.y > 0 ? 0 : null,
+                      child: _grip(t, box, corner, cursor),
                     ),
-                  ),
               ],
             ),
           ),

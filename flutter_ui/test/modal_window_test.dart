@@ -99,7 +99,8 @@ void main() {
     await tester.pumpWidget(host(initialSize: const Size(300, 200)));
     await open(tester);
     final before = tester.getRect(body);
-    for (final target in [body, grip]) {
+    final corner = find.byKey(const ValueKey('window-resize-grip-left-top'));
+    for (final target in [body, grip, corner]) {
       final at = tester.getCenter(target);
       final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
       await pad.panZoomStart(at);
@@ -129,24 +130,31 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('the corner grip resizes, and the top-left edge stays put',
+  testWidgets('every corner resizes, and the opposite one stays put',
       (tester) async {
-    await tester.pumpWidget(
-        host(id: 'sized-window', initialSize: const Size(300, 200)));
-    await open(tester);
+    for (final (key, by, opposite) in [
+      ('', const Offset(80, 60), (Rect r) => r.topLeft),
+      ('-left-top', const Offset(-80, -60), (Rect r) => r.bottomRight),
+      ('-right-top', const Offset(80, -60), (Rect r) => r.bottomLeft),
+      ('-left-bottom', const Offset(-80, 60), (Rect r) => r.topRight),
+    ]) {
+      final id = 'sized-window$key';
+      await tester.pumpWidget(const SizedBox());
+      await tester
+          .pumpWidget(host(id: id, initialSize: const Size(300, 200)));
+      await open(tester);
+      final before = tester.getRect(find.byType(FloatSurface));
+      expect(before.size, const Size(300, 200));
 
-    final before = tester.getRect(find.byType(FloatSurface));
-    expect(before.size, const Size(300, 200));
+      await tester.drag(
+          find.byKey(ValueKey('window-resize-grip$key')), by);
+      await tester.pump();
 
-    await tester.drag(grip, const Offset(80, 60));
-    await tester.pump();
-
-    final after = tester.getRect(find.byType(FloatSurface));
-    expect(after.size, const Size(380, 260));
-    expect(after.topLeft, before.topLeft,
-        reason: 'dragging the bottom-right corner moves only that corner');
-    expect(workspace.windowPlacements['sized-window']?.size,
-        const Size(380, 260));
+      final after = tester.getRect(find.byType(FloatSurface));
+      expect(after.size, const Size(380, 260), reason: id);
+      expect(opposite(after), opposite(before), reason: id);
+      expect(workspace.windowPlacements[id]?.size, const Size(380, 260));
+    }
   });
 
   testWidgets('an app window smaller than the minimum still opens it',
