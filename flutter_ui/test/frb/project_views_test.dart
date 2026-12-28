@@ -293,6 +293,43 @@ void main() {
     expect(clip.trim().trimOut, isNull);
   });
 
+  testWidgets('Project video playback yields to Source and a new selection',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final clip = project.importFootage(
+        path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+    final sound = project.importFootage(path: _sound('take.wav'));
+    await show(tester, (state: p.state, uiState: p.uiState));
+    final play = _key('project-preview-play');
+    await press(tester, 'project-row-${clip.internalid}');
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(play));
+    await tester.pump();
+    await tester.tap(play);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(p.uiState.stopProjectPreview, isNotNull);
+    await mouse.removePointer();
+    await tester.pump();
+    expect(p.uiState.stopProjectPreview, isNotNull);
+    p.uiState.openFootageView(clip);
+    await tester.pump();
+    expect(p.uiState.stopProjectPreview, isNull);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopProjectPreview, isNotNull);
+    await press(tester, 'project-row-${sound.internalid}');
+    expect(p.uiState.stopProjectPreview, isNull);
+    await settleFrb(tester, until: () => play.evaluate().isNotEmpty);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopProjectPreview, isNotNull);
+    await tester.tap(play);
+    await tester.pump();
+    expect(p.uiState.stopProjectPreview, isNull);
+  });
+
   testWidgets('a narrow panel puts the folders in a menu', (tester) async {
     final p = project();
     await show(tester, (state: p.state, uiState: p.uiState),

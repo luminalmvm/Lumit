@@ -498,6 +498,7 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
         cells: cells,
         duration: cells.seconds,
         longest: strip ? null : _longest,
+        playable: strip && footage != null,
         info: info,
         used: _ranges[id] ?? const [],
         range: footage == null ? null : (_trims[id] ??= footage.trim()),
