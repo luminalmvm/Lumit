@@ -667,7 +667,8 @@ fn a_keyed_rate_names_a_frame_by_how_far_it_has_run() {
     use lumit_core::model::EffectValue;
     let mut doc = Document::new();
     let mut comp = comp_with(vec![text_layer("x", 0.0, 10.0, 0.0)]);
-    doc.items.push(ProjectItem::Composition(comp.clone()));
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc.clone()),
         comp: Some(comp.id),
@@ -753,7 +754,8 @@ fn a_wired_speed_keys_the_moment_it_shows() {
         });
         comp.layers[0].transform.position_x.animation = Animation::Keyframed(keys.to_vec());
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         key(&doc, &comp, 4.0)
     };
     assert_ne!(seen(1.0), seen(2.0));
