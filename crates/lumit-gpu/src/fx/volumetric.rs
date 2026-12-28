@@ -152,7 +152,7 @@ pub(super) struct HazeFx {
 struct HazeTextures {
     takes_all: wgpu::TextureView,
     no_middle: wgpu::Texture,
-    noise: std::sync::Mutex<Option<wgpu::TextureView>>,
+    noise: std::sync::OnceLock<wgpu::TextureView>,
     spare: Spare,
 }
 
@@ -165,12 +165,6 @@ pub(super) struct HazeSlot {
 impl HazeSlot {
     pub(super) fn drop_textures(&mut self) {
         self.textures.take();
-    }
-
-    pub(super) fn let_go_of_noise(&self) {
-        if let Some(Ok(mut noise)) = self.textures.get().map(|t| t.noise.lock()) {
-            *noise = None;
-        }
     }
 
     pub(super) fn boxes_ahead(&self, ctx: &GpuContext) {
@@ -380,14 +374,8 @@ impl HazeTextures {
         }
     }
 
-    fn noise(&self, ctx: &GpuContext) -> wgpu::TextureView {
-        let mut noise = self
-            .noise
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        noise
-            .get_or_insert_with(|| super::smoke::noise::fine(ctx))
-            .clone()
+    fn noise(&self, ctx: &GpuContext) -> &wgpu::TextureView {
+        self.noise.get_or_init(|| super::smoke::noise::fine(ctx))
     }
 }
 

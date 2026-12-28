@@ -21,6 +21,7 @@ pub struct EffectEngines {
     sixteen: OnceLock<Arc<FxEngine>>,
     thirty_two: OnceLock<Arc<FxEngine>>,
     deferred: AtomicBool,
+    earlier_substitutions: u64,
 }
 
 impl EffectEngines {
@@ -28,8 +29,15 @@ impl EffectEngines {
     pub fn fresh(&self) -> Self {
         Self {
             deferred: AtomicBool::new(self.deferred.load(Ordering::Acquire)),
+            earlier_substitutions: self.flare_substitutions(),
             ..Self::default()
         }
+    }
+
+    #[must_use]
+    pub fn flare_substitutions(&self) -> u64 {
+        let made = self.initialised().map(FxEngine::flare_substitutions);
+        self.earlier_substitutions + made.sum::<u64>()
     }
 
     pub fn drop_project_textures(&mut self) {

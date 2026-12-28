@@ -234,7 +234,7 @@ pub(crate) struct EnvironmentFx {
     /// Wraps across a panorama's seam.
     wrap: wgpu::Sampler,
     none: Fallback,
-    pub(super) kept: Mutex<Vec<(u128, Arc<EnvironmentMaps>)>>,
+    kept: Mutex<Vec<(u128, Arc<EnvironmentMaps>)>>,
 }
 
 impl EnvironmentFx {

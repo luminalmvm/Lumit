@@ -523,6 +523,7 @@ fn a_precomp_analysis_follows_rendered_frames_at_the_analysis_raster() {
 #[test]
 fn tracking_never_reads_a_frame_the_card_ran_out_on() {
     let _serial = serially();
+    let _card = lumit_gpu::test_support::lease();
     let (doc, nested_id, _) = nested_pan(2);
     let first = |starved: u32| {
         let mut source = CompLuma::open(Arc::clone(&doc), nested_id)?;

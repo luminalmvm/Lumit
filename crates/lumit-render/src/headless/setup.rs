@@ -430,12 +430,10 @@ impl HeadlessRenderer {
     /// of a render: unmoved means it may be banked.
     #[must_use]
     pub fn flare_substitutions(&self) -> u64 {
-        self.parts.as_ref().map_or(0, |parts| {
-            parts
-                .fx_all()
-                .map(lumit_gpu::fx::FxEngine::flare_substitutions)
-                .sum::<u64>()
-        }) + crate::model::left_out()
+        self.parts
+            .as_ref()
+            .map_or(0, |parts| parts.fx.flare_substitutions())
+            + crate::model::left_out()
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()

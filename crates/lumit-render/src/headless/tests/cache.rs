@@ -477,12 +477,21 @@ fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
         lumit_gpu::no_adapter();
         return;
     };
-    let (store, comp_id) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 8, 8);
-    let doc = store.snapshot();
+    let (store, comp) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 64, 64);
+    let mut doc = (*store.snapshot()).clone();
+    let words = lumit_core::fx::builtins::instantiate_for_raster("type_fill", 64.0, 64.0);
+    doc.comp_mut(comp).unwrap().layers[0].effects = vec![words.unwrap()];
+    let doc = DocumentStore::new(doc).snapshot();
     let q = crate::plan::Quality::default();
+    let draw = |r: &mut HeadlessRenderer| r.render_preview(&doc, comp, 0, q, 1.0).unwrap().0;
+    let whole = draw(&mut r);
+    assert!(
+        whole.chunks(4).any(|p| p != &whole[..4]),
+        "words on a solid"
+    );
+    r.start_again();
     lumit_gpu::test_support::starve_frames(1);
-    r.render_prepared(&doc, comp_id, 0, q, false, true)
+    r.render_prepared(&doc, comp, 0, q, false, true)
         .expect("a frame that is not whole is still shown");
-    let (rgba, ..) = r.render_preview(&doc, comp_id, 0, q, 1.0).expect("render");
-    assert_eq!(&rgba[..4], [0, 255, 0, 255]);
+    assert!(draw(&mut r) == whole);
 }

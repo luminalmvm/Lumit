@@ -190,7 +190,7 @@ struct CloudFx {
 #[derive(Default)]
 pub(super) struct CloudSlot {
     fx: OnceLock<CloudFx>,
-    noise: Mutex<Option<Arc<Noise>>>,
+    noise: OnceLock<Noise>,
     grids: Mutex<Vec<Kept>>,
     caches: Mutex<Vec<cache::Kept>>,
     maps: Mutex<Vec<map::Kept>>,
@@ -215,35 +215,20 @@ impl CloudSlot {
         self.substitutions.load(Ordering::Relaxed)
     }
 
-    fn noise(&self, ctx: &GpuContext) -> Arc<Noise> {
-        let mut noise = self
-            .noise
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(noise.get_or_insert_with(|| Arc::new(Noise::new(ctx))))
-    }
-
-    pub(super) fn let_go_of_pictures(&self) {
-        if let Ok(mut noise) = self.noise.lock() {
-            *noise = None;
-        }
-        self.drop_grids();
-    }
-
-    fn drop_grids(&self) {
-        if let Ok(mut grids) = self.grids.lock() {
+    pub(super) fn drop_grids(&mut self) {
+        if let Ok(grids) = self.grids.get_mut() {
             grids.clear();
         }
-        if let Ok(mut caches) = self.caches.lock() {
+        if let Ok(caches) = self.caches.get_mut() {
             caches.clear();
         }
-        if let Ok(mut maps) = self.maps.lock() {
+        if let Ok(maps) = self.maps.get_mut() {
             maps.clear();
         }
-        if let Ok(mut shades) = self.shades.lock() {
+        if let Ok(shades) = self.shades.get_mut() {
             shades.clear();
         }
-        if let Ok(mut running) = self.running.lock() {
+        if let Ok(running) = self.running.get_mut() {
             *running = None;
         }
     }
@@ -583,7 +568,7 @@ impl FxEngine {
             return None;
         }
         let fx = self.cloud.fx.get_or_init(|| CloudFx::new(&ctx.device));
-        let noise = &self.cloud.noise(ctx);
+        let noise = self.cloud.noise.get_or_init(|| Noise::new(ctx));
         [gpu.eye, gpu.right, gpu.down, gpu.forward] = shutter::view_rows(view, count);
         let moving = shutter::fill(&mut gpu, samples, &used);
         let marks = used.iter().enumerate().map(|(k, c)| c.marks() << k);

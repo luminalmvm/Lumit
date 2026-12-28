@@ -649,12 +649,6 @@ impl LensFlareFx {
         }
     }
 
-    pub(super) fn let_go_of_irises(&self) {
-        if let Ok(mut irises) = self.irises.lock() {
-            *irises = BakeCache::new(Self::IRIS_CAP);
-        }
-    }
-
     /// See [`LazyFlare::reset`]. A bake still on the thread is waited for
     /// first, so it cannot surface later as a lens nobody there asked for.
     pub(super) fn reset(&self) {
@@ -665,7 +659,9 @@ impl LensFlareFx {
         if let Ok(mut cache) = self.cache.lock() {
             *cache = BakeCache::new(Self::CACHE_CAP);
         }
-        self.let_go_of_irises();
+        if let Ok(mut irises) = self.irises.lock() {
+            *irises = BakeCache::new(Self::IRIS_CAP);
+        }
         if let Ok(mut landed) = self.landed.lock() {
             landed.clear();
         }

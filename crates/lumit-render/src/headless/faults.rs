@@ -42,18 +42,20 @@ impl HeadlessRenderer {
     }
 
     pub(super) fn let_go_of_lost_work(&mut self) {
+        self.pool.forget_flow();
         self.pool.let_go_of_flow();
+        self.retained = None;
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        self.video_sources.clear_textures();
-        if let Some(parts) = self.parts.as_ref() {
-            parts.fx_cache.borrow_mut().clear();
-            let mut flow = parts.flow.borrow_mut();
-            flow.let_go_of_pictures();
-            flow.let_go_of_flow();
+        {
+            self.video_sources.clear_textures();
+            self.pipeline_preparation = None;
+        }
+        if let Some(parts) = self.parts.as_mut() {
+            parts.fx = std::sync::Arc::new(parts.fx.fresh());
+            parts.fx_cache.get_mut().clear();
+            parts.flow.get_mut().let_go_of_pictures();
+            parts.flow.get_mut().let_go_of_flow();
             parts.lut_cache.take();
-            for fx in parts.fx_all() {
-                fx.let_go_of_pictures();
-            }
         }
         self.drop_attachments();
         if let Ok(mut sampled) = crate::gpufx::SAMPLED.lock() {
@@ -67,15 +69,6 @@ impl HeadlessRenderer {
     pub fn start_again(&mut self) {
         self.let_go_of_lost_work();
         self.clear_frame_textures();
-        self.pool.forget_flow();
-        self.retained = None;
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        {
-            self.pipeline_preparation = None;
-        }
-        if let Some(parts) = self.parts.as_mut() {
-            parts.fx = std::sync::Arc::new(parts.fx.fresh());
-        }
         self.settle_gpu();
     }
 }
