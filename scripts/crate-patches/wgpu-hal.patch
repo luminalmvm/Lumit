@@ -23,10 +23,20 @@ index ecff2b7..1b0d1c4 100644
              queue: super::Queue {
                  raw: Arc::new(Mutex::new(queue)),
 diff --git a/src/metal/command.rs b/src/metal/command.rs
-index a66349c..dedcfb3 100644
+index a66349c..b11f427 100644
 --- a/src/metal/command.rs
 +++ b/src/metal/command.rs
-@@ -455,6 +455,11 @@ impl crate::CommandEncoder for super::CommandEncoder {
+@@ -72,6 +72,9 @@ impl super::CommandEncoder {
+ 
+                         last_query = Some((set, index));
+                     }
++                    // Metal joins a blit pass to a blit pass just before it, and the
++                    // stamp is lost. An empty compute pass keeps them apart.
++                    cmd_buf.new_compute_command_encoder().end_encoding();
+                     let encoder = cmd_buf.blit_command_encoder_with_descriptor(descriptor);
+ 
+                     // As explained above, we need to do some write:
+@@ -455,6 +458,11 @@ impl crate::CommandEncoder for super::CommandEncoder {
  
              // Ensure we didn't already have a blit open.
              self.leave_blit();
