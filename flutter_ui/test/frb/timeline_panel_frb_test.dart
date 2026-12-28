@@ -2209,6 +2209,35 @@ void main() {
           reason: 'one undo returns to the span before the drag');
     });
 
+    testWidgets('a double-click on the work area fits the layers, then clears',
+        (tester) async {
+      final p = withComp();
+      p.comp.addSolidLayer();
+      final layer = p.comp.getLayers().single;
+      final end = p.comp.durationFrames() ~/ 2;
+      layer.setSpan(
+          span: BridgeSpan(
+              inPoint: p.comp.timeOfFrame(frame: 2),
+              outPoint: p.comp.timeOfFrame(frame: end),
+              startOffset: p.comp.timeOfFrame(frame: 0)));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      Future<void> twice() async {
+        final at =
+            tester.getCenter(find.byKey(const ValueKey('tl-work-area')));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(at);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+
+      await twice();
+      expect(workAreaFrames(p.comp), (start: 2, end: end, whole: false));
+      expect(p.comp.getMarkers(), isEmpty);
+      await twice();
+      expect(p.comp.getWorkArea(), isNull);
+    });
+
     /// **The line is the pointer's, never the picture's** (P1's rule, applied
     /// to the playhead itself; the owner's "dragging the playhead over
     /// uncached areas is visually laggy").

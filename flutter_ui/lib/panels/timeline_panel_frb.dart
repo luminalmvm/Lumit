@@ -4227,6 +4227,31 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _zoomDragEnd();
   }
 
+  void _fitWork(CompositionReference comp) {
+    final model = _ui?.model;
+    if (model == null) return;
+    final frames = comp.durationFrames();
+    var (first, last) = (frames, 0);
+    for (final entry in model.layers) {
+      if (!entry.info.hasTimelineSpan) continue;
+      final (from, to) = shownEnds(entry, model.fps);
+      first = min(first, from.round());
+      last = max(last, to.round());
+    }
+    first = max(0, first);
+    last = min(frames, last);
+    final now = workAreaFrames(comp);
+    final fitted = now.start == first && now.end == last;
+    comp.setWorkArea(
+        span: last <= first || fitted || first == 0 && last == frames
+            ? null
+            : BridgeSpan(
+                inPoint: comp.timeOfFrame(frame: first),
+                outPoint: comp.timeOfFrame(frame: last),
+                startOffset: comp.timeOfFrame(frame: 0)));
+    setState(() {});
+  }
+
   void _navigateTo(double start, double span, {required bool pan}) {
     if (_laneFrames <= 0 || span <= 0) return;
     if (pan) {
@@ -5945,6 +5970,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 comp.setWorkArea(span: span);
                                 setState(() {});
                               },
+                              onFitWork: () => _fitWork(comp),
                               onWorkPreview: (span) =>
                                   _workPreview.value = span,
                               onMarkersChanged: () => setState(() {}),
@@ -6279,6 +6305,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                       onEase: _openEasePopover,
                       onDeselectAll: () => _deselectAll(ui),
                       work: work,
+                      onFitWork: () => _fitWork(comp),
                       onWorkPreview: (span) => _workPreview.value = span,
                       workPreview: _workPreview,
                       markerPreview: _markerPreview,
