@@ -24,6 +24,30 @@ List<double> valuesOf(BridgeScalar scalar) =>
     [for (final k in (scalar as BridgeScalar_Keyframed).field0) k.value];
 
 void main() {
+  test('a key beside a bounce or a hold has no handles to join', () {
+    const side =
+        BridgeSideInterp.bezier(BridgeBezierSide(speed: 4, influence: 0.3));
+    const other =
+        BridgeSideInterp.bezier(BridgeBezierSide(speed: 9, influence: 0.3));
+    List<BridgeKeyframe> after(BridgeSideInterp first) => [
+          key(0, 0, interpOut: first),
+          key(1, 50, interpIn: side, interpOut: other),
+          key(2, 100),
+        ];
+    expect(keyHandlesSplit(after(side), 1), isTrue);
+    for (final first in [
+      const BridgeSideInterp.hold(),
+      const BridgeSideInterp.dynamic_(BridgeDynamicSide(
+          kind: BridgeDynamicKind.bounce,
+          direction: BridgeEaseDirection.out,
+          amplitude: 1,
+          period: 0.3,
+          damping: 10)),
+    ]) {
+      expect(keyHandlesSplit(after(first), 1), isFalse);
+    }
+  });
+
   group('linkedPartnerScalar', () {
     const eased =
         BridgeSideInterp.bezier(BridgeBezierSide(speed: 40, influence: 0.3));
