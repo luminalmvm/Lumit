@@ -224,7 +224,8 @@ fn squeezed(bytes: &[u8]) -> Vec<u8> {
 
 fn whole(values: &[i32]) -> Vec<u8> {
     let mut out = 1i32.to_le_bytes().to_vec();
-    let (mut codes, mut rest) = (vec![0u8; values.len().div_ceil(4)], Vec::new());
+    let mut codes = vec![0u8; values.len().div_ceil(4)];
+    let mut rest: Vec<u8> = Vec::new();
     let mut last = 0i32;
     for (k, &value) in values.iter().enumerate() {
         let by = value.wrapping_sub(last);
