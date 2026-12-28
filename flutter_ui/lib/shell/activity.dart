@@ -238,8 +238,9 @@ class _ActivityHostState extends State<ActivityHost> {
     try {
       ended = {
         for (final item in exportQueueList())
-          if (item.state is BridgeExportQueueState_Done ||
-              item.state is BridgeExportQueueState_Failed)
+          if (!item.facts.earlier &&
+              (item.state is BridgeExportQueueState_Done ||
+                  item.state is BridgeExportQueueState_Failed))
             item.id: item,
       };
     } catch (_) {
