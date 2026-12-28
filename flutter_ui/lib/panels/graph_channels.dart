@@ -427,6 +427,9 @@ const _colourProps = {
   BridgeTransformProp.grazingColourR: 0,
   BridgeTransformProp.grazingColourG: 1,
   BridgeTransformProp.grazingColourB: 2,
+  BridgeTransformProp.ownColourR: 0,
+  BridgeTransformProp.ownColourG: 1,
+  BridgeTransformProp.ownColourB: 2,
 };
 
 int? colourPartOf(GraphChannel channel) {
@@ -666,6 +669,7 @@ List<GraphChannel> _graphChannels({
               twoNode: entry.info.camera?.twoNode ?? false,
               light: entry.info.light,
               material: entry.info.material,
+              ownColour: entry.info.transform.ownColour != null,
             )
           : transformGroups(threeD: false, modes: content!.modes, kind: placement.pictureKind);
       for (final group in groups) {
@@ -1146,7 +1150,10 @@ String? graphChannelUnit(GraphChannel channel) {
     BridgeTransformProp.hazeColourB ||
     BridgeTransformProp.grazingColourR ||
     BridgeTransformProp.grazingColourG ||
-    BridgeTransformProp.grazingColourB =>
+    BridgeTransformProp.grazingColourB ||
+    BridgeTransformProp.ownColourR ||
+    BridgeTransformProp.ownColourG ||
+    BridgeTransformProp.ownColourB =>
       null,
     BridgeTransformProp.rotation ||
     BridgeTransformProp.rotationX ||

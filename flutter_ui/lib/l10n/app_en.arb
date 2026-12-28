@@ -15441,6 +15441,10 @@
   "@transformLinkAxes": {
     "description": "Entry in the menu opened by right-clicking the Scale row's name: one value box again, with edits holding the x to y ratio."
   },
+  "transformColour": "Colour",
+  "@transformColour": {
+    "description": "Transform row on a text layer or a solid: the colour of its letters or of the solid."
+  },
   "transformOpacity": "Opacity",
   "@transformOpacity": {
     "description": "How solid a layer is."

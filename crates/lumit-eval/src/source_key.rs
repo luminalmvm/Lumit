@@ -100,7 +100,20 @@ pub(super) fn feed_source(
             }
             Some(sd) => {
                 h.update(b"solid/");
-                for c in sd.colour.0 {
+                let colour = if layer.own_colour_is_plain() {
+                    sd.colour
+                } else {
+                    let context = Arc::new(ExpressionContext {
+                        document: doc.clone(),
+                        comp: Some(owner.id),
+                        layer: Some(layer.id),
+                        comp_time: own,
+                        current_depth: 0,
+                        inputs: None,
+                    });
+                    layer.shaded(sd.colour, &|p| p.value_at_with_context(lt, context.clone()))
+                };
+                for c in colour.0 {
                     h.update(&c.to_le_bytes());
                 }
                 h.update(&sd.width.to_le_bytes());
@@ -121,6 +134,7 @@ pub(super) fn feed_source(
                 current_depth: 0,
                 inputs: None,
             });
+            let shades = context.clone();
             let blend = document.resolved_blend(&context);
             let (line, spoken, [x, y]) = lumit_core::captions::show::spoken(document, context);
             h.update(line.as_bytes());
@@ -146,8 +160,17 @@ pub(super) fn feed_source(
                 h.update(&font);
             }
             feed_f64(h, document.size);
-            for c in document.fill.0 {
+            let fill = layer.shaded(document.fill, &|p| {
+                p.value_at_with_context(lt, shades.clone())
+            });
+            for c in fill.0 {
                 h.update(&c.to_le_bytes());
+            }
+            if !layer.own_colour_is_plain() {
+                h.update(b"fillstart/");
+                for c in layer.shaded(document.fill, &|p| p.value_at(0.0)).0 {
+                    h.update(&c.to_le_bytes());
+                }
             }
             // The style and the paragraph, once there is one. An unstyled
             // layer feeds nothing here and keeps the key it has always had.

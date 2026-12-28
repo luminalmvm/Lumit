@@ -174,6 +174,7 @@ List<TransformGroup> transformGroups({
   bool twoNode = false,
   BridgeLightSettings? light,
   BridgeMaterialSettings? material,
+  bool ownColour = false,
 }) {
   List<TransformGroup> pairRows(
     BridgeTransformPair pair,
@@ -437,6 +438,15 @@ List<TransformGroup> transformGroups({
       TransformAxis(BridgeTransformProp.opacity,
           suffix: '%', min: 0, max: 100, decimals: 0, speed: 0.5),
     ]),
+    if (ownColour)
+      TransformGroup(
+          l10n.transformColour,
+          const [
+            TransformAxis(BridgeTransformProp.ownColourR, min: 0),
+            TransformAxis(BridgeTransformProp.ownColourG, min: 0),
+            TransformAxis(BridgeTransformProp.ownColourB, min: 0),
+          ],
+          colour: true),
     // How a 3D layer takes the comp's lights, as After Effects has it. A null
     // has no picture to light, and a model's or a 3D shape's materials have
     // their own rows.
@@ -589,7 +599,8 @@ class TransformRowsFrb extends StatelessWidget {
         kind: kind,
         twoNode: twoNode,
         light: light,
-        material: material)) {
+        material: material,
+        ownColour: transform.ownColour != null)) {
       if (filter.isNotEmpty &&
           !engineLabel(group.label).toLowerCase().contains(filter)) {
         continue;
@@ -2113,6 +2124,7 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
           twoNode: e.info.camera?.twoNode ?? false,
           light: e.info.light,
           material: e.info.material,
+          ownColour: e.info.transform.ownColour != null,
         ))
           if (group.section == TransformSection.transform) group,
       ];
@@ -2280,6 +2292,9 @@ BridgeScalar read(BridgeTransform tf, BridgeTransformProp prop) =>
         tf.material?.grazingColourG ?? _noChannel,
       BridgeTransformProp.grazingColourB =>
         tf.material?.grazingColourB ?? _noChannel,
+      BridgeTransformProp.ownColourR => tf.ownColour?.r ?? _noChannel,
+      BridgeTransformProp.ownColourG => tf.ownColour?.g ?? _noChannel,
+      BridgeTransformProp.ownColourB => tf.ownColour?.b ?? _noChannel,
     };
 
 /// [values] written to [props] of [layer], unless its transform [tf] holds them
@@ -2316,6 +2331,7 @@ BridgeTransform writeScalar(
   final light = tf.light;
   final material = tf.material;
   final depth = tf.depth;
+  final own = tf.ownColour;
   return BridgeTransform(
     orient: tf.orient,
     curvedPath: tf.curvedPath,
@@ -2386,6 +2402,13 @@ BridgeTransform writeScalar(
                 pick(BridgeTransformProp.hazeNoiseSpeed, light.hazeNoiseSpeed),
             backgroundBlur:
                 pick(BridgeTransformProp.backgroundBlur, light.backgroundBlur),
+          ),
+    ownColour: own == null
+        ? null
+        : BridgeOwnColour(
+            r: pick(BridgeTransformProp.ownColourR, own.r),
+            g: pick(BridgeTransformProp.ownColourG, own.g),
+            b: pick(BridgeTransformProp.ownColourB, own.b),
           ),
     material: material == null
         ? null

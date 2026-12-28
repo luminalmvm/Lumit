@@ -55861,6 +55861,20 @@ impl SseDecode for crate::api::graph::BridgeOutputRef {
     }
 }
 
+impl SseDecode for crate::api::layer::BridgeOwnColour {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_r = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_g = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_b = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        return crate::api::layer::BridgeOwnColour {
+            r: var_r,
+            g: var_g,
+            b: var_b,
+        };
+    }
+}
+
 impl SseDecode for crate::api::project::BridgePackResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -60927,6 +60941,8 @@ impl SseDecode for crate::api::layer::BridgeTransform {
             <Option<crate::api::layer::BridgeMaterialChannels>>::sse_decode(deserializer);
         let mut var_depth =
             <Option<crate::api::layer::BridgeDepthChannels>>::sse_decode(deserializer);
+        let mut var_ownColour =
+            <Option<crate::api::layer::BridgeOwnColour>>::sse_decode(deserializer);
         return crate::api::layer::BridgeTransform {
             anchor_x: var_anchorX,
             anchor_y: var_anchorY,
@@ -60945,6 +60961,7 @@ impl SseDecode for crate::api::layer::BridgeTransform {
             light: var_light,
             material: var_material,
             depth: var_depth,
+            own_colour: var_ownColour,
         };
     }
 }
@@ -61024,6 +61041,9 @@ impl SseDecode for crate::api::layer::BridgeTransformProp {
             54 => crate::api::layer::BridgeTransformProp::GrazingColourR,
             55 => crate::api::layer::BridgeTransformProp::GrazingColourG,
             56 => crate::api::layer::BridgeTransformProp::GrazingColourB,
+            57 => crate::api::layer::BridgeTransformProp::OwnColourR,
+            58 => crate::api::layer::BridgeTransformProp::OwnColourG,
+            59 => crate::api::layer::BridgeTransformProp::OwnColourB,
             _ => unreachable!("Invalid variant for BridgeTransformProp: {}", inner),
         };
     }
@@ -65850,6 +65870,19 @@ impl SseDecode for Option<crate::api::otio::BridgeOtioImport> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::otio::BridgeOtioImport>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::layer::BridgeOwnColour> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::layer::BridgeOwnColour>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -78501,6 +78534,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::graph::BridgeOutputRef>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeOwnColour {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.r.into_into_dart().into_dart(),
+            self.g.into_into_dart().into_dart(),
+            self.b.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::layer::BridgeOwnColour
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgeOwnColour>
+    for crate::api::layer::BridgeOwnColour
+{
+    fn into_into_dart(self) -> crate::api::layer::BridgeOwnColour {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::project::BridgePackResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -84715,6 +84770,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeTransform {
             self.light.into_into_dart().into_dart(),
             self.material.into_into_dart().into_dart(),
             self.depth.into_into_dart().into_dart(),
+            self.own_colour.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -84813,6 +84869,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeTransformProp {
             Self::GrazingColourR => 54.into_dart(),
             Self::GrazingColourG => 55.into_dart(),
             Self::GrazingColourB => 56.into_dart(),
+            Self::OwnColourR => 57.into_dart(),
+            Self::OwnColourG => 58.into_dart(),
+            Self::OwnColourB => 59.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -91524,6 +91583,15 @@ impl SseEncode for crate::api::graph::BridgeOutputRef {
     }
 }
 
+impl SseEncode for crate::api::layer::BridgeOwnColour {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::effect::BridgeScalar>::sse_encode(self.r, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.g, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.b, serializer);
+    }
+}
+
 impl SseEncode for crate::api::project::BridgePackResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -95358,6 +95426,7 @@ impl SseEncode for crate::api::layer::BridgeTransform {
         <Option<crate::api::layer::BridgeLightChannels>>::sse_encode(self.light, serializer);
         <Option<crate::api::layer::BridgeMaterialChannels>>::sse_encode(self.material, serializer);
         <Option<crate::api::layer::BridgeDepthChannels>>::sse_encode(self.depth, serializer);
+        <Option<crate::api::layer::BridgeOwnColour>>::sse_encode(self.own_colour, serializer);
     }
 }
 
@@ -95440,6 +95509,9 @@ impl SseEncode for crate::api::layer::BridgeTransformProp {
                 crate::api::layer::BridgeTransformProp::GrazingColourR => 54,
                 crate::api::layer::BridgeTransformProp::GrazingColourG => 55,
                 crate::api::layer::BridgeTransformProp::GrazingColourB => 56,
+                crate::api::layer::BridgeTransformProp::OwnColourR => 57,
+                crate::api::layer::BridgeTransformProp::OwnColourG => 58,
+                crate::api::layer::BridgeTransformProp::OwnColourB => 59,
                 _ => {
                     unimplemented!("");
                 }
@@ -99145,6 +99217,16 @@ impl SseEncode for Option<crate::api::otio::BridgeOtioImport> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::otio::BridgeOtioImport>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::layer::BridgeOwnColour> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::layer::BridgeOwnColour>::sse_encode(value, serializer);
         }
     }
 }

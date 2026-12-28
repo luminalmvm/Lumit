@@ -1,7 +1,9 @@
 //! Layer settings on a solid layer: one layer, or every layer using the solid.
 
 use flutter_rust_bridge::frb;
-use lumit_core::model::{Document, LayerKind, ProjectItem};
+use lumit_core::anim::Animation;
+use lumit_core::model::own_colour::OWN_COLOUR;
+use lumit_core::model::{Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef};
 use lumit_core::ops::Op;
 use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
@@ -9,7 +11,8 @@ use uuid::Uuid;
 use crate::api::{
     assets::{linear_of, BridgeColourRgba, BridgeSolidDef},
     composition::CompositionReference,
-    layer::LayerReference,
+    effect::BridgeScalar,
+    layer::{BridgeOwnColour, BridgeTransform, BridgeTransformProp, LayerReference},
     worker_thread::{preview::RenderCompRequestWithPreview, WorkerRequest},
     BridgeError,
 };
@@ -35,6 +38,65 @@ fn users(doc: &Document, def: Uuid) -> u32 {
         }
     }
     n
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn put_base(colour: &mut LinearColour, channel: usize, value: &BridgeScalar) {
+    if let BridgeScalar::Static(v) = value.base_scalar() {
+        if v.is_finite() {
+            colour.0[channel] = (*v as f32).max(0.0);
+        }
+    }
+}
+
+#[frb(ignore)]
+pub(crate) fn own_colour_of(doc: &Document, layer: &Layer) -> Option<BridgeOwnColour> {
+    let LinearColour(base) = layer.own_colour(doc)?;
+    let read = |channel: usize| {
+        let mut p = layer.transform.own_colour[channel].clone();
+        if let Animation::Static(v) = p.animation.base_mut() {
+            *v = f64::from(base[channel]);
+        }
+        BridgeScalar::read_at(&p, layer.start_offset.0)
+    };
+    Some(BridgeOwnColour {
+        r: read(0),
+        g: read(1),
+        b: read(2),
+    })
+}
+
+#[frb(ignore)]
+pub(crate) fn stage_own_colour(
+    doc: &mut Document,
+    layer: &LayerReference,
+    transform: &BridgeTransform,
+) {
+    let Some(own) = &transform.own_colour else {
+        return;
+    };
+    let held = doc
+        .comp(layer.comp_id)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer.layer_id))
+        .and_then(|l| l.own_colour(doc));
+    let Some(was) = held else {
+        return;
+    };
+    let mut now = was;
+    for (i, value) in [&own.r, &own.g, &own.b].into_iter().enumerate() {
+        put_base(&mut now, i, value);
+    }
+    if now == was {
+        return;
+    }
+    let [r, g, b, a] = now.0.map(f64::from);
+    stage_solid(doc, layer, BridgeColourRgba { r, g, b, a }, false);
+    let staged = doc
+        .comp_mut(layer.comp_id)
+        .and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id));
+    if let Some(LayerKind::Text { document }) = staged.map(|l| &mut l.kind) {
+        document.fill = now;
+    }
 }
 
 impl LayerReference {
@@ -93,32 +155,86 @@ impl LayerReference {
         if (colour, width, height) == (old.colour, old.width, old.height) {
             return Ok(());
         }
-        let (folder, mut ops) = lumit_core::edits::ensure_auto_folder_ops(
-            &doc,
-            lumit_core::ops::AutoFolderKind::Solids,
-        );
-        let added = ops
-            .iter()
-            .filter(|o| matches!(o, Op::AddItem { .. }))
-            .count();
         let mut own = old.clone();
-        own.id = Uuid::now_v7();
         own.name = name;
         own.colour = colour;
         own.width = width;
         own.height = height;
+        self.commit(Op::Batch {
+            ops: self.own_solid_ops(&doc, own),
+        })
+    }
+
+    #[frb(ignore)]
+    fn own_solid_ops(&self, doc: &Document, mut own: SolidDef) -> Vec<Op> {
+        let (folder, mut ops) =
+            lumit_core::edits::ensure_auto_folder_ops(doc, lumit_core::ops::AutoFolderKind::Solids);
+        let added = ops
+            .iter()
+            .filter(|o| matches!(o, Op::AddItem { .. }))
+            .count();
+        own.id = Uuid::now_v7();
         let id = own.id;
         ops.push(Op::AddItem {
             index: doc.items.len() + added,
             item: Box::new(ProjectItem::Solid(own)),
         });
-        ops.push(lumit_core::edits::file_into_folder_op(&doc, folder, id));
+        ops.push(lumit_core::edits::file_into_folder_op(doc, folder, id));
         ops.push(Op::SetLayerKind {
             comp: self.comp_id,
             layer: self.layer_id,
             kind: Box::new(LayerKind::Solid { def: id }),
         });
-        self.commit(Op::Batch { ops })
+        ops
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn own_colour_ops(
+        &self,
+        layer: &Layer,
+        written: &[(BridgeTransformProp, BridgeScalar)],
+    ) -> Result<Vec<Op>, BridgeError> {
+        let doc = self.document()?;
+        let Some(was) = layer.own_colour(&doc) else {
+            return Ok(Vec::new());
+        };
+        let mut now = was;
+        for (prop, value) in written {
+            if let Some(i) = OWN_COLOUR.iter().position(|p| *p == prop.core()) {
+                put_base(&mut now, i, value);
+            }
+        }
+        if now == was {
+            return Ok(Vec::new());
+        }
+        Ok(match &layer.kind {
+            LayerKind::Text { document } => {
+                let mut document = document.clone();
+                document.fill = now;
+                vec![Op::SetTextDocument {
+                    comp: self.comp_id,
+                    layer: self.layer_id,
+                    document,
+                    graph: None,
+                }]
+            }
+            LayerKind::Solid { def } => {
+                let mut own = doc.solid(*def).ok_or(BridgeError::InvalidItem)?.clone();
+                own.colour = now;
+                if users(&doc, *def) > 1 {
+                    self.own_solid_ops(&doc, own)
+                } else {
+                    vec![Op::SetSolidDef {
+                        def: own.id,
+                        name: own.name,
+                        colour: own.colour,
+                        width: own.width,
+                        height: own.height,
+                    }]
+                }
+            }
+            _ => Vec::new(),
+        })
     }
 }
 
@@ -190,5 +306,72 @@ pub(crate) fn stage_solid(
         .and_then(|c| c.layers.iter_mut().find(|l| l.id == layer.layer_id))
     {
         l.kind = LayerKind::Solid { def: id };
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::api::effect::{BridgeAnimationLane, BridgeLaneBlend};
+
+    const PROPS: [BridgeTransformProp; 3] = [
+        BridgeTransformProp::OwnColourR,
+        BridgeTransformProp::OwnColourG,
+        BridgeTransformProp::OwnColourB,
+    ];
+
+    fn drawn(layer: &LayerReference) -> [f32; 4] {
+        let held = layer.item().unwrap();
+        let base = held.own_colour(&layer.document().unwrap()).unwrap();
+        held.shaded(base, &|p| p.value_at(0.0)).0
+    }
+
+    #[test]
+    fn a_shaded_layer_keeps_its_shade_when_its_own_colour_changes() {
+        let project = crate::api::state::LumitBridgeState::new_project(None).unwrap();
+        let comp = project.new_composition("Scene".into(), None).unwrap();
+        let shaded = comp.add_solid_layer(None).unwrap();
+        let LayerKind::Solid { def } = shaded.item().unwrap().kind else {
+            panic!("a solid layer")
+        };
+        let other = comp.add_solid_layer(None).unwrap();
+        other
+            .commit(Op::SetLayerKind {
+                comp: other.comp_id,
+                layer: other.layer_id,
+                kind: Box::new(LayerKind::Solid { def }),
+            })
+            .unwrap();
+        let text = comp.add_text_layer(None).unwrap();
+        for layer in [&shaded, &text] {
+            let own = layer.get_transform().unwrap().own_colour.unwrap();
+            let lane = BridgeAnimationLane {
+                id: Uuid::from_u128(7),
+                name: String::new(),
+                enabled: true,
+                linked: false,
+                blend: BridgeLaneBlend::Multiply,
+                value: BridgeScalar::Static(0.0),
+                weight: BridgeScalar::Static(50.0),
+            };
+            let lit = [own.r, own.g, own.b]
+                .map(|base| BridgeScalar::Layered(Box::new(base), vec![lane.clone()]));
+            let plain = drawn(layer);
+            layer
+                .set_transforms(PROPS.to_vec(), lit.to_vec(), None)
+                .unwrap();
+            assert_eq!(drawn(layer)[0], plain[0] * 0.5);
+
+            let before = drawn(layer);
+            let green = [0.0, 0.5, 0.0].map(BridgeScalar::Static);
+            layer
+                .set_transforms(PROPS.to_vec(), green.to_vec(), None)
+                .unwrap();
+            assert_eq!(drawn(layer), [0.0, 0.25, 0.0, 1.0]);
+            assert_eq!(drawn(&other), [1.0; 4]);
+            project.undo().unwrap();
+            assert_eq!(drawn(layer), before);
+        }
     }
 }

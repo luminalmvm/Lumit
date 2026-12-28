@@ -345,6 +345,7 @@ bool toggleTransformKeys(LumitState app, LumitUiState ui, String property) {
       twoNode: entry.info.camera?.twoNode ?? false,
       light: entry.info.light,
       material: entry.info.material,
+      ownColour: entry.info.transform.ownColour != null,
     )) {
       if (group.section == TransformSection.transform &&
           group.axes.first.prop.name.startsWith(property)) {

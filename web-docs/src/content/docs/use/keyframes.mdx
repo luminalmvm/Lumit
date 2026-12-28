@@ -83,7 +83,7 @@ A lane holds its first and last values beyond its keys. Expand it to edit **Weig
 ### Shade or light a colour
 
 A colour takes lanes too: a shape's fill, stroke or gradient, an effect's colour, a light's
-colour. Choose **+** after its name and a mode. The lane has a colour of its own, black until
+colour, a text layer's fill or a solid's colour. Choose **+** after its name and a mode. The lane has a colour of its own, black until
 you pick another.
 
 | Mode | What it does |
@@ -96,8 +96,11 @@ Multiply and Override start at 50% **Weight**. Raise it for more. Because the la
 whatever colour is above it, the same shade holds when that colour changes, by keyframes or
 through a [linked palette](/panels/palettes/#link-colours).
 
-A text layer's own fill and a solid's colour are not keyed properties and take no lanes. Add a
-**Fill** effect and use its colour.
+A text layer's fill and a solid's colour are the **Colour** row under
+[Transform](/use/transform/). The lanes belong to that layer, so other layers of the same
+solid keep theirs. Changing the row's own colour on a shared solid gives the layer a solid of
+its own. Once the row has keyframes, change the colour there: the fill in the Text panel and
+the colour in the solid settings no longer show.
 
 ## Move and delete
 

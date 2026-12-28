@@ -71,7 +71,7 @@ pub(crate) fn info<'a>(
                 .find(|l| l.id == p)
                 .map(|l| l.name.clone())
         }),
-        transform: BridgeTransform::read_layer(layer),
+        transform: BridgeTransform::read_layer(doc, layer),
         axis_modes: BridgeAxisModes::of(layer.transform.axis_modes),
         effects: layer
             .effects

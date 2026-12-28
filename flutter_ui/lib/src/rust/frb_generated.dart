@@ -46343,6 +46343,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeOwnColour dco_decode_box_autoadd_bridge_own_colour(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_own_colour(raw);
+  }
+
+  @protected
   BridgePalette dco_decode_box_autoadd_bridge_palette(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_palette(raw);
@@ -51854,6 +51860,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeOwnColour dco_decode_bridge_own_colour(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeOwnColour(
+      r: dco_decode_bridge_scalar(arr[0]),
+      g: dco_decode_bridge_scalar(arr[1]),
+      b: dco_decode_bridge_scalar(arr[2]),
+    );
+  }
+
+  @protected
   BridgePackResult dco_decode_bridge_pack_result(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -55436,8 +55455,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTransform dco_decode_bridge_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 17)
-      throw Exception('unexpected arr length: expect 17 but see ${arr.length}');
+    if (arr.length != 18)
+      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
     return BridgeTransform(
       anchorX: dco_decode_bridge_scalar(arr[0]),
       anchorY: dco_decode_bridge_scalar(arr[1]),
@@ -55456,6 +55475,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       light: dco_decode_opt_box_autoadd_bridge_light_channels(arr[14]),
       material: dco_decode_opt_box_autoadd_bridge_material_channels(arr[15]),
       depth: dco_decode_opt_box_autoadd_bridge_depth_channels(arr[16]),
+      ownColour: dco_decode_opt_box_autoadd_bridge_own_colour(arr[17]),
     );
   }
 
@@ -58145,6 +58165,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeOwnColour? dco_decode_opt_box_autoadd_bridge_own_colour(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_own_colour(raw);
+  }
+
+  @protected
   BridgeParticleCount? dco_decode_opt_box_autoadd_bridge_particle_count(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -60793,6 +60819,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_otio_import(deserializer));
+  }
+
+  @protected
+  BridgeOwnColour sse_decode_box_autoadd_bridge_own_colour(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_own_colour(deserializer));
   }
 
   @protected
@@ -66695,6 +66728,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeOwnColour sse_decode_bridge_own_colour(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_r = sse_decode_bridge_scalar(deserializer);
+    var var_g = sse_decode_bridge_scalar(deserializer);
+    var var_b = sse_decode_bridge_scalar(deserializer);
+    return BridgeOwnColour(r: var_r, g: var_g, b: var_b);
+  }
+
+  @protected
   BridgePackResult sse_decode_bridge_pack_result(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_path = sse_decode_String(deserializer);
@@ -70662,6 +70704,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_decode_opt_box_autoadd_bridge_material_channels(deserializer);
     var var_depth =
         sse_decode_opt_box_autoadd_bridge_depth_channels(deserializer);
+    var var_ownColour =
+        sse_decode_opt_box_autoadd_bridge_own_colour(deserializer);
     return BridgeTransform(
         anchorX: var_anchorX,
         anchorY: var_anchorY,
@@ -70679,7 +70723,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         camera: var_camera,
         light: var_light,
         material: var_material,
-        depth: var_depth);
+        depth: var_depth,
+        ownColour: var_ownColour);
   }
 
   @protected
@@ -75111,6 +75156,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeOwnColour? sse_decode_opt_box_autoadd_bridge_own_colour(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_own_colour(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeParticleCount? sse_decode_opt_box_autoadd_bridge_particle_count(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78180,6 +78237,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeOtioImport self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_otio_import(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_own_colour(
+      BridgeOwnColour self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_own_colour(self, serializer);
   }
 
   @protected
@@ -82767,6 +82831,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_own_colour(
+      BridgeOwnColour self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_scalar(self.r, serializer);
+    sse_encode_bridge_scalar(self.g, serializer);
+    sse_encode_bridge_scalar(self.b, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_pack_result(
       BridgePackResult self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -85815,6 +85888,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_box_autoadd_bridge_material_channels(
         self.material, serializer);
     sse_encode_opt_box_autoadd_bridge_depth_channels(self.depth, serializer);
+    sse_encode_opt_box_autoadd_bridge_own_colour(self.ownColour, serializer);
   }
 
   @protected
@@ -89410,6 +89484,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_otio_import(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_own_colour(
+      BridgeOwnColour? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_own_colour(self, serializer);
     }
   }
 

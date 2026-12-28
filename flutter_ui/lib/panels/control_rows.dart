@@ -193,6 +193,7 @@ BridgeRowRef? controlRowOfPath(String path, List<BridgeLayerEntry> layers) {
         twoNode: info.camera?.twoNode ?? false,
         light: info.light,
         material: info.material,
+        ownColour: info.transform.ownColour != null,
       )
           .where((g) => g.axes.first.prop.name == parts[2])
           .map((g) => transformControlRow(layer, g))

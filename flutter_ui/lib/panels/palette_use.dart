@@ -66,6 +66,11 @@ ColourSpot? _spotOf(GraphChannel channel) {
     };
     return slot == null ? null : ColourSpot(layer, target, item.id, slot);
   }
+  if (native.prop?.name.startsWith('ownColour') ?? false) {
+    return channel.entry.info.kind == BridgeLayerKind.text || target != null
+        ? ColourSpot(layer, target, layer.internallayerId, 'fill')
+        : null;
+  }
   return switch ((native.effect, native.param)) {
     (final effect?, final param?) =>
       ColourSpot(layer, target, effect.id, param.id),
@@ -102,6 +107,10 @@ ColourTargets colourTargets(LumitUiState ui) {
         }
         add('${contentsPath(id.toString())}/${item.id}/${ShapeValue.fillColour.name}');
       }
+    } else if (info.transform.ownColour case final own?
+        when [own.r, own.g, own.b]
+            .any((s) => s.baseCurve is! BridgeScalar_Static)) {
+      add('${transformPath(id.toString())}/${BridgeTransformProp.ownColourR.name}');
     } else if (info.kind == BridgeLayerKind.text) {
       texts.add(ColourSpot(layer, artwork, id, 'fill'));
     } else if (info.solidSource case final solid? when artwork == null) {

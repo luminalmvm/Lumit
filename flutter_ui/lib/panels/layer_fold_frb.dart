@@ -1646,6 +1646,10 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
 double? transformDefault(BridgeTransformProp prop, double w, double h) =>
     switch (prop) {
       BridgeTransformProp.anchorX || BridgeTransformProp.anchorY => null,
+      BridgeTransformProp.ownColourR ||
+      BridgeTransformProp.ownColourG ||
+      BridgeTransformProp.ownColourB =>
+        null,
       BridgeTransformProp.positionX => w > 0 ? w / 2 : null,
       BridgeTransformProp.positionY => h > 0 ? h / 2 : null,
       BridgeTransformProp.positionZ ||
@@ -3625,6 +3629,7 @@ List<LayerFoldRow> layerFoldRows({
     twoNode: info.camera?.twoNode ?? false,
     light: info.light,
     material: info.material,
+    ownColour: info.transform.ownColour != null,
   );
   // A pair split after it was revealed keeps the reveal: its other axis has no
   // path of its own in [open], but its sibling's is.

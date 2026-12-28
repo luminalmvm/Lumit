@@ -101,9 +101,16 @@ impl Found<'_> {
 
     fn layer(&mut self, layer: &Layer, t: f64) {
         match &layer.kind {
-            LayerKind::Solid { def } => self.item(*def, t),
+            LayerKind::Solid { def } if layer.own_colour_is_plain() => self.item(*def, t),
+            LayerKind::Solid { .. } => {
+                if let Some(base) = layer.own_colour(self.doc) {
+                    self.linear(layer.shaded(base, &|p| p.value_at(t)));
+                }
+            }
             LayerKind::Precomp { comp } => self.item(*comp, t),
-            LayerKind::Text { document } => self.text(document),
+            LayerKind::Text { document } => {
+                self.text(document, layer.shaded(document.fill, &|p| p.value_at(t)));
+            }
             LayerKind::Shape { contents } => {
                 for item in modifier::items(contents) {
                     self.shape(item, t);
@@ -130,10 +137,10 @@ impl Found<'_> {
         }
     }
 
-    fn text(&mut self, document: &TextDocument) {
+    fn text(&mut self, document: &TextDocument, fill: LinearColour) {
         let style = &document.style;
         for (on, colour) in [
-            (style.fill_on, document.fill),
+            (style.fill_on, fill),
             (style.stroke_on, style.stroke),
             (style.plate_on, style.plate),
         ] {

@@ -55,6 +55,7 @@ import 'transform_rows_frb.dart';
         twoNode: info.camera?.twoNode ?? false,
         light: info.light,
         material: info.material,
+        ownColour: info.transform.ownColour != null,
       );
       for (final group in groups) {
         if (group.axes.any((axis) => axis.prop == row.props.first)) {

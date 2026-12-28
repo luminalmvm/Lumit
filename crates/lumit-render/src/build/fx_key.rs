@@ -46,7 +46,11 @@ fn fx_input_key(
         LayerKind::Solid { def } => {
             let sd = doc.solid(*def)?;
             h.update(b"solid/");
-            for ch in sd.colour.0 {
+            let own = &layer.transform.own_colour;
+            if own.iter().any(|p| p.animation.has_expression()) {
+                return None;
+            }
+            for ch in layer.shaded(sd.colour, &|p| p.value_at(lt)).0 {
                 h.update(&ch.to_le_bytes());
             }
             h.update(&sd.width.to_le_bytes());

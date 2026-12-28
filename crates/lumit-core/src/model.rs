@@ -16,6 +16,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
+pub mod own_colour;
 mod parameters;
 pub mod parent_placement;
 mod places;
@@ -620,6 +621,11 @@ pub struct TransformGroup {
         skip_serializing_if = "Material::is_legacy"
     )]
     pub material: Box<Material>,
+    #[serde(
+        default = "own_colour::unset",
+        skip_serializing_if = "own_colour::is_unset"
+    )]
+    pub own_colour: Box<[Property; 3]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -778,6 +784,7 @@ impl Default for TransformGroup {
             opacity: Property::fixed(100.0),
             axis_modes: AxisModes::default(),
             material: Box::default(),
+            own_colour: own_colour::unset(),
             extra: serde_json::Map::new(),
         }
     }
@@ -852,6 +859,9 @@ pub enum TransformProp {
     GrazingColourR,
     GrazingColourG,
     GrazingColourB,
+    OwnColourR,
+    OwnColourG,
+    OwnColourB,
 }
 
 fn zero3() -> [Property; 3] {
@@ -1167,6 +1177,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &self.orientation[2],
             TransformProp::AnchorZ => &self.anchor_z,
             TransformProp::ScaleZ => &self.scale_z,
+            TransformProp::OwnColourR => &self.own_colour[0],
+            TransformProp::OwnColourG => &self.own_colour[1],
+            TransformProp::OwnColourB => &self.own_colour[2],
             _ => return self.material.get(prop),
         })
     }
@@ -1189,6 +1202,9 @@ impl TransformGroup {
             TransformProp::OrientationZ => &mut self.orientation[2],
             TransformProp::AnchorZ => &mut self.anchor_z,
             TransformProp::ScaleZ => &mut self.scale_z,
+            TransformProp::OwnColourR => &mut self.own_colour[0],
+            TransformProp::OwnColourG => &mut self.own_colour[1],
+            TransformProp::OwnColourB => &mut self.own_colour[2],
             _ => return self.material.get_mut(prop),
         })
     }

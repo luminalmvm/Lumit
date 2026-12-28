@@ -69,7 +69,12 @@ fn held<'a>(layer: &'a mut Layer, owner: Uuid, slot: &str) -> Option<Held<'a>> {
             return None;
         };
         return match slot {
-            "fill" => Some(Held::Plain(&mut document.fill)),
+            "fill" => layer
+                .transform
+                .own_colour
+                .iter()
+                .all(|p| matches!(p.animation.base(), Animation::Static(_)))
+                .then_some(Held::Plain(&mut document.fill)),
             "stroke" => Some(Held::Plain(&mut document.style.stroke)),
             _ => None,
         };
