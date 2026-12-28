@@ -158,8 +158,12 @@ fn undo_works_once_a_bus_is_gone_and_the_comp_is_shorter() {
     bus.audio_only = true;
     let mut voice = test_layer(Uuid::now_v7());
     voice.audio_routes.output = Some(bus.id);
-    let (bus_id, voice_id) = (bus.id, voice.id);
-    comp.layers = vec![bus, voice];
+    let effect = crate::fx::builtins::instantiate("audio_compressor").unwrap();
+    let key = test_layer(Uuid::now_v7());
+    voice.audio_routes.set_sidechain(effect.id, Some(key.id));
+    voice.effects.push(effect);
+    let (bus_id, key_id, voice_id) = (bus.id, key.id, voice.id);
+    comp.layers = vec![bus, key, voice];
     let mut doc = Document::new();
     doc.items
         .push(ProjectItem::Composition(comp.clone().into()));
@@ -169,6 +173,10 @@ fn undo_works_once_a_bus_is_gone_and_the_comp_is_shorter() {
         Op::RemoveLayer {
             comp: comp_id,
             layer: bus_id,
+        },
+        Op::RemoveLayer {
+            comp: comp_id,
+            layer: key_id,
         },
         Op::SetLayerRoutes {
             comp: comp_id,
