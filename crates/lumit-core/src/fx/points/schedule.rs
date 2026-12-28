@@ -92,7 +92,7 @@ impl Schedule {
     ///
     /// O(frames since the in point) of scalar arithmetic — a 60 s comp at
     /// 60 fps is 3 600 iterations, microseconds — and a pure function of its
-    /// inputs, which is what lets a caller cache it ([`ScheduleCache`]).
+    /// inputs.
     pub fn scan(
         dt: f64,
         upto_frame: i64,
@@ -543,10 +543,6 @@ pub struct PointsSchedule {
     /// distance in. Only the points effects a stack ends on are given any,
     /// and it is nought on every other layer.
     pub grow: [u32; 2],
-    /// The particles a Particulate that walks got to, in px@comp
-    /// ([`stepped`]). The card draws these instead of working its own
-    /// out from `schedule`. `None` everywhere else.
-    pub stepped: Option<PointsStream>,
     pub trails: Option<trails::Trails>,
     /// For a Clone deformer: the copies the Clone to points above stamped, as
     /// outlines, px@comp. Only the first Vector deformer under a Clone to
@@ -567,30 +563,6 @@ pub struct TextGlyph {
     /// Which word it is in and which line it is on, counted from 0.
     pub word: u32,
     pub line: u32,
-}
-
-/// One producer's cached birth scan (particulate.md §3.1,
-/// points-stream.md §3.3).
-///
-/// A single slot, because that is the shape both callers want: Particulate
-/// re-scans when its own rate curve or timing changes, and the driver walk
-/// memoises one stream per producer within one frame's walk. The key is the
-/// caller's — a hash of exactly the scan's inputs (the rate track, the in
-/// point, the comp rate) — and a key that changes is a scan that runs again.
-#[derive(Debug, Default)]
-pub struct ScheduleCache {
-    key: Option<u64>,
-    schedule: Schedule,
-}
-
-impl ScheduleCache {
-    pub fn get_or_scan(&mut self, key: u64, scan: impl FnOnce() -> Schedule) -> &Schedule {
-        if self.key != Some(key) {
-            self.schedule = scan();
-            self.key = Some(key);
-        }
-        &self.schedule
-    }
 }
 
 #[cfg(test)]

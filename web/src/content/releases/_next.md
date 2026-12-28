@@ -208,4 +208,5 @@ section below, and when the release note is written the lines move into it.
 - Motion blur keeps its blur on a layer's last frame, where that frame came out sharp.
 - Depth points with **Density** below 100 keep their cover in an export smaller than the composition, where they thinned out.
 - The points of Scatter and Emit from image keep their places on the layer below an effect that spreads the picture, such as a Glow or a Drop shadow with keyframes. They moved with it, so they can sit elsewhere.
+- Every 3D layer that casts a shadow now has one, where a run of 3D layers with more than 16 of them left some out. Scenes with more than 16 can gain shadows on layers, on models and in the haze.
 - Points along path, Contour points, Intersection points and Particulate's path emitter stay on their path below an effect that extends the picture, such as Glow or Drop shadow, where they drew away from it. The points of Scatter and Emit from image hold still there, where they slid as the picture grew.

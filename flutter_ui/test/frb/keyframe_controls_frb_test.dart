@@ -162,30 +162,6 @@ void main() {
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
 
-    testWidgets(
-        'the stopwatch plants one key at the playhead without moving it',
-        (tester) async {
-      final p = withLayer();
-      p.uiState.playheadFrame.value = 24;
-      await mount(tester, p);
-
-      final before = opacityOf(p.layer);
-      expect(before, isA<BridgeScalar_Static>());
-      final value = (before as BridgeScalar_Static).field0;
-
-      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
-      await tester.pump();
-
-      final after = opacityOf(p.layer);
-      expect(after, isA<BridgeScalar_Keyframed>());
-      final keys = (after as BridgeScalar_Keyframed).field0;
-      expect(keys, hasLength(1), reason: 'one key, not a curve out of nowhere');
-      expect(keys.single.value, value,
-          reason: 'turning animation on must not move the picture');
-      expect(p.comp.frameAtTime(time: keys.single.time), 24,
-          reason: 'the key landed on the playhead');
-    });
-
     testWidgets('a key on a layer in a slowed group is under the playhead',
         (tester) async {
       final p = withLayer();

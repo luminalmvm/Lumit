@@ -164,8 +164,6 @@ struct Tricks {
     /// arrive from it. Whatever the others append meanwhile is in first.
     slow: HashMap<u64, Duration>,
     fetched: HashMap<u64, u32>,
-    /// Far from the server: how long each of its appends is in coming.
-    far: HashMap<u64, Duration>,
     /// What the server says became of whatever an access opened, to
     /// whoever asks by it.
     gone: HashMap<String, &'static str>,
@@ -389,10 +387,6 @@ impl Stand {
             let slow = self.tricks.lock().slow.get(&token).copied();
             if let Some(a_kilobyte) = slow.filter(|_| kind == APPEND) {
                 thread::sleep(a_kilobyte * (bytes.len() >> 10) as u32);
-            }
-            let far = self.tricks.lock().far.get(&token).copied();
-            if let Some(far) = far.filter(|_| kind == APPEND) {
-                thread::sleep(far);
             }
             let cut = self.tricks.lock().cut.get(&token).copied();
             if cut.is_some_and(|cut| kind == APPEND && bytes.len() > cut) {

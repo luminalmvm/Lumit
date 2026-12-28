@@ -92,11 +92,6 @@ lumit-gpu = { path = ".", features = ["test-fixtures"] }
 lumit-scene = { path = "../lumit-scene", features = ["test-fixtures"] }
 # The CPU oracle the WGSL kernels are held to (docs/08 §1.6).
 lumit-core = { path = "../lumit-core" }
-# The walking-skeleton proof that the eval executor drives these kernels
-# through the 05 §1.1 trait seams (tests/exec_skeleton.rs). Dev-only: the
-# production dependency direction stays eval-independent-of-gpu.
-lumit-eval = { path = "../lumit-eval" }
-uuid = { version = "1", features = ["v7"] }
 # Building shader-graph fixtures (tests/custom_shader.rs) — the node settings
 # bag is a serde_json map in the document's own shape.
 serde_json = "1"

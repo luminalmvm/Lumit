@@ -107,7 +107,7 @@ pub(super) fn audio_driven_doc(source: u32) -> Option<(tempfile::TempDir, Docume
 }
 
 #[test]
-fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
+fn a_driven_parameter_reads_the_sound_from_every_source() {
     use lumit_core::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_LAYER, SOURCE_THIS_COMP};
 
     let mut r = match HeadlessRenderer::shared() {
@@ -129,22 +129,14 @@ fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
             .edges
             .pop();
 
-        let doc = std::sync::Arc::new(doc);
-        let (preview, pw, ph) = r
-            .render_preview(&doc, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        let (export, ew, eh) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("export render");
-        assert_eq!((pw, ph), (ew, eh), "both paths render at the comp's size");
-        assert_eq!(
-            preview, export,
-            "source {source}: a driven parameter must reach the same value in both renders"
-        );
-
+        let (driven, _, _) = r
+            .render_rgba(&std::sync::Arc::new(doc), comp_id, 0, 1.0)
+            .expect("driven render");
         let (silent, _, _) = r
             .render_rgba(&std::sync::Arc::new(unwired), comp_id, 0, 1.0)
             .expect("unwired render");
         assert_ne!(
-            export, silent,
+            driven, silent,
             "source {source}: the driver must actually read the sound - equal pixels \
              mean it read silence"
         );

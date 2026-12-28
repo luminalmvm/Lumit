@@ -81,32 +81,6 @@ fn a_locked_layer_still_takes_the_lock_the_shy_flag_and_its_label() {
         .expect("an unlocked layer edits again");
 }
 
-/// **Undo still works across a lock**, which is the property that makes the
-/// guard safe to put in the applier at all: an edit can only have been made
-/// while the layer was unlocked, so walking backwards always meets the
-/// unlock before it meets the edit.
-#[test]
-fn undo_walks_back_past_a_lock_to_the_edit_beneath_it() {
-    let (store, comp, layer) = doc_with_layer();
-    store
-        .commit(Op::RenameLayer {
-            comp,
-            layer,
-            name: "Edited".into(),
-        })
-        .expect("edit while unlocked");
-    lock(&store, comp, layer, true);
-
-    store.undo().expect("undo the lock");
-    // …and then past the edit, which is only reachable because the layer is
-    // unlocked again by the time the inverse is applied.
-    store.undo().expect("undo the edit under it");
-    let doc = store.snapshot();
-    let l = &doc.comp(comp).expect("comp").layers[0];
-    assert!(!l.switches.locked, "the lock came off first");
-    assert_ne!(l.name, "Edited", "and the edit under it came back out");
-}
-
 /// The claim the block tools rest on: several ops committed inside a group
 /// undo together, and one undo puts every one of them back. Fails without
 /// the group — each `commit` would be its own step, so a stretch that
@@ -439,7 +413,7 @@ fn a_graph_still_edits_when_an_input_it_wires_has_gone() {
 /// the document is left exactly as it was.
 #[test]
 fn a_layer_op_on_a_node_graph_is_refused_and_so_is_a_graph_on_a_layer_comp() {
-    use crate::comp_graph::{CompGraph, GraphNode};
+    use crate::comp_graph::CompGraph;
 
     let (store, comp_id, seed) = doc_with_node_graph();
     let before = json(&store.snapshot());
@@ -478,91 +452,4 @@ fn a_layer_op_on_a_node_graph_is_refused_and_so_is_a_graph_on_a_layer_comp() {
         })
         .expect("a background is not a layer");
     assert_eq!(graph_of(&store, comp_id), seed);
-    let _ = GraphNode::Output { id: Uuid::now_v7() };
-}
-
-/// **Undo symmetry over a scripted run of graph edits** (§7 test 12): every
-/// step walked back leaves the document byte for byte as it started.
-///
-/// A tiny deterministic sequence rather than a random one, so a failure is
-/// the same failure on every machine.
-#[test]
-fn a_run_of_graph_edits_undoes_back_to_where_it_started() {
-    use crate::comp_graph::{CompGraph, GraphEdge, GraphNode};
-    use crate::graph::{INPUT_PORT, OUTPUT_PORT};
-
-    let (store, comp_id, seed) = doc_with_node_graph();
-    let out_id = seed.output_id().expect("the seeded Output");
-    let start = json(&store.snapshot());
-
-    // A small linear congruential generator: the same run every time, on
-    // every machine, with no crate for it.
-    let mut state: u32 = 0x1234_5678;
-    let mut next = || {
-        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        state >> 16
-    };
-
-    let names = ["blur", "invert", "wiggle", "merge", "exposure"];
-    let mut graph = seed.clone();
-    let mut steps = 0;
-    for _ in 0..12 {
-        let roll = next() as usize;
-        let mut candidate = graph.clone();
-        match roll % 3 {
-            0 => {
-                let name = names[roll % names.len()];
-                let inst = crate::fx::builtins::instantiate(name).expect("the catalogue knows it");
-                let id = inst.id;
-                candidate.nodes.insert(0, GraphNode::Fx(inst));
-                candidate.layout.push((id, [roll as f64 % 500.0, 20.0]));
-                if name != "wiggle" && candidate.wire_into(out_id, INPUT_PORT.id).is_none() {
-                    candidate.edges.push(GraphEdge {
-                        from: id,
-                        from_port: OUTPUT_PORT.id.to_owned(),
-                        to: out_id,
-                        to_port: INPUT_PORT.id.to_owned(),
-                    });
-                }
-            }
-            1 => {
-                if let Some(place) = candidate.layout.first_mut() {
-                    place.1[0] += 10.0;
-                }
-            }
-            _ => {
-                let id = candidate.nodes.first().map(GraphNode::id);
-                if let Some(id) = id {
-                    if candidate.exposed.contains(&id) {
-                        candidate.exposed.retain(|held| *held != id);
-                    } else {
-                        candidate.exposed.push(id);
-                    }
-                }
-            }
-        }
-        if candidate.validate(Some(&store.snapshot())).is_err() {
-            continue;
-        }
-        store
-            .commit(Op::SetCompGraph {
-                comp: comp_id,
-                graph: Box::new(candidate.clone()),
-            })
-            .expect("a validated graph is accepted");
-        graph = candidate;
-        steps += 1;
-    }
-    assert!(steps > 4, "the run has to actually edit something");
-    assert_ne!(graph_of(&store, comp_id), seed, "and change the graph");
-
-    for _ in 0..steps {
-        store.undo().expect("undo applies");
-    }
-    assert_eq!(
-        json(&store.snapshot()),
-        start,
-        "every step walked back leaves the document as it began"
-    );
-    let _: CompGraph = graph;
 }

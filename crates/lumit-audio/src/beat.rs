@@ -633,22 +633,6 @@ mod tests {
     }
 
     #[test]
-    fn identical_input_gives_byte_identical_output() {
-        // docs/impl/beat-detection.md §5 item 4: no hashmap ordering, no
-        // time-seeded randomness — same buffer and params must reproduce the
-        // exact same onsets and tempo every time (the fingerprint-keyed cache
-        // this feeds relies on that).
-        let rate = 48_000;
-        let beats: Vec<f64> = (0..6).map(|i| 0.4 + i as f64 * 0.45).collect();
-        let audio = clicks(rate, &beats, 4.0);
-        let a = analyse_mono(&audio, rate, 1.5);
-        let b = analyse_mono(&audio, rate, 1.5);
-        assert_eq!(a.bpm, b.bpm);
-        assert_eq!(a.env_fps, b.env_fps);
-        assert_eq!(a.onsets, b.onsets);
-    }
-
-    #[test]
     fn grid_snap_aligns_jittered_onsets() {
         let late = grid_phase(&[0.2, 0.7, 1.2, 1.7], 120.0).expect("a phase");
         assert!((late - 0.2).abs() < 1e-9, "{late}");

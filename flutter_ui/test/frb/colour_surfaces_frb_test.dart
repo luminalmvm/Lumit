@@ -36,8 +36,7 @@ import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
 /// A small, complete config: four spaces, one display with one view, and the
-/// roles the resolution walk reads. The same fixture `colour_seam_frb_test`
-/// uses, so the two files agree about what "loaded" looks like.
+/// roles the resolution walk reads.
 const _config = '''
 ocio_profile_version: 1
 roles:

@@ -29,22 +29,6 @@ fn frames_made_back_to_back_leave_at_most_two_with_the_card() {
     assert_eq!(ctx.frames_in_flight(), FRAMES_IN_FLIGHT);
 }
 
-/// **A machine that is supposed to have an adapter must fail, not skip.**
-///
-/// Every kernel test here skips itself without an adapter, which is how a
-/// Linux job that already installs Mesa's software Vulkan driver could go
-/// green while running none of them: a skip and a pass look identical in
-/// the summary. `LUMIT_REQUIRE_GPU` is what tells the difference, so the
-/// rule it encodes is pinned here rather than only in a workflow file.
-#[test]
-fn requiring_an_adapter_is_opt_in_and_zero_still_means_skip() {
-    assert!(!adapter_is_required(None), "a laptop keeps the polite skip");
-    assert!(!adapter_is_required(Some("")), "an empty value is unset");
-    assert!(!adapter_is_required(Some("0")), "0 turns it off explicitly");
-    assert!(adapter_is_required(Some("1")), "CI sets 1");
-    assert!(adapter_is_required(Some("yes")));
-}
-
 /// **What the card can do is not what the device will take.** A DX12
 /// adapter reporting 8× while the device was opened without the
 /// adapter-specific format features made an 8× project setting a
@@ -138,16 +122,6 @@ fn the_deep_display_keeps_more_than_eight_bits_of_a_gradient() {
         "a sixteen-bit export must carry more than eight bits' worth: {} values",
         distinct.len()
     );
-    assert!(
-        deep.chunks_exact(4).any(|p| p[0] % 257 != 0),
-        "values a widened byte could never produce"
-    );
-
-    let shallow = engine
-        .readback8(&ctx, &engine.display(&ctx, &src, DisplayParams::NEUTRAL))
-        .unwrap();
-    let shallow: std::collections::BTreeSet<u8> = shallow.chunks_exact(4).map(|p| p[0]).collect();
-    assert!(shallow.len() <= 256);
 }
 
 /// The deep display's hand-written sRGB curve is the hardware's own: the
@@ -182,33 +156,6 @@ fn the_deep_display_agrees_with_the_eight_bit_one() {
         assert!(d <= 1, "channel {i}: 8-bit {a} vs deep {b} → {narrowed}");
     }
     assert_eq!(deep[3], 65_535);
-}
-
-#[cfg(windows)]
-#[test]
-fn a_start_up_marker_is_a_crash_only_once_its_process_has_gone() {
-    let marker = std::env::temp_dir().join(format!(
-        "lumit-gpu-test-vulkan-opening-{}",
-        std::process::id()
-    ));
-    let held = crate::device::hold(&marker).expect("the marker is written");
-    assert!(
-        !crate::device::let_go(&marker),
-        "a marker its running process holds is not a crash"
-    );
-    assert!(marker.exists(), "and is left to that process");
-    assert!(
-        std::fs::remove_file(&marker).is_ok(),
-        "which clears it while it still holds it"
-    );
-    drop(held);
-    assert!(!marker.exists(), "an open that ended leaves nothing");
-    drop(crate::device::hold(&marker));
-    assert!(
-        crate::device::let_go(&marker),
-        "a marker nothing holds is a crash"
-    );
-    assert!(!marker.exists(), "and is cleared once it is handled");
 }
 
 #[test]

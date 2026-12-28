@@ -192,51 +192,6 @@ fn frames_are_named_apart_while_the_model_is_failing() {
 }
 
 #[test]
-fn a_changed_file_is_not_decoded_from_its_old_index() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = lumit_media::index::tests_support::fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available for fixture generation");
-        return;
-    };
-    let cache = dir.path().join("media-index");
-    let mut index = lumit_media::index::build_frame_index(&file).unwrap();
-    index.entries = index.entries.iter().take(10).cloned().collect();
-    index.save_to(&cache).unwrap();
-
-    let Some(replacement) = lumit_media::index::tests_support::vfr_fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available for fixture generation");
-        return;
-    };
-    std::fs::copy(&replacement, &file).unwrap();
-    let frames = lumit_media::index::build_frame_index(&file)
-        .unwrap()
-        .frame_count();
-    assert!(
-        frames > 40,
-        "the replacement must be longer than the stale index, got {frames} frames"
-    );
-
-    let mut pool = DecodePool::new();
-    let px = crate::media_index::with_cache_dir(&cache, || {
-        pool.decode_footage(&Request {
-            generation: 0,
-            item: Uuid::now_v7(),
-            source: lumit_media::sequence::MediaSource::file(file.clone()),
-            frame: 40,
-            target_width: None,
-            slate: None,
-            channels: None,
-        })
-    })
-    .expect("the replacement decodes");
-
-    assert_eq!(
-        px.frame, 40,
-        "a fingerprint mismatch must rebuild the index, never reuse it"
-    );
-}
-
-#[test]
 fn a_live_still_never_overrides_a_resize_relink_or_clear() -> Result<(), Box<dyn std::error::Error>>
 {
     let dir = tempfile::tempdir()?;

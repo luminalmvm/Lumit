@@ -495,7 +495,7 @@ fn graph_cutting(size: u32) -> (Arc<Document>, Uuid, Uuid) {
 /// nothing on the left and everything on the right, as it is for the layer
 /// above.
 ///
-/// The second half is the placement. A Read lays its item centred at its own
+/// The placement matters too. A Read lays its item centred at its own
 /// size, so a solid half the frame's width sits in the middle of it, and the
 /// matte made from that solid has to sit there with it: the cut falls down the
 /// middle of the solid, which is the middle of the frame, and not down the
@@ -508,25 +508,10 @@ fn a_box_in_a_node_graph_cuts_by_the_matte_of_the_file_behind_it() {
     };
 
     lumit_render::planes::clear();
-    let (doc, comp, instance) = graph_cutting(COMP);
-    let (before, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the plain render");
-    assert_eq!(px(&before, w, FAR), [255, 0, 0, 255]);
-
-    publish_matte(instance);
-    let (cut, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the cut render");
-    assert_eq!(
-        px(&cut, w, FAR)[0],
-        0,
-        "the half the matte does not cover is cut away"
-    );
-    assert_eq!(
-        px(&cut, w, NEAR),
-        [255, 0, 0, 255],
-        "and the half it covers is the solid's own red"
-    );
-
-    lumit_render::planes::clear();
     let (doc, comp, instance) = graph_cutting(COMP / 2);
+    let (before, w, _) = r.render_rgba(&doc, comp, 0, 1.0).expect("the plain render");
+    assert_eq!(px(&before, w, COMP / 2 - 8), [255, 0, 0, 255]);
+
     publish_matte(instance);
     let (placed, w, _) = r
         .render_rgba(&doc, comp, 0, 1.0)

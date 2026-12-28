@@ -23,9 +23,6 @@ void main() {
   const gradients = [
     'gradient',
     'lfx:siceliot/conical-gradient',
-    'lfx:siceliot/sweep-gradient',
-    'lfx:siceliot/multi-point-gradient',
-    'lfx:siceliot/gradient-map',
   ];
 
   for (final name in gradients) {

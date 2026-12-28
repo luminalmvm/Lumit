@@ -141,6 +141,3 @@ void main() {
 
   }, skip: !engineAvailable);
 }
-
-extension on Color {
-}
