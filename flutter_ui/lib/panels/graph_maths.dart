@@ -1836,7 +1836,8 @@ List<BridgeKeyframe> envelopeStretchedOnto(
   final shapes = <SpeedCurve>[];
   for (var i = 0; i < source.length; i++) {
     final time = timeAt(
-        (rationalSeconds(source[i].time) - from) / length * seconds);
+        (rationalSeconds(source[i].time) - from) / length * seconds +
+            math.min(from, 0));
     // A short clip can round two points onto one time. The later goes, but
     // never the clip's own end, which takes the place of the one before it.
     if (keys.isNotEmpty &&
