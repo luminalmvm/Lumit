@@ -89,12 +89,7 @@ pub(crate) fn with_ids(
         })
         .collect();
     for (id, copy) in &copies {
-        if let Some(label) = doc.item_labels.get(id) {
-            ops.push(Op::SetItemLabel {
-                id: *copy,
-                label: *label,
-            });
-        }
+        ops.extend(crate::edits::item_notes(doc, *id, *copy));
     }
     for (folder, children) in folders {
         ops.push(Op::SetFolderChildren { folder, children });

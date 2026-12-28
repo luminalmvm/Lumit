@@ -125,9 +125,8 @@ impl Span {
     fn ms(&self, data: &[u8], period: f32) -> f32 {
         let tick = |index: u32| {
             let offset = index as usize * 8;
-            Some(u64::from_le_bytes(
-                data.get(offset..offset + 8)?.try_into().ok()?,
-            ))
+            let at = u64::from_le_bytes(data.get(offset..offset + 8)?.try_into().ok()?);
+            (at != 0 && at != u64::MAX).then_some(at)
         };
         let elapsed = self.ticks.and_then(|(a, b)| tick(b)?.checked_sub(tick(a)?));
         self.cpu_ms
@@ -243,5 +242,65 @@ impl Pending {
         self.report.total_ms += (total - *stage).max(0.0);
         *stage = stage.max(total);
         self.report
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_stamp_leaves_the_time_measured_on_the_processor() {
+        let ms = |stamps: [u64; 2]| {
+            let span = Span {
+                cpu_ms: 3.0,
+                ticks: Some((0, 1)),
+            };
+            span.ms(&stamps.map(u64::to_le_bytes).concat(), 1.0)
+        };
+        let now = 522_000_000_000_000;
+        assert_eq!(ms([now, now + 8_000_000]), 8.0);
+        for missing in [0, u64::MAX] {
+            assert_eq!(ms([missing, now]), 3.0);
+            assert_eq!(ms([now, missing]), 3.0);
+        }
+    }
+
+    #[test]
+    fn stamps_with_nothing_drawn_between_them_are_all_written() {
+        const STAMPS: u32 = 8;
+        let Some(gpu) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        if !supported(&gpu) {
+            return;
+        }
+        let clock = Clock::default();
+        clock.set.get_or_init(|| {
+            let set = gpu.device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: None,
+                ty: wgpu::QueryType::Timestamp,
+                count: STAMPS,
+            });
+            (set, STAMPS)
+        });
+        gpu.in_one_go(|| {
+            for _ in 0..STAMPS {
+                clock.stamp(&gpu).unwrap();
+            }
+            clock.resolve(&gpu);
+        });
+        let result = clock.result.get().unwrap();
+        result
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device.poll(wgpu::Maintain::Wait);
+        let view = result.slice(..).get_mapped_range();
+        let stamps: Vec<u64> = (view.chunks_exact(8))
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        assert!(stamps[0] != 0 && stamps.is_sorted(), "{stamps:?}");
     }
 }

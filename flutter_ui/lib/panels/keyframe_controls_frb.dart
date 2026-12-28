@@ -58,14 +58,14 @@ void editPickedKeys(Set<int> picked, bool typed, VoidCallback edit) =>
         : runZoned(edit, zoneValues: {_picked: (keys: picked, typed: typed)});
 
 class RowPlayhead extends InheritedWidget {
-  final ValueNotifier<int> frame;
+  final ValueListenable<int> frame;
   const RowPlayhead({super.key, required this.frame, required super.child});
 
   @override
   bool updateShouldNotify(RowPlayhead old) => false;
 }
 
-ValueNotifier<int> rowPlayhead(BuildContext context) =>
+ValueListenable<int> rowPlayhead(BuildContext context) =>
     context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
     Provider.of<LumitUiState>(context, listen: false).playheadFrame;
 
@@ -572,8 +572,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
     // The live playhead, not the one captured when the panel last drew: the
     // diamond fills exactly while the playhead sits on a key, and hollows the
     // moment it scrubs away (docs/07 §4.3).
-    final playhead = playheadOverride ??
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = playheadOverride ?? rowPlayhead(context);
     // **A still row does not listen.** With no keys there is no diamond to
     // fill, no neighbour to step to and no curve to sample, so every frame
     // draws the same controls — and a row that rebuilt them anyway was the bulk
@@ -902,8 +901,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
 
   @override
   Widget build(BuildContext context) {
-    final playhead = playheadOverride ??
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = playheadOverride ?? rowPlayhead(context);
     return !_animated
         ? _build(context, playhead.value, playhead)
         : ValueListenableBuilder<int>(

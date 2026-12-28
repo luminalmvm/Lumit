@@ -23,6 +23,7 @@ import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
@@ -238,6 +239,31 @@ void main() {
       p.uiState.setEffectSelection(layers.first, [layers.first.getEffects().single.getInfo().id]);
       cutSelectionFrb(p.state, p.uiState);
       expect(layers.first.getEffects(), hasLength(1));
+    });
+
+    testWidgets('pasted effects skip a locked layer and say so',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      final from = comp.addSolidLayer()..addEffect(name: 'blur');
+      p.uiState.copyEffectsToClipboard(from.copyEffects(
+          effects: [from.getEffects().single.getInfo().id]));
+      final locked = comp.addSolidLayer();
+      final open = comp.addSolidLayer();
+      locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.setSelection([locked]);
+      expect(await pasteSelectionFrb(p.state, p.uiState, comp, locked), isTrue);
+      expect(p.state.notice.value?.message, l10n.layerIsLocked);
+      expect(locked.getEffects(), isEmpty);
+
+      pasteEffectsToTargets(p.state, [
+        (layer: locked, clip: null),
+        (layer: open, clip: null),
+      ], p.uiState.clipboard.text!, 0);
+      expect(open.getEffects(), hasLength(1));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
     });
 
     /// Dismiss an open menu through its full-screen barrier, without choosing

@@ -114,6 +114,38 @@ void main() {
     expect(plain.getRetimeProperty(), isNull);
   });
 
+  testWidgets('a layer that takes no new speed keeps no other from it',
+      (tester) async {
+    final p = freshProject();
+    final ui = p.uiState;
+    final project = p.state.project!;
+    final inner = project.newComposition(name: 'Inner');
+    final comp = project.newComposition(name: 'Scene');
+    ui.setSelectedComp(comp);
+    final layers = [for (var i = 0; i < 3; i++) comp.addPrecompLayer(comp: inner)];
+    final [plain, locked, worked] = layers;
+    worked
+      ..toggleRetimeProperty()
+      ..setRetimeProperty(
+          value: const BridgeScalar.expression(
+              'time * 2', BridgeExpressionLanguage.javaScript));
+    locked.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    plain.toggleRetimeProperty();
+    ui.model.refresh();
+    ui.setSelection(layers);
+    ui.scrubTo(10);
+    final context = await _host(tester, p);
+    setSpeedAtPlayhead(context, retimeTargets(ui), 50);
+    expect(keysOf(plain.getRetimeProperty()!), hasLength(greaterThan(2)));
+    expect(worked.getRetimeProperty(), isA<BridgeScalar_Expression>());
+    ui.model.refresh();
+    setLayersSpeed(context, retimeTargets(ui), 50);
+    expect(keysOf(plain.getRetimeProperty()!), hasLength(2));
+    expect(keysOf(worked.getRetimeProperty()!), hasLength(2));
+    expect(locked.getRetimeProperty(), isNull);
+    expect(p.state.notice.value, isNull);
+  });
+
   testWidgets('a reversed layer starts on its last frame', (tester) async {
     final p = freshProject();
     final ui = p.uiState;

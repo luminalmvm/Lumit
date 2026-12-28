@@ -52,7 +52,7 @@ bool canRetime(BridgeLayerEntry entry) =>
 List<BridgeLayerEntry> retimeTargets(LumitUiState ui) => [
       for (final entry in ui.model.heldLayers)
         if (ui.selectedLayerIds.contains(entry.layer.internallayerId) &&
-            canRetime(entry)) entry,
+            canRetime(entry) && !entry.info.switches.locked) entry,
     ];
 
 /// The keys of [entry]'s Retime, or empty when it has none or an expression.
@@ -91,14 +91,19 @@ void _layerTiming(BuildContext context, List<BridgeLayerEntry> targets,
 
 void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeScalar? Function(BridgeLayerEntry) curve) {
-  final maps = [for (final entry in targets) curve(entry)];
-  if (maps.contains(null)) {
-    Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+  final maps = [
+    for (final entry in targets)
+      if (curve(entry) case final map?) (entry, map),
+  ];
+  if (maps.isEmpty) {
+    if (targets.isNotEmpty) {
+      Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+    }
     return;
   }
-  _layerTiming(context, targets, BridgeLayerEdit.retimeMaps(maps: [
-    for (final (i, entry) in targets.indexed)
-      (entry.layer.internallayerId, maps[i]!),
+  _layerTiming(context, [for (final (entry, _) in maps) entry],
+      BridgeLayerEdit.retimeMaps(maps: [
+    for (final (entry, map) in maps) (entry.layer.internallayerId, map),
   ]));
 }
 
@@ -636,7 +641,8 @@ void showRetimeMenuFor(
       ? picked
       : [
           for (final entry in ui.model.layers)
-            if (entry.layer.internallayerId == id && canRetime(entry)) entry,
+            if (entry.layer.internallayerId == id && canRetime(entry) &&
+                !entry.info.switches.locked) entry,
         ];
   showRetimeMenu(context, ui, targets, position, more: more);
 }

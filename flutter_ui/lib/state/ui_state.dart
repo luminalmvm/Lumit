@@ -5235,6 +5235,8 @@ class LumitUiState extends ChangeNotifier {
     return _nodeTime(layer == null ? frame : frameOn(layer, frame), toParent: false);
   }
 
+  late final ValueListenable<int> nodePlayhead = _NodePlayhead(this);
+
   void seekNodeFrame(int frame) {
     final end = model.durationFrames;
     final layer = clipGraph.value == null ? null : _nodeLayer;
@@ -7438,6 +7440,18 @@ class LumitUiState extends ChangeNotifier {
       notifyListeners();
     }
   }
+}
+
+class _NodePlayhead extends ValueListenable<int> {
+  final LumitUiState _ui;
+  const _NodePlayhead(this._ui);
+
+  @override
+  int get value => _ui.nodeFrame(_ui.playheadFrame.value);
+  @override
+  void addListener(VoidCallback listener) => _ui.playheadFrame.addListener(listener);
+  @override
+  void removeListener(VoidCallback listener) => _ui.playheadFrame.removeListener(listener);
 }
 
 class ExportSource {
