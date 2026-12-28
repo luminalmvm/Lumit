@@ -1817,7 +1817,7 @@
   "crates/lumit-text/src/blur.rs": 18,
   "crates/lumit-text/src/fonts.rs": 105,
   "crates/lumit-text/src/lib.rs": 136,
-  "crates/lumit-text/src/restyle.rs": 16,
+  "crates/lumit-text/src/restyle.rs": 14,
   "crates/lumit-text/src/styled.rs": 82,
   "crates/lumit-text/src/styled/axes.rs": 19,
   "crates/lumit-text/src/styled/ink.rs": 1,
