@@ -296,7 +296,7 @@ pub struct SpriteFlare {
 
     /// Dips a second.
     #[slider(
-        label = "Speed",
+        label = "Frequency",
         min = 0.0,
         max = 30.0,
         default = 8.0,

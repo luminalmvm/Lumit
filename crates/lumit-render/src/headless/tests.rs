@@ -715,6 +715,7 @@ use audio_driven::audio_driven_doc;
 use fixtures::*;
 mod graph_host;
 mod graph_time;
+mod keep_width;
 mod matrix;
 mod motion;
 mod particles;

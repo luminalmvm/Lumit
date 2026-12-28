@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::group::retime::GroupClocks;
 use crate::model::{Composition, Document, Layer, LayerKind};
 use crate::sequence::{Clip, ClipSource};
 use crate::time::{CompTime, FrameRate, Rational, SourceTime};
@@ -27,6 +28,7 @@ pub mod script;
 #[cfg(test)]
 mod tests;
 
+use crate::captions::show::outward;
 use fillers::Filler;
 
 /// How deep a composition inside a composition is listened through. A clip
@@ -130,7 +132,16 @@ pub fn middle(a: Rational, b: Rational) -> Rational {
 /// once is kept on the row that heard it best.
 #[must_use]
 pub fn heard(doc: &Document, comp: &Composition) -> Vec<Heard> {
-    listen(doc, comp, 0, &mut BTreeMap::new())
+    heard_by(doc, comp, &GroupClocks::new(comp))
+}
+
+#[must_use]
+pub(crate) fn heard_on_rows(doc: &Document, comp: &Composition) -> Vec<Heard> {
+    heard_by(doc, comp, &GroupClocks::default())
+}
+
+fn heard_by(doc: &Document, comp: &Composition, clocks: &GroupClocks<'_>) -> Vec<Heard> {
+    listen(doc, comp, clocks, 0, &mut BTreeMap::new())
         .into_iter()
         .map(|(h, _)| h)
         .collect()
@@ -175,6 +186,7 @@ type Nested = BTreeMap<(Uuid, Option<Uuid>), Vec<Said>>;
 fn listen(
     doc: &Document,
     comp: &Composition,
+    clocks: &GroupClocks<'_>,
     depth: u8,
     nested: &mut Nested,
 ) -> Vec<(Heard, usize)> {
@@ -182,6 +194,7 @@ fn listen(
     for (stack, layer) in heard_layers(comp) {
         let offset = layer.start_offset.0;
         let window = (layer.in_point.0, layer.out_point.0);
+        let groups = clocks.groups(layer.id);
         let mut push = |said: Said, clip: Option<Uuid>| {
             let (Ok(start), Ok(end)) =
                 (said.start.checked_add(offset), said.end.checked_add(offset))
@@ -192,13 +205,17 @@ fn listen(
             if at < window.0 || at >= window.1 {
                 return;
             }
+            let held = (start.max(window.0), end.min(window.1));
+            let Some((start, end)) = outward(groups, comp.duration.0, held) else {
+                return;
+            };
             let heard = Heard {
                 item: said.item,
                 index: said.index,
                 row: layer.id,
                 clip,
-                start: start.max(window.0),
-                end: end.min(window.1),
+                start,
+                end,
             };
             out.push((heard, stack));
         };
@@ -312,15 +329,16 @@ fn clip_words(doc: &Document, clip: &Clip, depth: u8, nested: &mut Nested) -> Ve
             };
             let id = (id, clip.angle);
             if !nested.contains_key(&id) {
-                let words: Vec<Said> = listen(doc, &comp, depth + 1, nested)
-                    .into_iter()
-                    .map(|(h, _)| Said {
-                        item: h.item,
-                        index: h.index,
-                        start: h.start,
-                        end: h.end,
-                    })
-                    .collect();
+                let words: Vec<Said> =
+                    listen(doc, &comp, &GroupClocks::new(&comp), depth + 1, nested)
+                        .into_iter()
+                        .map(|(h, _)| Said {
+                            item: h.item,
+                            index: h.index,
+                            start: h.start,
+                            end: h.end,
+                        })
+                        .collect();
                 nested.insert(id, words);
             }
             // Sorted by start already, so only those starting before the
@@ -589,7 +607,7 @@ fn bleed(doc: &Document, words: &[(Heard, usize)]) -> Vec<bool> {
 /// from the first heard clip's start to the last clip's end.
 #[must_use]
 pub fn tokens(doc: &Document, comp: &Composition, look: &Look) -> Vec<Token> {
-    let heard = heard(doc, comp);
+    let heard = heard_on_rows(doc, comp);
     // Edit points and the tile's start come from the clips that are heard:
     // b-roll on a heard picture row is silent, and its cuts are not the
     // speech's. The tile ends at the last clip of any row.

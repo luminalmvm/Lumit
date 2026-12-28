@@ -917,6 +917,24 @@ fn outside(groups: &[&LayerGroup], (lo, hi): (f64, f64), own: f64) -> f64 {
     })
 }
 
+pub(crate) fn outward(
+    groups: &[&LayerGroup],
+    end: Rational,
+    said: (Rational, Rational),
+) -> Option<(Rational, Rational)> {
+    if groups.is_empty() {
+        return Some(said);
+    }
+    let whole = (0.0, end.to_f64());
+    let said = [said.0, said.1].map(Rational::to_f64);
+    if said.iter().all(|&t| back(groups, whole, 0.0, t).is_none()) {
+        return None;
+    }
+    let [a, b] = said.map(|t| outside(groups, whole, t));
+    let grid = |t| Rational::from_f64_on_grid(t, Rational::FLICK_DEN).ok();
+    Some((grid(a.min(b))?, grid(a.max(b))?)).filter(|(a, b)| a < b)
+}
+
 fn cue_in_comp_time(
     captions: &Captions,
     shown: &Shown,

@@ -56,8 +56,8 @@ pub(crate) fn contour_rows<const N: usize>(
     paint: impl Fn(&mut [u8], usize, usize, &[u8]) + Sync,
 ) {
     if let Some(scan) = Scan::new(contours, size, nonzero, sub) {
-        in_bands::<N>(
-            size.0,
+        in_bands(
+            size.0 as usize * N,
             scan.rows.clone(),
             scan.work(),
             output,
@@ -71,14 +71,13 @@ pub(crate) fn contour_rows<const N: usize>(
 #[cfg(not(target_arch = "wasm32"))]
 const BAND: usize = 32;
 
-pub(crate) fn in_bands<const N: usize>(
-    w: u32,
+pub(crate) fn in_bands<T: Send>(
+    stride: usize,
     rows: Range<u32>,
     work: usize,
-    output: &mut [u8],
-    band: impl Fn(u32, &mut [u8]) + Sync,
+    output: &mut [T],
+    band: impl Fn(u32, &mut [T]) + Sync,
 ) {
-    let stride = w as usize * N;
     let output = &mut output[rows.start as usize * stride..rows.end as usize * stride];
     #[cfg(not(target_arch = "wasm32"))]
     if rows.len() >= BAND * 2 && work >= 262_144 {

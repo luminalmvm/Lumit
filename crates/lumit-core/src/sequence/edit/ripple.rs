@@ -28,6 +28,7 @@ impl Ripple {
         let mut converted = BTreeSet::new();
         let mut effects = BTreeMap::new();
         let mut graphs = BTreeMap::new();
+        let mut moved = BTreeMap::new();
         for (index, op) in ops.iter().enumerate() {
             match op {
                 Op::RemoveLayer { comp: c, layer } if *c == comp.id => {
@@ -49,6 +50,9 @@ impl Ripple {
                 }
                 Op::SetLayerGraph { comp: c, layer, .. } if *c == comp.id => {
                     graphs.insert(*layer, index);
+                }
+                Op::MoveLayerKeys { comp: c, layer, by } if *c == comp.id => {
+                    moved.insert(*layer, *by);
                 }
                 _ => {}
             }
@@ -78,11 +82,15 @@ impl Ripple {
             {
                 next.graph.clone_from(graph);
             }
+            let mut before = layer.clone();
+            if let Some(by) = moved.get(&layer.id) {
+                crate::ops::keys::moved(&mut before, *by).map_err(|_| TimeError::Overflow)?;
+            }
             let clock = Clock(&map);
             clock
                 .retime(&mut next, converted.contains(&layer.id))
                 .ok_or(TimeError::Overflow)?;
-            write(comp.id, layer, next, ops);
+            write(comp.id, &before, next, ops);
         }
         Ok(())
     }
@@ -325,6 +333,11 @@ impl Clock<'_> {
             layer.graph_inputs = None;
         }
         transfer::visit_attributes(self, layer)?;
+        if let Some(block) = &mut layer.puppet {
+            if let Some(time) = self.0.key(block.reference_time).ok()? {
+                block.reference_time = time;
+            }
+        }
         for prop in extra_channels() {
             if let Some(p) = layer.prop_mut(prop) {
                 self.property(p)?;

@@ -45,3 +45,37 @@ fn ripple_preserves_excluded_cues_and_their_mix() -> Result<(), Box<dyn std::err
     assert!(!cues.get_switches()?.exclude_from_ripple);
     Ok(())
 }
+
+#[test]
+fn a_track_that_starts_late_keeps_its_volume_when_time_closes(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::effect::{BridgeKeyframe, BridgeScalar, BridgeSideInterp};
+    use crate::api::layer::BridgeSpan;
+    let (_project, comp, picture, length) = cut_row(2);
+    let sound = picture.duplicate()?;
+    let at = |frame: i64| comp.time_of_frame(frame);
+    sound.set_span(BridgeSpan {
+        in_point: at(2 * length)?,
+        out_point: at(4 * length)?,
+        start_offset: at(2 * length)?,
+    })?;
+    let keys = |from: i64| {
+        let key = |frame: i64, value: f64| {
+            Ok::<_, crate::api::BridgeError>(BridgeKeyframe {
+                time: at(from + frame)?,
+                value,
+                interp_in: BridgeSideInterp::Linear,
+                interp_out: BridgeSideInterp::Linear,
+            })
+        };
+        Ok::<_, crate::api::BridgeError>(BridgeScalar::Keyframed(vec![key(2, -9.0)?, key(9, 0.0)?]))
+    };
+    sound.set_volume_db(keys(2 * length)?)?;
+    assert_eq!(
+        comp.cut_edit_region(0, length, false, false, true, true)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(sound.get_clips()?[0].start_frame, length);
+    assert_eq!(sound.get_volume_db()?, keys(length)?);
+    Ok(())
+}

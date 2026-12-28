@@ -349,12 +349,12 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
         Rational::new(18, 5).expect("3.6 s"),
         "the same stretch"
     );
-    for word in &words[3..6] {
+    for word in &words[3..5] {
         assert!(word.start < word.end);
         assert!(word.extra.contains_key("review"));
     }
     assert_eq!(words[3].end, words[4].start);
-    assert_eq!(words[4].end, words[5].start);
+    assert!(words[5].extra.is_empty(), "nobody touched it");
     assert!(words[0].speaker.is_some() && words[2].speaker.is_none());
     assert_eq!(clips(&row), media, "the media untouched");
     project.undo().expect("undo");
@@ -370,6 +370,78 @@ fn pauses_shorten_and_corrections_keep_the_media() -> Result<(), BridgeError> {
         ["We", "went", "home", "very", "late."],
         "one step each"
     );
+    Ok(())
+}
+
+#[test]
+fn a_correction_leaves_the_words_around_it_alone() -> Result<(), BridgeError> {
+    let (project, comp, _, footage) = spoken_row();
+    let said = || -> Result<Vec<Word>, BridgeError> {
+        Ok(comp.document()?.transcripts[&footage.id()].words.clone())
+    };
+    let correct = |at, remove, texts: &[&str]| {
+        project.correct_words(vec![BridgeWordsEdit {
+            boundary: None,
+            start: None,
+            end: None,
+            expected: None,
+            item: footage.clone(),
+            at,
+            remove,
+            texts: texts.iter().map(|t| (*t).to_owned()).collect(),
+        }])
+    };
+    let set = |words: Vec<Word>| {
+        comp.commit(Op::EditTranscript {
+            item: footage.id(),
+            edit: Box::new(TranscriptEdit::Words {
+                at: 0,
+                remove: words.len(),
+                words,
+            }),
+        })
+    };
+    let before = said()?;
+    correct(0, 5, &["We", "went", "ho", "me", "very", "late."])?;
+    let words = said()?;
+    assert_eq!((&words[..2], &words[4..]), (&before[..2], &before[3..]));
+    assert_eq!(words[2].start, before[2].start);
+    assert_eq!(words[3].end, before[2].end);
+    project.undo()?;
+    correct(0, 5, &["We", "went", "house", "very", "late."])?;
+    let words = said()?;
+    assert_eq!((&words[..2], &words[3..]), (&before[..2], &before[3..]));
+    assert_eq!(words[2].text, "house");
+    project.undo()?;
+
+    let mut opened = before.clone();
+    opened[2].paragraph = true;
+    set(opened.clone())?;
+    correct(2, 1, &[])?;
+    let words = said()?;
+    assert_eq!((words.len(), words[2].text.as_str()), (4, "very"));
+    assert!(words[2].paragraph, "still a paragraph of its own");
+    project.undo()?;
+    correct(1, 3, &["went", "very"])?;
+    let words = said()?;
+    assert_eq!((words.len(), words[2].text.as_str()), (4, "very"));
+    assert!(words[2].paragraph);
+    project.undo()?;
+
+    let mut unspaced = before;
+    for (word, text) in unspaced
+        .iter_mut()
+        .zip(["今日", "は", "とても", "暑い", "。"])
+    {
+        word.text = text.into();
+    }
+    set(unspaced.clone())?;
+    correct(0, 5, &["今日は少し暑い。"])?;
+    let words = said()?;
+    let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    assert_eq!(texts, ["今日", "は", "少し", "暑い", "。"]);
+    assert_eq!((&words[..2], &words[3..]), (&unspaced[..2], &unspaced[3..]));
+    assert_eq!(words[2].start, unspaced[2].start);
     Ok(())
 }
 

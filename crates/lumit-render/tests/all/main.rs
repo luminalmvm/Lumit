@@ -12,6 +12,7 @@ mod depth_points;
 mod device_loss;
 mod effect_examples;
 mod effect_room;
+mod every_shadow;
 mod export_planes;
 mod extruded_layers;
 mod group_effects;
