@@ -29,7 +29,7 @@ import 'palette_use.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
 
 const Size _chip = Size(28, 22);
-const double _leastBoard = 120;
+const double _leastBoard = 120, _boardName = 18;
 
 class PalettesPanelFrb extends StatefulWidget {
   const PalettesPanelFrb({super.key});
@@ -654,7 +654,7 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
       builder: (context, box) {
         final gaps = 4.0 * (shown.length - 1);
         final each =
-            math.max(_leastBoard, (box.maxHeight - gaps) / shown.length);
+            math.max(_leastBoard + _boardName, (box.maxHeight - gaps) / shown.length);
         return ListView.builder(
           key: ValueKey(_inLibrary),
           primary: false,
@@ -665,7 +665,20 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
             return Container(
               height: each + (i < shown.length - 1 ? 4 : 0),
               padding: EdgeInsets.only(bottom: i < shown.length - 1 ? 4 : 0),
-              child: PaletteBoard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+              SizedBox(
+                height: _boardName,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(palette.palette.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.small.copyWith(color: t.textMuted)),
+                ),
+              ),
+              Expanded(child: PaletteBoard(
                 key: ValueKey('palette-board-${palette.key}'),
                 palette: palette,
                 linked: _link?.palette == palette.palette.id
@@ -681,7 +694,8 @@ class _PalettesPanelFrbState extends State<PalettesPanelFrb> {
                     _place(drag, palette, onto, side, size),
                 onLayout: (board) =>
                     _change(palette, palette.palette.laidOut(board)),
-              ),
+              )),
+              ]),
             );
           },
         );
