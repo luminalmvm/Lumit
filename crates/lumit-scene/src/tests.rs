@@ -9,6 +9,7 @@ use crate::{ModelScene, Path, SceneError};
 
 mod alembic;
 mod collada;
+mod usd;
 
 const SMALL: Limits = Limits {
     bytes: 32 << 20,
@@ -45,6 +46,14 @@ fn at(scene: &ModelScene, seconds: f64, node: usize, vertex: usize) -> Vec3 {
 
 fn close(a: Vec3, b: [f32; 3]) {
     assert!(a.abs_diff_eq(b.into(), 1e-3), "{a} is not {b:?}");
+}
+
+fn picture() -> Vec<u8> {
+    let mut picture =
+        b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18".to_vec();
+    picture.resize(54, 0);
+    picture.extend([10, 20, 30, 0]);
+    picture
 }
 
 fn stl(triangles: &[[[f32; 3]; 3]]) -> Vec<u8> {

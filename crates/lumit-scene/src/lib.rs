@@ -27,6 +27,7 @@ mod ply_file;
 pub mod pose;
 mod settle;
 mod stl_file;
+mod usd;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixtures;
@@ -431,8 +432,8 @@ pub enum SceneError {
 
 /// The extensions [`read`] opens itself, lower case. The rest of
 /// [`is_model`]'s go through Blender.
-pub const EXTENSIONS: [&str; 9] = [
-    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc",
+pub const EXTENSIONS: [&str; 13] = [
+    "gltf", "glb", "fbx", "obj", "vdb", "stl", "ply", "dae", "abc", "usd", "usda", "usdc", "usdz",
 ];
 
 pub const READS_AS: u32 = 1;
@@ -538,6 +539,7 @@ fn read_native(
             "ply" => ply_file::read(&mut r),
             "dae" => dae_file::read(&mut r),
             "abc" => abc_file::read(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::read(&mut r),
             _ => Err(SceneError::Unsupported {
                 path: path.to_path_buf(),
             }),
@@ -565,6 +567,7 @@ pub fn dependants(path: &FilePath) -> Vec<PathBuf> {
         match extension(path).as_str() {
             "gltf" | "glb" => gltf_file::dependants(&mut r),
             "dae" => dae_file::dependants(&mut r),
+            "usd" | "usda" | "usdc" | "usdz" => usd::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]
             "fbx" | "obj" => fbx_file::dependants(&mut r),
             #[cfg(not(target_arch = "wasm32"))]

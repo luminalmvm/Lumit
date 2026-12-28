@@ -1,0 +1,291 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use super::binary::Packed;
+use crate::files::Reader;
+use crate::SceneError;
+
+#[derive(Clone, Debug)]
+pub(super) enum Value {
+    Blocked,
+    Numbers(Rc<Vec<f64>>),
+    Floats(Rc<Vec<f32>>),
+    Whole(Rc<Vec<i32>>),
+    Words(Rc<Vec<String>>),
+}
+
+impl Value {
+    pub fn numbers(&self) -> Vec<f64> {
+        match self {
+            Self::Numbers(v) => v.to_vec(),
+            Self::Floats(v) => v.iter().map(|&v| v.into()).collect(),
+            Self::Whole(v) => v.iter().map(|&v| v.into()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn floats(&self) -> Rc<Vec<f32>> {
+        match self {
+            Self::Floats(v) => v.clone(),
+            Self::Numbers(v) => Rc::new(v.iter().map(|&v| v as f32).collect()),
+            Self::Whole(v) => Rc::new(v.iter().map(|&v| v as f32).collect()),
+            _ => Rc::default(),
+        }
+    }
+
+    pub fn whole(&self) -> Rc<Vec<i32>> {
+        match self {
+            Self::Whole(v) => v.clone(),
+            Self::Numbers(v) => Rc::new(v.iter().map(|&v| v as i32).collect()),
+            Self::Floats(v) => Rc::new(v.iter().map(|&v| v as i32).collect()),
+            _ => Rc::default(),
+        }
+    }
+
+    pub fn words(&self) -> Rc<Vec<String>> {
+        match self {
+            Self::Words(v) => v.clone(),
+            _ => Rc::default(),
+        }
+    }
+
+    pub fn blend(&self, after: &Self, share: f64) -> Self {
+        let mix = |a: f64, b: f64| a + (b - a) * share;
+        match (self, after) {
+            (Self::Numbers(a), Self::Numbers(b)) if a.len() == b.len() => {
+                let mixed = a.iter().zip(b.iter()).map(|(&a, &b)| mix(a, b));
+                Self::Numbers(Rc::new(mixed.collect()))
+            }
+            (Self::Floats(a), Self::Floats(b)) if a.len() == b.len() => {
+                let mixed = a.iter().zip(b.iter());
+                let mixed = mixed.map(|(&a, &b)| mix(a.into(), b.into()) as f32);
+                Self::Floats(Rc::new(mixed.collect()))
+            }
+            _ => self.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Held {
+    Ready(Value),
+    Packed(u64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Link {
+    pub asset: String,
+    pub path: String,
+    pub clock: Clock,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Clock {
+    pub offset: f64,
+    pub scale: f64,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            offset: 0.0,
+            scale: 1.0,
+        }
+    }
+}
+
+impl Clock {
+    pub fn new(offset: f64, scale: f64) -> Self {
+        let sound = offset.is_finite() && scale.is_finite() && scale > 0.0;
+        Some(Self { offset, scale })
+            .filter(|_| sound)
+            .unwrap_or_default()
+    }
+
+    pub fn at(self, time: f64) -> f64 {
+        time * self.scale + self.offset
+    }
+
+    pub fn back(self, time: f64) -> f64 {
+        (time - self.offset) / self.scale
+    }
+
+    pub fn under(self, outer: Self) -> Self {
+        Self::new(outer.at(self.offset), self.scale * outer.scale)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Edit {
+    Whole,
+    First,
+    Last,
+    Gone,
+    Order,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct List {
+    pub whole: bool,
+    pub first: Vec<Link>,
+    pub last: Vec<Link>,
+    pub gone: Vec<Link>,
+}
+
+impl List {
+    pub fn add(&mut self, edit: Edit, links: Vec<Link>) {
+        match edit {
+            Edit::Whole => {
+                *self = Self {
+                    whole: true,
+                    last: links,
+                    ..Self::default()
+                }
+            }
+            Edit::First => self.first = links,
+            Edit::Last => self.last.extend(links),
+            Edit::Gone => self.gone = links,
+            Edit::Order => {}
+        }
+    }
+
+    pub fn over(&self, by: usize, weaker: &mut Vec<(usize, Link)>) {
+        if self.whole {
+            weaker.clear();
+        }
+        let lists = [&self.gone, &self.first, &self.last];
+        weaker.retain(|w| !lists.iter().any(|l| l.contains(&w.1)));
+        weaker.splice(0..0, self.first.iter().map(|l| (by, l.clone())));
+        weaker.extend(self.last.iter().map(|l| (by, l.clone())));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Join {
+    Inherit,
+    Reference,
+    Payload,
+    Specialise,
+}
+
+pub(super) const JOINS: [(Join, &str); 4] = [
+    (Join::Inherit, "inheritPaths"),
+    (Join::Reference, "references"),
+    (Join::Payload, "payload"),
+    (Join::Specialise, "specializes"),
+];
+
+#[derive(Default)]
+pub(super) struct Prop {
+    pub kind: String,
+    pub value: Option<Held>,
+    pub samples: Vec<(f64, Held)>,
+    pub targets: Option<Vec<String>>,
+    pub spread: String,
+    pub each: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Spec {
+    pub name: String,
+    pub given: bool,
+    pub defined: bool,
+    pub class: bool,
+    pub kind: String,
+    pub active: Option<bool>,
+    pub joins: [List; 4],
+    pub chosen: Vec<(String, String)>,
+    pub sets: Vec<(String, String, usize)>,
+    pub inside: Vec<usize>,
+    pub props: HashMap<String, Prop>,
+}
+
+#[derive(Default)]
+pub(super) struct Layer {
+    pub specs: Vec<Spec>,
+    found: HashMap<(usize, String), usize>,
+    pub main: String,
+    pub up: String,
+    pub metres: Option<f64>,
+    pub rate: Option<f64>,
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+    pub under: Vec<(String, Clock)>,
+    pub packed: Option<Packed>,
+}
+
+impl Layer {
+    pub fn new() -> Self {
+        Self {
+            specs: vec![Spec {
+                given: true,
+                ..Spec::default()
+            }],
+            ..Self::default()
+        }
+    }
+
+    pub fn child(&self, of: usize, name: &str) -> Option<usize> {
+        let at = *self.found.get(&(of, name.to_owned()))?;
+        Some(at).filter(|&at| self.specs[at].given)
+    }
+
+    pub fn find(&self, path: &str) -> Option<usize> {
+        let mut names = path.split('/').filter(|n| !n.is_empty());
+        names.try_fold(0, |at, name| self.child(at, name))
+    }
+
+    pub fn make(&mut self, r: &mut Reader, of: usize, name: &str) -> Result<usize, SceneError> {
+        if let Some(&at) = self.found.get(&(of, name.to_owned())) {
+            return Ok(at);
+        }
+        r.take(512 + name.len() * 2)?;
+        let at = self.specs.len();
+        self.specs.push(Spec {
+            name: name.to_owned(),
+            ..Spec::default()
+        });
+        self.found.insert((of, name.to_owned()), at);
+        let set = name.strip_prefix('{').and_then(|n| n.strip_suffix('}'));
+        match set.and_then(|n| n.split_once('=')) {
+            Some((set, variant)) => self.specs[of].sets.push((set.into(), variant.into(), at)),
+            None => self.specs[of].inside.push(at),
+        }
+        Ok(at)
+    }
+
+    pub fn beneath(&mut self, k: usize) -> &mut (String, Clock) {
+        if k >= self.under.len() {
+            self.under.resize_with(k + 1, Default::default);
+        }
+        &mut self.under[k]
+    }
+
+    pub fn prop(&mut self, r: &mut Reader, of: usize, name: &str) -> Result<&mut Prop, SceneError> {
+        r.take(256 + name.len())?;
+        Ok(self.specs[of].props.entry(name.to_owned()).or_default())
+    }
+
+    pub fn value(&self, r: &mut Reader, held: &Held) -> Result<Option<Value>, SceneError> {
+        match (held, &self.packed) {
+            (Held::Ready(value), _) => Ok(Some(value.clone())),
+            (Held::Packed(rep), Some(packed)) => packed.value(r, *rep),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn tell(&mut self, name: &str, value: &Value) {
+        let number = || value.numbers().first().copied().filter(|n| n.is_finite());
+        let word = || value.words().first().cloned().unwrap_or_default();
+        match name {
+            "defaultPrim" => self.main = word(),
+            "upAxis" => self.up = word(),
+            "metersPerUnit" => self.metres = number().filter(|&n| n > 0.0),
+            "timeCodesPerSecond" => self.rate = number().filter(|&n| n > 0.0),
+            "framesPerSecond" if self.rate.is_none() => self.rate = number().filter(|&n| n > 0.0),
+            "startTimeCode" => self.start = number(),
+            "endTimeCode" => self.end = number(),
+            _ => {}
+        }
+    }
+}

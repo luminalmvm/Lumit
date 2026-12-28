@@ -1,13 +1,11 @@
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glam::{DMat4, DQuat, DVec3, Mat4, Vec3};
 
-use crate::faces::{node, turns, Faces, Tree};
+use crate::faces::{flow, node, turns, Faces, Tree, MOST_MOVING};
 use crate::files::{Reader, VERTEX_BYTES};
 use crate::{
-    Camera, Channel, Clip, Interpolation, Material, Mesh, ModelScene, MorphTarget, Path,
-    Projection, SceneError,
+    Camera, Channel, Clip, Interpolation, Material, Mesh, ModelScene, Path, Projection, SceneError,
 };
 
 const DATA: u64 = 1 << 63;
@@ -16,7 +14,6 @@ const COMPOUND: u32 = 0;
 const SCALAR: u32 = 1;
 const DOUBLE: u32 = 11;
 const NO_CYCLE: f64 = 1e300;
-const MOST_MOVING: usize = if usize::BITS > 32 { 2 << 30 } else { 1 << 29 };
 
 #[derive(Clone, Copy)]
 struct Bytes<'a>(&'a [u8]);
@@ -617,19 +614,7 @@ impl Made {
             return Ok(());
         };
         self.tree.nodes[at].mesh = Some(shape.mesh);
-        for (k, near) in shape.times.windows(2).enumerate() {
-            r.take(120)?;
-            let after = shape.times.get(k + 2);
-            let times: Vec<f32> = near.iter().chain(after).copied().collect();
-            self.clip.channels.push(Channel {
-                node: at,
-                path: Path::Weight(k as u16),
-                interpolation: Interpolation::Linear,
-                values: [0.0, 1.0, 0.0][..times.len()].to_vec(),
-                times,
-            });
-        }
-        Ok(())
+        flow(r, &mut self.clip, at, &shape.times)
     }
 
     fn mesh(
@@ -730,15 +715,9 @@ impl Made {
             .as_ref()
             .is_some_and(|n| n.values.last > 0 || n.index.is_some_and(|i| i.last > 0))
         {
-            faces.moving = vec![0; rows.len()];
             for &k in samples {
                 r.check()?;
-                let turned = up(&faces, &rest, k);
-                for (seam, turned) in faces.moving.iter_mut().zip(turned) {
-                    let mut h = DefaultHasher::new();
-                    (*seam, turned.map(f32::to_bits)).hash(&mut h);
-                    *seam = h.finish();
-                }
+                faces.seam(&up(&faces, &rest, k));
             }
         }
 
@@ -760,17 +739,7 @@ impl Made {
             let now = points(r, k)?;
             let turned = up(&faces, &now, k);
             for (p, from) in &mut made {
-                let less = |a: [f32; 3], b: [f32; 3]| (Vec3::from(a) - Vec3::from(b)).to_array();
-                let moved = |&c: &u32| {
-                    let v = faces.corners[c as usize] as usize;
-                    less(now[v], rest[v])
-                };
-                let turn = |&c: &u32| less(turned[c as usize], faces.normals[c as usize]);
-                p.morph_targets.push(MorphTarget {
-                    positions: from.iter().map(moved).collect(),
-                    normals: from.iter().map(turn).collect(),
-                    ..MorphTarget::default()
-                });
+                p.morph_targets.push(faces.shift(from, &now, &turned));
             }
         }
         if !times.is_empty() {
