@@ -1,4 +1,6 @@
 use super::*;
+use crate::retained::ExportAnalyses;
+use lumit_core::analysis::Points;
 
 fn finish_reading(media: Uuid, outcome: Option<Progress>) {
     if !running(media) {
@@ -109,21 +111,52 @@ pub(super) fn file(
             // The rows it was analysed under come from the job and not from the
             // sidecar, so a file another project wrote is filed under this
             // project's own footage item.
-            if let JobKind::TrackPoints(analysis) = kind {
-                track_points::publish(
-                    id,
-                    Baked {
-                        analysis,
-                        fps,
-                        frames: u32::try_from(clip_frames).unwrap_or(u32::MAX),
-                        tracks,
-                    },
-                );
+            if let Some(baked) = followed(kind, fps, clip_frames, tracks) {
+                track_points::publish(id, baked);
             }
         }),
         Answer::Bake(bytes) => unpack_bake(&bytes)
             .is_some_and(|baked| if_open(cancel, || bake_points::publish(id, baked))),
     }
+}
+
+fn followed(kind: JobKind, fps: f64, clip_frames: usize, tracks: Vec<Followed>) -> Option<Baked> {
+    let JobKind::TrackPoints(analysis) = kind else {
+        return None;
+    };
+    Some(Baked {
+        analysis,
+        fps,
+        frames: u32::try_from(clip_frames).unwrap_or(u32::MAX),
+        tracks,
+    })
+}
+
+pub(crate) fn read(job: &Job, into: &mut ExportAnalyses, points: &mut Points) -> Option<()> {
+    let (fps, clip_frames, answer) = read_sidecar(&cache_dir()?, job.key?)?;
+    let id = job.media;
+    match answer {
+        Answer::Camera(solve) => {
+            let solved = Solved::new(fps, clip_frames, *solve)?;
+            solves::place(id, solved, &mut into.cameras);
+        }
+        Answer::Planar(track) => {
+            let track = PlanarSolved {
+                fps,
+                clip_frames,
+                track: *track,
+            };
+            into.planar.insert(id, Arc::new(track));
+        }
+        Answer::Points(tracks) => {
+            let baked = followed(job.kind, fps, clip_frames, tracks)?;
+            points.tracked.insert(id, Arc::new(baked));
+        }
+        Answer::Bake(bytes) => {
+            points.baked.insert(id, Arc::new(unpack_bake(&bytes)?));
+        }
+    }
+    Some(())
 }
 
 /// Decode, track, solve. The whole cost of an analysis, and — given the same

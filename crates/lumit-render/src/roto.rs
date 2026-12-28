@@ -84,7 +84,7 @@ pub struct RotoKey {
     /// name says what that comp looked like when it was read, so a press of
     /// Propagate reads it again rather than believing the files from last
     /// time.
-    rendered: bool,
+    rendered: Option<[u8; 16]>,
 }
 
 impl RotoKey {
@@ -94,33 +94,43 @@ impl RotoKey {
         h.update(b"lumit-roto/media/");
         h.update(&fingerprint.size.to_le_bytes());
         h.update(fingerprint.head_tail_hash.as_bytes());
-        Self::named(&h, block, settings, false)
+        Self::named(&h, block, settings)
     }
 
     /// The key for the nested comp `comp`, propagated for `instance` on a
     /// Precomp layer. Named by who asked and what they asked about, since a
     /// comp has no content to hash the way a file has.
     #[must_use]
-    pub fn rendered(instance: Uuid, comp: Uuid, block: &RotoBlock, settings: RotoSettings) -> Self {
+    pub fn rendered(
+        doc: Uuid,
+        instance: Uuid,
+        comp: Uuid,
+        block: &RotoBlock,
+        settings: RotoSettings,
+    ) -> Self {
         let mut h = blake3::Hasher::new();
         h.update(b"lumit-roto/comp/");
         h.update(instance.as_bytes());
         h.update(comp.as_bytes());
-        Self::named(&h, block, settings, true)
+        let older = Self::named(&h, block, settings).media;
+        h.update(doc.as_bytes());
+        RotoKey {
+            rendered: Some(older),
+            ..Self::named(&h, block, settings)
+        }
     }
 
-    fn named(
-        media_hash: &blake3::Hasher,
-        block: &RotoBlock,
-        settings: RotoSettings,
-        rendered: bool,
-    ) -> Self {
+    fn older(self) -> Option<Self> {
+        self.rendered.map(|media| RotoKey { media, ..self })
+    }
+
+    fn named(media_hash: &blake3::Hasher, block: &RotoBlock, settings: RotoSettings) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
         RotoKey {
             media,
             run: Self::run_of(block, settings),
-            rendered,
+            rendered: None,
         }
     }
 
@@ -180,7 +190,9 @@ impl RotoJob {
     /// from them, so a scribble's own frame comes back as quickly as it does
     /// on footage.
     fn rereads(&self) -> bool {
-        self.propagate && self.stop_after.is_none() && self.key.is_some_and(|k| k.rendered)
+        self.propagate
+            && self.stop_after.is_none()
+            && self.key.is_some_and(|k| k.rendered.is_some())
     }
 }
 
@@ -898,13 +910,14 @@ pub fn job_for_comp(
     comp: Uuid,
     propagate: bool,
 ) -> RotoJob {
+    let id = doc.id;
     RotoJob {
         open: Box::new(move || {
             crate::track::CompLuma::open_at(doc, comp, 1.0)
                 .map(|f| Box::new(f) as Box<dyn RotoFrames>)
         }),
         propagate,
-        ..warm_job_for_comp(fx, comp)
+        ..warm_job_for_comp(fx, id, comp)
     }
 }
 
@@ -944,7 +957,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
                 _ if found.peek().is_none() => continue,
                 ClipSource::Footage(media) => media,
                 ClipSource::Comp(nested) => {
-                    out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
+                    out.extend(found.map(|fx| warm_job_for_comp(fx, doc.id, nested)));
                     continue;
                 }
                 ClipSource::Solid(_) | ClipSource::Adjustment => continue,

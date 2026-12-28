@@ -87,6 +87,7 @@ use luma::analysis_scale;
 mod solve;
 #[cfg(test)]
 use solve::analyse;
+pub(crate) use solve::read;
 use solve::{bake, is_bake_points, pack_bake};
 mod regions;
 

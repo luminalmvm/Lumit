@@ -312,7 +312,13 @@ pub(crate) fn from_template(
     report: impl FnMut(f64),
 ) {
     let template = doc.id;
+    let analyses = lumit_render::sent::files(doc);
     doc.id = Uuid::now_v7();
+    for (id, path) in analyses {
+        if let Ok(bytes) = std::fs::read(path) {
+            let _ = lumit_render::sent::write(doc, id, &bytes);
+        }
+    }
     doc.auto_pack = false;
     if let Some(config) = doc.packed.remove(&packed_id(template)) {
         doc.packed.insert(packed_id(doc.id), config);
