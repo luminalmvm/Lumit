@@ -1123,7 +1123,6 @@ class LumitUiState extends ChangeNotifier {
 
   void requestRevealInGraph(String path, {bool speed = false}) {
     selectPropertyShowsSpeed = speed;
-    if (speed) revealPanel(Panel.retime);
     if (_cutCurveTarget(path) case final target?) {
       final clip = target.clip;
       if (clip != null) {
@@ -1131,10 +1130,12 @@ class LumitUiState extends ChangeNotifier {
       } else {
         setSelection([target.entry.layer]);
       }
+      if (speed) revealPanel(Panel.retime);
       revealPanel(Panel.cutTimeline);
       cutCurveRequest.value = path;
       return;
     }
+    if (speed) revealPanel(Panel.retime);
     revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
     requestSelectProperty(path);

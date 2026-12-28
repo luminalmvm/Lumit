@@ -214,7 +214,7 @@ List<MenuEntry> layerMenuEntries(
           audioRows(app, ui, entry,
               createCaptions: (l) => unawaited(createCaptionsFrb(context, l)))),
     if (canRetime(entry) || info.clips.any(canRetimeClip))
-      MenuEntry(l10n.tipSpeedGraph, speedGraphRow(context, ui),
+      MenuEntry(l10n.tipSpeedGraph, speedGraphRow(context, ui, on: entry),
           action: 'layer.retime.speed'),
     if (!info.ownsClipLane)
       MenuEntry.submenu(l10n.retime, [
