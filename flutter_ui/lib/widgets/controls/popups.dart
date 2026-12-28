@@ -79,6 +79,8 @@ void _forgetShutAfter(int pointer) {
 
 const Object popupPressStops = 'popup-press-stops';
 
+const Object popupPressPasses = 'popup-press-passes';
+
 bool _onPopup(Offset at) => _popupChain.any((handle) {
       final box = handle.body.currentContext?.findRenderObject();
       return box is RenderBox && _isOn(box, at);
@@ -133,6 +135,9 @@ void _truncatePopups(int depth) {
 }
 
 void closeLumitPopups() => _truncatePopups(0);
+
+void closeLumitPopupsOver(BuildContext context) => _truncatePopups(
+    (context.getInheritedWidgetOfExactType<_PopupScope>()?.depth ?? -1) + 1);
 
 bool inLumitPopup(BuildContext context) =>
     context.getInheritedWidgetOfExactType<_PopupScope>() != null;
@@ -220,6 +225,7 @@ Future<T?> showLumitPopup<T>({
   // submenu row a flyout opened from, so clicking that row leaves the menu
   // open rather than closing the whole chain.
   Rect? keepOpenOn,
+  bool passes = false,
 }) {
   final opener = context.findRenderObject();
   final from = (opener: opener, position: position);
@@ -309,6 +315,7 @@ Future<T?> showLumitPopup<T>({
             // keeps: any other shuts the popup on the way down.
             child: _Barrier(
               keepOpenOn: keepOpenOn,
+              passes: passes,
               child: GestureDetector(
                 behavior: hoverThrough
                     ? HitTestBehavior.translucent
@@ -364,23 +371,28 @@ Future<T?> showLumitPopup<T>({
 /// above everything, so the press is hit tested again without it and given to
 /// what it covered, on the way down so that a drag can still be won.
 class _Barrier extends SingleChildRenderObjectWidget {
-  const _Barrier({this.keepOpenOn, required super.child});
+  const _Barrier(
+      {this.keepOpenOn, required this.passes, required super.child});
 
   final Rect? keepOpenOn;
+  final bool passes;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderBarrier(keepOpenOn);
+      _RenderBarrier(keepOpenOn, passes);
 
   @override
   void updateRenderObject(BuildContext context, _RenderBarrier renderObject) =>
-      renderObject.keepOpenOn = keepOpenOn;
+      renderObject
+        ..keepOpenOn = keepOpenOn
+        ..passes = passes;
 }
 
 class _RenderBarrier extends RenderProxyBox {
-  _RenderBarrier(this.keepOpenOn);
+  _RenderBarrier(this.keepOpenOn, this.passes);
 
   Rect? keepOpenOn;
+  bool passes;
 
   /// Shared by every barrier: a closed popup's barrier stays in the tree
   /// until the next frame, so with two up each would hand the press to the
@@ -399,6 +411,12 @@ class _RenderBarrier extends RenderProxyBox {
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     if (_passing || !size.contains(position)) return false;
     final at = localToGlobal(position);
+    if (passes) {
+      final view = lumitPopupView;
+      if (view != null && _wears(_hitsUnder(at, view), popupPressPasses)) {
+        return false;
+      }
+    }
     _keeps = (keepOpenOn?.contains(at) ?? false) || _onPopup(at);
     _covers = hitTestChildren(_keeps ? result : BoxHitTestResult(),
         position: position);
@@ -419,7 +437,7 @@ class _RenderBarrier extends RenderProxyBox {
   }
 
   void _press(PointerDownEvent event) {
-    final under = _hitsUnder(event);
+    final under = _hitsUnder(event.position, event.viewId);
     if (event.buttons & kSecondaryButton == 0) {
       if (_keeps || event.buttons & kPrimaryButton == 0) return;
       final pressed = under.path
@@ -435,12 +453,7 @@ class _RenderBarrier extends RenderProxyBox {
     }
     closeLumitPopups();
     if (!_covers) return;
-    if (under.path.any((hit) => switch (hit.target) {
-          RenderMetaData(:final metaData) => metaData == popupPressStops,
-          _ => false,
-        })) {
-      return;
-    }
+    if (_wears(under, popupPressStops)) return;
     // What the press reaches anyway (the overlay, the window, the binding)
     // is left out, so nothing hears it twice.
     final reached = <Object>{WidgetsBinding.instance};
@@ -455,12 +468,17 @@ class _RenderBarrier extends RenderProxyBox {
     _deliver(targets, event);
   }
 
-  static HitTestResult _hitsUnder(PointerDownEvent event) {
+  static bool _wears(HitTestResult under, Object tag) =>
+      under.path.any((hit) => switch (hit.target) {
+            RenderMetaData(:final metaData) => metaData == tag,
+            _ => false,
+          });
+
+  static HitTestResult _hitsUnder(Offset at, int view) {
     final under = HitTestResult();
     _passing = true;
     try {
-      WidgetsBinding.instance
-          .hitTestInView(under, event.position, event.viewId);
+      WidgetsBinding.instance.hitTestInView(under, at, view);
     } finally {
       _passing = false;
     }

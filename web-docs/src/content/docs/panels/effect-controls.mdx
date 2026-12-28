@@ -142,7 +142,7 @@ box, and `Shift+Tab` the one before. From the panel's last box it goes round to 
 | **Slider** | A number with a track beside it. **Range sliders** in [Settings ▸ Appearance](/use/settings/#appearance) shows or hides the track. |
 | **Angle** | Two value boxes, whole turns and degrees, and a dial. Degrees typed past 360 carry into the turns. The dial winds past a full turn, and `Shift` snaps it to the parameter's step. |
 | **Colour** | A swatch that opens the [colour picker](#the-colour-picker), and a [dropper](#the-dropper) that samples from the Viewer. Two paired colours, such as Start colour and End colour, sit one under the other with a swap button between them. It swaps the two, keyframes and expressions included, and is not drawn while either row is driven by a wire. |
-| **Gradient** | A ramp from one colour row to another, through the stops it holds. A click opens the editor a shape's [Gradient stops](/use/shapes/#gradient-stops) has, with the two colour rows as its ends. It holds 16 stops at most. |
+| **Gradient** | A ramp from one colour row to another, through the stops it holds. A click opens the editor a shape's [Gradient stops](/use/shapes/#gradient-stops) has, with the two colour rows as its ends. The ends move along it, change colour there and stay opaque. It holds 16 stops at most. |
 | **Checkbox** | On or off. |
 | **Dropdown** | One of a list. A list of 40 or more is searchable. |
 | **Seed** | A whole number from 0 to 4,294,967,295. Its keyframes hold until the next one. It takes no expression or link. A number wired into it is rounded, and one below 0 counts as 0. |
@@ -256,8 +256,8 @@ changes: a drag previews, and each change that settles is one undo step.
 | **The two swatches** | The colour the picker opened with, and the colour now. A click on the first goes back to it. |
 | **The eyedropper** | Takes a colour from anywhere in the window. A tag beside the pointer shows the colour under it, a click takes it, and a right-click or `Escape` puts the eyedropper away. |
 | **Hex** | Six hex digits, with or without `#`. A valid entry applies as it is typed. |
-| **Recent colours** | The last eight colours applied anywhere, newest first. A click applies one. |
-| **The project's colours** | The colours kept in this project. A click applies one. **+**, **Keep colour**, adds the colour being edited, and right-click ▸ **Forget this colour** removes one. Drawn only with a project open. |
+| **Recent colours** | The last eight colours applied anywhere, newest first, except any the project keeps. A click applies one. |
+| **The project's colours** | The colours kept in this project, after the recent ones. A click applies one. **+**, **Keep colour**, adds the colour being edited, and right-click ▸ **Forget this colour** removes one. Drawn only with a project open. |
 | **Cancel** | Puts back the colour the picker opened with and closes. |
 | **Apply** | Closes. `Escape` and a click away from the picker close it too, and keep the colour. |
 

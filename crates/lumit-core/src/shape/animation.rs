@@ -44,6 +44,8 @@ pub(crate) trait Visitor: Copy {
             gradient_end_y,
             gradient_start_opacity,
             gradient_end_opacity,
+            gradient_start_position,
+            gradient_end_position,
             gradient_highlight,
             gradient_highlight_angle
         )?;
@@ -66,6 +68,8 @@ pub(crate) trait Visitor: Copy {
                 end_y,
                 start_opacity,
                 end_opacity,
+                start_position,
+                end_position,
                 highlight,
                 highlight_angle
             )?;
@@ -76,6 +80,9 @@ pub(crate) trait Visitor: Copy {
         }
         if let Some(t) = &mut item.taper {
             properties!(self, t, start, end, start_length, end_length, ease)?;
+        }
+        if let Some(e) = &mut item.stroke_ends {
+            properties!(self, e, cap_roundness, mitre_limit)?;
         }
         if let Some(p) = &mut item.primitive {
             properties!(

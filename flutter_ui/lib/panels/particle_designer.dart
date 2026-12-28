@@ -44,8 +44,10 @@ import 'effect_param_row_frb.dart'
         curvePointsOf,
         disabledParams,
         curveValue,
+        EffectStackEditor,
         scalarValueAt;
-import 'gradient_stops_popover.dart';
+import 'gradient_ramp.dart';
+import 'gradient_stops_popover.dart' show rampMixing;
 import 'keyframe_controls_frb.dart' show RowPlayhead, scalarWithValueAt;
 import 'particle_count_line_frb.dart';
 import 'particulate_systems.dart';
@@ -252,15 +254,7 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _dropDrag() {
     _dropped = true;
     if (_wireBefore != null) return _cancelWire();
-    setState(() {
-      _dragging = false;
-      _coalesce = null;
-      if (_undo.isEmpty) return;
-      final before = _undo.removeLast();
-      _values = before.values;
-      _linked = before.linked;
-    });
-    _changed();
+    _putBack();
   }
 
   void _dragOver(PointerEvent _) => scheduleMicrotask(() => _dropped = false);
@@ -391,11 +385,27 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   void _set(UuidValue system, String param, BridgeEffectValue value,
       {bool live = false}) {
     if (!_dragging && _values[system]?[param] == value) return;
-    final row = '$system/$param';
+    if (live) EffectStackEditor.onAbandon = _putBack;
     _edit(() {
       _dragging = live;
       _values[system]?[param] = value;
-    }, coalesce: row, joined: _dragging && row == _coalesce);
+    }, coalesce: '$system/$param', joined: _joins(system));
+  }
+
+  bool _joins(UuidValue system) =>
+      _dragging && (_coalesce?.startsWith('$system/') ?? false);
+
+  void _putBack() {
+    if (!mounted || !_dragging) return;
+    setState(() {
+      _dragging = false;
+      _coalesce = null;
+      if (_undo.isEmpty) return;
+      final before = _undo.removeLast();
+      _values = before.values;
+      _linked = before.linked;
+    });
+    _changed();
   }
 
   void _changed() {

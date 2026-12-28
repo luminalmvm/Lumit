@@ -243,6 +243,9 @@ pub struct BridgeShapeItem {
     pub gradient_end_y: BridgeScalar,
     pub gradient_start_opacity: BridgeScalar,
     pub gradient_end_opacity: BridgeScalar,
+    pub gradient_start_position: BridgeScalar,
+    pub gradient_end_position: BridgeScalar,
+    pub gradient_midpoints: Vec<f64>,
     /// A radial ramp's **highlight**: how far its centre sits off the start
     /// point, per cent of the radius, and its angle from the line to the end
     /// point in degrees. At 0 the ramp is centred.

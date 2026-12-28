@@ -73,7 +73,8 @@ fn unkeyed(p: &EffectParam) -> bool {
             EffectValue::Float(v) => fixed(v),
             EffectValue::Point(x, y) => fixed(x) && fixed(y),
             EffectValue::Colour(c) => c.iter().all(fixed),
-            EffectValue::Gradient(stops) => stops
+            EffectValue::Gradient(ramp) => ramp
+                .stops
                 .iter()
                 .all(|s| fixed(&s.position) && fixed(&s.opacity) && s.colour.iter().all(fixed)),
             EffectValue::Bool(_)

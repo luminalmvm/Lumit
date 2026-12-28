@@ -1,5 +1,29 @@
 use super::*;
 
+pub(super) fn bridge_params<'a>(
+    params: impl Iterator<Item = lumit_core::fx::schema::Parameter<&'a str>>,
+) -> Vec<BridgeParamInfo> {
+    use lumit_core::fx::schema::ParamKind;
+
+    let params: Vec<_> = params.collect();
+    let ceiling = |id: &str| {
+        params.iter().find_map(|p| match p.kind {
+            ParamKind::Colour { range, .. } if p.id == id => Some(range.1),
+            _ => None,
+        })
+    };
+    params
+        .iter()
+        .map(|param| {
+            let mut info = bridge_param(param);
+            if let BridgeParamKind::Gradient { from, max, .. } = &mut info.kind {
+                *max = ceiling(from).unwrap_or(1.0);
+            }
+            info
+        })
+        .collect()
+}
+
 #[frb(ignore)]
 pub(super) fn bridge_param(param: &lumit_core::fx::schema::Parameter<&str>) -> BridgeParamInfo {
     use lumit_core::fx::schema::ParamKind;
@@ -104,6 +128,7 @@ pub(super) fn bridge_param(param: &lumit_core::fx::schema::Parameter<&str>) -> B
         ParamKind::Gradient { from, to } => BridgeParamKind::Gradient {
             from: from.to_owned(),
             to: to.to_owned(),
+            max: 1.0,
         },
         // A button. The row crosses so the panel can draw one;
         // the *value* never does, because there is none — the press
