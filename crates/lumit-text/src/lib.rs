@@ -18,6 +18,7 @@ pub mod animated;
 pub mod blend;
 mod block_key;
 mod blur;
+pub mod covering;
 pub mod fonts;
 pub mod plates;
 pub mod restyle;
