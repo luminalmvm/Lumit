@@ -118,12 +118,18 @@ fn keep(doc: &Document, id: Uuid, bytes: &[u8]) -> Option<Kept> {
     }
     // A track is named by the shot and its settings alone, the same on every
     // machine, so the file is kept as it came once it says it is that one.
-    let job = track::warm_jobs(doc).into_iter().find(|job| {
-        (job.media == id || named(job) == Some(id))
-            && job.key.is_some_and(|k| track::decode(bytes, k).is_some())
-    })?;
+    let (job, bytes) = track::warm_jobs(doc)
+        .into_iter()
+        .filter(|job| job.media == id || named(job) == Some(id))
+        .find_map(|mut job| {
+            if job.kind == track::JobKind::Bake {
+                job.key = Some(track::AnalysisKey::bake(doc.id, job.media));
+            }
+            let bytes = track::refiled(&job, bytes)?;
+            Some((job, bytes))
+        })?;
     let (dir, key) = (track::cache_dir()?, job.key?);
-    sidecar::write(&dir, &key.file_name(), bytes);
+    sidecar::write(&dir, &key.file_name(), &bytes);
     Some(Kept::Track(job))
 }
 

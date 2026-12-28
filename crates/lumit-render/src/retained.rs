@@ -65,20 +65,25 @@ impl ExportAnalyses {
         let Some(open) = self.on_disk else {
             return self;
         };
-        let mut tracks = track::owned_ids(doc);
-        tracks.retain(|&id| track::progress(id).is_none() && track::solved(id, 0).is_none());
-        let mut depths = planes::owned_ids(doc);
-        depths.retain(|&id| planes::progress(id).is_none() && planes::analysed(id).is_none());
-        let mut mattes = roto::owned_ids(doc);
-        mattes.retain(|&id| roto::progress(id).is_none() && roto::propagated(id).is_none());
-        crate::sent::warm(doc);
-        let read = Self::new(doc);
-        if !open(doc.id) {
-            track::forget(&tracks);
-            planes::forget(&depths);
-            roto::forget(&mattes);
+        if open(doc.id) {
+            crate::sent::warm(doc);
+            return Self::new(doc);
         }
-        read
+        let mut read = Self::default();
+        let mut points = Points::default();
+        for job in planes::warm_jobs(doc) {
+            read.planes
+                .extend(planes::filed::read(&job).map(|run| (job.instance, run)));
+        }
+        for job in roto::warm_jobs(doc) {
+            read.mattes
+                .extend(roto::filed::read(&job).map(|run| (job.instance, run)));
+        }
+        for job in track::warm_jobs(doc) {
+            track::read(&job, &mut read, &mut points);
+        }
+        read.points = Arc::new(points);
+        Arc::new(read)
     }
 
     pub(crate) fn current(doc: &Document) -> Arc<Self> {
@@ -89,6 +94,7 @@ impl ExportAnalyses {
 
     #[must_use]
     pub fn hold(self: &Arc<Self>) -> (Held<Self>, Held<Points>) {
+        lumit_core::track::use_solve_store(&track::Store);
         (EXPORT.hold(self.clone()), self.points.hold())
     }
 

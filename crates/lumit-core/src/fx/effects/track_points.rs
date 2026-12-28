@@ -27,6 +27,7 @@ use crate::fx::{
     schema::Port, schema::PortType,
 };
 use crate::model::{EffectInstance, Layer, LayerKind};
+use crate::planes::sources::played;
 use lumit_fx_macros::Effect;
 
 /// One spelling, because the analysis job and the button's doorway both
@@ -225,7 +226,7 @@ impl Analysis {
     /// neither footage nor a precomp, which has nothing to analyse.
     #[must_use]
     pub fn of(inst: &EffectInstance, layer: &Layer) -> Option<Self> {
-        let item = match layer.kind {
+        let item = match played(layer, inst.id).kind {
             LayerKind::Footage { item } => item,
             LayerKind::Precomp { comp } => comp,
             _ => return None,
@@ -471,6 +472,7 @@ impl EffectDef for TrackPointsDef {
                 .layers
                 .iter()
                 .find(|l| Some(l.id) == cx.context.layer)?;
+            let layer = &*played(layer, cx.inst.id);
             let baked = fresh(cx.inst, layer)?;
             let frame = crate::pixels::nearest_frame(layer.source_time_at(cx.lt), baked.fps);
             let last = i32::try_from(baked.frames.checked_sub(1)?).unwrap_or(i32::MAX);

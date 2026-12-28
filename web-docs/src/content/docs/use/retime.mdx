@@ -49,7 +49,8 @@ The **Retime** panel works on the selected layers, or on the clips picked in the
   **200** and **400** fill **To**. With no point after it, the speed stays there.
 - **Reverse** plays the layer backwards. Pressing it again puts it back.
 - **Reset speed** sets the Retime back to 100%.
-- **In-between frames** picks **Nearest**, **Blend** or **Flow**. Footage layers only.
+- **In-between frames** picks **Nearest**, **Blend** or **Flow**, on a footage layer or a
+  footage clip alone on its layer.
 
 <Shot file="retime-panel.webp" caption="The Retime panel on a layer ramped down to 20%." eager/>
 
@@ -57,7 +58,7 @@ The Retime row's name and the panel have the same right-click menu: **Stretch…
 frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer,
 and **Enable Retime** or **Disable Retime**. On the row, the rows every property has follow
 them. With clips picked, the panel's menu is **Freeze frame**, **Ramp…**, **Reverse** and
-**Reset speed**.
+**Reset speed**, with **In-between frames ▸** on a footage clip alone on its layer.
 
 On a clip, **Duration** stretches its end. In the NLE timeline you can also
 hold `Ctrl` and drag that edge.
@@ -142,7 +143,8 @@ During a hold, a single change to the source affects the entire hold.
 
 Footage and Precomp layers have a **Retime** of their own. Turn it on with
 **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T`, or **Retime ▸ Enable Retime** on the layer's
-right-click menu. A Sequence layer has none: its clips carry theirs.
+right-click menu. A Sequence layer has none: its clips carry theirs. While it holds one clip,
+the same commands work on that clip.
 
 Turning it on adds a **Retime** row above Transform, with two linear keyframes at the layer's
 in and out points. Nothing changes until a key moves. The row reads the moment of the source
@@ -249,8 +251,8 @@ Editing either moves the other. The layer's in point holds and its end moves.
 <Shot file="retime-stretch.webp" caption="The Stretch dialogue on a layer at 100%." />
 
 Stretch turns Retime on if it was off, and scales an existing Retime about the in point. With
-several layers selected each gets the same speed. A Sequence layer cannot be stretched; its
-clips have **Speed…**.
+several layers selected each gets the same speed. On a Sequence layer
+holding one clip, **Stretch…** stretches that clip. With more, the clips have **Speed…**.
 
 ## Freeze a frame
 
@@ -259,8 +261,9 @@ Right-click the layer's row and choose **Retime ▸ Freeze frame**, or press
 until it is changed, everything after it moves that much later, and the layer keeps its
 length.
 
-The hold is two ordinary keyframes on the Retime row. It is refused on a Sequence layer, and
-on or outside the layer's ends.
+The hold is two ordinary keyframes on the Retime row. On a Sequence layer holding
+one clip, the clip is held. It is refused on one holding more, and on or outside the layer's
+ends.
 
 A stretch of a speed envelope at 0% also holds, and so does a **Hold** keyframe in the value
 graph.
@@ -309,7 +312,8 @@ Effect controls and to the layer's rows in the Timeline:
 Flow works only between 0% and the speed where every source frame is shown once.
 
 In-between frames are set on footage layers, and Flow on footage and Precomp layers. On a
-Precomp, Flow makes the frame between two frames of the comp inside.
+Sequence layer they set every footage clip in it. On a Precomp, Flow makes the frame between
+two frames of the comp inside.
 
 A machine without the RIFE pack previews with the built-in engine and says so on the row, and
 an export of that layer is **refused**. A Precomp does the same on frames with values above

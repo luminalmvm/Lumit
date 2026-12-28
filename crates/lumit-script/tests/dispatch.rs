@@ -8,7 +8,6 @@ use lumit_core::time::FrameRate;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use lumit_script::{
     commands::COMMANDS, dispatch, one_step, script::run, script::RunOptions, ExportStatus,
@@ -295,23 +294,21 @@ fn a_script_that_runs_away_stops_on_the_flag_and_leaves_nothing() {
 
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        flag.store(true, Ordering::Relaxed);
-    });
+    let press = |_: &str| flag.store(true, Ordering::Relaxed);
     let report = run(
         &host,
         "lumit.layer.add({ comp: \"Main\", kind: \"null\" });
 print(\"added\");
+alert(\"go\");
 while (true) {}
 ",
         RunOptions {
             name: "Runaway.js".into(),
             stop,
+            alert: Some(&press),
             ..RunOptions::default()
         },
     );
-    stopper.join().unwrap();
 
     let failed = report.result.unwrap_err();
     assert_eq!(failed.error, ScriptError::Stopped);

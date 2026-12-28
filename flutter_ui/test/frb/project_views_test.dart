@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/asset_preview_frame.dart';
 import 'package:lumit_flutter/panels/project_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/folder.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -300,6 +301,26 @@ void main() {
     await press(tester, 'asset-place-${p.inner.internalid}');
     expect(_key('project-row-${p.clip.internalid}'), findsOneWidget);
     expect(_key('project-row-${p.loose.internalid}'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a picture being read again can go before it lands',
+      (tester) async {
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Scene');
+    comp.addSolidLayer();
+    await show(tester, (state: p.state, uiState: p.uiState));
+    final picture = find.byWidgetPredicate((w) =>
+        w is CustomPaint &&
+        w.painter is AssetFramePainter &&
+        (w.painter! as AssetFramePainter).picture != null);
+    await settleFrb(tester, until: () => picture.evaluate().isNotEmpty);
+    expect(picture, findsOneWidget);
+    comp.getLayers().single.rename(name: 'Sky');
+    await settleFrb(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpWidget(const SizedBox());
+    await settleFrb(tester);
     expect(tester.takeException(), isNull);
   });
 

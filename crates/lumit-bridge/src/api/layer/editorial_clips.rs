@@ -182,7 +182,9 @@ pub(super) fn bridge_clip<'a>(
         effects: stack
             .iter()
             .map(|e| {
-                let full = controls || clip_transform::is_intrinsic(e);
+                let full = controls
+                    || clip_transform::is_intrinsic(e)
+                    || e.effect.match_name == lumit_core::fx::effects::stabilise::MATCH_NAME;
                 let instance = if full {
                     crate::api::effect::with_live_inputs(e, doc)
                 } else {

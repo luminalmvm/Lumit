@@ -1768,7 +1768,7 @@ fn comp_walk(
                 roto_mattes,
                 planes,
                 nested: None,
-                colour_space: crate::colour::footage_colour_space(doc, &src.kind),
+                colour_space: crate::colour::footage_colour_space(doc, &src.kind, slt),
                 natural: [natural.0, natural.1],
                 // Filled in by `layer_slot`, which is the slot everything reads.
                 graph_fx: Vec::new(),
@@ -1984,7 +1984,7 @@ fn comp_walk(
         ) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
-            (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
+            (None, None) => moments::plain_input(doc, src, slt, input_pixels(src, true)?),
         };
         input.place = upto.is_none().then(|| {
             Box::new(crate::draw::MapPlace {
@@ -2745,7 +2745,7 @@ fn comp_walk(
                 fx,
                 own,
                 nested,
-                colour_space: crate::colour::footage_colour_space(doc, &src.kind),
+                colour_space: crate::colour::footage_colour_space(doc, &src.kind, mlt),
             })
         });
 
@@ -2861,7 +2861,10 @@ fn comp_walk(
                                    then: Option<(bool, Option<MotionBlur>)>|
                  -> Option<crate::overlap::Picture> {
                     let nested_id = match clip.source {
-                        ClipSource::Footage(_) => return lp.map(|lp| decoded::picture(lp, None)),
+                        ClipSource::Footage(item) => {
+                            let space = crate::colour::item_colour_space(doc, item);
+                            return lp.map(|lp| decoded::picture(lp, space));
+                        }
                         ClipSource::Comp(id) => id,
                         ClipSource::Adjustment => return None,
                         // A tile stretched to the solid's size, as a plain
@@ -3691,7 +3694,7 @@ fn comp_walk(
             _ if let Some(lp) = decoded::resident(pixels_by_layer, layer.id) => {
                 decoded::masked_picture(
                     lp,
-                    crate::colour::footage_colour_space(doc, &layer.kind),
+                    crate::colour::footage_colour_space(doc, &layer.kind, shown_lt),
                     layer,
                     lt,
                 )
@@ -3706,7 +3709,11 @@ fn comp_walk(
                         tex_w: w,
                         tex_h: h,
                         format,
-                        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
+                        colour_space: crate::colour::footage_colour_space(
+                            doc,
+                            &layer.kind,
+                            shown_lt,
+                        ),
                     },
                     natural,
                 )

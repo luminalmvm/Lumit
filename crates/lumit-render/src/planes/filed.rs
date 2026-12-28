@@ -1,8 +1,9 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use lumit_core::planes::PlaneTask;
 
-use super::{PlaneJob, PlaneKey, PlaneSettings};
+use super::{PlaneJob, PlaneKey, PlaneRun, PlaneSettings};
 
 pub(super) fn identity(task: PlaneTask, model: u32, provider: &str) -> [u8; 32] {
     match task {
@@ -32,6 +33,14 @@ pub(crate) fn filed(dir: &Path, job: &PlaneJob) -> Option<PlaneKey> {
             run: PlaneKey::run_of(settings),
             ..key
         });
-    let names = std::iter::once(key).chain(other);
-    crate::sidecar::newest(dir, names.map(|key| (key, key.file_name())))
+    let names = || std::iter::once(key).chain(other);
+    crate::sidecar::newest(dir, names().map(|key| (key, key.file_name()))).or_else(|| {
+        let older = names().filter_map(PlaneKey::older);
+        crate::sidecar::newest(dir, older.map(|key| (key, key.file_name())))
+    })
+}
+
+pub(crate) fn read(job: &PlaneJob) -> Option<Arc<PlaneRun>> {
+    let dir = super::cache_dir()?;
+    super::shared::read(&dir, filed(&dir, job)?)
 }

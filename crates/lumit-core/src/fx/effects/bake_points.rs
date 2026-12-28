@@ -768,13 +768,13 @@ fn fingerprint_of(
     above.graph.exposed.clear();
     above.graph.groups.clear();
     feed(&mut h, &above);
-    let source = match layer.kind {
-        LayerKind::Footage { item } => Some(item),
-        LayerKind::Solid { def } => Some(def),
-        LayerKind::Precomp { comp: nested } => Some(nested),
-        _ => None,
+    let sources = match layer.kind {
+        LayerKind::Footage { item } => vec![item],
+        LayerKind::Solid { def } => vec![def],
+        LayerKind::Precomp { comp: nested } => vec![nested],
+        _ => crate::planes::sources::files(layer),
     };
-    for item in doc.items.iter().filter(|i| Some(i.id()) == source) {
+    for item in doc.items.iter().filter(|i| sources.contains(&i.id())) {
         feed(&mut h, item);
     }
     let named = above
