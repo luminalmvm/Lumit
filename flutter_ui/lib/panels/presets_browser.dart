@@ -744,14 +744,7 @@ extension _PresetBrowser on _EffectsPresetsPanelFrbState {
       renameCaptionStyle(ws, item.name, name);
     }
     if (item.path == null || item.animatorFile) {
-      final newId = '${item.id.split(':').first}:$name';
-      final folder = ws.presetBrowser.remove('folder:${item.id}');
-      if (folder != null) ws.presetBrowser['folder:$newId'] = folder;
-      if (ws.favouriteEffects.remove(item.id)) ws.favouriteEffects.add(newId);
-      ws.presetBrowser['recent'] = [
-        for (final key in ws.recentPresets) key == item.id ? newId : key
-      ];
-      ws.settingsChanged();
+      ws.renamedPreset(item.id, '${item.id.split(':').first}:$name');
     }
     if (item.kind == PresetKind.nodes) {
       savedGroupsChanged.value++;

@@ -195,7 +195,7 @@ pub(super) fn feed_layer_clocked(
             h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
             let (whole, seen_at) = clocks.seen_then(comp, &m, t);
             let seen = (&*whole, seen_at);
-            crate::lights::feed_view_then(h, doc, seen, (comp, m.beside(t)), stamper);
+            crate::lights::feed_view_then(h, doc, seen, stamper);
             let comp = &*clocks.on_clock(comp, m.on);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
@@ -270,7 +270,7 @@ pub(super) fn feed_layer_clocked(
             for o in window().chain(turned(&crosses)) {
                 let tau = lumit_core::time::frames_on(t, o, comp_dt);
                 h.update(&o.to_le_bytes());
-                crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+                crate::lights::feed_view_then(h, doc, (comp, tau), stamper);
                 // The gates `feed_comp` puts in front of a layer, at `tau`.
                 for l in below.clone().filter(|l| {
                     !l.audio_only

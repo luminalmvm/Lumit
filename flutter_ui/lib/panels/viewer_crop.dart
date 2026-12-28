@@ -97,7 +97,8 @@ class _CropGuideState extends State<_CropGuide> {
       };
       final was = g.held[id] ?? BridgeScalar.static_(g.values[id]!);
       final value = BridgeEffectValue.float(
-          viewerValue(ui, effectPath(t.path, '${g.effect}'), was, v.toDouble(), g.owner.comp, _frame));
+          viewerValue(ui, effectPath(t.path, '${g.effect}'), was, v.toDouble(),
+              onClock(g.owner.comp, t.layer), _frame));
       _pending[id] = value;
       _editor.live(g.owner.comp, t.layer, g.effect, id, value,
           frame: _frame, scale: ui.viewerScale, clip: t.clip);

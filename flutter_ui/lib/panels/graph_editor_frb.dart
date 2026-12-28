@@ -1487,14 +1487,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         final moving = <double>[];
         final fixed = <int>{};
         for (final (i, key) in channel.keys.indexed) {
-          final at = keyFrame(key, widget.fps);
+          final shown = laneKeyFrames([key], widget.fps, channel.on);
           if (widget.selectedKeys.contains('${channel.id}#$i') || _moveMates.contains('${channel.id}#$i')) {
-            moving.add(at);
+            moving.add(_at(channel, key));
+            drag.movingFrames.addAll(shown);
           } else {
-            fixed.add((at * 1e6).round());
+            fixed.addAll(shown.map((at) => (at * 1e6).round()));
           }
         }
-        drag.movingFrames.addAll(moving);
         if (moving.isNotEmpty && fixed.isNotEmpty) {
           drag.occupied.add((moving, fixed));
         }

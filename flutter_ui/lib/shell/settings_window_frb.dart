@@ -2443,11 +2443,20 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.cutFreezeKeepsSound = on;
             changed();
           }),
-          _row(t, l10n.transitionDuration, SizedBox(
-            width: 80, height: settingsControlHeight,
-            child: DragValueField(value: settings.transitionSeconds, min: 0.01, max: 60,
-              decimals: 2, suffix: ' s', resetTo: 1,
-              onChanged: (v) {setState(() => settings.transitionSeconds = v.toDouble()); changed();}),
+          _row(t, l10n.transitionDuration, _carry(
+            _setting('settings-transition-duration', settings.transitionSeconds, (double v) {
+              settings.transitionSeconds = v;
+              changed();
+            }, copy: settings.transitionSeconds.toStringAsFixed(2)),
+            SizedBox(
+              width: 80, height: settingsControlHeight,
+              child: DragValueField(
+                key: const ValueKey('settings-transition-duration'),
+                value: settings.transitionSeconds, min: 0.01, max: 60,
+                decimals: 2, suffix: ' s',
+                resetTo: _shippedNumber('settings-transition-duration'),
+                onChanged: (v) {setState(() => settings.transitionSeconds = v.toDouble()); changed();}),
+            ),
           )),
           _row(
             t,

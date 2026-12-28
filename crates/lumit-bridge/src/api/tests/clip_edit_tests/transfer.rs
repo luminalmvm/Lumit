@@ -361,3 +361,134 @@ fn move_voice_with_send(combined: bool) -> Checked<()> {
     assert!(voice.item()?.audio_routes.is_master());
     Ok(())
 }
+
+#[test]
+fn an_unpacked_composition_keeps_its_groups_and_their_speed() -> Checked<()> {
+    use crate::api::cut::fold::decompose::BridgeUnpack;
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::group::{retime::GroupClocks, LayerGroup};
+    use lumit_core::ops::Op;
+    let dir = tempfile::tempdir()?;
+    let project = LumitBridgeState::new_project(None)?;
+    let source = project.new_composition("Scene".into(), None)?;
+    for _ in 0..4 {
+        source.add_solid_layer(None)?;
+    }
+    let ids: Vec<_> = source.get_layers()?.iter().map(|l| l.id()).collect();
+    let key = |secs: i64, value: f64| Keyframe {
+        time: Rational::new(secs, 1).unwrap_or(Rational::ZERO),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let ramp = |a, b| Property {
+        animation: Animation::Keyframed(vec![key(0, a), key(4, b)]),
+        ..Property::zero()
+    };
+    let mut blur = lumit_core::fx::builtins::instantiate("blur").ok_or("blur")?;
+    blur.params[0].value = lumit_core::model::EffectValue::Float(ramp(0.0, 40.0));
+    let group = |name: &str, members: &[uuid::Uuid], retime, effects| LayerGroup {
+        id: uuid::Uuid::now_v7(),
+        name: name.into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime,
+        members: members.to_vec(),
+        effects,
+    };
+    let inner = group("Inner", &ids[2..3], None, vec![blur]);
+    let mut outer = group("Outer", &ids[1..2], Some(ramp(0.0, 2.0)), vec![]);
+    outer.members.push(inner.id);
+    for group in [inner, outer] {
+        source.get_layers()?[0].commit(Op::GroupLayers {
+            comp: source.id(),
+            index: 0,
+            group: Box::new(group),
+        })?;
+    }
+    let path = dir.path().join("scene.lumt").to_string_lossy().into_owned();
+    source.save_library_asset(
+        path.clone(),
+        "Scene".into(),
+        vec![],
+        ids[1..].to_vec(),
+        true,
+    )?;
+    let was = source
+        .document()?
+        .comp(source.id())
+        .ok_or("source")?
+        .clone();
+
+    let host = project.new_composition("Edit".into(), None)?;
+    host.add_solid_layer(None)?;
+    host.add_solid_layer(None)?;
+    let frame = 30;
+    let by = host.document()?.comp(host.id()).ok_or("host")?.frame_rate;
+    let by = by.time_of_frame(frame)?.0;
+    let whole = BridgeUnpack::Project {
+        composition: source.id(),
+        frame,
+        track: None,
+    };
+    let saved = BridgeUnpack::Library {
+        path,
+        frame,
+        track: None,
+    };
+    for (action, kept) in [(whole, 0..4), (saved, 1..4)] {
+        let layers = &was.layers[kept];
+        assert_eq!(host.unpack_composition(action)?, BridgeCutResult::Done);
+        let now = host.document()?.comp(host.id()).ok_or("host")?.clone();
+        let at = now.layers.len() - layers.len() - 1;
+        let (old, new) = (GroupClocks::new(&was), GroupClocks::new(&now));
+        for (a, b) in layers.iter().zip(&now.layers[at..]) {
+            assert_eq!(a.name, b.name);
+            for t in [0.0, 1.0, 3.0] {
+                let shown = new.local_time(b, t + by.to_f64());
+                assert!((old.local_time(a, t) - shown).abs() < 1e-6);
+            }
+        }
+        let blurred = now
+            .groups
+            .iter()
+            .find(|g| g.name == "Inner")
+            .ok_or("inner")?;
+        assert_eq!(blurred.members, [now.layers[at + layers.len() - 2].id]);
+        let lumit_core::model::EffectValue::Float(radius) = &blurred.effects[0].params[0].value
+        else {
+            return Err("radius".into());
+        };
+        assert!((radius.value_at(1.0 + by.to_f64()) - 10.0).abs() < 1e-6);
+        project.undo()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn layers_split_together_stay_in_their_group() -> Checked<()> {
+    let project = LumitBridgeState::new_project(None)?;
+    let comp = project.new_composition("Scene".into(), None)?;
+    for _ in 0..3 {
+        comp.add_solid_layer(None)?;
+    }
+    let layers = comp.get_layers()?;
+    comp.group_layers(layers[..2].iter().map(|l| l.id()).collect(), "Pair".into())?;
+    let tails = comp.split_timeline_layers(layers.clone(), 10)?;
+    assert_eq!(tails.len(), 3);
+    let doc = comp.document()?;
+    let now = doc.comp(comp.id()).ok_or("comp")?;
+    let order: Vec<_> = tails
+        .iter()
+        .zip(&layers)
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    assert!(now
+        .layers
+        .iter()
+        .map(|l| l.id)
+        .eq(order.iter().map(|l| l.id())));
+    assert_eq!(now.groups[0].members.len(), 4);
+    Ok(())
+}

@@ -94,13 +94,7 @@ impl super::motion_blur::Through<'_> {
     ) {
         let (comp, layer, context, t_comp, parent) =
             (self.comp, self.layer, self.context, self.t, self.parent);
-        let read = lumit_core::model::context_reader(context, t_comp);
-        let lights = comp.lights_at(
-            t_comp,
-            &read,
-            crate::track::solves_for(doc),
-            doc.colour_mixing,
-        );
+        let lights = super::shading::seen_lights(comp, t_comp, context);
         for d in spliced_in {
             if d.three_d {
                 super::shading::add_lights(d, &lights);

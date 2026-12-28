@@ -3,6 +3,7 @@
 
 use super::*;
 use lumit_core::anim::{Animation, Keyframe, Property};
+use lumit_core::group::retime::moment_shown;
 use lumit_core::sequence::Fade;
 
 /// A clip's map `length` long laid along `to`: each key at the same share of
@@ -141,14 +142,12 @@ impl CompositionReference {
     ) -> Result<AttributeCopy, BridgeError> {
         let doc = self.document()?;
         let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
-        let time = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0;
+        let clocks = GroupClocks::new(comp);
         let mut items = targets.read(self, &doc)?;
         for item in &mut items {
-            item.sample = time
+            item.sample = moment_shown(comp, &clocks, item.layer, frame)
+                .ok_or(BridgeError::InvalidTime)?
+                .0
                 .checked_sub(item.start)
                 .map_err(|_| BridgeError::InvalidTime)?;
         }

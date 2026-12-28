@@ -959,7 +959,8 @@ class FoldRow extends StatelessWidget {
           lane: lane,
           weight: weight,
           scalars: artwork == null ? scalars : scalars.map(artwork!.placement.onProgrammeClock).toList(),
-          comp: artwork?.ui.selectedComp ?? comp,
+          comp: artwork == null ? comp
+              : onClock(artwork!.host, artwork!.target.layer),
           onSeek: artwork?.ui.scrubTo ?? onSeek,
           onChanged: onChanged,
           select: (_) => onSelectProperty(path),

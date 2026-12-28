@@ -214,7 +214,7 @@ impl PropertyEdit {
             .map_err(|_| BridgeError::WriteFailed)?
             .store
             .clone();
-        let edited = store
+        let (edited, _) = store
             .commit_edit(change.edit)
             .ok_or(BridgeError::StaleEdit)?;
         #[cfg(feature = "media")]
