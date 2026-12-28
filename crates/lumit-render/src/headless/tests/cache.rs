@@ -495,7 +495,7 @@ fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
     lumit_gpu::test_support::starve_frames(1);
     r.render_prepared(&doc, comp, 0, q, false, true)
         .expect("a frame that is not whole is still shown");
-    let stood_in = r.flare_substitutions();
+    let stood_in = r.parts.as_ref().unwrap().fx.flare_substitutions();
     assert!(draw(&mut r) == whole);
-    assert_eq!(r.flare_substitutions(), stood_in);
+    assert_eq!(r.parts.as_ref().unwrap().fx.flare_substitutions(), stood_in);
 }
