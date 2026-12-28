@@ -152,7 +152,7 @@ fn whole(r: &mut Reader, at: &mut At, count: usize, wide: bool) -> Result<Vec<i6
         bytes: &packed,
         at: 0,
     };
-    let mut read = |size: usize, values: &mut At| {
+    let read = |size: usize, values: &mut At| {
         let bytes = values.take(size)?;
         let mut all = [if bytes.last()? & 0x80 != 0 { 0xff } else { 0 }; 8];
         all[..size].copy_from_slice(bytes);
@@ -651,11 +651,11 @@ impl Packed {
             return many(r, &mut at, count);
         }
         match at.fixed() {
-            Some(b"i") => {
+            Some([b'i']) => {
                 let whole = whole(r, &mut at, count, false)?;
                 Ok(whole.into_iter().map(|n| f64::from(n as i32)).collect())
             }
-            Some(b"t") => {
+            Some([b't']) => {
                 let size = at.u32().unwrap_or(0) as usize;
                 let table: Vec<f64> = many(r, &mut at, size)?;
                 let order = whole(r, &mut at, count, false)?;
