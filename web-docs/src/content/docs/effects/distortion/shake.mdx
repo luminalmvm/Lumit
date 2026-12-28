@@ -62,6 +62,7 @@ Wobbles the layer as though the camera were handheld.
 | **Motion blur** | Checkbox | On or off | Off | - |
 | **Shutter** | Slider | 0 to 1; up to 4 | 0.5 | - |
 | **Samples** | Slider | 2 to 64 | 9 | - |
+| **Even spacing** | Slider | 0 to 100 | 0 | Per cent |
 | **Scale** | Slider | 100 to 200; down to 1 and up to 1000 | 100 | Per cent |
 | **Edges** | Dropdown | None · Edge repeat · Mirror repeat | Mirror repeat | - |
 | **Y edges** | Dropdown | Same · None · Edge repeat · Mirror repeat | Same | - |
@@ -81,10 +82,11 @@ In the Effect Controls panel:
 - **Per-axis wobble** groups **X amount**, **X frequency**, **Y amount**, **Y frequency**, **Z amount**, **Z frequency**, and starts closed.
 - **Wave** groups **X wave**, **X wave frequency**, **X wave phase**, **Y wave**, **Y wave frequency**, **Y wave phase**, **Z wave**, **Z wave frequency**, **Z wave phase**, **Rotation wave**, **Rotation wave frequency**, **Rotation wave phase**, and starts closed.
 - **Channels** groups **Red amount**, **Red phase**, **Green amount**, **Green phase**, **Blue amount**, **Blue phase**, **Randomness**, **Random rate**, and starts closed.
-- **Motion blur** groups **Motion blur**, **Shutter**, **Samples**, and starts closed.
+- **Motion blur** groups **Motion blur**, **Shutter**, **Samples**, **Even spacing**, and starts closed.
 - **Crop** groups **Crop left**, **Crop right**, **Crop top**, **Crop bottom**, and starts closed.
 - **Shutter** is editable while **Motion blur** is on.
 - **Samples** is editable while **Motion blur** is on.
+- **Even spacing** is editable while **Motion blur** is on and **Style** is anything but Jumpy.
 - **Matte** scales the shake's displacement per pixel, read where the pixel lands: white moves it the full Amplitude and Rotation amount, grey less, black leaves it still, so a soft matte turns the shove into a warp. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
