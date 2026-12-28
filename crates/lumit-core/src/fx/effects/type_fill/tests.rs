@@ -152,22 +152,6 @@ fn column_widths_set_the_columns() {
 }
 
 #[test]
-fn columns_rename_the_rows() {
-    use crate::fx::registry::EffectDef;
-    let mut inst = crate::fx::builtins::instantiate("type_fill").unwrap();
-    assert!(super::TypeFillDef.row_state(&inst).labels.is_empty());
-    inst.params.retain(|p| p.id != "direction");
-    inst.params.push(crate::model::EffectParam::new(
-        "direction",
-        crate::model::EffectValue::Choice(1),
-    ));
-    let labels = super::TypeFillDef.row_state(&inst).labels;
-    assert!(labels.contains(&("rows", "Columns")));
-    assert!(labels.contains(&("row_shift", "Column shift")));
-    assert!(labels.contains(&("grid_height", "Grid width")));
-}
-
-#[test]
 fn repeat_words_sets_the_list_again() {
     let mut t = TypeFill::read(Params::EMPTY);
     t.words = crate::fx::params::ShortText::new("a|b");

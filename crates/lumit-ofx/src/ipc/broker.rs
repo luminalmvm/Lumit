@@ -149,8 +149,7 @@ pub enum BrokerError {
     TooManyInstances { limit: usize },
 }
 
-/// Where the frames a plugin asks for come from: the evaluation graph, in
-/// Lumit; a closure over a fixture, in a test. It answers `None` for a frame
+/// Where the frames a plugin asks for come from. It answers `None` for a frame
 /// there is no picture for, which is a legal answer — OFX plugins ask for
 /// frames past the end of a clip all the time.
 pub type FrameSource<'a> = dyn Fn(&str, f64) -> Option<Frame16> + 'a;
@@ -205,8 +204,7 @@ pub struct BrokerRender {
     /// caller badges the layer; nothing here is modal (docs/12 §2.3).
     pub errored: bool,
     pub error: Option<String>,
-    /// `getFramesNeeded`'s answer, which is what the evaluation graph's
-    /// temporal edges are made of (docs/05 §4.2).
+    /// `getFramesNeeded`'s answer: the other frames the plugin reads.
     pub frames_needed: BTreeMap<String, (f64, f64)>,
     pub identity_of: Option<String>,
     /// The graphics card path the plugin renders its next frame through,

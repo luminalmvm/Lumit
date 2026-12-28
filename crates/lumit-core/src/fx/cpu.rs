@@ -1478,15 +1478,6 @@ pub struct CurveTables {
     pub mix: f32,
 }
 
-#[must_use]
-pub fn curve_identity_table() -> [f32; CURVE_TABLE] {
-    let mut t = [0.0f32; CURVE_TABLE];
-    for (i, slot) in t.iter_mut().enumerate() {
-        *slot = i as f32 / (CURVE_TABLE - 1) as f32;
-    }
-    t
-}
-
 /// Bake one channel's control points into its 257-entry table.
 ///
 /// # In plain terms

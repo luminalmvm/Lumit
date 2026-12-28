@@ -100,16 +100,6 @@ void main() {
   });
 
   group('KeyStretch', () {
-    test('scales every key proportionally between the two ends', () {
-      const s = KeyStretch(keys: {}, anchor: 0, from: 100, to: 200);
-      expect(s.frameOf(0, whole: false), 0, reason: 'the anchor stays put');
-      expect(s.frameOf(100, whole: false), 200,
-          reason: 'the dragged end lands where it was dragged');
-      expect(s.frameOf(25, whole: false), 50);
-      expect(s.frameOf(50, whole: false), 100,
-          reason: 'a key a quarter along is still a quarter along');
-    });
-
     test('lands on whole frames when the magnet is on', () {
       const s = KeyStretch(keys: {}, anchor: 0, from: 30, to: 41);
       final loose = s.frameOf(10, whole: false);

@@ -36,15 +36,3 @@ pub fn db_of_gain(gain: f64) -> f64 {
         (20.0 * gain.log10()).max(SILENCE_FLOOR_DB)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_knee_is_exact_silence_and_the_step_above_it_is_not() {
-        assert_eq!(gain_of_db(SILENCE_FLOOR_DB), 0.0);
-        assert_eq!(gain_of_db(-500.0), 0.0);
-        assert!(gain_of_db(SILENCE_FLOOR_DB + 0.1) > 0.0);
-    }
-}

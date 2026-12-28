@@ -1489,7 +1489,6 @@ fn comp_walk(
                             text,
                             label,
                             grow,
-                            stepped: None,
                             trails: None,
                             clone_shapes: None,
                             boolean_shape: None,
@@ -1511,7 +1510,6 @@ fn comp_walk(
                             text,
                             label,
                             grow,
-                            stepped: None,
                             trails: match owner {
                                 Some(layer) => Some(crate::trails::carriage(
                                     &context.document,
@@ -1533,43 +1531,6 @@ fn comp_walk(
                             boolean_shape: None,
                         };
                     }
-                    // **A Particulate that walks does it on the host**, through
-                    // the driver walk a wire reads, and the card only draws where
-                    // it got to.
-                    let walked = owner
-                        .filter(|_| lumit_core::fx::points::stepped::wanted(comp, e))
-                        .map(|layer| {
-                            lumit_core::fx::drivers::effect_stream_in(
-                                &layer.graph,
-                                e.id,
-                                t,
-                                context.clone(),
-                                Some(&audio),
-                                lumit_core::fx::points::Projection::FLAT,
-                                None,
-                                clone_number,
-                            )
-                            .unwrap_or_default()
-                        });
-                    if walked.is_some() {
-                        return lumit_core::fx::points::schedule::PointsSchedule {
-                            schedule: lumit_core::fx::points::schedule::Schedule::default(),
-                            t,
-                            projection,
-                            late,
-                            late_drive: late_drive.clone(),
-                            ports_from,
-                            input,
-                            input_from,
-                            text,
-                            label,
-                            grow,
-                            stepped: walked,
-                            trails: None,
-                            clone_shapes: None,
-                            boolean_shape: None,
-                        };
-                    }
                     let (schedule, t) =
                         birth_schedule(e, t, dt, &context, owner.map(|l| &l.graph), &audio);
                     lumit_core::fx::points::schedule::PointsSchedule {
@@ -1584,7 +1545,6 @@ fn comp_walk(
                         text,
                         label,
                         grow,
-                        stepped: None,
                         trails: None,
                         clone_shapes: None,
                         boolean_shape: None,

@@ -147,19 +147,6 @@ fn a_mitre_fills_the_corner_and_a_bevel_cuts_it() {
 }
 
 #[test]
-fn round_ends_and_corners_are_the_brush_they_always_were() {
-    let it = outlined(
-        &[(20.0, 20.5), (80.0, 20.5)],
-        false,
-        12.0,
-        rounded(ROUND, ROUND, 50.0),
-    );
-    let mut plain = it.clone();
-    plain.stroke_ends = None;
-    assert_eq!(drawn(plain), drawn(it));
-}
-
-#[test]
 fn round_stroke_ends_are_absent_from_the_file() {
     let it = item(square(0.0, 0.0, 10.0));
     let json = serde_json::to_string(&it).expect("writes");

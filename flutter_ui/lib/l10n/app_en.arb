@@ -8944,6 +8944,10 @@
   "@graphBreakHandles": {
     "description": "Graph editor button: while it is on, dragging one handle of a keyframe leaves the handle on its other side where it is."
   },
+  "graphSeparateSides": "Separate in and out",
+  "@graphSeparateSides": {
+    "description": "Speed and acceleration graphs, a keyframe's or speed point's right-click menu: a ticked row. On, the speed arriving and the speed leaving are two halves that drag on their own."
+  },
   "graphEditorEmpty": "Pick a property",
   "@graphEditorEmpty": {
     "description": "Empty state in the graph editor: no property is picked, so there is no curve to draw."

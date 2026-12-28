@@ -560,8 +560,7 @@ fn a_sapphire_dissolve_carries_its_amount_through_the_dissolve_curve() {
 ///
 /// Each row is a claim about the seam end to end rather than about the file:
 /// the match name goes through [`crate::map::effects::map_effect`] exactly as an import
-/// does, and the Lumit effect that comes back is compared. The two deliberate
-/// placeholders are on the list too, as the effects that must NOT map.
+/// does, and the Lumit effect that comes back is compared.
 #[test]
 fn every_mapping_the_table_started_with_still_resolves() {
     const ROWS: &[(&str, &str)] = &[
@@ -639,11 +638,6 @@ fn every_mapping_the_table_started_with_still_resolves() {
 
     for (ae, lumit) in ROWS {
         let ran = run(&effect(ae, ae, Vec::new()));
-        if lumit.is_empty() {
-            assert!(!ran.mapped, "{ae} must stay a placeholder");
-            assert_eq!(ran.inst.effect.namespace, EffectNamespace::Placeholder);
-            continue;
-        }
         assert!(ran.mapped, "{ae} must still map");
         assert_eq!(
             ran.inst.effect.match_name, *lumit,

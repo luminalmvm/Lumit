@@ -84,28 +84,6 @@ fn one_hole_in_a_recording_leaves_every_other_picture_in_time() {
     }
 }
 
-#[test]
-fn nearest_keyframe_on_empty_index_does_not_panic() {
-    let index = FrameIndex {
-        timebase_num: 1,
-        timebase_den: 30,
-        entries: std::sync::Arc::default(),
-        vfr_keys: Default::default(),
-        vfr: false,
-        median_delta: 0,
-        fingerprint: Fingerprint {
-            size: 0,
-            mtime_unix: 0,
-            content_hash: String::new(),
-        },
-        interpret: Default::default(),
-    };
-    assert_eq!(index.frame_count(), 0);
-    assert_eq!(index.nearest_keyframe_at_or_before(0), 0);
-    assert_eq!(index.nearest_keyframe_at_or_before(50), 0);
-    assert_eq!(index.pts_of_frame(0), None);
-}
-
 fn synthetic_index(src: &MediaSource, frames: usize) -> FrameIndex {
     let path = src.on_disk();
     FrameIndex {

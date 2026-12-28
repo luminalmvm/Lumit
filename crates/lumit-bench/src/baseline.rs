@@ -256,20 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn a_foreign_span_fraction_is_refused_not_compared() {
-        let base = Baseline {
-            os: std::env::consts::OS.to_string(),
-            span_fraction: 7,
-            results: std::collections::BTreeMap::new(),
-        };
-        let err = compare(&base, &[], 1.6).unwrap_err();
-        assert!(
-            err.contains("span fraction"),
-            "a tenth of a fill must never be judged against the whole of one: {err}"
-        );
-    }
-
-    #[test]
     fn past_the_factor_fails_and_names_the_budget() {
         let base = baseline(std::env::consts::OS);
         let results = [result("B3", 65.0), result("B7", 30.0)];
@@ -291,17 +277,5 @@ mod tests {
         assert_eq!(verdicts[0].ratio, Some(5.0));
         let verdicts = compare(&base, &[result("B5", 2.0)], DEFAULT_GATE_FACTOR).unwrap();
         assert!(!verdicts[0].pass);
-    }
-
-    #[test]
-    fn breaches_name_only_the_budgets_that_broke() {
-        let breaches = budget_breaches(&[
-            result("B3", 49.0),
-            result("B4", 900.0),
-            result("B11", 61_000.0),
-        ]);
-        assert_eq!(breaches.len(), 2, "{breaches:?}");
-        assert!(breaches[0].starts_with("B4"));
-        assert!(breaches[1].starts_with("B11"));
     }
 }

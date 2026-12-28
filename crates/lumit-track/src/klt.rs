@@ -32,7 +32,7 @@ pub(crate) struct Step {
 /// Solve the warp taking the patch at `from` in `prev` to its match in `cur`.
 ///
 /// `seed` is the initial displacement guess in level-0 pixels (the
-/// constant-velocity prior, or a flow vector where one was handed in). `half` is
+/// constant-velocity prior, or where the frame's own motion puts it). `half` is
 /// the window half-width, so the window is `2·half + 1` on a side. Only the
 /// finest `levels` of the pyramid are searched: fewer when the seed is already
 /// close.
