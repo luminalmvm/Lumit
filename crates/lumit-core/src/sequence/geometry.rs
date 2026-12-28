@@ -2,7 +2,7 @@ use super::{
     effect_stack::{is_intrinsic, PLACEMENT},
     Clip, ClipData,
 };
-use crate::anim::{Animation, SideInterp};
+use crate::anim::SideInterp;
 use crate::mask::{BezierPath, Mask, PathKeyframe};
 use crate::model::{AxisMode, EffectInstance, EffectValue, TransformGroup, TransformProp};
 use crate::time::Rational;
@@ -75,15 +75,16 @@ impl PicturePlacement {
     pub(crate) fn under(&self, masks: &[Mask], start: Rational) -> Option<Vec<Mask>> {
         let mut moves = Vec::new();
         for (field, _) in FIELDS.iter().filter(|f| f.0 != TransformProp::Opacity) {
-            match &self.transform.get(*field)?.animation {
-                Animation::Static(_) => {}
-                Animation::Keyframed(keys) => {
-                    for key in keys {
-                        moves.push(key.time.checked_add(start).ok()?);
-                    }
-                }
-                Animation::Expression(_) | Animation::Layered(_) => return None,
+            let mut animation = self.transform.get(*field)?.animation.clone();
+            if animation.has_expression() {
+                return None;
             }
+            animation.map_clock(&mut |keys| {
+                for key in keys {
+                    moves.push(key.time.checked_add(start).ok()?);
+                }
+                Some(())
+            })?;
         }
         let moved = |mask: &Mask| {
             let mut out = mask.clone();
