@@ -109,8 +109,7 @@ impl HeadlessRenderer {
             .comp(comp_id)
             .ok_or_else(|| "headless preview: unknown composition".to_string())?;
         let (cw, ch) = (comp.width, comp.height);
-        let fps = comp.frame_rate.fps().max(1.0);
-        let t = frame as f64 / fps;
+        let t = comp.frame_rate.seconds_at(frame);
 
         let samples = if crate::plan::draft_scale().is_some() {
             1
@@ -235,7 +234,7 @@ impl HeadlessRenderer {
                 video_jobs.clone(),
                 |id, at, cap| super::prepare_sources::reverse_span(comp, id, at, cap),
                 |at| {
-                    let t = at as f64 / fps;
+                    let t = comp.frame_rate.seconds_at(at);
                     crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, None)
                 },
             );

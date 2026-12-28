@@ -65,8 +65,7 @@ impl HeadlessRenderer {
         let Some(comp) = doc.comp(comp_id) else {
             return Vec::new();
         };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let t = frame as f64 / fps;
+        let t = comp.frame_rate.seconds_at(frame);
         crate::plan::plan_comp_frame_held(
             doc,
             comp,
@@ -89,7 +88,7 @@ impl HeadlessRenderer {
     ) -> Vec<PrefetchWant> {
         #[cfg(not(target_arch = "wasm32"))]
         let raw = doc.comp(comp_id).map_or_else(Default::default, |comp| {
-            let t = frame as f64 / comp.frame_rate.fps().max(1.0);
+            let t = comp.frame_rate.seconds_at(frame);
             self.video_layers(doc, comp, t, jobs, quality, Present::Rgba8)
         });
         #[cfg(target_arch = "wasm32")]
