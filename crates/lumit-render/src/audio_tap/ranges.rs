@@ -4,7 +4,7 @@ use lumit_audio::bands::{BandSpectrogram, HOP};
 use lumit_core::fx::drivers::frequency_band::track::{BandRange, BandTrack, BandWant};
 use uuid::Uuid;
 
-use super::{fingerprint, DocumentAudio, CACHE_ONLY, TAP_RATE};
+use super::{filtered, fingerprint, DocumentAudio, CACHE_ONLY, TAP_RATE};
 use crate::mix::jobs::AudioJob;
 
 pub(super) type Strip = ((Option<Uuid>, Option<Uuid>), u64);
@@ -75,7 +75,8 @@ impl DocumentAudio<'_> {
     }
 
     fn named(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<(Name, Arc<Heard>)> {
-        let jobs = self.filtered(layer, clip);
+        let held = self.jobs_of(layer);
+        let jobs = filtered(&held, layer, clip);
         if jobs.is_empty() {
             return None;
         }

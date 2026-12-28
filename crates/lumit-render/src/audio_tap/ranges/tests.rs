@@ -47,3 +47,69 @@ fn only_the_layer_asked_for_is_analysed_and_another_ones_fader_leaves_it() {
     doc.comp_mut(comp_id).unwrap().layers[0].volume_db = half;
     assert!(kept(&doc, rows[0], 20.0, 20_000.0).is_none());
 }
+
+#[test]
+fn a_bus_is_heard_as_what_is_routed_and_sent_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(path) = tone(dir.path()) else {
+        return;
+    };
+    let (mut doc, comp_id, rows) = doc_with_audio_layers(&path, 2);
+    let mut bus = doc.comp(comp_id).unwrap().layers[1].clone();
+    bus.id = Uuid::now_v7();
+    bus.kind = lumit_core::model::LayerKind::Null;
+    let bus_id = bus.id;
+    let loudest = |doc: &lumit_core::model::Document, layer: Uuid| {
+        let doc = Arc::new(doc.clone());
+        let comp = doc.comp(comp_id).unwrap();
+        let track = DocumentAudio::new(&doc, comp, 0.5).band_track(&want(layer, 20.0, 20_000.0))?;
+        Some(track.db.iter().copied().fold(f32::MIN, f32::max))
+    };
+    let named = |doc: &lumit_core::model::Document| {
+        let doc = Arc::new(doc.clone());
+        super::super::mix_fingerprint(&doc, doc.comp(comp_id).unwrap())
+    };
+    doc.comp_mut(comp_id).unwrap().layers.push(bus);
+    assert_eq!(loudest(&doc, bus_id), None);
+    let apart = named(&doc);
+
+    let layers = |doc: &mut lumit_core::model::Document, edit: &dyn Fn(&mut [_])| {
+        edit(&mut doc.comp_mut(comp_id).unwrap().layers);
+    };
+    layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
+        l[0].audio_routes.output = Some(bus_id);
+    });
+    let whole = loudest(&doc, rows[0]).unwrap();
+    assert!((loudest(&doc, bus_id).unwrap() - whole).abs() < 0.01);
+    assert_ne!(named(&doc), apart);
+
+    layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
+        l[0].audio_routes.output = None;
+        l[0].audio_routes.sends = vec![lumit_core::routes::AudioSend {
+            bus: bus_id,
+            level_db: lumit_core::anim::Property::fixed(-6.0),
+            pre: true,
+            muted: false,
+        }];
+        l[0].volume_db = lumit_core::anim::Property::fixed(-20.0);
+        l[2].volume_db = lumit_core::anim::Property::fixed(-4.0);
+    });
+    let heard = loudest(&doc, bus_id).unwrap();
+    assert!((heard - (whole - 10.0)).abs() < 0.1, "{heard} of {whole}");
+
+    layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
+        l[0].audio_routes = lumit_core::routes::AudioRoutes {
+            output: Some(bus_id),
+            ..Default::default()
+        };
+        l[2].effects = vec![lumit_core::fx::builtins::instantiate("audio_gain").unwrap()];
+    });
+    let behind = loudest(&doc, rows[0]).unwrap();
+    assert!((behind - (whole - 20.0)).abs() < 0.1, "{behind} of {whole}");
+    assert!((loudest(&doc, bus_id).unwrap() - (whole - 24.0)).abs() < 0.1);
+
+    layers(&mut doc, &|l: &mut [lumit_core::model::Layer]| {
+        l[2].switches.audible = false;
+    });
+    assert_eq!(loudest(&doc, bus_id), None);
+}

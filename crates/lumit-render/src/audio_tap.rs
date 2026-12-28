@@ -37,7 +37,7 @@
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use crate::mix::jobs::AudioJob;
 use lumit_audio::beat::BandAnalysis;
@@ -107,6 +107,7 @@ pub struct DocumentAudio<'a> {
     /// frame, and only when something actually asks for the mix.
     jobs: std::sync::OnceLock<Arc<Vec<crate::mix::jobs::AudioJob>>>,
     strips: Mutex<Vec<ranges::Strip>>,
+    named: Mutex<Vec<(Uuid, Arc<Vec<AudioJob>>)>>,
 }
 
 impl<'a> DocumentAudio<'a> {
@@ -124,6 +125,7 @@ impl<'a> DocumentAudio<'a> {
             pre_duck: false,
             jobs: std::sync::OnceLock::new(),
             strips: Mutex::default(),
+            named: Mutex::default(),
         }
     }
 
@@ -155,21 +157,14 @@ impl<'a> DocumentAudio<'a> {
         self.jobs.get_or_init(|| {
             let mut jobs =
                 crate::headless::AudioJobsBuilder::folded().audio_jobs(self.doc, self.comp);
-            if self.pre_duck {
-                for job in &mut jobs {
-                    job.driven = None;
-                    for c in &mut job.carriers {
-                        c.driven = None;
-                    }
-                }
-            }
+            self.before_ducks(&mut jobs);
             Arc::new(jobs)
         })
     }
 
     fn analysed(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Option<Arc<BandAnalysis>> {
         let key = (
-            fingerprint(self.doc, self.comp, self.jobs().iter(), true),
+            fingerprint(self.doc, self.comp, self.jobs_of(layer).iter(), true),
             self.pre_duck,
             layer,
             clip,
@@ -185,7 +180,8 @@ impl<'a> DocumentAudio<'a> {
         }
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
-        let jobs = self.filtered(layer, clip);
+        let held = self.jobs_of(layer);
+        let jobs = filtered(&held, layer, clip);
         let analysed = self
             .analyse(&jobs, layer.is_none() && clip.is_none(), frames)
             .map(Arc::new);
@@ -219,13 +215,32 @@ impl<'a> DocumentAudio<'a> {
 }
 
 impl DocumentAudio<'_> {
-    fn filtered(&self, layer: Option<Uuid>, clip: Option<Uuid>) -> Vec<&AudioJob> {
-        self.jobs()
-            .iter()
-            .filter(|job| {
-                layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
-            })
-            .collect()
+    fn before_ducks(&self, jobs: &mut [AudioJob]) {
+        if !self.pre_duck {
+            return;
+        }
+        for job in jobs {
+            job.driven = None;
+            for c in &mut job.carriers {
+                c.driven = None;
+            }
+        }
+    }
+
+    fn jobs_of(&self, layer: Option<Uuid>) -> Arc<Vec<AudioJob>> {
+        let bused = self.comp.layers.iter().any(|l| l.is_bus());
+        let Some(layer) = layer.filter(|_| bused) else {
+            return Arc::clone(self.jobs());
+        };
+        let held = || self.named.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, jobs)) = held().iter().find(|(id, _)| *id == layer) {
+            return Arc::clone(jobs);
+        }
+        let mut jobs = crate::headless::AudioJobsBuilder::heard_out_of(self.doc, self.comp, layer);
+        self.before_ducks(&mut jobs);
+        let jobs = Arc::new(jobs);
+        held().push((layer, Arc::clone(&jobs)));
+        jobs
     }
 
     fn analyse(&self, jobs: &[&AudioJob], master: bool, frames: i64) -> Option<BandAnalysis> {
@@ -358,7 +373,7 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             return None;
         }
         let mixed = self.sum(
-            &self.filtered(layer, clip),
+            &filtered(&self.jobs_of(layer), layer, clip),
             layer.is_none() && clip.is_none(),
             first,
             last,
@@ -440,11 +455,34 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
     }
 }
 
+fn filtered(jobs: &[AudioJob], layer: Option<Uuid>, clip: Option<Uuid>) -> Vec<&AudioJob> {
+    jobs.iter()
+        .filter(|job| {
+            layer.is_none_or(|id| job.layer == id) && clip.is_none_or(|id| job.clip == Some(id))
+        })
+        .collect()
+}
+
+fn routed(comp: &Composition) -> Option<u64> {
+    comp.layers.iter().any(|l| l.is_bus()).then(|| {
+        let mut h = blake3::Hasher::new();
+        for l in &comp.layers {
+            let desk = (l.switches.audible, l.switches.solo, &l.audio_routes);
+            let fader = (&l.volume_db, &l.pan, l.audio_gain_db, &l.start_offset);
+            h.update(format!("{:?}", (l.id, desk, fader, &l.graph)).as_bytes());
+        }
+        let mut first = [0u8; 8];
+        first.copy_from_slice(&h.finalize().as_bytes()[..8]);
+        u64::from_le_bytes(first)
+    })
+}
+
 #[must_use]
 pub fn mix_fingerprint(doc: &Arc<Document>, comp: &Composition) -> u64 {
     held::fingerprint(doc, comp, || {
         let (jobs, files) = crate::headless::AudioJobsBuilder::folded_with_files(doc, comp);
-        (fingerprint(doc, comp, jobs.iter(), true), files)
+        let mix = fingerprint(doc, comp, jobs.iter(), true);
+        (routed(comp).map_or(mix, |routes| mix ^ routes), files)
     })
 }
 
@@ -816,7 +854,7 @@ mod tests {
         let doc = Arc::new(layer);
         let comp = doc.comp(inner).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 2.0);
-        let jobs = tap.filtered(None, None);
+        let jobs = filtered(tap.jobs(), None, None);
         let full = tap.sum(&jobs, true, 0, i64::from(TAP_RATE) * 5).unwrap();
         let from = 2 * TAP_RATE as usize - 731;
         let to = from + 6000;

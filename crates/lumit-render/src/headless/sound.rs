@@ -118,6 +118,25 @@ impl AudioJobsBuilder {
         }
     }
 
+    pub(crate) fn heard_out_of(
+        doc: &Arc<Document>,
+        comp: &Composition,
+        layer: Uuid,
+    ) -> Vec<AudioJob> {
+        let mut builder = Self {
+            end: Some(layer),
+            ..Self::folded()
+        };
+        let mut jobs = builder.audio_jobs(doc, comp);
+        for job in &mut jobs {
+            if job.layer != layer {
+                job.layer = layer;
+                job.clip = None;
+            }
+        }
+        jobs
+    }
+
     pub(crate) fn folded_with_files(
         doc: &Arc<Document>,
         comp: &Composition,
@@ -129,7 +148,11 @@ impl AudioJobsBuilder {
             asked: Some(Default::default()),
             ..Self::folded()
         };
-        let jobs = builder.audio_jobs(doc, comp);
+        let mut jobs = builder.audio_jobs(doc, comp);
+        if comp.layers.iter().any(lumit_core::model::Layer::is_bus) {
+            builder.fold = false;
+            jobs.extend(builder.audio_jobs(doc, comp));
+        }
         (jobs, builder.asked)
     }
 
@@ -214,7 +237,8 @@ impl AudioJobsBuilder {
         // Only a soloed layer that makes a sound silences the rest: soloing a
         // title to look at it leaves the music playing.
         let named = self.heard;
-        let routes = routes::Routes::new(doc, comp, base_s, named, &mut |l| {
+        let end = self.end.filter(|_| strip.is_none());
+        let routes = routes::Routes::new(doc, comp, base_s, named, end, &mut |l| {
             self.layer_has_audio(doc, l)
         });
         for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {

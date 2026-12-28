@@ -768,6 +768,7 @@ pub struct AudioJobsBuilder {
     /// which is the comp as it actually sounds.
     heard: Option<Uuid>,
     fold: bool,
+    end: Option<Uuid>,
     asked: Option<std::collections::HashSet<SoundSource>>,
 }
 
