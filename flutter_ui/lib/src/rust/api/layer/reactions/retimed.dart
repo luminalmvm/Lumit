@@ -4,6 +4,8 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../../frb_generated.dart';
+import '../../effect.dart';
+import '../../effect/dynamic_side.dart';
 import '../reactions.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
@@ -31,6 +33,10 @@ sealed class BridgeRetimeChange with _$BridgeRetimeChange {
     required BridgeDial dial,
     required double value,
   }) = BridgeRetimeChange_Tune;
+  const factory BridgeRetimeChange.bend({
+    required BridgeHitSide side,
+    required BridgeScalar curve,
+  }) = BridgeRetimeChange_Bend;
   const factory BridgeRetimeChange.aim({
     UuidValue? at,
   }) = BridgeRetimeChange_Aim;

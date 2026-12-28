@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::fx::drivers::hit_shape::Side;
 use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use lumit_core::ops::Op;
 use lumit_core::reactions::live::{self, Dial};
@@ -34,6 +35,24 @@ pub enum BridgeDial {
     Speed,
     Steps,
     Base,
+    Attack,
+    Release,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeHitSide {
+    Attack,
+    Release,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeHitShape {
+    pub attack: f64,
+    pub release: f64,
+    pub attack_curve: BridgeScalar,
+    pub release_curve: BridgeScalar,
 }
 
 #[frb(non_opaque)]
@@ -52,6 +71,7 @@ pub struct BridgeReaction {
     pub speed: Option<f64>,
     pub steps: Option<f64>,
     pub base: Option<f64>,
+    pub shape: Option<BridgeHitShape>,
     pub retime: bool,
     pub colours: Vec<BridgeListedColour>,
 }
@@ -78,6 +98,7 @@ pub struct BridgeReacting {
     pub speed: Option<f64>,
     pub steps: Option<f64>,
     pub base: Option<f64>,
+    pub shape: Option<BridgeHitShape>,
     pub colours: Vec<BridgeListedColour>,
 }
 
@@ -85,6 +106,7 @@ impl BridgeReacting {
     #[frb(ignore)]
     fn of(graph: &LayerGraph, effect: uuid::Uuid, now: live::Live) -> Self {
         let node = graph.node(now.band);
+        let shape = shape_of(&now);
         Self {
             effect,
             params: now.rows,
@@ -97,8 +119,27 @@ impl BridgeReacting {
             speed: now.speed,
             steps: now.steps,
             base: now.base,
+            shape,
             colours: painted(&now.colours),
         }
+    }
+}
+
+fn shape_of(now: &live::Live) -> Option<BridgeHitShape> {
+    let [attack, release] = now.curves.as_ref()?;
+    let read = |p| BridgeScalar::read_at(p, lumit_core::time::Rational::ZERO);
+    Some(BridgeHitShape {
+        attack: now.attack.unwrap_or(0.0),
+        release: now.release.unwrap_or(0.0),
+        attack_curve: read(attack),
+        release_curve: read(release),
+    })
+}
+
+fn side_of(side: BridgeHitSide) -> Side {
+    match side {
+        BridgeHitSide::Attack => Side::Attack,
+        BridgeHitSide::Release => Side::Release,
     }
 }
 
@@ -329,6 +370,7 @@ impl LayerReference {
                 .flatten(),
             hears_clip: source == lumit_core::fx::drivers::audio_level::SOURCE_CLIP,
             keyed: !still(&graph, node),
+            shape: shape_of(&now),
             colours: painted(&now.colours),
             shared: now.shared,
             params: now.rows,
@@ -351,6 +393,21 @@ impl LayerReference {
         let layer = self.graph_subject()?;
         let comp = self.composition()?;
         let graph = live::tune(&comp, &layer.graph, effect, &param, dial_of(dial), value)
+            .map_err(|_| BridgeError::InvalidItem)?;
+        self.commit_graph(graph, None)
+    }
+
+    #[frb(sync)]
+    pub fn bend_reaction(
+        &self,
+        effect: uuid::Uuid,
+        param: String,
+        side: BridgeHitSide,
+        curve: BridgeScalar,
+    ) -> Result<(), BridgeError> {
+        let curve = curve.property_at(lumit_core::time::Rational::ZERO)?;
+        let graph = self.graph_subject()?.graph;
+        let graph = live::bend(&graph, effect, &param, side_of(side), &curve)
             .map_err(|_| BridgeError::InvalidItem)?;
         self.commit_graph(graph, None)
     }
@@ -572,6 +629,8 @@ fn dial_of(dial: BridgeDial) -> Dial {
         BridgeDial::Speed => Dial::Speed,
         BridgeDial::Steps => Dial::Steps,
         BridgeDial::Base => Dial::Base,
+        BridgeDial::Attack => Dial::Attack,
+        BridgeDial::Release => Dial::Release,
     }
 }
 

@@ -130,6 +130,11 @@ fn each_reaction_moves_as_its_name_says() {
     );
     near(Reaction::Rise, &[1.5, 2.25], &[24.0, 22.0]);
     near(Reaction::Bounce, &[1.0, 1.99], &[28.0, 20.0]);
+    near(
+        Reaction::Shape,
+        &[0.9, 1.05, 1.5, 2.05],
+        &[20.0, 28.0, 20.0, 28.0],
+    );
     let held = read(Reaction::OscillateRunning, 20.0, &[1.6, 1.9]);
     assert!((held[0] - held[1]).abs() < 1e-3);
     let strobe = read(Reaction::Strobe, 20.0, &[1.02, 1.1, 1.19, 1.27]);

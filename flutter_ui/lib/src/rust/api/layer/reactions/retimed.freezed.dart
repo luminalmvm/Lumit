@@ -54,6 +54,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     TResult Function(BridgeRetimeChange_React value)? react,
     TResult Function(BridgeRetimeChange_Swap value)? swap,
     TResult Function(BridgeRetimeChange_Tune value)? tune,
+    TResult Function(BridgeRetimeChange_Bend value)? bend,
     TResult Function(BridgeRetimeChange_Aim value)? aim,
     TResult Function(BridgeRetimeChange_Shape value)? shape,
     TResult Function(BridgeRetimeChange_Again value)? again,
@@ -67,6 +68,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that);
       case BridgeRetimeChange_Tune() when tune != null:
         return tune(_that);
+      case BridgeRetimeChange_Bend() when bend != null:
+        return bend(_that);
       case BridgeRetimeChange_Aim() when aim != null:
         return aim(_that);
       case BridgeRetimeChange_Shape() when shape != null:
@@ -96,6 +99,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     required TResult Function(BridgeRetimeChange_React value) react,
     required TResult Function(BridgeRetimeChange_Swap value) swap,
     required TResult Function(BridgeRetimeChange_Tune value) tune,
+    required TResult Function(BridgeRetimeChange_Bend value) bend,
     required TResult Function(BridgeRetimeChange_Aim value) aim,
     required TResult Function(BridgeRetimeChange_Shape value) shape,
     required TResult Function(BridgeRetimeChange_Again value) again,
@@ -108,6 +112,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that);
       case BridgeRetimeChange_Tune():
         return tune(_that);
+      case BridgeRetimeChange_Bend():
+        return bend(_that);
       case BridgeRetimeChange_Aim():
         return aim(_that);
       case BridgeRetimeChange_Shape():
@@ -134,6 +140,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     TResult? Function(BridgeRetimeChange_React value)? react,
     TResult? Function(BridgeRetimeChange_Swap value)? swap,
     TResult? Function(BridgeRetimeChange_Tune value)? tune,
+    TResult? Function(BridgeRetimeChange_Bend value)? bend,
     TResult? Function(BridgeRetimeChange_Aim value)? aim,
     TResult? Function(BridgeRetimeChange_Shape value)? shape,
     TResult? Function(BridgeRetimeChange_Again value)? again,
@@ -146,6 +153,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that);
       case BridgeRetimeChange_Tune() when tune != null:
         return tune(_that);
+      case BridgeRetimeChange_Bend() when bend != null:
+        return bend(_that);
       case BridgeRetimeChange_Aim() when aim != null:
         return aim(_that);
       case BridgeRetimeChange_Shape() when shape != null:
@@ -174,6 +183,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     TResult Function(String reaction, BridgeHearing hearing)? react,
     TResult Function(String reaction)? swap,
     TResult Function(BridgeDial dial, double value)? tune,
+    TResult Function(BridgeHitSide side, BridgeScalar curve)? bend,
     TResult Function(UuidValue? at)? aim,
     TResult Function(BridgeBand band, double decay)? shape,
     TResult Function()? again,
@@ -187,6 +197,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that.reaction);
       case BridgeRetimeChange_Tune() when tune != null:
         return tune(_that.dial, _that.value);
+      case BridgeRetimeChange_Bend() when bend != null:
+        return bend(_that.side, _that.curve);
       case BridgeRetimeChange_Aim() when aim != null:
         return aim(_that.at);
       case BridgeRetimeChange_Shape() when shape != null:
@@ -216,6 +228,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     required TResult Function(String reaction, BridgeHearing hearing) react,
     required TResult Function(String reaction) swap,
     required TResult Function(BridgeDial dial, double value) tune,
+    required TResult Function(BridgeHitSide side, BridgeScalar curve) bend,
     required TResult Function(UuidValue? at) aim,
     required TResult Function(BridgeBand band, double decay) shape,
     required TResult Function() again,
@@ -228,6 +241,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that.reaction);
       case BridgeRetimeChange_Tune():
         return tune(_that.dial, _that.value);
+      case BridgeRetimeChange_Bend():
+        return bend(_that.side, _that.curve);
       case BridgeRetimeChange_Aim():
         return aim(_that.at);
       case BridgeRetimeChange_Shape():
@@ -254,6 +269,7 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
     TResult? Function(String reaction, BridgeHearing hearing)? react,
     TResult? Function(String reaction)? swap,
     TResult? Function(BridgeDial dial, double value)? tune,
+    TResult? Function(BridgeHitSide side, BridgeScalar curve)? bend,
     TResult? Function(UuidValue? at)? aim,
     TResult? Function(BridgeBand band, double decay)? shape,
     TResult? Function()? again,
@@ -266,6 +282,8 @@ extension BridgeRetimeChangePatterns on BridgeRetimeChange {
         return swap(_that.reaction);
       case BridgeRetimeChange_Tune() when tune != null:
         return tune(_that.dial, _that.value);
+      case BridgeRetimeChange_Bend() when bend != null:
+        return bend(_that.side, _that.curve);
       case BridgeRetimeChange_Aim() when aim != null:
         return aim(_that.at);
       case BridgeRetimeChange_Shape() when shape != null:
@@ -501,6 +519,91 @@ class _$BridgeRetimeChange_TuneCopyWithImpl<$Res>
           : value // ignore: cast_nullable_to_non_nullable
               as double,
     ));
+  }
+}
+
+/// @nodoc
+
+class BridgeRetimeChange_Bend extends BridgeRetimeChange {
+  const BridgeRetimeChange_Bend({required this.side, required this.curve})
+      : super._();
+
+  final BridgeHitSide side;
+  final BridgeScalar curve;
+
+  /// Create a copy of BridgeRetimeChange
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeRetimeChange_BendCopyWith<BridgeRetimeChange_Bend> get copyWith =>
+      _$BridgeRetimeChange_BendCopyWithImpl<BridgeRetimeChange_Bend>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeRetimeChange_Bend &&
+            (identical(other.side, side) || other.side == side) &&
+            (identical(other.curve, curve) || other.curve == curve));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, side, curve);
+
+  @override
+  String toString() {
+    return 'BridgeRetimeChange.bend(side: $side, curve: $curve)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeRetimeChange_BendCopyWith<$Res>
+    implements $BridgeRetimeChangeCopyWith<$Res> {
+  factory $BridgeRetimeChange_BendCopyWith(BridgeRetimeChange_Bend value,
+          $Res Function(BridgeRetimeChange_Bend) _then) =
+      _$BridgeRetimeChange_BendCopyWithImpl;
+  @useResult
+  $Res call({BridgeHitSide side, BridgeScalar curve});
+
+  $BridgeScalarCopyWith<$Res> get curve;
+}
+
+/// @nodoc
+class _$BridgeRetimeChange_BendCopyWithImpl<$Res>
+    implements $BridgeRetimeChange_BendCopyWith<$Res> {
+  _$BridgeRetimeChange_BendCopyWithImpl(this._self, this._then);
+
+  final BridgeRetimeChange_Bend _self;
+  final $Res Function(BridgeRetimeChange_Bend) _then;
+
+  /// Create a copy of BridgeRetimeChange
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? side = null,
+    Object? curve = null,
+  }) {
+    return _then(BridgeRetimeChange_Bend(
+      side: null == side
+          ? _self.side
+          : side // ignore: cast_nullable_to_non_nullable
+              as BridgeHitSide,
+      curve: null == curve
+          ? _self.curve
+          : curve // ignore: cast_nullable_to_non_nullable
+              as BridgeScalar,
+    ));
+  }
+
+  /// Create a copy of BridgeRetimeChange
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $BridgeScalarCopyWith<$Res> get curve {
+    return $BridgeScalarCopyWith<$Res>(_self.curve, (value) {
+      return _then(_self.copyWith(curve: value));
+    });
   }
 }
 

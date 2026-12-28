@@ -9,11 +9,14 @@ use crate::expression::ExpressionContext;
 use crate::fx::drivers::audio_level::{SOURCE_LAYER, SOURCE_THIS_COMP};
 use crate::fx::drivers::colour_steps::START;
 use crate::fx::drivers::frequency_band;
+use crate::fx::drivers::hit_shape::{self, Side};
 use crate::fx::params::Value;
 use crate::graph::{InputRef, LayerGraph, NodeRef, OutputRef};
 use crate::model::{Composition, EffectInstance, EffectValue, LayerKind};
 
 const MARK: &str = "reaction";
+pub(super) const SHAPE: &str = "shape";
+const LONGEST: f64 = 60.0;
 const MOST_STEPS: f64 = 64.0;
 const FASTEST: f64 = 60.0;
 
@@ -23,6 +26,8 @@ pub enum Dial {
     Speed,
     Steps,
     Base,
+    Attack,
+    Release,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +38,9 @@ pub struct Live {
     pub speed: Option<f64>,
     pub steps: Option<f64>,
     pub base: Option<f64>,
+    pub attack: Option<f64>,
+    pub release: Option<f64>,
+    pub curves: Option<[Property; 2]>,
     pub rows: Vec<String>,
     pub shared: bool,
     pub colours: Vec<[f64; 4]>,
@@ -124,6 +132,9 @@ fn knobs(part: &str, dial: Dial) -> &'static [(&'static str, f64)] {
         ("turn", Dial::Steps) => &[("input_2", 1.0)],
         ("turn" | "climb" | "bounce", Dial::Amount) => &[("input_3", 1.0)],
         ("bounce", Dial::Speed) => &[("input_4", 1.0)],
+        (SHAPE, Dial::Amount) => &[("amount", 1.0)],
+        (SHAPE, Dial::Attack) => &[("attack", 1.0)],
+        (SHAPE, Dial::Release) => &[("release", 1.0)],
         _ => &[],
     }
 }
@@ -269,9 +280,13 @@ fn find(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Found> {
     })
 }
 
-fn painter<'a>(graph: &'a LayerGraph, chain: &[Uuid]) -> Option<&'a EffectInstance> {
+fn part_in<'a>(graph: &'a LayerGraph, chain: &[Uuid], named: &str) -> Option<&'a EffectInstance> {
     let mut nodes = chain.iter().filter_map(|id| graph.node(*id));
-    nodes.find(|n| marked(n).is_some_and(|(_, part)| part == colours::PART))
+    nodes.find(|n| marked(n).is_some_and(|(_, part)| part == named))
+}
+
+fn painter<'a>(graph: &'a LayerGraph, chain: &[Uuid]) -> Option<&'a EffectInstance> {
+    part_in(graph, chain, colours::PART)
 }
 
 pub(super) fn steps_of(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Uuid> {
@@ -297,6 +312,12 @@ pub fn live(graph: &LayerGraph, effect: Uuid, port: &str) -> Option<Live> {
         speed: of(Dial::Speed),
         steps: of(Dial::Steps),
         base: of(Dial::Base).filter(|_| one_tail),
+        attack: of(Dial::Attack),
+        release: of(Dial::Release),
+        curves: found
+            .reaction
+            .and_then(|_| part_in(graph, &found.chain, SHAPE))
+            .map(|n| Side::BOTH.map(|side| hit_shape::curve(n, side))),
         shared,
         colours: painter(graph, &found.chain).map_or_else(Vec::new, colours::listed),
         rows: found.rows.into_iter().map(|(row, _)| row).collect(),
@@ -326,6 +347,9 @@ pub fn tune(
                 _ => FASTEST,
             };
             write(&mut next, chain, dial, value.clamp(0.0, top));
+        }
+        Dial::Attack | Dial::Release => {
+            write(&mut next, chain, dial, value.clamp(0.0, LONGEST));
         }
         Dial::Steps => {
             let steps = value.round().clamp(2.0, MOST_STEPS);
@@ -369,6 +393,21 @@ pub fn tune(
         }
     }
     Ok(next)
+}
+
+pub fn bend(
+    graph: &LayerGraph,
+    effect: Uuid,
+    port: &str,
+    side: Side,
+    to: &Property,
+) -> Result<LayerGraph, ReactionError> {
+    let found = find(graph, effect, port).ok_or(ReactionError::NoBand)?;
+    let shape = part_in(graph, &found.chain, SHAPE).map(|n| n.id);
+    let mut next = graph.clone();
+    let node = next.nodes.iter_mut().find(|n| Some(n.id) == shape);
+    let bent = node.is_some_and(|node| hit_shape::bend(node, side, to));
+    bent.then_some(next).ok_or(ReactionError::NoControl)
 }
 
 pub fn swap(

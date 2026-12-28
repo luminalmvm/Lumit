@@ -3411,6 +3411,14 @@ class LayerReference {
         that: this,
       );
 
+  void bendReaction(
+          {required UuidValue effect,
+          required String param,
+          required BridgeHitSide side,
+          required BridgeScalar curve}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceBendReaction(
+          that: this, effect: effect, param: param, side: side, curve: curve);
+
   /// This camera's evaluated placement in the comp at `frame`: the eye, the
   /// effective rotation with a two-node camera's aim already in it, and the
   /// zoom, with a solve link and its parents followed (docs/impl/camera.md

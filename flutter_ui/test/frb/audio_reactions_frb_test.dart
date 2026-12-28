@@ -363,7 +363,7 @@ void main() {
 
   testWidgets('the window grows, and holds every control at its smallest',
       (tester) async {
-    for (final reaction in ['bounce', 'step']) {
+    for (final reaction in ['bounce', 'step', 'shape']) {
       await reacting(tester, reaction);
       final (_, before) = plotOf(tester);
       final grip = find.byKey(const ValueKey('window-resize-grip'));
@@ -377,6 +377,22 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(plotOf(tester).$2.height, greaterThan(70), reason: reaction);
     }
+  });
+
+  testWidgets('a curve picked for a custom shape is kept, in one undo step',
+      (tester) async {
+    final p = await reacting(tester, 'shape');
+    BridgeHitShape shape() => p.layer
+        .reactionOn(
+            effect: p.layer.getEffects().single.id(), param: 'radius', frame: 0)!
+        .shape!;
+    final was = shape();
+    await choose(tester, ['reaction-curve-release']);
+    await choose(tester, ['easing-preset-snap', 'easing-apply']);
+    expect(shape().releaseCurve, isNot(was.releaseCurve));
+    expect(shape().attackCurve, was.attackCurve);
+    p.state.project!.undo();
+    expect(shape(), was);
   });
 
   testWidgets('a row that reacts keeps its own number, its keys and its mark',

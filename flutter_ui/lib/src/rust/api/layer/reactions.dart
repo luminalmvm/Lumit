@@ -4,13 +4,15 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../effect.dart';
+import '../effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'reactions.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shaped`, `source_of`, `still`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `band_at`, `band_rows`, `commit_both`, `dial_of`, `hearing_of`, `held_still`, `is_band`, `listed`, `moves`, `of`, `painted`, `reacting_clip`, `reacting`, `room`, `seconds_at`, `shape_of`, `shaped`, `side_of`, `source_of`, `still`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 UuidValue shapesSubject() =>
     BridgeLib.instance.api.crateApiLayerReactionsShapesSubject();
@@ -59,6 +61,8 @@ enum BridgeDial {
   speed,
   steps,
   base,
+  attack,
+  release,
   ;
 }
 
@@ -103,6 +107,43 @@ sealed class BridgeHearing with _$BridgeHearing {
   ) = BridgeHearing_Band;
 }
 
+class BridgeHitShape {
+  final double attack;
+  final double release;
+  final BridgeScalar attackCurve;
+  final BridgeScalar releaseCurve;
+
+  const BridgeHitShape({
+    required this.attack,
+    required this.release,
+    required this.attackCurve,
+    required this.releaseCurve,
+  });
+
+  @override
+  int get hashCode =>
+      attack.hashCode ^
+      release.hashCode ^
+      attackCurve.hashCode ^
+      releaseCurve.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeHitShape &&
+          runtimeType == other.runtimeType &&
+          attack == other.attack &&
+          release == other.release &&
+          attackCurve == other.attackCurve &&
+          releaseCurve == other.releaseCurve;
+}
+
+enum BridgeHitSide {
+  attack,
+  release,
+  ;
+}
+
 class BridgeListedColour {
   final double r;
   final double g;
@@ -139,6 +180,7 @@ class BridgeReacting {
   final double? speed;
   final double? steps;
   final double? base;
+  final BridgeHitShape? shape;
   final List<BridgeListedColour> colours;
 
   const BridgeReacting({
@@ -153,6 +195,7 @@ class BridgeReacting {
     this.speed,
     this.steps,
     this.base,
+    this.shape,
     required this.colours,
   });
 
@@ -169,6 +212,7 @@ class BridgeReacting {
       speed.hashCode ^
       steps.hashCode ^
       base.hashCode ^
+      shape.hashCode ^
       colours.hashCode;
 
   @override
@@ -187,6 +231,7 @@ class BridgeReacting {
           speed == other.speed &&
           steps == other.steps &&
           base == other.base &&
+          shape == other.shape &&
           colours == other.colours;
 }
 
@@ -204,6 +249,7 @@ class BridgeReaction {
   final double? speed;
   final double? steps;
   final double? base;
+  final BridgeHitShape? shape;
   final bool retime;
   final List<BridgeListedColour> colours;
 
@@ -221,6 +267,7 @@ class BridgeReaction {
     this.speed,
     this.steps,
     this.base,
+    this.shape,
     required this.retime,
     required this.colours,
   });
@@ -240,6 +287,7 @@ class BridgeReaction {
       speed.hashCode ^
       steps.hashCode ^
       base.hashCode ^
+      shape.hashCode ^
       retime.hashCode ^
       colours.hashCode;
 
@@ -261,6 +309,7 @@ class BridgeReaction {
           speed == other.speed &&
           steps == other.steps &&
           base == other.base &&
+          shape == other.shape &&
           retime == other.retime &&
           colours == other.colours;
 }

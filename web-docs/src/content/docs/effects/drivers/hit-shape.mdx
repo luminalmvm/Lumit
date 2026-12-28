@@ -1,0 +1,49 @@
+---
+title: Hit shape
+description: "Goes up and back along two curves after each hit."
+---
+
+Hit shape is a **Drivers** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Hands out a number that climbs to **Amount** over **Attack**, then comes back to 0 over
+**Release**. Wire **Time since last** and **Count** from a
+[Frequency band](/effects/drivers/frequency-band/) into it.
+
+**Drive with ▸ Audio reaction ▸ Custom shape** adds one already wired. Its two curves are drawn in
+[the reaction window](/use/effects/#the-reaction-window).
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Time since last** | Slider | 0 to 2; any value by typing | 0 | Seconds |
+| **Count** | Slider | 0 to 10; higher | 1 | - |
+| **Amount** | Slider | -100 to 100; any value by typing | 1 | - |
+| **Attack** | Slider | 0 to 2; higher | 0.05 | Seconds |
+| **Release** | Slider | 0 to 2; higher | 0.4 | Seconds |
+
+{/* END GENERATED */}
+
+## What each control does
+
+- **Time since last**: how long ago the hit was.
+- **Count**: how many hits there have been. Below 1 the answer is 0.
+- **Amount**: the number at the top of the shape.
+- **Attack**: how long it takes to get there. At 0 it starts at the top.
+- **Release**: how long it takes to come back.
+
+## Related
+
+- [Frequency band](/effects/drivers/frequency-band/)
+- [Drivers](/effects/#drivers)
+- [Audio reactions](/use/effects/#audio-reactions)

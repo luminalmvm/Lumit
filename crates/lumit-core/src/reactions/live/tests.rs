@@ -34,6 +34,8 @@ fn every_reaction_reads_back_what_it_was_made_with_and_takes_a_new_number() {
             (Dial::Base, None, 80.0),
             (Dial::Speed, now.speed, 5.0),
             (Dial::Steps, now.steps, 8.0),
+            (Dial::Attack, now.attack, 0.2),
+            (Dial::Release, now.release, 0.7),
         ];
         let mut tuned = graph;
         for (dial, had, value) in dials {
@@ -45,6 +47,8 @@ fn every_reaction_reads_back_what_it_was_made_with_and_takes_a_new_number() {
         assert_eq!((then.amount, then.base), (Some(30.0), None), "{name}");
         assert_eq!(then.speed, now.speed.map(|_| 5.0), "{name}");
         assert_eq!(then.steps, now.steps.map(|_| 8.0), "{name}");
+        assert_eq!(then.attack, now.attack.map(|_| 0.2), "{name}");
+        assert_eq!(then.release, now.release.map(|_| 0.7), "{name}");
     }
 }
 
@@ -82,4 +86,19 @@ fn a_shared_band_stays_when_one_of_its_reactions_goes() {
     assert!(live(&left, fx.id, "scale_x").is_none());
     let now = live(&left, fx.id, "rotation").unwrap();
     assert_eq!((now.band, now.shared), (band, false));
+}
+
+#[test]
+fn a_bent_shape_is_kept_drawn_and_refused_when_it_does_not_start_and_end_in_place() {
+    let (_, fx, graph) = wired(Reaction::Shape);
+    let curves = |graph: &LayerGraph| live(graph, fx.id, "scale_x").unwrap().curves.unwrap();
+    let [attack, mut release] = curves(&graph);
+    if let Animation::Keyframed(keys) = &mut release.animation {
+        keys[0].interp_out = crate::anim::SideInterp::Hold;
+    }
+    let bent = bend(&graph, fx.id, "scale_y", Side::Release, &release).unwrap();
+    assert_eq!(curves(&bent), [attack.clone(), release]);
+    assert!(bend(&graph, fx.id, "scale_x", Side::Release, &attack).is_err());
+    let (_, fx, pulse) = wired(Reaction::Pulse);
+    assert!(bend(&pulse, fx.id, "scale_x", Side::Attack, &attack).is_err());
 }

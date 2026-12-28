@@ -886,6 +886,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeHearing dco_decode_box_autoadd_bridge_hearing(dynamic raw);
 
   @protected
+  BridgeHitShape dco_decode_box_autoadd_bridge_hit_shape(dynamic raw);
+
+  @protected
   BridgeImportedProject dco_decode_box_autoadd_bridge_imported_project(
       dynamic raw);
 
@@ -2011,6 +2014,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeHistoryEntry dco_decode_bridge_history_entry(dynamic raw);
+
+  @protected
+  BridgeHitShape dco_decode_bridge_hit_shape(dynamic raw);
+
+  @protected
+  BridgeHitSide dco_decode_bridge_hit_side(dynamic raw);
 
   @protected
   BridgeImportArg dco_decode_bridge_import_arg(dynamic raw);
@@ -4087,6 +4096,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphPoint? dco_decode_opt_box_autoadd_bridge_graph_point(dynamic raw);
 
   @protected
+  BridgeHitShape? dco_decode_opt_box_autoadd_bridge_hit_shape(dynamic raw);
+
+  @protected
   BridgeImportedProject? dco_decode_opt_box_autoadd_bridge_imported_project(
       dynamic raw);
 
@@ -5329,6 +5341,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeHearing sse_decode_box_autoadd_bridge_hearing(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeHitShape sse_decode_box_autoadd_bridge_hit_shape(
       SseDeserializer deserializer);
 
   @protected
@@ -6666,6 +6682,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeHistoryEntry sse_decode_bridge_history_entry(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeHitShape sse_decode_bridge_hit_shape(SseDeserializer deserializer);
+
+  @protected
+  BridgeHitSide sse_decode_bridge_hit_side(SseDeserializer deserializer);
 
   @protected
   BridgeImportArg sse_decode_bridge_import_arg(SseDeserializer deserializer);
@@ -9140,6 +9162,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeHitShape? sse_decode_opt_box_autoadd_bridge_hit_shape(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeImportedProject? sse_decode_opt_box_autoadd_bridge_imported_project(
       SseDeserializer deserializer);
 
@@ -10442,6 +10468,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_hearing(
       BridgeHearing self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_hit_shape(
+      BridgeHitShape self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_imported_project(
@@ -11858,6 +11888,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_history_entry(
       BridgeHistoryEntry self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_hit_shape(
+      BridgeHitShape self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_hit_side(BridgeHitSide self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_import_arg(
@@ -14486,6 +14523,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_graph_point(
       BridgeGraphPoint? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_hit_shape(
+      BridgeHitShape? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_imported_project(

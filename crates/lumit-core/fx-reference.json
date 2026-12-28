@@ -62281,6 +62281,66 @@
       "matte_role": "none"
     },
     {
+      "slug": "hit-shape",
+      "match_name": "hit_shape",
+      "label": "Hit shape",
+      "version": 1,
+      "category": "Drivers",
+      "category_slug": "drivers",
+      "params": [
+        {
+          "id": "since",
+          "label": "Time since last",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2.0
+        },
+        {
+          "id": "count",
+          "label": "Count",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": 0.0,
+          "slider_max": 10.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "amount",
+          "label": "Amount",
+          "kind": "float",
+          "unit": "raw",
+          "default": 1.0,
+          "slider_min": -100.0,
+          "slider_max": 100.0
+        },
+        {
+          "id": "attack",
+          "label": "Attack",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.05,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "release",
+          "label": "Release",
+          "kind": "float",
+          "unit": "seconds",
+          "default": 0.4,
+          "slider_min": 0.0,
+          "slider_max": 2.0,
+          "hard_min": 0.0
+        }
+      ],
+      "groups": [],
+      "matte_role": "none"
+    },
+    {
       "slug": "stagger",
       "match_name": "stagger",
       "label": "Stagger",

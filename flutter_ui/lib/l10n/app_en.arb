@@ -3898,6 +3898,10 @@
   "@fxBeatTrigger": {
     "description": "Driver name in the Graph panel — turns beats or loud moments in the audio into events other effects react to."
   },
+  "fxHitShape": "Hit shape",
+  "@fxHitShape": {
+    "description": "Effect name in the Drivers list: a number that goes up and back along two curves after each hit in the sound."
+  },
   "fxColourSteps": "Colour steps",
   "@fxColourSteps": {
     "description": "Effect name in the Drivers list: a colour that goes through a list of colours."
@@ -25361,6 +25365,22 @@
   "reactionBounce": "Bounce",
   "@reactionBounce": {
     "description": "An entry of Drive with, Audio reaction: a decaying bounce on each hit."
+  },
+  "reactionShape": "Custom shape",
+  "@reactionShape": {
+    "description": "An entry of Drive with, Audio reaction: on each hit the value follows two curves the user draws, one up and one back."
+  },
+  "reactionAttack": "Attack",
+  "@reactionAttack": {
+    "description": "The audio reaction window, on a Custom shape: how long the value takes to reach its full amount after a hit, in seconds. The curve beside it is its shape."
+  },
+  "reactionRelease": "Release",
+  "@reactionRelease": {
+    "description": "The audio reaction window, on a Custom shape: how long the value takes to come back after the attack, in seconds. The curve beside it is its shape."
+  },
+  "reactionCurve": "Edit curve",
+  "@reactionCurve": {
+    "description": "Tooltip on the small curve beside Attack and Release in the audio reaction window. A click opens the easing editor."
   },
   "reactionBand": "{from} to {to} Hz",
   "@reactionBand": {

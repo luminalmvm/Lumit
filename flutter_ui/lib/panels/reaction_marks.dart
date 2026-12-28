@@ -291,10 +291,23 @@ class ReactionsBox extends StatelessWidget {
           amount: r.amount,
           base: r.base,
           speed: r.speed,
-          steps: r.steps))
+          steps: r.steps,
+          shape: r.shape))
         row(
             dial.label,
-            ReactionNumber(dial, keyPrefix: 'fx-reaction-$name',
+            ReactionDialControl(dial,
+                shape: r.shape,
+                keyPrefix: 'fx-reaction-$name',
+                onBend: (side, curve) => retime
+                    ? _bake(context,
+                        BridgeRetimeChange.bend(side: side, curve: curve))
+                    : _write(
+                        context,
+                        () => layer.bendReaction(
+                            effect: r.effect,
+                            param: param,
+                            side: side,
+                            curve: curve)),
                 onChanged: (v) {
               if (retime) {
                 _bake(

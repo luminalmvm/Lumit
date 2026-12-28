@@ -62,6 +62,7 @@ pub mod colour_steps;
 pub mod combine;
 pub mod expression;
 pub mod frequency_band;
+pub mod hit_shape;
 pub mod layer_points;
 pub mod math;
 pub mod measure;

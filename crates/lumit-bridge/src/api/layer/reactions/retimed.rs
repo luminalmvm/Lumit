@@ -16,6 +16,10 @@ pub enum BridgeRetimeChange {
         dial: BridgeDial,
         value: f64,
     },
+    Bend {
+        side: BridgeHitSide,
+        curve: BridgeScalar,
+    },
     Aim {
         at: Option<uuid::Uuid>,
     },
@@ -74,12 +78,17 @@ impl LayerReference {
         }
         let named = |id: &str| Reaction::from_id(id).ok_or(BridgeError::UnknownEffectName);
         let mut rows = Vec::new();
+        let bent;
         let change = match change {
             BridgeRetimeChange::React { reaction, hearing } => {
                 Change::React(named(&reaction)?, hearing_of(hearing))
             }
             BridgeRetimeChange::Swap { reaction } => Change::Swap(named(&reaction)?),
             BridgeRetimeChange::Tune { dial, value } => Change::Tune(dial_of(dial), value),
+            BridgeRetimeChange::Bend { side, curve } => {
+                bent = curve.property_at(lumit_core::time::Rational::ZERO)?;
+                Change::Bend(side_of(side), &bent)
+            }
             BridgeRetimeChange::Aim { at } => Change::Aim(at),
             BridgeRetimeChange::Shape { band, decay } => {
                 rows.extend(band_rows(&band));

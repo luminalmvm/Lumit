@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
@@ -275,6 +276,17 @@ class _ReactionWindowState extends State<ReactionWindow> {
         param: widget.param,
         dial: dial,
         value: value.toDouble()));
+  }
+
+  void _bend(BridgeHitSide side, BridgeScalar curve) {
+    final now = _now;
+    if (now == null) return;
+    if (_retime) {
+      _bake(BridgeRetimeChange.bend(side: side, curve: curve));
+      return;
+    }
+    _write(() => widget.layer.bendReaction(
+        effect: now.effect, param: widget.param, side: side, curve: curve));
   }
 
   bool get _retime => _now?.retime ?? false;
@@ -722,12 +734,15 @@ class _ReactionWindowState extends State<ReactionWindow> {
                   amount: now.amount,
                   base: now.base,
                   speed: now.speed,
-                  steps: now.steps))
+                  steps: now.steps,
+                  shape: now.shape))
                 row(
                     dial.label,
-                    ReactionNumber(dial,
+                    ReactionDialControl(dial,
+                        shape: now.shape,
                         keyPrefix: 'reaction',
-                        onChanged: (v) => _tune(dial.dial, v))),
+                        onChanged: (v) => _tune(dial.dial, v),
+                        onBend: _bend)),
               if (now.colours.isNotEmpty)
                 row(
                     l10n.reactionColours,

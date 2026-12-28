@@ -805,7 +805,7 @@ Script: `lumit.layer.react({ ... })`. MCP tool: `layer_react`.
 | `layer` | string | yes | The layer's id, or its name in the comp |
 | `effect` | string or integer (at least 0) |  | The effect's id or name, or its place in the stack, 0 the top. The layer's own Transform when left out |
 | `param` | string or list of strings | yes | The control's id or name, or a list of them moved together. On the Transform: position_x, position_y, scale_x, scale_y, rotation or opacity |
-| `reaction` | `"pulse"`, `"pulse_running"`, `"oscillate"`, `"oscillate_running"`, `"wiggle"`, `"strobe"`, `"gate"`, `"step"`, `"step_back"`, `"rise"`, `"bounce"` | yes |  |
+| `reaction` | `"pulse"`, `"pulse_running"`, `"oscillate"`, `"oscillate_running"`, `"wiggle"`, `"strobe"`, `"gate"`, `"step"`, `"step_back"`, `"rise"`, `"bounce"`, `"shape"` | yes |  |
 | `listen` | string |  | The layer whose sound it hears, by id or name. The whole comp when left out |
 | `band` | string |  | The id of a Frequency band already on the layer, to share it |
 | `amount` | number |  | How far the control moves |

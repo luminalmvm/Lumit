@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer/reactions.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
@@ -8,6 +9,10 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import 'easing_curve.dart';
+import 'easing_editor.dart' show showEasingPopup;
+import 'easing_painters.dart' show EasingTilePainter;
+import 'graph_maths.dart' show keysOf;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 const int _mostColours = 12;
@@ -24,6 +29,7 @@ String reactionGlyph(String? id) => switch (id) {
       'step_back' => LumitIcons.reactionStepBack,
       'rise' => LumitIcons.reactionRise,
       'bounce' => LumitIcons.reactionBounce,
+      'shape' => LumitIcons.reactionShape,
       _ => LumitIcons.audio,
     };
 
@@ -43,7 +49,8 @@ List<ReactionDial> reactionDials(
     required double? amount,
     required double? base,
     required double? speed,
-    required double? steps}) {
+    required double? steps,
+    required BridgeHitShape? shape}) {
   final percent = retime ? l10n.unitSymbolPercent : null;
   final adds = const {'pulse_running', 'rise'}.contains(reaction);
   return [
@@ -87,7 +94,106 @@ List<ReactionDial> reactionDials(
         decimals: 0,
         min: 2,
       ),
+    if (shape != null)
+      for (final (dial, label, value) in [
+        (BridgeDial.attack, l10n.reactionAttack, shape.attack),
+        (BridgeDial.release, l10n.reactionRelease, shape.release),
+      ])
+        (
+          dial: dial,
+          label: label,
+          value: value,
+          suffix: ' s',
+          speed: 0.01,
+          decimals: 2,
+          min: 0,
+        ),
   ];
+}
+
+typedef BendReaction = void Function(BridgeHitSide side, BridgeScalar curve);
+
+class ReactionDialControl extends StatelessWidget {
+  final ReactionDial dial;
+  final BridgeHitShape? shape;
+  final String keyPrefix;
+  final ValueChanged<double> onChanged;
+  final BendReaction onBend;
+
+  const ReactionDialControl(this.dial,
+      {super.key,
+      required this.shape,
+      required this.keyPrefix,
+      required this.onChanged,
+      required this.onBend});
+
+  @override
+  Widget build(BuildContext context) {
+    final number =
+        ReactionNumber(dial, keyPrefix: keyPrefix, onChanged: onChanged);
+    final (side, held) = switch (dial.dial) {
+      BridgeDial.attack => (BridgeHitSide.attack, shape?.attackCurve),
+      BridgeDial.release => (BridgeHitSide.release, shape?.releaseCurve),
+      _ => (BridgeHitSide.attack, null),
+    };
+    if (held == null) return number;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(child: number),
+      const SizedBox(width: 6),
+      _HitCurve(
+          key: ValueKey<String>('$keyPrefix-curve-${side.name}'),
+          curve: held,
+          falls: side == BridgeHitSide.release,
+          onChanged: (to) => onBend(side, to)),
+    ]);
+  }
+}
+
+class _HitCurve extends StatelessWidget {
+  final BridgeScalar curve;
+  final bool falls;
+  final ValueChanged<BridgeScalar> onChanged;
+
+  const _HitCurve(
+      {super.key,
+      required this.curve,
+      required this.falls,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final keys = [...keysOf(curve)];
+    final shown = easingCurveOfSpan(keys, 0);
+    return LumitTooltip(
+      message: l10n.reactionCurve,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) => showEasingPopup(
+            context: context,
+            position: details.globalPosition,
+            initial: shown,
+            onApply: (to, sides) {
+              if (!context.mounted) return;
+              easeSpan(keys, 0, to, sides);
+              onChanged(BridgeScalar.keyframed(List.of(keys)));
+            },
+          ),
+          child: Transform.flip(
+            flipY: falls,
+            child: CustomPaint(
+              size: const Size(36, 18),
+              painter: shown == null
+                  ? null
+                  : EasingTilePainter(curve: shown, theme: t, current: true),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class ReactionNumber extends StatelessWidget {

@@ -7,7 +7,7 @@ pub mod shapes;
 
 use crate::anim::Property;
 use crate::fx::builtins;
-use crate::fx::drivers::{audio_level::SOURCE_LAYER, expression, frequency_band};
+use crate::fx::drivers::{audio_level::SOURCE_LAYER, expression, frequency_band, hit_shape};
 use crate::fx::schema::ParamKind;
 use crate::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
@@ -30,10 +30,11 @@ pub enum Reaction {
     StepBack,
     Rise,
     Bounce,
+    Shape,
 }
 
 impl Reaction {
-    pub const ALL: [(&'static str, Reaction); 11] = [
+    pub const ALL: [(&'static str, Reaction); 12] = [
         ("pulse", Reaction::Pulse),
         ("pulse_running", Reaction::PulseRunning),
         ("oscillate", Reaction::Oscillate),
@@ -45,6 +46,7 @@ impl Reaction {
         ("step_back", Reaction::StepBack),
         ("rise", Reaction::Rise),
         ("bounce", Reaction::Bounce),
+        ("shape", Reaction::Shape),
     ];
 
     #[must_use]
@@ -340,6 +342,12 @@ fn head(
             BOUNCE,
             &[Ok(since), Ok(count), Err(amount), Err(BOUNCES)],
         )?),
+        Reaction::Shape => {
+            let shape = chain.mint(hit_shape::MATCH_NAME, live::SHAPE, &[("amount", amount)])?;
+            chain.wire(since, shape, "since");
+            chain.wire(count, shape, "count");
+            Head::Moved(value_of(shape))
+        }
     })
 }
 

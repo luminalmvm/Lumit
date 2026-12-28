@@ -594,6 +594,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5L6.5 4v8.5l4.75-6.8"/><circle cx="12.75" cy="4" r="1.25" fill="currentColor"/></svg>';
   static const String reactionBounce =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 2.75C3.25 4.75 4 8 4.25 12.5 5 5.5 8.75 5.5 9.5 12.5c.4-1.9.9-2.8 1.7-3.1"/><circle cx="13" cy="9.75" r="1.25" fill="currentColor"/></svg>';
+  static const String reactionShape =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5C3 12.5 3 3.5 5 3.5S6.5 12.5 10.75 12.5"/><circle cx="13" cy="12.5" r="1.25" fill="currentColor"/><circle cx="5" cy="3.5" r="1.25" fill="currentColor"/></svg>';
 
   /// Every glyph by its chrome word — the names tooltips and
   /// the Words setting use (docs/15-DESIGN.md §5.1).
@@ -881,5 +883,6 @@ abstract final class LumitIcons {
     'Reaction step back': reactionStepBack,
     'Reaction rise': reactionRise,
     'Reaction bounce': reactionBounce,
+    'Reaction shape': reactionShape,
   };
 }

@@ -311,6 +311,7 @@ List<(String, String)> get reactions => [
       ('step_back', l10n.reactionStepBack),
       ('rise', l10n.reactionRise),
       ('bounce', l10n.reactionBounce),
+      ('shape', l10n.reactionShape),
     ];
 
 const Set<String> colourReactions = {'pulse', 'gate', 'step'};

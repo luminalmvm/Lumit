@@ -1257,6 +1257,10 @@
     {
      "name": "Reaction bounce",
      "body": "<path d=\"M1.5 2.75C3.25 4.75 4 8 4.25 12.5 5 5.5 8.75 5.5 9.5 12.5c.4-1.9.9-2.8 1.7-3.1\"/><circle cx=\"13\" cy=\"9.75\" r=\"1.25\" fill=\"currentColor\"/>"
+    },
+    {
+     "name": "Reaction shape",
+     "body": "<path d=\"M1.5 12.5C3 12.5 3 3.5 5 3.5S6.5 12.5 10.75 12.5\"/><circle cx=\"13\" cy=\"12.5\" r=\"1.25\" fill=\"currentColor\"/><circle cx=\"5\" cy=\"3.5\" r=\"1.25\" fill=\"currentColor\"/>"
     }
    ]
   }

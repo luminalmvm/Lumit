@@ -1342,6 +1342,7 @@ Highlight tonal width
 Highlight width
 Highlights
 Hit
+Hit shape
 Hold
 Hold frame
 Hold off

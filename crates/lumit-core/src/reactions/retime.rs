@@ -9,6 +9,7 @@ use super::{wire, Ask, Hearing, Reaction, ReactionError, Row};
 use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::expression::ExpressionContext;
 use crate::fx::drivers::driven_param;
+use crate::fx::drivers::hit_shape::Side;
 use crate::fx::registry::AudioTap;
 use crate::graph::LayerGraph;
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
@@ -34,6 +35,7 @@ pub enum Change<'a> {
     React(Reaction, Hearing),
     Swap(Reaction),
     Tune(Dial, f64),
+    Bend(Side, &'a Property),
     Aim(Option<Uuid>),
     Shape(&'a [(&'a str, f64)]),
     Again,
@@ -111,6 +113,7 @@ impl Recipe {
         next.graph = match change {
             Change::Swap(to) => live::swap(comp, graph, (SUBJECT, None), SPEED, to, 0.0)?,
             Change::Tune(dial, value) => live::tune(comp, graph, SUBJECT, SPEED, dial, value)?,
+            Change::Bend(side, to) => live::bend(graph, SUBJECT, SPEED, side, to)?,
             Change::Aim(at) => {
                 let band = next.band().ok_or(ReactionError::NoBand)?;
                 live::aim(graph, band, at)?

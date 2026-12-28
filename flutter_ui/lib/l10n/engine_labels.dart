@@ -1732,6 +1732,7 @@ Map<String, String> get _built => {
       "Beat trigger": l10n.fxBeatTrigger,
       "Frequency band": l10n.fxFrequencyBand,
       "Colour steps": l10n.fxColourSteps,
+      "Hit shape": l10n.fxHitShape,
       "Colour 7": l10n.fxColour7,
       "Colour 8": l10n.fxColour8,
       "Colour 9": l10n.fxColour9,
