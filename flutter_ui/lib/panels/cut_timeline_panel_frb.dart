@@ -4950,6 +4950,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             SizedBox(height: handle, child: MouseRegion(
               cursor: SystemMouseCursors.resizeUpDown,
               child: GestureDetector(
+                supportedDevices: dragDevices,
                 key: ValueKey('ctl-divider-$part'),
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
