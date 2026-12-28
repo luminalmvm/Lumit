@@ -1,6 +1,6 @@
 ---
 title: "Film strip"
-description: "Lays a layer's frames side by side in a row."
+description: "Prints a layer's frames on a length of film that runs past."
 ---
 
 import Compare from "../../../../components/Compare.astro";
@@ -15,14 +15,15 @@ Film strip is a [Temporal](/effects/#temporal) effect.
 
 ## What it does
 
-Draws a row of small copies of a footage or Precomp layer. Each copy is a cell showing a
-different frame, so one layer shows a whole clip at once.
+Prints the layer's own frames, one after another, on a length of film. The film fills the
+layer's rectangle from end to end. Its holes and everything beside it are transparent, so
+the layers below show through.
 
-The cells stay on their frames as the layer plays. Keyframe **Width** to roll the strip out,
-or **First frame** to run the frames through it.
+The film runs by itself at **Speed**. Keyframe **Position** to run it by hand.
 
-Each cell shows a frame of the layer itself. Effects above Film strip don't reach the cells,
-so put them below it to change the whole strip.
+It works on footage, a Precomp, a Sequence layer, a still, text and shapes. Effects above Film
+strip are printed on the film with the picture. A still shows the same picture in every
+frame.
 
 ## Parameters
 
@@ -30,42 +31,92 @@ so put them below it to change the whole strip.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Width** | Slider | 1 to 3840; down to 0 and higher | 1920 | Pixels at composition size |
-| **Cell width** | Slider | 16 to 960; down to 8 and higher | 240 | Pixels at composition size |
-| **Gap** | Slider | 0 to 100; higher | 0 | Pixels at composition size |
-| **First frame** | Slider | 0 to 1000; any value by typing | 0 | Frames |
-| **Step** | Slider | 0 to 120; any value by typing | 12 | Frames |
+| **Format** | Dropdown | Super 8 · 16 mm · 35 mm · 70 mm | 35 mm | - |
+| **Stock** | Dropdown | Print · Slide · Negative | Print | - |
+| **Direction** | Dropdown | Vertical · Horizontal | Vertical | - |
+| **Frames in view** | Slider | 0.25 to 4; up to 12 | 1.9 | - |
+| **Position** | Slider | -2 to 2; down to -9999 and up to 9999 | 0 | Frames |
+| **Speed** | Slider | -5 to 5; down to -48 and up to 48 | 0.8 | A second |
+| **Movement** | Dropdown | Smooth · Frame by frame | Smooth | - |
+| **Each frame** | Dropdown | Its own moment · Plays the clip | Its own moment | - |
+| **Step** | Slider, whole numbers | 0 to 24 | 3 | Frames |
+| **Fit** | Dropdown | Fill · Whole picture | Fill | - |
+| **Edge printing** | Checkbox | On or off | On | - |
+| **Text** | Text | A short line of text | LUMIT SAFETY FILM | - |
+| **Soundtrack** | Checkbox | On or off | On | - |
+| **Curl** | Slider | 0 to 100 | 55 | Per cent |
+| **Backlight** | Slider | 0 to 150 | 100 | Per cent |
+| **Wear** | Slider | 0 to 100 | 22 | Per cent |
+| **Weave** | Slider | 0 to 100 | 10 | Per cent |
 | **Matte** | Layer | Any layer in the composition | None | - |
 | **Invert** | Checkbox | On or off | Off | - |
 | **Channel** | Dropdown | Luminance · Alpha · Red · Green · Blue | Luminance | - |
 
 In the Effect Controls panel:
 
+- **Run** groups **Position**, **Speed**, **Movement**.
+- **Frames** groups **Each frame**, **Step**, **Fit**.
+- **Edges** groups **Edge printing**, **Text**, **Soundtrack**.
+- **Look** groups **Curl**, **Backlight**, **Wear**, **Weave**.
+- **Text** is editable while **Edge printing** is on.
+- **Soundtrack** is editable while **Direction** is anything but Horizontal and **Format** is anything but Super 8.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
 
 ## What each control does
 
-- **Width** sets how long the strip is. It starts at the left edge of the layer. The last
-  cell is cut off where the strip ends.
-- **Cell width** sets how wide each cell is. Its height keeps the shape of the layer.
-- **Gap** sets the space between cells.
-- **First frame** sets the frame in the first cell, counted from the start of the layer.
-- **Step** sets how many frames each cell is after the one before it. At 0 every cell shows
-  the same frame.
+- **Format** sets the film's size, and with it the holes, the frame and the soundtrack. **Super
+  8** has one hole to a frame, down one side. **16 mm** has one to a frame down both sides, or
+  down one side with the soundtrack on the other. **35 mm** and **70 mm** have several to a
+  frame, down both sides.
+- **Stock** sets how the film looks. **Print** is a cinema print with pale edge text. **Slide**
+  has stronger colour and orange edge text. **Negative** inverts the picture on an orange base.
+- **Direction** runs the film up the layer or across it. Across, 35 mm has eight holes to a
+  frame instead of four and 70 mm has fifteen instead of five, so the pictures stay upright.
+- **Frames in view** sets how many frames of film fit along the layer. Below 1 you see part of
+  one frame.
+- **Position** moves the film by this many of its frames.
+- **Speed** sets how many frames of film run past in a second. Below 0 the film runs the other
+  way. Keyframes on it speed the film up and slow it down without a jump.
+- **Movement**: **Smooth** runs the film steadily. **Frame by frame** pulls each frame into
+  place and holds it there, as a projector does.
+- **Each frame**: with **Its own moment**, each frame of film holds one frame of the clip. With
+  **Plays the clip**, the clip plays inside every frame of film.
+- **Step** sets how many frames of the clip lie between one frame of film and the next. At 0
+  they all show the same one.
+- **Fit**: **Fill** crops the layer to the film's frame. **Whole picture** shows all of it, with
+  black beside it.
+- **Edge printing** shows the words, frame numbers and bars along the film's edges.
+- **Text** sets the words. It can be in any script the installed fonts cover.
+- **Soundtrack** shows the soundtrack: a waveform on 16 mm and 35 mm, four brown magnetic
+  stripes on 70 mm. Super 8 and film that runs across the layer have none.
+- **Curl** bends the film away at both ends.
+- **Backlight** sets how bright the light behind the film is.
+- **Wear** adds scratches, dust and dirt that run with the film.
+- **Weave** makes the film wander in its gate.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
 - **Channel**: the channel of the Matte layer that is read.
 
-A strip holds up to 256 cells. A Precomp is drawn once for each cell, so a long strip of one is
-much slower than a strip of footage.
+The first frame of film shows the start of the layer. Film before the start of the clip holds
+its first frame, and film past the end holds its last.
 
-On any layer that isn't footage or a Precomp, every cell shows the current frame.
+A moving strip is blurred along its movement. With **Motion blur** on for the layer and the
+composition, the blur follows the composition's shutter.
+
+Footage straight under Film strip is quickest. With another effect above it, or on text and
+shapes, the layer is drawn once for each frame in view.
+
+## Presets
+
+On the effect's menu under **Presets**: **Print**, **Light table**, **Negative**, **Projector**,
+**Home movie** and **70 mm**.
 
 ## Related
 
+- [Film](/effects/stylise/film/)
+- [Scratches](/effects/generate/scratches/)
 - [Echo](/effects/temporal/echo/)
-- [Tile](/effects/distortion/tile/)
 - [Retime](/use/retime/)
 - [Temporal](/effects/#temporal)
 - [Effects](/use/effects/)

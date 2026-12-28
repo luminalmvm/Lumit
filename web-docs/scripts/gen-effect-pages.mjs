@@ -94,6 +94,7 @@ const UNIT = {
   px: "Pixels at composition size",
   degrees: "Degrees",
   seconds: "Seconds",
+  per_second: "A second",
   frames: "Frames",
 };
 
