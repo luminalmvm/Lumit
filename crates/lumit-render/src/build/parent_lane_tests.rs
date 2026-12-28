@@ -65,7 +65,7 @@ fn carried_at(playhead: f64, parent: &Layer, child: &Layer) -> (Layer, [Seen; 2]
     let place = |layer: &Layer| {
         let c = comp(vec![parent.clone(), layer.clone()]);
         MOMENTS.map(|t| {
-            let read = |_: &Layer, p: &Property| p.value_at(t);
+            let read = |_: &Layer, p: &Property| p.value_at_comp_time(t, t);
             layer_space(&c, layer, t, &read, None).point((30.0, 20.0, 10.0))
         })
     };
