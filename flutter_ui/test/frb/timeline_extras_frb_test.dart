@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/clip_curve_clock.dart';
 import 'package:lumit_flutter/panels/graph_maths.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart' show reverseClips;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -210,7 +212,7 @@ void main() {
           reason: 'search hides the rows that do not match');
     });
 
-    testWidgets('the parent picker parents a layer and refuses a cycle',
+    testWidgets('the parent picker parents a layer, and None clears it',
         (tester) async {
       final p = withComp();
       final parent = p.comp.addAdjustmentLayer();
@@ -520,6 +522,40 @@ void main() {
       await toggleEnvelope(tester, clip);
       expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
       expect(layer.getClips().single.retime, after.retime);
+    });
+
+    testWidgets('Reset speed plays a reversed clip forwards over the same footage',
+        (tester) async {
+      final p = withComp();
+      final layer = await sequencedLayer(p);
+      await mount(tester, p);
+      await tester.pump();
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
+      await tester.tap(name);
+      await tester.pump(kDoubleTapMinTime);
+      await tester.tap(name);
+      await tester.pumpAndSettle();
+      final before = layer.getClips().single;
+      reverseClips(tester.element(find.byType(TimelinePanelFrb)),
+          [(layer: layer, clip: before)]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      await toggleEnvelope(tester, clip);
+      final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
+      await tester.tapAt(
+          Offset(tester.getRect(clip).center.dx, strip.top + strip.height * 0.3),
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-envelope-reset-clip')));
+      await tester.pumpAndSettle();
+
+      expect(keysOf(layer.getClips().single.displayedRetime),
+          keysOf(before.displayedRetime));
     });
 
     testWidgets('Escape leaves a speed line as it was', (tester) async {

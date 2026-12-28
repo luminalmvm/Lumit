@@ -56,7 +56,7 @@ bool canRetime(BridgeLayerEntry entry) =>
 List<BridgeLayerEntry> retimeTargets(LumitUiState ui) => [
       for (final entry in ui.model.heldLayers)
         if (ui.selectedLayerIds.contains(entry.layer.internallayerId) &&
-            canRetime(entry)) entry,
+            canRetime(entry) && !entry.info.switches.locked) entry,
     ];
 
 /// The keys of [entry]'s Retime, or empty when it has none or an expression.
@@ -95,14 +95,19 @@ void _layerTiming(BuildContext context, List<BridgeLayerEntry> targets,
 
 void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeScalar? Function(BridgeLayerEntry) curve) {
-  final maps = [for (final entry in targets) curve(entry)];
-  if (maps.contains(null)) {
-    Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+  final maps = [
+    for (final entry in targets)
+      if (curve(entry) case final map?) (entry, map),
+  ];
+  if (maps.isEmpty) {
+    if (targets.isNotEmpty) {
+      Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+    }
     return;
   }
-  _layerTiming(context, targets, BridgeLayerEdit.retimeMaps(maps: [
-    for (final (i, entry) in targets.indexed)
-      (entry.layer.internallayerId, maps[i]!),
+  _layerTiming(context, [for (final (entry, _) in maps) entry],
+      BridgeLayerEdit.retimeMaps(maps: [
+    for (final (entry, map) in maps) (entry.layer.internallayerId, map),
   ]));
 }
 
@@ -465,8 +470,31 @@ VoidCallback? reverseRow(BuildContext context, LumitUiState ui) {
 }
 
 /// One straight run at 100% again, keeping the Retime.
-void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) =>
-    _editLayerKeys(context, targets, (_, keys) => resetEnvelope(keys));
+void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) {
+  final fps = _uiOf(context).model.fps;
+  _editLayerKeys(
+      context, targets, (entry, keys) => resetKeys(entry, null, keys, fps));
+}
+
+List<BridgeKeyframe> resetKeys(BridgeLayerEntry entry, BridgeClip? clip,
+    List<BridgeKeyframe> keys, double fps) {
+  final span = entry.info.span;
+  final start = clip == null ? span.inPoint : clipProgrammeStart(entry, clip);
+  if (keys.length < 2 ||
+      keys.first.value <= keys.last.value ||
+      rationalSeconds(keys.first.time) > rationalSeconds(start) - 1e-6) {
+    return resetEnvelope(keys);
+  }
+  final end =
+      clip == null ? span.outPoint : addCurveTime(start, clip.placeDuration);
+  final heard = entry.info.kind == BridgeLayerKind.audio;
+  final from =
+      evaluateKeys(keys, rationalSeconds(end) - (heard ? 0 : 1 / fps));
+  return resetEnvelope([
+    keyframeAmong(keys, start, from),
+    keyframeAmong(keys, end, from + 1),
+  ]);
+}
 
 void setInterpolation(BuildContext context, List<BridgeLayerEntry> targets,
     BridgeRetimeInterp interpolation) =>
@@ -637,7 +665,8 @@ void showRetimeMenuFor(
       ? picked
       : [
           for (final entry in ui.model.layers)
-            if (entry.layer.internallayerId == id && canRetime(entry)) entry,
+            if (entry.layer.internallayerId == id && canRetime(entry) &&
+                !entry.info.switches.locked) entry,
         ];
   showRetimeMenu(context, ui, targets, position, more: more);
 }

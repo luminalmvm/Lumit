@@ -170,6 +170,7 @@ class LaneButton extends StatelessWidget {
     return LumitTooltip(
         message: lane == null ? l10n.animationAddLane : blendName(lane!.blend),
         child: HoverMark(
+            snaps: true,
             builder: (button, lit) => GestureDetector(
                 key: ValueKey('animation-menu-$path-${lane?.id ?? "add"}'),
                 behavior: HitTestBehavior.opaque,
@@ -465,12 +466,16 @@ Widget effectAnimationRows(
       : onClock(host, ui.model.placement(artwork)?.entry.layer);
   final hasLanes =
       groups.any((g) => g.$2.isNotEmpty && g.$2.first.lanes.isNotEmpty);
+  final target = artwork == null ? null
+      : ui.artworkTargets.heldClip(host, ui.model, artwork);
+  List<BridgeScalar> shown(List<BridgeScalar> axes) =>
+      target == null ? axes : [for (final s in axes) target.onProgrammeClock(s)];
   return StatefulBuilder(builder: (context, update) {
     final expanded = folds['$path/lane'] ?? true;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       PropertyPick.rows(ui.selectedProperties, [for (final group in groups) group.$1])
           .controls(context, ui.pickControlProperties, FxLaneSummary(
-          keys: hasLanes && !expanded ? childLaneKeys(axes) : const [],
+          keys: hasLanes && !expanded ? childLaneKeys(shown(axes)) : const [],
           child: withLaneButton(child, path, comp, onChanged,
               components: components,
               effectControls: true,
@@ -489,7 +494,9 @@ Widget effectAnimationRows(
             child: !expanded
                 ? const SizedBox.shrink()
                 : Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final (owner, curves) in groups)
+                    for (final (owner, curves) in [
+                      for (final g in groups) (g.$1, shown(g.$2))
+                    ])
                       for (final l in curves.first.lanes)
                         StatefulBuilder(
                             key: ValueKey(lanePath(owner, l, false)),

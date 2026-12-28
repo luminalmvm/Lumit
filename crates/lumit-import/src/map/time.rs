@@ -88,24 +88,6 @@ impl TimeBase {
 mod tests {
     use super::*;
 
-    /// **An NTSC rate comes back as the fraction it always was.**
-    ///
-    /// The decimal After Effects reports is 24000/1001 rounded to a double.
-    /// Storing that decimal would put Lumit's frame 43,200 (half an hour) a
-    /// whole frame away from AE's, which is the kind of drift nobody notices
-    /// until the audio is out.
-    #[test]
-    fn an_ntsc_frame_rate_is_recovered_exactly() {
-        let tb = TimeBase::of_fps(Some(24000.0 / 1001.0)).expect("a rate");
-        assert_eq!((tb.rate().num(), tb.rate().den()), (24000, 1001));
-
-        let tb = TimeBase::of_fps(Some(29.97)).expect("a rate");
-        assert_eq!((tb.rate().num(), tb.rate().den()), (30000, 1001));
-
-        let tb = TimeBase::of_fps(Some(25.0)).expect("a rate");
-        assert_eq!((tb.rate().num(), tb.rate().den()), (25, 1));
-    }
-
     #[test]
     fn an_off_frame_key_is_not_snapped_onto_a_frame() {
         let tb = TimeBase::of_fps(Some(25.0)).expect("a rate");

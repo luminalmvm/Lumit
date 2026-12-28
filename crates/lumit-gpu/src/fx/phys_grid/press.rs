@@ -260,8 +260,6 @@ mod tests {
             assert!(made.last().is_some_and(|g| g.count() <= POOL_CELLS));
             assert_eq!(made[0].low, [1.0; 4]);
             assert_eq!(made[0].high, [1.0, 1.0, 1.0, 0.0]);
-            let wider: u64 = made[1..].iter().map(PressGrid::count).sum();
-            assert_eq!(bytes(&size), wider * 12);
         }
     }
 }

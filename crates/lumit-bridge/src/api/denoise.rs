@@ -767,7 +767,12 @@ fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance
 /// no transform, mask or matte, and with `effect` and everything after it
 /// switched off, on the layer's stack or a clip's rack. `None` with no
 /// graphics adapter or nothing drawn.
-fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec<f32>, u32, u32)> {
+#[frb(ignore)]
+pub(crate) fn effect_input(
+    layer: &LayerReference,
+    effect: Uuid,
+    frame: u64,
+) -> Option<(Vec<f32>, u32, u32)> {
     let project = layer.project().ok()?;
     let doc = project.read().ok()?.store.snapshot();
     let comp = layer.composition().ok()?;

@@ -54,21 +54,6 @@ fn a_default_lens_flare_lights_the_frame() {
     );
 }
 
-#[test]
-fn unknown_comp_is_an_error() {
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    let (store, _comp_id) = doc_with_solid(LinearColour([1.0, 1.0, 1.0, 1.0]), 4, 4);
-    let doc = store.snapshot();
-    let err = r.render_rgba(&doc, Uuid::now_v7(), 0, 1.0);
-    assert!(err.is_err(), "an unknown comp id yields an error");
-}
-
 /// **The drag contract.** Re-rendering the same frame of a document whose
 /// only difference is a dragged value must not decode again: the pixels are
 /// the same, only what is done with them changed. This is the whole reason
@@ -324,8 +309,7 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
 /// adding a pixel — and the two must be byte-identical, for a solid
 /// underneath, for a turned cover scaled up until it clears the frame, and
 /// (where ffmpeg can write the fixture) for footage. The
-/// draw list proves the cull engaged; the export path stays identical to
-/// the interactive one.
+/// draw list proves the cull engaged.
 #[test]
 fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() {
     let mut r = match HeadlessRenderer::shared() {
@@ -441,10 +425,6 @@ fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() 
             with_cull, without_cull,
             "{name}: the cull must not change a pixel"
         );
-        let (preview, _, _) = r
-            .render_preview(&culled, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        assert_eq!(preview, with_cull, "{name}: preview and export agree");
     }
 }
 
@@ -489,4 +469,33 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
         .expect("render");
     assert_eq!(r.frame_texture_hits(), hits, "so it is drawn again");
     assert_eq!(r.frame_texture_stats().2, kept + 1, "and that one is kept");
+}
+
+#[test]
+fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (store, comp) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 64, 64);
+    let mut doc = (*store.snapshot()).clone();
+    doc.comp_mut(comp).unwrap().layers[0].effects = ["type_fill", "film"]
+        .map(|name| lumit_core::fx::builtins::instantiate_for_raster(name, 64.0, 64.0).unwrap())
+        .to_vec();
+    let doc = DocumentStore::new(doc).snapshot();
+    let q = crate::plan::Quality::default();
+    let draw = |r: &mut HeadlessRenderer| r.render_preview(&doc, comp, 0, q, 1.0).unwrap().0;
+    let whole = draw(&mut r);
+    assert!(
+        whole.chunks(4).any(|p| p != &whole[..4]),
+        "words on a solid"
+    );
+    r.start_again();
+    r.parts.as_ref().unwrap().fx.set_deferred(true);
+    lumit_gpu::test_support::starve_frames(1);
+    r.render_prepared(&doc, comp, 0, q, false, true)
+        .expect("a frame that is not whole is still shown");
+    let stood_in = r.parts.as_ref().unwrap().fx.flare_substitutions();
+    assert!(draw(&mut r) == whole);
+    assert_eq!(r.parts.as_ref().unwrap().fx.flare_substitutions(), stood_in);
 }

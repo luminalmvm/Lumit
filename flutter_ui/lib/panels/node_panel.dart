@@ -83,6 +83,7 @@ import 'row_filter.dart';
 import 'plane_display_frb.dart';
 import 'roto_display_frb.dart';
 import 'flare_window.dart';
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'lens_window.dart';
 import 'shader_editor.dart'
     show InstanceHome, editExpressionOn, pressShaderButton;
@@ -1010,7 +1011,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     ? ui.viewerGraphPoint != null
                     : ui.viewerPrefixPoint != null),
           ),
-          Expanded(child: _rows(context, ui, picked, layer, picked.graph ? ui.nodeFrame(playhead) : playhead)),
+          Expanded(child: RowPlayhead(
+              frame: picked.graph ? ui.nodePlayhead : ui.playheadFrame,
+              child: _rows(context, ui, picked, layer, picked.graph ? ui.nodeFrame(playhead) : playhead))),
         ],
       ),
     );

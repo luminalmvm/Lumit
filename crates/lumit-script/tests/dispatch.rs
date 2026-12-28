@@ -1114,6 +1114,19 @@ fn a_script_setting_emit_rate_sets_the_physical_rate() {
 }
 
 #[test]
+fn a_script_finds_a_control_by_the_name_it_had() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    let script = r#"var comp = app.project.items.addComp("Shot", 1920, 1080, 1, 4, 30);
+var dot = comp.layers.addSolid([1, 0, 0], "Dot", 100, 100, 1);
+var wave = dot.property("ADBE Effect Parade").addProperty("Wave warp");
+wave.property("Wave speed").setValue(3);
+[wave.property("Wave frequency").value, wave.property("Wave speed").name]
+"#;
+    let read = run(&host, script, RunOptions::default()).result.unwrap();
+    assert_eq!(read, json!([3, "Wave frequency"]));
+}
+
+#[test]
 fn an_after_effects_ease_on_position_goes_along_its_path() {
     use lumit_core::anim::{Animation, SideInterp};
     use lumit_core::model::{EffectValue, ProjectItem, TransformProp};

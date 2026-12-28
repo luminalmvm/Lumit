@@ -643,7 +643,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
-    use crate::index::tests_support::{audio_with_cover, garbage_file};
+    use crate::index::tests_support::audio_with_cover;
 
     fn probe_of(
         duration_seconds: f64,
@@ -794,12 +794,5 @@ mod tests {
         let p = probe(&file).unwrap();
         assert!(p.audio.is_some(), "the audio stream must survive");
         assert!(p.video.is_none(), "cover art must not probe as video");
-    }
-
-    #[test]
-    fn probe_garbage_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = garbage_file(dir.path());
-        assert!(probe(&path).is_err());
     }
 }

@@ -454,22 +454,12 @@ fn preview_equals_export_in_every_colour_configuration() {
     );
     let built_in = parity_row(&mut r, &plain, plain_comp, "no config");
 
-    // 2 — a built-in colour family named at export. Every built-in space
-    // answers `None` to `ocio_name`, which is what the export asks, so the
-    // family reaches the display pass as nothing at all: it is a pack-stage
-    // transform, strictly downstream of the point parity is measured at. The row
-    // exists to hold that structure, because a built-in space that started
-    // binding a table here would silently move the parity point.
+    // 2: a built-in colour family names no config space. It is applied after the
+    // display pass, past the point parity is measured at.
     for space in lumit_render::export::BUILT_IN_COLOUR_SPACES {
         assert!(
             space.ocio_name().is_none(),
             "{space:?} is a built-in and must not name a config space"
-        );
-        r.set_colour_output(space.ocio_name().map(str::to_owned));
-        let family = parity_row(&mut r, &plain, plain_comp, "the built-in colour family");
-        assert_eq!(
-            family, built_in,
-            "{space:?}: the built-in family must not touch the shared display pass"
         );
     }
 

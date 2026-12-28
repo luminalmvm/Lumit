@@ -164,8 +164,6 @@ struct Tricks {
     /// arrive from it. Whatever the others append meanwhile is in first.
     slow: HashMap<u64, Duration>,
     fetched: HashMap<u64, u32>,
-    /// Far from the server: how long each of its appends is in coming.
-    far: HashMap<u64, Duration>,
     /// What the server says became of whatever an access opened, to
     /// whoever asks by it.
     gone: HashMap<String, &'static str>,
@@ -389,10 +387,6 @@ impl Stand {
             let slow = self.tricks.lock().slow.get(&token).copied();
             if let Some(a_kilobyte) = slow.filter(|_| kind == APPEND) {
                 thread::sleep(a_kilobyte * (bytes.len() >> 10) as u32);
-            }
-            let far = self.tricks.lock().far.get(&token).copied();
-            if let Some(far) = far.filter(|_| kind == APPEND) {
-                thread::sleep(far);
             }
             let cut = self.tricks.lock().cut.get(&token).copied();
             if cut.is_some_and(|cut| kind == APPEND && bytes.len() > cut) {
@@ -922,5 +916,31 @@ fn opening_my_copy_restores_the_correction_from_before_a_remote_deletion() {
     let copies = kept::before_returns(copy);
     let (mine, _) = lumit_project::open(&copies[0].path).unwrap();
     assert_eq!(mine.transcripts[&item].words, [word("herd")]);
+    kept::forget_before_return(copy);
+}
+
+#[test]
+fn every_refusal_before_the_person_looks_keeps_its_own_copy() {
+    let seed = DocumentStore::new(Document::new());
+    let item = solid(&seed, "before");
+    let doc = Document::clone(&seed.snapshot());
+    let copy = doc.id;
+    let names = ["first", "second", "third"];
+    for name in names {
+        let store = DocumentStore::new(doc.clone());
+        store.share(true, Arc::new(|_| {}));
+        rename(&store, item, name);
+        let gone = Op::RemoveItem { id: item };
+        let tag = RemoteTag { peer: 2, id: 1 };
+        store.commit_remote(&gone, None, tag).unwrap();
+        kept::keep_lost(store.cast_adrift());
+    }
+    let mut kept: Vec<_> = kept::before_returns(copy)
+        .iter()
+        .map(|copy| lumit_project::open(&copy.path).unwrap().0)
+        .map(|doc| doc.item(item).unwrap().name().to_owned())
+        .collect();
+    kept.sort();
+    assert_eq!(kept, names);
     kept::forget_before_return(copy);
 }

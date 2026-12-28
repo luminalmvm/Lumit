@@ -1059,16 +1059,16 @@
   "@fxEveryMask": {
     "description": "Effect controls — a control on Energy line: on, the light runs along all of the layer's masks."
   },
-  "fxEvolutionSpeed": "Evolution speed",
-  "@fxEvolutionSpeed": {
-    "description": "Effect controls — a control on Energy line: how fast the distortion noise changes, a second."
+  "fxEvolutionFrequency": "Evolution frequency",
+  "@fxEvolutionFrequency": {
+    "description": "Effect controls — a control on Energy line: how many times a second the distortion noise changes."
   },
   "fxFire": "Fire",
   "@fxFire": {
     "description": "Effect controls — a Preset option on Energy line: an orange flame that rises off the line."
   },
-  "fxFlickerSpeed": "Flicker speed",
-  "@fxFlickerSpeed": {
+  "fxFlickerFrequency": "Flicker frequency",
+  "@fxFlickerFrequency": {
     "description": "Effect controls — a control on Energy line: how many times a second the light dips."
   },
   "fxFlowResolution": "Flow resolution",
@@ -3354,9 +3354,9 @@
   "@fxNoiseScale": {
     "description": "Effect controls — a control on Vary points and Pick points: how far apart two points must be before the noise pattern gives them different numbers."
   },
-  "fxNoiseSpeed": "Noise speed",
-  "@fxNoiseSpeed": {
-    "description": "Effect controls — a control on Vary points and Pick points: how fast the noise pattern changes over time."
+  "fxNoiseFrequency": "Noise frequency",
+  "@fxNoiseFrequency": {
+    "description": "Effect controls — a control on Vary points, Pick points and Flow points: how many times a second the noise pattern changes. Not how fine the pattern is."
   },
   "fxOffsetZ": "Offset z",
   "@fxOffsetZ": {
@@ -5594,8 +5594,8 @@
   "@fxEmitterOrbitRadius": {
     "description": "Effect controls: a Particulate control on the physical engine: the radius of the circle the emitter moves round."
   },
-  "fxEmitterOrbitSpeed": "Emitter orbit speed",
-  "@fxEmitterOrbitSpeed": {
+  "fxEmitterOrbitFrequency": "Emitter orbit frequency",
+  "@fxEmitterOrbitFrequency": {
     "description": "Effect controls: a Particulate control on the physical engine: how many turns a second the emitter makes round its circle."
   },
   "fxEndsMoveApart": "Ends move apart",
@@ -5646,9 +5646,9 @@
   "@fxFlakeFacing": {
     "description": "Effect controls: a Particulate control on the physical engine: which way flakes face: freely, along their path or towards the camera."
   },
-  "fxFlakeTurnSpeed": "Flake turn speed",
-  "@fxFlakeTurnSpeed": {
-    "description": "Effect controls: a Particulate control on the physical engine: how fast a flake turns."
+  "fxFlakeTurnFrequency": "Flake turn frequency",
+  "@fxFlakeTurnFrequency": {
+    "description": "Effect controls: a Particulate control on the physical engine: how many turns a second a flake makes."
   },
   "fxFlameTintAmount": "Flame tint amount",
   "@fxFlameTintAmount": {
@@ -6122,9 +6122,9 @@
   "@fxTurbulenceBuildUp": {
     "description": "Effect controls: a Particulate control on the physical engine: the seconds a newborn particle takes to feel the turbulence in full."
   },
-  "fxTurbulenceChangeSpeed": "Turbulence change speed",
-  "@fxTurbulenceChangeSpeed": {
-    "description": "Effect controls: a Particulate control on the physical engine: how fast the turbulence changes its pattern."
+  "fxTurbulenceChangeFrequency": "Turbulence change frequency",
+  "@fxTurbulenceChangeFrequency": {
+    "description": "Effect controls: a Particulate control on the physical engine: how many times a second the turbulence changes its pattern."
   },
   "fxTurbulenceLayers": "Turbulence layers",
   "@fxTurbulenceLayers": {
@@ -6669,7 +6669,7 @@
   },
   "fxFrequency": "Frequency",
   "@fxFrequency": {
-    "description": "Effect controls — a control on Shake. Also where the band rests on Wah."
+    "description": "Effect controls — a control on Shake, Flicker, Sprite flare, TV signal and Film: how many times a second it happens. Also where the band rests on Wah."
   },
   "fxGain": "Gain",
   "@fxGain": {
@@ -7383,9 +7383,9 @@
   "@fxRobustVideoMatting": {
     "description": "Effect controls - an option on Remove background's Model row. The name of a family of model packs, so it stays as it is in every language."
   },
-  "fxRollSpeed": "Roll speed",
-  "@fxRollSpeed": {
-    "description": "Effect controls — a control on Scanlines."
+  "fxRollFrequency": "Roll frequency",
+  "@fxRollFrequency": {
+    "description": "Effect controls — a control on Scanlines: how many lines pass a point each second."
   },
   "fxRotation": "Rotation",
   "@fxRotation": {
@@ -7538,6 +7538,10 @@
   "fxRowsColumnsJitter": "Rows/columns jitter",
   "@fxRowsColumnsJitter": {
     "description": "Effect controls — a control on Block glitch."
+  },
+  "fxEvenSpacing": "Even spacing",
+  "@fxEvenSpacing": {
+    "description": "Effect controls — a control in Shake's Motion blur twirl: how far the blur's samples are spread evenly along the movement rather than in time."
   },
   "fxSamples": "Samples",
   "@fxSamples": {
@@ -15012,6 +15016,10 @@
   "@shapeCapRoundness": {
     "description": "Timeline row under a shape layer's outline, shown with a Butt or Square cap: how round the end's two corners are, per cent. 100 on a Square cap is a round end."
   },
+  "shapeKeepWidth": "Keep width",
+  "@shapeKeepWidth": {
+    "description": "Timeline row under a shape layer's outline: a tick that keeps the outline's width the same when the layer is scaled."
+  },
   "shapeLineJoin": "Line join",
   "@shapeLineJoin": {
     "description": "Timeline row under a shape layer's outline: how the outline turns at a corner of the path."
@@ -17041,8 +17049,8 @@
   "@fxWaveHeight": {
     "description": "Effect controls — a control on Ripple and on Wave warp."
   },
-  "fxWaveSpeed": "Wave speed",
-  "@fxWaveSpeed": {
+  "fxWaveFrequency": "Wave frequency",
+  "@fxWaveFrequency": {
     "description": "Effect controls: a control on Ripple and on Wave warp, how many waves pass a second."
   },
   "fxWaveType": "Wave type",
@@ -30111,7 +30119,7 @@
       }
     }
   },
-  "shareReturnForgetTitle": "{count, plural, =1{Delete your copy?} other{Delete both your copies?}}",
+  "shareReturnForgetTitle": "{count, plural, =1{Delete your copy?} =2{Delete both your copies?} other{Delete all your copies?}}",
   "@shareReturnForgetTitle": {
     "description": "Question asked when the person dismisses the row about changes of theirs that were dropped, and Lumit holds their own project from before that, once or twice over.",
     "placeholders": {
@@ -37229,9 +37237,9 @@
   "@fxAutoTilt": {
     "description": "Effect controls: a control on Holographic foil, how far the sheet wobbles on its own, in degrees."
   },
-  "fxAutoTiltSpeedHz": "Auto tilt speed (Hz)",
-  "@fxAutoTiltSpeedHz": {
-    "description": "Effect controls: a control on Holographic foil, how many times a second the built-in wobble swings."
+  "fxAutoTiltFrequencyHz": "Auto tilt frequency (Hz)",
+  "@fxAutoTiltFrequencyHz": {
+    "description": "Effect controls: a control on Holographic foil and Hologram, how many times a second the built-in wobble swings."
   },
   "fxBandContrast": "Band contrast",
   "@fxBandContrast": {

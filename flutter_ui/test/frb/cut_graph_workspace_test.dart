@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ import 'package:lumit_flutter/panels/clip_artwork_controls.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/node_panel.dart';
 import 'package:lumit_flutter/panels/graph_samples.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
@@ -242,8 +244,8 @@ void main() {
     await tester.tap(group);
     await tester.pumpAndSettle();
     final folded = tester.widget<KeyLane>(find.byKey(ValueKey('tl-keys-$path')));
-    expect(summaryFrames(folded.keys, folded.fps), [15, 60]);
-    expect(summaryFrames(folded.summaryKeys, folded.fps), [30, 40, 50, 80]);
+    expect(summaryMarks(folded.keys, folded.fps).frames, [15, 60]);
+    expect(summaryMarks(folded.summaryKeys, folded.fps).frames, [30, 40, 50, 80]);
     await tester.tap(group);
     await tester.pumpAndSettle();
     await reveal();
@@ -521,6 +523,65 @@ void main() {
     ui.model.refresh();
     await tester.pumpAndSettle();
     expect(title.layer.getClips().single.effects, isEmpty);
+  });
+
+  testWidgets('a box in a clip graph is keyed at the frame of the clip',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final comp = session.state.project!.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    final title = _place(comp, const BridgeArtwork.title(name: 'Title'),
+        startFrame: 4, endFrame: 60);
+    final span = title.layer.getSpan();
+    title.layer.setSpan(
+        span: BridgeSpan(
+            inPoint: span.inPoint,
+            outPoint: span.outPoint,
+            startOffset: comp.timeOfFrame(frame: 4)));
+    final graph = comp.cutAddNodeGraph(clip: title.clip, name: 'Glow')!;
+    final blur = graph.newGraphInstance(name: 'blur');
+    final box = blur.id();
+    final wiring = graph.getNodeGraph().wiring;
+    graph.setNodeGraph(
+        instances: [...graph.getNodeGraphInstances(), blur],
+        wiring: BridgeCompWiring(
+            reads: wiring.reads,
+            inputs: wiring.inputs,
+            output: wiring.output,
+            edges: wiring.edges,
+            layout: [
+              ...wiring.layout,
+              BridgeCompNodePosition(node: box, x: 60, y: 300),
+            ],
+            exposed: wiring.exposed,
+            groups: wiring.groups));
+    ui.model.refresh();
+    ui.playheadFrame.value = 32;
+    ui.selectTimelineClip(title.layer, title.clip);
+    ui.editClipGraph(title.layer, title.clip, graph);
+    tester.view.physicalSize = const Size(1200, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        state: session.state,
+        uiState: ui,
+        size: const Size(1200, 700),
+        child: const Row(children: [
+          SizedBox(width: 700, child: GraphPanelFrb()),
+          Expanded(child: NodePanelFrb()),
+        ])));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(
+        find.byKey(ValueKey<String>('graph-node-node:$box'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('kf-stopwatch-$box-radius')));
+    await tester.pumpAndSettle();
+    final radius = graph.getNodeGraphInstances()
+        .firstWhere((node) => node.id() == box).getValue(id: 'radius');
+    final keys = (radius as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed;
+    expect(ui.nodeFrame(32), 28);
+    expect(keys.field0.single.time, graph.timeOfFrame(frame: 28));
   });
 
   testWidgets('an adjustment moves, splits and opens its own graph', (tester) async {
@@ -1240,6 +1301,26 @@ void main() {
     expect(ui.selectedProperties.value, [property]);
     final original = leftLayer.getTransform().scaleX as BridgeScalar_Keyframed;
     expect(original.field0.single.time, clock.timeOfFrame(frame: 8));
+    ui.scrubTo(25);
+    await tester.pumpAndSettle();
+    await tester.tap(
+        find.descendant(
+            of: find.byKey(ValueKey('tl-keys-prop-$property')),
+            matching: find.text('Scale')),
+        buttons: kSecondaryButton);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('param-menu-key')));
+    await tester.pumpAndSettle();
+    expect((leftLayer.getTransform().scaleX as BridgeScalar_Keyframed)
+        .field0.map((key) => key.time),
+        [for (final frame in [8, 13]) clock.timeOfFrame(frame: frame)]);
+    project.undo();
+    ui.model.refresh();
+    ui.scrubTo(20);
+    await tester.pumpAndSettle();
+    expect(leftLayer.getTransform().scaleX, original);
 
     final addLane = find.byKey(ValueKey('animation-menu-$property-add'));
     await tester.ensureVisible(addLane);

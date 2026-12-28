@@ -73,9 +73,7 @@ After `data` come 3,295,500 bytes of samples, then an eight-byte checksum
 `cube_from_bytes` in `bake.rs` reads them. A file that is damaged, cut short or
 in the old text format is refused, and the view that needs it says why.
 
-A file without those lines is not a golden, it is a table somebody found —
-and `builtin::tests::every_vendored_style_has_an_artefact_with_its_provenance`
-says so out loud.
+A file without those lines is not a golden, it is a table somebody found.
 
 ## The bake-generation recipe
 
@@ -105,9 +103,8 @@ the outer loop. That is Lumit's order everywhere (docs/impl/lut.md §1) and it i
 the OPPOSITE of CLF's, so a script copied from a CLF writer transposes red and
 blue. The file is read back positionally, and a transposed cube is the classic
 silent LUT bug: it survives every test that only looks at neutrals. That is why
-`builtin::tests::a_vendored_cube_is_read_in_the_order_it_was_written` checks a
-grid point with three *different* indices against the reference library's own
-answer there.
+the rows in `../tests/fixtures/aces-cg.fixture` hold colours with three
+*different* channels to the reference library's own answers.
 
 Then add the style to `VENDORED` in `src/builtin.rs`, and its checksum to the
 test `every_vendored_number_is_the_one_the_reference_library_gave`. The registry

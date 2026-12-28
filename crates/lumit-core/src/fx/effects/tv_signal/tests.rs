@@ -53,17 +53,6 @@ fn nothing_enabled_leaves_the_picture_alone() {
 }
 
 #[test]
-fn only_block_shift_is_on_by_default() {
-    let p = defaults();
-    assert!(p.shift_on);
-    assert!(!p.time_on, "changing by itself must be asked for");
-    let plan = p.plan(64, 32, STILL);
-    assert!(plan.shift.is_some());
-    assert!(plan.sort.is_none() && plan.shapes.is_none() && plan.blur.is_none());
-    assert!(plan.grain.is_none() && plan.warp.is_none() && plan.split.is_none());
-}
-
-#[test]
 fn blocks_move_toward_the_middle_by_default() {
     let p = defaults();
     let blocks = p.blocks(1920, 1080, 0, 1.0);

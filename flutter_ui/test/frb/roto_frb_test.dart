@@ -14,9 +14,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
-import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/roto.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
@@ -79,33 +77,6 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       project.undo();
       expect(layer.getClipEffects(clip: right, onCompClock: false), isEmpty);
-    });
-
-    ({LayerReference layer, BridgeEffectInstance brush}) withBrush() {
-      final p = freshProject();
-      final comp = p.state.project!.newComposition(name: 'Scene');
-      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage);
-      final layer = comp.getLayers().single;
-      layer.addEffect(name: 'roto_brush');
-      return (layer: layer, brush: layer.getEffects().single);
-    }
-
-    testWidgets('clearing takes the strokes and the base with it', (tester) async {
-      final w = withBrush();
-      final brush = w.brush;
-      final id = brush.id();
-      brush.rotoAddStroke(
-        points: const [1, 1, 5, 5],
-        radius: 3,
-        kind: BridgeRotoStrokeKind.foreground,
-        frame: 2,
-      );
-      brush.rotoClear();
-      w.layer.setEffects(effects: [brush]);
-      final status = rotoStatus(layer: w.layer, effect: id);
-      expect(status.strokes, 0);
-      expect(status.baseFrame, isNull);
     });
   });
 }

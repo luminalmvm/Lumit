@@ -10,6 +10,10 @@ impl Inner {
             let Ok(bytes) = receiver.read(wire::DOCUMENT_LIMIT) else {
                 break;
             };
+            let too_large = std::mem::take(&mut *self.too_large.lock());
+            if crate::local::reject(&self.store, &too_large, &self.events).is_err() {
+                break;
+            }
             let message = decode(&bytes, &self.seat.names, self.seat.root.as_deref());
             if !message.as_ref().is_ok_and(|m| wire::fits(m, &bytes)) {
                 break;

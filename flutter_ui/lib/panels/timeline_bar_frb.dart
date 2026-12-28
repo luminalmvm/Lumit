@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 import '../theme/theme.dart';
 import '../state/os_keys.dart';
+import 'dart:collection' show SplayTreeMap;
 import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -30,7 +31,7 @@ import 'timeline_extras_frb.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
-import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath;
+import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
 import 'timeline_layer_drag.dart' show LayerLift;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'stagger.dart';
@@ -1635,17 +1636,18 @@ class KeySummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final clock = clockIn(on);
-    final frames = clock == null ? summaryFrames(keys, fps) : [
-      for(final (i,k) in keys.indexed)
-        for(final place in keyPlacesOf(i,clock,rationalSeconds(k.time)*fps + ownShift)) place.frame,
-    ]..sort();
+    final marks = summaryMarks(keys, fps, clock: clock, ownShift: ownShift);
     return IgnorePointer(
-      child: CustomPaint(
-        painter: KeySummaryPainter(
-          frames: frames,
-          axis: axis,
-          ink: summaryInk(t),
-          shift: clock == null ? shift : 0,
+      child: SizedBox(
+        width: axis.width,
+        child: CustomPaint(
+          painter: KeySummaryPainter(
+            frames: marks.frames,
+            shapes: marks.shapes,
+            axis: axis,
+            ink: summaryInk(t),
+            shift: clock == null ? shift : 0,
+          ),
         ),
       ),
     );
@@ -1658,11 +1660,31 @@ SummaryInk summaryInk(LumitTheme t) => t.tokens.roomed
     ? (colour: t.textSecondary, outlined: true)
     : (colour: t.animated, outlined: false);
 
-List<double> summaryFrames(Iterable<BridgeKeyframe> keys, double fps) =>
-    {for (final key in keys) laneKeyFrame(key, fps)}.toList()..sort();
+typedef SummaryMarks = ({List<double> frames, List<(KeyShape, KeyShape)> shapes});
+
+const SummaryMarks noSummaryMarks = (frames: [], shapes: []);
+
+SummaryMarks summaryMarks(Iterable<BridgeKeyframe> keys, double fps,
+    {GroupClock? clock, double ownShift = 0}) {
+  final marks = SplayTreeMap<double, (KeyShape, KeyShape)>();
+  for (final key in keys) {
+    final shape = keyShapeOf(key);
+    for (final frame in clock == null
+        ? [laneKeyFrame(key, fps)]
+        : [for (final place in keyPlacesOf(0, clock,
+            rationalSeconds(key.time) * fps + ownShift)) place.frame]) {
+      marks.update(frame, (was) => (
+        was.$1 == shape.$1 ? was.$1 : KeyShape.diamond,
+        was.$2 == shape.$2 ? was.$2 : KeyShape.diamond,
+      ), ifAbsent: () => shape);
+    }
+  }
+  return (frames: [...marks.keys], shapes: [...marks.values]);
+}
 
 void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
-    List<double> frames, SummaryInk ink, {double shift = 0}) {
+    List<double> frames, SummaryInk ink,
+    {double shift = 0, List<(KeyShape, KeyShape)> shapes = const []}) {
   if (frames.isEmpty || band.isEmpty || axis.perFrame <= 0) return;
   final half = min(ink.outlined ? 3.5 : _summaryKeyHalf,
       min(band.height / 2 - 1.5, band.width / 2 - 2));
@@ -1692,7 +1714,8 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
     if (frame > last) break;
     final x = axis.xOf(frame + shift).clamp(band.left + inset, band.right - inset);
     if (x - previous < half * 2 + 1) continue;
-    canvas.drawPath(keyMarkPath((KeyShape.diamond, KeyShape.diamond),
+    canvas.drawPath(keyMarkPath(
+        i < shapes.length ? shapes[i] : (KeyShape.diamond, KeyShape.diamond),
         x, band.center.dy, half), paint);
     previous = x;
   }
@@ -1700,22 +1723,24 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
 
 class KeySummaryPainter extends CustomPainter {
   final List<double> frames;
+  final List<(KeyShape, KeyShape)> shapes;
   final TimelineAxis axis;
   final SummaryInk ink;
   final num shift;
 
   const KeySummaryPainter({
-    required this.frames, required this.axis, required this.ink, required this.shift,
+    required this.frames, this.shapes = const [],
+    required this.axis, required this.ink, required this.shift,
   });
 
   @override
   void paint(Canvas canvas, Size size) =>
       paintSummaryFrames(canvas, Offset.zero & size, axis, frames, ink,
-          shift: shift.toDouble());
+          shift: shift.toDouble(), shapes: shapes);
 
   @override
   bool shouldRepaint(KeySummaryPainter old) =>
-      !listEquals(old.frames, frames) ||
+      !listEquals(old.frames, frames) || !listEquals(old.shapes, shapes) ||
       old.ink != ink || old.shift != shift ||
       old.axis.frames != axis.frames || old.axis.width != axis.width ||
       old.axis.inset != axis.inset;

@@ -351,10 +351,9 @@ pub(super) fn feed_effect_stack(
         // at every frame from the in point, so all of what it reads is fed,
         // under the name its kept walks go by. Trails draw every frame from
         // the in point too.
-        if let Some(layer) = marker_layer.filter(|_| {
-            use lumit_core::fx::points::stepped::{carried, wanted};
-            wanted(comp, e) || carried(comp, e)
-        }) {
+        if let Some(layer) =
+            marker_layer.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
+        {
             use lumit_core::fx::points::stepped::{definition, target};
             h.update(b"stepped/");
             h.update(&definition(doc, comp, layer, e, target(comp, e)));

@@ -238,16 +238,6 @@ fn a_cache_hit_and_a_rebuild_are_the_same_bytes() {
         "re-encoding what was read gives different bytes"
     );
 
-    let mut again = job(media, "cache", MaskTrack::default());
-    again.key = Some(key);
-    let (fps_again, clip_again, solve_again) = run_here(again, &cancel).0.unwrap();
-    assert_eq!(fps_again, fps);
-    assert_eq!(
-        encode(key, fps_again, clip_again, &filed(&solve_again)).unwrap(),
-        written,
-        "a rebuild and a cache hit are not the same bits"
-    );
-
     let other = AnalysisKey::new(
         &fingerprint("cache"),
         AnalysisSettings {
@@ -527,18 +517,28 @@ fn a_precomp_analysis_follows_rendered_frames_at_the_analysis_raster() {
         "only {carried} of {} features survived the rendered comp",
         set.tracks().len()
     );
-
-    let stopped = AtomicBool::new(true);
-    assert_eq!(
-        track_frames(
-            job_for_precomp(&doc, &precomp, true).unwrap(),
-            &stopped,
-            &|_| {}
-        )
-        .err(),
-        Some(AnalysisError::Cancelled)
-    );
     clear();
+}
+
+#[test]
+fn tracking_never_reads_a_frame_the_card_ran_out_on() {
+    let _serial = serially();
+    let _card = lumit_gpu::test_support::lease();
+    let (doc, nested_id, _) = nested_pan(2);
+    let first = |starved: u32| {
+        let mut source = CompLuma::open(Arc::clone(&doc), nested_id)?;
+        lumit_gpu::test_support::starve_frames(starved);
+        let luma = source.luma(0);
+        lumit_gpu::test_support::starve_frames(0);
+        Some(luma)
+    };
+    let Some(whole) = first(0) else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    assert!(whole.is_some());
+    assert!(first(1) == Some(whole), "drawn once more, and whole");
+    assert!(first(u32::MAX) == Some(None), "or not read at all");
 }
 
 struct PlaneShot;
@@ -627,7 +627,7 @@ fn planar_job(track: Uuid, tag: &str) -> Job {
 }
 
 #[test]
-fn a_planar_analysis_follows_a_surface_and_writes_a_corner_pin() {
+fn a_planar_analysis_follows_a_surface() {
     let _serial = serially();
     let dir = tempfile::tempdir().unwrap();
     with_cache(dir.path());
@@ -681,71 +681,5 @@ fn a_planar_analysis_follows_a_surface_and_writes_a_corner_pin() {
         store.planar_corners(Uuid::now_v7(), 5).is_none(),
         "a different instance is a different answer, not this one"
     );
-
-    let media = Uuid::now_v7();
-    let span = secs(PlaneShot::FRAMES as i64, FPS as i64);
-    let mut shot = layer("shot", LayerKind::Footage { item: media }, span);
-    let mut fx = lumit_core::fx::builtins::instantiate(PLANAR_TRACK).unwrap();
-    fx.id = effect;
-    shot.effects.push(fx);
-    let target = layer("screen", LayerKind::Null, span);
-    let (tracked_id, target_id) = (shot.id, target.id);
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "main".into(),
-        width: W as u32,
-        height: H as u32,
-        frame_rate: FrameRate::new(FPS as u32, 1).unwrap(),
-        duration: Duration(Rational::new(PlaneShot::FRAMES as i64, FPS as i64).unwrap()),
-        background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-        work_area: None,
-        layers: vec![target, shot],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp_id = comp.id;
-    let mut doc = Document::new();
-    doc.items.push(ProjectItem::Composition(comp.into()));
-
-    let op = lumit_core::track::corner_pin_from_track(
-        &doc, comp_id, tracked_id, effect, target_id, &store,
-    )
-    .expect("a track in the store writes a pin");
-    lumit_core::ops::apply(&mut doc, &op).unwrap();
-    let pinned = doc
-        .comp(comp_id)
-        .unwrap()
-        .layers
-        .iter()
-        .find(|l| l.id == target_id)
-        .unwrap()
-        .effects
-        .last()
-        .expect("the pin was appended");
-    assert_eq!(pinned.effect.match_name, "corner_pin");
-    let read = |id: &str, t: f64| match pinned.param(id) {
-        Some(EffectValue::Float(p)) => p.value_at(t),
-        _ => panic!("the pin has no {id}"),
-    };
-    for n in [0usize, 6, 13] {
-        let t = n as f64 / FPS;
-        let want = PlaneShot::corner_at(n, PIN_QUAD[0]);
-        let got = (read("upper_left_x", t), read("upper_left_y", t));
-        assert!(
-            (got.0 - want[0]).hypot(got.1 - want[1]) < 1.5,
-            "the pin's upper left is {got:?} at frame {n}, wanted {want:?}"
-        );
-    }
     clear();
 }

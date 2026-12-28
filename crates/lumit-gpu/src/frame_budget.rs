@@ -52,6 +52,7 @@ pub(crate) struct Gate {
     wanted: AtomicU64,
     unmade: std::sync::Mutex<Option<String>>,
     starved: std::sync::Arc<AtomicU64>,
+    errors: std::sync::Arc<AtomicU64>,
 }
 
 impl Gate {
@@ -62,11 +63,13 @@ impl Gate {
     pub(crate) fn for_renderer(&self) -> Self {
         Self {
             starved: self.starved.clone(),
+            errors: self.errors.clone(),
             ..Self::default()
         }
     }
 
     pub(crate) fn note_error(&self, error: &str) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
         if error.contains(crate::device::NO_ROOM) {
             self.starved.fetch_add(1, Ordering::Relaxed);
         }
@@ -211,6 +214,11 @@ impl crate::GpuContext {
     #[must_use]
     pub fn starved(&self) -> u64 {
         self.over_budget.starved.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn errors(&self) -> u64 {
+        self.over_budget.errors.load(Ordering::Relaxed)
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]

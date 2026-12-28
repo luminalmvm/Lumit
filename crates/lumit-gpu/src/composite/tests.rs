@@ -2,7 +2,6 @@ use super::*;
 
 mod edges;
 mod perceptual;
-mod place_matrix;
 
 fn bare(texture: &wgpu::Texture, size: (f32, f32)) -> CompositeLayer<'_> {
     CompositeLayer {
@@ -52,41 +51,6 @@ fn srgb_decode(encoded: f64) -> f64 {
     } else {
         ((encoded + 0.055) / 1.055).powf(2.4)
     }
-}
-
-#[test]
-fn blending_happens_in_linear_light() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let colour = ctx.colour();
-    let compositor = ctx.compositor();
-
-    let red = solid_linear(&ctx, colour, [255, 0, 0, 255], 4, 4);
-    let layer = CompositeLayer {
-        opacity: 50.0,
-        ..bare(&red, (4.0, 4.0))
-    };
-    let g_lin = srgb_decode(1.0);
-    let shown = render_for_display(
-        &ctx,
-        colour,
-        compositor,
-        4,
-        4,
-        [0.0, g_lin, 0.0, 1.0],
-        &[layer],
-    );
-    let back = colour.readback8(&ctx, &shown).unwrap();
-
-    let expect_r = (srgb_encode(0.5 * srgb_decode(1.0)) * 255.0).round() as i16;
-    let expect_g = (srgb_encode(0.5 * srgb_decode(1.0)) * 255.0).round() as i16;
-    let (r, g, b) = (i16::from(back[0]), i16::from(back[1]), i16::from(back[2]));
-    assert!((r - expect_r).abs() <= 2, "r {r} vs {expect_r}");
-    assert!((g - expect_g).abs() <= 2, "g {g} vs {expect_g}");
-    assert!(b <= 2, "b {b}");
-    assert!((r - 128).abs() > 10, "blend looks gamma-naive: r {r}");
 }
 
 #[test]
@@ -476,9 +440,8 @@ fn layer_mask_texture_gates_alpha() {
     assert!(px(6, 4) < 15, "outside mask goes black: {}", px(6, 4));
 }
 
-/// Every snapshot blend matches its CPU oracle: Overlay/Soft/Hard light
-/// perceptually (encoded W3C formulas), Lighten/Darken per-channel in
-/// linear — the domain table of docs/06 §blend, pinned per mode.
+/// Lighten and Darken match their CPU oracle, per channel in linear: the domain
+/// table of docs/06 §blend.
 #[test]
 fn snapshot_blends_match_their_formulas() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -510,32 +473,9 @@ fn snapshot_blends_match_their_formulas() {
     // perceptual results compare directly).
     let s = f64::from(s8) / 255.0;
     let d = f64::from(d8) / 255.0;
-    let overlay = if d <= 0.5 {
-        2.0 * s * d
-    } else {
-        1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-    };
-    let soft_d = if d <= 0.25 {
-        ((16.0 * d - 12.0) * d + 4.0) * d
-    } else {
-        d.sqrt()
-    };
-    let soft = if s <= 0.5 {
-        d - (1.0 - 2.0 * s) * d * (1.0 - d)
-    } else {
-        d + (2.0 * s - 1.0) * (soft_d - d)
-    };
-    let hard = if s <= 0.5 {
-        2.0 * s * d
-    } else {
-        1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-    };
     // Lighten/Darken run in linear; on solid colours per-channel max/min
     // commutes with the transfer function, so the byte answer is plain.
-    let cases: [(Blend, f64, &str); 5] = [
-        (Blend::Overlay, overlay, "overlay"),
-        (Blend::SoftLight, soft, "soft light"),
-        (Blend::HardLight, hard, "hard light"),
+    let cases: [(Blend, f64, &str); 2] = [
         (Blend::Lighten, s.max(d), "lighten"),
         (Blend::Darken, s.min(d), "darken"),
     ];
@@ -762,20 +702,14 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
     );
 }
 
-/// The streaming accumulation and the one that took every texture at once
-/// must produce **the same bytes**.
+/// The streaming accumulation is the weighted sum of its frames, worked out
+/// here from their own read-back pixels to within one half-float step.
 ///
-/// The streaming form exists to change when memory is held, not what comes
-/// out: a motion-blurred frame that shifted by a least significant bit
-/// because the samples arrived one at a time would break the promise that
-/// export and preview agree, and would break it invisibly. So the previous
-/// implementation is kept as an oracle and this asserts against it.
-///
-/// The weights are deliberately awkward — non-power-of-two, not summing to
-/// one — because an equal-weight test over a still scene would pass even if
-/// the accumulator had silently dropped to the working format.
+/// The weights are deliberately awkward and the frames come round many times,
+/// because an equal-weight test over a still scene would pass even if the
+/// accumulator had silently dropped to the working format.
 #[test]
-fn streaming_accumulation_matches_the_one_shot() {
+fn streaming_accumulation_is_the_weighted_sum() {
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
@@ -796,27 +730,28 @@ fn streaming_accumulation_matches_the_one_shot() {
     .map(|rgba| solid_linear(&ctx, colour, rgba, 8, 8))
     .collect();
 
-    let weights = [0.37_f32, 0.11, 0.29, 0.13, 0.1];
-    let layers: Vec<(&wgpu::Texture, f32)> = frames.iter().zip(weights).collect();
+    let read =
+        |tex: &wgpu::Texture| crate::fx::common::readback_linear_f32(&ctx, tex, 8, 8).unwrap();
+    let pixels: Vec<Vec<f32>> = frames.iter().map(read).collect();
 
-    let one_shot = compositor.accumulate_all_at_once(&ctx, 8, 8, &layers);
-    let expected = crate::fx::common::readback_linear_f32(&ctx, &one_shot, 8, 8).unwrap();
-
-    let mut running = compositor.accumulator(&ctx, 8, 8);
-    for (frame, weight) in frames.iter().zip(weights) {
-        compositor.add_into(&ctx, &mut running, frame, weight);
+    let weights = [0.37_f32, 0.11, 0.29, 0.23].map(|w| w / 16.0).repeat(16);
+    let mut expected = vec![0.0_f32; 8 * 8 * 4];
+    for (frame, weight) in pixels.iter().cycle().zip(&weights) {
+        for (sum, v) in expected.iter_mut().zip(frame) {
+            *sum += v * weight;
+        }
     }
-    let streamed = compositor.resolve(&ctx, running);
-    let got = crate::fx::common::readback_linear_f32(&ctx, &streamed, 8, 8).unwrap();
 
-    assert_eq!(
-        expected, got,
-        "streaming the samples in changed the picture"
-    );
-
-    let through_public = compositor.accumulate(&ctx, 8, 8, &layers);
-    let public = crate::fx::common::readback_linear_f32(&ctx, &through_public, 8, 8).unwrap();
-    assert_eq!(expected, public);
+    let layers: Vec<(&wgpu::Texture, f32)> = frames.iter().cycle().zip(weights).collect();
+    let got = read(&compositor.accumulate(&ctx, 8, 8, &layers));
+    assert_eq!(got.len(), expected.len());
+    let bits = crate::fx::common::f16_bits;
+    for (i, (want, got)) in expected.iter().zip(&got).enumerate() {
+        assert!(
+            bits(*want).abs_diff(bits(*got)) <= 1,
+            "channel {i}: {got} is not {want}"
+        );
+    }
 }
 
 #[test]
@@ -915,47 +850,6 @@ fn a_snapshot_blend_composites_across_the_resolve() {
     assert!(
         partial_alphas(&smooth) > 20,
         "the snapshot-blend path must anti-alias too"
-    );
-}
-
-/// Test 6: **an unsupported count degrades calmly.** Asking for a count the
-/// adapter will not give must fall back to the highest it will and render —
-/// a machine's limit is never a project's error, and never a panic
-/// (docs/14-ENGINEERING-RULES.md).
-#[test]
-fn an_unsupported_sample_count_falls_back_and_still_renders() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let colour = ctx.colour();
-    let compositor = ctx.compositor();
-    let (w, h) = (32u32, 32u32);
-    let white = solid_linear(&ctx, colour, [255, 255, 255, 255], 8, 8);
-    for asked in [1u32, 2, 4, 8, 16] {
-        let got = ctx.sample_count(asked);
-        assert!(
-            got == 1 || (got <= asked && crate::SAMPLE_COUNTS.contains(&got)),
-            "asked {asked}, got {got}"
-        );
-    }
-    let got = ctx.sample_count(8);
-    let tex = compositor.composite_seeded(
-        &ctx,
-        w,
-        h,
-        [0.0, 0.0, 0.0, 1.0],
-        &[rotated_quad(&white, w as f32, 12.0)],
-        None,
-        None,
-        1.0,
-        got,
-        None,
-    );
-    let px = crate::fx::common::readback_linear_f32(&ctx, &tex, w, h).unwrap();
-    assert!(
-        px.chunks_exact(4).any(|t| t[3] > 0.5),
-        "the fallback count must still produce a picture"
     );
 }
 

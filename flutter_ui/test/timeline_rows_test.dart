@@ -18,14 +18,6 @@ void main() {
     });
   });
 
-  group('The slider\'s two landscapes nudge the zoom (§6.5)', () {
-    test('a step is a doubling either way', () {
-      expect(zoomNudged(4, inward: true, maxZoom: 64), 8);
-      expect(zoomNudged(4, inward: false, maxZoom: 64), 2);
-      expect(zoomKeyStep, 2);
-    });
-  });
-
   group('Lane keys travel with a bar being moved (§6.26)', () {
     test('a move carries them, an edge trim does not', () {
       expect(keyShiftOf(barDragPreview('a', BarGrab.move, 12), 'a'), 12);
@@ -97,6 +89,25 @@ void main() {
       expect(marks(hold, hold), [(KeyShape.square, KeyShape.square)]);
       expect(marks(hold, const BridgeSideInterp.linear()),
           [(KeyShape.square, KeyShape.diamond)]);
+    });
+
+    test('a summary marks each frame once, in order, with the shape its keys share', () {
+      BridgeKeyframe key(int at, BridgeSideInterp into, BridgeSideInterp out) =>
+          BridgeKeyframe(
+              time: BridgeRational(num: at, den: 1),
+              value: 0,
+              interpIn: into,
+              interpOut: out);
+      const hold = BridgeSideInterp.hold();
+      const ease = BridgeSideInterp.bezier(
+          BridgeBezierSide(speed: 0, influence: 33));
+      final marks = summaryMarks(
+          [key(2, hold, hold), key(1, ease, hold), key(2, hold, ease)], 25);
+      expect(marks.frames, [25, 50]);
+      expect(marks.shapes, [
+        (KeyShape.hourglass, KeyShape.square),
+        (KeyShape.square, KeyShape.diamond),
+      ]);
     });
   });
 

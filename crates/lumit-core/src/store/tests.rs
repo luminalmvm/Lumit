@@ -46,29 +46,6 @@ fn recording_the_arrangement_is_neither_undoable_nor_a_change() {
     assert!(store.snapshot().cache_location.is_none());
 }
 
-#[test]
-fn a_folder_can_be_made_inside_another() {
-    let store = DocumentStore::new(Document::new());
-    let (outer, ops) = crate::ops::new_folder_ops(&store.snapshot(), "Shoots", None);
-    store.commit(Op::Batch { ops }).unwrap();
-    let (inner, ops) = crate::ops::new_folder_ops(&store.snapshot(), "Day one", Some(outer));
-    store.commit(Op::Batch { ops }).unwrap();
-
-    assert_eq!(
-        store.snapshot().folder(outer).unwrap().children,
-        vec![inner],
-        "the new folder is filed inside its parent"
-    );
-    assert!(!store.snapshot().root_items().contains(&inner));
-
-    store.undo().unwrap();
-    assert!(store.snapshot().folder(inner).is_none());
-    assert!(
-        store.snapshot().folder(outer).unwrap().children.is_empty(),
-        "undoing takes the filing back with the folder"
-    );
-}
-
 fn loose_item(store: &DocumentStore) -> Uuid {
     let id = Uuid::now_v7();
     store

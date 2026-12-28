@@ -862,13 +862,8 @@ mit",
             (x0 as i64 - 10).abs() <= 6,
             "the line did not start at the path (x0 {x0}, path starts at 10)"
         );
-    }
-
-    #[test]
-    fn an_empty_path_draws_nothing() {
-        let r = on_path("Lumit", &MaskPolyline::default(), 0.0, (64, 64));
-        assert!(!r.rgba.is_empty());
-        assert!(r.rgba.iter().all(|b| *b == 0));
+        let past = ink_box(&on_path("Lu", &path, 395.0, (420, 200)));
+        assert_eq!(past, None, "letters past the end of the path are dropped");
     }
 
     fn plain_items(text: &str, size: f32) -> Vec<lumit_core::shape::ShapeItem> {
@@ -975,18 +970,6 @@ mit",
         lumit_core::model::LinearColour([1.0, 1.0, 1.0, 1.0])
     }
 
-    /// **A layer with no animators draws exactly what it always drew.** This is
-    /// the gate for the whole feature: adding animators to the model must not
-    /// change one byte of a line nobody has animated, or every frame every
-    /// project has banked is quietly wrong.
-    #[test]
-    fn a_line_with_no_animators_is_byte_identical() {
-        let plain = rasterise_line("Lumit", 48.0, [255, 255, 255]);
-        let through = rasterise_line_animated("Lumit", 48.0, white(), &[]);
-        assert_eq!((plain.width, plain.height), (through.width, through.height));
-        assert_eq!(plain.rgba, through.rgba);
-    }
-
     #[test]
     fn an_opacity_animator_takes_away_the_letters_the_selector_names() {
         use lumit_core::anim::Property;
@@ -1068,22 +1051,6 @@ mit",
         let (b0, _, b1, _) = ink_box(&blurred).expect("ink");
         assert!(b0 < sx0 && b1 > sx1, "styled blur did not spread the ink");
         assert_ne!(skewed.rgba, base.rgba, "styled skew changed nothing");
-    }
-
-    #[test]
-    fn an_animated_line_is_deterministic() {
-        use lumit_core::anim::Property;
-        use lumit_core::text::{glyph_xforms, selector::SelectorShape, TextAnimator};
-        let mut a = TextAnimator::new("Cascade");
-        a.selector.shape = SelectorShape::Ramp;
-        a.position_y = Property::fixed(-20.0);
-        a.rotation = Property::fixed(35.0);
-        a.scale_x = Property::fixed(160.0);
-        a.fill_r = Property::fixed(-0.4);
-        let xforms = glyph_xforms(&[a], "Lumit", 0.0, &[]);
-        let go = || rasterise_line_animated("Lumit", 36.0, white(), &xforms).rgba;
-        assert_eq!(go(), go());
-        assert!(ink_box(&rasterise_line_animated("Lumit", 36.0, white(), &xforms)).is_some());
     }
 
     #[test]

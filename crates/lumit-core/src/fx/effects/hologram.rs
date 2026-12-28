@@ -242,7 +242,7 @@ pub struct Hologram {
 
     /// How many times a second the wobble swings.
     #[slider(
-        label = "Auto tilt speed (Hz)",
+        label = "Auto tilt frequency (Hz)",
         min = 0.0,
         max = 2.0,
         default = 0.25,

@@ -8,15 +8,13 @@ sidebar:
 ## From composition to frame
 
 A composition can be viewed as a document, with each layer explaining how 
-to render something specific. Before rendering, Lumit compiles it into a
-**DAG**, or **evaluation graph**, which calculates everything required to 
-render that particular frame.
+to render something specific. For each frame, Lumit works out which source
+frames it needs, reads them, and lists every layer's picture, place and
+effects. The graphics card then draws that list.
 
-For instance, identical layers or duplicates (such as duplicating a 
+Identical layers or duplicates (such as duplicating a 
 precomp) only need to be rendered once, and the output is reused. This 
 helps reduce the work required when rendering expensive frames.
-
-The DAG is completely internal. As a user you never interact with it or see it.
 
 ## Content hashing
 

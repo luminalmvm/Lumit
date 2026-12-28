@@ -98,6 +98,7 @@ pub struct GpuContext {
     frame_depth: std::cell::Cell<u32>,
     unsent: std::cell::Cell<u64>,
     passes_held: std::cell::Cell<u32>,
+    to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     pool: std::cell::RefCell<Vec<wgpu::Texture>>,
     scratch: std::sync::Arc<scratch::ScratchTextures>,
     work_made: std::cell::Cell<u64>,
@@ -583,8 +584,7 @@ pub fn no_adapter() {
 
 /// Whether [`REQUIRE_ADAPTER_ENV`]'s value demands an adapter. Unset, empty and
 /// `0` all mean "skip politely"; anything else means "this machine has one, and
-/// not finding it is the bug". Split out from [`no_adapter`] so the rule can be
-/// tested without a process-global environment variable in a parallel suite.
+/// not finding it is the bug".
 #[must_use]
 fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")

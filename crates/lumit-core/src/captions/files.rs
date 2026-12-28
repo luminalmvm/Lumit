@@ -116,7 +116,8 @@ pub(super) fn clean(line: &str) -> String {
         plain.push_str(&rest[..at]);
         let (open, after) = rest[at..].split_at(1);
         let close = if open == "{" {
-            after.find('}')
+            let tag = after.starts_with('\\') || after.chars().nth(1) == Some(':');
+            after.find('}').filter(|_| tag)
         } else if after.starts_with(|c: char| c.is_alphabetic() || c == '/') {
             after.find('>')
         } else {
@@ -468,9 +469,9 @@ mod tests {
 
     #[test]
     fn a_loose_bracket_is_not_a_tag() {
-        let loose = "1\n00:00:01,000 --> 00:00:02,000\nI <3 <b>you</b> {\\an8}{so\n";
+        let loose = "1\n00:00:01,000 --> 00:00:02,000\nI <3 <b>you</b> {\\an8}{sighs} {so\n";
         let read = super::super::read_file("Loose.srt", loose).unwrap();
-        assert_eq!(read[0].text(), "I <3 you {so");
+        assert_eq!(read[0].text(), "I <3 you {sighs} {so");
     }
 
     #[test]
@@ -509,12 +510,12 @@ mod tests {
 
         let auto = "WEBVTT\n\n00:00.000 --> 00:02.000\n \nhello<00:01.000> there\n\n\
                     00:02.000 --> 00:04.000\n- one <00:03.000>two\n- <00:03.500>three\n\n\
-                    00:04.000 --> 00:05.000\n<v Ann>Hi\n<v Bob>Hello\n";
+                    00:04.000 --> 00:05.000\n<v Ann>Hi\n<v.loud Bob Lee>Hello\n";
         let cues = read("Auto.vtt", auto);
         assert_eq!(starts(&cues[0]), [0.0, 1.0]);
         assert_eq!(starts(&cues[1]), [2.0, 3.0, 3.5]);
         assert_eq!(cues[1].lines(), ["- one two", "- three"]);
-        assert_eq!(cues[2].lines(), ["Ann: Hi", "Bob: Hello"]);
+        assert_eq!(cues[2].lines(), ["Ann: Hi", "Bob Lee: Hello"]);
 
         let nested = "<tt ttp:frameRate=\"24\" ttp:frameRateMultiplier=\"1000 1001\"><body>\
                       <div begin=\"10s\"><p><span begin=\"1s\" end=\"2s\">Hi</span></p>\

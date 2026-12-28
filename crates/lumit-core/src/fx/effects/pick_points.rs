@@ -153,7 +153,7 @@ pub struct PickPoints {
     /// How fast the noise evolves, and how many waves pass a point, per
     /// second. 0 holds them still.
     #[slider(
-        label = "Noise speed",
+        label = "Noise frequency",
         min = 0.0,
         max = 5.0,
         default = 0.0,

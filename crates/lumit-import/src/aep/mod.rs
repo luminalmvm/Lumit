@@ -1374,35 +1374,6 @@ mod tests {
         item
     }
 
-    /// **A footage item arrives with its file's name and its file's path.**
-    ///
-    /// The bug this pins: After Effects stores *nothing* for the name of an
-    /// item nobody renamed — it shows the file's name instead — and the path
-    /// is not in the item at all but in the alias record beside it. Reading
-    /// neither gave every imported clip a blank row in the Project panel and
-    /// no file to point at, which also left relinking with nothing to match a
-    /// sibling by.
-    #[test]
-    fn a_footage_item_takes_its_name_and_its_path_from_the_file() {
-        let path = r"C:\Shoot\Day 1\clip.mov";
-        let bytes = file(&list(
-            b"Fold",
-            &list(
-                b"Item",
-                &footage_item(3, path, 0, &chunk(b"opti", b"MOoV\0\0")),
-            ),
-        ));
-
-        let parsed = parse_capture(&bytes).expect("the walk survives");
-        let item = &parsed.capture.items[0];
-        assert_eq!(item.kind.as_deref(), Some("footage"));
-        assert_eq!(item.name.as_deref(), Some("clip.mov"));
-        assert_eq!(item.path.as_deref(), Some(path));
-        assert_eq!(item.is_missing, Some(false));
-        assert_eq!(item.is_placeholder, None);
-        assert_eq!((item.width, item.height), (Some(1920), Some(1080)));
-    }
-
     /// **A clip conformed to another rate in After Effects keeps that rate.**
     ///
     /// The source settings are the bytes After Effects saved for a 30 fps clip

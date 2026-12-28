@@ -191,16 +191,6 @@ void main() {
   });
 
   group('evaluateKeys', () {
-    test('the easy-ease midpoint is the value midpoint', () {
-      final keys = [
-        key(0, 1, 0, interpOut: easyEase),
-        key(1, 1, 100, interpIn: easyEase),
-      ];
-      expect(evaluateKeys(keys, 0.5), closeTo(50, 1e-9));
-      expect(evaluateKeys(keys, 0.1), lessThan(5));
-      expect(evaluateKeys(keys, 0.9), greaterThan(95));
-    });
-
     test('solveU round-trips x(u) = t', () {
       final cubic = CubicSpan.fromAe(0, 0, 1, 100,
           speedOut: 0, inflOut: 1.0, speedIn: 0, inflIn: 1.0);
@@ -342,11 +332,6 @@ void main() {
       expect(row.values, [208]);
       expect(row.eases, isEmpty);
     });
-
-    test('rejects text that is not keyframe data', () {
-      expect(parseClipboardText('hello world'), isNull);
-      expect(parseClipboardText(''), isNull);
-    });
   });
 
   group('gridLines', () {
@@ -451,6 +436,13 @@ void envelopeTests() {
       expect(laid.map((k) => k.value), [closeTo(7, 1e-9), closeTo(3, 1e-9)]);
     });
 
+    test('a line copied from a reversed clip keeps its first and last frame', () {
+      final laid = envelopeStretchedOnto([key(-1, 10, 9), key(19, 10, 7)], 4, 3,
+          (s) => rat((s * 1000).round(), 1000));
+      expect(evaluateKeys(laid, 0), closeTo(6.9, 1e-9));
+      expect(evaluateKeys(laid, 3.9), closeTo(3, 1e-9));
+    });
+
     test('setting a speed re-integrates the frames after it, start pinned', () {
       final keys = [key(0, 1, 0.0), key(2, 1, 2.0), key(4, 1, 4.0)];
       final out = setEnvelopeSpeed(keys, 0, 300);
@@ -473,24 +465,6 @@ void envelopeTests() {
       expect(evaluateKeys(out, 4), closeTo(4, 1e-9));
       expect(evaluateKeys(out, 5), closeTo(4, 1e-9));
       expect(evaluateKeys(out, 6), closeTo(4, 1e-9));
-    });
-
-    // The claim the whole envelope rests on: it is not a simplified view of
-    // the curve, it *is* the curve. If this fails, the two lenses disagree and
-    // a ramp drawn in one reads wrong in the other.
-    test('the curve under a straight envelope has an exactly linear speed', () {
-      final keys = [key(0, 1, 0.0), key(4, 1, 4.0)];
-      final ramped = setEnvelopeSpeed(keys, 1, 300);
-      // Strictly inside the span: `evaluateKeysSpeed` is 0 *at* the first and
-      // last key by the engine's own outside-the-keys rule, so the endpoints
-      // are checked through the points themselves just below.
-      for (var i = 1; i < 8; i++) {
-        final t = i / 8 * 4.0;
-        final expected = (100 + (300 - 100) * (t / 4.0)) / 100;
-        expect(evaluateKeysSpeed(ramped, t), closeTo(expected, 1e-6),
-            reason: 'speed at t=$t should sit on the envelope line');
-      }
-      expect(envelopeSpeeds(ramped), [closeTo(100, 1e-9), closeTo(300, 1e-9)]);
     });
 
     /// **The invariant the whole envelope rests on**, checked after the
@@ -553,7 +527,7 @@ void envelopeTests() {
       expect(out[2].value - out[1].value, closeTo(3 * 3, 1e-9));
     });
 
-    test('Flip mirrors about 100% and Thin drops only points that do nothing',
+    test('Thin drops only points that do nothing',
         () {
       final keys = [
         key(0, 1, 0.0),

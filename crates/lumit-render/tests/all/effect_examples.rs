@@ -8,8 +8,8 @@
 //! footage, one effect on it, one frame out. The same walk the Viewer uses, so
 //! a picture on the website is a picture the application would actually make.
 //!
-//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), for the reason `blur_proof.rs`
-//! gives: nothing in the workspace encodes PNG or WebP, and a throwaway encoder
+//! Output is raw RGBA8 (`<slug>.<w>x<h>.raw`), because
+//! nothing in the workspace encodes PNG or WebP, and a throwaway encoder
 //! written for a diagnostic is exactly the code that should not exist. The
 //! runner (`web-docs/scripts/gen-effect-shots.mjs`) makes the source clip with
 //! ffmpeg, calls this, and encodes the results with sharp.

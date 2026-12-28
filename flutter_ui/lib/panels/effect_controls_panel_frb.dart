@@ -61,7 +61,8 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
-import '../shell/menu_bar_frb.dart' show addEffectsToTargets, removeAllEffects;
+import '../shell/menu_bar_frb.dart'
+    show addEffectsToTargets, pasteEffectsToTargets, removeAllEffects;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
@@ -305,8 +306,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     () {
                       final text = ui.clipboard.text;
                       if (text == null) return;
-                      target.paste(text, ui.playheadFrame.value);
-                      changed();
+                      pasteEffectsToTargets(app, [target], text, ui.playheadFrame.value);
+                      ui.model.refresh();
                     },
                     enabled: pastable,
                   ),
@@ -949,17 +950,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final text = ui.clipboard.text;
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (text == null || layer == null) return false;
-    try {
-      final targets = selectedEffectTargets(ui, [layer]);
-      asOneUndoStep(context.read<LumitState>().project, () {
-        for (final target in targets) {
-          target.paste(text, ui.playheadFrame.value);
-        }
-      });
-    } catch (_) {
-      return false;
-    }
-    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+    pasteEffectsToTargets(context.read<LumitState>(), selectedEffectTargets(ui, [layer]),
+        text, ui.playheadFrame.value);
     ui.model.refresh();
     return true;
   }

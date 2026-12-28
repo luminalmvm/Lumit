@@ -85,8 +85,6 @@ impl Layer {
 pub enum RouteError {
     #[error("the output is not a bus of this composition")]
     OutputNotABus,
-    #[error("the audio source is not in this composition")]
-    UnknownKey,
     #[error("a send goes to something that is not a bus of this composition")]
     SendNotABus,
     #[error("a layer cannot be routed to itself")]
@@ -112,18 +110,6 @@ pub fn check_routes(
     routes: &AudioRoutes,
     duck: Option<&Duck>,
 ) -> Result<(), RouteError> {
-    let now = comp.layers.iter().find(|l| l.id == layer);
-    let named = |id: Uuid| {
-        now.is_some_and(|l| {
-            l.audio_routes.output == Some(id)
-                || l.audio_routes.sends.iter().any(|s| s.bus == id)
-                || l.duck.is_some_and(|d| d.behind == id)
-                || l.audio_routes
-                    .sidechains
-                    .iter()
-                    .any(|route| route.source == id)
-        })
-    };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
     let is_bus = |id: Uuid| found(id).is_none_or(Layer::is_bus);
     if let Some(output) = routes.output {
@@ -153,9 +139,6 @@ pub fn check_routes(
     for route in &routes.sidechains {
         if route.source == layer {
             return Err(RouteError::ToItself);
-        }
-        if found(route.source).is_none() && !named(route.source) {
-            return Err(RouteError::UnknownKey);
         }
     }
     let edges = edges(comp, Some((layer, routes, duck)));
@@ -220,8 +203,8 @@ fn reaches(edges: &[(Uuid, Uuid)], from: Uuid, to: Uuid) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::model::LinearColour;
-    use crate::time::{Duration, FrameRate, Rational};
+    use crate::edits::{new_comp_ops, CompSettings};
+    use crate::model::Document;
 
     fn bus(comp: &Composition) -> Layer {
         let mut layer = crate::edits::null_layer(comp);
@@ -231,30 +214,12 @@ mod tests {
 
     #[test]
     fn a_route_or_a_duck_that_comes_back_round_is_refused() {
-        let mut comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "Mix".into(),
-            width: 64,
-            height: 64,
-            frame_rate: FrameRate::new(25, 1).unwrap(),
-            duration: Duration(Rational::new(4, 1).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: Vec::new(),
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
+        let mut doc = Document::new();
+        let (comp, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+        for op in &ops {
+            crate::ops::apply(&mut doc, op).unwrap();
+        }
+        let mut comp = doc.comp(comp).unwrap().clone();
         let (a, b) = (bus(&comp), bus(&comp));
         let (a_id, b_id) = (a.id, b.id);
         let mut voice = crate::edits::null_layer(&comp);

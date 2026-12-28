@@ -437,7 +437,10 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             };
             if p.id == crate::fx::optics::state::IGNORE_ROW {
                 value = EffectValue::Bool(true);
-            } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
+            } else if matches!(
+                (e.effect.match_name.as_str(), p.id),
+                ("lens_flare", "glare") | ("shake", "mb_even")
+            ) {
                 value = EffectValue::Float(Property::fixed(0.0));
             } else if p.id == "frames" && e.effect.match_name == "stabilise" {
                 value = EffectValue::Choice(0);

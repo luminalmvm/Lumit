@@ -696,6 +696,7 @@ void main() {
         fill: null,
         stroke: white,
         strokeWidth: const BridgeScalar.static_(4),
+        keepWidth: false,
         opacity: full,
         dashes: const [],
         dashOffset: still,

@@ -25,7 +25,13 @@ impl HeadlessRenderer {
 
     pub fn read_sims_ahead(&self, disk_room: u64) -> bool {
         crate::sim::spill::set_room(disk_room);
-        crate::sim::ahead::read_ahead(&self.gpu)
+        let errors = self.gpu.errors();
+        let more = crate::sim::ahead::read_ahead(&self.gpu);
+        if self.gpu.errors() == errors {
+            return more;
+        }
+        crate::sim::start_again(&self.gpu);
+        false
     }
 
     pub fn warm_shaders(&mut self) {

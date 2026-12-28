@@ -287,7 +287,7 @@ fn a_bright_corner_outside_the_search_box_does_not_hide_a_faint_one_inside(
     let track = |image: &[f32]| {
         let mut tracker = Tracker::new(TrackSettings::default())
             .with_masks(vec![ExclusionMask::from_points(area.clone(), true)]);
-        tracker.push(0, FramePlane::new(image, 96, 64)?, None)?;
+        tracker.push(0, FramePlane::new(image, 96, 64)?)?;
         Ok::<_, crate::TrackError>(tracker.finish())
     };
     let mut image = vec![0.0; 96 * 64];

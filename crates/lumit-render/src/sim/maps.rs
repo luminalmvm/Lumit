@@ -698,24 +698,10 @@ mod tests {
             }
         }
         let plain = Arc::new(plain);
-        let frames: Vec<_> = (0..=12)
-            .map(|f| {
-                played
-                    .render_preview_linear(&plain, comp, f, quality)
-                    .unwrap()
-                    .0
-            })
-            .collect();
-        for f in [12, 8, 6, 4, 2] {
-            let back = jumped
-                .render_preview_linear(&plain, comp, f, quality)
-                .unwrap()
-                .0;
-            assert!(
-                back == frames[f as usize],
-                "a jump back to {f} drew the play"
-            );
-        }
+        let unmapped = played
+            .render_preview_linear(&plain, comp, 8, quality)
+            .unwrap()
+            .0;
 
         let mut shaped = (*plain).clone();
         for item in &mut shaped.items {
@@ -749,7 +735,7 @@ mod tests {
             .render_preview_linear(&shaped, comp, 8, quality)
             .unwrap()
             .0;
-        assert!(last != frames[8], "the shaped emitter drew its own picture");
+        assert!(last != unmapped, "the shaped emitter drew its own picture");
         assert!(jump == last, "the shaped emitter's jump drew the play");
 
         let mut tight = HeadlessRenderer::new().unwrap();

@@ -363,7 +363,10 @@ fn build_the_rest(fx: &Arc<HologramFx>, first: usize) {
 fn build_the_rest(_fx: &Arc<HologramFx>, _first: usize) {}
 
 impl FxEngine {
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[cfg(any(
+        target_os = "macos",
+        all(feature = "desktop-vulkan", any(windows, target_os = "linux"))
+    ))]
     pub(super) fn prepare_hologram(
         &self,
         ctx: &GpuContext,

@@ -179,6 +179,7 @@ pub struct HeadlessRenderer {
     /// plan that produced them — what makes a live value drag cost no decoding
     /// at all. Replaced whenever a render genuinely needs different pixels.
     retained: Option<Retained>,
+    starved_seen: u64,
     /// The VRAM final-frame cache (docs/06 §5.1's top tier, "cache on the
     /// card"): finished display textures keyed by their **content hash**
     /// ([`crate::cache::frame_key`]) and channel order. This is what makes a

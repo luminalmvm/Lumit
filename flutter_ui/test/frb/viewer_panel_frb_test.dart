@@ -2313,6 +2313,7 @@ void main() {
             hidden: false,
             fillHidden: false,
             strokeHidden: false,
+            keepWidth: false,
             pathKeys: const [],
           ),
         ],
@@ -2407,44 +2408,6 @@ void main() {
       p.state.project!.undo();
       expect(comp.getLayers(), isEmpty,
           reason: 'and the very next one removes the layer, whole');
-    });
-
-    testWidgets('the Type tool edits the text layer you click on',
-        (tester) async {
-      final p = freshProject();
-      final comp = p.state.project!.newComposition(name: 'Scene');
-      final layer = comp.addTextLayer();
-      p.uiState
-        ..setSelectedComp(comp)
-        ..tools.select(ToolMode.typeHorizontal);
-      p.uiState.model.refresh();
-      await tester.pumpWidget(hostPanel(
-        child: const ViewerPanelFrb(),
-        state: p.state,
-        uiState: p.uiState,
-        size: const Size(700, 500),
-      ));
-      await tester.pump();
-
-      await tester.tapAt(fittedRect(tester, comp).center);
-      await tester.pumpAndSettle();
-      expect(comp.getLayers(), hasLength(1),
-          reason: 'clicking an existing text layer edits it rather than '
-              'making another');
-      expect(find.byType(EditableText), findsOneWidget);
-      expect(
-          tester
-              .widget<EditableText>(find.byType(EditableText))
-              .controller
-              .text,
-          'Text',
-          reason: 'seeded with what it says');
-
-      await tester.enterText(find.byType(EditableText), 'Retitled');
-      await tester.pump();
-      p.uiState.tools.select(ToolMode.select);
-      await tester.pumpAndSettle();
-      expect(layer.getText()!.text, 'Retitled');
     });
 
     testWidgets('a brush drag paints a stroke on the selected layer',

@@ -89,16 +89,5 @@ void main() {
       expect(chart, findsNothing);
       expect(p.uiState.selectedComp, p.shot);
     });
-
-    testWidgets('with no composition fronted Tab draws nothing',
-        (tester) async {
-      tester.view.physicalSize = const Size(1800, 1100);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-      final p = freshProject();
-      await mountShell(tester, p.state, p.uiState);
-      await press(tester, LogicalKeyboardKey.tab);
-      expect(chart, findsNothing);
-    });
   });
 }

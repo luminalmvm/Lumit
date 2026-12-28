@@ -283,7 +283,9 @@ extension _GraphMenus on GraphEditorFrbState {
         ],
         const MenuDivider(),
         _tickRow(close, l10n.speedThin, () => write(thinEnvelope(keys))),
-        _tickRow(close, l10n.clipResetSpeed, () => write(resetEnvelope(keys))),
+        _tickRow(close, l10n.clipResetSpeed,
+            () => write(resetKeys(
+                channel.entry, channel.clip, keys, widget.fps))),
         const MenuDivider(),
         ..._curveListRows(close, channel, reset: false),
       ],
@@ -389,8 +391,10 @@ extension _GraphMenus on GraphEditorFrbState {
   VoidCallback? _resetOf(GraphChannel channel) {
     if (channel.retime && channel.keys.length >= 2) {
       return () {
-        commitChannelEdits(
-            {channel: BridgeScalar.keyframed(resetEnvelope(channel.keys))});
+        commitChannelEdits({
+          channel: BridgeScalar.keyframed(resetKeys(
+              channel.entry, channel.clip, channel.keys, widget.fps))
+        });
       };
     }
     final fresh = _defaultOf(channel);

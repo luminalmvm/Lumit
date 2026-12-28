@@ -136,7 +136,6 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use crate::decode::VideoDecoder;
     use crate::index::{build_frame_index, tests_support as made, tests_support::ffmpeg_bin};
     use crate::probe::probe;
 
@@ -173,44 +172,7 @@ mod tests {
             assert!(super::again(file, stamp).is_some(), "{file:?} was not kept");
             assert_eq!(said, probe(file).unwrap(), "{file:?}");
             assert_eq!(index, build_frame_index(file).unwrap(), "{file:?}");
-        }
-    }
-
-    #[test]
-    fn a_file_opened_again_gives_the_frames_it_gave_the_first_time() {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, args) in [
-            ("a.mp4", &["-c:v", "libx264", "-bf", "0"][..]),
-            ("b.mp4", &["-c:v", "libx264", "-bf", "3"][..]),
-            ("c.mkv", &["-c:v", "libx264", "-pix_fmt", "yuv420p10le"][..]),
-        ] {
-            let file = dir.path().join(name);
-            let made = ffmpeg_bin().is_some_and(|bin| {
-                let source = "testsrc2=duration=1:size=320x240:rate=30";
-                std::process::Command::new(bin)
-                    .args(["-v", "error", "-f", "lavfi", "-i", source, "-g", "15"])
-                    .args(args)
-                    .arg(&file)
-                    .status()
-                    .is_ok_and(|s| s.success())
-            });
-            if !made {
-                eprintln!("skipping {name}: no ffmpeg CLI or encoder");
-                continue;
-            }
-            let index = build_frame_index(&file).unwrap();
-            let mut first = VideoDecoder::open(file.clone(), index.clone()).unwrap();
-            let stamp = super::stamp(&file).unwrap();
-            assert!(super::again(&file, stamp).is_some(), "{name} was not kept");
-            let mut again = VideoDecoder::open(file.clone(), index.clone()).unwrap();
-            let last = index.frame_count() - 1;
-            for n in [0, 1, 2, last / 2, 3, last] {
-                let a = first.frame_rgba(n, None).unwrap();
-                let b = again.frame_rgba(n, None).unwrap();
-                assert_eq!((a.width, a.height), (b.width, b.height));
-                assert!(a.rgba == b.rgba, "{name} frame {n} differs");
-            }
-            assert!(super::again(&file, (stamp.0 + 1, stamp.1)).is_none());
+            assert!(super::again(file, (stamp.0 + 1, stamp.1)).is_none());
         }
     }
 }

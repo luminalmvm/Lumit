@@ -53901,8 +53901,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeShapeItem dco_decode_bridge_shape_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 35)
-      throw Exception('unexpected arr length: expect 35 but see ${arr.length}');
+    if (arr.length != 36)
+      throw Exception('unexpected arr length: expect 36 but see ${arr.length}');
     return BridgeShapeItem(
       id: dco_decode_Uuid(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -53938,7 +53938,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       pathExpression: dco_decode_opt_String(arr[31]),
       taper: dco_decode_opt_box_autoadd_bridge_shape_taper(arr[32]),
       strokeEnds: dco_decode_opt_box_autoadd_bridge_stroke_ends(arr[33]),
-      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[34]),
+      keepWidth: dco_decode_bool(arr[34]),
+      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[35]),
     );
   }
 
@@ -69081,6 +69082,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_taper = sse_decode_opt_box_autoadd_bridge_shape_taper(deserializer);
     var var_strokeEnds =
         sse_decode_opt_box_autoadd_bridge_stroke_ends(deserializer);
+    var var_keepWidth = sse_decode_bool(deserializer);
     var var_primitive =
         sse_decode_opt_box_autoadd_bridge_shape_primitive(deserializer);
     return BridgeShapeItem(
@@ -69118,6 +69120,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         pathExpression: var_pathExpression,
         taper: var_taper,
         strokeEnds: var_strokeEnds,
+        keepWidth: var_keepWidth,
         primitive: var_primitive);
   }
 
@@ -84956,6 +84959,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_opt_String(self.pathExpression, serializer);
     sse_encode_opt_box_autoadd_bridge_shape_taper(self.taper, serializer);
     sse_encode_opt_box_autoadd_bridge_stroke_ends(self.strokeEnds, serializer);
+    sse_encode_bool(self.keepWidth, serializer);
     sse_encode_opt_box_autoadd_bridge_shape_primitive(
         self.primitive, serializer);
   }

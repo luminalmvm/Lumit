@@ -3,8 +3,7 @@
 //! The rows, births and what is hit are read here on the host, a frame at a
 //! time, and the particles themselves only ever live on the card
 //! (`lumit-render`'s `sim` and `fx_particulate_sim.wgsl`). A frame is the walk
-//! from the layer's in point, as in [`super::stepped`]: kept states only make
-//! it faster.
+//! from the layer's in point: kept states only make it faster.
 
 use super::burst_at;
 use crate::fx::effects::particulate::{rows::STAY_BEHIND, stays, Particulate};
@@ -670,125 +669,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_of_births_is_cut_into_steps_without_a_gap() {
-        for (rate, steps) in [(5.0, 2u32), (1000.0, 3), (60_000.0, 8), (1.0, 1)] {
-            let dt = 1.0 / 30.0;
-            let mut l = Ledger::default();
-            let (mut made, mut owed) = (0u64, 0.0f64);
-            for _ in 0..60 {
-                let s = l.steady(rate, dt, u32::MAX);
-                let mut next = 0;
-                for k in 0..steps {
-                    let h = dt / f64::from(steps);
-                    let (a, b) = s.between(f64::from(k) * h, f64::from(k + 1) * h);
-                    assert_eq!(a, next, "no gap between steps");
-                    next = b;
-                    made += u64::from(b - a);
-                }
-                assert_eq!(next, s.n, "every birth of the frame is made");
-                owed += f64::from(rate) * dt;
-                l.advance(rate, &s);
-                assert_eq!(l.births, made);
-            }
-            assert!((owed - made as f64).abs() < 1.001);
-        }
-    }
-
-    #[test]
-    fn only_the_newest_births_are_made_past_the_cap() {
-        let l = Ledger::default();
-        let s = l.steady(30_000.0, 1.0 / 30.0, 100);
-        assert_eq!((s.n, s.from), (1000, 900));
-        assert_eq!(s.between(0.0, 1.0 / 30.0), (900, 1000));
-        assert!(s.off(1) > s.off(0));
-    }
-
-    #[test]
-    fn rows_are_reduced_for_a_step() {
-        use crate::fx::params::Params;
-        let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
-        let mut set = |id: &str, v: EffectValue| {
-            e.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
-        };
-        let fixed = |v: f64| EffectValue::Float(crate::anim::Property::fixed(v));
-        set("simulate", EffectValue::Bool(true));
-        set("sub_steps", fixed(40.0));
-        set("attractor", fixed(50.0));
-        set("bounciness", fixed(250.0));
-        set("spark_size", fixed(25.0));
-        let bag = crate::fx::tests::resolve_bag(
-            std::slice::from_ref(&e),
-            0.0,
-            1000.0,
-            1.0,
-            &crate::fx::markers::MarkerContext::NONE,
-        );
-        let mut rows =
-            <Particulate as crate::fx::registry::EffectMetadata>::read(Params::new(&bag));
-        let p = physics(&rows);
-        assert_eq!(p.steps, 8);
-        assert_eq!(p.attractor, 50.0);
-        assert_eq!(p.keep, 1.0);
-        assert_eq!(p.spark_size, 0.25);
-        rows.motion.attractor = f32::NAN;
-        assert_eq!(physics(&rows).attractor, 0.0);
-    }
-
-    #[test]
-    fn the_floor_is_a_surface_seen_from_the_layer() {
-        use super::super::collider::Collider;
-        use crate::model::{Document, LayerKind};
-        use crate::time::Rational;
-        let layer = crate::edits::base_layer(
-            "Particles".into(),
-            LayerKind::Null,
-            Rational::new(1, 1).unwrap(),
-            Default::default(),
-        );
-        let mut comp = comp();
-        comp.layers = vec![layer.clone()];
-        let id = comp.id;
-        let mut doc = Document::new();
-        doc.items
-            .push(crate::model::ProjectItem::Composition(comp.clone().into()));
-        let context = crate::expression::ExpressionContext {
-            document: std::sync::Arc::new(doc.clone()),
-            comp: Some(id),
-            layer: Some(layer.id),
-            comp_time: 0.0,
-            current_depth: 0,
-            inputs: None,
-        };
-        let floor = Collider::ground(&comp, &layer, 0.0, &context, 700.0);
-        assert!(floor.is_surface() && floor.edges().is_empty());
-        let back = floor.from_layer();
-        let above = back.point((0.0, 600.0, 0.0));
-        let below = back.point((0.0, 800.0, 0.0));
-        assert!(above.2 > 0.0 && below.2 < 0.0, "{above:?} {below:?}");
-        let there = floor.to_layer().point(above);
-        assert!((there.1 - 600.0).abs() < 1e-6);
-        let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
-        e.params
-            .iter_mut()
-            .find(|p| p.id == "physical_collide_all")
-            .unwrap()
-            .value = EffectValue::Bool(true);
-        let named = super::super::definition(&doc, &comp, &layer, &e, None);
-        let mut moved = comp.clone();
-        let mut other = layer.clone();
-        other.id = uuid::Uuid::now_v7();
-        other.kind = LayerKind::Solid {
-            def: uuid::Uuid::now_v7(),
-        };
-        other.switches.three_d = true;
-        moved.layers.push(other);
-        assert_ne!(
-            named,
-            super::super::definition(&doc, &moved, &layer, &e, None)
-        );
-    }
-
-    #[test]
     fn simulation_and_collisions_need_no_engine_switch() {
         use crate::fx::enabled::param_enabled;
         let mut e = crate::fx::builtins::instantiate("particulate").unwrap();
@@ -881,5 +761,18 @@ mod tests {
             name(&with, &expressed, &layer),
             name(&shifted, &expressed, &layer)
         );
+        let mut hits = e.clone();
+        hits.params
+            .iter_mut()
+            .find(|p| p.id == "physical_collide_all")
+            .unwrap()
+            .value = EffectValue::Bool(true);
+        other.kind = LayerKind::Solid {
+            def: uuid::Uuid::now_v7(),
+        };
+        other.switches.three_d = true;
+        let mut solid = comp.clone();
+        solid.layers.push(other);
+        assert_ne!(name(&comp, &hits, &layer), name(&solid, &hits, &layer));
     }
 }

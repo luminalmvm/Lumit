@@ -118,28 +118,6 @@ void main() {
       );
     }
 
-    test('the playhead target follows the playhead after the list is built',
-        () {
-      final playhead = ValueNotifier<int>(10);
-      final targets = snapTargetsOf(
-        layers: const [],
-        compMarkers: const [],
-        keyRows: const [],
-        playheadFrame: playhead.value,
-        playhead: playhead,
-        work: (start: 0, end: 180, whole: true),
-        fps: 60,
-      );
-      expect(targets.where((t) => t.kind == SnapKind.playhead).single.frame,
-          10.0);
-
-      // A scrub rebuilds no panel, so the list a drag holds is this same one.
-      playhead.value = 75;
-      expect(targets.where((t) => t.kind == SnapKind.playhead).single.frame,
-          75.0,
-          reason: 'a drag lands on where the playhead is, not where it was');
-    });
-
     test('indexed Cut snapping preserves ties, exclusions and live scrubbing', () {
       final a = sequence(), b = sequence();
       final empty = [sequence(empty: true), sequence(empty: true, kind: BridgeLayerKind.audio)];

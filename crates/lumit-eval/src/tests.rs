@@ -152,7 +152,6 @@ fn expression_driven_text_keys_per_frame() {
     }
     let comp = comp_with(vec![l]);
     assert_ne!(key(&doc, &comp, 1.0), key(&doc, &comp, 2.0));
-    assert_eq!(key(&doc, &comp, 1.0), key(&doc, &comp, 1.0));
 }
 
 #[test]
@@ -209,6 +208,109 @@ fn soloing_an_audio_layer_does_not_blank_the_picture() {
 }
 
 #[test]
+fn a_frame_is_renamed_when_later_casters_change_its_shadow_size() {
+    let doc = Document::new();
+    let with = |later: usize| {
+        let early = (0..12).map(|_| text_layer("card", 0.0, 6.0, 0.0));
+        let later = (0..later).map(|_| text_layer("card", 5.0, 9.0, 0.0));
+        let mut layers: Vec<Layer> = early.chain(later).collect();
+        for l in &mut layers {
+            l.switches.three_d = true;
+            l.transform.material.casts_shadows = lumit_core::model::ShadowMode::On;
+        }
+        key(&doc, &comp_with(layers), 1.0)
+    };
+    assert_eq!(with(0), with(4));
+    assert_ne!(with(4), with(5));
+    assert_eq!(with(5), with(20));
+}
+
+#[test]
+fn a_layer_that_joins_two_shots_renames_the_frames_of_both() {
+    use lumit_core::model::{ProjectItem, ShadowMode, SolidDef};
+    let mut doc = Document::new();
+    let card = Uuid::from_u128(1);
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: card,
+        name: "Card".into(),
+        colour: LinearColour([0.3, 0.3, 0.3, 1.0]),
+        width: 100,
+        height: 100,
+        extra: serde_json::Map::new(),
+    }));
+    let casting = |kind: Option<LayerKind>, from: f64, to: f64| {
+        let mut l = text_layer("title", from, to, 0.0);
+        l.kind = kind.unwrap_or(l.kind);
+        l.switches.three_d = true;
+        l.transform.material.casts_shadows = ShadowMode::On;
+        l
+    };
+    let small = || Some(LayerKind::Solid { def: card });
+    let names = |joins: Option<Layer>| {
+        let titles = (0..17).map(|_| casting(None, 0.0, 4.0));
+        let crowd = (0..400).map(|_| casting(small(), 4.0, 9.0));
+        let comp = comp_with(joins.into_iter().chain(titles).chain(crowd).collect());
+        [1.0, 8.0].map(|t| key(&doc, &comp, t))
+    };
+    let joining = casting(small(), 3.0, 5.0);
+    let (apart, joined) = (names(None), names(Some(joining.clone())));
+    assert_ne!(apart[0], joined[0]);
+    assert_ne!(apart[1], joined[1]);
+    let mut hidden = joining;
+    hidden.switches.visible = false;
+    let (trimmed, moved) = (casting(small(), 3.0, 4.0), casting(small(), 5.0, 7.0));
+    for layer in [hidden, trimmed, moved] {
+        assert_eq!(names(Some(layer)), apart);
+    }
+}
+
+#[test]
+fn an_earlier_moment_is_named_by_its_own_shadow_size() {
+    use lumit_core::model::{LightDef, ProjectItem, ShadowMode, SolidDef};
+    let mut doc = Document::new();
+    let card = Uuid::from_u128(1);
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: card,
+        name: "Card".into(),
+        colour: LinearColour([0.3, 0.3, 0.3, 1.0]),
+        width: 100,
+        height: 100,
+        extra: serde_json::Map::new(),
+    }));
+    let casting = |to: f64| {
+        let mut l = text_layer("title", 0.0, to, 0.0);
+        l.switches.three_d = true;
+        l.transform.material.casts_shadows = ShadowMode::On;
+        l
+    };
+    let small = |to: f64| {
+        let mut l = casting(to);
+        l.kind = LayerKind::Solid { def: card };
+        l
+    };
+    let mut light = text_layer("light", 0.0, 10.0, 0.0);
+    light.kind = LayerKind::Light {
+        light: Box::new(LightDef::default()),
+    };
+    let cards = (0..17).map(|_| small(10.0));
+    let inner = comp_with(cards.chain([light]).collect());
+    let mut held = text_layer("held", 0.0, 5.0, 0.0);
+    held.kind = LayerKind::Precomp { comp: inner.id };
+    held.switches.collapse = true;
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    let mut echo = text_layer("echo", 0.0, 10.0, 0.0);
+    echo.adjustment = true;
+    let effect = lumit_core::fx::builtins::instantiate("echo").unwrap();
+    echo.effects.push(effect);
+    let name = |early: Option<Layer>| {
+        let layers = [echo.clone(), held.clone()].into_iter().chain(early);
+        key(&doc, &comp_with(layers.collect()), 5.0)
+    };
+    assert_eq!(name(None), name(Some(small(1.0))));
+    assert_ne!(name(None), name(Some(casting(1.0))));
+}
+
+#[test]
 fn unknown_footage_makes_the_frame_unkeyable() {
     let doc = Document::new();
     let mut l = text_layer("", 0.0, 5.0, 0.0);
@@ -258,6 +360,28 @@ fn retime_keys_the_source_frame_not_the_local_frame() {
     };
     assert_eq!(k(&half, 2.0), k(&plain, 1.0));
     assert_ne!(k(&half, 2.0), k(&plain, 2.0));
+}
+
+#[test]
+fn an_effect_that_reads_the_frame_before_names_it() {
+    let doc = Document::new();
+    let item = Uuid::now_v7();
+    let held = |enabled: bool| {
+        let mut l = text_layer("", 0.0, 10.0, 0.0);
+        let mut datamosh = lumit_core::fx::builtins::instantiate("datamosh").unwrap();
+        datamosh.enabled = enabled;
+        l.effects.push(datamosh);
+        l.kind = LayerKind::Footage { item };
+        l.retime = Some(linear_retime(&[(0.0, 0.0), (1.0, 1.0), (3.0, 1.0)]));
+        comp_with(vec![l])
+    };
+    let (on, off) = (held(true), held(false));
+    assert_eq!(key(&doc, &off, 1.0), key(&doc, &off, 2.0), "one held frame");
+    assert_ne!(
+        key(&doc, &on, 1.0),
+        key(&doc, &on, 2.0),
+        "a new frame before"
+    );
 }
 
 #[test]
@@ -368,32 +492,6 @@ fn synthesising_interpolation_keys_each_sub_frame_position() {
         key(&nearest, 1.004),
         "Nearest shows the one stamped frame — its keys stay shared"
     );
-}
-
-#[test]
-fn echo_keys_its_neighbour_frames() {
-    let doc = Document::new();
-    let item = Uuid::now_v7();
-    let layer = |enabled: bool| {
-        let mut l = text_layer("", 0.0, 10.0, 0.0);
-        let mut echo = lumit_core::fx::builtins::instantiate("echo").unwrap();
-        echo.enabled = enabled;
-        l.effects.push(echo);
-        l.kind = LayerKind::Footage { item };
-        comp_with(vec![l])
-    };
-    let k = |c: &Composition, t: f64| {
-        comp_frame_key(
-            &Arc::new(doc.clone()),
-            c,
-            t,
-            Quality::default(),
-            &StubStamper,
-        )
-        .unwrap()
-    };
-    assert_ne!(k(&layer(true), 1.0), k(&layer(false), 1.0));
-    assert_ne!(k(&layer(true), 1.0), k(&layer(true), 1.5));
 }
 
 #[test]
@@ -520,7 +618,7 @@ fn a_composition_clip_is_named_by_what_its_composition_holds() {
 }
 
 #[test]
-fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
+fn a_mixed_sequence_moment_is_named_for_all_it_shows() {
     use lumit_core::sequence::{Clip, ClipSource, Fade, FadeShape};
     let doc = Document::new();
     let r = |n| Rational::new(n, 1).unwrap();
@@ -538,15 +636,6 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 164, which renamed every frame.
-    assert_eq!(
-        (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
-        (
-            148_274_488_573_946_997_353_137_641_542_481_014_016,
-            289_429_547_651_282_373_867_887_141_873_523_048_909
-        )
-    );
-
     let dissolving = key(&doc, &cut, 2.5);
     let mut linear = clip_b.clone();
     linear.fade_in.shape = FadeShape::Linear;

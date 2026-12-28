@@ -526,6 +526,8 @@ impl crate::GpuContext {
         );
         #[cfg(target_arch = "wasm32")]
         let (full, refused): (Option<wgpu::Error>, Option<wgpu::Error>) = (None, None);
+        #[cfg(target_os = "macos")]
+        self.notice_refused_work();
         if self.device_lost() {
             return Some(Fault::Starved("the graphics device was lost".into()));
         }

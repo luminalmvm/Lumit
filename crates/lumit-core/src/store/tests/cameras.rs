@@ -3,8 +3,6 @@ use super::*;
 #[test]
 fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
     use crate::anim::Animation;
-    use crate::model::{Layer, LayerKind, Switches, TransformGroup};
-    use crate::time::CompTime;
     let store = DocumentStore::new(Document::new());
     let (ops, comp_id) = scripted_ops(&store.snapshot());
     let mut layer_id = None;
@@ -17,54 +15,20 @@ fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
         store.commit(op).unwrap();
     }
     let layer_id = layer_id.unwrap();
-    let cam_id = uuid::Uuid::now_v7();
-    let duration = store.snapshot().comp(comp_id).unwrap().duration.0;
+    let mut camera = test_layer(Uuid::now_v7());
+    camera.kind = LayerKind::Camera {
+        zoom: crate::anim::Property::fixed(1000.0),
+        solve_link: None,
+        correction_base: None,
+        options: Default::default(),
+    };
+    camera.out_point = CompTime(store.snapshot().comp(comp_id).unwrap().duration.0);
+    let cam_id = camera.id;
     store
         .commit(Op::AddLayer {
             comp: comp_id,
             index: 0,
-            layer: Box::new(Layer {
-                graph: Default::default(),
-                markers: Vec::new(),
-                id: cam_id,
-                name: "Camera".into(),
-                kind: LayerKind::Camera {
-                    zoom: crate::anim::Property::fixed(1000.0),
-                    solve_link: None,
-                    correction_base: None,
-                    options: Default::default(),
-                },
-                in_point: CompTime(Rational::ZERO),
-                out_point: CompTime(duration),
-                start_offset: CompTime(Rational::ZERO),
-                transform: TransformGroup::default(),
-                matte: None,
-                parent: None,
-                label: 0,
-                volume_db: crate::anim::Property::zero(),
-                pan: crate::anim::Property::zero(),
-                audio_only: false,
-                audio_streams: Default::default(),
-                adjustment: false,
-                pitch_follows_speed: false,
-                audio_routes: Default::default(),
-                audio_gain_db: 0.0,
-                automation: Default::default(),
-                duck: None,
-                retime: None,
-                interpolation: Default::default(),
-                parked_flow: None,
-                grade_versions: None,
-                graph_inputs: None,
-                blend: Default::default(),
-                masks: Vec::new(),
-                paint: Vec::new(),
-                puppet: None,
-                effects: Vec::new(),
-                styles: Vec::new(),
-                switches: Switches::default(),
-                extra: serde_json::Map::new(),
-            }),
+            layer: Box::new(camera),
         })
         .unwrap();
 
@@ -144,23 +108,7 @@ fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
     store.undo().unwrap();
     assert!(!clp(&store));
 
-    let stack = vec![crate::model::EffectInstance {
-        id: Uuid::now_v7(),
-        effect: crate::model::EffectKey {
-            namespace: crate::model::EffectNamespace::Builtin,
-            match_name: "glow".into(),
-            version: 1,
-            extra: serde_json::Map::new(),
-        },
-        enabled: true,
-        params: Vec::new(),
-        sample_temporally: true,
-        custom_name: None,
-        linked_pairs: Vec::new(),
-        plugin_state: None,
-        roto: None,
-        extra: serde_json::Map::new(),
-    }];
+    let stack = vec![crate::fx::builtins::instantiate("glow").unwrap()];
     store
         .commit(Op::SetLayerEffects {
             comp: comp_id,
@@ -634,16 +582,6 @@ fn layers_saved_before_transforms_existed_still_load() {
     let layer: crate::model::Layer = serde_json::from_str(old).unwrap();
     assert_eq!(layer.transform.opacity.value_at(0.0), 100.0);
     assert_eq!(layer.transform.scale_x.value_at(0.0), 100.0);
-}
-
-#[test]
-fn invalid_ops_leave_document_untouched() {
-    let store = DocumentStore::new(Document::new());
-    let before = json(&store.snapshot());
-    let bogus = Op::RemoveItem { id: Uuid::now_v7() };
-    assert!(store.commit(bogus).is_err());
-    assert_eq!(json(&store.snapshot()), before);
-    assert!(!store.can_undo());
 }
 
 /// The read model's freshness check: every published snapshot has

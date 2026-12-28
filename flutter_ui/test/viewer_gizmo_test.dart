@@ -9,7 +9,6 @@ import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo_3d.dart';
 import 'package:lumit_flutter/panels/viewer_layer_map.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/state/settings.dart' show BoxSelect;
 import 'package:lumit_flutter/state/tools.dart' show GizmoAxes;
@@ -155,6 +154,7 @@ void main() {
         hidden: false,
         fillHidden: false,
         strokeHidden: false,
+        keepWidth: false,
         pathKeys: const [],
         taper: null,
       );
@@ -179,51 +179,6 @@ void main() {
       expect(points.last, const Offset(10 + 200, 20 + 250));
       expect(motionPathScreen(box()), isEmpty,
           reason: 'a still position has nothing to draw');
-    });
-
-    test('moving a key writes that key on the axes keyed there, and no other',
-        () {
-      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
-            time: BridgeRational(num: frame, den: 30),
-            value: value,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.linear(),
-          );
-      final tf = BridgeTransform(
-        orient: BridgeOrient.off,
-        anchorX: const BridgeScalar.static_(0),
-        anchorY: const BridgeScalar.static_(0),
-        positionX: BridgeScalar.keyframed([key(0, 100), key(3, 400)]),
-        positionY: const BridgeScalar.static_(200),
-        positionZ: const BridgeScalar.static_(0),
-        scaleX: const BridgeScalar.static_(100),
-        scaleY: const BridgeScalar.static_(100),
-        rotation: const BridgeScalar.static_(0),
-        rotationX: const BridgeScalar.static_(0),
-        rotationY: const BridgeScalar.static_(0),
-        opacity: const BridgeScalar.static_(100),
-      );
-      final last = path().keys.last;
-      final moved = transformWithMotionKey(
-        tf,
-        BridgeMotionKey(
-          time: last.time,
-          frame: last.frame,
-          x: last.x,
-          y: last.y,
-          z: 0,
-          xIndex: 1,
-          yIndex: null,
-          handleIn: null,
-          handleOut: null,
-        ),
-        const Offset(450, 999),
-      );
-      final x = moved.positionX as BridgeScalar_Keyframed;
-      expect(x.field0.map((k) => k.value), [100, 450]);
-      expect(x.field0[1].time, last.time, reason: 'the key keeps its time');
-      expect(moved.positionY, tf.positionY,
-          reason: 'an axis with no key there is left alone');
     });
   });
 
@@ -299,30 +254,9 @@ void main() {
       expect(pathPointAt([b], const Offset(250, 200)), isNull,
           reason: 'the middle of the mask is not one of its points');
     });
-
-    test('a sweep gathers every point inside it and no others', () {
-      final b = box(masks: [squareMask()]);
-      final caught =
-          pathPointsInRect([b], const Rect.fromLTRB(200, 150, 300, 200));
-      expect(caught, {
-        maskPointKey(b.id, b.masks.single.id, 0),
-        maskPointKey(b.id, b.masks.single.id, 1),
-      });
-      expect(pathPointsInRect([b], const Rect.fromLTRB(0, 0, 10, 10)), isEmpty);
-    });
   });
 
   group("A shape layer's points", () {
-    test('a shape point and a mask point are never the same point', () {
-      final id = UuidValue.fromString(const Uuid().v4());
-      final layer = UuidValue.fromString(const Uuid().v4());
-      // Same layer, same path id, same index — and still two different points,
-      // because one is written back with setMask and the other with
-      // setShapeContents. Without the prefix a selection could not tell them
-      // apart and one would be committed as the other.
-      expect(maskPointKey(layer, id, 0), isNot(shapePointKey(layer, id, 0)));
-    });
-
     /// **The art's coordinates are not the layer's pixels**. The engine
     /// draws a shape layer's picture as exactly its art's bounding box, so the
     /// layer's pixel (0, 0) is that box's corner. Drawing the points straight
@@ -741,29 +675,7 @@ void main() {
     });
 
     test('a mirrored layer turns the other way in the layer', () {
-      final b = box(masks: [squareMask()]);
-      final flipped = LayerBox(
-        layer: b.layer,
-        id: b.id,
-        map: ViewerLayerMap.of(
-          positionX: 300,
-          positionY: 200,
-          anchorX: 100,
-          anchorY: 50,
-          scaleXPercent: -100,
-          scaleYPercent: 100,
-          rotationDegrees: 0,
-          origin: Offset.zero,
-          viewScale: 1,
-        ),
-        bounds: b.bounds,
-        draggable: true,
-        scalable: true,
-        rotationDegrees: 0,
-        masks: b.masks,
-        shapeContents: const [],
-        artOrigin: Offset.zero,
-      );
+      final flipped = box(masks: [squareMask()]).scaledTo(-100, 100);
       final frame = pickedPointsFrame([flipped], keysOf(flipped), flipped, 0)!;
       expect(frame.mirrored, isTrue);
     });

@@ -276,9 +276,12 @@ impl DocumentAudio<'_> {
         if window == 0 {
             return None;
         }
-        let pieces = crate::mix::window::pieces(jobs, first, last, TAP_RATE, &|job| {
-            crate::mix::waveform::source(&job.sound)
-        });
+        let sound = |job: &AudioJob| crate::mix::waveform::source(&job.sound);
+        let pieces = if CACHE_ONLY.get() {
+            crate::mix::window::decoded_pieces(jobs, first, last, TAP_RATE, &sound)?
+        } else {
+            crate::mix::window::pieces(jobs, first, last, TAP_RATE, &sound)
+        };
         let placed: Vec<_> = pieces.iter().map(|p| p.placed(first)).collect();
         if placed.is_empty() {
             return None;
@@ -369,9 +372,6 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             ((centre - half) * rate).ceil() as i64,
             ((centre + half) * rate).ceil() as i64,
         );
-        if CACHE_ONLY.get() {
-            return None;
-        }
         let mixed = self.sum(
             &filtered(&self.jobs_of(layer), layer, clip),
             layer.is_none() && clip.is_none(),
@@ -780,6 +780,21 @@ mod tests {
                 "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
+
+        let cached = |tap: &DocumentAudio, layer| {
+            let mut out = Vec::new();
+            let rate = with_cached_audio(|| tap.strip(layer, None, 0.0, 0.05, &mut out));
+            (rate, out)
+        };
+        assert_eq!(cached(&tap, None), (rate, whole), "the panels read it too");
+        assert_eq!(cached(&tap, Some(rows[1])), (rate, quiet));
+
+        let other = dir.path().join("other.wav");
+        std::fs::copy(&path, &other).unwrap();
+        let (unread, id, _) = doc_with_audio_layers(&other, 1);
+        let unread = Arc::new(unread);
+        let unread = DocumentAudio::new(&unread, unread.comp(id).expect("comp"), 0.5);
+        assert_eq!(cached(&unread, None), (None, Vec::new()), "without waiting");
 
         let (missing, out) = read(Some(Uuid::now_v7()), None);
         assert_eq!(missing, None);

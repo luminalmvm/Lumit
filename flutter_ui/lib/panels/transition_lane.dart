@@ -288,6 +288,7 @@ class _Lane extends State<TransitionLane> {
         child: IgnorePointer(
             ignoring: drop || widget.locked,
             child: GestureDetector(
+              supportedDevices: dragDevices,
               dragStartBehavior: DragStartBehavior.down,
               behavior: HitTestBehavior.opaque,
               onTap: () => select(original),

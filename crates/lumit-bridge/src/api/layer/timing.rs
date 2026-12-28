@@ -122,6 +122,7 @@ impl LayerReference {
                     ClipSource::Adjustment => Some((comp.width, comp.height)),
                 })
                 .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
+            LayerKind::Text { .. } => lumit_text::seed::seed_size(&doc, comp, layer),
             _ => return None,
         };
         (w > 0 && h > 0).then_some((w, h))

@@ -5,6 +5,7 @@ extern "C" {
 #include <libavutil/pixdesc.h>
 #include <libavutil/hwcontext_vulkan.h>
 }
+#include "calls.hpp"
 #include <array>
 #include <cstdio>
 #include <memory>
