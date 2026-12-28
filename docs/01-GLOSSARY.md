@@ -150,7 +150,6 @@ Not interchangeable.
 | **Playback FPS** | The rate at which the Viewer draws new preview frames |
 | **Export** | Writing a media file. May **bake**, which never changes the project |
 | **Stem** | One bus exported as a file of its own |
-| **Evaluation graph** | What the layer stack compiles into. Users never see the term |
 | **Cache** | Frames stored in VRAM, RAM and disk tiers, keyed by content hash |
 | **Proxy** | A smaller copy of a footage file, kept beside the original and read in its place while working |
 | **Stand-in** | In a shared project, a small copy of a whole clip sent to someone who has not got the file, and read as if it were the file. Not a *proxy*, which needs its original beside it |
@@ -219,7 +218,7 @@ Not interchangeable.
 | **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, the phone app, remote export, **backup**, and **sync**, which keeps a profile the same on every machine |
 | **Backup** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history** |
 | **Remote export** | An export one of an account's computers does for another. The computer that asks **sends** it, and the file comes back or stays where it was made. Comes with Lumit Pro |
-| **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |
+| **Graph panel** | Draws a layer's effects as nodes and wires |
 | **Viewer** | Shows a comp, footage or layer. Holds one, two or four **views** |
 | **Compositing timeline** | Panel showing a comp's layer stack, properties and animation against time |
 | **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The NLE workspace opens this panel |

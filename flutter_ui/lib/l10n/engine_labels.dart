@@ -2217,6 +2217,7 @@ Map<String, String> get _built => {
       "Roundness": l10n.fxRoundness,
       "Rows/columns jitter": l10n.fxRowsColumnsJitter,
       "Same": l10n.fxSame,
+      "Even spacing": l10n.fxEvenSpacing,
       "Samples": l10n.fxSamples,
       "Saturation": l10n.fxSaturation,
       "Sawtooth": l10n.fxSawtooth,

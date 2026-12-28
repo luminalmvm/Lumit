@@ -54,14 +54,16 @@ extension _GraphMenus on GraphEditorFrbState {
   Future<void> _showKeyMenu(GraphChannel channel, int index, Offset position,
       {bool? side}) async {
     if (isEnvelope(channel)) {
-      return _showSpeedPointMenu(channel, index, position);
+      return _showSpeedPointMenu(channel, index, position, side);
     }
     final keys = _pickFor('${channel.id}#$index');
     await showMenuAt<Object>(
       context: context,
       position: position,
       width: keyMenuWidth,
-      rows: (close) => channelKeyMenuRows(
+      rows: (close) => [
+        if (side != null) ..._apartRows(close, channel, index, keys),
+        ...channelKeyMenuRows(
         context,
         close: () => close(null),
         keyPrefix: 'graph-key-menu',
@@ -81,15 +83,44 @@ extension _GraphMenus on GraphEditorFrbState {
         onFlip: _canFlip ? flipValues : null,
         reverseAbout: pivotFrame,
         onDelete: _deleteSelection,
-      ),
+        ),
+      ],
     );
+  }
+
+  List<Widget> _apartRows(void Function(Object?) close, GraphChannel channel,
+      int index, Set<String> picked) {
+    final accelerating = widget.lens == GraphLens.acceleration;
+    final keys = channel.keys;
+    final apart = keyHasTwoSides(keys, index) && !_together(channel, index);
+    final can = keyHasTwoSides(keys, index) &&
+        (!apart ||
+            !accelerating ||
+            keyWithOneAcceleration(keys, index) != null);
+    return [
+      _tickRow(
+          close,
+          l10n.graphSeparateSides,
+          can
+              ? () {
+                  setSidesApartOnSelection(
+                      channels: _channels,
+                      selectedKeys: picked,
+                      apart: !apart,
+                      acceleration: accelerating);
+                }
+              : null,
+          ticked: apart,
+          keyName: 'graph-key-menu-separate'),
+      const MenuDivider(),
+    ];
   }
 
   /// A speed point's menu: type its speed, put it back to 100%, choose the
   /// curve the speed takes to the next point, or delete it. The easing rows
   /// a key has would bend the envelope out of the shape its points describe.
   Future<void> _showSpeedPointMenu(
-      GraphChannel channel, int index, Offset position) async {
+      GraphChannel channel, int index, Offset position, bool? side) async {
     final picked = _pickFor('${channel.id}#$index');
     final keys = channel.keys;
     final points = [
@@ -97,7 +128,9 @@ extension _GraphMenus on GraphEditorFrbState {
         if (picked.contains('${channel.id}#$i')) i,
     ];
     final current =
-        index + 1 < keys.length ? speedCurveOf(keys[index].interpOut) : null;
+        index + 1 < keys.length ? envelopeCurves(keys)[index] : null;
+    final apart = envelopeApart(keys, index);
+    final inner = index > 0 && index + 1 < keys.length;
     void write(List<BridgeKeyframe> next) {
       commitChannelEdits({channel: BridgeScalar.keyframed(next)});
     }
@@ -107,13 +140,29 @@ extension _GraphMenus on GraphEditorFrbState {
       position: position,
       width: _menuWidth,
       rows: (close) => [
+        _tickRow(
+            close,
+            l10n.graphSeparateSides,
+            inner && envelopeCurves(keys)[index - 1] != SpeedCurve.hold
+                ? () {
+                    var next = keys;
+                    for (final i in points) {
+                      next = setEnvelopeApart(next, i, !apart);
+                    }
+                    write(next);
+                  }
+                : null,
+            ticked: apart,
+            keyName: 'graph-key-menu-separate'),
+        const MenuDivider(),
         _tickRow(close, l10n.menuSetSpeed,
-            () => _openKeyFields(channel, index, position),
+            () => _openKeyFields(channel, index, position, side: side),
             keyName: 'graph-key-menu-speed'),
         _tickRow(close, l10n.speedPointReset, () {
           var next = keys;
           for (final i in points) {
-            next = setEnvelopeSpeed(next, i, 100);
+            next = setEnvelopeSpeed(next, i, 100,
+                isOut: i == index && apart ? side : null);
           }
           write(next);
         }),
@@ -230,8 +279,7 @@ extension _GraphMenus on GraphEditorFrbState {
             close, l10n.speedPointAdd, () => _addKeyAt(local, range, height)),
         if (span != null) ...[
           const MenuDivider(),
-          ..._curveRows(
-              close, channel, span, speedCurveOf(keys[span].interpOut)),
+          ..._curveRows(close, channel, span, envelopeCurves(keys)[span]),
         ],
         const MenuDivider(),
         _tickRow(close, l10n.speedThin, () => write(thinEnvelope(keys))),
@@ -244,6 +292,10 @@ extension _GraphMenus on GraphEditorFrbState {
 
   void _showHandleMenu(
       GraphChannel channel, int index, bool isOut, Offset position) {
+    if (isEnvelope(channel)) {
+      _showSpeedPointMenu(channel, index, position, isOut);
+      return;
+    }
     final keys = _pickFor('${channel.id}#$index');
     final split = anyHandlesSplit(channels: _channels, selectedKeys: keys);
     showMenuAt<Object>(

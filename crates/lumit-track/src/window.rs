@@ -126,7 +126,7 @@ impl WindowFollower {
         let step = self.step;
         let guess = self.guess();
         self.tracker.set_masks(vec![self.region(guess)]);
-        self.tracker.push(step, plane, None)?;
+        self.tracker.push(step, plane)?;
         self.step += 1;
         if step == 0 {
             let start = self.anchor.1;

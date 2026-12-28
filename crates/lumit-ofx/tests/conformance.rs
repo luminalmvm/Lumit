@@ -511,24 +511,6 @@ fn the_bench_describes_instances_and_renders_with_no_refused_suite_call() {
 {table}",
         theirs.len()
     );
-    let mended: Vec<&str> = ACCEPTED
-        .iter()
-        .flat_map(|(_, identifiers)| identifiers.iter().copied())
-        .filter(|identifier| {
-            let driven = |row: &&Row| row.identifier == *identifier;
-            rows.iter().any(|row| driven(&row))
-                && !rows
-                    .iter()
-                    .filter(driven)
-                    .any(|row| matches!(row.outcome, Outcome::Failed(_)))
-        })
-        .collect();
-    if !mended.is_empty() {
-        eprintln!(
-            "these accepted plugins passed everywhere they were driven: {}",
-            mended.join(", ")
-        );
-    }
 
     assert!(
         !rows.is_empty(),

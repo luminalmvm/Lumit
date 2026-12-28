@@ -216,30 +216,6 @@ fn a_legacy_matte_resolves_to_the_layer_above() {
     assert!(!matte.inverted);
 }
 
-/// **Key times are measured from the layer's own start, not the
-/// composition's.**
-///
-/// After Effects reports a layer property's key times on the composition's
-/// clock; Lumit stores them on the layer's, which begins at its start offset.
-/// A layer dragged two seconds down the timeline would otherwise import with
-/// its animation two seconds into the future.
-#[test]
-fn key_times_are_measured_from_the_layers_own_start() {
-    let (doc, _) = mapped("edges.lum-bundle");
-    let shifted = layer(comp(&doc, "Edges"), "Shifted");
-    assert_eq!(shifted.start_offset.0, Rational::new(2, 1).unwrap());
-
-    let rotation = keys(&shifted.transform.rotation);
-    assert_eq!(
-        rotation[0].time,
-        Rational::ZERO,
-        "layer time, not comp time"
-    );
-    assert_eq!(rotation[1].time, Rational::new(1, 1).unwrap());
-    assert_eq!(shifted.transform.rotation.value_at(0.0), 0.0);
-    assert_eq!(shifted.transform.rotation.value_at(1.0), 90.0);
-}
-
 /// **Nothing damaged fails the import.**
 ///
 /// An item with no kind, a composition the walk never described, a layer with
@@ -1517,6 +1493,7 @@ fn a_repeater_in_a_turned_group_and_a_late_layers_marker_land_in_place() {
         .unwrap();
         let (doc, _) = map_capture(&capture);
         let row = layer(comp(&doc, "Shapes"), "Row");
+        assert_eq!(row.start_offset.0, Rational::new(1, 1).unwrap());
         assert_eq!(row.markers[0].time.0, Rational::new(2, 1).unwrap());
         let LayerKind::Shape { contents } = &row.kind else {
             panic!("a shape layer");

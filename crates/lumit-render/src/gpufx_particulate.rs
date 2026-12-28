@@ -5,7 +5,7 @@ use lumit_gpu::fx::sprite_atlas::SpriteFrames;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
-use crate::gpufx::{path_of, stream_points, AuxSlot, GpuEffect};
+use crate::gpufx::{path_of, AuxSlot, GpuEffect};
 
 type Tex = wgpu::Texture;
 
@@ -319,68 +319,6 @@ impl Particulate {
         }
         out
     }
-
-    /// The particles a collider walk got to, drawn through the shared points
-    /// draw. `stream` is in px@comp.
-    #[allow(clippy::too_many_arguments)]
-    fn stepped(
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-        stream: &lumit_core::fx::points::PointsStream,
-    ) -> Tex {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        let inst = P::read(p);
-        let style = inst.draw_style();
-        let (preset, ready_made) = Self::preset_sprite(fx, ctx, p);
-        let px_scale = P::px_scale_of(p);
-        let points = stream_points(&stream.rescaled(px_scale), style.streak_seconds);
-        let pictures = if ready_made || style.mode != lumit_core::fx::points::RenderMode::Sprite {
-            Vec::new()
-        } else {
-            sprite_pictures(aux)
-        };
-        let (atlas, frames) = sprite_atlas(fx, ctx, &pictures, p);
-        let sprite = if ready_made {
-            preset.as_ref()
-        } else {
-            atlas.as_ref().or(pictures.first().copied())
-        };
-        let projection = aux
-            .schedule()
-            .and_then(|sched| sched.projection)
-            .map(|proj| proj.rescaled(px_scale).m);
-        let out = fx.points_draw_runs(
-            ctx,
-            tex,
-            w,
-            h,
-            &[(
-                lumit_gpu::fx::points_draw::PointsDrawOp {
-                    points: &points,
-                    feather: style.feather,
-                    mix: style.mix,
-                    projection,
-                    field: lumit_gpu::fx::points_draw::FieldTest::None,
-                    seed: inst.seed,
-                    mode: u32::from(sprite.is_some()),
-                    sprite,
-                },
-                lumit_gpu::fx::points_draw::SpriteFit {
-                    frames,
-                    ..Default::default()
-                },
-            )],
-        );
-        if let Some(atlas) = atlas {
-            ctx.recycle(atlas);
-        }
-        out
-    }
 }
 
 impl GpuEffect for Particulate {
@@ -399,9 +337,6 @@ impl GpuEffect for Particulate {
     ) -> Tex {
         if let Some(trails) = aux.schedule().and_then(|s| s.trails.as_ref()) {
             return crate::trails::draw(fx, ctx, tex, w, h, p, aux, trails);
-        }
-        if let Some(stream) = aux.schedule().and_then(|s| s.stepped.as_ref()) {
-            return Particulate::stepped(fx, ctx, tex, w, h, p, aux, stream);
         }
         Particulate::with_op(Some((fx, ctx)), p, aux, |op, sprite| {
             crate::realise::scene::draw(fx, ctx, tex, (w, h), sprite, op, p)

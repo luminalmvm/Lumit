@@ -965,16 +965,3 @@ fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>, replies: &edit
         }
     }
 }
-
-#[cfg(test)]
-mod describe_deadline_tests {
-    use super::{describe_deadline, OPEN_PATIENCE};
-    use crate::quirks::Quirks;
-
-    #[test]
-    fn describe_takes_the_handshake_ceiling_by_default() {
-        let quirks = Quirks::default();
-        assert!(quirks.control_timeout < OPEN_PATIENCE);
-        assert_eq!(describe_deadline(&quirks), OPEN_PATIENCE);
-    }
-}

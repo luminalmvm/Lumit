@@ -19,7 +19,7 @@ String speedCurveName(SpeedCurve curve) => switch (curve) {
       SpeedCurve.slow => l10n.speedCurveSlow,
       SpeedCurve.smooth => l10n.speedCurveSmooth,
       SpeedCurve.sharp => l10n.speedCurveSharp,
-      SpeedCurve.hold => l10n.speedCurveHold,
+      _ => l10n.speedCurveHold,
     };
 
 /// Ask how a ramp goes: to which speed, over how long, along which curve,

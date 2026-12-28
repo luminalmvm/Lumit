@@ -33,8 +33,8 @@
 // non-filterable float sample, `textureLoad` not a sampler).
 
 // The most aperture blades the polygon test carries. Mirrors
-// `lumit_core::fx::MAX_BLADES` and `lumit_gpu::fx::MAX_BLADES`, pinned by a test
-// there.
+// `lumit_core::fx::MAX_BLADES` and `lumit_gpu::fx::MAX_BLADES`, which must match
+// it.
 const MAX_BLADES: u32 = 8u;
 
 struct Params {

@@ -82,6 +82,12 @@ pub fn sampled_texture(
     }
 }
 
+fn loader(instance: &wgpu::hal::vulkan::InstanceShared) -> *const std::ffi::c_void {
+    static NEVER_CLOSED: std::sync::OnceLock<ash::Entry> = std::sync::OnceLock::new();
+    let entry = NEVER_CLOSED.get_or_init(|| instance.entry().clone());
+    entry.static_fn().get_instance_proc_addr as *const _
+}
+
 pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, MediaError> {
     let queues = ctx
         .video_queues
@@ -96,6 +102,7 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
             let instance = device.shared_instance();
             renderer_device::attach(
                 renderer_device::Handles {
+                    loader: loader(instance),
                     instance: instance.raw_instance().handle().as_raw() as _,
                     physical: device.raw_physical_device().as_raw() as _,
                     device: device.raw_device().handle().as_raw() as _,

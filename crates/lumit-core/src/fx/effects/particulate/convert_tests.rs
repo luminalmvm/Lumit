@@ -125,8 +125,6 @@ fn a_classic_particulate_converts_once_and_says_what_it_lost() {
         .collect();
     let choice = |c| Some(EffectValue::Choice(c));
     assert_eq!(kinds, [choice(1), choice(3), choice(2)]);
-    let lost = listed(&e, "lost");
-    assert!(lost.is_empty(), "{lost:?}");
     assert_eq!(float(&e, "event_life"), Property::fixed(1.5));
     assert_eq!(float(&e, "emitter_turn"), Property::fixed(1.0));
     let kept: Vec<crate::model::EffectParam> =

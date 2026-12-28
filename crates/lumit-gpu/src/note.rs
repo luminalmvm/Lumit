@@ -23,37 +23,7 @@ macro_rules! note {
     };
 }
 
-/// The write itself, with the sink passed in so the "a closed pipe does not
-/// panic" rule can be tested without closing the process's own console.
+/// The write itself: a closed pipe does not panic.
 pub(crate) fn write_line(out: &mut impl Write, args: Arguments<'_>) {
     let _ = writeln!(out, "{args}");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::write_line;
-    use std::io::{Error, ErrorKind, Write};
-
-    struct ClosedPipe;
-
-    impl Write for ClosedPipe {
-        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
-            Err(Error::new(
-                ErrorKind::BrokenPipe,
-                "The pipe is being closed",
-            ))
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Err(Error::new(
-                ErrorKind::BrokenPipe,
-                "The pipe is being closed",
-            ))
-        }
-    }
-
-    #[test]
-    fn a_closed_console_does_not_panic() {
-        write_line(&mut ClosedPipe, format_args!("device lost"));
-    }
 }

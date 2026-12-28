@@ -3,7 +3,7 @@ use crate::model::{Behind, ModelDraw};
 use crate::realise::Realiser;
 use glam::{Mat4, Vec3};
 use lumit_gpu::composite::{order::cut_by_depth, Cut};
-use lumit_gpu::fx::lighting::{LightingShadows, ShadowCasters};
+use lumit_gpu::fx::lighting::{casters::ShadowCasters, LightingShadows};
 use lumit_gpu::fx::phys_map::OwnLight;
 use lumit_gpu::mesh::display::Shading;
 use lumit_gpu::mesh::projector::{Projector, ProjectorDepth};

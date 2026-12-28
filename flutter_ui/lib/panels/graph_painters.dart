@@ -1,6 +1,8 @@
 // The handles painter stays in graph_editor_frb.dart: it reads the state's
 // private geometry.
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
@@ -11,16 +13,29 @@ class KeyGlyphPainter extends CustomPainter {
   final BridgeKeyframe key_;
   final Color colour;
   final bool speedDot;
+
+  final bool? isOut;
   const KeyGlyphPainter({
     required this.key_,
     required this.colour,
     required this.speedDot,
+    this.isOut,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = colour;
     final half = size.width / 2;
+    if (isOut case final isOut?) {
+      final centre = Offset(isOut ? 1.25 : size.width - 1.25, size.height / 2);
+      canvas.drawArc(
+          Rect.fromCircle(center: centre, radius: size.width - 1.5),
+          isOut ? -math.pi / 2 : math.pi / 2,
+          math.pi,
+          true,
+          paint);
+      return;
+    }
     if (speedDot) {
       canvas.drawCircle(Offset(half, half), half - 1, paint);
       return;
@@ -32,6 +47,7 @@ class KeyGlyphPainter extends CustomPainter {
   bool shouldRepaint(KeyGlyphPainter old) =>
       old.colour != colour ||
       old.speedDot != speedDot ||
+      old.isOut != isOut ||
       old.key_.interpIn != key_.interpIn ||
       old.key_.interpOut != key_.interpOut;
 }

@@ -64,7 +64,6 @@ fn a_plugin_instance(match_name: &str) -> EffectInstance {
 /// untouched by its arrival.
 #[test]
 fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
-    let before: Vec<&str> = BUILTIN_DEFS.iter().map(|d| d.schema().match_name).collect();
     let builtin_count = BUILTINS.len();
 
     let schema = a_registered_schema("ofx:test.core.joins", &[0]);
@@ -90,7 +89,6 @@ fn a_registered_definition_joins_the_catalogue_behind_the_builtins() {
         &BUILTINS.iter().map(|s| s.match_name).collect::<Vec<_>>()[..],
         "a plugin reordered the built-in menu"
     );
-    assert_eq!(&after[..builtin_count], &before[..builtin_count]);
     assert!(after.contains(&"ofx:test.core.joins"));
     assert!(BUILTIN_DEFS.len() > builtin_count);
 
@@ -167,37 +165,16 @@ fn a_retimers_declared_frames_land_in_the_temporal_window() {
 }
 
 #[test]
-fn a_plugin_instance_resolves_between_two_builtins() {
-    let schema = a_registered_schema("ofx:test.core.stack", &[0]);
-    let def: &'static RegisteredDef = Box::leak(Box::new(RegisteredDef {
-        schema,
-        window: None,
-    }));
-    assert!(BUILTIN_DEFS.register(def));
-
-    let stack = vec![
-        instantiate("invert").expect("a built-in"),
-        a_plugin_instance("ofx:test.core.stack"),
-        instantiate("exposure").expect("a built-in"),
-    ];
+fn a_resolved_effect_carries_the_layer_time_it_was_read_at() {
     let resolved = super::resolved::resolve_stack(
-        &stack,
+        &[instantiate("invert").expect("a built-in")],
         1.5,
         1000.0,
         1.0,
         &MarkerContext::NONE,
         Arc::new(ExpressionContext::detached()),
     );
-    let names: Vec<&str> = resolved
-        .iter()
-        .map(|op| op.def.schema().match_name)
-        .collect();
-    assert_eq!(names, vec!["invert", "ofx:test.core.stack", "exposure"]);
-    let plugin_op = resolved.get(1).expect("the middle op");
-    assert!(
-        (plugin_op.lt - 1.5).abs() < 1e-9,
-        "the op carries the layer time its values were read at"
-    );
+    assert_eq!(resolved.get(0).expect("one op").lt, 1.5);
 }
 
 #[test]

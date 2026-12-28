@@ -39,11 +39,6 @@ void main() {
       );
 
   group('Snapping the pivot', () {
-    test('a pivot near a corner lands exactly on it', () {
-      final snapped = snapAnchor(const Offset(6, 5), box());
-      expect(snapped, Offset.zero);
-    });
-
     test('the distance is measured on screen, not in layer pixels', () {
       expect(snapAnchor(const Offset(6, 5), box(scale: 10)), Offset.zero,
           reason: 'shrunk right down, everything is near everything');

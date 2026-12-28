@@ -46,9 +46,7 @@ pub mod algo;
 mod blend_tag;
 mod edge_key;
 pub mod epoch;
-pub mod exec;
 mod file_stamp;
-pub mod graph;
 mod graph_host_key;
 mod graph_time_key;
 mod kept_text;
@@ -411,6 +409,7 @@ fn feed_comp(
         h.update(&comp.motion_blur.limit.to_le_bytes());
     }
     lights::feed_lights(h, doc, comp, t, quality, stamper, visited)?;
+    lights::feed_shadow_sides(h, doc, comp, t);
     // **A node graph composition** (docs/impl/node-graph-comp.md §2.5). The
     // walk forks here, so every byte a layer comp feeds is unchanged and no
     // key ever made moves: a comp with no graph never reaches this line, and a
