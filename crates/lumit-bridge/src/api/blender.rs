@@ -14,6 +14,25 @@ use crate::api::{footage::FootageReference, project::ProjectReference, BridgeErr
 
 static IMPORT_STOPPED: AtomicBool = AtomicBool::new(false);
 
+const ADDON: &str = "blend-import";
+
+pub(crate) fn use_addon() {
+    blender::use_addon(|| lumit_ml::store::pack(ADDON)?.program());
+}
+
+pub(crate) fn changing(
+    id: &str,
+    change: impl FnOnce() -> Result<(), BridgeError>,
+) -> Result<(), BridgeError> {
+    if id != ADDON {
+        return change();
+    }
+    blender::leave_addon();
+    let done = change();
+    blender::look_again();
+    done
+}
+
 /// The Blender 3D models open with.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +40,7 @@ pub struct BridgeBlender {
     pub path: String,
     /// As it names itself, "5.2.3".
     pub version: String,
+    pub addon: bool,
 }
 
 /// Where a 3D model's trip through Blender stands, while it isn't done.
@@ -43,6 +63,7 @@ pub enum BridgeBlenderState {
 /// empty. The interface keeps it and gives it again at each start.
 #[frb(sync)]
 pub fn choose_blender(path: String) {
+    use_addon();
     blender::choose((!path.is_empty()).then(|| path.into()));
 }
 
@@ -52,6 +73,7 @@ pub fn find_blender() -> Option<BridgeBlender> {
     blender::find().map(|found| BridgeBlender {
         path: found.exe.to_string_lossy().into_owned(),
         version: found.version,
+        addon: found.addon,
     })
 }
 

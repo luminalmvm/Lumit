@@ -1,6 +1,6 @@
 ---
 title: Addons and models
-description: The optional models behind Flow, Depth, Remove background, the Roto brush, captions and Voice isolation, and how to install them.
+description: The optional models behind Flow, Depth, Remove background, the Roto brush, captions and Voice isolation, the Blender import addon, and how to install them.
 sidebar:
   order: 9.9
 ---
@@ -8,7 +8,8 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
-An **addon** is an optional download: the model runtime, or a model pack. Each pack reads
+An **addon** is an optional download: the model runtime, a model pack, or
+[Blender import](#blender-import), which opens `.blend` files. Each pack reads
 your footage and hands back one thing: an in-between frame, a depth map, a matte, the outline
 of what you clicked, the words said, or the voice in a recording. They run on your own
 machine. Lumit works without any of them.
@@ -19,7 +20,7 @@ machine. Lumit works without any of them.
 
 | Addon | Size | What it makes | Used by |
 | --- | --- | --- | --- |
-| **Model runtime** | | Nothing on its own. Every pack needs it. | All of them |
+| **Model runtime** | | Nothing on its own. Every pack needs it. | All the packs |
 | **RIFE 4.9** | 20 MB | The frame between two real ones. | [Flow](#flow-rife) |
 | **Depth Anything V3 Small** | 100 MB | A depth map from a single frame. | [Depth](#depth) |
 | **Depth Anything V3 Base** | 394 MB | The same from a larger model, more accurate and slower. | [Depth](#depth) |
@@ -43,15 +44,16 @@ machine. Lumit works without any of them.
 | **Whisper Large v3 Turbo** | 1.0 GB | The words said, when, and who says them. | [Captions](#transcription) |
 | **Whisper Small** | 267 MB | The same from a smaller model, which can also write it in English. | [Captions](#transcription) |
 | **DeepFilterNet3** | 8 MB | The speech in a recording, apart from everything else. | [Voice isolation](#voice-isolation) |
+| **Blender import** | 320 to 390 MB | A model Lumit can draw, from a `.blend`. | [3D models](#blender-import) |
 
-Every addon is an analysis model. Nothing generative is listed.
+Every pack is an analysis model. Nothing generative is listed.
 
 ## Install them
 
 **1. Open Edit ▸ Settings… ▸ Addons.**
 
-**2. Press Check for addons.** Lumit checks the catalogue when you press the button
-or when transcription needs a speech pack. It lists compatible downloads for this
+**2. Press Check for addons.** Lumit checks the catalogue when you press the button,
+when transcription needs a speech pack, or when a `needs addon` badge opens the page. It lists compatible downloads for this
 machine. The current runtime supports Apple silicon on Mac.
 
 <Shot file="models-catalogue.png" caption="The catalogue, before the runtime is installed."/>
@@ -81,7 +83,7 @@ the most recently selected provider and the runtime version, or reads **Installe
 load.** with the reason.
 
 An installed pack's row gives its licence, its size and its job: **Depth**, **Matte**,
-**Segmentation**, **Frame synthesis**, **Speech** or **Voice isolation**.
+**Segmentation**, **Frame synthesis**, **Speech**, **Voice isolation** or **3D files**.
 
 **Install from file** installs a pack from an `addon.json` with its files beside it, for a
 machine with no network. **Where they are kept ▸ Show** opens the folder. **Remove** on a
@@ -109,6 +111,8 @@ An install or a removal takes effect at once. An install that fails says why und
   sound, through unchanged.
 - The Flow group, the Roto brush and the Export page show **Open addons**, which opens
   the Addons page.
+- A `.blend` wears `needs addon` in the Project panel. A model Lumit has converted before
+  keeps drawing.
 - An installed addon whose files are gone or the wrong size reads **Files are missing** and
   does not run.
 
@@ -242,7 +246,23 @@ Whisper packs still work for other languages. **Whisper Small** also supports **
 a layer's sound and turns everything else down. The model runs on the processor. Without
 DeepFilterNet3 the sound plays untouched, in an export too.
 
+### Blender import
+
+This addon is a copy of Blender that Lumit runs in the background to turn a `.blend` into a
+model it can draw. It needs no **Model runtime**. Lumit uses it when it finds no Blender
+of your own, and also for its [cameras and lights](/use/importing/#cameras-and-lights-from-blender).
+Click the `needs addon` badge on a `.blend` in the Project panel to go to its row.
+
+It takes 0.9 to 1.2 GB on disk, and its row shows the size for your computer. Removing it stops any
+conversion it is running. It isn't offered on phones or in the browser.
+
+To install it from a file, put its `addon.json` beside the archive Blender's own site publishes, with
+the archive's name unchanged.
+
 ## Licences
+
+Blender import is Blender itself, unchanged, under the GNU General Public License. Lumit is
+not connected with the Blender Foundation.
 
 Each pack keeps its own licence, named on its row. BiRefNet's weights are trained on
 DIS5K, whose terms are non-commercial. Depth Anything V3 Large is CC-BY-NC-4.0,

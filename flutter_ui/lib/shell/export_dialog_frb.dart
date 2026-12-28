@@ -59,6 +59,7 @@ import '../main.dart';
 import '../panels/loudness_commands.dart'
     show loudnessPresets, loudnessTargetLabel, presetTruePeakDb;
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
+import '../state/addons.dart' show blendAddonId;
 import '../state/file_dialogs.dart';
 import '../state/comp_time.dart' as clock;
 import '../state/group_clock.dart' show FloorNear, clockOf;
@@ -1155,7 +1156,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
               HouseButton(
                 key: const ValueKey('export-open-addons'),
                 onPressed: () => unawaited(showSettingsWindowFrb(context,
-                    initialPage: SettingsPage.addons)),
+                    initialPage: SettingsPage.addons,
+                    row: _unread.isEmpty ? null : blendAddonId)),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(l10n.openAddons),
               ),

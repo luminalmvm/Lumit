@@ -35,9 +35,11 @@ RuntimeStatus _runtime() => _status(addonRuntime());
 
 Addon _addon(BridgeAddon addon) => Addon(
       id: addon.id,
-      kind: addon.kind == BridgeAddonKind.runtime
-          ? AddonKind.runtime
-          : AddonKind.model,
+      kind: switch (addon.kind) {
+        BridgeAddonKind.runtime => AddonKind.runtime,
+        BridgeAddonKind.model => AddonKind.model,
+        BridgeAddonKind.program => AddonKind.program,
+      },
       name: addon.name,
       version: addon.version,
       summary: addon.summary,

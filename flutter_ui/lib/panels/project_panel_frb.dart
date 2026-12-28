@@ -1189,6 +1189,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         state = null;
       }
       if (state != _blender[id]) {
+        if (state == null && _blender[id] is BridgeBlenderState_NoBlender) {
+          _missing.remove(id);
+          _bookRebuild();
+          if (mounted) {
+            Provider.of<LumitUiState>(context, listen: false).requestFrame();
+          }
+        }
         if (state == null) {
           _blender.remove(id);
         } else {
@@ -1212,7 +1219,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       Provider.of<LumitUiState>(context, listen: false).modelTrouble.value =
           switch (_blender.values.firstOrNull) {
         BridgeBlenderState_Converting() => l10n.projectItemConverting,
-        BridgeBlenderState_NoBlender() => l10n.projectItemNoBlender,
+        BridgeBlenderState_NoBlender() => l10n.projectItemNeedsAddon,
         BridgeBlenderState_Stopped() => l10n.projectItemStopped,
         null => null,
         _ => l10n.projectItemUndecodable,

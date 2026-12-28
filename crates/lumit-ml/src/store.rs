@@ -22,7 +22,8 @@ use std::{
 
 use crate::{
     error::MlError,
-    manifest::{self, Arch, Manifest, Task, Unpack},
+    folder,
+    manifest::{self, Arch, Kind, Manifest, Task, Unpack},
     runtime, tarball,
 };
 
@@ -78,6 +79,14 @@ pub struct Installed {
     /// A file the manifest lists is missing or the wrong size. The row still
     /// shows, with a word saying so, because the fix is to install it again.
     pub broken: bool,
+}
+
+impl Installed {
+    #[must_use]
+    pub fn program(&self) -> Option<PathBuf> {
+        let runs = &self.manifest.platform()?.runs;
+        (self.manifest.kind == Kind::Program && !self.broken).then(|| self.path.join(runs))
+    }
 }
 
 /// Every addon installed, by id, with the staging leftovers swept first.
@@ -461,6 +470,7 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
             Unpack::File => place_file(file, download.size, &staging.join(&download.dest)),
             Unpack::Zip => take_from_zip(file, download.size, &download.entries, &staging),
             Unpack::TarGz => tarball::take(file, download.size, &download.entries, &staging),
+            Unpack::Folder => folder::take(file, download.size, &platform.runs, &staging),
         };
         if let Err(why) = placed {
             return Err(abandon(&staging, why));
@@ -520,13 +530,34 @@ pub fn remove(id: &str) -> Result<(), MlError> {
     if !home.is_dir() {
         return Err(MlError::NotInstalled);
     }
-    let gone = fs::remove_dir_all(&home).map_err(|e| MlError::Invalid(e.to_string()));
+    let program = read(&home).is_some_and(|installed| installed.manifest.kind == Kind::Program);
+    let gone = if program {
+        remove_beside(&home)
+    } else {
+        fs::remove_dir_all(&home)
+    }
+    .map_err(|e| MlError::Invalid(e.to_string()));
     // Whether or not it went: a half-deleted folder is not the one the
     // snapshot remembers either. Taken again here for the reason install takes
     // it again, on the thread that pressed the button.
     forget();
     let _ = scan();
     gone
+}
+
+fn remove_beside(home: &Path) -> std::io::Result<()> {
+    let name = home.file_name().unwrap_or_default().to_string_lossy();
+    let staging = home.with_file_name(STAGING);
+    let aside = staging.join(format!("{name}-old-{}", nonce()));
+    fs::create_dir_all(&staging)?;
+    lumit_ingress::files::rename(home, &aside)?;
+    std::thread::Builder::new()
+        .name("lumit-addon-remove".into())
+        .spawn(move || {
+            let _ = fs::remove_dir_all(aside);
+            let _ = fs::remove_dir(staging);
+        })
+        .map(|_| ())
 }
 
 /// Put a file into the folder being built, sharing its bytes where both are on

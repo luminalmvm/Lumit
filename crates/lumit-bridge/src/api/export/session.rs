@@ -47,7 +47,7 @@ impl CompositionReference {
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot();
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if crate::api::model::addon_missing(&document, self.id) {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::snapshots::update_snapshot(

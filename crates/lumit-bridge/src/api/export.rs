@@ -407,7 +407,7 @@ impl CompositionReference {
         // may stand the built-in engine in and say so, but a file is a thing
         // the user keeps, and docs/08 §3.1 says an export never silently
         // downgrades (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if super::model::addon_missing(&document, self.id) {
             return Err(BridgeError::AddonMissing);
         }
 
@@ -740,7 +740,7 @@ impl CompositionReference {
         // machine cannot run is an item that will fail whenever the queue
         // reaches it. Refusing here says so while the person who pressed the
         // button is still looking at the dialogue (docs/impl/addons.md §6.3).
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if super::model::addon_missing(&document, self.id) {
             return Err(BridgeError::AddonMissing);
         }
         let comp_name = self.get_settings()?.name;
@@ -755,7 +755,7 @@ impl CompositionReference {
             let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
             state.store.snapshot()
         };
-        if !lumit_render::decode::addon_needs(&document).is_empty() {
+        if super::model::addon_missing(&document, self.id) {
             return Err(BridgeError::AddonMissing);
         }
         Ok(crate::export::driving::snapshots::update_snapshot(
@@ -783,7 +783,7 @@ impl CompositionReference {
             };
             state.store.snapshot()
         };
-        !lumit_render::decode::addon_needs(&document).is_empty()
+        super::model::addon_missing(&document, self.id)
     }
 }
 

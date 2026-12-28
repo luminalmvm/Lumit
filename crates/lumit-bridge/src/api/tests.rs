@@ -35,6 +35,7 @@ use uuid::Uuid;
 mod analyse_tests;
 mod animator_tests;
 mod beat_tests;
+mod blend_addon_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod group_clock_tests;

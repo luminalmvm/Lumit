@@ -452,6 +452,11 @@ pub fn read_by_lumit(doc: &Document, item: Uuid) -> bool {
     key_of(doc, item).is_some_and(ours)
 }
 
+pub fn needs_addon(doc: &Document, item: Uuid) -> bool {
+    matches!(doc.item(item), Some(ProjectItem::Footage(f))
+        if lumit_scene::blender::needs_addon(Path::new(f.media.on_disk()), &converted_dir()))
+}
+
 fn converted_dir() -> PathBuf {
     lumit_project::cache_dir()
         .unwrap_or_else(std::env::temp_dir)

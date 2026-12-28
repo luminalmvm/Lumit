@@ -16,6 +16,8 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart'
+    show FootageReference;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/orient.dart' show BridgeOrient;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -49,6 +51,7 @@ import 'layer_settings_frb.dart';
 import 'light_settings_dialog.dart';
 import 'menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import 'number_dialog_frb.dart';
+import 'settings_window_frb.dart' show showSettingsWindowFrb;
 import 'package:lumit_flutter/state/group_clock.dart';
 
 /// The engine's blend-mode names, read once and held.
@@ -961,9 +964,15 @@ MenuEntry modelSettingsRow(BuildContext context, LumitUiState ui) => MenuEntry(
               .firstOrNull),
     );
 
+Future<void> editInBlender(
+    BuildContext context, FootageReference footage) async {
+  if (await footage.editInBlender() || !context.mounted) return;
+  await showSettingsWindowFrb(context, row: l10n.settingsBlender);
+}
+
 /// Layer ▸ Edit in Blender: the picked Model layer's .blend in Blender's own
 /// window, greyed for any other layer. Read as the menu opens.
-MenuEntry editInBlenderRow(LumitUiState ui) {
+MenuEntry editInBlenderRow(BuildContext context, LumitUiState ui) {
   final picked = selectedEntries(ui)
       .where((entry) => entry.info.kind == BridgeLayerKind.model)
       .firstOrNull;
@@ -981,7 +990,7 @@ MenuEntry editInBlenderRow(LumitUiState ui) {
     switch (source) {
       ItemReference_Footage(:final field0)
           when path.toLowerCase().endsWith('.blend') =>
-        () => field0.editInBlender(),
+        () => editInBlender(context, field0),
       _ => null,
     },
   );

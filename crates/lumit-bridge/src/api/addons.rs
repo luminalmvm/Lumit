@@ -27,6 +27,7 @@ pub enum BridgeAddonKind {
     Runtime,
     /// One analysis model, with its licence and its tensor contract.
     Model,
+    Program,
 }
 
 /// One installed addon, as the page's row draws it.
@@ -136,9 +137,12 @@ pub fn addon_space() -> Option<u64> {
 /// a download the unpack could not finish.
 pub fn addon_install(manifest: String, files: Vec<String>) -> Result<(), BridgeError> {
     let paths: Vec<std::path::PathBuf> = files.into_iter().map(Into::into).collect();
-    store::install(&manifest, &paths)
-        .map(|_| ())
-        .map_err(refusal)
+    let id = lumit_ml::manifest::parse(&manifest).map_err(refusal)?.id;
+    super::blender::changing(&id, || {
+        store::install(&manifest, &paths)
+            .map(|_| ())
+            .map_err(refusal)
+    })
 }
 
 /// Delete an addon's folder. The row goes; nothing else is touched.
@@ -149,7 +153,7 @@ pub fn addon_install(manifest: String, files: Vec<String>) -> Result<(), BridgeE
 /// [`BridgeError::AddonInvalid`] when the folder will not delete.
 #[frb(sync)]
 pub fn addon_remove(id: String) -> Result<(), BridgeError> {
-    store::remove(&id).map_err(refusal)
+    super::blender::changing(&id, || store::remove(&id).map_err(refusal))
 }
 
 /// What the runtime row reads right now, without asking the library for
@@ -168,6 +172,9 @@ pub fn addon_set_device(name: String) {
 /// One installed addon, flattened.
 fn flatten(installed: store::Installed) -> BridgeAddon {
     let manifest = installed.manifest;
+    let program = manifest.kind == lumit_ml::manifest::Kind::Program;
+    let on_disk = manifest.platform().filter(|_| program);
+    let on_disk = on_disk.and_then(|platform| platform.installed_bytes);
     BridgeAddon {
         runtime_manifest: (manifest.kind == lumit_ml::manifest::Kind::Runtime)
             .then(|| serde_json::to_string(&manifest).ok())
@@ -181,17 +188,18 @@ fn flatten(installed: store::Installed) -> BridgeAddon {
         kind: match manifest.kind {
             lumit_ml::manifest::Kind::Runtime => BridgeAddonKind::Runtime,
             lumit_ml::manifest::Kind::Model => BridgeAddonKind::Model,
+            lumit_ml::manifest::Kind::Program => BridgeAddonKind::Program,
         },
         name: manifest.name,
         version: manifest.version,
         summary: manifest.summary,
         licence: manifest.licence,
         licence_url: manifest.licence_url,
-        size_bytes: manifest.size,
+        size_bytes: on_disk.unwrap_or(manifest.size),
         task: manifest
             .model
             .map(|model| model.task.to_string())
-            .unwrap_or_default(),
+            .unwrap_or_else(|| if program { "files" } else { "" }.into()),
         broken: installed.broken,
     }
 }

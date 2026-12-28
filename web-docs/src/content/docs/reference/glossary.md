@@ -207,7 +207,7 @@ areas and components of Lumit.
 | --- | --- |
 | **[Plugin](/use/plugins/)** | An effect from somebody else. Lumit hosts **OFX** effects, and **CLAP** and **VST3** audio plugins. |
 | **[LFX](/make/lfx-effects/)** | An effect an extension carries. |
-| **Addon** | An optional download from Settings: the model runtime and the model packs. |
+| **Addon** | An optional download from Settings: the model runtime, the model packs and Blender import. |
 | **Model pack** | One addon holding one model. |
 | **[Extension](/use/extensions/)** | A folder somebody else made that adds panels or effects. Its panel is shown in the dock. |
 | **[Preset](/use/presets/)** | Saved effects, properties or animation. |

@@ -311,8 +311,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _showPage(widget.initialPage);
-      final wanted = _wantedRow.currentContext;
-      if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+      _toWantedRow();
+      if (widget.row == blendAddonId) unawaited(_offerWantedRow());
+    });
+  }
+
+  void _toWantedRow() {
+    final wanted = _wantedRow.currentContext;
+    if (wanted != null) Scrollable.ensureVisible(wanted, alignment: 0.2);
+  }
+
+  Future<void> _offerWantedRow() async {
+    final service = Provider.of<LumitUiState>(context, listen: false).addons;
+    if (service.entries.isEmpty) await service.check();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _toWantedRow();
     });
   }
 
@@ -1486,6 +1499,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               description: switch ((_blenderLooked, _blender)) {
                 (false, _) => '',
                 (true, null) => l10n.settingsBlenderNotFound,
+                (true, BridgeBlender(addon: true)) => l10n.blendAddon,
                 (true, final found?) =>
                   l10n.settingsBlenderFound(found.version, found.path),
               },
@@ -3452,7 +3466,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       (
         l10n.settingsGroupAddonsInstalled,
         [
-          for (final pack in service.packs) _packRow(t, service, pack),
+          for (final pack in service.packs)
+            _addonRow(pack.id, _packRow(t, service, pack)),
           // Not a row with a name, so a search has nothing to find it by.
           if (service.packs.isEmpty && _query.isEmpty)
             Padding(
@@ -3481,7 +3496,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ),
             description: _addonsMessage(service),
           ),
-          for (final offer in service.available) _offerRow(t, service, offer),
+          for (final offer in service.available)
+            _addonRow(offer.id, _offerRow(t, service, offer)),
           _row(
             t,
             l10n.settingsAddonsInstallFromFile,
@@ -3691,6 +3707,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           '${l10n.settingsAddonsStateFailed} ${status.detail}'.trim(),
       };
 
+  Widget? _addonRow(String id, Widget? row) =>
+      row == null ? null : _keyed(id, row);
+
   Widget? _packRow(LumitTheme t, AddonService service, Addon pack) => _row(
         t,
         pack.name.isEmpty ? pack.id : pack.name,
@@ -3721,7 +3740,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// and a Cancel; every other button on the page is unpressable meanwhile.
   Widget? _offerRow(LumitTheme t, AddonService service, Addon offer) {
     final coming = service.working == offer.id;
-    final size = service.hasRuntime ? byteSize(offer.sizeBytes)
+    final size = service.runsAlone(offer) ? byteSize(offer.sizeBytes)
         : l10n.settingsAddonsWithRuntime(byteSize(offer.sizeBytes + service.runtimeDownload));
     return _row(
       t,
@@ -3735,7 +3754,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 HouseButton(
                   key: ValueKey<String>('settings-addon-install-${offer.id}'),
                   small: true,
-                  onPressed: service.busy || (!service.hasRuntime && service.runtimeOffered == null)
+                  onPressed: service.busy || !service.canRun(offer)
                       ? null
                       : () => unawaited(_installOffer(service, offer)),
                   child: Text(_offerLabel(service, offer), style: t.small),
@@ -3761,7 +3780,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   String _offerLabel(AddonService service, Addon offer) {
-    if (!service.hasRuntime && service.runtimeOffered == null) return l10n.settingsAddonsNeedsRuntime;
+    if (!service.canRun(offer)) return l10n.settingsAddonsNeedsRuntime;
     return service.installedById(offer.id) == null
         ? l10n.settingsAddonsInstall
         : l10n.settingsAddonsUpdate;

@@ -660,7 +660,7 @@ impl Host for AppHost<'_> {
         let spec = crate::export::from_export_spec(&lumit_render::export::ExportSpec::default())
             .ok_or_else(|| failed("This build of Lumit cannot export."))?;
         let doc = self.store.snapshot();
-        if !lumit_render::decode::addon_needs(&doc).is_empty() {
+        if crate::api::model::addon_missing(&doc, comp) {
             return Err(failed("The comp needs an addon that is not installed."));
         }
         if let Some(dir) = out.parent() {
