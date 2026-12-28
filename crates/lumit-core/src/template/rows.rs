@@ -198,18 +198,11 @@ pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value
         }
         Target::Visible { .. } => Value::Tick(layer.switches.visible),
         Target::Volume { .. } => Value::Number(layer.volume_db.value_at(0.0)),
-        Target::Source { frame, .. } => {
-            let item = match &layer.kind {
-                LayerKind::Footage { item } => *item,
-                LayerKind::Precomp { comp } => *comp,
-                _ => return None,
-            };
-            Value::Picture(super::Picture {
-                item,
-                size: *frame,
-                fit: super::Fit::default(),
-            })
-        }
+        Target::Source { frame, .. } => Value::Picture(super::Picture {
+            item: super::placed::pictured(doc, layer)?,
+            size: *frame,
+            fit: super::Fit::default(),
+        }),
         Target::Copy { control, .. } => {
             let LayerKind::Precomp { comp: nested } = &layer.kind else {
                 return None;

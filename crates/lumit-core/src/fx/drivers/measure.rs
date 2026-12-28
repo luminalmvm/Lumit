@@ -188,10 +188,9 @@ pub fn footage_frame(item: uuid::Uuid) -> Option<(u32, u32)> {
 #[must_use]
 pub fn source_frame(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32) {
     match &layer.kind {
-        LayerKind::Footage { item } => footage_frame(*item),
         LayerKind::Solid { def } => doc.solid(*def).map(|s| (s.width, s.height)),
         LayerKind::Precomp { comp: inner } => doc.comp(*inner).map(|c| (c.width, c.height)),
-        _ => None,
+        _ => crate::planes::sources::file(layer).and_then(footage_frame),
     }
     .unwrap_or((comp.width, comp.height))
 }
