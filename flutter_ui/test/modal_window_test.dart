@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,23 @@ void main() {
 
     expect(tester.getCenter(body) - centred, const Offset(50, 30),
         reason: 'it opens where it was left');
+  });
+
+  testWidgets('a two-finger swipe neither moves nor sizes a window',
+      (tester) async {
+    await tester.pumpWidget(host(initialSize: const Size(300, 200)));
+    await open(tester);
+    final before = tester.getRect(body);
+    for (final target in [body, grip]) {
+      final at = tester.getCenter(target);
+      final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+      await pad.panZoomStart(at);
+      await pad.panZoomUpdate(at, pan: const Offset(60, 40));
+      await tester.pump();
+      await pad.panZoomEnd();
+      await tester.pump();
+      expect(tester.getRect(body), before);
+    }
   });
 
   testWidgets('a window closes the menu it opens over', (tester) async {

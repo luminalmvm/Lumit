@@ -221,6 +221,7 @@ pub(crate) fn press(
             Ok(())
         }
         ANALYSE => {
+            let source = source?;
             // A machine with no runtime and no pack has nothing to spawn a
             // thread for, so the refusal is answered here and left where the
             // status read will find it.
@@ -230,7 +231,7 @@ pub(crate) fn press(
             }
             match lumit_render::planes::request(lumit_render::planes::PlaneJob {
                 range,
-                ..job_of(source?, fx)?
+                ..job_of(source, fx)?
             }) {
                 lumit_render::planes::Requested::Started => Ok(()),
                 // Every refusal has a name and the status row reads it back;

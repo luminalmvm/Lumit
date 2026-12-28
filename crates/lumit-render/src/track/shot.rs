@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind, ProjectItem};
+use lumit_core::planes::sources;
 use uuid::Uuid;
 
 use super::{
@@ -15,15 +16,20 @@ pub(super) fn warm(
     seen: &mut Vec<(Uuid, f64, f64)>,
     out: &mut Vec<Job>,
 ) {
-    if camera_track_effect(row).is_none()
-        && planar_track_effect(row).is_none()
-        && track_points_effects(row).next().is_none()
-    {
-        return;
+    if tracks(row) {
+        for shown in sources::of_layer(row) {
+            warm_file(doc, comp, row, &shown, seen, out);
+        }
     }
-    for shown in lumit_core::planes::sources::of_layer(row) {
+    for shown in sources::on_clips(row).filter(tracks) {
         warm_file(doc, comp, row, &shown, seen, out);
     }
+}
+
+fn tracks(layer: &Layer) -> bool {
+    camera_track_effect(layer).is_some()
+        || planar_track_effect(layer).is_some()
+        || track_points_effects(layer).next().is_some()
 }
 
 /// The tracks of one file `row` plays, where `layer` is `row` as the Footage

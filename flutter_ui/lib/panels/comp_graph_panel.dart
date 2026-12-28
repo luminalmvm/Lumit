@@ -78,6 +78,7 @@ import 'effect_param_row_frb.dart'
         relistedRows,
         withChained;
 import 'flare_window.dart';
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'lens_window.dart';
 import 'graph_cut_fade.dart';
 import '../widgets/panel_visibility.dart';
@@ -827,7 +828,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     BridgeEffectValue? valueOf(String id) =>
         (staged != null && staged.node == node.id ? staged.values[id] : null) ??
         values[id];
-    return EffectParamRowFrb(
+    return RowPlayhead(
+        frame: ui.nodePlayhead,
+        child: EffectParamRowFrb(
       key: ValueKey<String>('graph-row-$key-$param'),
       effectId: node.id,
       param: p,
@@ -912,7 +915,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         pressGraphBox(context, widget.comp, effect, param);
         setState(() => _pick([node.id]));
       },
-    );
+    ));
   }
 
   /// One row's new value, and with it the other half of its pair where the
