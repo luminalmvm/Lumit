@@ -1123,7 +1123,7 @@ wave.property("Wave speed").setValue(3);
 [wave.property("Wave frequency").value, wave.property("Wave speed").name]
 "#;
     let read = run(&host, script, RunOptions::default()).result.unwrap();
-    assert_eq!(read, json!([3.0, "Wave frequency"]));
+    assert_eq!(read, json!([3, "Wave frequency"]));
 }
 
 #[test]
