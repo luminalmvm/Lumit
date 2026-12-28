@@ -44,7 +44,6 @@ struct Node {
     at: String,
     from: Rc<str>,
     to: Rc<str>,
-    clock: Clock,
     opinions: Vec<Opinion>,
 }
 
@@ -448,7 +447,6 @@ impl Stage {
             at: at.into(),
             from: at.into(),
             to: to.into(),
-            clock,
             opinions: opinions.collect(),
         }
     }
