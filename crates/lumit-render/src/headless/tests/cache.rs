@@ -479,8 +479,9 @@ fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
     };
     let (store, comp) = doc_with_solid(LinearColour([0.0, 1.0, 0.0, 1.0]), 64, 64);
     let mut doc = (*store.snapshot()).clone();
-    let words = lumit_core::fx::builtins::instantiate_for_raster("type_fill", 64.0, 64.0);
-    doc.comp_mut(comp).unwrap().layers[0].effects = vec![words.unwrap()];
+    doc.comp_mut(comp).unwrap().layers[0].effects = ["type_fill", "film"]
+        .map(|name| lumit_core::fx::builtins::instantiate_for_raster(name, 64.0, 64.0).unwrap())
+        .to_vec();
     let doc = DocumentStore::new(doc).snapshot();
     let q = crate::plan::Quality::default();
     let draw = |r: &mut HeadlessRenderer| r.render_preview(&doc, comp, 0, q, 1.0).unwrap().0;
@@ -490,8 +491,11 @@ fn a_frame_drawn_after_the_card_ran_out_has_its_pictures() {
         "words on a solid"
     );
     r.start_again();
+    r.parts.as_ref().unwrap().fx.set_deferred(true);
     lumit_gpu::test_support::starve_frames(1);
     r.render_prepared(&doc, comp, 0, q, false, true)
         .expect("a frame that is not whole is still shown");
+    let stood_in = r.flare_substitutions();
     assert!(draw(&mut r) == whole);
+    assert_eq!(r.flare_substitutions(), stood_in);
 }

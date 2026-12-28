@@ -67,10 +67,12 @@ impl HeadlessRenderer {
         quality: Quality,
         present: Present,
     ) -> Result<(wgpu::Texture, u32, u32), String> {
-        let starved = self.gpu.starved();
+        self.let_go_if_starved();
         let drawn = self.draw_display_texture(doc, comp_id, frame, quality, present);
-        if self.gpu.starved() != starved || self.gpu.device_lost() {
-            self.let_go_of_lost_work();
+        if !self.let_go_if_starved() && drawn.is_ok() {
+            if let Some(parts) = self.parts.as_ref() {
+                parts.fx.drew_whole();
+            }
         }
         drawn
     }

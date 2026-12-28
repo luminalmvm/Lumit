@@ -41,7 +41,17 @@ impl HeadlessRenderer {
         Err("the graphics card could not finish the frame".into())
     }
 
-    pub(super) fn let_go_of_lost_work(&mut self) {
+    pub(super) fn let_go_if_starved(&mut self) -> bool {
+        let starved = self.gpu.starved();
+        let seen = std::mem::replace(&mut self.starved_seen, starved);
+        let lost = starved != seen || self.gpu.device_lost();
+        if lost {
+            self.let_go_of_lost_work();
+        }
+        lost
+    }
+
+    fn let_go_of_lost_work(&mut self) {
         self.pool.forget_flow();
         self.pool.let_go_of_flow();
         self.retained = None;
