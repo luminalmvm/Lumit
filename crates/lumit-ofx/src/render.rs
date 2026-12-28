@@ -218,8 +218,7 @@ impl RenderRequest {
 pub struct Rendered {
     pub frame: Frame16,
     /// `getFramesNeeded`'s answer: per clip, the first and last frame the
-    /// plugin wants to see. The evaluation graph's temporal edges are made from
-    /// this (docs/05 §4.2), and the engine decodes the frames it names for the
+    /// plugin wants to see. The engine decodes the frames it names for the
     /// next render's [`RenderRequest::neighbours`].
     pub frames_needed: BTreeMap<String, (f64, f64)>,
     /// The clip the plugin said it was a pass-through of, if it said so. When

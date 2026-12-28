@@ -260,24 +260,31 @@ mod tests {
         ));
     }
 
-    /// Two callers building the same list at once still end up with one
-    /// pointer, which is the race two of these tests hit on the macOS runner.
-    #[test]
-    fn two_callers_at_once_still_share_one_list() {
-        let handles: Vec<_> = (0..8)
-            .map(|_| std::thread::spawn(|| rows_for(&["G".into(), "N.Y".into()]).as_ptr() as usize))
-            .collect();
-        let seen: Vec<usize> = handles
-            .into_iter()
-            .map(|h| h.join().expect("a thread that finished"))
-            .collect();
-        assert!(seen.iter().all(|p| *p == seen[0]), "{seen:?}");
-    }
-
     #[test]
     fn an_index_past_the_list_reads_as_unset() {
         let mut inst = instance(&["R"]);
         choose(&mut inst, 0, 9);
         assert_eq!(selection(&inst), None);
+    }
+
+    #[test]
+    fn a_menu_offers_none_and_then_the_channels_the_pick_reads() {
+        let names = ["R", "N.X", "N.Y"];
+        let mut inst = instance(&names);
+        let rows = ExtractChannelsDef.derived(&inst);
+        assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), SLOT_IDS);
+        for (slot, row) in rows.iter().enumerate() {
+            let ParamKind::Choice { options, .. } = row.kind else {
+                panic!("{} is a menu", row.id);
+            };
+            assert_eq!(options[0], NONE_OPTION);
+            assert_eq!(options[1..], names);
+            let picked = slot % names.len() + 1;
+            choose(&mut inst, slot, picked as u32);
+            let read = selection(&inst).unwrap()[slot].clone();
+            assert_eq!(read.as_deref(), Some(options[picked]));
+        }
+        let again = ExtractChannelsDef.derived(&inst);
+        assert!(std::ptr::eq(rows, again), "a second look builds nothing");
     }
 }

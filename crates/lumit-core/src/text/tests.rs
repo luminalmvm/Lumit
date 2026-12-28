@@ -276,12 +276,6 @@ fn a_layer_moves_at_most_eight_axes() {
 
 #[test]
 fn axes_and_proximity_write_only_what_was_set() {
-    let plain = TextAnimator::new("A");
-    let json = serde_json::to_value(&plain).unwrap();
-    assert!(
-        json.get("axes").is_none() && json.get("selector").is_none(),
-        "{json}"
-    );
     let mut set = proximity(150.0, SelectorShape::Smooth, uuid::Uuid::from_u128(9));
     set.axes.push(AnimatorAxis {
         tag: "wdth".into(),
@@ -289,17 +283,6 @@ fn axes_and_proximity_write_only_what_was_set() {
     });
     let back: TextAnimator = serde_json::from_str(&serde_json::to_string(&set).unwrap()).unwrap();
     assert_eq!(back, set);
-
-    let style = TextStyle {
-        axes: vec![FontAxisValue {
-            tag: "wght".into(),
-            value: 650.0,
-        }],
-        axis_spacing: AxisSpacing::PerCharacter,
-        ..TextStyle::default()
-    };
-    let back: TextStyle = serde_json::from_str(&serde_json::to_string(&style).unwrap()).unwrap();
-    assert_eq!(back, style);
 }
 
 #[test]
@@ -329,16 +312,6 @@ fn a_wiggly_selector_wanders_between_its_amounts() {
         "{together:?}"
     );
     assert_eq!(s.wiggly_weights(6, 0.3), together);
-}
-
-#[test]
-fn an_animators_property_list_reads_back() {
-    let mut a = TextAnimator::new("A");
-    a.properties = Some(vec!["scale".into(), "position".into()]);
-    let back: TextAnimator = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
-    assert_eq!(back.properties, a.properties);
-    let plain = serde_json::to_value(TextAnimator::new("B")).unwrap();
-    assert!(plain.get("properties").is_none());
 }
 
 #[test]

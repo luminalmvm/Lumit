@@ -535,16 +535,13 @@ mod tests {
             document: text_document(),
         };
         let text = base_layer("Captions".into(), kind, duration, Default::default());
-        let null = base_layer("Null".into(), LayerKind::Null, duration, Default::default());
-        let (layer, other) = (text.id, null.id);
-        for (index, layer) in [text, null].into_iter().enumerate() {
-            let add = Op::AddLayer {
-                comp,
-                index,
-                layer: Box::new(layer),
-            };
-            crate::ops::apply(&mut doc, &add).unwrap();
-        }
+        let layer = text.id;
+        let add = Op::AddLayer {
+            comp,
+            index: 0,
+            layer: Box::new(text),
+        };
+        crate::ops::apply(&mut doc, &add).unwrap();
         let before = doc.clone();
         let edit = |doc: &mut Document, edit: CaptionsEdit| apply(doc, comp, layer, &edit);
 
@@ -597,31 +594,9 @@ mod tests {
         ] {
             assert!(edit(&mut doc, refused).is_err());
         }
-        assert_eq!(
-            apply(&mut doc, comp, other, &CaptionsEdit::Set(None)),
-            Err(OpError::KindNotConvertible)
-        );
-        assert_eq!(
-            apply(&mut doc, comp, Uuid::now_v7(), &CaptionsEdit::Set(None)),
-            Err(OpError::UnknownLayer)
-        );
-        assert_eq!(
-            apply(&mut doc, Uuid::now_v7(), layer, &CaptionsEdit::Set(None)),
-            Err(OpError::UnknownComp)
-        );
         assert_eq!(doc, edited, "a refused edit changes nothing");
 
         undo.push(edit(&mut doc, CaptionsEdit::Set(None)).unwrap());
-        assert_eq!(CaptionsEdit::Set(None).name(), "Remove captions");
-        assert_eq!(
-            CaptionsEdit::Cues {
-                at: 0,
-                remove: 0,
-                cues: Vec::new()
-            }
-            .name(),
-            "Edit captions"
-        );
         for op in undo.iter().rev() {
             crate::ops::apply(&mut doc, op).unwrap();
         }

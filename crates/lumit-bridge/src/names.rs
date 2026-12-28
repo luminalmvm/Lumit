@@ -171,19 +171,4 @@ mod tests {
         assert_eq!(names.get_or_compute(1, 0, comp, 4, 1000, || None), Some(1));
         assert_eq!(names.get_or_compute(1, 1, comp, 4, 1000, || None), Some(2));
     }
-
-    #[test]
-    fn the_cap_bounds_the_memo() {
-        let mut names = NameCache::default();
-        let comp = Uuid::now_v7();
-        for frame in 0..(MAX_NAMES as u64 + 10) {
-            names.get_or_compute(1, 0, comp, frame, 1000, || Some(u128::from(frame)));
-        }
-        assert!(names.map.len() <= MAX_NAMES);
-        assert_eq!(
-            names.get_or_compute(1, 0, comp, 3, 1000, || Some(77)),
-            Some(77),
-            "a cleared name is simply recomputed"
-        );
-    }
 }

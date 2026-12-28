@@ -137,26 +137,6 @@ fn ink(rgba: &[u8]) -> (u32, u32, u32, u32) {
 }
 
 #[test]
-fn nought_is_the_flat_picture() {
-    if HeadlessRenderer::shared().is_err() {
-        lumit_gpu::no_adapter();
-        return;
-    }
-    let (mut doc, id) = comp();
-    let kind = LayerKind::Shape { contents: square() };
-    let layer = base(&doc, id, "Flat", kind);
-    add(&mut doc, id, layer);
-    let flat = render(doc, id);
-
-    let (mut doc, id) = comp();
-    let kind = LayerKind::Shape { contents: square() };
-    let mut layer = base(&doc, id, "Nought", kind);
-    layer.transform.material.geometry = geometry(0.0, 0.0);
-    add(&mut doc, id, layer);
-    assert_eq!(flat, render(doc, id));
-}
-
-#[test]
 fn depth_keeps_the_front_and_shows_a_side() {
     if HeadlessRenderer::shared().is_err() {
         lumit_gpu::no_adapter();

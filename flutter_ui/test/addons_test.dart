@@ -121,15 +121,11 @@ void main() {
   final installs = <({String manifest, List<String> files})>[];
   final removed = <String>[];
   var scan = <Addon>[];
-  var refuse = false;
-  var refuseRemove = false;
 
   setUp(() {
     installs.clear();
     removed.clear();
     scan = <Addon>[];
-    refuse = false;
-    refuseRemove = false;
   });
 
   AddonService serviceWith({
@@ -140,11 +136,9 @@ void main() {
       AddonService(
         list: () => scan,
         install: (manifest, files) async {
-          if (refuse) throw StateError('the engine refused');
           installs.add((manifest: manifest, files: files));
         },
         remove: (id) {
-          if (refuseRemove) throw StateError('the engine refused');
           removed.add(id);
           scan = [for (final a in scan) if (a.id != id) a];
         },

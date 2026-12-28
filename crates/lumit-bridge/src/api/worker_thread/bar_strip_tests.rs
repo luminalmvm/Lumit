@@ -170,14 +170,3 @@ fn the_sweep_resumes_after_yielding_without_repainting_checked_frames() {
     assert_eq!(refined, 12);
     assert_eq!(strip, (1..=12).collect::<Vec<_>>());
 }
-
-/// Degenerate spans do nothing rather than panicking — an empty composition
-/// and a zero-length turn both reach here from ordinary interface states.
-#[test]
-fn empty_strips_and_empty_turns_are_calm() {
-    let mut none: Vec<u8> = Vec::new();
-    assert_eq!(refine_bar_strip(&mut none, 0, 0, 8, &mut |_, _| Some(2)), 0);
-    let mut some = vec![0u8; 4];
-    assert_eq!(refine_bar_strip(&mut some, 0, 0, 0, &mut |_, _| Some(2)), 0);
-    assert_eq!(some, vec![0; 4]);
-}

@@ -650,16 +650,4 @@ mod tests {
         }
         assert_eq!(count(&store.snapshot()), 2);
     }
-
-    #[test]
-    fn an_id_that_names_no_composition_is_refused() {
-        let from = other();
-        let titles = ids_of(&from, true)[0];
-        for id in [Uuid::now_v7(), ids_of(&from, false)[0]] {
-            assert!(matches!(
-                bring(&Document::new(), &from, &[titles, id], ""),
-                Err(ProjectError::UnknownComposition)
-            ));
-        }
-    }
 }

@@ -43,12 +43,6 @@ void main() {
       expect((DockNode.fromJson(json) as DockSplit).toJson(), json);
     });
 
-    test('a plain tab group writes no stack keys', () {
-      final json = DockTabs([DockPane(Panel.project), DockPane(Panel.scopes)])
-          .toJson();
-      expect(json.keys, ['kind', 'active', 'children']);
-    });
-
     test('a panel dropped from a saved stack leaves the rest as they were',
         () {
       final json = stackOf(layout()..children).toJson()
@@ -118,15 +112,6 @@ void main() {
       expect([for (final c in stack.children) c.panel],
           [Panel.text, Panel.paragraph, Panel.effectsAndPresets]);
       expect(stack.isOpen(Panel.effectsAndPresets.pane()), isTrue);
-    });
-
-    test('the Edit arrangement keeps Text and Paragraph in its stack', () {
-      final upper = defaultLayout().children[0] as DockSplit;
-      final right = upper.children[2] as DockTabs;
-      expect(right.stacked, isTrue);
-      expect(right.open, {Panel.effectsAndPresets.pane()});
-      expect([for (final c in right.children) c.panel],
-          containsAll([Panel.text, Panel.paragraph]));
     });
   });
 

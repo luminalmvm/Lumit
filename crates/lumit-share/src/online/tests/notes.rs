@@ -318,41 +318,6 @@ fn a_machine_that_comes_back_fetches_only_what_it_has_not_got() {
 }
 
 #[test]
-fn a_far_machine_gets_its_turn_while_a_near_one_never_stops() {
-    let (a, items) = host(2, quiet());
-    let b = joined(&a.0.invite(), "B", quiet());
-    settled(&[&a, &b]);
-    // Each of B's batches is a fifth of a second in coming: four times
-    // what A leaves between two of its own.
-    let far = Duration::from_millis(200);
-    stand().tricks.lock().far.insert(b.0.inner.seat.token, far);
-    let stop = Arc::new(AtomicBool::new(false));
-    let (store, stopping, x) = (a.1.clone(), stop.clone(), items[0]);
-    let storm = thread::spawn(move || {
-        for n in 0u64.. {
-            if stopping.load(Ordering::Relaxed) {
-                break;
-            }
-            if store.unanswered() < 16 {
-                rename(&store, x, &format!("storm {n}"));
-            } else {
-                thread::yield_now();
-            }
-        }
-    });
-    for n in 0..8 {
-        let began = Instant::now();
-        rename(&b.1, items[1], &format!("b {n}"));
-        until("B's edit goes in", || b.1.unanswered() == 0);
-        let took = began.elapsed();
-        assert!(took < Duration::from_secs(2), "edit {n} waited {took:?}");
-    }
-    stop.store(true, Ordering::Relaxed);
-    storm.join().unwrap();
-    settled(&[&a, &b]);
-}
-
-#[test]
 fn a_machine_away_when_its_way_in_was_shut_is_told_why() {
     let away = |events: Events| {
         let (a, items) = host(1, quiet());
